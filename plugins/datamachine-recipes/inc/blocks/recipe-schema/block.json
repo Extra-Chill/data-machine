@@ -1,4 +1,5 @@
 {
+    "$schema": "https://schemas.wp.org/trunk/block.json",
     "apiVersion": 2,
     "name": "dm-recipes/recipe-schema",
     "title": "Recipe Schema",
@@ -6,9 +7,7 @@
     "icon": "food",
     "description": "Complete Schema.org Recipe structured data block with all recipe properties",
     "textdomain": "dm-recipes",
-    "editorScript": "recipe-schema-editor-script",
-    "editorStyle": "recipe-schema-editor-style",
-    "style": "recipe-schema-style",
+    "editorScript": "file:./index.js",
     "supports": {
         "html": false,
         "align": false
