@@ -239,12 +239,22 @@ class VenueSourceAliasesTest extends WP_UnitTestCase {
 		$this->assertSame( self::TM_ALIAS, $engine[ VenueSourceAliases::EVENT_FIELD ] );
 	}
 
-	public function test_source_venue_identity_does_not_change_ticketmaster_revision(): void {
-		$event = $this->map_ticketmaster_event( $this->ticketmaster_api_event() );
-		$without_identity = $event;
-		unset( $without_identity[ VenueSourceAliases::EVENT_FIELD ] );
+	public function test_ticketmaster_routing_and_attribution_fields_do_not_change_revision(): void {
+		$event   = $this->map_ticketmaster_event( $this->ticketmaster_api_event() );
+		$content = $event;
+		unset( $content[ VenueSourceAliases::EVENT_FIELD ], $content['source_url'] );
+		$revision = TicketmasterSourceIdentity::revision( $content );
 
-		$this->assertSame( TicketmasterSourceIdentity::revision( $without_identity ), TicketmasterSourceIdentity::revision( $event ) );
+		foreach ( array(
+			VenueSourceAliases::EVENT_FIELD => 'ticketmaster:new-venue-id',
+			'source_url'                    => 'https://www.ticketmaster.com/event/new-source-url',
+		) as $field => $new_value ) {
+			$with_metadata = $content;
+			$with_metadata[ $field ] = $event[ $field ];
+			$this->assertSame( $revision, TicketmasterSourceIdentity::revision( $with_metadata ), "Adding {$field} must not change the revision." );
+			$with_metadata[ $field ] = $new_value;
+			$this->assertSame( $revision, TicketmasterSourceIdentity::revision( $with_metadata ), "Changing {$field} must not change the revision." );
+		}
 	}
 
 	public function test_aliased_ticketmaster_event_is_canonicalized_before_the_ai_packet(): void {
