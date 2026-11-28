@@ -13,6 +13,7 @@ namespace DataMachine\Abilities\Publish;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Content\ContentFormat;
 use DataMachine\Core\SourceDate;
+use DataMachine\Core\WordPress\MediaLibraryImporter;
 use DataMachine\Core\WordPress\PostTracking;
 use DataMachine\Core\WordPress\WordPressPublishHelper;
 use DataMachine\Core\WordPress\WordPressSettingsResolver;
@@ -490,30 +491,11 @@ class PublishWordPressAbility {
 	 * Attach image to post as featured image.
 	 */
 	private function attachImageToPost( int $post_id, string $image_path ): ?int {
-		if ( ! file_exists( $image_path ) ) {
-			return null;
-		}
-
-		$file_type       = wp_check_filetype( basename( $image_path ), null );
-		$attachment_args = array(
-			'post_mime_type' => $file_type['type'],
-			'post_title'     => sanitize_file_name( basename( $image_path ) ),
-			'post_content'   => '',
-			'post_status'    => 'inherit',
-		);
-
-		$attachment_id = wp_insert_attachment( $attachment_args, $image_path, $post_id );
-
+		$attachment_id = MediaLibraryImporter::sideloadLocalFile( $image_path, $post_id );
 		if ( is_wp_error( $attachment_id ) ) {
 			return null;
 		}
 
-		require_once ABSPATH . 'wp-admin/includes/image.php';
-		$metadata = wp_generate_attachment_metadata( $attachment_id, $image_path );
-		wp_update_attachment_metadata( $attachment_id, $metadata );
-
-		set_post_thumbnail( $post_id, $attachment_id );
-
-		return $attachment_id;
+		return set_post_thumbnail( $post_id, $attachment_id ) ? $attachment_id : null;
 	}
 }
