@@ -14,7 +14,9 @@
  *    drifted does not reschedule the routine (no churn);
  *  - an interval change re-anchors; disable then re-enable re-anchors;
  *  - unanchored interval schedules keep the staggered first run;
- *  - cron-expression schedules ignore the anchor.
+ *  - cron-expression schedules ignore the anchor;
+ *  - unchanged declarations don't query Action Scheduler on a new request;
+ *  - hourly and explicit repairs use the substrate reconcile contract.
  *
  * Run with: php tests/flow-routines-system-first-run-anchor-smoke.php
  *
@@ -23,8 +25,28 @@
 
 namespace DataMachine\Core\Database\Flows {
 	class Flows {
+		private static array $config = array( 'interval' => 'daily' );
+
+		public function get_flow( int $flow_id ): ?array {
+			return 42 === $flow_id ? $this->get_flow_schedules()[0] : null;
+		}
+
+		public function update_flow_scheduling( int $flow_id, array $config ): bool {
+			if ( 42 !== $flow_id ) {
+				return false;
+			}
+			self::$config = $config;
+			return true;
+		}
+
 		public function get_flow_schedules(): array {
-			return array();
+			return array(
+				array(
+					'flow_id'           => 42,
+					'flow_name'         => 'Scheduled flow',
+					'scheduling_config' => self::$config,
+				),
+			);
 		}
 	}
 }
@@ -58,7 +80,9 @@ namespace {
 	// ---- WordPress shims --------------------------------------------------.
 
 	class WP_Error {
-		public function __construct( private string $code = '', private string $message = '' ) {}
+		public function __construct( private string $code = '', private string $message = '', array $data = array() ) {
+			unset( $data );
+		}
 
 		public function get_error_code(): string {
 			return $this->code;
@@ -81,6 +105,10 @@ namespace {
 
 	function esc_html( $s ) {
 		return $s;
+	}
+
+	function wp_json_encode( $value ): string|false {
+		return json_encode( $value );
 	}
 
 	function wp_generate_uuid4(): string {
@@ -156,6 +184,32 @@ namespace {
 		return true;
 	}
 
+	function wp_next_scheduled( string $hook ): int|false {
+		return $GLOBALS['smoke_cron'][ $hook ]['timestamp'] ?? false;
+	}
+
+	function wp_schedule_event( int $timestamp, string $recurrence, string $hook ): void {
+		++$GLOBALS['smoke_cron_writes'];
+		$GLOBALS['smoke_cron'][ $hook ] = compact( 'timestamp', 'recurrence' );
+	}
+
+	// Only model the contended lock path. All schedule tests run without wpdb.
+	class wpdb {
+		public string $options = 'wp_options';
+
+		public function prepare( string $query, ...$args ): string {
+			unset( $args );
+			return $query;
+		}
+
+		public function query( string $query ): int {
+			if ( ! str_contains( $query, 'ON DUPLICATE KEY UPDATE' ) ) {
+				throw new RuntimeException( 'Expected atomic lock acquisition' );
+			}
+			return 0; // The reconcile lock is already held.
+		}
+	}
+
 	// ---- Fake Action Scheduler -------------------------------------------.
 
 	class CronExpression {
@@ -171,8 +225,12 @@ namespace {
 		}
 	}
 
-	$GLOBALS['smoke_as']         = array();
-	$GLOBALS['smoke_as_next_id'] = 0;
+	$GLOBALS['smoke_as']          = array();
+	$GLOBALS['smoke_as_next_id']  = 0;
+	$GLOBALS['smoke_as_reads']    = 0;
+	$GLOBALS['smoke_as_cancels']  = 0;
+	$GLOBALS['smoke_cron']        = array();
+	$GLOBALS['smoke_cron_writes'] = 0;
 
 	class ActionScheduler_Schedule {
 		public function __construct( private int $timestamp = 0, private int $interval = 0, private string $cron = '' ) {}
@@ -218,6 +276,7 @@ namespace {
 
 		/** @param int|string $action_id Action id. */
 		public function fetch_action( $action_id ): ActionScheduler_Action {
+			++$GLOBALS['smoke_as_reads'];
 			$row = $GLOBALS['smoke_as'][ (int) $action_id ] ?? null;
 			if ( null === $row ) {
 				throw new RuntimeException( 'unknown action' );
@@ -232,6 +291,7 @@ namespace {
 
 		/** @param int|string $action_id Action id. */
 		public function cancel_action( $action_id ): void {
+			++$GLOBALS['smoke_as_cancels'];
 			if ( isset( $GLOBALS['smoke_as'][ (int) $action_id ] ) ) {
 				$GLOBALS['smoke_as'][ (int) $action_id ]['status'] = self::STATUS_CANCELED;
 			}
@@ -261,6 +321,7 @@ namespace {
 	}
 
 	function as_unschedule_all_actions( string $hook, array $args = array(), string $group = '' ): void {
+		++$GLOBALS['smoke_as_cancels'];
 		foreach ( $GLOBALS['smoke_as'] as $id => $row ) {
 			if ( $row['hook'] === $hook && $row['group'] === $group && $row['args'] === $args && ActionScheduler_Store::STATUS_PENDING === $row['status'] ) {
 				$GLOBALS['smoke_as'][ $id ]['status'] = ActionScheduler_Store::STATUS_CANCELED;
@@ -268,7 +329,18 @@ namespace {
 		}
 	}
 
+	function as_next_scheduled_action( string $hook, array $args, string $group ): int|false {
+		++$GLOBALS['smoke_as_reads'];
+		foreach ( $GLOBALS['smoke_as'] as $row ) {
+			if ( $row['hook'] === $hook && $row['args'] === $args && $row['group'] === $group && ActionScheduler_Store::STATUS_PENDING === $row['status'] ) {
+				return $row['timestamp'];
+			}
+		}
+		return false;
+	}
+
 	function as_get_scheduled_actions( array $query = array(), string $return_format = 'OBJECT' ): array {
+		++$GLOBALS['smoke_as_reads'];
 		unset( $return_format );
 		$ids = array();
 		foreach ( $GLOBALS['smoke_as'] as $id => $row ) {
@@ -285,6 +357,7 @@ namespace {
 	$agents_api_routines = __DIR__ . '/../vendor/wordpress/agents-api/src/Routines/';
 	require_once $agents_api_routines . 'class-wp-agent-routine.php';
 	require_once $agents_api_routines . 'interface-wp-agent-routine-backend.php';
+	require_once $agents_api_routines . 'class-wp-agent-routine-option-lock.php';
 	require_once $agents_api_routines . 'class-wp-agent-routine-registry.php';
 	require_once $agents_api_routines . 'class-wp-agent-routine-action-scheduler-bridge.php';
 	require_once $agents_api_routines . 'register-routine-bridge-sync.php';
@@ -449,7 +522,12 @@ namespace {
 
 	smoke_new_request();
 	$GLOBALS['smoke_anchor'] += 3600;
+	$reads_before            = $GLOBALS['smoke_as_reads'];
+	$cancels_before          = $GLOBALS['smoke_as_cancels'];
 	FlowRoutines::boot();
+	smoke_assert( null !== WP_Agent_Routine_Registry::find( 'flow-42' ), 'fresh request has the persisted flow in its in-memory registry' );
+	smoke_assert( $reads_before === $GLOBALS['smoke_as_reads'], 'unchanged flow and system routine declarations do not read Action Scheduler' );
+	smoke_assert( $cancels_before === $GLOBALS['smoke_as_cancels'], 'unchanged declarations do not cancel actions' );
 	smoke_assert( $actions_before === $GLOBALS['smoke_as_next_id'], 'new-request re-boot with a drifted anchor stores no new actions' );
 	smoke_assert( array( $first_action_id ) === array_keys( smoke_pending( $anchored_id ) ), 'anchored action is left untouched across re-boots' );
 
@@ -465,8 +543,14 @@ namespace {
 
 	// --- Disable, then re-enable: the re-enabled chain is anchored. ---
 	RecurringScheduleRegistry::$disabled['local_digest'] = true;
-	FlowRoutines::boot(); // Same request: routine is in memory, so unregister cancels.
-	smoke_assert( array() === smoke_pending( $anchored_id ), 'disabling cancels the anchored chain' );
+	smoke_new_request();
+	FlowRoutines::boot();
+	smoke_assert( array() === smoke_pending( $anchored_id ), 'disabling cancels the anchored chain even on a fresh request' );
+
+	smoke_new_request();
+	$cancels_before = $GLOBALS['smoke_as_cancels'];
+	FlowRoutines::boot();
+	smoke_assert( $cancels_before === $GLOBALS['smoke_as_cancels'], 'an already disabled schedule does not query Action Scheduler to cancel' );
 
 	unset( RecurringScheduleRegistry::$disabled['local_digest'] );
 	$GLOBALS['smoke_anchor'] += 86400;
@@ -475,6 +559,56 @@ namespace {
 	$pending = smoke_pending( $anchored_id );
 	$row     = reset( $pending );
 	smoke_assert( 1 === count( $pending ) && $GLOBALS['smoke_anchor'] === $row['timestamp'], 're-enabling anchors the first run to the declared anchor' );
+
+	// The persisted signature hides out-of-band drift from declarations, not repair.
+	$flow_action = array_key_first( smoke_pending( 'flow-42' ) );
+	unset( $GLOBALS['smoke_as'][ $flow_action ] );
+	$plain_duplicate = smoke_as_save( FlowRoutines::ROUTINE_HOOK, array( 'routine_id' => $plain_id ), FlowRoutines::ROUTINE_GROUP, time(), 86400 );
+
+	add_action( 'init', array( FlowRoutines::class, 'boot' ), 5 );
+	smoke_new_request();
+	do_action( 'init' );
+	do_action( 'init' );
+	smoke_assert( 1 === $GLOBALS['smoke_cron_writes'] && 'hourly' === $GLOBALS['smoke_cron']['wp_agent_routines_reconcile']['recurrence'], 'substrate init schedules one hourly repair event' );
+	smoke_assert( array() === smoke_pending( 'flow-42' ), 'ordinary init does not verify a matching schedule record' );
+
+	$GLOBALS['wpdb'] = new wpdb();
+	$reads_before    = $GLOBALS['smoke_as_reads'];
+	$result          = FlowRoutines::reconcile( true );
+	unset( $GLOBALS['wpdb'] );
+	smoke_assert( $result['success'] && $result['skipped'] && 'locked' === $result['reason'], 'the adapter maps substrate lock contention to a skipped apply' );
+	smoke_assert( $reads_before === $GLOBALS['smoke_as_reads'], 'contended apply does not read the scheduler when records match' );
+
+	$result = FlowRoutines::reconcile();
+	smoke_assert( $result['success'] && ! $result['applied'] && array( 'flow-42' ) === $result['routine_ids']['missing'], 'explicit audit reports the missing chain without enqueueing it' );
+	smoke_assert( array() === smoke_pending( 'flow-42' ), 'audit leaves the missing chain alone' );
+	do_action( 'wp_agent_routines_reconcile' );
+	smoke_assert( 1 === count( smoke_pending( 'flow-42' ) ), 'hourly repair restores a missing chain despite a matching record' );
+	smoke_assert( 1 === count( smoke_pending( $plain_id ) ) && ! isset( smoke_pending( $plain_id )[ $plain_duplicate ] ), 'hourly repair collapses duplicate chains' );
+
+	unset( $GLOBALS['smoke_as'][ array_key_first( smoke_pending( 'flow-42' ) ) ] );
+	smoke_new_request();
+	smoke_assert( true === FlowRoutines::sync( 42, array( 'interval' => 'daily' ) ), 'explicit sync of the same recurrence succeeds after drift' );
+	smoke_assert( 1 === count( smoke_pending( 'flow-42' ) ), 'explicit sync repairs missing coverage without waiting for cron' );
+	smoke_new_request();
+	smoke_assert( true === FlowRoutines::sync( 42, array( 'interval' => 'manual' ) ), 'switching to manual succeeds without a declaration in memory' );
+	smoke_assert( array() === smoke_pending( 'flow-42' ), 'switching to manual cancels the existing chain' );
+	smoke_assert( true === FlowRoutines::sync( 42, array( 'interval' => 'daily' ) ), 'switching back to the same interval succeeds' );
+	smoke_assert( 1 === count( smoke_pending( 'flow-42' ) ), 'switching back schedules a fresh chain' );
+
+	add_action(
+		'wp_agent_routine_registered',
+		static function ( WP_Agent_Routine $routine ): void {
+			if ( 'flow-42' === $routine->get_id() ) {
+				throw new RuntimeException( 'simulated registration listener failure' );
+			}
+		}
+	);
+	smoke_new_request();
+	FlowRoutines::boot();
+	$log = end( $GLOBALS['smoke_logs'] );
+	smoke_assert( 'Routine registration threw' === $log[1] && 'flow-42' === $log[2]['routine_id'], 'boot logs a throwing registration listener' );
+	smoke_assert( null !== WP_Agent_Routine_Registry::find( $plain_id ), 'a throwing registration listener does not stop other declarations' );
 
 	echo "\nAll flow-routines-system-first-run-anchor assertions passed.\n";
 }

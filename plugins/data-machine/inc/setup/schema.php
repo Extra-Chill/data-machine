@@ -100,9 +100,6 @@ function datamachine_maybe_ensure_current_schema(): void {
 		return;
 	}
 	datamachine_run_deferred_site_setup();
-	if ( function_exists( 'datamachine_mark_flow_schedule_reconciliation' ) ) {
-		datamachine_mark_flow_schedule_reconciliation();
-	}
 	update_option( 'datamachine_db_version', DATAMACHINE_VERSION, true );
 }
 

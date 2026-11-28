@@ -19,7 +19,6 @@ function get_option( $key, $default = false ) { return $GLOBALS['setup_options']
 function update_option( $key, $value, $autoload = null ) { $GLOBALS['setup_options'][ $key ] = $value; return true; }
 function add_action( $hook, $callback, $priority = 10 ) { $GLOBALS['setup_actions'][] = compact( 'hook', 'callback', 'priority' ); }
 function wp_installing() { return false; }
-function datamachine_mark_flow_schedule_reconciliation() { $GLOBALS['setup_calls'][] = 'flow-schedules'; }
 function delete_site_option( $key ) { $GLOBALS['setup_deleted_site_options'][] = $key; return true; }
 function as_unschedule_all_actions( $hook, $args = array(), $group = '' ) { $GLOBALS['setup_unscheduled'][] = $hook; return null; }
 
@@ -89,7 +88,7 @@ $assert( array() === $GLOBALS['setup_calls'], 'current version gate is a cheap n
 $GLOBALS['setup_options']['datamachine_db_version'] = 'stale';
 datamachine_maybe_ensure_current_schema();
 $assert( DATAMACHINE_VERSION === $GLOBALS['setup_options']['datamachine_db_version'], 'successful setup advances version gate' );
-$assert( array( 'schema', 'capabilities', 'defaults', 'flow-schedules' ) === $GLOBALS['setup_calls'], 'deferred setup converges schema, capabilities, defaults, and schedules' );
+$assert( array( 'schema', 'capabilities', 'defaults' ) === $GLOBALS['setup_calls'], 'deferred setup converges schema, capabilities, and defaults' );
 
 $assert( array( 'wp_datamachine_chat_sessions', 'wp_2_datamachine_chat_sessions' ) === $GLOBALS['setup_dropped_tables'], 'version-bump setup drops the retired network and per-site chat-session tables' );
 $assert( in_array( 'datamachine_chat_sessions_network_migrated', $GLOBALS['setup_deleted_site_options'], true ), 'version-bump setup clears the retired chat convergence marker' );

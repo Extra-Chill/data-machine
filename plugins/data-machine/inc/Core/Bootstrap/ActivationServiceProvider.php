@@ -130,7 +130,6 @@ final class ActivationServiceProvider {
 		}
 
 		\DataMachine\Engine\AI\ComposableFileGenerator::regenerate_all();
-		datamachine_mark_flow_schedule_reconciliation();
 		update_option( 'datamachine_db_version', DATAMACHINE_VERSION, true );
 	}
 

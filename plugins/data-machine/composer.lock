@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "58bbc27db93a98cb9ef679893f888565",
+    "content-hash": "f35aac2db09f420a1e55edb2412149fa",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -790,16 +790,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "dev-main",
+            "version": "v0.17.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "952db6cb2b3ef49ab2e539993788d3e04bb6e783"
+                "reference": "7a9a5cbb09b16414ff802d4e547713831b8f689f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/952db6cb2b3ef49ab2e539993788d3e04bb6e783",
-                "reference": "952db6cb2b3ef49ab2e539993788d3e04bb6e783",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/7a9a5cbb09b16414ff802d4e547713831b8f689f",
+                "reference": "7a9a5cbb09b16414ff802d4e547713831b8f689f",
                 "shasum": ""
             },
             "require": {
@@ -815,7 +815,6 @@
             "suggest": {
                 "woocommerce/action-scheduler": "Required to actually run cron-triggered workflows. The substrate detects Action Scheduler at runtime and no-ops cleanly when absent; install this package (or any plugin that ships it, like WooCommerce) to enable scheduled workflow runs."
             },
-            "default-branch": true,
             "type": "wordpress-plugin",
             "autoload": {
                 "files": [
@@ -929,6 +928,7 @@
                     "php tests/channels-smoke.php",
                     "php tests/chat-run-control-smoke.php",
                     "php tests/chat-run-control-multisite-smoke.php",
+                    "php tests/chat-run-write-smoke.php",
                     "php tests/external-chat-run-bridge-fixture-smoke.php",
                     "php tests/task-execution-smoke.php",
                     "php tests/frontend-chat-rest-smoke.php",
@@ -985,15 +985,14 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-09-29T01:46:46+00:00"
+            "time": "2026-11-28T04:42:58+00:00"
         }
     ],
     "packages-dev": [],
     "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {
-        "automattic/blocks-engine-php-transformer": 20,
-        "wordpress/agents-api": 20
+        "automattic/blocks-engine-php-transformer": 20
     },
     "prefer-stable": false,
     "prefer-lowest": false,

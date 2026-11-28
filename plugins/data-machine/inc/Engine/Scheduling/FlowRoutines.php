@@ -16,11 +16,10 @@
  *
  * `boot()` runs on every request that loads the full runtime: the routine
  * registry is in-memory by design, so persisted flows and schedules are
- * re-declared each boot. That stays cheap because the Agents API Action
- * Scheduler bridge's `register()` is itself idempotent — it only reaches
- * Action Scheduler when a routine's schedule (interval seconds / cron
- * expression) is missing or has actually changed; an unchanged routine is a
- * read-only no-op.
+ * re-declared each boot for scheduled wakes and the hourly repair. Agents API
+ * v0.17.0 compares the declaration to a persisted schedule record before
+ * touching Action Scheduler. Missing or changed records take the per-routine
+ * scheduling lock; hourly repair checks live coverage independently.
  *
  * First-run anchors: a system schedule may declare `first_run_callback` /
  * `first_run_arg` (e.g. `strtotime` / `'next thursday 15:00 UTC'`). The
@@ -39,7 +38,6 @@ namespace DataMachine\Engine\Scheduling;
 use AgentsAPI\AI\Routines\WP_Agent_Routine;
 use AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge;
 use AgentsAPI\AI\Routines\WP_Agent_Routine_Registry;
-use DataMachine\Api\Flows\FlowScheduleReconciliationLock;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Engine\Tasks\RecurringScheduleRegistry;
@@ -316,6 +314,14 @@ final class FlowRoutines {
 				);
 			} else {
 				$result = WP_Agent_Routine_Registry::register( $routine_id, $args );
+				// An explicit sync can repair missing coverage immediately, even
+				// if registration trusted a matching persisted schedule record.
+				$backend = WP_Agent_Routine_Registry::backend();
+				if ( ! is_wp_error( $result ) && $backend instanceof WP_Agent_Routine_Action_Scheduler_Bridge
+					&& self::as_ready() && ! self::routine_pending( $flow_id ) && ! $backend->repair( $result )
+				) {
+					$result = new \WP_Error( 'schedule_failed', 'The recurring flow schedule could not be repaired.', array( 'status' => 503 ) );
+				}
 			}
 		}
 
@@ -450,11 +456,9 @@ final class FlowRoutines {
 	/**
 	 * Register every persisted flow and system schedule as a routine.
 	 *
-	 * Runs on `init` of every full-runtime request. Registration is cheap:
-	 * the Agents API Action Scheduler bridge's `register()` is itself
-	 * idempotent, so re-declaring an unchanged routine on every boot never
-	 * reaches Action Scheduler. Legacy Action Scheduler schedule conversion
-	 * is `wp datamachine flows migrate-legacy-schedules`, not boot.
+	 * Runs on `init` of every full-runtime request. Reads desired schedules
+	 * from the flow table; matching schedule records bypass Action Scheduler.
+	 * Legacy schedule conversion runs via `wp datamachine flows migrate-routines`.
 	 *
 	 * Per-routine registration is isolated with its own try/catch (see
 	 * {@see register_routine_logged()}) so one bad routine does not stop the
@@ -499,8 +503,14 @@ final class FlowRoutines {
 				continue;
 			}
 
+			$routine_id = self::system_routine_id( $schedule_id );
 			if ( ! self::system_schedule_active( $schedule ) ) {
-				self::unregister_routine( self::system_routine_id( $schedule_id ) );
+				// Clear a previously minted schedule on disable, even if the
+				// registry is empty in this request. Without a generation, leave
+				// any legacy orphan for the hourly pass instead of querying AS.
+				if ( is_wp_error( WP_Agent_Routine_Registry::unregister( $routine_id ) ) && null !== self::current_generation( $routine_id ) ) {
+					WP_Agent_Routine_Registry::backend()?->unregister( $routine_id );
+				}
 				continue;
 			}
 
@@ -509,9 +519,8 @@ final class FlowRoutines {
 				continue;
 			}
 
-			$routine_id = self::system_routine_id( $schedule_id );
-			$anchor     = isset( $args['interval'] ) ? self::system_first_run_anchor( $schedule ) : null;
-			$before     = null === $anchor ? null : self::current_generation( $routine_id );
+			$anchor = isset( $args['interval'] ) ? self::system_first_run_anchor( $schedule ) : null;
+			$before = null === $anchor ? null : self::current_generation( $routine_id );
 
 			$registered = self::register_routine_logged(
 				$routine_id,
@@ -724,17 +733,9 @@ final class FlowRoutines {
 	 * Reconcile the routine registry against the scheduling backend.
 	 *
 	 * Repairs missing routine coverage and cancels orphaned routine actions.
-	 * Boot registration is forced first so the registry is never empty when
-	 * the reconcile algorithm runs — an empty registry would classify every
-	 * pending routine action as an orphan.
-	 *
-	 * A DM-owned reconcile guard ({@see FlowScheduleReconciliationLock}) is
-	 * acquired BEFORE `boot()` runs. Under contention this makes a losing
-	 * caller's cost one option read: it never re-registers the full routine
-	 * set. Extra-Chill/data-machine#3492 was caused by the opposite order —
-	 * `boot()` ran first and only the (much cheaper) registry-level reconcile
-	 * step was guarded, so every concurrent request paid the full boot()
-	 * cost before finding out someone else already held the lock.
+	 * Declare the current schedules before handing off to Agents API so the
+	 * backend does not mistake valid chains for orphans. The substrate
+	 * serializes apply-mode reconciliation; dry runs do not take its lock.
 	 *
 	 * @param bool $apply Repair missing coverage when true; dry-run otherwise.
 	 * @return array<string, mixed> Reconciliation report. A caller that lost
@@ -756,8 +757,11 @@ final class FlowRoutines {
 			);
 		}
 
-		$lock_token = FlowScheduleReconciliationLock::acquire();
-		if ( is_wp_error( $lock_token ) ) {
+		self::boot();
+		$report = WP_Agent_Routine_Registry::reconcile( array( 'dry_run' => ! $apply ) );
+
+		// Keep the ability/CLI report contract without acquiring a second lock.
+		if ( isset( $report['errors']['_lock'] ) ) {
 			return array(
 				'success' => true,
 				'applied' => $apply,
@@ -768,14 +772,6 @@ final class FlowRoutines {
 				'removed' => 0,
 				'errors'  => array(),
 			);
-		}
-
-		try {
-			self::boot();
-
-			$report = WP_Agent_Routine_Registry::reconcile( array( 'dry_run' => ! $apply ) );
-		} finally {
-			FlowScheduleReconciliationLock::release( $lock_token );
 		}
 
 		$enqueued = $report['enqueued'];
@@ -1099,7 +1095,8 @@ final class FlowRoutines {
 	}
 
 	/**
-	 * Unregister a routine, tolerating not-registered.
+	 * Unregister a flow routine, clearing its backend record even if it is
+	 * not declared in the current request.
 	 *
 	 * @param string $routine_id Routine id.
 	 */
@@ -1108,8 +1105,9 @@ final class FlowRoutines {
 			return;
 		}
 
-		$result = WP_Agent_Routine_Registry::unregister( $routine_id );
-		unset( $result );
+		if ( is_wp_error( WP_Agent_Routine_Registry::unregister( $routine_id ) ) ) {
+			WP_Agent_Routine_Registry::backend()?->unregister( $routine_id );
+		}
 	}
 
 	/**
