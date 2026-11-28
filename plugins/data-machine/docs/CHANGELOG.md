@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.207.3] - 2026-11-28
+
+### Fixed
+- adopt Agents API 0.17 and remove the routine-lock workaround
+
 ## [0.207.2] - 2026-11-28
 
 ### Fixed
