@@ -423,5 +423,4 @@ function datamachine_resolve_system_agent_context(): array {
 require_once __DIR__ . '/inc/setup/scaffolding.php';
 require_once __DIR__ . '/inc/setup/site-md.php';
 require_once __DIR__ . '/inc/setup/agents-md.php';
-require_once __DIR__ . '/inc/setup/flow-schedules.php';
 require_once __DIR__ . '/inc/setup/schema.php';
