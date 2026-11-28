@@ -39,6 +39,7 @@ use DataMachineEvents\Core\DuplicateDetection\PreAIEventDedupGate;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\Venue_Taxonomy;
+use DataMachineEvents\Core\VenueSourceAliases;
 use DataMachineEvents\Steps\EventImport\Handlers\Ticketmaster\Ticketmaster;
 use DataMachineEvents\Steps\EventImport\Handlers\Ticketmaster\TicketmasterSettings;
 use DataMachineEvents\Steps\EventImport\Handlers\Ticketmaster\TicketmasterSourceIdentity;
@@ -762,6 +763,83 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( count( $second ), $logs[1]['packets_ready'] );
 		$this->assertSame( 1, $logs[1]['contended_claims'] );
 		$this->failPacket( $first[0]->addTo( array() )[0], 1101 );
+	}
+
+	public function test_legacy_source_url_revision_skips_until_content_changes(): void {
+		$item_id = 'TM-legacy-' . uniqid();
+		$initial = $this->ticketmasterEvent( $item_id, 'Initial Title' );
+		$initial['_embedded']['venues'][0]['id'] = 'legacy-venue';
+
+		$mapped = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $initial );
+		$this->assertSame( $initial['url'], $mapped['source_url'] );
+		unset( $mapped[ VenueSourceAliases::EVENT_FIELD ] );
+		$legacy_revision = hash( 'sha256', (string) wp_json_encode( $mapped, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+		$this->assertNotSame( TicketmasterSourceIdentity::revision( $mapped ), $legacy_revision );
+		$this->assertNotNull( ( new TrackedItems() )->upsert(
+			array(
+				'namespace'       => TicketmasterSourceIdentity::TRACK_NAMESPACE,
+				'item_id'         => $item_id,
+				'item_type'       => 'event',
+				'state'           => TrackedItems::STATE_GENERATED,
+				'source_revision' => $legacy_revision,
+			)
+		) );
+
+		$unchanged = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( array( $initial ) ) ) ) )
+			->get_fetch_data( 1, $this->handlerConfig( '37.7749,-122.4194', 'legacy-unchanged' ), '1211' );
+		$this->assertCount( 0, $unchanged );
+
+		$initial['name'] = 'Updated Title';
+		$changed         = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( array( $initial ) ) ) ) )
+			->get_fetch_data( 1, $this->handlerConfig( '37.7749,-122.4194', 'legacy-changed' ), '1212' );
+		$this->assertCount( 1, $changed );
+		$this->failPacket( $changed[0]->addTo( array() )[0], 1212 );
+	}
+
+	public function test_mapped_revision_input_keys_are_stable(): void {
+		$raw                             = $this->ticketmasterEvent( 'TM-revision-keys', 'Revision Key Test' );
+		$raw['dates']['status']['code']  = 'postponed';
+		$raw['_embedded']['attractions'] = array(
+			array( 'name' => 'Headliner' ),
+			array( 'name' => 'Opener' ),
+		);
+		$event = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $raw );
+
+		// Pin both membership and order: either can change the serialized revision.
+		$content = $event;
+		unset( $content['source_url'], $content[ VenueSourceAliases::EVENT_FIELD ] );
+		$this->assertSame(
+			array(
+				'title',
+				'startDate',
+				'endDate',
+				'startTime',
+				'endTime',
+				'venue',
+				'artist',
+				'organizer',
+				'price',
+				'ticketUrl',
+				'description',
+				'venueAddress',
+				'venueCity',
+				'venueState',
+				'venueZip',
+				'venueCountry',
+				'venuePhone',
+				'venueWebsite',
+				'venueCoordinates',
+				'venueTimezone',
+				'eventStatus',
+				'lineup',
+			),
+			array_keys( $content ),
+			'Review revision compatibility before changing the mapped content keys.'
+		);
+		$this->assertSame(
+			hash( 'sha256', (string) wp_json_encode( $content, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) ),
+			TicketmasterSourceIdentity::revision( $event )
+		);
 	}
 
 	public function test_mutable_future_event_revision_reaches_upsert(): void {

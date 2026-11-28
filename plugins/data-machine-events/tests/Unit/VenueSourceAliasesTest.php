@@ -239,12 +239,17 @@ class VenueSourceAliasesTest extends WP_UnitTestCase {
 		$this->assertSame( self::TM_ALIAS, $engine[ VenueSourceAliases::EVENT_FIELD ] );
 	}
 
-	public function test_source_venue_identity_does_not_change_ticketmaster_revision(): void {
-		$event = $this->map_ticketmaster_event( $this->ticketmaster_api_event() );
-		$without_identity = $event;
-		unset( $without_identity[ VenueSourceAliases::EVENT_FIELD ] );
+	public function test_attribution_and_venue_identity_do_not_change_ticketmaster_revision(): void {
+		$event   = $this->map_ticketmaster_event( $this->ticketmaster_api_event() );
+		$content = $event;
+		unset( $content['source_url'], $content[ VenueSourceAliases::EVENT_FIELD ] );
+		$revision = TicketmasterSourceIdentity::revision( $content );
 
-		$this->assertSame( TicketmasterSourceIdentity::revision( $without_identity ), TicketmasterSourceIdentity::revision( $event ) );
+		$this->assertSame( $revision, TicketmasterSourceIdentity::revision( $event ) );
+
+		$event['source_url']                      = 'https://www.ticketmaster.com/event/other-listing';
+		$event[ VenueSourceAliases::EVENT_FIELD ] = 'ticketmaster:other-venue';
+		$this->assertSame( $revision, TicketmasterSourceIdentity::revision( $event ) );
 	}
 
 	public function test_aliased_ticketmaster_event_is_canonicalized_before_the_ai_packet(): void {

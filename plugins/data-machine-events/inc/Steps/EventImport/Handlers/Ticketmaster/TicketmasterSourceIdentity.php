@@ -22,6 +22,11 @@ class TicketmasterSourceIdentity {
 	public const TRACK_NAMESPACE = 'event_import:ticketmaster';
 	public const CLAIM_TTL       = 3 * DAY_IN_SECONDS;
 
+	private const NON_CONTENT_FIELDS = array(
+		VenueSourceAliases::EVENT_FIELD,
+		'source_url',
+	);
+
 	/**
 	 * Static lifecycle service.
 	 */
@@ -31,18 +36,31 @@ class TicketmasterSourceIdentity {
 	/**
 	 * Build a revision from the mapped fields that EventUpsert can persist.
 	 *
-	 * The source venue identity is routing metadata, not persisted content,
-	 * so it stays out of the hash; adding it must not invalidate every
-	 * tracked revision (#878). A venue rewritten through a source alias does
-	 * change the hash, which reprocesses that event once with the canonical
-	 * venue.
+	 * Exclude the venue routing key (#878) and listing attribution (#4092).
+	 * Canonical venue content and the ticket URL still affect the revision.
 	 *
 	 * @param array $event Standardized event data.
 	 * @return string Source revision hash.
 	 */
 	public static function revision( array $event ): string {
+		foreach ( self::NON_CONTENT_FIELDS as $field ) {
+			unset( $event[ $field ] );
+		}
+
+		return self::hashEvent( $event );
+	}
+
+	/**
+	 * Transitional hash for rows generated after #4085 and before #4092.
+	 * Keep source_url in its original position; only the alias key was excluded.
+	 */
+	public static function legacyRevision( array $event ): string {
 		unset( $event[ VenueSourceAliases::EVENT_FIELD ] );
 
+		return self::hashEvent( $event );
+	}
+
+	private static function hashEvent( array $event ): string {
 		return hash( 'sha256', (string) wp_json_encode( $event, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 	}
 
@@ -54,15 +72,16 @@ class TicketmasterSourceIdentity {
 	 *
 	 * @return bool Whether the revision should be skipped.
 	 */
-	public static function shouldSkip( string $item_id, string $revision, ExecutionContext $context ): bool {
+	public static function shouldSkip( string $item_id, string $revision, string $legacy_revision, ExecutionContext $context ): bool {
 		if ( $context->isDirect() || $context->isStandalone() ) {
 			return false;
 		}
 
-		$tracked = ( new TrackedItems() )->get( self::TRACK_NAMESPACE, $item_id );
-		$skip    = is_array( $tracked )
+		$tracked         = ( new TrackedItems() )->get( self::TRACK_NAMESPACE, $item_id );
+		$stored_revision = (string) ( $tracked['source_revision'] ?? '' );
+		$skip            = is_array( $tracked )
 			&& TrackedItems::STATE_GENERATED === ( $tracked['state'] ?? '' )
-			&& hash_equals( (string) ( $tracked['source_revision'] ?? '' ), $revision );
+			&& ( hash_equals( $stored_revision, $revision ) || hash_equals( $stored_revision, $legacy_revision ) );
 
 		return (bool) apply_filters(
 			'datamachine_should_reprocess_item',
