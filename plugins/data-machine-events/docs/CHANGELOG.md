@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.94.1] - 2026-11-28
+
+### Fixed
+- prevent Ticketmaster revision re-import flood
+
 ## [0.94.0] - 2026-11-28
 
 ### Added
