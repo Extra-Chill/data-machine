@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.207.5] - 2026-11-29
+
+### Changed
+- adopt Agents API 0.18 actors and deferred bootstrap
+
 ## [0.207.4] - 2026-11-29
 
 ### Fixed
