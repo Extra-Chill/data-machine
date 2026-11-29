@@ -20,8 +20,6 @@ use DataMachine\Engine\Bundle\AgentBundleArtifactRebase;
 use WP_Agent_Package_Artifact_Status;
 use DataMachine\Engine\Bundle\AgentBundleArtifactState;
 use DataMachine\Engine\Bundle\AgentBundleLifecycleProjection;
-use DataMachine\Engine\Bundle\AgentBundleUpgradePendingAction;
-use DataMachine\Engine\Bundle\AgentBundleUpgradePlanner;
 use DataMachine\Engine\Bundle\AgentBundleRuntimeDrift;
 use DataMachine\Engine\Bundle\BundleStepIdRemapper;
 use DataMachine\Engine\Bundle\BundleValidationException;
@@ -524,9 +522,9 @@ class AgentBundleCommand extends BaseCommand {
 	 * empty, and agent_config has no bundle header — so `upgrade` matches zero
 	 * artifacts and would insert a full duplicate set. `adopt` is the one-time,
 	 * idempotent bind: it backfills portable_slug on each matched row, writes
-	 * the bundle header, and seeds the ledger from current live state so the
-	 * next `upgrade` diffs cleanly instead of duplicating. Ambiguous name
-	 * collisions are surfaced and refused, never silently mismatched.
+	 * the bundle header, and uses the bundle version as the ledger baseline.
+	 * The next `upgrade` can detect local edits without duplicating artifacts.
+	 * Ambiguous name collisions are surfaced and refused, never silently mismatched.
 	 *
 	 * ## OPTIONS
 	 *
@@ -679,123 +677,6 @@ class AgentBundleCommand extends BaseCommand {
 		return $input;
 	}
 
-	/**
-	 * Build rebased artifact entries for every needs_approval plan row.
-	 *
-	 * @param \DataMachine\Engine\Bundle\AgentBundleUpgradePlan $plan Upgrade plan.
-	 * @param array<string,mixed>                                $bundle Parsed bundle payload.
-	 * @param string                                             $slug Optional agent slug override.
-	 * @param string                                             $policy_name Rebase policy.
-	 * @return array<int,array<string,mixed>>
-	 */
-	private function rebase_locally_modified( \DataMachine\Engine\Bundle\AgentBundleUpgradePlan $plan, array $bundle, string $slug, string $policy_name ): array {
-		$needs_approval = $plan->bucket( 'needs_approval' );
-		if ( empty( $needs_approval ) ) {
-			return array();
-		}
-
-		$agent = $this->resolve_bundle_agent( $bundle, $slug );
-		if ( ! $agent ) {
-			return array();
-		}
-
-		$installed       = AgentBundleArtifactState::installed_for_agent( $agent );
-		$installed_index = array();
-		foreach ( $installed as $row ) {
-			if ( ! is_array( $row ) ) {
-				continue;
-			}
-			$key                     = AgentBundleArtifactExtensions::artifact_key( (string) ( $row['artifact_type'] ?? '' ), (string) ( $row['artifact_id'] ?? '' ) );
-			$installed_index[ $key ] = $row;
-		}
-
-		$current_index = array();
-		foreach ( $this->projection()->current_artifacts( $agent, $installed ) as $artifact ) {
-			$key                   = AgentBundleArtifactExtensions::artifact_key( (string) $artifact['artifact_type'], (string) $artifact['artifact_id'] );
-			$current_index[ $key ] = $artifact;
-		}
-
-		$target_index = array();
-		foreach ( $this->projection()->target_artifacts( $bundle, $agent ) as $artifact ) {
-			$key                  = AgentBundleArtifactExtensions::artifact_key( (string) $artifact['artifact_type'], (string) $artifact['artifact_id'] );
-			$target_index[ $key ] = $artifact;
-		}
-
-		$results = array();
-		foreach ( $needs_approval as $entry ) {
-			$key    = (string) ( $entry['artifact_key'] ?? '' );
-			$target = $target_index[ $key ] ?? null;
-			$local  = $current_index[ $key ] ?? null;
-			if ( ! is_array( $target ) || ! is_array( $local ) ) {
-				continue;
-			}
-
-			// Reconstruct the base payload from the install-time snapshot. New
-			// installs/upgrades persist `installed_payload` on the agent_config
-			// record (see AgentBundler::bundle_artifact_record()) so 3-way merge
-			// has full fidelity. Pre-snapshot rows leave `installed_payload`
-			// missing — burn-in-safe degrades to flagging more fields ambiguous
-			// rather than silently merging without a real base.
-			//
-			// `payload` (no `installed_` prefix) is checked as a back-compat alias
-			// for older test fixtures and any custom writers; new code should use
-			// `installed_payload`.
-			$base_payload  = null;
-			$installed_row = $installed_index[ $key ] ?? null;
-			if ( is_array( $installed_row ) ) {
-				if ( array_key_exists( 'installed_payload', $installed_row ) ) {
-					$base_payload = $installed_row['installed_payload'];
-				} elseif ( array_key_exists( 'payload', $installed_row ) ) {
-					$base_payload = $installed_row['payload'];
-				}
-			}
-
-			$results[] = AgentBundleArtifactRebase::rebase(
-				array(
-					'artifact_type' => (string) $target['artifact_type'],
-					'artifact_id'   => (string) $target['artifact_id'],
-					'source_path'   => (string) ( $target['source_path'] ?? '' ),
-					'base'          => $base_payload,
-					'local'         => $local['payload'] ?? null,
-					'remote'        => $target['payload'] ?? null,
-				),
-				$policy_name
-			);
-		}
-
-		return $results;
-	}
-
-	/**
-	 * Collect rebased artifact keys that can be applied after approval.
-	 *
-	 * @param array<int,array<string,mixed>> $rebased_artifacts Rebase preview entries.
-	 * @return array<int,string>
-	 */
-	private function approved_rebased_artifact_keys( array $rebased_artifacts ): array {
-		$approved = array();
-
-		foreach ( $rebased_artifacts as $artifact ) {
-			if ( ! is_array( $artifact ) || ! empty( $artifact['requires_approval'] ) ) {
-				continue;
-			}
-
-			$key = (string) ( $artifact['artifact_key'] ?? '' );
-			if ( '' === $key ) {
-				$key = AgentBundleArtifactExtensions::artifact_key(
-					(string) ( $artifact['artifact_type'] ?? '' ),
-					(string) ( $artifact['artifact_id'] ?? '' )
-				);
-			}
-
-			if ( '' !== $key ) {
-				$approved[] = $key;
-			}
-		}
-
-		return array_values( array_unique( $approved ) );
-	}
-
 	private function run_install( array $args, array $assoc_args ): void {
 		$bundle            = $this->load_bundle_arg( $args, $assoc_args );
 		$slug              = isset( $assoc_args['slug'] ) ? sanitize_title( (string) $assoc_args['slug'] ) : null;
@@ -813,26 +694,6 @@ class AgentBundleCommand extends BaseCommand {
 			$result['runtime_drift'] = $this->runtime_drifts_for_bundle( $bundle, $agent, $reconcile_runtime ? 'replace_bundle_seed' : 'preserve_existing' );
 		}
 		$this->output( $result, $assoc_args, array( 'success', 'message' ) );
-	}
-
-	private function add_runtime_drift_to_plan( array $plan, array $bundle, string $slug = '', string $decision = 'preserve_existing' ): array {
-		$agent = $this->resolve_bundle_agent( $bundle, $slug );
-		if ( ! $agent ) {
-			return $plan;
-		}
-
-		$drifts = $this->runtime_drifts_for_bundle( $bundle, $agent, $decision );
-		if ( empty( $drifts ) ) {
-			return $plan;
-		}
-
-		$plan['runtime_drift'] = $drifts;
-		foreach ( $drifts as $drift ) {
-			$plan['warnings'][] = $drift;
-		}
-		$plan['counts']['warnings'] = count( $plan['warnings'] ?? array() );
-
-		return $plan;
 	}
 
 	/** @return array<int,array<string,mixed>> */
@@ -1000,27 +861,6 @@ class AgentBundleCommand extends BaseCommand {
 		return $context;
 	}
 
-	private function plan_for_bundle( array $bundle, string $slug = '' ): \DataMachine\Engine\Bundle\AgentBundleUpgradePlan {
-		$agent = $this->resolve_bundle_agent( $bundle, $slug );
-		if ( ! $agent ) {
-			return AgentBundleUpgradePlanner::plan(
-				array(),
-				array(),
-				$this->projection()->target_artifacts( $bundle ),
-				$this->bundle_summary( $bundle, $slug )
-			);
-		}
-
-		$installed = AgentBundleArtifactState::installed_for_agent( $agent );
-
-		return AgentBundleUpgradePlanner::plan(
-			$installed,
-			$this->projection()->current_artifacts( $agent, $installed ),
-			$this->projection()->target_artifacts( $bundle, $agent ),
-			$this->bundle_summary( $bundle, $slug )
-		);
-	}
-
 	private function resolve_bundle_agent( array $bundle, string $slug = '' ): ?array {
 		$target = '' !== $slug ? sanitize_title( $slug ) : sanitize_title( (string) ( $bundle['agent']['agent_slug'] ?? '' ) );
 		if ( '' === $target ) {
@@ -1028,27 +868,6 @@ class AgentBundleCommand extends BaseCommand {
 		}
 
 		return $this->agents()->get_by_slug( $target );
-	}
-
-	private function resolve_installed_agent( string $slug ): ?array {
-		$slug = sanitize_title( $slug );
-		if ( '' === $slug ) {
-			return null;
-		}
-
-		$agent = $this->agents()->get_by_slug( $slug );
-		if ( $agent && ! empty( $agent['agent_config']['datamachine_bundle']['bundle_slug'] ) ) {
-			return $agent;
-		}
-
-		foreach ( $this->agents()->get_all() as $candidate ) {
-			$bundle = $candidate['agent_config']['datamachine_bundle'] ?? array();
-			if ( sanitize_title( (string) ( $bundle['bundle_slug'] ?? '' ) ) === $slug ) {
-				return $candidate;
-			}
-		}
-
-		return null;
 	}
 
 	protected function installed_status( array $agent ): array {
@@ -1083,9 +902,6 @@ class AgentBundleCommand extends BaseCommand {
 
 		$classified = array();
 		foreach ( $installed as $record ) {
-			if ( ! is_array( $record ) ) {
-				continue;
-			}
 			$key                    = AgentBundleArtifactExtensions::artifact_key( (string) ( $record['artifact_type'] ?? '' ), (string) ( $record['artifact_id'] ?? '' ) );
 			$current_hash           = isset( $current[ $key ] ) ? WP_Agent_Package_Artifact_Hasher::hash( $current[ $key ]['payload'] ?? null ) : null;
 			$record['current_hash'] = $current_hash;
