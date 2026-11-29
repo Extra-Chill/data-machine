@@ -1588,11 +1588,14 @@ abstract class BaseAuthProvider {
 			return null;
 		}
 
-		// Warn if WordPress is using default salts (insecure but functional).
-		if ( 'put your unique phrase here' === $salt ) {
+		// wp_salt() returns resolved material, even when the config uses placeholders.
+		$auth_key  = defined( 'AUTH_KEY' ) ? (string) AUTH_KEY : '';
+		$auth_salt = defined( 'AUTH_SALT' ) ? (string) AUTH_SALT : '';
+		if ( '' === $auth_key || '' === $auth_salt || 'put your unique phrase here' === $auth_key || 'put your unique phrase here' === $auth_salt ) {
 			$this->log_encryption_error(
-				'wp_salt(\'auth\') returns the WordPress default. '
-				. 'Set unique AUTH_KEY and AUTH_SALT in wp-config.php for proper security.'
+				'AUTH_KEY or AUTH_SALT is missing, empty, or still set to the WordPress placeholder. '
+				. 'Encryption keys can depend on database-stored salts, and database restores that change those salts can make stored credentials unreadable. '
+				. 'Set unique AUTH_KEY and AUTH_SALT in wp-config.php and re-authenticate affected connections after changing them.'
 			);
 		}
 
