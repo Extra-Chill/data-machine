@@ -840,7 +840,7 @@ class ProcessedItems extends BaseRepository {
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Dynamic identifier is prepared with %i; every value uses a typed placeholder.
 		$result = $this->wpdb->query( $query );
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
-		return $result;
+		return false === $result ? false : (int) $result;
 	}
 
 	/**
@@ -1110,6 +1110,20 @@ class ProcessedItems extends BaseRepository {
 	}
 
 	/**
+	 * LIKE pattern matching every flow_step_id (`{pipeline_step_id}_{flow_id}`) of one flow.
+	 *
+	 * The `_` separator is escaped so flow 8 does not also match flows 18 or 858.
+	 *
+	 * @param int|string $flow_id Flow ID.
+	 * @return string
+	 */
+	public static function flow_step_id_pattern_for_flow( $flow_id ): string {
+		global $wpdb;
+
+		return '%' . $wpdb->esc_like( '_' . (int) $flow_id );
+	}
+
+	/**
 	 * Delete processed items based on various criteria.
 	 *
 	 * Provides flexible deletion of processed items by job_id, flow_id,
@@ -1151,13 +1165,13 @@ class ProcessedItems extends BaseRepository {
 
 		// Handle flow_id (needs LIKE query since flow_step_id contains it)
 		if ( ! empty( $criteria['flow_id'] ) && empty( $criteria['flow_step_id'] ) ) {
-			$pattern = '%_' . $criteria['flow_id'];
+			$pattern = self::flow_step_id_pattern_for_flow( $criteria['flow_id'] );
 			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- uses %i identifier placeholder; WPCS does not recognize %i (false positive).
 			$result = $this->wpdb->query( $this->wpdb->prepare( 'DELETE FROM %i WHERE flow_step_id LIKE %s', $this->table_name, $pattern ) );
 			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 		} elseif ( ! empty( $criteria['pipeline_step_id'] ) && empty( $criteria['flow_step_id'] ) ) {
 			// Handle pipeline_step_id (delete processed items for this pipeline step across all flows)
-			$pattern = $criteria['pipeline_step_id'] . '_%';
+			$pattern = $this->wpdb->esc_like( $criteria['pipeline_step_id'] . '_' ) . '%';
 			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- uses %i identifier placeholder; WPCS does not recognize %i (false positive).
 			$result = $this->wpdb->query( $this->wpdb->prepare( 'DELETE FROM %i WHERE flow_step_id LIKE %s', $this->table_name, $pattern ) );
 			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
@@ -1182,9 +1196,7 @@ class ProcessedItems extends BaseRepository {
 
 			// Build IN clause for multiple flow IDs
 			$flow_patterns = array_map(
-				function ( $flow_id ) {
-					return '%_' . $flow_id;
-				},
+				array( self::class, 'flow_step_id_pattern_for_flow' ),
 				$flow_ids
 			);
 

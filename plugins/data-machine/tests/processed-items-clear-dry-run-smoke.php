@@ -47,6 +47,13 @@ function add_action( string $hook, callable $callback ): void {}
 class ProcessedItemsClearSmokeDatabase {
 	public string $prefix = 'wp_';
 
+	/** Processed flow_step_ids (`{pipeline_step_id}_{flow_id}`). */
+	private array $flow_step_ids = array( 'ps1_858', 'ps2_858', 'ps1_859', 'ps1_58' );
+
+	public function esc_like( string $text ): string {
+		return addcslashes( $text, '_%\\' );
+	}
+
 	public function prepare( string $sql, ...$values ): array {
 		return array( $sql, $values );
 	}
@@ -59,6 +66,7 @@ class ProcessedItemsClearSmokeDatabase {
 
 		$ids = match ( $values[1] ) {
 			12 => array( 858, 859 ),
+			5 => array( 58 ),
 			99 => array(),
 			default => throw new RuntimeException( 'Unexpected pipeline.' ),
 		};
@@ -79,16 +87,33 @@ class ProcessedItemsClearSmokeDatabase {
 			throw new RuntimeException( 'Unexpected count table.' );
 		}
 
+		if ( preg_match( '/^SELECT COUNT\(\*\) FROM %i WHERE \(?flow_step_id LIKE %s( OR flow_step_id LIKE %s)*\)?$/', rtrim( $sql ) ) ) {
+			return count( array_filter( $this->flow_step_ids, fn ( string $id ): bool => (bool) array_filter( $values, fn ( string $pattern ): bool => self::mysql_like( $id, $pattern ) ) ) );
+		}
+
 		return match ( array( rtrim( $sql ), $values ) ) {
-			array( 'SELECT COUNT(*) FROM %i WHERE flow_step_id LIKE %s', array( '%_858' ) ) => 2,
-			array( 'SELECT COUNT(*) FROM %i WHERE (flow_step_id LIKE %s OR flow_step_id LIKE %s)', array( '%_858', '%_859' ) ) => 3,
 			array( 'SELECT COUNT(*) FROM %i WHERE source_type = %s', array( 'rss' ) ) => 4,
 			array( 'SELECT COUNT(*) FROM %i WHERE processed_timestamp >= %s AND processed_timestamp <= %s', array( '2025-01-01', '2025-02-01' ) ) => 5,
 			array( 'SELECT COUNT(*) FROM %i', array() ) => 6,
-			array( 'SELECT COUNT(*) FROM %i WHERE flow_step_id LIKE %s', array( '%_999' ) ),
 			array( 'SELECT COUNT(*) FROM %i WHERE 1 = 0', array() ) => 0,
 			default => throw new RuntimeException( 'Unexpected count scope: ' . $sql ),
 		};
+	}
+
+	/** MySQL LIKE semantics: `%` any run, `_` one character, backslash escapes. */
+	private static function mysql_like( string $value, string $pattern ): bool {
+		$regex = preg_replace_callback(
+			'/\\\\(.)|(%)|(_)|(.)/s',
+			static fn ( array $m ): string => match ( true ) {
+				'' !== $m[1] => preg_quote( $m[1], '/' ),
+				isset( $m[2] ) && '' !== $m[2] => '.*',
+				isset( $m[3] ) && '' !== $m[3] => '.',
+				default => preg_quote( $m[4], '/' ),
+			},
+			$pattern
+		);
+
+		return 1 === preg_match( '/^' . $regex . '$/s', $value );
 	}
 
 	public function query( array $query ): never {
@@ -100,7 +125,9 @@ $wpdb    = new ProcessedItemsClearSmokeDatabase();
 $command = new ProcessedItemsCommand();
 $cases   = array(
 	array( array( 'flow' => '858' ), 2 ),
+	array( array( 'flow' => '58' ), 1 ),
 	array( array( 'pipeline' => '12' ), 3 ),
+	array( array( 'pipeline' => '5' ), 1 ),
 	array( array( 'handler' => 'rss' ), 4 ),
 	array(
 		array(

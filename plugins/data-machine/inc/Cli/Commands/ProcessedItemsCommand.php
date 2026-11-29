@@ -104,7 +104,7 @@ class ProcessedItemsCommand extends BaseCommand {
 		if ( null !== $pipeline_filter ) {
 			// flow_step_id always begins with the pipeline_id followed by an underscore.
 			$where_clauses[] = 'flow_step_id LIKE %s';
-			$prepare_args[]  = $wpdb->esc_like( (string) $pipeline_filter ) . '_%';
+			$prepare_args[]  = $wpdb->esc_like( $pipeline_filter . '_' ) . '%';
 		}
 
 		$where_sql = ! empty( $where_clauses ) ? 'WHERE ' . implode( ' AND ', $where_clauses ) : '';
@@ -366,7 +366,7 @@ class ProcessedItemsCommand extends BaseCommand {
 
 		if ( $flow_id ) {
 			$where_parts[] = 'flow_step_id LIKE %s';
-			$values[]      = '%_' . $flow_id;
+			$values[]      = ProcessedItems::flow_step_id_pattern_for_flow( $flow_id );
 		}
 
 		if ( $pipeline_id ) {
@@ -382,7 +382,7 @@ class ProcessedItemsCommand extends BaseCommand {
 			$flow_patterns = array();
 			foreach ( $flows as $flow ) {
 				$flow_patterns[] = 'flow_step_id LIKE %s';
-				$values[]        = '%_' . $flow['flow_id'];
+				$values[]        = ProcessedItems::flow_step_id_pattern_for_flow( $flow['flow_id'] );
 			}
 			$where_parts[] = empty( $flow_patterns ) ? '1 = 0' : '(' . implode( ' OR ', $flow_patterns ) . ')';
 		}
@@ -514,7 +514,7 @@ class ProcessedItemsCommand extends BaseCommand {
 
 		if ( $flow_id ) {
 			$where_extra = ' AND pi.flow_step_id LIKE %s';
-			$values[]    = '%_' . (int) $flow_id;
+			$values[]    = ProcessedItems::flow_step_id_pattern_for_flow( $flow_id );
 		}
 
 		// Count orphans.
