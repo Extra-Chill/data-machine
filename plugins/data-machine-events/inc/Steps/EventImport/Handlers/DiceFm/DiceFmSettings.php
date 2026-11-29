@@ -45,6 +45,25 @@ class DiceFmSettings {
 			),
 		);
 
+		$limit_fields = array(
+			'max_items'    => array(
+				'type'        => 'number',
+				'label'       => __( 'Max Events Per Run', 'data-machine-events' ),
+				'description' => __( 'Maximum new events sent downstream per run, nearest dates first. Large cities drain their backlog over several runs. 0 = unlimited.', 'data-machine-events' ),
+				'default'     => DiceFm::DEFAULT_MAX_ITEMS,
+				'min'         => 0,
+				'required'    => false,
+			),
+			'horizon_days' => array(
+				'type'        => 'number',
+				'label'       => __( 'Horizon (days)', 'data-machine-events' ),
+				'description' => __( 'Only fetch events starting within this many days. 0 = every upcoming event the source offers (bounded by the page cap).', 'data-machine-events' ),
+				'default'     => 0,
+				'min'         => 0,
+				'required'    => false,
+			),
+		);
+
 		$filter_fields = array(
 			'search'           => array(
 				'type'        => 'text',
@@ -62,7 +81,7 @@ class DiceFmSettings {
 			),
 		);
 
-		return array_merge( $handler_fields, $filter_fields );
+		return array_merge( $handler_fields, $limit_fields, $filter_fields );
 	}
 
 	/**
@@ -77,6 +96,8 @@ class DiceFmSettings {
 			'country'          => sanitize_text_field( $raw_settings['country'] ?? '' ),
 			'search'           => sanitize_text_field( $raw_settings['search'] ?? '' ),
 			'exclude_keywords' => sanitize_text_field( $raw_settings['exclude_keywords'] ?? '' ),
+			'max_items'        => absint( $raw_settings['max_items'] ?? DiceFm::DEFAULT_MAX_ITEMS ),
+			'horizon_days'     => absint( $raw_settings['horizon_days'] ?? 0 ),
 		);
 	}
 
@@ -101,6 +122,8 @@ class DiceFmSettings {
 			'country'          => 'United States',
 			'search'           => '',
 			'exclude_keywords' => '',
+			'max_items'        => DiceFm::DEFAULT_MAX_ITEMS,
+			'horizon_days'     => 0,
 		);
 	}
 }

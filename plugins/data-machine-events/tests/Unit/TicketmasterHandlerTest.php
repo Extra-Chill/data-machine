@@ -1444,8 +1444,9 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 
 	public static function truncatedQueryModes(): array {
 		return array(
+			// Geo mode splits over-cap queries into date windows instead (#4108);
+			// see TicketmasterGeoWindowTest.
 			'artist' => array( true ),
-			'geo'    => array( false ),
 		);
 	}
 
