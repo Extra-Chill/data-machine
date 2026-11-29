@@ -104,7 +104,7 @@ class ProcessedItemsCommand extends BaseCommand {
 		if ( null !== $pipeline_filter ) {
 			// flow_step_id always begins with the pipeline_id followed by an underscore.
 			$where_clauses[] = 'flow_step_id LIKE %s';
-			$prepare_args[]  = $wpdb->esc_like( (string) $pipeline_filter ) . '_%';
+			$prepare_args[]  = $wpdb->esc_like( $pipeline_filter . '_' ) . '%';
 		}
 
 		$where_sql = ! empty( $where_clauses ) ? 'WHERE ' . implode( ' AND ', $where_clauses ) : '';
@@ -264,8 +264,6 @@ class ProcessedItemsCommand extends BaseCommand {
 	 * @subcommand clear
 	 */
 	public function clear( array $args, array $assoc_args ): void {
-		global $wpdb;
-
 		$pipeline_id  = $assoc_args['pipeline'] ?? null;
 		$flow_id      = $assoc_args['flow'] ?? null;
 		$handler      = $assoc_args['handler'] ?? null;
@@ -282,21 +280,35 @@ class ProcessedItemsCommand extends BaseCommand {
 			return;
 		}
 
-		// If --handler or date filters are used, go direct to DB.
-		// Otherwise use the abilities API for pipeline/flow clearing.
+		// Handler, date, and all scopes use the filtered query path.
 		if ( $handler || $after || $before || $clear_all ) {
 			$this->clear_with_filters( $assoc_args );
 			return;
 		}
 
-		// Legacy path: pipeline or flow via abilities.
+		// For pipeline-only and flow-only clears, validate the same target for preview and deletion.
 		if ( $pipeline_id && $flow_id ) {
 			WP_CLI::error( 'Specify either --pipeline or --flow, not both.' );
 			return;
 		}
 
 		$clear_type = $pipeline_id ? 'pipeline' : 'flow';
-		$target_id  = (int) ( $pipeline_id ?? $flow_id );
+		$target_id  = (int) ( $pipeline_id ? $pipeline_id : $flow_id );
+
+		if ( $dry_run ) {
+			if ( 0 === $target_id ) {
+				WP_CLI::error( 'Target ID is required and must be an integer.' );
+				return;
+			}
+
+			$this->clear_with_filters(
+				array(
+					$clear_type => $target_id,
+					'dry-run'   => true,
+				)
+			);
+			return;
+		}
 
 		if ( ! $skip_confirm ) {
 			WP_CLI::confirm(
@@ -325,7 +337,7 @@ class ProcessedItemsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Clear processed items using handler/date filters via direct DB queries.
+	 * Preview or clear processed items using scoped DB queries.
 	 *
 	 * @param array $assoc_args CLI associative args.
 	 */
@@ -354,7 +366,7 @@ class ProcessedItemsCommand extends BaseCommand {
 
 		if ( $flow_id ) {
 			$where_parts[] = 'flow_step_id LIKE %s';
-			$values[]      = '%_' . $flow_id;
+			$values[]      = ProcessedItems::flow_step_id_pattern_for_flow( $flow_id );
 		}
 
 		if ( $pipeline_id ) {
@@ -362,7 +374,7 @@ class ProcessedItemsCommand extends BaseCommand {
 			$db_flows = new \DataMachine\Core\Database\Flows\Flows();
 			$flows    = $db_flows->get_flows_for_pipeline( (int) $pipeline_id );
 
-			if ( empty( $flows ) ) {
+			if ( empty( $flows ) && ! $dry_run ) {
 				WP_CLI::error( sprintf( 'No flows found for pipeline %s.', $pipeline_id ) );
 				return;
 			}
@@ -370,9 +382,9 @@ class ProcessedItemsCommand extends BaseCommand {
 			$flow_patterns = array();
 			foreach ( $flows as $flow ) {
 				$flow_patterns[] = 'flow_step_id LIKE %s';
-				$values[]        = '%_' . $flow['flow_id'];
+				$values[]        = ProcessedItems::flow_step_id_pattern_for_flow( $flow['flow_id'] );
 			}
-			$where_parts[] = '(' . implode( ' OR ', $flow_patterns ) . ')';
+			$where_parts[] = empty( $flow_patterns ) ? '1 = 0' : '(' . implode( ' OR ', $flow_patterns ) . ')';
 		}
 
 		if ( $after ) {
@@ -398,7 +410,7 @@ class ProcessedItemsCommand extends BaseCommand {
 		$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i {$where_sql}", ...$values ) );
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
-		if ( 0 === $count ) {
+		if ( 0 === $count && ! $dry_run ) {
 			WP_CLI::log( 'No processed items match the criteria.' );
 			return;
 		}
@@ -502,7 +514,7 @@ class ProcessedItemsCommand extends BaseCommand {
 
 		if ( $flow_id ) {
 			$where_extra = ' AND pi.flow_step_id LIKE %s';
-			$values[]    = '%_' . (int) $flow_id;
+			$values[]    = ProcessedItems::flow_step_id_pattern_for_flow( $flow_id );
 		}
 
 		// Count orphans.
