@@ -20,15 +20,17 @@ class MediaLibraryImporter {
 		}
 
 		// WordPress creates the attachment and generates its metadata and sub-sizes.
-		return self::withTemporaryCopy(
+		$result = self::withTemporaryCopy(
 			$source,
 			static fn( array $file ) => media_handle_sideload( $file, $post_id )
 		);
+
+		return is_wp_error( $result ) ? $result : (int) $result;
 	}
 
 	/** Copy a legacy attachment's file into uploads, keeping its ID and references. */
 	public static function rehomeAttachment( int $attachment_id, string $source ): true|WP_Error {
-		return self::withTemporaryCopy(
+		$result = self::withTemporaryCopy(
 			$source,
 			static function ( array $file ) use ( $attachment_id ): true|WP_Error {
 				$upload = wp_handle_sideload( $file, array( 'test_form' => false ) );
@@ -45,6 +47,8 @@ class MediaLibraryImporter {
 				return true;
 			}
 		);
+
+		return is_wp_error( $result ) ? $result : true;
 	}
 
 	/** Run a sideload on a unique temporary copy, cleaning up on success or failure. */

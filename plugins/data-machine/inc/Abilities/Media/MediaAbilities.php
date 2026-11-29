@@ -351,7 +351,7 @@ class MediaAbilities {
 	 */
 	private function uploadFromUrl( string $url, string $filename, array $input ): array {
 		if ( empty( $filename ) ) {
-			$filename = basename( wp_parse_url( $url, PHP_URL_PATH ) );
+			$filename = basename( (string) wp_parse_url( $url, PHP_URL_PATH ) );
 			if ( empty( $filename ) ) {
 				$filename = 'media-' . time();
 			}
