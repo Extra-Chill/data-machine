@@ -13,6 +13,12 @@ The current install path creates 16 named tables. Agent identity tables use `$wp
 
 The detailed sections below explain the primary product tables. The implementations under `inc/Core/Database/` and `inc/Engine/AI/Actions/PendingActionStore.php` define tables not expanded here.
 
+## Multisite deletion and orphan cleanup
+
+When Data Machine is loaded during permanent site deletion, WordPress drops its site-scoped tables along with the site's core tables. Shared agent identity tables are not included, even when the site's prefix is the network base prefix.
+
+Tables orphaned before this fix are not dropped automatically. To reconcile them, back up the database, then use `wp db tables --all-tables` to inventory the physical tables. Compare the numbered site prefixes with the blog IDs in the network's `blogs` table (check all networks if they share the database). Only after confirming that the site ID has no row and the tables are no longer needed, drop the reviewed Data Machine tables by exact name with `wp db query` and `DROP TABLE IF EXISTS`. Do not drop a whole prefix or include tables owned by other plugins.
+
 ## Core Tables
 
 ### `wp_datamachine_pipelines`
