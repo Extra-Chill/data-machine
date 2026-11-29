@@ -524,9 +524,9 @@ class AgentBundleCommand extends BaseCommand {
 	 * empty, and agent_config has no bundle header — so `upgrade` matches zero
 	 * artifacts and would insert a full duplicate set. `adopt` is the one-time,
 	 * idempotent bind: it backfills portable_slug on each matched row, writes
-	 * the bundle header, and seeds the ledger from current live state so the
-	 * next `upgrade` diffs cleanly instead of duplicating. Ambiguous name
-	 * collisions are surfaced and refused, never silently mismatched.
+	 * the bundle header, and uses the bundle version as the ledger baseline.
+	 * The next `upgrade` can detect local edits without duplicating artifacts.
+	 * Ambiguous name collisions are surfaced and refused, never silently mismatched.
 	 *
 	 * ## OPTIONS
 	 *
