@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.94.2] - 2026-11-29
+
+### Fixed
+- pin leaflet.markercluster to 1.x to restore the frontend build
+- paginate Dice.fm imports and window Ticketmaster geo queries
+
 ## [0.94.1] - 2026-11-28
 
 ### Fixed
