@@ -144,6 +144,7 @@ class AgentMaterializer {
 	 * Reconcile registered definitions against the `datamachine_agents` table.
 	 *
 	 * For each registered slug:
+	 *   - Persisted projection or default opt-out -> skip materialization
 	 *   - Row already exists -> leave it alone (mutable fields are DB-owned)
 	 *   - Row missing        -> resolve owner, create row, bootstrap access,
 	 *                          ensure agent directory, scaffold memory files
@@ -173,7 +174,7 @@ class AgentMaterializer {
 
 		foreach ( $definitions as $slug => $def ) {
 			$meta = is_array( $def['meta'] ?? null ) ? $def['meta'] : array();
-			if ( false === ( $meta['datamachine_default_materialization'] ?? true ) ) {
+			if ( 'persisted-agent' === ( $meta['source_type'] ?? null ) || false === ( $meta['datamachine_default_materialization'] ?? true ) ) {
 				$summary['definition_only'][] = $slug;
 				continue;
 			}
