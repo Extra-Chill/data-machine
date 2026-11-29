@@ -78,8 +78,8 @@ class AgentIdentityStoreAdapter implements WP_Agent_Identity_Store {
 		// Only declarative definitions can create missing identities. A registry
 		// projection of a persisted row is not a template for other scopes.
 		// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
-		$agent = \wp_get_agent( $scope->agent_slug );
-		if ( null === $agent ) {
+		$agent = wp_has_agent( $scope->agent_slug ) ? wp_get_agent( $scope->agent_slug ) : null;
+		if ( ! $agent instanceof \WP_Agent ) {
 			throw new \InvalidArgumentException(
 				sprintf( 'Cannot materialize unregistered agent "%s".', esc_html( $scope->agent_slug ) )
 			);
