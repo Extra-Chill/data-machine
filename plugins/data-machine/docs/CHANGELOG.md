@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.207.4] - 2026-11-29
+
+### Fixed
+- keep published featured images out of flow storage
+
 ## [0.207.3] - 2026-11-28
 
 ### Fixed
