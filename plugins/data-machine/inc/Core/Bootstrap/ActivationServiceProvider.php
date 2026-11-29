@@ -86,6 +86,13 @@ final class ActivationServiceProvider {
 	 * @param bool $network_wide Whether activation is network-wide.
 	 */
 	public static function activate( bool $network_wide = false ): void {
+		// Table classes implement Agents API contracts, which exist only once the
+		// selected Agents API copy boots. Activation before plugins_loaded waits for it.
+		if ( ! did_action( 'agents_api_loaded' ) ) {
+			add_action( 'agents_api_loaded', static fn() => self::activate( $network_wide ) );
+			return;
+		}
+
 		self::create_network_agent_tables();
 
 		if ( is_multisite() && $network_wide ) {
