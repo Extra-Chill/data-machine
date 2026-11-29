@@ -354,12 +354,12 @@ final class AgentBundleAbilityService {
 			$old_pipeline_id = (int) ( $bundle_pipeline['original_id'] ?? 0 );
 
 			$pipeline_id_map[ $old_pipeline_id ] = $live_id;
-			$bundle_pipeline['pipeline_config'] = BundleStepIdRemapper::remap_pipeline_step_ids(
+			$bundle_pipeline['pipeline_config']  = BundleStepIdRemapper::remap_pipeline_step_ids(
 				is_array( $bundle_pipeline['pipeline_config'] ?? null ) ? $bundle_pipeline['pipeline_config'] : array(),
 				$old_pipeline_id,
 				$live_id
 			);
-			$installed_payloads[] = AgentBundleArtifactPayloads::pipeline_payload( $bundle_pipeline, $slug_key );
+			$installed_payloads[]                = AgentBundleArtifactPayloads::pipeline_payload( $bundle_pipeline, $slug_key );
 
 			$matched[] = array(
 				'artifact_type'  => 'pipeline',
@@ -472,15 +472,15 @@ final class AgentBundleAbilityService {
 				continue;
 			}
 
-			$live_id                   = (int) ( $live['flow_id'] ?? 0 );
+			$live_id                    = (int) ( $live['flow_id'] ?? 0 );
 			$bundle_flow['flow_config'] = BundleStepIdRemapper::remap_flow_step_ids(
 				is_array( $bundle_flow['flow_config'] ?? null ) ? $bundle_flow['flow_config'] : array(),
 				$old_pipeline_id,
 				$live_pipeline,
 				$live_id
 			);
-			$installed_payload    = AgentBundleArtifactPayloads::flow_payload( $bundle_flow, $slug_key );
-			$installed_payloads[] = $installed_payload;
+			$installed_payload          = AgentBundleArtifactPayloads::flow_payload( $bundle_flow, $slug_key );
+			$installed_payloads[]       = $installed_payload;
 
 			// Compare the same tracked fields as upgrade, excluding live runtime overlays.
 			$matched[] = array(
@@ -800,9 +800,6 @@ final class AgentBundleAbilityService {
 		$installed       = AgentBundleArtifactState::installed_for_agent( $agent );
 		$installed_index = array();
 		foreach ( $installed as $row ) {
-			if ( ! is_array( $row ) ) {
-				continue;
-			}
 			$key                     = AgentBundleArtifactExtensions::artifact_key( (string) ( $row['artifact_type'] ?? '' ), (string) ( $row['artifact_id'] ?? '' ) );
 			$installed_index[ $key ] = $row;
 		}

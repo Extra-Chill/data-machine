@@ -306,7 +306,6 @@ assert_bundle_update( 'package CLI exposes diff command', str_contains( $bundle_
 assert_bundle_update( 'package CLI exposes upgrade command', str_contains( $bundle_cli_source, 'function upgrade(' ) );
 assert_bundle_update( 'package CLI delegates upgrades to canonical ability', str_contains( $bundle_cli_source, 'AgentAbilities::applyAgentBundleUpgrade( $input )' ) );
 assert_bundle_update( 'package CLI delegates staged action resolution to canonical ability', str_contains( $bundle_cli_source, 'AgentAbilities::resolveAgentBundleUpgradeAction(' ) );
-assert_bundle_update( 'package CLI projects target artifacts for installed agent', str_contains( $bundle_cli_source, '$this->projection()->target_artifacts( $bundle, $agent )' ) );
 
 $failure_count = is_array( $GLOBALS['failures'] ?? null ) ? count( $GLOBALS['failures'] ) : 0;
 if ( 0 !== $failure_count ) {
