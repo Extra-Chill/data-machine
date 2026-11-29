@@ -543,6 +543,23 @@ class PermissionHelper {
 			);
 	}
 
+	/** Set agent context for a trusted background job, not a user session. */
+	public static function set_system_agent_context( int $agent_id, int $owner_id ): void {
+		$request_context = wp_doing_cron()
+			? WP_Agent_Execution_Principal::REQUEST_CONTEXT_CRON
+			: ( defined( 'WP_CLI' ) && WP_CLI ? WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI : WP_Agent_Execution_Principal::REQUEST_CONTEXT_RUNTIME );
+		self::set_agent_context( $agent_id, $owner_id, null, null, $request_context );
+		self::$execution_principal = new WP_Agent_Execution_Principal(
+			$owner_id,
+			(string) $agent_id,
+			WP_Agent_Execution_Principal::AUTH_SOURCE_SYSTEM,
+			$request_context,
+			capability_ceiling: self::$capability_ceiling,
+			actor_type: 'system_task',
+			actor_key: (string) $agent_id
+		);
+	}
+
 	/**
 	 * Execute a callback in a temporary agent principal context.
 	 *

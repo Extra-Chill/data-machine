@@ -44,6 +44,8 @@ use AgentsAPI\AI\Approvals\WP_Agent_Approval_Decision;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Handler;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Status;
+use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
+use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\PermissionHelper;
 
 defined( 'ABSPATH' ) || exit;
@@ -143,10 +145,9 @@ class ResolvePendingActionAbility {
 	public static function execute( array $input ): array|\WP_Error {
 		$action_id      = isset( $input['action_id'] ) ? sanitize_text_field( $input['action_id'] ) : '';
 		$decision_value = isset( $input['decision'] ) ? sanitize_text_field( $input['decision'] ) : '';
-		$resolver       = isset( $input['resolver'] ) ? sanitize_text_field( (string) $input['resolver'] ) : self::resolver_from_current_user();
 
-		if ( '' === $action_id || '' === $decision_value || '' === $resolver ) {
-			return new \WP_Error( 'pending_action_input_required', 'action_id, decision, and resolver are required.', array( 'status' => 400 ) );
+		if ( '' === $action_id || '' === $decision_value ) {
+			return new \WP_Error( 'pending_action_input_required', 'action_id and decision are required.', array( 'status' => 400 ) );
 		}
 
 		$context = isset( $input['context'] ) && is_array( $input['context'] ) ? $input['context'] : array();
@@ -159,7 +160,6 @@ class ResolvePendingActionAbility {
 			array(
 				'action_id' => $action_id,
 				'decision'  => $decision_value,
-				'resolver'  => $resolver,
 				'payload'   => isset( $input['payload'] ) && is_array( $input['payload'] ) ? $input['payload'] : array(),
 				'context'   => $context,
 			)
@@ -215,10 +215,11 @@ class ResolvePendingActionAbility {
 	 * This is the internal adapter target used by the canonical Agents API
 	 * resolver. Public Data Machine clients should call the Agents API ability.
 	 *
-	 * @param array $input { action_id, decision, resolver, payload, context }.
+	 * @param array $input { action_id, decision, payload, context }.
+	 * @param WP_Agent_Resolution_Actor $actor Authenticated resolver provenance.
 	 * @return array
 	 */
-	public static function resolve_with_datamachine_handlers( array $input ): array {
+	public static function resolve_with_datamachine_handlers( array $input, WP_Agent_Resolution_Actor $actor ): array {
 		$action_id      = isset( $input['action_id'] ) ? sanitize_text_field( $input['action_id'] ) : '';
 		$decision_value = isset( $input['decision'] ) ? sanitize_text_field( $input['decision'] ) : '';
 
@@ -232,7 +233,7 @@ class ResolvePendingActionAbility {
 		$origin_blog_id  = self::originBlogIdFromInput( $input );
 		$current_blog_id = function_exists( 'get_current_blog_id' ) ? (int) get_current_blog_id() : 0;
 		if ( empty( $input['_origin_routed'] ) && $origin_blog_id > 0 && $origin_blog_id !== $current_blog_id ) {
-			return self::resolveAtOrigin( $input, $origin_blog_id );
+			return self::resolveAtOrigin( $input, $origin_blog_id, $actor );
 		}
 
 		$decision = self::approvalDecisionFromValue( $decision_value );
@@ -276,13 +277,21 @@ class ResolvePendingActionAbility {
 		}
 
 		$kind             = (string) ( $payload['kind'] ?? '' );
-		$user_id          = get_current_user_id();
+		$user_id          = $actor->acting_user_id;
 		$apply_input      = isset( $payload['apply_input'] ) && is_array( $payload['apply_input'] ) ? $payload['apply_input'] : array();
 		$resolver_payload = isset( $input['payload'] ) && is_array( $input['payload'] ) ? $input['payload'] : array();
 		$resolver_context = isset( $input['context'] ) && is_array( $input['context'] ) ? $input['context'] : array();
-		$resolver         = isset( $input['resolver'] ) ? sanitize_text_field( $input['resolver'] ) : self::resolver_from_current_user();
-		$resolver_context = array_merge( $resolver_context, array( 'resolver' => $resolver ) );
-		$pending_action   = PendingActionStore::get_action( $action_id );
+		$resolver         = null !== $actor->actor_key ? $actor->actor_type . ':' . $actor->actor_key : 'user:' . $actor->acting_user_id;
+		$audit_metadata   = array( 'actor' => $actor->to_array() );
+
+		$resolver_context['resolver'] = $resolver;
+		unset( $resolver_context['resolution_transport'] );
+		if ( SignPendingActionResolutionAbility::AUTH_SOURCE === $actor->auth_source ) {
+			$resolver_context['resolution_transport'] = 'signed_url';
+		} elseif ( WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI === $actor->request_context ) {
+			$resolver_context['resolution_transport'] = 'cli';
+		}
+		$pending_action = PendingActionStore::get_action( $action_id );
 
 		if ( '' === $kind ) {
 			PendingActionStore::delete( $action_id );
@@ -295,7 +304,7 @@ class ResolvePendingActionAbility {
 
 		$handlers = self::getKindHandlers();
 		$handler  = $handlers[ $kind ] ?? null;
-		$grant    = self::canResolveWithGrant( $payload, $decision, $resolver, $resolver_payload, $resolver_context );
+		$grant    = self::canResolveWithGrant( $payload, $decision, $actor, $resolver, $resolver_payload, $resolver_context );
 		if ( is_wp_error( $grant ) ) {
 			return array(
 				'success'   => false,
@@ -321,7 +330,7 @@ class ResolvePendingActionAbility {
 				if ( null === $claimed ) {
 					return self::claimed_elsewhere_response( $action_id, $kind );
 				}
-				PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], WP_Agent_Pending_Action_Status::REJECTED, null, null, $resolver, array( 'reason' => 'no_handler_rejected' ) );
+				PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], WP_Agent_Pending_Action_Status::REJECTED, null, null, $resolver, $audit_metadata + array( 'reason' => 'no_handler_rejected' ) );
 				return array(
 					'success'   => true,
 					'decision'  => 'rejected',
@@ -382,7 +391,7 @@ class ResolvePendingActionAbility {
 			if ( null === $claimed ) {
 				return self::claimed_elsewhere_response( $action_id, $kind );
 			}
-			PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], WP_Agent_Pending_Action_Status::REJECTED, null, null, $resolver );
+			PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], WP_Agent_Pending_Action_Status::REJECTED, null, null, $resolver, $audit_metadata );
 			return array(
 				'success'   => true,
 				'decision'  => 'rejected',
@@ -408,7 +417,7 @@ class ResolvePendingActionAbility {
 		$result = self::applyHandler( $handler, $decision, $apply_input, $payload, $resolver_payload, $resolver_context, $pending_action, $receipt );
 
 		if ( is_wp_error( $result ) ) {
-			PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], 'failed', null, $result->get_error_message(), $resolver );
+			PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], 'failed', null, $result->get_error_message(), $resolver, $audit_metadata );
 			return array(
 				'success'   => false,
 				'decision'  => 'accepted',
@@ -419,7 +428,7 @@ class ResolvePendingActionAbility {
 		}
 
 		if ( is_array( $result ) && array_key_exists( 'success', $result ) && false === $result['success'] ) {
-			PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], 'failed', $result, $result['error'] ?? 'Apply handler reported failure.', $resolver );
+			PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], 'failed', $result, $result['error'] ?? 'Apply handler reported failure.', $resolver, $audit_metadata );
 			return array(
 				'success'   => false,
 				'decision'  => 'accepted',
@@ -430,7 +439,7 @@ class ResolvePendingActionAbility {
 			);
 		}
 
-		if ( ! PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], WP_Agent_Pending_Action_Status::ACCEPTED, $result, null, $resolver ) ) {
+		if ( ! PendingActionStore::complete_claim( $action_id, (string) $claimed['receipt_nonce'], WP_Agent_Pending_Action_Status::ACCEPTED, $result, null, $resolver, $audit_metadata ) ) {
 			return array(
 				'success'   => false,
 				'decision'  => 'accepted',
@@ -457,9 +466,10 @@ class ResolvePendingActionAbility {
 	 *
 	 * @param array $input          Resolver input.
 	 * @param int   $origin_blog_id Claimed originating blog ID.
+	 * @param WP_Agent_Resolution_Actor $actor Authenticated resolver provenance.
 	 * @return array
 	 */
-	private static function resolveAtOrigin( array $input, int $origin_blog_id ): array {
+	private static function resolveAtOrigin( array $input, int $origin_blog_id, WP_Agent_Resolution_Actor $actor ): array {
 		$action_id = isset( $input['action_id'] ) ? sanitize_text_field( $input['action_id'] ) : '';
 		if ( ! function_exists( 'switch_to_blog' ) || ! function_exists( 'restore_current_blog' )
 			|| ( function_exists( 'get_site' ) && ! get_site( $origin_blog_id ) ) ) {
@@ -474,7 +484,7 @@ class ResolvePendingActionAbility {
 
 		try {
 			$input['_origin_routed'] = true;
-			return self::resolve_with_datamachine_handlers( $input );
+			return self::resolve_with_datamachine_handlers( $input, $actor );
 		} finally {
 			restore_current_blog();
 		}
@@ -609,8 +619,8 @@ class ResolvePendingActionAbility {
 	 *
 	 * @return bool|\WP_Error True when allowed, false when denied.
 	 */
-	private static function canResolveWithGrant( array $payload, WP_Agent_Approval_Decision $decision, string $resolver, array $resolver_payload, array $resolver_context ) {
-		$resolver_type = self::resolverType( $resolver, $resolver_context );
+	private static function canResolveWithGrant( array $payload, WP_Agent_Approval_Decision $decision, WP_Agent_Resolution_Actor $actor, string $resolver, array $resolver_payload, array $resolver_context ) {
+		$resolver_type = self::resolverType( $actor );
 		if ( in_array( $resolver_type, array( 'user', 'signed_url' ), true ) ) {
 			return true;
 		}
@@ -754,30 +764,17 @@ class ResolvePendingActionAbility {
 	}
 
 	/**
-	 * Identify the broad resolver class from the audit identifier/context.
+	 * Match grant types against authenticated provenance, not caller data.
 	 */
-	private static function resolverType( string $resolver, array $resolver_context ): string {
-		if ( 'signed_url' === (string) ( $resolver_context['resolution_transport'] ?? '' ) ) {
-			return 'signed_url';
-		}
-
-		if ( str_starts_with( $resolver, 'user:' ) ) {
-			return 'user';
-		}
-
-		if ( str_starts_with( $resolver, 'agent:' ) ) {
-			return 'agent';
-		}
-
-		if ( str_starts_with( $resolver, 'system_task:' ) || str_starts_with( $resolver, 'system:' ) ) {
-			return 'system_task';
-		}
-
-		if ( str_starts_with( $resolver, 'cli:' ) || str_starts_with( $resolver, 'operator:' ) ) {
-			return 'operator';
-		}
-
-		return 'unknown';
+	private static function resolverType( WP_Agent_Resolution_Actor $actor ): string {
+		return match ( $actor->auth_source ) {
+			SignPendingActionResolutionAbility::AUTH_SOURCE => 'signed_url',
+			WP_Agent_Execution_Principal::AUTH_SOURCE_AGENT_TOKEN => 'agent',
+			WP_Agent_Execution_Principal::AUTH_SOURCE_SYSTEM => 'system_task',
+			WP_Agent_Execution_Principal::AUTH_SOURCE_USER,
+			WP_Agent_Execution_Principal::AUTH_SOURCE_APPLICATION_PASSWORD => $actor->autonomous ? 'agent' : 'user',
+			default => 'operator' === $actor->actor_type ? 'operator' : 'unknown',
+		};
 	}
 
 	/**
@@ -809,13 +806,5 @@ class ResolvePendingActionAbility {
 		} catch ( \InvalidArgumentException $e ) {
 			return null;
 		}
-	}
-
-	/**
-	 * Build a resolver audit identifier for the active user.
-	 */
-	public static function resolver_from_current_user(): string {
-		$user_id = get_current_user_id();
-		return $user_id > 0 ? 'user:' . $user_id : 'system:anonymous';
 	}
 }

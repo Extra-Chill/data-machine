@@ -44,50 +44,41 @@ function datamachine_read_agents_api_plugin_version( string $plugin_file ): ?str
 }
 
 /**
- * Load bundled Agents API unless another copy is already active.
- *
- * @return array{loaded:string,bundled_version:?string,active_version:?string,active_file:?string,warning:?string}
+ * Register the bundle and record the active copy after Agents API selects it.
  */
-function datamachine_load_bundled_agents_api(): array {
-	$bundled_file    = __DIR__ . '/vendor/wordpress/agents-api/agents-api.php';
-	$bundled_version = datamachine_read_agents_api_plugin_version( $bundled_file );
+function datamachine_load_bundled_agents_api(): void {
+	$bundled_file = __DIR__ . '/vendor/wordpress/agents-api/agents-api.php';
+	require_once $bundled_file;
 
-	if ( defined( 'AGENTS_API_LOADED' ) ) {
-		$active_file    = defined( 'AGENTS_API_PLUGIN_FILE' ) ? (string) constant( 'AGENTS_API_PLUGIN_FILE' ) : null;
-		$active_version = defined( 'AGENTS_API_VERSION' ) ? (string) constant( 'AGENTS_API_VERSION' ) : null;
-		if ( null === $active_version && null !== $active_file ) {
-			$active_version = datamachine_read_agents_api_plugin_version( $active_file );
-		}
+	$record_load_state = static function () use ( $bundled_file ): void {
+		global $datamachine_agents_api_load_state;
 
-		$warning = null;
-		if ( null !== $bundled_version && null !== $active_version && $bundled_version !== $active_version ) {
+		$bundled_version = datamachine_read_agents_api_plugin_version( $bundled_file );
+		$active_version  = AGENTS_API_VERSION;
+		$active_file     = AGENTS_API_PLUGIN_FILE;
+		$warning         = null;
+		if ( null !== $bundled_version && $bundled_version !== $active_version ) {
 			$warning = sprintf(
-				'Data Machine is using an already-loaded Agents API version %1$s instead of its bundled version %2$s. Deactivate the standalone Agents API plugin or align versions to avoid runtime substrate skew.',
+				'Data Machine is using Agents API %1$s instead of its bundled version %2$s. Align the installed copies to avoid runtime substrate skew.',
 				$active_version,
 				$bundled_version
 			);
 		}
 
-		return array(
-			'loaded'          => 'external',
+		$datamachine_agents_api_load_state = array(
+			'loaded'          => realpath( $bundled_file ) === realpath( $active_file ) ? 'bundled' : 'external',
 			'bundled_version' => $bundled_version,
 			'active_version'  => $active_version,
 			'active_file'     => $active_file,
 			'warning'         => $warning,
 		);
+	};
+
+	if ( did_action( 'agents_api_loaded' ) ) {
+		$record_load_state();
+	} else {
+		add_action( 'agents_api_loaded', $record_load_state );
 	}
-
-	require_once $bundled_file;
-
-	return array(
-		'loaded'          => 'bundled',
-		'bundled_version' => $bundled_version,
-		'active_version'  => $bundled_version,
-		'active_file'     => defined( 'AGENTS_API_PLUGIN_FILE' )
-			? (string) constant( 'AGENTS_API_PLUGIN_FILE' )
-			: $bundled_file,
-		'warning'         => null,
-	);
 }
 
 /**
@@ -118,7 +109,7 @@ function datamachine_log_agents_api_load_warning(): void {
 
 require_once __DIR__ . '/vendor/autoload.php';
 require_once __DIR__ . '/inc/Engine/AI/conversation-loop.php';
-$datamachine_agents_api_load_state = datamachine_load_bundled_agents_api();
+datamachine_load_bundled_agents_api();
 
 \DataMachine\Core\Bootstrap\CliServiceProvider::register();
 
@@ -166,7 +157,7 @@ function datamachine_request_full_runtime( string $reason = '' ): void {
 function datamachine_activate_full_runtime( string $reason = '' ): void {
 	datamachine_request_full_runtime( $reason );
 
-	if ( did_action( 'plugins_loaded' ) ) {
+	if ( did_action( 'agents_api_loaded' ) ) {
 		\DataMachine\Core\Bootstrap\RuntimeServiceProvider::register();
 	}
 }
@@ -187,7 +178,7 @@ function datamachine_should_load_full_runtime(): bool {
 
 \DataMachine\Core\Bootstrap\ActivationServiceProvider::register_defaults_hook( __FILE__ );
 
-if ( did_action( 'plugins_loaded' ) ) {
+if ( did_action( 'agents_api_loaded' ) ) {
 	\DataMachine\Core\Bootstrap\RuntimeServiceProvider::register();
 } else {
 	// @phpstan-ignore-next-line WordPress stubs in CI omit the optional priority argument.

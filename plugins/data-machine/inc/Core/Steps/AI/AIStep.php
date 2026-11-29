@@ -475,7 +475,7 @@ class AIStep extends Step {
 			// they are in REST.
 			$previous_user_id = get_current_user_id();
 			wp_set_current_user( $owner_id );
-			PermissionHelper::set_agent_context( $agent_id, $owner_id );
+			PermissionHelper::set_system_agent_context( $agent_id, $owner_id );
 
 			try {
 				// Execute conversation loop via agents-api substrate.

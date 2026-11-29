@@ -437,14 +437,12 @@ $handlers['my_kind'] = array(
 ```
 
 - Optional `can_resolve( $payload, $decision, $user_id, $context )` receives the
-  stored payload, `accepted` or `rejected`, the current WordPress user ID, and
-  resolver context. It must return exactly `true`; `WP_Error` or any other
-  return value denies resolution. `$context` carries transport metadata
-  such as `resolution_transport` (`signed_url`, `cli`, etc.) and the resolver
-  audit identifier (`$context['resolver']`). The resolver forwards the supplied
-  context; it does not populate every transport itself. Signed-token resolution
-  sets `signed_url` after token verification. Do not accept an untrusted caller's
-  transport label as proof of a verified token. For a registered callable handler,
+  stored payload, `accepted` or `rejected`, the actor's WordPress user ID (zero
+  for a signed-link bearer), and resolver context. It must return exactly `true`;
+  `WP_Error` or any other return value denies resolution. The resolver sets
+  `$context['resolver']` from the actor and sets `resolution_transport` to
+  `signed_url` or `cli` only when authenticated provenance establishes that
+  transport. Other caller context is not provenance. For a registered callable handler,
   the permission callback runs for either decision, after scope and grant checks.
   Omitting it adds no kind-specific permission check; it does **not** bypass
   those earlier checks.
@@ -465,8 +463,8 @@ Source: `plugins/data-machine/inc/Engine/AI/Actions/ResolvePendingActionAbility.
 `plugins/data-machine/inc/Engine/AI/Actions/PendingActionAuthorizationReceipt.php`
 (`validate()`, `consume()`), and
 `plugins/data-machine/inc/Engine/AI/Actions/SignPendingActionResolutionAbility.php`
-(`resolve_token()`). The CLI transport is set in
-`plugins/data-machine/inc/Cli/Commands/PendingActionsCommand.php`.
+(`resolve_token()`). WP-CLI resolution uses a principal for the user selected
+with `--user`.
 
 See [Pending Actions: staging and authorization](../../core-system/pending-actions.md#staging-and-authorization)
 for `PendingActionHelper::stage()` arguments and return shape, receipt binding

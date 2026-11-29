@@ -1126,7 +1126,10 @@ class PendingActionStore {
 			'resolver'            => $payload['resolver'] ?? null,
 			'resolution_result'   => $payload['resolution_result'] ?? null,
 			'resolution_error'    => $payload['resolution_error'] ?? null,
-			'resolution_metadata' => isset( $payload['resolution_metadata'] ) && is_array( $payload['resolution_metadata'] ) ? $payload['resolution_metadata'] : array(),
+			// The actor snapshot is private audit data, not part of the public action.
+			'resolution_metadata' => isset( $payload['resolution_metadata'] ) && is_array( $payload['resolution_metadata'] )
+				? array_diff_key( $payload['resolution_metadata'], array( 'actor' => true ) )
+				: array(),
 			'metadata'            => $metadata,
 		);
 	}

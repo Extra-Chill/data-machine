@@ -45,9 +45,15 @@ final class HostIntegrationServiceProvider {
 		add_filter( 'datamachine_auth_providers', array( self::class, 'register_auth_provider' ) );
 		add_filter( 'datamachine_auth_encrypted_fields', array( self::class, 'register_auth_encrypted_fields' ), 10, 2 );
 
-		AgentAccessStoreAdapter::register();
+		// These adapter classes implement interfaces provided by the selected copy.
+		if ( did_action( 'agents_api_loaded' ) ) {
+			AgentAccessStoreAdapter::register();
+			AgentIdentityStoreAdapter::register();
+		} else {
+			add_action( 'agents_api_loaded', array( AgentAccessStoreAdapter::class, 'register' ) );
+			add_action( 'agents_api_loaded', array( AgentIdentityStoreAdapter::class, 'register' ) );
+		}
 		AgentAccessFilterBridge::register();
-		AgentIdentityStoreAdapter::register();
 
 		add_filter( 'wp_agent_pending_action_store', array( self::class, 'pending_action_store' ) );
 		add_filter( 'wp_agent_pending_action_resolver', array( self::class, 'pending_action_resolver' ) );
@@ -75,10 +81,10 @@ final class HostIntegrationServiceProvider {
 
 		add_action( 'init', array( self::class, 'register_agent_modes' ), 0 );
 
-		if ( did_action( 'plugins_loaded' ) ) {
+		if ( did_action( 'agents_api_loaded' ) ) {
 			datamachine_register_default_memory_files();
 		} else {
-			add_action( 'plugins_loaded', 'datamachine_register_default_memory_files', 0 );
+			add_action( 'agents_api_loaded', 'datamachine_register_default_memory_files' );
 		}
 
 		add_action( 'init', array( \DataMachine\Engine\AI\ComposableFileInvalidation::class, 'register_hooks' ) );

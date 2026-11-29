@@ -13,7 +13,7 @@ use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
-use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
+use DataMachine\Core\Auth\UserSessionAgentContext;
 use DataMachine\Engine\Bundle\AgentBundleArtifactExtensions;
 use WP_Agent_Package_Artifact_Hasher;
 use DataMachine\Engine\Bundle\AgentBundleArtifactRebase;
@@ -594,7 +594,13 @@ class AgentBundleCommand extends BaseCommand {
 	 * ---
 	 */
 	public function apply( array $args, array $assoc_args ): void {
-		$result               = AgentAbilities::resolveAgentBundleUpgradeAction( array( 'pending_action_id' => (string) ( $args[0] ?? '' ) ) );
+		if ( get_current_user_id() <= 0 ) {
+			WP_CLI::error( 'Select a WordPress user with --user to apply a pending bundle upgrade.' );
+		}
+		$result = UserSessionAgentContext::with_cli_user(
+			static fn() => AgentAbilities::resolveAgentBundleUpgradeAction( array( 'pending_action_id' => (string) ( $args[0] ?? '' ) ) )
+		);
+
 		$assoc_args['format'] = $assoc_args['format'] ?? 'json';
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( (string) ( $result['error'] ?? 'Pending action apply failed.' ) );

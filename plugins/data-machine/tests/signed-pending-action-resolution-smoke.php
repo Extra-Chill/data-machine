@@ -138,6 +138,14 @@ if ( ! function_exists( 'add_action' ) ) {
 		return add_filter( $hook, $callback, $priority, $accepted_args );
 	}
 }
+function remove_filter( $hook, $callback, $priority = 10 ): void {
+	foreach ( $GLOBALS['__signed_filters'][ $hook ][ $priority ] ?? array() as $key => $entry ) {
+		if ( $entry[0] === $callback ) {
+			unset( $GLOBALS['__signed_filters'][ $hook ][ $priority ][ $key ] );
+		}
+	}
+}
+
 if ( ! function_exists( 'apply_filters' ) ) {
 	function apply_filters( $hook, $value, ...$args ) {
 		if ( empty( $GLOBALS['__signed_filters'][ $hook ] ) ) {
@@ -205,7 +213,10 @@ if ( ! class_exists( 'WP_Error' ) ) {
 	}
 }
 
-require_once dirname( __DIR__ ) . '/vendor/wordpress/agents-api/agents-api.php';
+require_once __DIR__ . '/agents-api-loader.php';
+datamachine_tests_require_agents_api();
+datamachine_tests_stub_resolution_request();
+require_once dirname( __DIR__ ) . '/inc/Core/Auth/UserSessionAgentContext.php';
 require_once dirname( __DIR__ ) . '/inc/Abilities/PermissionHelper.php';
 require_once dirname( __DIR__ ) . '/inc/Core/Workspace/WordPressWorkspaceScope.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/Actions/PendingActionObservers.php';
@@ -407,7 +418,6 @@ $signed = \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility::exe
 	array(
 		'action_id' => $action_id,
 		'lifetime'  => 60,
-		'resolver'  => 'email_approval',
 	)
 );
 
@@ -451,7 +461,12 @@ datamachine_signed_assert( true === ( $resolved['result']['wrong_subject_rejecte
 datamachine_signed_assert( true === ( $resolved['result']['wrong_workspace_rejected'] ?? false ), 'receipt rejects a mismatched workspace', $failures, $passes );
 datamachine_signed_assert( 1 === $GLOBALS['__signed_applies'], 'accepted action applies exactly once', $failures, $passes );
 
-$second = \DataMachine\Engine\AI\Actions\ResolvePendingActionAbility::execute( array( 'action_id' => $action_id, 'decision' => 'accepted', 'resolver' => 'email_approval' ) );
+$audit = \DataMachine\Engine\AI\Actions\PendingActionStore::inspect( $action_id );
+datamachine_signed_assert( 'signed_url:11111111-2222-4333-8444-555555555555' === $audit['resolver'], 'verified token nonce identifies the signed-link resolver', $failures, $passes );
+datamachine_signed_assert( 'datamachine_signed_pending_action' === $audit['resolution_metadata']['actor']['auth_source'] && 0 === $audit['resolution_metadata']['actor']['acting_user_id'], 'signed link authenticates its bearer, not a WordPress user', $failures, $passes );
+
+$second = \DataMachine\Engine\AI\Actions\ResolvePendingActionAbility::execute( array( 'action_id' => $action_id, 'decision' => 'accepted' ) );
+datamachine_signed_assert( is_wp_error( $second ) && 'agents_pending_action_missing_principal' === $second->get_error_code(), 'signed link principal does not leak into subsequent calls', $failures, $passes );
 datamachine_signed_assert( is_wp_error( $second ), 'refused resolution surfaces as WP_Error from execute()', $failures, $passes );
 $second = \DataMachine\Engine\AI\Actions\ResolvePendingActionAbility::error_result( $second );
 $second_token = \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility::resolve_token( (string) ( $query['t'] ?? '' ) );

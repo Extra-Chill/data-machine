@@ -574,12 +574,13 @@ final class AgentBundleAbilityService {
 			);
 		}
 
-		return ResolvePendingActionAbility::execute(
+		$result = ResolvePendingActionAbility::execute(
 			array(
 				'action_id' => $action_id,
 				'decision'  => 'accepted',
 			)
 		);
+		return is_wp_error( $result ) ? ResolvePendingActionAbility::error_result( $result ) : $result;
 	}
 
 	/** @return array<string,mixed> */

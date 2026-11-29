@@ -132,6 +132,14 @@ if ( ! function_exists( 'add_action' ) ) {
 		return add_filter( $hook, $callback, $priority, $accepted_args );
 	}
 }
+function remove_filter( $hook, $callback, $priority = 10 ): void {
+	foreach ( $GLOBALS['__resolver_filters'][ $hook ][ $priority ] ?? array() as $key => $entry ) {
+		if ( $entry[0] === $callback ) {
+			unset( $GLOBALS['__resolver_filters'][ $hook ][ $priority ][ $key ] );
+		}
+	}
+}
+
 if ( ! function_exists( 'apply_filters' ) ) {
 	function apply_filters( $hook, $value, ...$args ) {
 		if ( empty( $GLOBALS['__resolver_filters'][ $hook ] ) ) {
@@ -195,7 +203,11 @@ if ( ! class_exists( 'WP_Error' ) ) {
 	}
 }
 
-require_once dirname( __DIR__ ) . '/vendor/wordpress/agents-api/agents-api.php';
+require_once __DIR__ . '/agents-api-loader.php';
+datamachine_tests_require_agents_api();
+datamachine_tests_stub_resolution_request();
+require_once dirname( __DIR__ ) . '/inc/Core/Auth/UserSessionAgentContext.php';
+require_once dirname( __DIR__ ) . '/inc/Engine/AI/Actions/SignPendingActionResolutionAbility.php';
 require_once dirname( __DIR__ ) . '/inc/Abilities/PermissionHelper.php';
 require_once dirname( __DIR__ ) . '/inc/Core/Workspace/WordPressWorkspaceScope.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/Actions/PendingActionObservers.php';
@@ -216,6 +228,9 @@ use DataMachine\Engine\AI\Actions\PendingActionObservers;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use DataMachine\Engine\AI\Actions\PendingActionStore;
 use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
+use DataMachine\Core\Auth\UserSessionAgentContext;
+use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
+use AgentsAPI\AI\WP_Agent_Execution_Principal;
 
 // Allow related smoke tests to reuse the WordPress/store fixture without running this suite.
 if ( defined( 'DATAMACHINE_RESOLVER_FIXTURE_ONLY' ) && DATAMACHINE_RESOLVER_FIXTURE_ONLY ) {
@@ -338,10 +353,11 @@ PendingActionStore::store(
 	)
 );
 
+$human_actor = WP_Agent_Resolution_Actor::from_principal( WP_Agent_Execution_Principal::user_session( 123, WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID ) );
 $accepted = $adapter->resolve_pending_action(
 	'act_contract_accept',
 	WP_Agent_Approval_Decision::accepted(),
-	'user:123',
+	$human_actor,
 	array( 'reason' => 'looks-good' ),
 	array( 'actor' => 'reviewer' )
 );
@@ -377,6 +393,8 @@ PendingActionStore::store(
 		'apply_input' => array( 'target' => 'must-not-apply' ),
 	)
 );
+$GLOBALS['wp_rest_auth_cookie'] = true;
+$GLOBALS['datamachine_tests_rest_request'] = true;
 $ignored_receipt = ResolvePendingActionAbility::execute( array( 'action_id' => 'act_ignored_receipt', 'decision' => 'accepted' ) );
 resolver_smoke_assert( is_wp_error( $ignored_receipt ), 'two-argument mutation callback failure crosses the ability boundary as WP_Error', $failures, $passes );
 resolver_smoke_assert( 0 === $ignored_receipt_calls, 'callback that could ignore the receipt has zero side effects', $failures, $passes );
@@ -396,7 +414,6 @@ $canonical = \AgentsAPI\AI\Approvals\agents_resolve_pending_action(
 	array(
 		'action_id' => 'act_canonical_accept',
 		'decision'  => 'accepted',
-		'resolver'  => 'user:123',
 		'payload'   => array( 'reason' => 'canonical-path' ),
 		'context'   => array( 'actor' => 'canonical-reviewer' ),
 	)
@@ -419,11 +436,16 @@ PendingActionStore::store(
 	)
 );
 
+unset( $GLOBALS['wp_rest_auth_cookie'] );
+$unauthenticated = ResolvePendingActionAbility::execute( array( 'action_id' => 'act_alias_accept', 'decision' => 'accepted' ) );
+resolver_smoke_assert( is_wp_error( $unauthenticated ) && 'agents_pending_action_missing_principal' === $unauthenticated->get_error_code(), 'a current user alone cannot resolve an action', $failures, $passes );
+$GLOBALS['datamachine_tests_app_password'] = 'verified-app-password';
 $alias = ResolvePendingActionAbility::execute(
 	array(
 		'action_id' => 'act_alias_accept',
 		'decision'  => 'accepted',
-		'payload'   => array( 'reason' => 'alias-path' ),
+		'resolver'  => 'system:spoofed',
+		'payload'   => array( 'reason' => 'alias-path', 'actor_key' => 'spoofed' ),
 		'context'   => array( 'actor' => 'alias-reviewer' ),
 	)
 );
@@ -431,6 +453,15 @@ $alias = ResolvePendingActionAbility::execute(
 resolver_smoke_assert( true === ( $alias['success'] ?? false ), 'Data Machine resolve alias delegates through canonical Agents API resolve', $failures, $passes );
 resolver_smoke_assert( 'diff-alias' === ( $alias['result']['target'] ?? null ), 'Data Machine resolve alias preserves legacy result shape', $failures, $passes );
 
+$audit = PendingActionStore::inspect( 'act_alias_accept' );
+resolver_smoke_assert( 'user:123' === $audit['resolver'] && '123' === $audit['resolution_metadata']['actor']['actor_key'], 'stored resolver and actor disregard spoofed input', $failures, $passes );
+resolver_smoke_assert( 'application_password' === $audit['resolution_metadata']['actor']['auth_source'], 'audit records authenticated application password provenance', $failures, $passes );
+resolver_smoke_assert( ! isset( PendingActionStore::get_action( 'act_alias_accept', true )->to_array()['resolution_metadata']['actor'] ), 'public action omits the private actor snapshot', $failures, $passes );
+unset( $GLOBALS['datamachine_tests_app_password'] );
+$GLOBALS['wp_rest_auth_cookie'] = true;
+
+$test_principal = null;
+add_filter( 'agents_api_execution_principal', static function ( $principal ) use ( &$test_principal ) { return $test_principal ?? $principal; } );
 $legacy_apply_calls = 0;
 $legacy_permission_seen = array();
 add_filter(
@@ -468,11 +499,12 @@ PendingActionStore::store(
 	)
 );
 
+$test_principal = WP_Agent_Execution_Principal::agent_token( 123, '7', 7 );
 $ungranted_agent_accept = ResolvePendingActionAbility::execute(
 	array(
 		'action_id' => 'act_ungranted_agent_accept',
 		'decision'  => 'accepted',
-		'resolver'  => 'agent:7',
+		'context'   => array( 'resolution_transport' => 'signed_url' ),
 	)
 );
 
@@ -491,7 +523,7 @@ PendingActionStore::store(
 			array(
 				'type'                    => 'agent',
 				'decisions'               => array( 'accepted' ),
-				'resolvers'               => array( 'agent:7' ),
+				'resolvers'               => array( 'token:7' ),
 				'kind'                    => 'legacy_kind',
 				'required_payload_fields' => array( 'evidence' ),
 			),
@@ -503,7 +535,6 @@ $granted_agent_accept = ResolvePendingActionAbility::execute(
 	array(
 		'action_id' => 'act_granted_agent_accept',
 		'decision'  => 'accepted',
-		'resolver'  => 'agent:7',
 		'payload'   => array( 'evidence' => 'deterministic-policy' ),
 	)
 );
@@ -529,11 +560,11 @@ PendingActionStore::store(
 	)
 );
 
+$test_principal = new WP_Agent_Execution_Principal( 123, '7', 'system', 'cron', actor_type: 'system_task', actor_key: 'wiki_graph_maintain' );
 $rejection_only_accept = ResolvePendingActionAbility::execute(
 	array(
 		'action_id' => 'act_rejection_only_system',
 		'decision'  => 'accepted',
-		'resolver'  => 'system_task:wiki_graph_maintain',
 	)
 );
 
@@ -558,11 +589,11 @@ PendingActionStore::store(
 	)
 );
 
+$test_principal = new WP_Agent_Execution_Principal( 123, '7', 'system', 'cron', actor_type: 'system', actor_key: 'test-resolver' );
 $rejected = ResolvePendingActionAbility::execute(
 	array(
 		'action_id' => 'act_legacy_reject',
 		'decision'  => 'rejected',
-		'resolver'  => 'system:test-resolver',
 		'context'   => array( 'reason' => 'safe-test' ),
 	)
 );
@@ -611,6 +642,7 @@ PendingActionStore::store(
 	)
 );
 
+$test_principal = null;
 $denied = ResolvePendingActionAbility::execute(
 	array(
 		'action_id' => 'act_contract_denied',
@@ -728,7 +760,7 @@ resolver_smoke_assert( 7 === ( $origin_envelope['payload']['metadata']['datamach
 $origin_result = $adapter->resolve_pending_action(
 	$origin_action_id,
 	WP_Agent_Approval_Decision::accepted(),
-	'user:123',
+	$human_actor,
 	array(),
 	array( 'wordpress' => array( 'blog_id' => 7 ) )
 );
@@ -740,7 +772,7 @@ resolver_smoke_assert( array( 7 ) === $origin_audit_blogs, 'resolution audit lif
 $forged_result = $adapter->resolve_pending_action(
 	'act_origin_accept',
 	WP_Agent_Approval_Decision::accepted(),
-	'user:123',
+	$human_actor,
 	array(),
 	array( 'wordpress' => array( 'blog_id' => 1 ) )
 );
@@ -759,6 +791,11 @@ if ( ! function_exists( 'user_can' ) ) {
 		return ! empty( $GLOBALS['__resolver_manage'] ) && 'manage_options' === $capability;
 	}
 }
+define( 'WP_CLI', true );
+add_filter( 'datamachine_cli_bypass_permissions', static fn() => false );
+new UserSessionAgentContext();
+unset( $GLOBALS['datamachine_tests_rest_request'] );
+
 if ( ! class_exists( 'WP_CLI_Command' ) ) {
 	class WP_CLI_Command {}
 }

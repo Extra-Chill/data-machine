@@ -332,7 +332,7 @@ class SystemTaskStep extends Step {
 				wp_set_current_user( $delegated_owner_id );
 			} elseif ( $owner_id > 0 && $parent_agent_id > 0 ) {
 				wp_set_current_user( $owner_id );
-				PermissionHelper::set_agent_context( $parent_agent_id, $owner_id );
+				PermissionHelper::set_system_agent_context( $parent_agent_id, $owner_id );
 				$context_set = true;
 			}
 

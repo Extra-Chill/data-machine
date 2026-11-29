@@ -10,6 +10,8 @@ namespace DataMachine\Cli\Commands;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Engine\AI\Actions\PendingActionInspectionAbility;
 use DataMachine\Engine\AI\Actions\PendingActionScope;
+use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
+use DataMachine\Core\Auth\UserSessionAgentContext;
 use WP_CLI;
 
 defined( 'ABSPATH' ) || exit;
@@ -60,16 +62,21 @@ class PendingActionsCommand extends BaseCommand {
 		if ( '' === $action_id ) {
 			WP_CLI::error( 'action_id is required.' );
 		}
-		$result = \DataMachine\Engine\AI\Actions\ResolvePendingActionAbility::execute( array(
-			'action_id'     => $action_id,
-			'decision'      => $decision,
-			// WP-CLI --user is a human resolver; retain CLI transport for auditing.
-			'resolver'      => 'user:' . get_current_user_id(),
-			'context'       => array( 'resolution_transport' => 'cli' ),
-			'operator_wide' => ! empty( $assoc_args['operator-wide'] ),
-		) );
+		if ( get_current_user_id() <= 0 ) {
+			WP_CLI::error( 'Select a WordPress user with --user to resolve pending actions.' );
+		}
+
+		$result = UserSessionAgentContext::with_cli_user(
+			static fn() => ResolvePendingActionAbility::execute(
+				array(
+					'action_id'     => $action_id,
+					'decision'      => $decision,
+					'operator_wide' => ! empty( $assoc_args['operator-wide'] ),
+				)
+			)
+		);
 		if ( is_wp_error( $result ) ) {
-			$result = \DataMachine\Engine\AI\Actions\ResolvePendingActionAbility::error_result( $result );
+			$result = ResolvePendingActionAbility::error_result( $result );
 		}
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( (string) ( $result['error'] ?? 'Pending action could not be resolved.' ) );

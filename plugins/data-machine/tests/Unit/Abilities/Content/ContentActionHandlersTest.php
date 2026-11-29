@@ -13,6 +13,8 @@
 
 namespace DataMachine\Tests\Unit\Abilities\Content;
 
+use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
+use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\Content\EditPostBlocksAbility;
 use DataMachine\Abilities\Content\InsertContentAbility;
 use DataMachine\Abilities\Content\ReplacePostBlocksAbility;
@@ -31,6 +33,7 @@ class ContentActionHandlersTest extends WP_UnitTestCase {
 
 		$this->admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $this->admin_id );
+		add_filter( 'agents_api_execution_principal', array( $this, 'resolution_principal' ) );
 
 		$this->post_id = self::factory()->post->create(
 			array(
@@ -39,6 +42,15 @@ class ContentActionHandlersTest extends WP_UnitTestCase {
 				'post_content' => "<!-- wp:paragraph -->\n<p>Hello world.</p>\n<!-- /wp:paragraph -->",
 			)
 		);
+	}
+
+	public function tear_down(): void {
+		remove_filter( 'agents_api_execution_principal', array( $this, 'resolution_principal' ) );
+		parent::tear_down();
+	}
+
+	public function resolution_principal(): WP_Agent_Execution_Principal {
+		return WP_Agent_Execution_Principal::user_session( get_current_user_id(), WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID );
 	}
 
 	public function test_three_kinds_register_on_handlers_filter(): void {
