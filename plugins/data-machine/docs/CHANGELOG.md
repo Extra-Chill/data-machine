@@ -2,6 +2,15 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.207.6] - 2026-11-29
+
+### Fixed
+- honor dry-run when clearing processed items
+- preserve local edits when adopting an agent bundle
+- prevent projected agents from recreating deleted identities
+- include Data Machine tables in site deletion
+- warn when configured auth salts can fall back to the database
+
 ## [0.207.5] - 2026-11-29
 
 ### Changed
