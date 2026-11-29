@@ -136,6 +136,10 @@ namespace DataMachine\Core\Database\Agents {
 		/** @var array<string, array> */
 		public static array $rows = array();
 
+		public function get_all(): array {
+			return array_values( self::$rows );
+		}
+
 		public function get_by_slug( string $agent_slug ): ?array {
 			foreach ( self::$rows as $row ) {
 				if ( $agent_slug === ( $row['agent_slug'] ?? '' ) ) {
@@ -306,6 +310,9 @@ namespace {
 	datamachine_tests_require_agents_api();
 	require_once __DIR__ . '/../inc/Core/Identity/AgentIdentityStoreAdapter.php';
 	require_once __DIR__ . '/../inc/Engine/Agents/AgentMaterializer.php';
+	require_once __DIR__ . '/../inc/Core/Agents/AgentConfigFactory.php';
+	require_once __DIR__ . '/../inc/Engine/Agents/AgentSubagentGraph.php';
+	require_once __DIR__ . '/../inc/Engine/Agents/PersistedAgentProjector.php';
 	require_once __DIR__ . '/../inc/Engine/Agents/datamachine-register-agents.php';
 
 	use DataMachine\Abilities\File\ScaffoldAbilities;
@@ -528,7 +535,34 @@ namespace {
 	assert_agent_materializer_equals( false, get_option( \DataMachine\Engine\Agents\AgentMaterializer::RECONCILED_OPTION, false ), 'a skipped definition is not recorded, so it retries', $failures, $passes );
 	DirectoryManager::$default_user_id = $default_owner;
 
-	echo "\n[5] materializer owns Data Machine side-effect dependencies:\n";
+	echo "\n[5] deleting one owner does not re-materialize a projected same-slug identity:\n";
+	reset_agent_materializer_smoke();
+	$repository = new Agents();
+	$repository->create_identity_if_missing( 'persisted-roadie', 'Roadie', 1, 'default' );
+	$repository->create_identity_if_missing( 'persisted-roadie', 'Roadie', 38, 'default' );
+	Agents::$rows['persisted-roadie:1:default']['provisioned_at'] = '2026-09-27 00:00:00';
+	unset( Agents::$rows['persisted-roadie:38:default'] );
+	add_action( 'wp_agents_api_init', 'datamachine_register_persisted_agents' );
+	do_action( 'init' );
+
+	assert_agent_materializer_equals( true, wp_has_agent( 'persisted-roadie' ), 'surviving owner keeps the slug visible in the registry', $failures, $passes );
+	$summary = datamachine_reconcile_registered_agents();
+	assert_agent_materializer_equals( array( 'persisted-roadie' ), $summary['definition_only'], 'reconciliation skips persisted projections', $failures, $passes );
+
+	$store   = new AgentIdentityStoreAdapter( $repository );
+	$blocked = false;
+	try {
+		wp_materialize_agent_identity( 'persisted-roadie', $store, array( 'owner_user_id' => 38 ) );
+	} catch ( \InvalidArgumentException $e ) {
+		$blocked = true;
+	}
+	assert_agent_materializer_equals( true, $blocked, 'owner 38 cannot re-materialize the deleted identity', $failures, $passes );
+	assert_agent_materializer_equals( array( 'persisted-roadie:1:default' ), array_keys( Agents::$rows ), 'only the surviving row remains', $failures, $passes );
+	$survivor = wp_materialize_agent_identity( 'persisted-roadie', $store, array( 'owner_user_id' => 1 ) );
+	assert_agent_materializer_equals( 100, $survivor->id ?? 0, 'materialization still returns the existing scoped identity', $failures, $passes );
+	assert_agent_materializer_equals( array(), AgentAccess::$bootstrapped, 'projected slug grants no new owner access', $failures, $passes );
+
+	echo "\n[6] materializer owns Data Machine side-effect dependencies:\n";
 	$materializer_source = (string) file_get_contents( __DIR__ . '/../inc/Engine/Agents/AgentMaterializer.php' );
 	$identity_store_source = (string) file_get_contents( __DIR__ . '/../inc/Core/Identity/AgentIdentityStoreAdapter.php' );
 	assert_agent_materializer_equals( false, false !== strpos( $materializer_source, 'Core\\Database\\Agents' ), 'materializer delegates database storage to identity store adapter', $failures, $passes );
