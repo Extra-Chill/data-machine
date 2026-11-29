@@ -29,6 +29,24 @@ class DiceFm extends EventImportHandler {
 
 	use HandlerRegistrationTrait;
 
+	const API_URL = 'https://partners-endpoint.dice.fm/api/v2/events';
+
+	/** Events requested per Dice partner API page. */
+	const PAGE_SIZE = 100;
+
+	/** Hard ceiling on pages fetched per run (London needs about 54). */
+	const MAX_PAGES = 80;
+
+	/** Default horizon in days; events starting later are not fetched. 0 = no horizon. */
+	const DEFAULT_HORIZON_DAYS = 365;
+
+	/**
+	 * Bound the default child-job fan-out from one city flow run. Every Dice
+	 * item goes through an AI step, so a large first backfill must drain over
+	 * several runs, nearest dates first.
+	 */
+	const DEFAULT_MAX_ITEMS = 100;
+
 	public function __construct() {
 		parent::__construct( 'dice_fm' );
 
@@ -50,7 +68,16 @@ class DiceFm extends EventImportHandler {
 			'stable_ids'            => true,
 			'supports_query_shards' => true,
 			'bounded_by'            => array( 'city', 'country' ),
+			'pagination'            => 'page',
+			'max_pages'             => self::MAX_PAGES,
 		);
+	}
+
+	/**
+	 * Keep one Dice run from creating an unbounded child-job batch.
+	 */
+	protected function getDefaultMaxItems(): int {
+		return self::DEFAULT_MAX_ITEMS;
 	}
 
 	/**
@@ -86,7 +113,8 @@ class DiceFm extends EventImportHandler {
 		$partner_id = ! empty( $api_config['partner_id'] ) ? trim( $api_config['partner_id'] ) : '';
 
 		// Fetch events from API
-		$raw_events = $this->fetch_dice_fm_events( $api_config['api_key'], $city, $partner_id, $context );
+		$horizon_days = isset( $config['horizon_days'] ) && '' !== $config['horizon_days'] ? absint( $config['horizon_days'] ) : self::DEFAULT_HORIZON_DAYS;
+		$raw_events   = $this->fetch_dice_fm_events( $api_config['api_key'], $city, $partner_id, $context, $horizon_days );
 		if ( empty( $raw_events ) ) {
 			$context->log( 'info', 'DiceFm: No events found from API' );
 			return array();
@@ -187,6 +215,20 @@ class DiceFm extends EventImportHandler {
 			return array();
 		}
 
+		// Nearest dates first, so the per-run max_items bound (applied after
+		// processed-item skips) drains a backlog from the soonest shows out.
+		usort(
+			$eligible_items,
+			static function ( array $a, array $b ): int {
+				$a_event = $a['metadata']['_engine_data'];
+				$b_event = $b['metadata']['_engine_data'];
+				return strcmp(
+					( $a_event['startDate'] ?? '' ) . ' ' . ( $a_event['startTime'] ?? '' ),
+					( $b_event['startDate'] ?? '' ) . ' ' . ( $b_event['startTime'] ?? '' )
+				);
+			}
+		);
+
 		$context->log(
 			'info',
 			sprintf( 'DiceFm: Found %d eligible events', count( $eligible_items ) ),
@@ -197,21 +239,19 @@ class DiceFm extends EventImportHandler {
 	}
 
 	/**
-	 * Fetch events from Dice.fm API
+	 * Fetch every page of upcoming Dice.fm events for a city.
+	 *
+	 * Follows `links.next` by incrementing `page[number]` until the API
+	 * reports no next page, the horizon is passed, or MAX_PAGES is hit.
+	 *
+	 * @param string           $api_key      Partner API key.
+	 * @param string           $city         City filter.
+	 * @param string           $partner_id   Optional partner ID.
+	 * @param ExecutionContext $context      Execution context for logging.
+	 * @param int              $horizon_days Days ahead to fetch; 0 = no horizon.
+	 * @return array Raw Dice events across all fetched pages.
 	 */
-	private function fetch_dice_fm_events( $api_key, $city, $partner_id, ExecutionContext $context ): array {
-		$base_url = 'https://partners-endpoint.dice.fm/api/v2/events';
-
-		// Build query parameters
-		$params = array(
-			'page[size]'       => 100,
-			'types'            => 'linkout,event',
-			'filter[cities][]' => $city,
-		);
-
-		$url = add_query_arg( $params, $base_url );
-
-		// Prepare headers
+	private function fetch_dice_fm_events( $api_key, $city, $partner_id, ExecutionContext $context, int $horizon_days = self::DEFAULT_HORIZON_DAYS ): array {
 		$headers = array(
 			'Accept'    => 'application/json',
 			'x-api-key' => $api_key,
@@ -221,7 +261,108 @@ class DiceFm extends EventImportHandler {
 			$headers['X-Partner-Id'] = trim( $partner_id );
 		}
 
-		// Make API request
+		$horizon_ts    = $horizon_days > 0 ? time() + $horizon_days * DAY_IN_SECONDS : 0;
+		$events        = array();
+		$page_number   = 1;
+		$pages_fetched = 0;
+		$past_horizon  = 0;
+
+		do {
+			$url = add_query_arg(
+				array(
+					'page[size]'       => self::PAGE_SIZE,
+					'page[number]'     => $page_number,
+					'types'            => 'linkout,event',
+					'filter[cities][]' => $city,
+				),
+				self::API_URL
+			);
+
+			$page = $this->fetch_dice_fm_page( $url, $headers, $context );
+			if ( null === $page ) {
+				if ( $page_number > 1 ) {
+					$context->log(
+						'warning',
+						'DiceFm: Pagination stopped by a failed page; keeping events fetched so far',
+						array(
+							'page'           => $page_number,
+							'events_fetched' => count( $events ),
+						)
+					);
+				}
+				break;
+			}
+			++$pages_fetched;
+
+			$reached_horizon = false;
+			foreach ( $page['data'] as $event ) {
+				if ( $horizon_ts > 0 ) {
+					$start = is_array( $event ) ? strtotime( (string) ( $event['date'] ?? '' ) ) : false;
+					if ( false !== $start && $start > $horizon_ts ) {
+						++$past_horizon;
+						$reached_horizon = true;
+						continue;
+					}
+				}
+				$events[] = $event;
+			}
+
+			$has_next = ! empty( $page['links']['next'] ) && ! empty( $page['data'] );
+
+			// Dice sorts by date, so once a page crosses the horizon every later
+			// page is past it too.
+			if ( $reached_horizon && $has_next ) {
+				$context->log(
+					'info',
+					'DiceFm: Stopped pagination at configured horizon',
+					array(
+						'horizon_days'   => $horizon_days,
+						'pages_fetched'  => $pages_fetched,
+						'events_fetched' => count( $events ),
+					)
+				);
+				break;
+			}
+
+			if ( $has_next && $page_number >= self::MAX_PAGES ) {
+				$context->log(
+					'warning',
+					'DiceFm: Query exceeds pagination cap; events will be truncated',
+					array(
+						'max_pages'      => self::MAX_PAGES,
+						'page_size'      => self::PAGE_SIZE,
+						'events_fetched' => count( $events ),
+						'city'           => $city,
+					)
+				);
+				break;
+			}
+
+			++$page_number;
+		} while ( $has_next );
+
+		$context->log(
+			'info',
+			'DiceFm: Pagination complete',
+			array(
+				'pages_fetched'         => $pages_fetched,
+				'events_fetched'        => count( $events ),
+				'skipped_after_horizon' => $past_horizon,
+			)
+		);
+
+		return $events;
+	}
+
+	/**
+	 * Fetch and decode one Dice.fm API page.
+	 *
+	 * @param string           $url     Fully built page URL.
+	 * @param array            $headers Request headers.
+	 * @param ExecutionContext $context Execution context for logging.
+	 * @return array|null Decoded body with a `data` list, or null on failure.
+	 */
+	private function fetch_dice_fm_page( string $url, array $headers, ExecutionContext $context ): ?array {
 		$result = $this->httpGet(
 			$url,
 			array(
@@ -232,30 +373,28 @@ class DiceFm extends EventImportHandler {
 
 		if ( ! $result['success'] ) {
 			$context->log( 'error', 'DiceFm: API request failed', array( 'error' => $result['error'] ?? 'Unknown error' ) );
-			return array();
+			return null;
 		}
 
 		$response_code = $result['status_code'];
-		$body          = $result['data'];
-
 		if ( 200 !== $response_code ) {
 			$context->log( 'error', 'DiceFm: API returned status ' . $response_code );
-			return array();
+			return null;
 		}
 
-		$data = json_decode( $body, true );
+		$data = json_decode( $result['data'], true );
 
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
 			$context->log( 'error', 'DiceFm: Invalid JSON response from API' );
-			return array();
+			return null;
 		}
 
 		if ( ! isset( $data['data'] ) || ! is_array( $data['data'] ) ) {
 			$context->log( 'error', 'DiceFm: No events data in response' );
-			return array();
+			return null;
 		}
 
-		return $data['data'];
+		return $data;
 	}
 
 	/**

@@ -1396,21 +1396,18 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		}
 	}
 
-	/** @dataProvider truncatedQueryModes */
-	public function test_query_truncation_is_visible_and_geo_pagination_is_unchanged( bool $artist_mode ): void {
-		$config           = $this->handlerConfig( '32.7765,-79.9311', 'truncated-query' );
-		$config['radius'] = '75';
-		if ( $artist_mode ) {
-			$config['attraction_ids'] = 'artist001';
-		}
-		$queries  = array();
-		$warnings = array();
-		$http     = function ( $pre, $args, $url ) use ( &$queries ): array {
+	public function test_artist_query_truncation_is_visible(): void {
+		$config                   = $this->handlerConfig( '32.7765,-79.9311', 'truncated-query' );
+		$config['radius']         = '75';
+		$config['attraction_ids'] = 'artist001';
+		$queries                  = array();
+		$warnings                 = array();
+		$http                     = function ( $pre, $args, $url ) use ( &$queries ): array {
 			parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
 			$queries[] = $query;
 			return $this->ticketmasterHttpResponse( array( $this->ticketmasterEvent( 'truncated-event', 'Truncated Concert' ) ), (int) $query['page'], 22, 1067 );
 		};
-		$logger   = static function ( string $level, string $message, array $context ) use ( &$warnings ): void {
+		$logger                   = static function ( string $level, string $message, array $context ) use ( &$warnings ): void {
 			if ( 'warning' === $level && false !== strpos( $message, 'pagination cap' ) ) {
 				$warnings[] = $context;
 			}
@@ -1432,21 +1429,201 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		foreach ( $queries as $query ) {
 			$this->assertSame( '50', $query['size'] );
 			$this->assertSame( 'date,asc', $query['sort'] );
-			if ( ! $artist_mode ) {
-				$this->assertArrayNotHasKey( 'attractionId', $query );
-				// Discovery API geoPoint is a geohash since #3707.
-				$this->assertSame( 'djz4mn', $query['geoPoint'] );
-				$this->assertSame( '75', $query['radius'] );
-				$this->assertSame( 'miles', $query['unit'] );
-			}
+			$this->assertArrayNotHasKey( 'endDateTime', $query );
 		}
 	}
 
-	public static function truncatedQueryModes(): array {
-		return array(
-			'artist' => array( true ),
-			'geo'    => array( false ),
+	public function test_geo_query_under_cap_is_a_single_open_ended_window(): void {
+		$config  = $this->handlerConfig( '32.7765,-79.9311', 'geo-under-cap' );
+		$queries = array();
+		$http    = function ( $pre, $args, $url ) use ( &$queries ): array {
+			parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+			$queries[] = $query;
+			$page      = (int) $query['page'];
+			return $this->ticketmasterHttpResponse( array( $this->ticketmasterEvent( 'under-cap-' . $page, 'Under Cap Concert ' . $page ) ), $page, 3, 120 );
+		};
+		add_filter( 'pre_http_request', $http, 10, 3 );
+		try {
+			$packets = ( new TicketmasterHttpTestDouble() )->get_fetch_data( 1, $config, '1805' );
+		} finally {
+			remove_filter( 'pre_http_request', $http, 10 );
+		}
+		$this->assertCount( 3, $packets );
+		$this->assertSame( array( 0, 1, 2 ), array_map( 'intval', array_column( $queries, 'page' ) ) );
+		$this->assertCount( 1, array_unique( array_column( $queries, 'startDateTime' ) ) );
+		foreach ( $queries as $query ) {
+			$this->assertArrayNotHasKey( 'endDateTime', $query );
+			$this->assertArrayNotHasKey( 'attractionId', $query );
+			// Discovery API geoPoint is a geohash since #3707.
+			$this->assertSame( 'djz4mn', $query['geoPoint'] );
+			$this->assertSame( '50', $query['radius'] );
+			$this->assertSame( 'miles', $query['unit'] );
+		}
+	}
+
+	public function test_geo_query_over_cap_is_split_into_consecutive_date_windows_nearest_first(): void {
+		// 20 events a day for 120 days = 2,400 events, like London's 2,327.
+		$base   = time();
+		$events = array();
+		for ( $day = 0; $day < 120; $day++ ) {
+			for ( $n = 0; $n < 20; $n++ ) {
+				$events[] = $base + $day * DAY_IN_SECONDS + 2 * HOUR_IN_SECONDS + $n * 60;
+			}
+		}
+		$config   = $this->handlerConfig( '51.5074,-0.1278', 'geo-windows' );
+		$windows  = array();
+		$infos    = array();
+		$warnings = array();
+		$http     = $this->windowedHttp( $events, $windows );
+		$logger   = static function ( string $level, string $message, array $context ) use ( &$infos, &$warnings ): void {
+			if ( false !== strpos( $message, 'date windows' ) ) {
+				$infos[] = $context;
+			}
+			if ( false !== strpos( $message, 'Import fan-out summary' ) ) {
+				$infos['summary'] = $context;
+			}
+			if ( 'warning' === $level && false !== strpos( $message, 'pagination cap' ) ) {
+				$warnings[] = $context;
+			}
+		};
+		add_filter( 'pre_http_request', $http, 10, 3 );
+		add_action( 'datamachine_log', $logger, 10, 3 );
+		try {
+			$packets = ( new TicketmasterHttpTestDouble() )->get_fetch_data( 1, $config, '1806' );
+		} finally {
+			remove_filter( 'pre_http_request', $http, 10 );
+			remove_action( 'datamachine_log', $logger, 10 );
+		}
+
+		$this->assertSame( array(), $warnings );
+		$this->assertSame( 2400, $infos['summary']['fetched'] );
+		$this->assertSame( 2400, $infos['summary']['eligible_before_bound'] );
+		$this->assertCount( Ticketmaster::DEFAULT_MAX_ITEMS, $packets );
+
+		// Windows that were paged (not just probed) are consecutive, each under
+		// the cap, and the last one stays open-ended.
+		$paged = array_values( array_filter( $windows, static fn( array $w ): bool => $w['total'] <= 1000 ) );
+		$this->assertGreaterThanOrEqual( 3, count( $paged ) );
+		foreach ( $windows as $window ) {
+			$this->assertLessThanOrEqual( Ticketmaster::MAX_PAGE, max( $window['pages'] ) );
+		}
+		for ( $i = 1, $count = count( $paged ); $i < $count; $i++ ) {
+			$this->assertSame( strtotime( $paged[ $i - 1 ]['end'] ) + 1, strtotime( $paged[ $i ]['start'] ) );
+		}
+		$this->assertSame( '', end( $paged )['end'] );
+		$this->assertSame( 2400, array_sum( array_column( $paged, 'total' ) ) );
+
+		// The bounded fan-out takes the nearest events first.
+		$dates = array_map( static fn( $packet ): string => $packet->addTo( array() )[0]['metadata']['_engine_data']['startDate'], $packets );
+		$this->assertSame( gmdate( 'Y-m-d', $events[0] ), $dates[0] );
+		$sorted = $dates;
+		sort( $sorted );
+		$this->assertSame( $sorted, $dates );
+		$this->assertLessThanOrEqual( gmdate( 'Y-m-d', $events[119] ), end( $dates ) );
+	}
+
+	public function test_geo_window_still_over_cap_after_splitting_is_logged_and_paged_to_cap(): void {
+		$base   = time();
+		$events = array();
+		// 1,100 events crammed into one evening, then a light tail.
+		for ( $n = 0; $n < 1100; $n++ ) {
+			$events[] = $base + 2 * HOUR_IN_SECONDS + $n;
+		}
+		for ( $day = 10; $day < 20; $day++ ) {
+			$events[] = $base + $day * DAY_IN_SECONDS;
+		}
+		$config   = $this->handlerConfig( '51.5074,-0.1278', 'geo-dense-day', 0 );
+		$windows  = array();
+		$warnings = array();
+		$http     = $this->windowedHttp( $events, $windows );
+		$logger   = static function ( string $level, string $message, array $context ) use ( &$warnings ): void {
+			if ( 'warning' === $level && false !== strpos( $message, 'pagination cap' ) ) {
+				$warnings[] = $context;
+			}
+		};
+		add_filter( 'pre_http_request', $http, 10, 3 );
+		add_action( 'datamachine_log', $logger, 10, 3 );
+		try {
+			$packets = ( new TicketmasterHttpTestDouble() )->get_fetch_data( 1, $config, '1807' );
+		} finally {
+			remove_filter( 'pre_http_request', $http, 10 );
+			remove_action( 'datamachine_log', $logger, 10 );
+		}
+
+		$this->assertCount( 1, $warnings );
+		$this->assertSame( 1000, $warnings[0]['reachable_count'] );
+		$this->assertNotSame( '', $warnings[0]['window_end'] );
+		$this->assertLessThan( 2 * DAY_IN_SECONDS, strtotime( $warnings[0]['window_end'] ) - strtotime( $warnings[0]['window_start'] ) );
+		$this->assertFalse( $warnings[0]['window_cap_hit'] );
+		// 1,000 reachable from the dense window plus the 10-event tail.
+		$this->assertCount( 1010, $packets );
+	}
+
+	public function test_split_time_window_halves_bounded_windows_and_refuses_short_ones(): void {
+		$open = Ticketmaster::split_time_window(
+			array(
+				'startDateTime' => '2030-01-01T00:00:00Z',
+				'page'          => 3,
+			)
 		);
+		$this->assertSame( '2030-04-01T00:00:00Z', $open[0]['endDateTime'] );
+		$this->assertSame( '2030-04-01T00:00:01Z', $open[1]['startDateTime'] );
+		$this->assertArrayNotHasKey( 'endDateTime', $open[1] );
+		$this->assertSame( 0, $open[0]['page'] );
+
+		$closed = Ticketmaster::split_time_window(
+			array(
+				'startDateTime' => '2030-01-01T00:00:00Z',
+				'endDateTime'   => '2030-01-11T00:00:00Z',
+			)
+		);
+		$this->assertSame( '2030-01-06T00:00:00Z', $closed[0]['endDateTime'] );
+		$this->assertSame( '2030-01-06T00:00:01Z', $closed[1]['startDateTime'] );
+		$this->assertSame( '2030-01-11T00:00:00Z', $closed[1]['endDateTime'] );
+
+		$short = Ticketmaster::split_time_window(
+			array(
+				'startDateTime' => '2030-01-01T00:00:00Z',
+				'endDateTime'   => '2030-01-02T12:00:00Z',
+			)
+		);
+		$this->assertSame( array(), $short );
+	}
+
+	/**
+	 * Discovery API double serving a fixed event timeline, honoring the
+	 * startDateTime/endDateTime window and page parameters.
+	 *
+	 * @param int[] $timestamps Event start timestamps, ascending.
+	 * @param array $windows    Collects one record per distinct window.
+	 */
+	private function windowedHttp( array $timestamps, array &$windows ): \Closure {
+		return function ( $pre, $args, $url ) use ( $timestamps, &$windows ): array {
+			parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+			$start   = strtotime( $query['startDateTime'] );
+			$end     = isset( $query['endDateTime'] ) ? strtotime( $query['endDateTime'] ) : PHP_INT_MAX;
+			$matches = array_values( array_filter( $timestamps, static fn( int $ts ): bool => $ts >= $start && $ts <= $end ) );
+			$total   = count( $matches );
+			$page    = (int) $query['page'];
+			$key     = $query['startDateTime'] . '|' . ( $query['endDateTime'] ?? '' );
+			if ( ! isset( $windows[ $key ] ) ) {
+				$windows[ $key ] = array(
+					'start' => $query['startDateTime'],
+					'end'   => $query['endDateTime'] ?? '',
+					'total' => $total,
+					'pages' => array(),
+				);
+			}
+			$windows[ $key ]['pages'][] = $page;
+			$events                     = array();
+			foreach ( array_slice( $matches, $page * 50, 50 ) as $ts ) {
+				$event                                = $this->ticketmasterEvent( 'tm-' . $ts, 'Window Concert ' . $ts );
+				$event['dates']['start']['localDate'] = gmdate( 'Y-m-d', $ts );
+				$event['dates']['start']['localTime'] = gmdate( 'H:i:s', $ts );
+				$events[]                             = $event;
+			}
+			return $this->ticketmasterHttpResponse( $events, $page, (int) ceil( $total / 50 ), $total );
+		};
 	}
 
 	private function ticketmasterHttpResponse( array $events, int $page = 0, int $total_pages = 1, int $total = 1 ): array {

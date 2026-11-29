@@ -41,6 +41,19 @@ class Ticketmaster extends EventImportHandler {
 
 	const MAX_PAGE = 19;
 
+	/**
+	 * Span of the first window carved off an open-ended geo query that exceeds
+	 * the deep-paging cap. The remainder stays open-ended so nothing far out is
+	 * dropped; it is split again if it is still too large.
+	 */
+	const TIME_WINDOW_INITIAL_DAYS = 90;
+
+	/** A window shorter than this is not split further; it is paged up to the cap. */
+	const TIME_WINDOW_MIN_SECONDS = 86400;
+
+	/** Upper bound on date windows queried for one geo shard in one run. */
+	const MAX_TIME_WINDOWS = 32;
+
 	/** Maximum attraction IDs in one artist-mode Discovery query. */
 	const ATTRACTION_IDS_PER_QUERY = 25;
 
@@ -211,161 +224,199 @@ class Ticketmaster extends EventImportHandler {
 		$repeated_source_count = 0;
 		$contended_count       = 0;
 
-		foreach ( $query_shards as $search_params ) {
-			$current_page = 0;
-			do {
-				$search_params['page'] = $current_page;
-				$result                = $this->fetch_events( $search_params, $context );
-				$raw_events            = $result['events'];
-				$page_info             = $result['page'];
-				++$pages_searched;
+		$windows_split = false;
 
-				$reachable_count = ( self::MAX_PAGE + 1 ) * (int) $search_params['size'];
-				if ( 0 === $current_page && (int) ( $page_info['totalElements'] ?? 0 ) > $reachable_count ) {
-					$context->log(
-						'warning',
-						'Ticketmaster: Query exceeds pagination cap; events will be truncated',
-						array(
-							'total_elements'  => (int) $page_info['totalElements'],
-							'reachable_count' => $reachable_count,
-							'attraction_ids'  => $search_params['attractionId'] ?? '',
-						)
-					);
-				}
+		foreach ( $query_shards as $shard_params ) {
+			// Geo queries above the deep-paging cap are split into consecutive
+			// date windows (#4108). Windows are queued earliest-first so the
+			// nearest events are always fetched and selected first.
+			$window_queue  = array( $shard_params );
+			$windows_count = 1;
 
-				if ( empty( $raw_events ) ) {
-					if ( 0 === $current_page ) {
-						$context->log( 'info', 'Ticketmaster: No events found from API' );
-					}
-					break;
-				}
+			while ( ! empty( $window_queue ) ) {
+				$search_params = array_shift( $window_queue );
+				$current_page  = 0;
+				do {
+					$search_params['page'] = $current_page;
+					$result                = $this->fetch_events( $search_params, $context );
+					$raw_events            = $result['events'];
+					$page_info             = $result['page'];
+					++$pages_searched;
 
-				$context->log(
-					'info',
-					'Ticketmaster: Processing events',
-					array(
-						'page'           => $current_page,
-						'events_on_page' => count( $raw_events ),
-						'total_pages'    => $page_info['totalPages'],
-					)
-				);
+					$reachable_count = ( self::MAX_PAGE + 1 ) * (int) $search_params['size'];
+					$total_elements  = (int) ( $page_info['totalElements'] ?? 0 );
+					if ( 0 === $current_page && $total_elements > $reachable_count ) {
+						$split = isset( $search_params['attractionId'] ) || $windows_count >= self::MAX_TIME_WINDOWS
+							? array()
+							: self::split_time_window( $search_params );
 
-				foreach ( $raw_events as $raw_event ) {
-					++$fetched_count;
+						if ( ! empty( $split ) ) {
+							$windows_split = true;
+							++$windows_count;
+							array_unshift( $window_queue, ...$split );
+							$context->log(
+								'info',
+								'Ticketmaster: Splitting geo query into date windows to stay under pagination cap',
+								array(
+									'total_elements'  => $total_elements,
+									'reachable_count' => $reachable_count,
+									'window_start'    => $search_params['startDateTime'] ?? '',
+									'window_end'      => $search_params['endDateTime'] ?? '',
+									'windows'         => $windows_count,
+								)
+							);
+							continue 2;
+						}
 
-					$event_status = $raw_event['dates']['status']['code'] ?? '';
-					if ( ! in_array( $event_status, array( 'onsale', 'cancelled', 'postponed', 'rescheduled' ), true ) ) {
-						continue;
-					}
-
-					$standardized_event = $this->map_ticketmaster_event( $raw_event );
-
-					if ( empty( $standardized_event['title'] ) ) {
-						continue;
-					}
-
-					$standardized_event = $this->applyVenueSourceAliases( $standardized_event );
-					if ( $this->isOutsideConfiguredRadius( $standardized_event, $config, $context ) ) {
-						continue;
-					}
-
-					if ( $this->is_junk_payload( $raw_event, $standardized_event, $context ) ) {
-						continue;
+						$context->log(
+							'warning',
+							'Ticketmaster: Query exceeds pagination cap; events will be truncated',
+							array(
+								'total_elements'  => $total_elements,
+								'reachable_count' => $reachable_count,
+								'attraction_ids'  => $search_params['attractionId'] ?? '',
+								'window_start'    => $search_params['startDateTime'] ?? '',
+								'window_end'      => $search_params['endDateTime'] ?? '',
+								'windows'         => $windows_count,
+								'window_cap_hit'  => $windows_count >= self::MAX_TIME_WINDOWS,
+							)
+						);
 					}
 
-					if ( $this->shouldSkipEventTitle( $standardized_event['title'] ) ) {
-						continue;
-					}
-
-					$search_text = $standardized_event['title'] . ' ' . ( $standardized_event['description'] ?? '' );
-
-					if ( ! $this->applyKeywordSearch( $search_text, $config['search'] ?? '' ) ) {
-						continue;
-					}
-
-					if ( $this->applyExcludeKeywords( $search_text, $config['exclude_keywords'] ?? '' ) ) {
-						continue;
-					}
-
-					$source_id = trim( (string) ( $raw_event['id'] ?? '' ) );
-					if ( '' !== $source_id && isset( $seen_source_ids[ $source_id ] ) ) {
-						++$pre_fanout_deduped;
-						++$repeated_source_count;
-						continue;
-					}
-
-					if ( '' !== $source_id ) {
-						$seen_source_ids[ $source_id ] = true;
-					}
-
-					$event_identifier = \DataMachineEvents\Utilities\EventIdentifierGenerator::generate(
-						$standardized_event['title'],
-						$standardized_event['startDate'] ?? '',
-						$standardized_event['venue'] ?? '',
-						$standardized_event['startTime'] ?? '',
-						$standardized_event['venueTimezone'] ?? ''
-					);
-					$item_identifier  = '' !== $source_id ? $source_id : $event_identifier;
-					$source_revision  = TicketmasterSourceIdentity::revision( $standardized_event );
-					$legacy_revision  = TicketmasterSourceIdentity::legacyRevision( $standardized_event );
-
-					if ( TicketmasterSourceIdentity::shouldSkip( $item_identifier, $source_revision, $context, $legacy_revision ) ) {
-							++$pre_fanout_deduped;
-							++$unchanged_count;
-							continue;
+					if ( empty( $raw_events ) ) {
+						if ( 0 === $current_page ) {
+							$context->log( 'info', 'Ticketmaster: No events found from API' );
+						}
+						break;
 					}
 
 					$context->log(
 						'info',
-						'Ticketmaster: Found eligible event',
+						'Ticketmaster: Processing events',
 						array(
-							'title' => $standardized_event['title'],
-							'date'  => $standardized_event['startDate'],
-							'venue' => $standardized_event['venue'],
-							'page'  => $current_page,
+							'page'           => $current_page,
+							'events_on_page' => count( $raw_events ),
+							'total_pages'    => $page_info['totalPages'],
 						)
 					);
 
-					$venue_metadata                 = $this->extractVenueMetadata( $standardized_event );
-					$engine_data                    = $this->buildEventEngineData( $standardized_event, $venue_metadata );
-					$engine_data['item_identifier'] = $item_identifier;
-					$engine_data['source_type']     = 'ticketmaster';
-					$this->stripVenueMetadataFromEvent( $standardized_event );
+					foreach ( $raw_events as $raw_event ) {
+						++$fetched_count;
 
-					$eligible_items[] = array(
-						'legacy_revision' => $legacy_revision,
-						'title'           => $standardized_event['title'],
-						'content'         => wp_json_encode(
+						$event_status = $raw_event['dates']['status']['code'] ?? '';
+						if ( ! in_array( $event_status, array( 'onsale', 'cancelled', 'postponed', 'rescheduled' ), true ) ) {
+							continue;
+						}
+
+						$standardized_event = $this->map_ticketmaster_event( $raw_event );
+
+						if ( empty( $standardized_event['title'] ) ) {
+							continue;
+						}
+
+						$standardized_event = $this->applyVenueSourceAliases( $standardized_event );
+						if ( $this->isOutsideConfiguredRadius( $standardized_event, $config, $context ) ) {
+							continue;
+						}
+
+						if ( $this->is_junk_payload( $raw_event, $standardized_event, $context ) ) {
+							continue;
+						}
+
+						if ( $this->shouldSkipEventTitle( $standardized_event['title'] ) ) {
+							continue;
+						}
+
+						$search_text = $standardized_event['title'] . ' ' . ( $standardized_event['description'] ?? '' );
+
+						if ( ! $this->applyKeywordSearch( $search_text, $config['search'] ?? '' ) ) {
+							continue;
+						}
+
+						if ( $this->applyExcludeKeywords( $search_text, $config['exclude_keywords'] ?? '' ) ) {
+							continue;
+						}
+
+						$source_id = trim( (string) ( $raw_event['id'] ?? '' ) );
+						if ( '' !== $source_id && isset( $seen_source_ids[ $source_id ] ) ) {
+							++$pre_fanout_deduped;
+							++$repeated_source_count;
+							continue;
+						}
+
+						if ( '' !== $source_id ) {
+							$seen_source_ids[ $source_id ] = true;
+						}
+
+						$event_identifier = \DataMachineEvents\Utilities\EventIdentifierGenerator::generate(
+							$standardized_event['title'],
+							$standardized_event['startDate'] ?? '',
+							$standardized_event['venue'] ?? '',
+							$standardized_event['startTime'] ?? '',
+							$standardized_event['venueTimezone'] ?? ''
+						);
+						$item_identifier  = '' !== $source_id ? $source_id : $event_identifier;
+						$source_revision  = TicketmasterSourceIdentity::revision( $standardized_event );
+						$legacy_revision  = TicketmasterSourceIdentity::legacyRevision( $standardized_event );
+
+						if ( TicketmasterSourceIdentity::shouldSkip( $item_identifier, $source_revision, $context, $legacy_revision ) ) {
+								++$pre_fanout_deduped;
+								++$unchanged_count;
+								continue;
+						}
+
+						$context->log(
+							'info',
+							'Ticketmaster: Found eligible event',
 							array(
-								'event'          => $standardized_event,
-								'venue_metadata' => $venue_metadata,
-								'import_source'  => 'ticketmaster',
+								'title' => $standardized_event['title'],
+								'date'  => $standardized_event['startDate'],
+								'venue' => $standardized_event['venue'],
+								'page'  => $current_page,
+							)
+						);
+
+						$venue_metadata                 = $this->extractVenueMetadata( $standardized_event );
+						$engine_data                    = $this->buildEventEngineData( $standardized_event, $venue_metadata );
+						$engine_data['item_identifier'] = $item_identifier;
+						$engine_data['source_type']     = 'ticketmaster';
+						$this->stripVenueMetadataFromEvent( $standardized_event );
+
+						$eligible_items[] = array(
+							'legacy_revision' => $legacy_revision,
+							'title'           => $standardized_event['title'],
+							'content'         => wp_json_encode(
+								array(
+									'event'          => $standardized_event,
+									'venue_metadata' => $venue_metadata,
+									'import_source'  => 'ticketmaster',
+								),
+								JSON_PRETTY_PRINT
 							),
-							JSON_PRETTY_PRINT
-						),
-						'metadata'        => array(
-							'source_type'      => 'ticketmaster',
-							'pipeline_id'      => $context->getPipelineId(),
-							'flow_id'          => $context->getFlowId(),
-							'original_title'   => $standardized_event['title'],
-							'event_identifier' => $event_identifier,
-							'source_item_id'   => $item_identifier,
-							'source_revision'  => $source_revision,
-							'import_timestamp' => time(),
-							'_engine_data'     => $engine_data,
-						),
-					);
-				}
+							'metadata'        => array(
+								'source_type'      => 'ticketmaster',
+								'pipeline_id'      => $context->getPipelineId(),
+								'flow_id'          => $context->getFlowId(),
+								'original_title'   => $standardized_event['title'],
+								'event_identifier' => $event_identifier,
+								'source_item_id'   => $item_identifier,
+								'source_revision'  => $source_revision,
+								'import_timestamp' => time(),
+								'_engine_data'     => $engine_data,
+							),
+						);
+					}
 
-				$has_more_pages = $page_info['number'] < ( $page_info['totalPages'] - 1 )
-								&& $current_page < self::MAX_PAGE;
+					$has_more_pages = $page_info['number'] < ( $page_info['totalPages'] - 1 )
+									&& $current_page < self::MAX_PAGE;
 
-				++$current_page;
+					++$current_page;
 
-			} while ( $has_more_pages );
+				} while ( $has_more_pages );
+			}
 		}
 
-		if ( count( $query_shards ) > 1 ) {
+		if ( count( $query_shards ) > 1 || $windows_split ) {
 			// Merge API-sorted shards before bounding fan-out so later shards
 			// are not starved by more distant events in the first shard.
 			usort(
@@ -555,6 +606,44 @@ class Ticketmaster extends EventImportHandler {
 		}
 
 		return $params;
+	}
+
+	/**
+	 * Split one geo query into two consecutive date windows.
+	 *
+	 * An open-ended query (no endDateTime) gives up a leading window of
+	 * TIME_WINDOW_INITIAL_DAYS and keeps an open-ended remainder, so events
+	 * past any fixed horizon are still reachable. A bounded window is halved.
+	 * Returns an empty array when the window is too short to split.
+	 *
+	 * @param array $params Discovery API query parameters.
+	 * @return array<int, array> Earlier window first, or empty.
+	 */
+	public static function split_time_window( array $params ): array {
+		$start = strtotime( (string) ( $params['startDateTime'] ?? '' ) );
+		if ( false === $start ) {
+			return array();
+		}
+
+		if ( empty( $params['endDateTime'] ) ) {
+			$split_at = $start + self::TIME_WINDOW_INITIAL_DAYS * DAY_IN_SECONDS;
+		} else {
+			$end = strtotime( (string) $params['endDateTime'] );
+			if ( false === $end || ( $end - $start ) < 2 * self::TIME_WINDOW_MIN_SECONDS ) {
+				return array();
+			}
+			$split_at = $start + intdiv( $end - $start, 2 );
+		}
+
+		$earlier                = $params;
+		$earlier['page']        = 0;
+		$earlier['endDateTime'] = gmdate( 'Y-m-d\TH:i:s\Z', $split_at );
+
+		$later                  = $params;
+		$later['page']          = 0;
+		$later['startDateTime'] = gmdate( 'Y-m-d\TH:i:s\Z', $split_at + 1 );
+
+		return array( $earlier, $later );
 	}
 
 	/** Encode coordinates using the geohash format required by Discovery API. */

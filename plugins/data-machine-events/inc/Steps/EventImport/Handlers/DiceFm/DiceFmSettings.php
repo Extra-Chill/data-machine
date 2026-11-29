@@ -60,6 +60,20 @@ class DiceFmSettings {
 				'placeholder' => __( 'trivia, karaoke, brunch, bingo', 'data-machine-events' ),
 				'required'    => false,
 			),
+			'horizon_days'     => array(
+				'type'        => 'number',
+				'label'       => __( 'Horizon (days)', 'data-machine-events' ),
+				'description' => __( 'Only fetch events starting within this many days. 0 fetches every page Dice.fm offers (up to the page cap).', 'data-machine-events' ),
+				'default'     => DiceFm::DEFAULT_HORIZON_DAYS,
+				'min'         => 0,
+			),
+			'max_items'        => array(
+				'type'        => 'number',
+				'label'       => __( 'Max Items Per Run', 'data-machine-events' ),
+				'description' => __( 'Maximum new Dice.fm events selected per run, nearest dates first. Items beyond the bound remain eligible for later runs.', 'data-machine-events' ),
+				'default'     => DiceFm::DEFAULT_MAX_ITEMS,
+				'min'         => 1,
+			),
 		);
 
 		return array_merge( $handler_fields, $filter_fields );
@@ -77,6 +91,8 @@ class DiceFmSettings {
 			'country'          => sanitize_text_field( $raw_settings['country'] ?? '' ),
 			'search'           => sanitize_text_field( $raw_settings['search'] ?? '' ),
 			'exclude_keywords' => sanitize_text_field( $raw_settings['exclude_keywords'] ?? '' ),
+			'horizon_days'     => absint( $raw_settings['horizon_days'] ?? DiceFm::DEFAULT_HORIZON_DAYS ),
+			'max_items'        => max( 1, absint( $raw_settings['max_items'] ?? DiceFm::DEFAULT_MAX_ITEMS ) ),
 		);
 	}
 
@@ -101,6 +117,8 @@ class DiceFmSettings {
 			'country'          => 'United States',
 			'search'           => '',
 			'exclude_keywords' => '',
+			'horizon_days'     => DiceFm::DEFAULT_HORIZON_DAYS,
+			'max_items'        => DiceFm::DEFAULT_MAX_ITEMS,
 		);
 	}
 }
