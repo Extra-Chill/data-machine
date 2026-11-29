@@ -8,7 +8,9 @@ The Dice FM handler (`inc/Steps/EventImport/Handlers/DiceFm/DiceFm.php`, `DiceFm
 - **API Key** (`api_key`): Dice FM authentication token.
 - **Include Keywords** (`search`): Comma-separated keywords to restrict imported events.
 - **Exclude Keywords** (`exclude_keywords`): Skip events containing these terms.
-- **Date Range** (`date_range`): Controls how far ahead the handler scans.
+- **Country** (`country`): Keep only events in this country (applied across every page). Defaults to United States.
+- **Max Events Per Run** (`max_items`): New events sent downstream per run, nearest dates first. Defaults to 100; 0 = unlimited.
+- **Horizon (days)** (`horizon_days`): Stop paginating once date-sorted results pass this many days out. 0 (default) = every upcoming event.
 
 ## Data Mapping
 
@@ -20,7 +22,13 @@ The Dice FM handler (`inc/Steps/EventImport/Handlers/DiceFm/DiceFm.php`, `DiceFm
 
 ## Unique Capabilities
 
-Dice FM delivers curated gig data with keyword filtering, city-specific scopes, and classification support straight from the public JSON API. The handler is optimized for large result sets by requesting 100 events per page yet still stopping after the first suitable event to avoid timeouts.
+Dice FM delivers curated gig data with keyword filtering, city-specific scopes, and classification support straight from the public JSON API.
+
+## Pagination
+
+The partner API is sorted by date and returns 100 events per page. The handler follows `links.next` (incrementing `page[number]`) until the API stops returning one, the configured horizon is passed, or `DiceFm::MAX_PAGES` (80) is reached. Hitting the page cap logs a fetch-stage warning: `DiceFm: Query exceeds pagination cap; events will be truncated`. A failed later page keeps the events from earlier pages.
+
+Already-processed items are skipped by processed-item tracking, then `max_items` takes the nearest-dated unprocessed events. A big city's first run therefore fills the next few weeks first and drains the rest of the backlog over later runs (London is about 5k events, 54 pages).
 
 ## Event Handoff
 
