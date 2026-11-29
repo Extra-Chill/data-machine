@@ -6,6 +6,7 @@
  * - datamachine/upload-media: Upload/fetch image or video, store reference
  * - datamachine/validate-media: Validate against platform constraints
  * - datamachine/video-metadata: Extract video duration, resolution, codec, etc.
+ * - datamachine/repair-flow-file-attachments: Repair legacy flow media references
  *
  * Upload and validate work with any supported media type (image or video).
  * The correct validator is selected automatically based on detected MIME type.
@@ -45,6 +46,7 @@ class MediaAbilities {
 			$this->registerUploadMedia();
 			$this->registerValidateMedia();
 			$this->registerVideoMetadata();
+			RepairFlowFileAttachmentsAbility::register();
 		};
 
 		\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( $register_callback );
@@ -349,7 +351,7 @@ class MediaAbilities {
 	 */
 	private function uploadFromUrl( string $url, string $filename, array $input ): array {
 		if ( empty( $filename ) ) {
-			$filename = basename( wp_parse_url( $url, PHP_URL_PATH ) );
+			$filename = basename( (string) wp_parse_url( $url, PHP_URL_PATH ) );
 			if ( empty( $filename ) ) {
 				$filename = 'media-' . time();
 			}

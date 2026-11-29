@@ -23,6 +23,52 @@ defined( 'ABSPATH' ) || exit;
 class ImageCommand extends BaseCommand {
 
 	/**
+	 * Repair attachments stored in Data Machine flow scratch directories.
+	 *
+	 * Previews changes by default. Missing files are reported even if no post
+	 * uses them as a featured image. Attachment records are not deleted.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--apply]
+	 * : Re-home surviving files and detach missing featured images.
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 * ---
+	 *
+	 * @subcommand repair-attachments
+	 */
+	public function repair_attachments( array $args, array $assoc_args ): void {
+		$result = AbilityRunner::execute(
+			'datamachine/repair-flow-file-attachments',
+			array( 'apply' => (bool) ( $assoc_args['apply'] ?? false ) )
+		);
+		if ( empty( $result['success'] ) ) {
+			WP_CLI::error( $result['error'] ?? 'Attachment repair failed.' );
+			return;
+		}
+
+		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
+			WP_CLI::line( self::encode_json( $result ) );
+			return;
+		}
+
+		WP_CLI::log( $result['dry_run'] ? 'Dry run: no changes made. Use --apply to repair.' : 'Attachment repair results:' );
+		$items = $result['items'];
+		foreach ( $items as &$item ) {
+			$item['post_ids'] = implode( ', ', $item['post_ids'] );
+		}
+		unset( $item );
+		$this->format_items( $items, array( 'attachment_id', 'status', 'path', 'post_ids', 'error' ), $assoc_args );
+	}
+
+	/**
 	 * Generate an AI image via wp-ai-client.
 	 *
 	 * Generates the image through wp-ai-client and schedules a System Agent
