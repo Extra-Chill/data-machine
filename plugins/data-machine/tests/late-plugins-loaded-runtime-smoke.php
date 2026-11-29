@@ -1,6 +1,6 @@
 <?php
 /**
- * Smoke test for late plugin inclusion after plugins_loaded has fired.
+ * Smoke test for late plugin inclusion after Agents API has booted.
  *
  * Run with: php tests/late-plugins-loaded-runtime-smoke.php
  */
@@ -25,7 +25,7 @@ $assert     = function ( string $label, bool $condition ) use ( &$assertions ): 
 
 echo "=== Late Plugins Loaded Runtime Smoke ===\n";
 
-$assert( 'runtime boot checks plugins_loaded state', str_contains( $source, "did_action( 'plugins_loaded' )" ) );
+$assert( 'runtime boot checks Agents API load state', str_contains( $source, "did_action( 'agents_api_loaded' )" ) );
 $assert( 'runtime boots immediately after late inclusion', str_contains( $source, "RuntimeServiceProvider::register();\n} else {" ) );
 $assert( 'runtime still hooks normal plugin load', str_contains( $source, "array( \\DataMachine\\Core\\Bootstrap\\RuntimeServiceProvider::class, 'register' ), 20" ) );
 $assert( 'runtime boot is idempotent', str_contains( $provider, 'static $runtime_loaded = false;' ) );

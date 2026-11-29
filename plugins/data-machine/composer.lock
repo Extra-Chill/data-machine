@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f35aac2db09f420a1e55edb2412149fa",
+    "content-hash": "51e1a053a47e440a60fa9de1e7f10dfb",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -790,16 +790,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.17.0",
+            "version": "v0.18.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "7a9a5cbb09b16414ff802d4e547713831b8f689f"
+                "reference": "a080b270d4da6f2d57ec68bb7c73e4f0bfb3fada"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/7a9a5cbb09b16414ff802d4e547713831b8f689f",
-                "reference": "7a9a5cbb09b16414ff802d4e547713831b8f689f",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/a080b270d4da6f2d57ec68bb7c73e4f0bfb3fada",
+                "reference": "a080b270d4da6f2d57ec68bb7c73e4f0bfb3fada",
                 "shasum": ""
             },
             "require": {
@@ -834,7 +834,8 @@
                 "smoke": [
                     "php tests/composer-autoload-smoke.php",
                     "@phpstan-consumer",
-                    "php tests/bootstrap-version-skew-smoke.php",
+                    "php tools/generate-classmap.php --check",
+                    "php tests/bootstrap-selection-smoke.php",
                     "php tests/bootstrap-smoke.php",
                     "php tests/message-envelope-smoke.php",
                     "php tests/message-coalesce-smoke.php",
@@ -844,6 +845,7 @@
                     "php tests/runtime-agent-bundle-importer-smoke.php",
                     "php tests/package-lifecycle-smoke.php",
                     "php tests/package-duplicate-artifact-identity-smoke.php",
+                    "php tests/package-artifact-id-normalization-smoke.php",
                     "php tests/package-capability-contract-smoke.php",
                     "php tests/package-adoption-orchestration-smoke.php",
                     "php tests/package-adoption-result-canonical-status-smoke.php",
@@ -875,6 +877,7 @@
                     "php tests/pending-action-store-contract-smoke.php",
                     "php tests/approval-resolver-contract-smoke.php",
                     "php tests/pending-action-abilities-smoke.php",
+                    "php tests/pending-action-resolution-provenance-smoke.php",
                     "php tests/identity-smoke.php",
                     "php tests/identity-store-materialization-smoke.php",
                     "php tests/memory-metadata-contract-smoke.php",
@@ -985,7 +988,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-11-28T04:42:58+00:00"
+            "time": "2026-11-29T06:58:06+00:00"
         }
     ],
     "packages-dev": [],

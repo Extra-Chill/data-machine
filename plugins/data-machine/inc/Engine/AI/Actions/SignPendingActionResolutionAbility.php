@@ -9,16 +9,20 @@ namespace DataMachine\Engine\AI\Actions;
 
 use AgentsAPI\AI\Approvals\WP_Agent_Approval_Decision;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Status;
+use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
+use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Auth\UserSessionAgentContext;
 
 defined( 'ABSPATH' ) || exit;
 
 final class SignPendingActionResolutionAbility {
 
+	public const AUTH_SOURCE = 'datamachine_signed_pending_action';
+
 	private const OPTION_SECRET        = 'datamachine_pending_action_resolution_secret';
 	private const DEFAULT_LIFETIME     = 604800;
 	private const MAX_TOKEN_LIFETIME   = 2592000;
-	private const DEFAULT_RESOLVER     = 'signed_pending_action_url';
 	private const TOKEN_VERSION        = 1;
 	private const RESOLVE_ROUTE        = '/actions/resolve-by-token';
 	private const TOKEN_QUERY_ARG      = 't';
@@ -170,14 +174,12 @@ final class SignPendingActionResolutionAbility {
 
 		$lifetime   = self::normalize_lifetime( $input['lifetime'] ?? self::DEFAULT_LIFETIME );
 		$expires_at = time() + $lifetime;
-		$resolver   = isset( $input['resolver'] ) ? sanitize_text_field( (string) $input['resolver'] ) : self::DEFAULT_RESOLVER;
-		$resolver   = '' !== $resolver ? $resolver : self::DEFAULT_RESOLVER;
 
 		return array(
 			'success'     => true,
 			'action_id'   => $action_id,
-			'approve_url' => self::url_for_decision( $action_id, WP_Agent_Approval_Decision::ACCEPTED, $expires_at, $resolver ),
-			'reject_url'  => self::url_for_decision( $action_id, WP_Agent_Approval_Decision::REJECTED, $expires_at, $resolver ),
+			'approve_url' => self::url_for_decision( $action_id, WP_Agent_Approval_Decision::ACCEPTED, $expires_at ),
+			'reject_url'  => self::url_for_decision( $action_id, WP_Agent_Approval_Decision::REJECTED, $expires_at ),
 			'expires_at'  => gmdate( 'c', $expires_at ),
 		);
 	}
@@ -299,7 +301,6 @@ final class SignPendingActionResolutionAbility {
 
 		$action_id = sanitize_text_field( (string) ( $payload['action_id'] ?? '' ) );
 		$decision  = sanitize_text_field( (string) ( $payload['decision'] ?? '' ) );
-		$resolver  = sanitize_text_field( (string) ( $payload['resolver'] ?? self::DEFAULT_RESOLVER ) );
 
 		$existing = PendingActionStore::inspect( $action_id );
 		if ( null === $existing ) {
@@ -333,14 +334,31 @@ final class SignPendingActionResolutionAbility {
 			);
 		}
 
-		$result = ResolvePendingActionAbility::execute(
-			array(
-				'action_id' => $action_id,
-				'decision'  => $decision,
-				'resolver'  => '' !== $resolver ? $resolver : self::DEFAULT_RESOLVER,
-				'context'   => array( 'resolution_transport' => 'signed_url' ),
-			)
-		);
+		// The verified link authenticates its bearer, not a WordPress user.
+		$allow_auth_source = static fn( array $sources ): array => array_merge( $sources, array( self::AUTH_SOURCE ) );
+		add_filter( 'wp_agent_known_auth_sources', $allow_auth_source );
+		try {
+			$principal = new WP_Agent_Execution_Principal(
+				0,
+				WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID,
+				self::AUTH_SOURCE,
+				WP_Agent_Execution_Principal::REQUEST_CONTEXT_REST,
+				actor_type: 'signed_url',
+				actor_key: $payload['nonce']
+			);
+
+			$result = UserSessionAgentContext::with_principal(
+				$principal,
+				static fn() => ResolvePendingActionAbility::execute(
+					array(
+						'action_id' => $action_id,
+						'decision'  => $decision,
+					)
+				)
+			);
+		} finally {
+			remove_filter( 'wp_agent_known_auth_sources', $allow_auth_source );
+		}
 		if ( is_wp_error( $result ) ) {
 			return ResolvePendingActionAbility::error_result( $result );
 		}
@@ -358,7 +376,7 @@ final class SignPendingActionResolutionAbility {
 		return $secret;
 	}
 
-	private static function url_for_decision( string $action_id, string $decision, int $expires_at, string $resolver ): string {
+	private static function url_for_decision( string $action_id, string $decision, int $expires_at ): string {
 		return add_query_arg(
 			self::TOKEN_QUERY_ARG,
 			self::sign_payload(
@@ -368,7 +386,6 @@ final class SignPendingActionResolutionAbility {
 					'decision'   => $decision,
 					'expires_at' => $expires_at,
 					'nonce'      => wp_generate_uuid4(),
-					'resolver'   => $resolver,
 				)
 			),
 			rest_url( 'datamachine/v1' . self::RESOLVE_ROUTE )
@@ -418,6 +435,9 @@ final class SignPendingActionResolutionAbility {
 
 		if ( '' === (string) ( $payload['action_id'] ?? '' ) ) {
 			return new \WP_Error( 'invalid_token', 'Resolution token action is invalid.' );
+		}
+		if ( ! is_string( $payload['nonce'] ?? null ) || '' === trim( $payload['nonce'] ) ) {
+			return new \WP_Error( 'invalid_token', 'Resolution token nonce is invalid.' );
 		}
 
 		return $payload;
@@ -515,10 +535,6 @@ final class SignPendingActionResolutionAbility {
 				'lifetime'  => array(
 					'type'        => 'integer',
 					'description' => __( 'Signed URL lifetime in seconds. Defaults to 7 days and is capped at 30 days.', 'data-machine' ),
-				),
-				'resolver'  => array(
-					'type'        => 'string',
-					'description' => __( 'Resolver identifier recorded on successful resolution.', 'data-machine' ),
 				),
 			),
 		);

@@ -26,6 +26,8 @@ namespace {
 		// handle every timing state (hook before the fire, register during it,
 		// or register late through the registry instance after it).
 		if ( ! class_exists( '\DataMachine\Abilities\AgentAbilities' ) ) {
+			require_once __DIR__ . '/agents-api-loader.php';
+			datamachine_tests_require_agents_api();
 			require_once dirname( __DIR__ ) . '/vendor/autoload.php';
 			require_once dirname( __DIR__ ) . '/inc/Abilities/AbilityCategories.php';
 			require_once dirname( __DIR__ ) . '/inc/Abilities/AgentAbilities.php';
@@ -158,6 +160,8 @@ namespace DataMachine\Abilities {
 }
 
 namespace {
+	require_once __DIR__ . '/agents-api-loader.php';
+	datamachine_tests_require_agents_api();
 	require_once __DIR__ . '/../vendor/autoload.php';
 	$GLOBALS['agent_abilities_actions'] = array();
 	require_once __DIR__ . '/../inc/Abilities/AgentAbilities.php';

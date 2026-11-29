@@ -81,7 +81,8 @@ if ( ! function_exists( 'plugin_basename' ) ) {
 	}
 }
 
-require_once __DIR__ . '/../vendor/wordpress/agents-api/agents-api.php';
+require_once __DIR__ . '/agents-api-loader.php';
+datamachine_tests_require_agents_api();
 require_once __DIR__ . '/../inc/Engine/AI/MemoryFileRegistry.php';
 require_once __DIR__ . '/../inc/Engine/AI/SectionRegistry.php';
 
