@@ -328,7 +328,7 @@ See [`docs/development/hooks/core-filters.md`](docs/development/hooks/core-filte
 ## Requirements
 
 - WordPress 6.9+ (Abilities API)
-- PHP 8.2+
+- PHP 8.3+
 - Action Scheduler (bundled)
 
 ## Development

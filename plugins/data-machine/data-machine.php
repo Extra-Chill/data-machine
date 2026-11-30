@@ -5,7 +5,7 @@
  * Description:     AI-powered WordPress operations engine: persistent agent memory, autonomous pipelines and flows, email I/O, and a full WP-CLI control surface over the WordPress Abilities API.
  * Version:           0.208.0
  * Requires at least: 7.0
- * Requires PHP:     8.2
+ * Requires PHP:     8.3
  * Author:          Chris Huber
  * Author URI:      https://chubes.net
  * License:         GPL v2 or later

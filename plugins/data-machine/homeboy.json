@@ -1229,7 +1229,7 @@
     "wordpress": {
       "database_type": "sqlite",
       "node": "24",
-      "php": "8.2",
+      "php": "8.3",
       "release_latest_branch": "release-latest",
       "settings": {
         "phpunit_no_tests": "fail",
