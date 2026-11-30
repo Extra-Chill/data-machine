@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.209.5] - 2026-11-30
+
+### Changed
+- native WP-CLI subcommands for agents, chat-identity and external
+- drop legacy array import path; reject unsupported bundle schema versions
+
 ## [0.209.4] - 2026-11-30
 
 ### Changed
