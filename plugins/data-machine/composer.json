@@ -3,10 +3,10 @@
 	"description": "WordPress plugin for automated data collection, AI processing, and multi-platform publishing",
 	"license": "GPL-2.0-or-later",
 	"require": {
-		"php": ">=8.2",
+		"php": ">=8.3",
 		"wordpress/agents-api": "^0.18.0",
 		"woocommerce/action-scheduler": "^3.9",
-		"automattic/blocks-engine-php-transformer": "dev-trunk"
+		"automattic/blocks-engine-php-transformer": "^0.52.29"
 	},
 	"autoload": {
 		"psr-4": {
@@ -15,7 +15,10 @@
 			"DataMachine\\Cli\\": "inc/Cli/",
 			"DataMachine\\Core\\": "inc/Core/",
 			"DataMachine\\Engine\\": "inc/Engine/"
-		}
+		},
+		"files": [
+			"inc/setup/blocks-engine-php-transformer.php"
+		]
 	},
 	"autoload-dev": {
 		"psr-4": {
@@ -32,36 +35,10 @@
 	"config": {
 		"process-timeout": 0,
 		"platform": {
-			"php": "8.2.0"
+			"php": "8.3.0"
 		}
 	},
 	"repositories": [
-		{
-			"type": "package",
-			"package": {
-				"name": "automattic/blocks-engine-php-transformer",
-				"version": "dev-trunk",
-				"type": "library",
-				"source": {
-					"type": "git",
-					"url": "https://github.com/Automattic/blocks-engine.git",
-					"reference": "d8842683cb7928a0ae1f56878de93cf0bc8b7343"
-				},
-				"autoload": {
-					"psr-4": {
-						"Automattic\\BlocksEngine\\PhpTransformer\\": "php-transformer/src/"
-					},
-					"files": [
-						"php-transformer/php-transformer.php"
-					]
-				},
-				"require": {
-					"php": ">=8.1",
-					"league/commonmark": "^2.5",
-					"league/html-to-markdown": "^5.1"
-				}
-			}
-		},
 		{
 			"name": "agents-api",
 			"type": "vcs",

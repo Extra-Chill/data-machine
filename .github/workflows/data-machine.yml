@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.3'
       - name: Audit WordPress identifier prefixes
         run: php tests/prefix-policy-audit.php
       - name: Audit tracked path casing
