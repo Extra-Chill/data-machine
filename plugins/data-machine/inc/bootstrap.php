@@ -46,7 +46,6 @@ require_once __DIR__ . '/Core/Admin/Pages/Pipelines/PipelinesFilters.php';
 require_once __DIR__ . '/Core/Admin/Pages/Agent/AgentFilters.php';
 require_once __DIR__ . '/Core/Admin/Pages/Logs/LogsFilters.php';
 require_once __DIR__ . '/Core/Admin/Pages/Jobs/JobsFilters.php';
-require_once __DIR__ . '/Api/AgentBundles.php';
 require_once __DIR__ . '/Engine/Bundle/register-agent-package-artifacts.php';
 require_once __DIR__ . '/Engine/Bundle/AgentBundleUpgradeActionHandlers.php';
 require_once __DIR__ . '/Engine/AI/Directives/CoreMemoryFilesDirective.php';

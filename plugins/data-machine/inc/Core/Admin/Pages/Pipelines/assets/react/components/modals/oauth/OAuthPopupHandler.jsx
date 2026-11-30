@@ -2,7 +2,7 @@
  * OAuth Popup Handler Component
  *
  * Manages OAuth popup window with message listener for callback communication.
- * Fetches OAuth authorization URL from REST API before opening popup to ensure
+ * Fetches OAuth authorization URL from the get-auth-status ability before opening popup to ensure
  * state parameter is properly created server-side.
  */
 
@@ -12,6 +12,11 @@
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { Button } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
+
+/**
+ * External dependencies
+ */
+import { executeAbility } from '@shared/utils/api';
 
 /**
  * OAuth Popup Handler Component
@@ -65,19 +70,19 @@ export default function OAuthPopupHandler( {
 		setIsLoading( true );
 
 		try {
-			// Fetch OAuth URL from REST API - this creates the state server-side
-			const response = await wp.apiFetch( {
-				path: `/datamachine/v1/auth/${ handlerSlug }/status`,
+			// Fetch OAuth URL from the get-auth-status ability - this creates the state server-side
+			const response = await executeAbility( 'get-auth-status', {
+				handler_slug: handlerSlug,
 			} );
 
-			if ( ! response?.success || ! response?.data?.oauth_url ) {
+			if ( ! response?.success || ! response?.oauth_url ) {
 				throw new Error(
 					response?.message ||
 						__( 'Failed to get authorization URL.', 'data-machine' )
 				);
 			}
 
-			const oauthUrl = response.data.oauth_url;
+			const oauthUrl = response.oauth_url;
 
 			// Open OAuth popup
 			const width = 600;

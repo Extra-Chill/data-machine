@@ -724,8 +724,17 @@ export const getStepTypes = async () => {
  * @return {Promise<Object>} Tools configuration
  */
 export const getTools = async ( context = null ) => {
-	const params = context ? { context } : {};
-	return await client.get( '/tools', params );
+	const result = await executeAbility(
+		'list-tools',
+		context ? { mode: context } : {}
+	);
+	if ( ! result.success ) {
+		return result;
+	}
+	return {
+		...result,
+		data: result.tools ?? {},
+	};
 };
 
 /**

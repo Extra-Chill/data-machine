@@ -17,13 +17,10 @@ class WP_REST_Response {
 function is_wp_error( $value ): bool { return $value instanceof WP_Error; }
 function rest_ensure_response( $value ) { return new WP_REST_Response( $value ); }
 function __( string $message, string $domain = '' ): string { unset( $domain ); return $message; }
-function wp_get_ability( string $slug ) { return $GLOBALS['presentation_abilities'][ $slug ] ?? null; }
 
 require_once dirname( __DIR__ ) . '/inc/Core/AbilityResult.php';
 require_once dirname( __DIR__ ) . '/inc/Api/RestResultSpec.php';
-require_once dirname( __DIR__ ) . '/inc/Api/RestAbilityExecutor.php';
 
-use DataMachine\Api\RestAbilityExecutor;
 use DataMachine\Api\RestResultSpec;
 use DataMachine\Core\AbilityResult;
 
@@ -68,17 +65,6 @@ $spec = RestResultSpec::item(
 $assert( $error === $spec->response( $error ), 'RestResultSpec preserves WP_Error' );
 $spec_response = $spec->response( array( 'id' => 9, 'message' => 'mapped' ) );
 $assert( 9 === $spec_response->data['data']['id'] && 'mapped' === $spec_response->data['message'], 'RestResultSpec maps successful result' );
-
-$ability = new class {
-	public function execute( array $input ) { return $input['fail'] ?? false ? new WP_Error( 'callback_failed', 'No.', array( 'status' => 409 ) ) : array( 'id' => 11, 'message' => 'executed' ); }
-};
-$GLOBALS['presentation_abilities']['datamachine/test'] = $ability;
-$executed = RestAbilityExecutor::execute( 'datamachine/test', array(), $spec );
-$assert( 11 === $executed->data['data']['id'], 'RestAbilityExecutor resolves and executes ability slug' );
-$callback_error = RestAbilityExecutor::execute( $ability, array( 'fail' => true ), $spec );
-$assert( $callback_error instanceof WP_Error && 409 === $callback_error->get_error_data()['status'], 'RestAbilityExecutor preserves callback WP_Error' );
-$missing = RestAbilityExecutor::execute( 'datamachine/missing', array(), $spec );
-$assert( $missing instanceof WP_Error && 'ability_not_found' === $missing->get_error_code(), 'RestAbilityExecutor returns canonical missing-ability WP_Error' );
 
 if ( $failures ) { exit( 1 ); }
 echo "Ability result presentation smoke passed.\n";

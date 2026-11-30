@@ -84,14 +84,21 @@ class AllAbilitiesRegisteredTest extends WP_UnitTestCase {
 			'datamachine/clear-processed-items',
 			'datamachine/check-processed-item',
 			'datamachine/has-processed-history',
-			// SettingsAbilities (7)
+			// SettingsAbilities (9)
 			'datamachine/get-settings',
 			'datamachine/update-settings',
 			'datamachine/get-scheduling-intervals',
+			'datamachine/get-ai-providers',
+			'datamachine/list-tools',
 			'datamachine/get-tool-config',
 			'datamachine/save-tool-config',
 			'datamachine/get-handler-defaults',
 			'datamachine/update-handler-defaults',
+			// SystemTaskAbilities (4)
+			'datamachine/list-system-tasks',
+			'datamachine/list-system-task-prompts',
+			'datamachine/set-system-task-prompt',
+			'datamachine/reset-system-task-prompt',
 			// HandlerAbilities (5)
 			'datamachine/get-handlers',
 			'datamachine/validate-handler',

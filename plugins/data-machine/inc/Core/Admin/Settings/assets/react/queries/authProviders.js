@@ -1,7 +1,7 @@
 /**
  * Auth Providers Query Hooks
  *
- * TanStack Query hooks for the auth providers list endpoint.
+ * TanStack Query hooks for the auth abilities (`datamachine/*-auth*`).
  *
  * @since 0.44.1
  */
@@ -10,7 +10,7 @@
  * External dependencies
  */
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { client } from '@shared/utils/api';
+import { executeAbility } from '@shared/utils/api';
 
 /**
  * Query key for auth providers list
@@ -26,13 +26,13 @@ export const useAuthProviders = ( options = {} ) => {
 	return useQuery( {
 		queryKey: AUTH_PROVIDERS_KEY,
 		queryFn: async () => {
-			const response = await client.get( '/auth/providers' );
+			const response = await executeAbility( 'list-auth-providers' );
 			if ( ! response.success ) {
 				throw new Error(
 					response.message || 'Failed to fetch auth providers'
 				);
 			}
-			return response.data;
+			return response.providers || [];
 		},
 		staleTime: 30 * 1000,
 		...options,
@@ -47,10 +47,10 @@ export const useSaveAuthConfig = () => {
 
 	return useMutation( {
 		mutationFn: async ( { providerKey, config } ) => {
-			const response = await client.put(
-				`/auth/${ providerKey }`,
-				config
-			);
+			const response = await executeAbility( 'save-auth-config', {
+				handler_slug: providerKey,
+				config,
+			} );
 			if ( ! response.success ) {
 				throw new Error(
 					response.message || 'Failed to save auth config'
@@ -72,9 +72,9 @@ export const useDisconnectAuth = () => {
 
 	return useMutation( {
 		mutationFn: async ( providerKey ) => {
-			const response = await client.delete(
-				`/auth/${ providerKey }`
-			);
+			const response = await executeAbility( 'disconnect-auth', {
+				handler_slug: providerKey,
+			} );
 			if ( ! response.success ) {
 				throw new Error(
 					response.message || 'Failed to disconnect account'
@@ -100,9 +100,9 @@ export const useDisconnectAuth = () => {
 export const useAuthorizeProvider = () => {
 	return useMutation( {
 		mutationFn: async ( providerKey ) => {
-			const response = await client.get(
-				`/auth/${ providerKey }/status`
-			);
+			const response = await executeAbility( 'get-auth-status', {
+				handler_slug: providerKey,
+			} );
 			if ( ! response.success ) {
 				throw new Error(
 					response.message ||
@@ -110,7 +110,7 @@ export const useAuthorizeProvider = () => {
 				);
 			}
 
-			const oauthUrl = response.data?.oauth_url;
+			const oauthUrl = response.oauth_url;
 			if ( ! oauthUrl ) {
 				throw new Error(
 					'This provider did not return an authorization URL.'

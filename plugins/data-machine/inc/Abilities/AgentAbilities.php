@@ -456,7 +456,10 @@ class AgentAbilities {
 					'label'               => 'List Agent Bundles',
 					'description'         => 'List installed bundle-backed agents with template/source metadata.',
 					'category'            => 'datamachine-agent',
-					'input_schema'        => array( 'type' => 'object' ),
+					'input_schema'        => array(
+						'type'    => 'object',
+						'default' => array(),
+					),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'listAgentBundles' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
