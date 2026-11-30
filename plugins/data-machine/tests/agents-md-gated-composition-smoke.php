@@ -32,6 +32,10 @@ if ( ! class_exists( 'WP_CLI' ) ) {
 		public static function add_command( string $command, string $class ): void {
 			self::$commands[ $command ] = $class;
 		}
+
+		public static function add_hook( string $when, $callback ): void {
+			unset( $when, $callback );
+		}
 	}
 }
 

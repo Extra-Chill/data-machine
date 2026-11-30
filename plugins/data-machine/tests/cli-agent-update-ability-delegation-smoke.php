@@ -17,6 +17,14 @@ namespace {
 		public function get_error_message(): string {
 			return $this->message;
 		}
+
+		public function get_error_code(): string {
+			return 'error';
+		}
+
+		public function get_error_data(): array {
+			return array();
+		}
 	}
 
 	class CliAgentUpdateAbort extends \Exception {}
@@ -99,6 +107,8 @@ namespace DataMachine\Core\Database\Flows {
 
 namespace {
 	require_once dirname( __DIR__ ) . '/inc/Cli/Commands/PipelinesCommand.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/AbilityResult.php';
+	require_once dirname( __DIR__ ) . '/inc/Cli/AbilityRunner.php';
 	require_once dirname( __DIR__ ) . '/inc/Cli/Commands/Flows/FlowsCommand.php';
 
 	use DataMachine\Cli\Commands\Flows\FlowsCommand;
@@ -138,7 +148,9 @@ namespace {
 		$method->setAccessible( true );
 
 		try {
-			$method->invoke( new $command_class(), $resource_id, $assoc_args );
+			// Public methods are native WP-CLI subcommands: ( $args, $assoc_args ).
+			$arguments = $method->isPublic() ? array( array( $resource_id ), $assoc_args ) : array( $resource_id, $assoc_args );
+			$method->invokeArgs( new $command_class(), $arguments );
 		} catch ( CliAgentUpdateAbort $e ) {
 			// WP_CLI::error() exits in production; the test exception preserves that boundary.
 		}
@@ -183,13 +195,13 @@ namespace {
 	}
 
 	reset_cli_agent_update();
-	run_cli_agent_update( FlowsCommand::class, 'updateFlow', 12, array( 'agent' => 'roadie', 'dry-run' => true ) );
+	run_cli_agent_update( FlowsCommand::class, 'update', 12, array( 'agent' => 'roadie', 'dry-run' => true ) );
 	assert_cli_agent_update( 'flow dry-run still resolves the agent', 1 === count( $GLOBALS['resolver_calls'] ) );
 	assert_cli_agent_update( 'flow dry-run executes no ability', array() === $GLOBALS['ability_calls'] );
 	assert_cli_agent_update( 'flow dry-run preserves preview output', array( '[dry-run] would set flow 12 agent to agent_id=17; no changes written' ) === $GLOBALS['cli_logs'] );
 
 	reset_cli_agent_update();
-	run_cli_agent_update( FlowsCommand::class, 'updateFlow', 12, array( 'agent' => 'roadie' ) );
+	run_cli_agent_update( FlowsCommand::class, 'update', 12, array( 'agent' => 'roadie' ) );
 	assert_cli_agent_update(
 		'flow executes registered update ability with resolved agent_id',
 		array(
@@ -204,7 +216,7 @@ namespace {
 	foreach ( array( new WP_Error( 'Flow ability WP error' ), array( 'success' => false, 'error' => 'Flow legacy failure' ) ) as $failure ) {
 		reset_cli_agent_update();
 		$GLOBALS['ability_result'] = $failure;
-		run_cli_agent_update( FlowsCommand::class, 'updateFlow', 12, array( 'agent' => '17' ) );
+		run_cli_agent_update( FlowsCommand::class, 'update', 12, array( 'agent' => '17' ) );
 		$expected = $failure instanceof WP_Error ? 'Flow ability WP error' : 'Flow legacy failure';
 		assert_cli_agent_update( 'flow ability failure preserves CLI error message', $expected === $GLOBALS['cli_error'] );
 		assert_cli_agent_update( 'flow ability failure prints no success', array() === $GLOBALS['cli_success'] );

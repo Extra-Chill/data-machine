@@ -11,6 +11,10 @@ final class WP_CLI {
 	public static function add_command( string $command, string $class ): void {
 		self::$commands[ $command ] = $class;
 	}
+
+	public static function add_hook( string $when, $callback ): void {
+		unset( $when, $callback );
+	}
 }
 
 require_once dirname( __DIR__ ) . '/inc/Core/Bootstrap/CliServiceProvider.php';

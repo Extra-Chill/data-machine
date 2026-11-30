@@ -92,8 +92,8 @@ assert_drain_contains( "'failures'", $service_src, 'drain reports failures' );
 assert_drain_contains( "'stop_reason'", $service_src, 'drain reports why it stopped' );
 assert_drain_contains( "'timeout_margin'", $service_src, 'drain reports timeout margin stops' );
 
-$run_flow_start = strpos( $src, 'private function runFlow' );
-assert_true( false !== $run_flow_start, 'runFlow method found' );
+$run_flow_start = strpos( $src, 'public function run( array $args, array $assoc_args )' );
+assert_true( false !== $run_flow_start, 'public run subcommand found' );
 
 $run_flow_offset = false === $run_flow_start ? 0 : $run_flow_start;
 $timestamp_path  = strpos( $src, '// Delayed execution', $run_flow_offset );
@@ -102,7 +102,7 @@ $drain_call      = strpos( $src, 'DrainCommand::drain(', $run_flow_offset );
 
 assert_true( false !== $timestamp_path, 'delayed scheduling path found' );
 assert_true( false !== $immediate_path, 'immediate execution path found' );
-assert_true( false !== $drain_call, 'drain call found in runFlow' );
+assert_true( false !== $drain_call, 'drain call found in run subcommand' );
 assert_true( $drain_call > $immediate_path, 'drain runs only after immediate execution starts jobs' );
 assert_true( $drain_call > $timestamp_path, 'timestamp scheduling returns before the drain call' );
 

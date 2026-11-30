@@ -3,12 +3,11 @@
 /**
  * WP-CLI Flows Command
  *
- * Provides CLI access to flow operations including listing, creation, and execution.
- * Wraps the datamachine/get-flows / create-flow / update-flow / delete-flow / pause-flow / resume-flow / duplicate-flow abilities.
- *
- * Queue and webhook subcommands are handled by dedicated command classes:
- * - QueueCommand (flows queue)
- * - WebhookCommand (flows webhook)
+ * Native WP-CLI subcommands for flow operations. Nested groups are registered
+ * as their own commands in CliServiceProvider:
+ * - `flows queue`       → QueueCommand
+ * - `flows webhook`     → WebhookCommand
+ * - `flows bulk-config` → BulkConfigCommand
  *
  * @package DataMachine\Cli\Commands\Flows
  * @since 0.15.3 Added create subcommand.
@@ -18,12 +17,11 @@
 namespace DataMachine\Cli\Commands\Flows;
 
 use WP_CLI;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\AgentResolver;
 use DataMachine\Cli\JsonInput;
-use DataMachine\Cli\UserResolver;
 use DataMachine\Cli\Commands\DrainCommand;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Database\Flows\FlowConfigEscaping;
 use DataMachine\Core\PluginSettings;
 use DataMachine\Core\Steps\FlowStepConfig;
@@ -31,6 +29,23 @@ use DataMachine\Engine\Debug\SyncRunner;
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Manage Data Machine flows.
+ *
+ * ## EXAMPLES
+ *
+ *     # List all flows (bare `flows` is an alias for `flows list`)
+ *     wp datamachine flows
+ *
+ *     # List flows for pipeline 5 (same as `flows list 5`)
+ *     wp datamachine flows 5
+ *
+ *     # Show one flow with its step configs
+ *     wp datamachine flows get 42
+ *
+ *     # Run a flow immediately
+ *     wp datamachine flows run 42
+ */
 class FlowsCommand extends BaseCommand {
 
 	/**
@@ -41,12 +56,40 @@ class FlowsCommand extends BaseCommand {
 	private array $default_fields = array( 'id', 'name', 'pipeline_id', 'handlers', 'config', 'schedule', 'max_items', 'status', 'next_run' );
 
 	/**
-	 * Get flows with optional filtering.
+	 * Keep the bare `flows` and `flows <pipeline_id>` spellings working.
+	 *
+	 * A composite WP-CLI command cannot run on its own, so this
+	 * `find_command_to_run_pre` hook re-dispatches those two spellings to
+	 * `flows list` before WP-CLI prints the composite usage. It only acts on
+	 * the real invocation (`help`, `cli has-command` and completions use
+	 * different leading arguments) and only once WordPress has loaded.
+	 */
+	public static function route_bare_list_spelling(): void {
+		static $routing = false;
+
+		$runner = WP_CLI::get_runner();
+		$args   = (array) $runner->arguments;
+		$rest   = array_slice( $args, 2 );
+
+		if ( $routing || array( 'datamachine', 'flows' ) !== array_slice( $args, 0, 2 ) || count( $rest ) > 1 || ! did_action( 'wp_loaded' ) ) {
+			return;
+		}
+		if ( 1 === count( $rest ) && ! ctype_digit( (string) $rest[0] ) ) {
+			return;
+		}
+
+		$routing = true;
+		WP_CLI::run_command( array_merge( array( 'datamachine', 'flows', 'list' ), $rest ), (array) $runner->assoc_args );
+		WP_CLI::halt( 0 );
+	}
+
+	/**
+	 * List flows with optional filtering.
 	 *
 	 * ## OPTIONS
 	 *
-	 * [<args>...]
-	 * : Subcommand and arguments. Accepts: list [pipeline_id], get <flow_id>, run <flow_id>, create, delete <flow_id>, update <flow_id>, reconcile-schedules, migrate-routines, repair-escaped-config <flow_id>.
+	 * [<pipeline_id>]
+	 * : Only list flows that belong to this pipeline.
 	 *
 	 * [--handler=<slug>]
 	 * : Filter flows using this handler slug (any step that uses this handler).
@@ -64,7 +107,10 @@ class FlowsCommand extends BaseCommand {
 	 * ---
 	 *
 	 * [--id=<flow_id>]
-	 * : Get a specific flow by ID.
+	 * : Show a single flow by ID (same output as `get`).
+	 *
+	 * [--agent=<slug_or_id>]
+	 * : Only list flows owned by this agent.
 	 *
 	 * [--format=<format>]
 	 * : Output format.
@@ -82,414 +128,119 @@ class FlowsCommand extends BaseCommand {
 	 * [--fields=<fields>]
 	 * : Limit output to specific fields (comma-separated).
 	 *
-	 * [--count=<number>]
-	 * : Number of times to run the flow (1-10, immediate execution only).
-	 * ---
-	 * default: 1
-	 * ---
-	 *
-	 * [--timestamp=<unix>]
-	 * : Add a single delayed run, keeping any recurring schedule (future Unix timestamp required).
-	 *
-	 * [--[no-]drain]
-	 * : Drain due Data Machine batch chunk and step actions after an immediate run.
-	 *
-	 * [--max-steps=<number>]
-	 * : Maximum inline steps for run-sync. Default: 20.
-	 *
-	 * [--max-items=<number>]
-	 * : Maximum packets retained from any sync step. Default: 50.
-	 *
-	 * [--timeout=<seconds>]
-	 * : Maximum wall time for run-sync. Default: 60.
-	 *
-	 * [--show-packets]
-	 * : Include full packets in run-sync output instead of summaries.
-	 *
-	 * [--input-file=<path>]
-	 * : JSON packet input for run-sync, useful when exploring downstream steps.
-	 *
-	 * [--pipeline_id=<id>]
-	 * : Pipeline ID for flow creation (create subcommand).
-	 *
-	 * [--name=<name>]
-	 * : Flow name (create subcommand).
-	 *
-	 * [--step_configs=<json>]
-	 * : JSON object with step configurations keyed by step_type (create subcommand).
-	 *
-	 * [--scheduling=<interval>]
-	 * : Scheduling interval (manual, hourly, daily, one_time, etc.) or cron expression (e.g. "0 9 * * 1-5").
-	 *
-	 * [--scheduled-at=<datetime>]
-	 * : ISO-8601 datetime for one-time scheduling (e.g. "2026-03-20T15:00:00Z"). Implies --scheduling=one_time.
-	 *
-	 * [--set-user-message=<text>]
-	 * : Update the per-flow user message for an AI step. Stored as a 1-entry
-	 *   static prompt_queue (the queue head fires every tick). For the pipeline-
-	 *   wide system prompt shared across all flows, use `pipeline update
-	 *   --set-system-prompt`.
-	 *
-	 * [--handler-config=<json>]
-	 * : JSON object of config key-value pairs to update (deep-merged with existing config).
-	 *   For handler-backed steps (fetch/publish), key the object by handler slug, e.g.
-	 *   {"reddit":{"subreddit":"music"}}. For handler-free steps (system_task/dispatch),
-	 *   nest settings under `params`, e.g. {"params":{"message":"..."}}. The flat shape
-	 *   shown by `flows get` is also accepted and auto-wrapped into `params`. Partial
-	 *   `params` updates are deep-merged, so sibling keys (channel/recipient) are preserved.
-	 *   Resolves to the flow's sole handler step when --step is omitted.
-	 *
-	 * [--step=<flow_step_id>]
-	 * : Target a specific flow step for prompt update or handler config update (auto-resolved if flow has exactly one handler step).
-	 *
-	 * [--patch=<json>]
-	 * : JSON-encoded config patch object for fetch step queue operations (queue add/update subcommands).
-	 *   The patch is deep-merged into the handler config when the fetch step runs.
-	 *
-	 * [--add=<filename>]
-	 * : Attach a memory file to a flow (memory-files subcommand).
-	 *
-	 * [--remove=<filename>]
-	 * : Detach a memory file from a flow (memory-files subcommand).
-	 *
-	 * [--post_type=<post_type>]
-	 * : Post type to check against (validate subcommand). Default: 'post'.
-	 *
-	 * [--threshold=<threshold>]
-	 * : Jaccard similarity threshold 0.0-1.0 (validate subcommand). Default: 0.65.
-	 *
-	 * [--dry-run]
-	 * : Validate and preview without writing. For the create subcommand this
-	 *   validates the new flow without creating it. For the update subcommand
-	 *   it validates every requested change (name, scheduling, agent,
-	 *   set-user-message, handler-config) and prints a "[dry-run] would update
-	 *   ..." preview while making ZERO database writes.
-	 *
-	 * [--apply]
-	 * : Apply a repair command. Without this flag repair commands are dry-runs.
-	 *
-	 * [--pipeline=<id>]
-	 * : Pipeline ID for pause/resume scoping.
-	 *
- * [--agent=<slug_or_id>]
- * : Agent slug or ID. For create/update: set the flow's agent_id.
- *   For pause/resume/list: scope by agent.
- *   For reassign: see --from-agent / --to-agent instead.
- *
- * [--from-agent=<id>]
- * : Source agent ID for bulk reassign. Accepts raw numeric ID (need not exist in agents table).
- *   Mutually exclusive with --where-null.
- *
- * [--where-null]
- * : Target rows where agent_id IS NULL (reassign subcommand).
- *   Mutually exclusive with --from-agent.
- *
- * [--to-agent=<slug_or_id>]
- * : Destination agent slug or ID for bulk reassign. Must be a valid agent.
- *
-	 * [--yes]
-	 * : Skip confirmation prompt (delete/reassign subcommands).
-	 *
 	 * ## EXAMPLES
 	 *
 	 *     # List all flows
-	 *     wp datamachine flows
+	 *     wp datamachine flows list
 	 *
 	 *     # List flows for pipeline 5
-	 *     wp datamachine flows 5
+	 *     wp datamachine flows list 5
 	 *
-	 *     # List flows using rss handler
-	 *     wp datamachine flows --handler=rss
+	 *     # List flows using the rss handler as JSON
+	 *     wp datamachine flows list --handler=rss --format=json
 	 *
-	 *     # Get a specific flow by ID
+	 * @subcommand list
+	 */
+	public function list_flows( array $args, array $assoc_args ): void {
+		$this->render_flows( null, isset( $args[0] ) ? (int) $args[0] : null, $assoc_args );
+	}
+
+	/**
+	 * Show one flow including its step configs.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [<flow_id>]
+	 * : Flow ID. Without a flow ID (or --id), flows are listed as with `list`.
+	 *
+	 * [--id=<flow_id>]
+	 * : Flow ID (takes precedence over the positional argument).
+	 *
+	 * [--handler=<slug>]
+	 * : List filter: only flows using this handler slug.
+	 *
+	 * [--per_page=<number>]
+	 * : List filter: number of flows to return. 0 = all (default).
+	 * ---
+	 * default: 0
+	 * ---
+	 *
+	 * [--offset=<number>]
+	 * : List filter: offset for pagination.
+	 * ---
+	 * default: 0
+	 * ---
+	 *
+	 * [--agent=<slug_or_id>]
+	 * : Only show flows owned by this agent.
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 *   - csv
+	 *   - yaml
+	 *   - ids
+	 *   - count
+	 * ---
+	 *
+	 * [--fields=<fields>]
+	 * : Limit list output to specific fields (comma-separated).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     # Show a flow
 	 *     wp datamachine flows get 42
 	 *
-	 *     # Run a flow immediately
-	 *     wp datamachine flows run 42
+	 *     # Full flow data including flow_config
+	 *     wp datamachine flows show 42 --format=json
 	 *
-	 *     # Run a flow inline for bounded local exploration
-	 *     wp datamachine flows run-sync 42 --max-steps=20 --show-packets --format=json
-	 *
-	 *     # Create a new flow
-	 *     wp datamachine flows create --pipeline_id=3 --name="My Flow"
-	 *
-	 *     # Delete a flow
-	 *     wp datamachine flows delete 141
-	 *
-	 *     # Update flow name
-	 *     wp datamachine flows update 141 --name="New Name"
-	 *
-	 *     # Update per-flow user message for an AI step (stored as a 1-entry static prompt_queue)
-	 *     wp datamachine flows update 42 --set-user-message="New user message"
-	 *
-	 *     # Update a system_task / dispatch step's message (handler-free step).
-	 *     # Settings live under a `params` wrapper; partial params are deep-merged
-	 *     # so sibling keys (channel, recipient) survive. The flat shape shown by
-	 *     # `flows get` is also accepted and auto-wrapped into params.
-	 *     wp datamachine flows update 42 --step=<flow_step_id> \
-	 *       --handler-config='{"params":{"message":"New message body"}}'
-	 *
-	 *     # Update a handler-backed (fetch/publish) step: key the JSON by handler slug
-	 *     wp datamachine flows update 42 --step=<flow_step_id> \
-	 *       --handler-config='{"reddit":{"subreddit":"music"}}'
-	 *
-	 *     # Add a handler to a flow step
-	 *     wp datamachine flows add-handler 42 --handler=rss
-	 *
-	 *     # Remove a handler from a flow step
-	 *     wp datamachine flows remove-handler 42 --handler=rss
-	 *
-	 *     # List handlers on a flow
-	 *     wp datamachine flows list-handlers 42
-	 *
-	 *     # List memory files for a flow
-	 *     wp datamachine flows memory-files 42
-	 *
-	 *     # Attach a memory file to a flow
-	 *     wp datamachine flows memory-files 42 --add=content-briefing.md
-	 *
-	 *     # Detach a memory file from a flow
-	 *     wp datamachine flows memory-files 42 --remove=content-briefing.md
-	 *
-	 *     # Pause a single flow
-	 *     wp datamachine flows pause 42
-	 *
-	 *     # Pause all flows in a pipeline
-	 *     wp datamachine flows pause --pipeline=12
-	 *
-	 *     # Pause all flows for an agent
-	 *     wp datamachine flows pause --agent=my-agent
-	 *
-	 *     # Resume a single flow
-	 *     wp datamachine flows resume 42
-	 *
- *     # Resume all flows for an agent
- *     wp datamachine flows resume --agent=my-agent
- *
- *     # Update flow agent
- *     wp datamachine flows update 42 --agent=events-bot
- *
- *     # Bulk reassign: move orphan flows → events-bot
- *     wp datamachine flows reassign --where-null --to-agent=events-bot
- *
- *     # Bulk reassign: move flows from agent_id=1 → events-bot
- *     wp datamachine flows reassign --from-agent=1 --to-agent=events-bot
- *
- *     # Dry-run reassign
-	 *     wp datamachine flows reassign --where-null --to-agent=events-bot --dry-run
-	 *
-	 *     # Audit or repair recurring schedule coverage
-	 *     wp datamachine flows reconcile-schedules --format=json
-	 *     wp datamachine flows reconcile-schedules --apply
-	 *
-	 *     # Inspect (then apply) the one-shot legacy schedule migration
-	 *     wp datamachine flows migrate-routines
-	 *     wp datamachine flows migrate-routines --apply
-	 *
-	 *     # Audit literal JSON solidus escapes, then explicitly repair reviewed candidates
-	 *     wp datamachine flows repair-escaped-config 52 --format=json
-	 *     wp datamachine flows repair-escaped-config 52 --apply
- *
+	 * @alias show
 	 */
-	public function __invoke( array $args, array $assoc_args ): void {
-		$flow_id     = null;
-		$pipeline_id = null;
+	public function get( array $args, array $assoc_args ): void {
+		$this->render_flows( isset( $args[0] ) ? (int) $args[0] : null, null, $assoc_args );
+	}
 
-		if ( ! empty( $args ) && 'reconcile-schedules' === $args[0] ) {
-			$this->reconcileSchedules( $assoc_args );
-			return;
-		}
-
-		if ( ! empty( $args ) && 'migrate-routines' === $args[0] ) {
-			$this->migrateRoutines( $assoc_args );
-			return;
-		}
-
-		if ( ! empty( $args ) && 'repair-escaped-config' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine flows repair-escaped-config <flow_id> [--apply] [--format=table|json]' );
-				return;
-			}
-			$this->repairEscapedConfig( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'create' subcommand: `flows create --pipeline_id=3 --name="Test"`.
-		if ( ! empty( $args ) && 'create' === $args[0] ) {
-			$this->createFlow( $assoc_args );
-			return;
-		}
-
-		// Delegate 'queue' subcommand to QueueCommand.
-		if ( ! empty( $args ) && 'queue' === $args[0] ) {
-			$queue = new QueueCommand();
-			$queue->dispatch( array_slice( $args, 1 ), $assoc_args );
-			return;
-		}
-
-		// Delegate 'webhook' subcommand to WebhookCommand.
-		if ( ! empty( $args ) && 'webhook' === $args[0] ) {
-			$webhook = new WebhookCommand();
-			$webhook->dispatch( array_slice( $args, 1 ), $assoc_args );
-			return;
-		}
-
-		// Delegate 'bulk-config' subcommand to BulkConfigCommand.
-		if ( ! empty( $args ) && 'bulk-config' === $args[0] ) {
-			$bulk_config = new BulkConfigCommand();
-			$bulk_config->dispatch( array_slice( $args, 1 ), $assoc_args );
-			return;
-		}
-
-		// Handle 'memory-files' subcommand.
-		if ( ! empty( $args ) && 'memory-files' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine flows memory-files <flow_id> [--add=<filename>] [--remove=<filename>]' );
-				return;
-			}
-			$this->memoryFiles( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'pause' subcommand: `flows pause 42` or `flows pause --pipeline=12`.
-		if ( ! empty( $args ) && 'pause' === $args[0] ) {
-			$this->pauseFlows( array_slice( $args, 1 ), $assoc_args );
-			return;
-		}
-
-		// Handle 'resume' subcommand: `flows resume 42` or `flows resume --pipeline=12`.
-		if ( ! empty( $args ) && 'resume' === $args[0] ) {
-			$this->resumeFlows( array_slice( $args, 1 ), $assoc_args );
-			return;
-		}
-
-		// Handle 'delete' subcommand: `flows delete 42`.
-		if ( ! empty( $args ) && 'delete' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine flows delete <flow_id> [--yes]' );
-				return;
-			}
-			$this->deleteFlow( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'reassign' subcommand.
-		if ( ! empty( $args ) && 'reassign' === $args[0] ) {
-			$this->reassignFlows( $assoc_args );
-			return;
-		}
-
-		// Handle 'orphans' subcommand.
-		if ( ! empty( $args ) && 'orphans' === $args[0] ) {
-			$this->listOrphanedFlows( $assoc_args );
-			return;
-		}
-
-		// Handle 'update' subcommand: `flows update 42 --name="New Name"`.
-		if ( ! empty( $args ) && 'update' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine flows update <flow_id> [--name=<name>] [--scheduling=<interval>] [--set-user-message=<text>] [--handler-config=<json>] [--step=<flow_step_id>]' );
-				return;
-			}
-			$this->updateFlow( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'add-handler' subcommand.
-		if ( ! empty( $args ) && 'add-handler' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine flows add-handler <flow_id> --handler=<slug> [--step=<flow_step_id>] [--config=<json>]' );
-				return;
-			}
-			$this->addHandler( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'remove-handler' subcommand.
-		if ( ! empty( $args ) && 'remove-handler' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine flows remove-handler <flow_id> --handler=<slug> [--step=<flow_step_id>]' );
-				return;
-			}
-			$this->removeHandler( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'list-handlers' subcommand.
-		if ( ! empty( $args ) && 'list-handlers' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine flows list-handlers <flow_id> [--step=<flow_step_id>]' );
-				return;
-			}
-			$this->listHandlers( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'get'/'show' subcommand: `flows get 42` or `flows show 42`.
-		if ( ! empty( $args ) && ( 'get' === $args[0] || 'show' === $args[0] ) ) {
-			if ( isset( $args[1] ) ) {
-				$flow_id = (int) $args[1];
-			}
-		} elseif ( ! empty( $args ) && 'run-sync' === $args[0] ) {
-			// Handle 'run-sync' subcommand: `flows run-sync 42`.
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine flows run-sync <flow_id> [--max-steps=N] [--max-items=N] [--timeout=N] [--show-packets] [--input-file=<path>] [--format=json]' );
-				return;
-			}
-			$this->runFlowSync( (int) $args[1], $assoc_args );
-			return;
-		} elseif ( ! empty( $args ) && 'run' === $args[0] ) {
-			// Handle 'run' subcommand: `flows run 42`.
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine flows run <flow_id> [--count=N] [--timestamp=T] [--[no-]drain]' );
-				return;
-			}
-			$this->runFlow( (int) $args[1], $assoc_args );
-			return;
-		} elseif ( ! empty( $args ) && 'list' !== $args[0] ) {
-			$pipeline_id = (int) $args[0];
-		}
-
-		// Handle --id flag (takes precedence if both provided).
+	/**
+	 * Render the flow list, or the detail view when a single flow is requested.
+	 *
+	 * @param int|null $flow_id     Flow ID from the positional argument.
+	 * @param int|null $pipeline_id Pipeline ID filter.
+	 * @param array    $assoc_args  WP-CLI arguments.
+	 */
+	private function render_flows( ?int $flow_id, ?int $pipeline_id, array $assoc_args ): void {
+		// --id takes precedence over the positional argument.
 		if ( isset( $assoc_args['id'] ) ) {
 			$flow_id = (int) $assoc_args['id'];
 		}
 
 		$handler_slug = $assoc_args['handler'] ?? null;
-		$per_page     = (int) ( $assoc_args['per_page'] ?? 0 );
-		$offset       = (int) ( $assoc_args['offset'] ?? 0 );
+		$per_page     = max( 0, (int) ( $assoc_args['per_page'] ?? 0 ) );
+		$offset       = max( 0, (int) ( $assoc_args['offset'] ?? 0 ) );
 		$format       = $assoc_args['format'] ?? 'table';
-
-		if ( $per_page < 0 ) {
-			$per_page = 0;
-		}
-		if ( $offset < 0 ) {
-			$offset = 0;
-		}
-
-		$scoping = AgentResolver::buildScopingInput( $assoc_args );
-		$ability = wp_get_ability( 'datamachine/get-flows' );
 
 		// Use 'list' mode for multi-flow views (skips expensive handler enrichment).
 		// Use 'full' mode for single-flow detail views.
-		$output_mode = $flow_id ? 'full' : 'list';
-
-		$result = $ability->execute(
+		$result = AbilityRunner::execute(
+			'datamachine/get-flows',
 			array_merge(
-				$scoping,
+				AgentResolver::buildScopingInput( $assoc_args ),
 				array(
 					'flow_id'      => $flow_id,
 					'pipeline_id'  => $pipeline_id,
 					'handler_slug' => $handler_slug,
 					'per_page'     => $per_page,
 					'offset'       => $offset,
-					'output_mode'  => $output_mode,
+					'output_mode'  => $flow_id ? 'full' : 'list',
 				)
 			)
 		);
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
+		if ( false === ( $result['success'] ?? true ) && isset( $result['error'] ) ) {
+			WP_CLI::error( $result['error'] );
 			return;
 		}
 
@@ -544,22 +295,32 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Audit and optionally repair recurring flow schedule coverage.
 	 *
-	 * @param array $assoc_args WP-CLI arguments.
-	 * @return void
+	 * ## OPTIONS
+	 *
+	 * [--apply]
+	 * : Repair missing schedules and remove orphans. Without it this is a dry-run.
+	 *
+	 * [--format=<format>]
+	 * : Output format: table or json.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows reconcile-schedules --format=json
+	 *     wp datamachine flows reconcile-schedules --apply
+	 *
+	 * @subcommand reconcile-schedules
 	 */
-	private function reconcileSchedules( array $assoc_args ): void {
+	public function reconcile_schedules( array $args, array $assoc_args ): void {
 		$format = (string) ( $assoc_args['format'] ?? 'table' );
 		if ( ! in_array( $format, array( 'table', 'json' ), true ) ) {
 			WP_CLI::error( 'reconcile-schedules supports --format=table or --format=json.' );
 			return;
 		}
 
-		$ability = wp_get_ability( 'datamachine/reconcile-flow-schedules' );
-		$result  = $ability->execute(
-			array(
-				'apply' => isset( $assoc_args['apply'] ),
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/reconcile-flow-schedules', array( 'apply' => isset( $assoc_args['apply'] ) ) );
 
 		if ( 'json' === $format ) {
 			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
@@ -616,10 +377,28 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Show (or run) the one-shot legacy schedule migration.
 	 *
-	 * @param array $assoc_args WP-CLI arguments.
-	 * @return void
+	 * ## OPTIONS
+	 *
+	 * [--apply]
+	 * : Cancel the legacy pending actions. Without it this is a dry-run.
+	 *
+	 * [--dry-run]
+	 * : Legacy flag. Like --apply, it runs the migration (kept for compatibility).
+	 *
+	 * [--format=<format>]
+	 * : Output format: table or json.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows migrate-routines
+	 *     wp datamachine flows migrate-routines --apply
+	 *
+	 * @subcommand migrate-routines
 	 */
-	private function migrateRoutines( array $assoc_args ): void {
+	public function migrate_routines( array $args, array $assoc_args ): void {
 		$dry_run = ! isset( $assoc_args['dry-run'] ) && ! isset( $assoc_args['apply'] );
 
 		$plan = \DataMachine\Engine\Scheduling\FlowRoutines::migrate_legacy_schedules( $dry_run );
@@ -673,10 +452,29 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Diagnose or explicitly repair literal JSON solidus escapes in one flow.
 	 *
-	 * @param int   $flow_id Flow ID.
-	 * @param array $assoc_args WP-CLI arguments.
+	 * ## OPTIONS
+	 *
+	 * <flow_id>
+	 * : Flow ID to audit.
+	 *
+	 * [--apply]
+	 * : Write the reviewed replacements. Without it this is a dry-run.
+	 *
+	 * [--format=<format>]
+	 * : Output format: table or json.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows repair-escaped-config 52 --format=json
+	 *     wp datamachine flows repair-escaped-config 52 --apply
+	 *
+	 * @subcommand repair-escaped-config
 	 */
-	private function repairEscapedConfig( int $flow_id, array $assoc_args ): void {
+	public function repair_escaped_config( array $args, array $assoc_args ): void {
+		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer.' );
 			return;
@@ -737,14 +535,43 @@ class FlowsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Run a flow synchronously for bounded local exploration.
+	 * Run a flow inline for bounded local exploration.
 	 *
-	 * @param int   $flow_id    Flow ID.
-	 * @param array $assoc_args WP-CLI args.
+	 * ## OPTIONS
+	 *
+	 * <flow_id>
+	 * : Flow ID to run.
+	 *
+	 * [--max-steps=<number>]
+	 * : Maximum inline steps. Default: 20.
+	 *
+	 * [--max-items=<number>]
+	 * : Maximum packets retained from any step. Default: 50.
+	 *
+	 * [--timeout=<seconds>]
+	 * : Maximum wall time. Default: 60.
+	 *
+	 * [--show-packets]
+	 * : Include full packets instead of summaries.
+	 *
+	 * [--input-file=<path>]
+	 * : JSON packet input, useful when exploring downstream steps.
+	 *
+	 * [--format=<format>]
+	 * : Output format: table (summary), json or yaml.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows run-sync 42 --max-steps=20 --show-packets --format=json
+	 *
+	 * @subcommand run-sync
 	 */
-	private function runFlowSync( int $flow_id, array $assoc_args ): void {
-		$format = (string) ( $assoc_args['format'] ?? 'json' );
-		$packet = ( new SyncRunner() )->runFlow( $flow_id, $this->build_sync_runner_options( $assoc_args ) );
+	public function run_sync( array $args, array $assoc_args ): void {
+		$format = (string) ( $assoc_args['format'] ?? 'table' );
+		$packet = ( new SyncRunner() )->runFlow( (int) $args[0], $this->build_sync_runner_options( $assoc_args ) );
 		$this->output_sync_runner_packet( $packet, $format );
 	}
 
@@ -1067,11 +894,47 @@ class FlowsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Create a new flow.
+	 * Create a new flow on a pipeline.
 	 *
-	 * @param array $assoc_args Associative arguments (pipeline_id, name, step_configs, scheduling, dry-run).
+	 * ## OPTIONS
+	 *
+	 * [--pipeline_id=<id>]
+	 * : Pipeline ID the flow belongs to (required).
+	 *
+	 * [--name=<name>]
+	 * : Flow name (required).
+	 *
+	 * [--step_configs=<json>]
+	 * : JSON object with step configurations keyed by step_type.
+	 *
+	 * [--handler-config=<json>]
+	 * : Handler-keyed JSON, e.g. {"reddit":{"subreddit":"music"}}. Each handler
+	 *   slug is resolved to its step type and merged into the step configs.
+	 *
+	 * [--scheduling=<interval>]
+	 * : Scheduling interval (manual, hourly, daily, one_time, etc.) or cron expression (e.g. "0 9 * * 1-5"). Default: manual.
+	 *
+	 * [--scheduled-at=<datetime>]
+	 * : ISO-8601 datetime for one-time scheduling (e.g. "2026-03-20T15:00:00Z"). Implies --scheduling=one_time.
+	 *
+	 * [--agent=<slug_or_id>]
+	 * : Agent that owns the flow.
+	 *
+	 * [--dry-run]
+	 * : Validate the new flow without creating it.
+	 *
+	 * [--format=<format>]
+	 * : Output format: table or json.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows create --pipeline_id=3 --name="My Flow"
+	 *     wp datamachine flows create --pipeline_id=3 --name="Nightly" --scheduling="0 2 * * *" --dry-run
 	 */
-	private function createFlow( array $assoc_args ): void {
+	public function create( array $args, array $assoc_args ): void {
 		$pipeline_id  = isset( $assoc_args['pipeline_id'] ) ? (int) $assoc_args['pipeline_id'] : null;
 		$flow_name    = $assoc_args['name'] ?? null;
 		$scheduling   = $assoc_args['scheduling'] ?? 'manual';
@@ -1156,8 +1019,7 @@ class FlowsCommand extends BaseCommand {
 			$input['validate_only'] = true;
 		}
 
-		$ability = wp_get_ability( 'datamachine/create-flow' );
-		$result  = AbilityResult::normalize( $ability->execute( $input ) );
+		$result = AbilityRunner::execute( 'datamachine/create-flow', $input );
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to create flow' );
@@ -1218,12 +1080,32 @@ class FlowsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Run a flow immediately or with scheduling.
+	 * Run a flow immediately, or add a single delayed run.
 	 *
-	 * @param int   $flow_id    Flow ID to execute.
-	 * @param array $assoc_args Associative arguments (count, timestamp).
+	 * ## OPTIONS
+	 *
+	 * <flow_id>
+	 * : Flow ID to run.
+	 *
+	 * [--count=<number>]
+	 * : Number of times to run the flow (1-10, immediate execution only).
+	 * ---
+	 * default: 1
+	 * ---
+	 *
+	 * [--timestamp=<unix>]
+	 * : Add a single delayed run, keeping any recurring schedule (future Unix timestamp required).
+	 *
+	 * [--[no-]drain]
+	 * : Drain due Data Machine batch chunk and step actions after an immediate run. Default: on.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows run 42
+	 *     wp datamachine flows run 42 --count=3 --no-drain
 	 */
-	private function runFlow( int $flow_id, array $assoc_args ): void {
+	public function run( array $args, array $assoc_args ): void {
+		$flow_id   = (int) $args[0];
 		$count     = isset( $assoc_args['count'] ) ? (int) $assoc_args['count'] : 1;
 		$timestamp = isset( $assoc_args['timestamp'] ) ? (int) $assoc_args['timestamp'] : null;
 		$drain     = \WP_CLI\Utils\get_flag_value( $assoc_args, 'drain', true );
@@ -1241,18 +1123,13 @@ class FlowsCommand extends BaseCommand {
 				return;
 			}
 
-			$ability = wp_get_ability( 'datamachine/schedule-flow' );
-			if ( ! $ability ) {
-				WP_CLI::error( 'Schedule flow ability not registered.' );
-				return;
-			}
-
-			$result = AbilityResult::normalize( $ability->execute(
+			$result = AbilityRunner::execute(
+				'datamachine/schedule-flow',
 				array(
 					'flow_id'               => $flow_id,
 					'interval_or_timestamp' => $timestamp,
 				)
-			) );
+			);
 
 			if ( ! ( $result['success'] ?? false ) ) {
 				WP_CLI::error( $result['error'] ?? 'Failed to schedule flow' );
@@ -1264,16 +1141,10 @@ class FlowsCommand extends BaseCommand {
 		}
 
 		// Immediate execution → run-flow ability (loop for count).
-		$ability = wp_get_ability( 'datamachine/run-flow' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Run flow ability not registered.' );
-			return;
-		}
-
 		$job_ids = array();
 
 		for ( $i = 0; $i < $count; $i++ ) {
-			$result = AbilityResult::normalize( $ability->execute( array( 'flow_id' => $flow_id ) ) );
+			$result = AbilityRunner::execute( 'datamachine/run-flow', array( 'flow_id' => $flow_id ) );
 
 			if ( ! ( $result['success'] ?? false ) ) {
 				if ( empty( $job_ids ) ) {
@@ -1322,10 +1193,21 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Delete a flow.
 	 *
-	 * @param int   $flow_id    Flow ID to delete.
-	 * @param array $assoc_args Associative arguments (--yes).
+	 * ## OPTIONS
+	 *
+	 * <flow_id>
+	 * : Flow ID to delete.
+	 *
+	 * [--yes]
+	 * : Skip the confirmation prompt.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows delete 141
+	 *     wp datamachine flows delete 141 --yes
 	 */
-	private function deleteFlow( int $flow_id, array $assoc_args ): void {
+	public function delete( array $args, array $assoc_args ): void {
+		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
 			return;
@@ -1337,8 +1219,7 @@ class FlowsCommand extends BaseCommand {
 			WP_CLI::confirm( sprintf( 'Are you sure you want to delete flow %d?', $flow_id ) );
 		}
 
-		$ability = wp_get_ability( 'datamachine/delete-flow' );
-		$result  = AbilityResult::normalize( $ability->execute( array( 'flow_id' => $flow_id ) ) );
+		$result = AbilityRunner::execute( 'datamachine/delete-flow', array( 'flow_id' => $flow_id ) );
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to delete flow' );
@@ -1355,15 +1236,54 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Update a flow's name, scheduling, agent, user message, or handler config.
 	 *
-	 * Honors --dry-run on every write sub-path: when set, each requested change
-	 * is validated and previewed ("[dry-run] would update ...") but NO database
-	 * write occurs. Validation (bad JSON, unknown handler, step resolution)
-	 * still runs in dry-run mode, so it is a full validate + preview.
+	 * Honors --dry-run on every write sub-path: each requested change is
+	 * validated and previewed ("[dry-run] would update ...") but NO database
+	 * write occurs.
 	 *
-	 * @param int   $flow_id    Flow ID to update.
-	 * @param array $assoc_args Associative arguments (--name, --scheduling, --agent, --set-user-message, --handler-config, --dry-run).
+	 * ## OPTIONS
+	 *
+	 * <flow_id>
+	 * : Flow ID to update.
+	 *
+	 * [--name=<name>]
+	 * : New flow name.
+	 *
+	 * [--scheduling=<interval>]
+	 * : Scheduling interval (manual, hourly, daily, one_time, etc.) or cron expression (e.g. "0 9 * * 1-5").
+	 *
+	 * [--scheduled-at=<datetime>]
+	 * : ISO-8601 datetime for one-time scheduling. Implies --scheduling=one_time.
+	 *
+	 * [--agent=<slug_or_id>]
+	 * : Set the flow's agent.
+	 *
+	 * [--set-user-message=<text>]
+	 * : Per-flow user message for an AI step, stored as a 1-entry static
+	 *   prompt_queue. For the pipeline-wide system prompt use
+	 *   `pipeline update --set-system-prompt`.
+	 *
+	 * [--handler-config=<json>]
+	 * : Config to deep-merge into a step. Key handler-backed (fetch/publish)
+	 *   steps by handler slug, e.g. {"reddit":{"subreddit":"music"}}. Nest
+	 *   handler-free (system_task/dispatch) settings under `params`; the flat
+	 *   shape shown by `flows get` is auto-wrapped into `params`.
+	 *
+	 * [--step=<flow_step_id>]
+	 * : Target step. Auto-resolved when the flow has exactly one matching step.
+	 *
+	 * [--dry-run]
+	 * : Validate and preview every change without writing.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows update 141 --name="New Name"
+	 *     wp datamachine flows update 42 --set-user-message="New user message"
+	 *     wp datamachine flows update 42 --agent=events-bot
+	 *     wp datamachine flows update 42 --step=<flow_step_id> \
+	 *       --handler-config='{"params":{"message":"New message body"}}'
 	 */
-	private function updateFlow( int $flow_id, array $assoc_args ): void {
+	public function update( array $args, array $assoc_args ): void {
+		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
 			return;
@@ -1428,17 +1348,13 @@ class FlowsCommand extends BaseCommand {
 			if ( $dry_run ) {
 				WP_CLI::log( sprintf( '[dry-run] would set flow %d agent to agent_id=%d; no changes written', $flow_id, $new_agent_id ) );
 			} else {
-				$ability      = wp_get_ability( 'datamachine/update-flow' );
-				$agent_result = $ability->execute(
+				$agent_result = AbilityRunner::execute(
+					'datamachine/update-flow',
 					array(
 						'flow_id'  => $flow_id,
 						'agent_id' => $new_agent_id,
 					)
 				);
-
-				if ( is_wp_error( $agent_result ) ) {
-					WP_CLI::error( $agent_result->get_error_message() );
-				}
 
 				if ( ! $agent_result['success'] ) {
 					WP_CLI::error( $agent_result['error'] ?? 'Failed to update flow agent_id.' );
@@ -1494,12 +1410,7 @@ class FlowsCommand extends BaseCommand {
 				}
 				WP_CLI::log( sprintf( '[dry-run] would update flow %d: %s; no changes written', $flow_id, implode( ', ', $preview ) ) );
 			} else {
-				$ability = wp_get_ability( 'datamachine/update-flow' );
-				$result  = $ability->execute( $input );
-
-				if ( is_wp_error( $result ) ) {
-					WP_CLI::error( $result->get_error_message() );
-				}
+				$result = AbilityRunner::execute( 'datamachine/update-flow', $input );
 
 				if ( ! $result['success'] ) {
 					WP_CLI::error( $result['error'] ?? 'Failed to update flow' );
@@ -1523,13 +1434,13 @@ class FlowsCommand extends BaseCommand {
 			if ( $dry_run ) {
 				WP_CLI::log( sprintf( '[dry-run] would update user_message for step %s (%d chars); no changes written', $message_step, mb_strlen( $user_message ) ) );
 			} else {
-				$step_ability = new \DataMachine\Abilities\FlowStep\UpdateFlowStepAbility();
-				$step_result  = AbilityResult::normalize( $step_ability->execute(
+				$step_result = AbilityRunner::execute(
+					'datamachine/update-flow-step',
 					array(
 						'flow_step_id' => $message_step,
 						'user_message' => $user_message,
 					)
-				) );
+				);
 
 				if ( ! $step_result['success'] ) {
 					WP_CLI::error( $step_result['error'] ?? 'Failed to update user_message' );
@@ -1577,13 +1488,12 @@ class FlowsCommand extends BaseCommand {
 			}
 
 			$updated_keys = implode( ', ', array_keys( $unwrapped_config ) );
-			$step_ability = new \DataMachine\Abilities\FlowStep\UpdateFlowStepAbility();
 
 			if ( $dry_run ) {
 				$step_input['validate_only'] = true;
 			}
 
-			$step_result = AbilityResult::normalize( $step_ability->execute( $step_input ) );
+			$step_result = AbilityRunner::execute( 'datamachine/update-flow-step', $step_input );
 
 			if ( ! $step_result['success'] ) {
 				WP_CLI::error( $step_result['error'] ?? 'Failed to update handler config' );
@@ -2008,10 +1918,28 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Add a handler to a flow step.
 	 *
-	 * @param int   $flow_id    Flow ID.
-	 * @param array $assoc_args Arguments (handler, step, config).
+	 * ## OPTIONS
+	 *
+	 * <flow_id>
+	 * : Flow ID.
+	 *
+	 * [--handler=<slug>]
+	 * : Handler slug to add (required).
+	 *
+	 * [--step=<flow_step_id>]
+	 * : Target step. Auto-resolved when the flow has exactly one handler step.
+	 *
+	 * [--config=<json>]
+	 * : JSON object of config for the added handler.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows add-handler 42 --handler=rss
+	 *
+	 * @subcommand add-handler
 	 */
-	private function addHandler( int $flow_id, array $assoc_args ): void {
+	public function add_handler( array $args, array $assoc_args ): void {
+		$flow_id      = (int) $args[0];
 		$handler_slug = $assoc_args['handler'] ?? null;
 		$step_id      = $assoc_args['step'] ?? null;
 
@@ -2045,7 +1973,7 @@ class FlowsCommand extends BaseCommand {
 			$input['add_handler_config'] = $handler_config;
 		}
 
-		$result = AbilityResult::normalize( ( new \DataMachine\Abilities\FlowStep\UpdateFlowStepAbility() )->execute( $input ) );
+		$result = AbilityRunner::execute( 'datamachine/update-flow-step', $input );
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to add handler' );
@@ -2058,10 +1986,25 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Remove a handler from a flow step.
 	 *
-	 * @param int   $flow_id    Flow ID.
-	 * @param array $assoc_args Arguments (handler, step).
+	 * ## OPTIONS
+	 *
+	 * <flow_id>
+	 * : Flow ID.
+	 *
+	 * [--handler=<slug>]
+	 * : Handler slug to remove (required).
+	 *
+	 * [--step=<flow_step_id>]
+	 * : Target step. Auto-resolved when the flow has exactly one handler step.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows remove-handler 42 --handler=rss
+	 *
+	 * @subcommand remove-handler
 	 */
-	private function removeHandler( int $flow_id, array $assoc_args ): void {
+	public function remove_handler( array $args, array $assoc_args ): void {
+		$flow_id      = (int) $args[0];
 		$handler_slug = $assoc_args['handler'] ?? null;
 		$step_id      = $assoc_args['step'] ?? null;
 
@@ -2079,12 +2022,13 @@ class FlowsCommand extends BaseCommand {
 			$step_id = $resolved['step_id'];
 		}
 
-		$result = AbilityResult::normalize( ( new \DataMachine\Abilities\FlowStep\UpdateFlowStepAbility() )->execute(
+		$result = AbilityRunner::execute(
+			'datamachine/update-flow-step',
 			array(
 				'flow_step_id'   => $step_id,
 				'remove_handler' => $handler_slug,
 			)
-		) );
+		);
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to remove handler' );
@@ -2095,12 +2039,40 @@ class FlowsCommand extends BaseCommand {
 	}
 
 	/**
-	 * List handlers on flow steps.
+	 * List handlers on a flow's steps.
 	 *
-	 * @param int   $flow_id    Flow ID.
-	 * @param array $assoc_args Arguments (step, format).
+	 * ## OPTIONS
+	 *
+	 * <flow_id>
+	 * : Flow ID.
+	 *
+	 * [--step=<flow_step_id>]
+	 * : Only list handlers on this step.
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 *   - csv
+	 *   - yaml
+	 *   - ids
+	 *   - count
+	 * ---
+	 *
+	 * [--fields=<fields>]
+	 * : Limit output to specific fields (comma-separated).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows list-handlers 42
+	 *
+	 * @subcommand list-handlers
 	 */
-	private function listHandlers( int $flow_id, array $assoc_args ): void {
+	public function list_handlers( array $args, array $assoc_args ): void {
+		$flow_id = (int) $args[0];
 		$step_id = $assoc_args['step'] ?? null;
 
 		$db   = new \DataMachine\Core\Database\Flows\Flows();
@@ -2223,15 +2195,37 @@ class FlowsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Manage memory files attached to a flow.
+	 * List, attach or detach the memory files used by a flow.
 	 *
 	 * Without --add or --remove, lists current memory files.
-	 * With --add, attaches a file. With --remove, detaches a file.
 	 *
-	 * @param int   $flow_id    Flow ID.
-	 * @param array $assoc_args Arguments (add, remove, format).
+	 * ## OPTIONS
+	 *
+	 * <flow_id>
+	 * : Flow ID.
+	 *
+	 * [--add=<filename>]
+	 * : Attach a memory file to the flow.
+	 *
+	 * [--remove=<filename>]
+	 * : Detach a memory file from the flow.
+	 *
+	 * [--format=<format>]
+	 * : Output format for the list.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows memory-files 42
+	 *     wp datamachine flows memory-files 42 --add=content-briefing.md
+	 *     wp datamachine flows memory-files 42 --remove=content-briefing.md
+	 *
+	 * @subcommand memory-files
 	 */
-	private function memoryFiles( int $flow_id, array $assoc_args ): void {
+	public function memory_files( array $args, array $assoc_args ): void {
+		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
 			return;
@@ -2241,62 +2235,48 @@ class FlowsCommand extends BaseCommand {
 		$add_file = $assoc_args['add'] ?? null;
 		$rm_file  = $assoc_args['remove'] ?? null;
 
-		$db = new \DataMachine\Core\Database\Flows\Flows();
-
-		// Verify flow exists.
-		$flow = $db->get_flow( $flow_id );
-		if ( ! $flow ) {
-			WP_CLI::error( "Flow {$flow_id} not found" );
+		$current = AbilityRunner::execute( 'datamachine/get-flow-memory-files', array( 'flow_id' => $flow_id ) );
+		if ( empty( $current['success'] ) ) {
+			WP_CLI::error( 'flow_not_found' === ( $current['wp_error_code'] ?? '' ) ? "Flow {$flow_id} not found" : ( $current['error'] ?? 'Failed to read memory files' ) );
 			return;
 		}
 
-		$current_files = $db->get_flow_memory_files( $flow_id );
+		$current_files = (array) ( $current['memory_files'] ?? array() );
 
-		// Add a file.
-		if ( $add_file ) {
-			$add_file = sanitize_file_name( $add_file );
+		if ( $add_file || $rm_file ) {
+			$file     = sanitize_file_name( (string) ( $add_file ? $add_file : $rm_file ) );
+			$attached = in_array( $file, $current_files, true );
 
-			if ( in_array( $add_file, $current_files, true ) ) {
-				WP_CLI::warning( sprintf( '"%s" is already attached to flow %d.', $add_file, $flow_id ) );
+			if ( $add_file && $attached ) {
+				WP_CLI::warning( sprintf( '"%s" is already attached to flow %d.', $file, $flow_id ) );
+				return;
+			}
+			if ( ! $add_file && ! $attached ) {
+				WP_CLI::warning( sprintf( '"%s" is not attached to flow %d.', $file, $flow_id ) );
 				return;
 			}
 
-			$current_files[] = $add_file;
-			$result          = $db->update_flow_memory_files( $flow_id, $current_files );
+			$current_files = $add_file ? array_merge( $current_files, array( $file ) ) : array_values( array_diff( $current_files, array( $file ) ) );
+			$result        = AbilityRunner::execute(
+				'datamachine/update-flow-memory-files',
+				array(
+					'flow_id'      => $flow_id,
+					'memory_files' => $current_files,
+				)
+			);
 
-			if ( ! $result ) {
+			if ( empty( $result['success'] ) ) {
 				WP_CLI::error( 'Failed to update memory files' );
 				return;
 			}
 
-			WP_CLI::success( sprintf( 'Added "%s" to flow %d. Files: %s', $add_file, $flow_id, implode( ', ', $current_files ) ) );
-			return;
-		}
-
-		// Remove a file.
-		if ( $rm_file ) {
-			$rm_file = sanitize_file_name( $rm_file );
-
-			if ( ! in_array( $rm_file, $current_files, true ) ) {
-				WP_CLI::warning( sprintf( '"%s" is not attached to flow %d.', $rm_file, $flow_id ) );
+			if ( $add_file ) {
+				WP_CLI::success( sprintf( 'Added "%s" to flow %d. Files: %s', $file, $flow_id, implode( ', ', $current_files ) ) );
 				return;
 			}
 
-			$current_files = array_values( array_diff( $current_files, array( $rm_file ) ) );
-			$result        = $db->update_flow_memory_files( $flow_id, $current_files );
-
-			if ( ! $result ) {
-				WP_CLI::error( 'Failed to update memory files' );
-				return;
-			}
-
-			WP_CLI::success( sprintf( 'Removed "%s" from flow %d.', $rm_file, $flow_id ) );
-
-			if ( ! empty( $current_files ) ) {
-				WP_CLI::log( sprintf( 'Remaining: %s', implode( ', ', $current_files ) ) );
-			} else {
-				WP_CLI::log( 'No memory files attached.' );
-			}
+			WP_CLI::success( sprintf( 'Removed "%s" from flow %d.', $file, $flow_id ) );
+			WP_CLI::log( empty( $current_files ) ? 'No memory files attached.' : sprintf( 'Remaining: %s', implode( ', ', $current_files ) ) );
 			return;
 		}
 
@@ -2312,7 +2292,7 @@ class FlowsCommand extends BaseCommand {
 		}
 
 		$items = array_map(
-			function ( $filename ) {
+			static function ( $filename ) {
 				return array( 'filename' => $filename );
 			},
 			$current_files
@@ -2322,86 +2302,107 @@ class FlowsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Pause one or more flows.
+	 * Pause one flow, or every flow in a pipeline or owned by an agent.
 	 *
 	 * Preserves the original schedule so flows can be resumed later.
 	 *
-	 * ## USAGE
+	 * ## OPTIONS
 	 *
-	 *     wp datamachine flows pause <flow_id>
-	 *     wp datamachine flows pause --pipeline=<id>
-	 *     wp datamachine flows pause --agent=<slug_or_id>
+	 * [<flow_id>]
+	 * : Flow ID to pause.
 	 *
-	 * @param array $args       Positional args (optional flow_id).
-	 * @param array $assoc_args Associative args (--pipeline, --agent).
+	 * [--pipeline=<id>]
+	 * : Pause every flow in this pipeline.
+	 *
+	 * [--pipeline_id=<id>]
+	 * : Alias of --pipeline.
+	 *
+	 * [--agent=<slug_or_id>]
+	 * : Pause every flow owned by this agent.
+	 *
+	 * [--format=<format>]
+	 * : Output format: table or json.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows pause 42
+	 *     wp datamachine flows pause --pipeline=12
+	 *     wp datamachine flows pause --agent=my-agent
 	 */
-	private function pauseFlows( array $args, array $assoc_args ): void {
-		$input = $this->buildPauseResumeInput( $args, $assoc_args );
-		if ( null === $input ) {
-			return; // Error already printed.
-		}
-
-		$ability = wp_get_ability( 'datamachine/pause-flow' );
-		$result  = AbilityResult::normalize( $ability->execute( $input ) );
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to pause flows' );
-			return;
-		}
-
-		WP_CLI::success( $result['message'] ?? 'Flows paused.' );
-
-		$format = $assoc_args['format'] ?? 'table';
-		if ( 'json' === $format ) {
-			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );
-		} else {
-			foreach ( $result['flows'] ?? array() as $detail ) {
-				WP_CLI::log( sprintf( '  Flow %d: %s', $detail['flow_id'], $detail['status'] ) );
-			}
-		}
+	public function pause( array $args, array $assoc_args ): void {
+		$this->set_flows_paused( 'pause', $args, $assoc_args );
 	}
 
 	/**
-	 * Resume one or more paused flows.
+	 * Resume one paused flow, or every paused flow in a pipeline or owned by an agent.
 	 *
 	 * Re-registers Action Scheduler hooks from the preserved schedule.
 	 *
-	 * ## USAGE
+	 * ## OPTIONS
 	 *
-	 *     wp datamachine flows resume <flow_id>
-	 *     wp datamachine flows resume --pipeline=<id>
-	 *     wp datamachine flows resume --agent=<slug_or_id>
+	 * [<flow_id>]
+	 * : Flow ID to resume.
 	 *
-	 * @param array $args       Positional args (optional flow_id).
-	 * @param array $assoc_args Associative args (--pipeline, --agent).
+	 * [--pipeline=<id>]
+	 * : Resume every flow in this pipeline.
+	 *
+	 * [--pipeline_id=<id>]
+	 * : Alias of --pipeline.
+	 *
+	 * [--agent=<slug_or_id>]
+	 * : Resume every flow owned by this agent.
+	 *
+	 * [--format=<format>]
+	 * : Output format: table or json.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows resume 42
+	 *     wp datamachine flows resume --agent=my-agent
 	 */
-	private function resumeFlows( array $args, array $assoc_args ): void {
+	public function resume( array $args, array $assoc_args ): void {
+		$this->set_flows_paused( 'resume', $args, $assoc_args );
+	}
+
+	/**
+	 * Run the pause-flow or resume-flow ability and print the per-flow outcome.
+	 *
+	 * @param string $verb       Either 'pause' or 'resume'.
+	 * @param array  $args       Positional args (optional flow_id).
+	 * @param array  $assoc_args Associative args (--pipeline, --agent, --format).
+	 */
+	private function set_flows_paused( string $verb, array $args, array $assoc_args ): void {
 		$input = $this->buildPauseResumeInput( $args, $assoc_args );
 		if ( null === $input ) {
 			return; // Error already printed.
 		}
 
-		$ability = wp_get_ability( 'datamachine/resume-flow' );
-		$result  = AbilityResult::normalize( $ability->execute( $input ) );
+		$result = AbilityRunner::execute( "datamachine/{$verb}-flow", $input );
 
 		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to resume flows' );
+			WP_CLI::error( $result['error'] ?? "Failed to {$verb} flows" );
 			return;
 		}
 
-		WP_CLI::success( $result['message'] ?? 'Flows resumed.' );
+		WP_CLI::success( $result['message'] ?? ( 'pause' === $verb ? 'Flows paused.' : 'Flows resumed.' ) );
 
-		$format = $assoc_args['format'] ?? 'table';
-		if ( 'json' === $format ) {
+		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
 			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );
-		} else {
-			foreach ( $result['flows'] ?? array() as $detail ) {
-				$line = sprintf( '  Flow %d: %s', $detail['flow_id'], $detail['status'] );
-				if ( ! empty( $detail['error'] ) ) {
-					$line .= ' — ' . $detail['error'];
-				}
-				WP_CLI::log( $line );
+			return;
+		}
+
+		foreach ( $result['flows'] ?? array() as $detail ) {
+			$line = sprintf( '  Flow %d: %s', $detail['flow_id'], $detail['status'] );
+			if ( 'resume' === $verb && ! empty( $detail['error'] ) ) {
+				$line .= ' — ' . $detail['error'];
 			}
+			WP_CLI::log( $line );
 		}
 	}
 
@@ -2478,15 +2479,35 @@ class FlowsCommand extends BaseCommand {
 	 *
 	 * Requires exactly one of --from-agent or --where-null, plus --to-agent.
 	 *
-	 * @param array $assoc_args Associative arguments.
+	 * ## OPTIONS
+	 *
+	 * [--from-agent=<id>]
+	 * : Source agent ID. Accepts a raw numeric ID (need not exist in the agents table).
+	 *
+	 * [--where-null]
+	 * : Target flows whose agent_id IS NULL.
+	 *
+	 * [--to-agent=<slug_or_id>]
+	 * : Destination agent slug or ID (required). Must be a valid agent.
+	 *
+	 * [--dry-run]
+	 * : Report how many flows would move without changing anything.
+	 *
+	 * [--yes]
+	 * : Skip the confirmation prompt.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows reassign --where-null --to-agent=events-bot
+	 *     wp datamachine flows reassign --from-agent=1 --to-agent=events-bot
+	 *     wp datamachine flows reassign --where-null --to-agent=events-bot --dry-run
 	 */
-	private function reassignFlows( array $assoc_args ): void {
+	public function reassign( array $args, array $assoc_args ): void {
 		$has_from = isset( $assoc_args['from-agent'] );
 		$has_null = isset( $assoc_args['where-null'] );
 		$has_to   = isset( $assoc_args['to-agent'] );
 		$dry_run  = isset( $assoc_args['dry-run'] );
 		$skip     = isset( $assoc_args['yes'] );
-		$format   = $assoc_args['format'] ?? 'table';
 
 		if ( ! $has_to ) {
 			WP_CLI::error( '--to-agent is required.' );
@@ -2573,9 +2594,31 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * List flows with NULL agent_id without mutating data.
 	 *
-	 * @param array $assoc_args Associative arguments.
+	 * ## OPTIONS
+	 *
+	 * [--limit=<number>]
+	 * : Maximum flows to list (1-100).
+	 * ---
+	 * default: 20
+	 * ---
+	 *
+	 * [--offset=<number>]
+	 * : Offset for pagination.
+	 * ---
+	 * default: 0
+	 * ---
+	 *
+	 * [--format=<format>]
+	 * : Output format: table or json.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine flows orphans --format=json
 	 */
-	private function listOrphanedFlows( array $assoc_args ): void {
+	public function orphans( array $args, array $assoc_args ): void {
 		$limit  = max( 1, min( 100, (int) ( $assoc_args['limit'] ?? 20 ) ) );
 		$offset = max( 0, (int) ( $assoc_args['offset'] ?? 0 ) );
 		$format = $assoc_args['format'] ?? 'table';
