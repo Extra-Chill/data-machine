@@ -607,7 +607,7 @@ class ProcessedItemsCommand extends BaseCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine processed-items source-rejected --pipeline=12
-	 *     wp datamachine processed-items source-rejected --source-type=slack --after=2026-05-01 --format=json
+	 *     wp datamachine processed-items source-rejected --source-type=chat --after=2026-05-01 --format=json
 	 *     wp datamachine processed-items source-rejected --flow=34 --reason=location
 	 *
 	 * @subcommand source-rejected
@@ -720,7 +720,7 @@ class ProcessedItemsCommand extends BaseCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine processed-items clear-source-rejected --pipeline=12 --dry-run
-	 *     wp datamachine processed-items clear-source-rejected --source-type=slack --after=2026-05-01 --yes
+	 *     wp datamachine processed-items clear-source-rejected --source-type=chat --after=2026-05-01 --yes
 	 *     wp datamachine processed-items clear-source-rejected --flow=34 --reason=irrelevant_location --dry-run
 	 *
 	 * @subcommand clear-source-rejected

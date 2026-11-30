@@ -1617,7 +1617,7 @@ class MemoryCommand extends BaseCommand {
 	/**
 	 * Show resolved file paths for all agent memory layers.
 	 *
-	 * External consumers (Kimaki, Claude Code, setup scripts) use this to
+	 * External consumers (chat bridges, coding agents, setup scripts) use this to
 	 * discover the correct file paths instead of hardcoding them.
 	 * Outputs absolute paths, relative paths (from site root), and layer directories.
 	 *

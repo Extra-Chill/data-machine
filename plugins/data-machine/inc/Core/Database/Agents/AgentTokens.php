@@ -4,7 +4,7 @@
  *
  * Per-agent bearer tokens for runtime authentication.
  * Tokens are stored as SHA-256 hashes — the raw token is only returned once on creation.
- * Each agent can have multiple tokens (e.g., one for Kimaki, one for CI, one for dev).
+ * Each agent can have multiple tokens (e.g., one for a chat bridge, one for CI, one for dev).
  *
  * Token format: datamachine_{agent_slug}_{32_random_hex_bytes}
  * The prefix is human-readable so you can identify which agent a token belongs to.
