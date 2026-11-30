@@ -11,12 +11,10 @@
 namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
-use DataMachine\Abilities\Engine\DrainJobAbility;
-use DataMachine\Abilities\SystemAbilities;
 use DataMachine\Core\ActionScheduler\ClaimIndexMigration;
 use DataMachine\Core\ActionScheduler\ActionInsertReadiness;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Bootstrap\DependencyChecker;
 use DataMachine\Engine\Tasks\TaskRegistry;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
@@ -122,9 +120,7 @@ class SystemCommand extends BaseCommand {
 		$types_raw = $assoc_args['types'] ?? 'all';
 		$format    = $assoc_args['format'] ?? 'table';
 		$types     = array_map( 'trim', explode( ',', $types_raw ) );
-
-		$ability = new SystemAbilities();
-		$result  = $ability->executeHealthCheck( array( 'types' => $types ) );
+		$result    = AbilityRunner::execute( 'datamachine/system-health-check', array( 'types' => $types ) );
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Health check failed.' );
@@ -424,11 +420,9 @@ class SystemCommand extends BaseCommand {
 			return;
 		}
 
-		$result = AbilityResult::normalize( SystemAbilities::runTask(
-			array(
-				'task_type'   => $task_type,
-				'task_params' => $params,
-			)
+		$result = AbilityRunner::execute( 'datamachine/run-task', array(
+			'task_type'   => $task_type,
+			'task_params' => $params,
 		) );
 
 		if ( ! $result['success'] ) {
@@ -445,12 +439,10 @@ class SystemCommand extends BaseCommand {
 			$step_budget    = isset( $assoc_args['step-budget'] ) ? max( 1, (int) $assoc_args['step-budget'] ) : 50;
 			$time_budget_ms = isset( $assoc_args['time-budget-ms'] ) ? max( 1, (int) $assoc_args['time-budget-ms'] ) : 300000;
 
-			$result['drain'] = AbilityResult::normalize( ( new DrainJobAbility() )->execute(
-				array(
-					'job_id'         => (int) ( $result['job_id'] ?? 0 ),
-					'step_budget'    => $step_budget,
-					'time_budget_ms' => $time_budget_ms,
-				)
+			$result['drain'] = AbilityRunner::execute( 'datamachine/drain-job', array(
+				'job_id'         => (int) ( $result['job_id'] ?? 0 ),
+				'step_budget'    => $step_budget,
+				'time_budget_ms' => $time_budget_ms,
 			) );
 		}
 

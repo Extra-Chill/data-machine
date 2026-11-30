@@ -22,7 +22,7 @@ namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
 use DataMachine\Cli\BaseCommand;
-use DataMachine\Abilities\InternalLinkingAbilities;
+use DataMachine\Cli\AbilityRunner;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -141,15 +141,13 @@ class LinksCommand extends BaseCommand {
 			return;
 		}
 
-		$result = InternalLinkingAbilities::queueInternalLinking(
-			array(
-				'post_ids'       => $post_ids,
-				'category'       => $category,
-				'links_per_post' => $links_per_post,
-				'dry_run'        => $dry_run,
-				'force'          => $force,
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/internal-linking', array(
+			'post_ids'       => $post_ids,
+			'category'       => $category,
+			'links_per_post' => $links_per_post,
+			'dry_run'        => $dry_run,
+			'force'          => $force,
+		) );
 
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to queue internal linking.' );
@@ -219,7 +217,7 @@ class LinksCommand extends BaseCommand {
 	public function diagnose( array $args, array $assoc_args ): void {
 		$format = $assoc_args['format'] ?? 'table';
 
-		$result = InternalLinkingAbilities::diagnoseInternalLinks();
+		$result = AbilityRunner::execute( 'datamachine/diagnose-internal-links' );
 
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to diagnose internal links.' );
@@ -357,15 +355,13 @@ class LinksCommand extends BaseCommand {
 
 		WP_CLI::log( 'Scanning post content for internal links...' );
 
-		$result = InternalLinkingAbilities::auditInternalLinks(
-			array(
-				'post_type' => $post_type,
-				'category'  => $category,
-				'post_ids'  => $post_ids,
-				'force'     => $force,
-				'types'     => $types,
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/audit-internal-links', array(
+			'post_type' => $post_type,
+			'category'  => $category,
+			'post_ids'  => $post_ids,
+			'force'     => $force,
+			'types'     => $types,
+		) );
 
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Audit failed.' );
@@ -523,13 +519,11 @@ class LinksCommand extends BaseCommand {
 		$post_type = $assoc_args['post_type'] ?? 'post';
 		$limit     = absint( $assoc_args['limit'] ?? 50 );
 
-		$result = InternalLinkingAbilities::getOrphanedPosts(
-			array(
-				'post_type' => $post_type,
-				'limit'     => $limit,
-				'types'     => self::parseTypesArg( $assoc_args ),
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/get-orphaned-posts', array(
+			'post_type' => $post_type,
+			'limit'     => $limit,
+			'types'     => self::parseTypesArg( $assoc_args ),
+		) );
 
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to get orphaned posts.' );
@@ -621,13 +615,11 @@ class LinksCommand extends BaseCommand {
 			return;
 		}
 
-		$result = InternalLinkingAbilities::getBacklinks(
-			array(
-				'post_id'   => $post_id,
-				'post_type' => $post_type,
-				'types'     => self::parseTypesArg( $assoc_args ),
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/get-backlinks', array(
+			'post_id'   => $post_id,
+			'post_type' => $post_type,
+			'types'     => self::parseTypesArg( $assoc_args ),
+		) );
 
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to get backlinks.' );
@@ -732,15 +724,13 @@ class LinksCommand extends BaseCommand {
 
 		WP_CLI::log( 'Loading link graph and GSC traffic data...' );
 
-		$result = InternalLinkingAbilities::getLinkOpportunities(
-			array(
-				'limit'      => $limit,
-				'category'   => $category,
-				'min_clicks' => $min_clicks,
-				'days'       => $days,
-				'types'      => self::parseTypesArg( $assoc_args ),
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/link-opportunities', array(
+			'limit'      => $limit,
+			'category'   => $category,
+			'min_clicks' => $min_clicks,
+			'days'       => $days,
+			'types'      => self::parseTypesArg( $assoc_args ),
+		) );
 
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to get link opportunities.' );
@@ -866,15 +856,13 @@ class LinksCommand extends BaseCommand {
 			WP_CLI::log( 'External checks include per-domain rate limiting and HEAD→GET fallback.' );
 		}
 
-		$result = InternalLinkingAbilities::checkBrokenLinks(
-			array(
-				'post_type' => $post_type,
-				'scope'     => $scope,
-				'limit'     => $limit,
-				'timeout'   => $timeout,
-				'types'     => self::parseTypesArg( $assoc_args ),
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/check-broken-links', array(
+			'post_type' => $post_type,
+			'scope'     => $scope,
+			'limit'     => $limit,
+			'timeout'   => $timeout,
+			'types'     => self::parseTypesArg( $assoc_args ),
+		) );
 
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to check broken links.' );

@@ -68,4 +68,20 @@ if ( $registered !== WP_CLI::$commands ) {
 	exit( 1 );
 }
 
+// #4128: content/system families expose documented native subcommand methods and run abilities through AbilityRunner.
+$routed = array( 'links' => 'InternalLinkingAbilities::', 'posts' => '->executeQueryPosts', 'blocks' => 'PostBlocksAbility::execute', 'system' => 'DrainJobAbility', 'image' => 'Abilities::generateImage' );
+foreach ( array( 'links', 'system', 'image', 'posts', 'blocks', 'taxonomy', 'test', 'settings', 'pending-actions', 'tools' ) as $root ) {
+	$source = (string) file_get_contents( dirname( __DIR__ ) . '/inc/' . str_replace( '\\', '/', substr( $map[ "datamachine {$root}" ], strlen( 'DataMachine\\' ) ) ) . '.php' );
+	preg_match_all( '#/\*\*((?:(?!\*/).)*)\*/\s*public function (\w+)\(#s', $source, $documented );
+	preg_match_all( '#public function (\w+)\(#', $source, $public );
+	$docblocks   = array_combine( $documented[2], $documented[1] );
+	$subcommands = array_diff( $public[1], array( 'redactSecretsForDisplay' ) );
+	$undocumented = array_filter( $subcommands, static fn( string $method ): bool => ! preg_match( '/## (OPTIONS|EXAMPLES)/', $docblocks[ $method ] ?? '' ) );
+	$dispatches   = preg_match( '#===\s*\$args\[0\]|\$args\[0\]\s*===|function dispatch\(#', $source ) || ( 'test' !== $root && in_array( '__invoke', $subcommands, true ) );
+	if ( array() === $subcommands || array() !== $undocumented || $dispatches || ( isset( $routed[ $root ] ) && ( ! str_contains( $source, 'AbilityRunner::execute(' ) || str_contains( $source, $routed[ $root ] ) ) ) ) {
+		fwrite( STDERR, "FAIL: datamachine {$root} must use documented native subcommands routed through AbilityRunner." . PHP_EOL );
+		exit( 1 );
+	}
+}
+
 echo "CLI provider canonical roots smoke passed.\n";
