@@ -165,12 +165,7 @@ class ImageCommand extends BaseCommand {
 
 		WP_CLI::log( 'Starting image generation...' );
 
-		$result = ImageGenerationAbilities::generateImage( $input );
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
+		$result = AbilityRunner::execute( 'datamachine/generate-image', $input );
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to start image generation.' );
 			return;
@@ -369,7 +364,7 @@ class ImageCommand extends BaseCommand {
 	 * @subcommand templates
 	 */
 	public function templates( array $args, array $assoc_args ): void {
-		$result = ImageTemplateAbilities::listTemplates( array() );
+		$result = AbilityRunner::execute( 'datamachine/list-image-templates' );
 		$format = $assoc_args['format'] ?? 'table';
 
 		if ( 'json' === $format ) {
