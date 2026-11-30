@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.208.0] - 2026-11-30
+
+### Changed
+- retire datamachine/v1 auth, system, providers, tools and agent-bundles routes
+
 ## [0.207.6] - 2026-11-29
 
 ### Fixed
