@@ -220,7 +220,7 @@ final class SignPendingActionResolutionAbility {
 	/**
 	 * Verify a signed token and describe the action WITHOUT resolving it.
 	 *
-	 * Safe for GET: link previewers (Discord, Slack, iMessage), mail
+	 * Safe for GET: link previewers (chat apps, messaging clients), mail
 	 * security scanners and prefetchers fetch URLs automatically, so a GET
 	 * must never change state (#3604).
 	 */

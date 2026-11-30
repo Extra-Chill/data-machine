@@ -6,7 +6,7 @@
  * Version:           0.207.6
  * Requires at least: 7.0
  * Requires PHP:     8.2
- * Author:          Chris Huber, extrachill
+ * Author:          Chris Huber
  * Author URI:      https://chubes.net
  * License:         GPL v2 or later
  * License URI:     https://www.gnu.org/licenses/gpl-2.0.html

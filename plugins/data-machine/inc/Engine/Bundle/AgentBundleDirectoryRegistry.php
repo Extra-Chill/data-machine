@@ -27,7 +27,7 @@ final class AgentBundleDirectoryRegistry {
 	 * declare where their shipped bundle directories live:
 	 *
 	 *   add_filter( 'datamachine_agent_bundle_directories', function ( $dirs ) {
-	 *       $dirs['roadie'] = __DIR__ . '/bundles/roadie';
+	 *       $dirs['my-agent'] = __DIR__ . '/bundles/my-agent';
 	 *       return $dirs;
 	 *   } );
 	 *

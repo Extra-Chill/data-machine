@@ -11,7 +11,7 @@
  *   `datamachine` runtime key only.
  * - `wp_agent_workflow_run_recorder` — recorder resolution for
  *   reconcile/resume, scoped by `$runtime`/`$run_id` so foreign runtimes
- *   (e.g. Intelligence on studio.extrachill.com) are never reconciled here.
+ *   (e.g. Intelligence on site.example) are never reconciled here.
  * - `wp_agent_workflow_run_status_handler` — `agents/get-workflow-run`
  *   support, answering only for run ids this recorder actually owns.
  *
