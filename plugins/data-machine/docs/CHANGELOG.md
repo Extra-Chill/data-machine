@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.209.0] - 2026-11-30
+
+### Changed
+- require tagged automattic/blocks-engine-php-transformer ^0.52.29 from Packagist
+
 ## [0.208.0] - 2026-11-30
 
 ### Changed
