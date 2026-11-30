@@ -185,6 +185,20 @@ class ChatPersonResolverTest extends WP_UnitTestCase {
 		$this->assertSame( 'operator', $this->resolve( 'o' )['role'] );
 	}
 
+	public function test_link_resolves_when_users_last_changed_does_not_advance(): void {
+		// A coarse clock can leave `users` last_changed unchanged across a link.
+		$frozen = wp_cache_get_last_changed( 'users' );
+		$pin    = static function () use ( $frozen ): void {
+			wp_cache_set( 'last_changed', $frozen, 'users' );
+		};
+		add_action( 'added_user_meta', $pin, 20 );
+
+		ChatIdentityLinks::link( $this->viewer_id, self::PLATFORM, 'same-tick' );
+		remove_action( 'added_user_meta', $pin, 20 );
+
+		$this->assertSame( $this->viewer_id, ChatIdentityLinks::resolve_user_id( self::PLATFORM, 'same-tick' ) );
+	}
+
 	public function test_second_actor_for_same_user_resolves_to_that_user(): void {
 		$this->grant( $this->viewer_id, 'viewer' );
 		ChatIdentityLinks::link( $this->viewer_id, self::PLATFORM, 'v' );
