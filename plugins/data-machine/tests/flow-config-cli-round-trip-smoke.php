@@ -208,19 +208,6 @@ namespace DataMachine\Abilities {
 }
 
 namespace DataMachine\Abilities\FlowStep {
-	class UpdateFlowStepAbility {
-		public function execute( array $input ): array {
-			$GLOBALS['flow_config_cli_ability_calls'][] = array(
-				'ability' => 'update-flow-step',
-				'input'   => $input,
-			);
-			return array(
-				'success'      => true,
-				'flow_step_id' => $input['flow_step_id'] ?? '',
-			);
-		}
-	}
-
 	class ConfigureFlowStepsAbility {
 		public function execute( array $input ): array {
 			$GLOBALS['flow_config_cli_ability_calls'][] = array(
@@ -304,11 +291,9 @@ require_once __DIR__ . '/smoke-bootstrap.php';
 use DataMachine\Cli\Commands\Flows\BulkConfigCommand;
 use DataMachine\Cli\Commands\Flows\FlowsCommand;
 
-function flow_config_cli_invoke( string $method, array $arguments ): void {
-	$reflection = new \ReflectionMethod( FlowsCommand::class, $method );
-	$reflection->setAccessible( true );
+function flow_config_cli_invoke( string $subcommand, array $args, array $assoc_args ): void {
 	try {
-		$reflection->invokeArgs( new FlowsCommand(), $arguments );
+		( new FlowsCommand() )->{$subcommand}( $args, $assoc_args );
 	} catch ( Flow_Config_CLI_Abort $e ) {
 		// Assertions inspect the captured error.
 	}
@@ -333,16 +318,15 @@ echo "=== Flow config CLI round trips (#2914) ===\n";
 
 flow_config_cli_reset();
 flow_config_cli_invoke(
-	'createFlow',
+	'create',
+	array(),
 	array(
-		array(
-			'pipeline_id' => 7,
-			'name'        => 'CLI strings',
-			'step_configs' => json_encode(
-				array(
-					'fetch' => array( 'handler_config' => $semantic ),
-				)
-			),
+		'pipeline_id'  => 7,
+		'name'         => 'CLI strings',
+		'step_configs' => json_encode(
+			array(
+				'fetch' => array( 'handler_config' => $semantic ),
+			)
 		),
 	)
 );
@@ -357,15 +341,15 @@ $GLOBALS['flow_config_cli_raw'] = json_encode(
 	)
 );
 flow_config_cli_reset();
-flow_config_cli_invoke( 'updateFlow', array( 52, array( 'step' => 'step', 'handler-config' => json_encode( array( 'fixture' => $semantic ) ) ) ) );
+flow_config_cli_invoke( 'update', array( 52 ), array( 'step' => 'step', 'handler-config' => json_encode( array( 'fixture' => $semantic ) ) ) );
 flow_config_cli_assert_same( $semantic, $GLOBALS['flow_config_cli_ability_calls'][0]['input']['handler_config'] ?? null, 'update decodes config exactly once' );
 
 flow_config_cli_reset();
-flow_config_cli_invoke( 'addHandler', array( 52, array( 'step' => 'step', 'handler' => 'fixture', 'config' => $json ) ) );
+flow_config_cli_invoke( 'add_handler', array( 52 ), array( 'step' => 'step', 'handler' => 'fixture', 'config' => $json ) );
 flow_config_cli_assert_same( $semantic, $GLOBALS['flow_config_cli_ability_calls'][0]['input']['add_handler_config'] ?? null, 'add-handler decodes config exactly once' );
 
 flow_config_cli_reset();
-( new BulkConfigCommand() )->dispatch(
+( new BulkConfigCommand() )(
 	array(),
 	array(
 		'scope'   => 'global',
@@ -377,7 +361,7 @@ flow_config_cli_reset();
 flow_config_cli_assert_same( $semantic, $GLOBALS['flow_config_cli_ability_calls'][0]['input']['handler_config'] ?? null, 'bulk-config decodes config exactly once' );
 
 flow_config_cli_reset();
-( new BulkConfigCommand() )->dispatch(
+( new BulkConfigCommand() )(
 	array(),
 	array(
 		'scope'   => 'global',
@@ -390,7 +374,7 @@ flow_config_cli_reset();
 flow_config_cli_assert_same( true, $GLOBALS['flow_config_cli_ability_calls'][0]['input']['validate_only'] ?? null, 'global dry-run uses validation-only ability mode' );
 
 flow_config_cli_reset();
-( new BulkConfigCommand() )->dispatch(
+( new BulkConfigCommand() )(
 	array(),
 	array(
 		'scope'       => 'pipeline',
@@ -404,7 +388,7 @@ flow_config_cli_reset();
 flow_config_cli_assert_same( true, $GLOBALS['flow_config_cli_ability_calls'][0]['input']['validate_only'] ?? null, 'pipeline dry-run uses validation-only ability mode' );
 
 flow_config_cli_reset();
-( new BulkConfigCommand() )->dispatch(
+( new BulkConfigCommand() )(
 	array(),
 	array(
 		'scope'   => 'flow',
@@ -421,7 +405,7 @@ flow_config_cli_assert_same( $semantic, $GLOBALS['flow_config_cli_ability_calls'
 
 flow_config_cli_reset();
 $message = 'Process start/end from C:\\Temp with \\d+ items.';
-flow_config_cli_invoke( 'updateFlow', array( 52, array( 'step' => 'step', 'set-user-message' => $message ) ) );
+flow_config_cli_invoke( 'update', array( 52 ), array( 'step' => 'step', 'set-user-message' => $message ) );
 flow_config_cli_assert_same( $message, $GLOBALS['flow_config_cli_ability_calls'][0]['input']['user_message'] ?? null, 'set-user-message preserves semantic backslashes' );
 
 $corrupt                        = array(
@@ -435,12 +419,12 @@ $corrupt                        = array(
 $GLOBALS['flow_config_cli_raw'] = json_encode( $corrupt );
 $before                         = $GLOBALS['flow_config_cli_raw'];
 flow_config_cli_reset();
-flow_config_cli_invoke( 'repairEscapedConfig', array( 52, array( 'format' => 'json' ) ) );
+flow_config_cli_invoke( 'repair_escaped_config', array( 52 ), array( 'format' => 'json' ) );
 flow_config_cli_assert_same( $before, $GLOBALS['flow_config_cli_raw'], 'repair dry-run does not mutate config' );
 flow_config_cli_assert_same( array(), $GLOBALS['flow_config_cli_cas_calls'], 'repair dry-run does not call CAS' );
 
 flow_config_cli_reset();
-flow_config_cli_invoke( 'repairEscapedConfig', array( 52, array( 'format' => 'json', 'apply' => true ) ) );
+flow_config_cli_invoke( 'repair_escaped_config', array( 52 ), array( 'format' => 'json', 'apply' => true ) );
 $repaired = json_decode( $GLOBALS['flow_config_cli_raw'], true );
 flow_config_cli_assert_same( 'https://example.com/', $repaired['step']['source_url'] ?? null, 'repair apply persists URL replacement' );
 flow_config_cli_assert_same( 'Process start/end.', $repaired['step']['prompt_queue'][0]['prompt'] ?? null, 'repair apply persists prompt replacement' );
@@ -451,14 +435,14 @@ flow_config_cli_assert_same( array(), $GLOBALS['flow_config_cli_update_calls'], 
 
 $after_apply = $GLOBALS['flow_config_cli_raw'];
 flow_config_cli_reset();
-flow_config_cli_invoke( 'repairEscapedConfig', array( 52, array( 'apply' => true, 'format' => 'json' ) ) );
+flow_config_cli_invoke( 'repair_escaped_config', array( 52 ), array( 'apply' => true, 'format' => 'json' ) );
 flow_config_cli_assert_same( $after_apply, $GLOBALS['flow_config_cli_raw'], 'repeated repair is idempotent' );
 flow_config_cli_assert_same( array(), $GLOBALS['flow_config_cli_cas_calls'], 'idempotent repair performs no write' );
 
 $GLOBALS['flow_config_cli_raw']      = json_encode( $corrupt );
 $GLOBALS['flow_config_cli_conflict'] = true;
 flow_config_cli_reset();
-flow_config_cli_invoke( 'repairEscapedConfig', array( 52, array( 'apply' => true, 'format' => 'json' ) ) );
+flow_config_cli_invoke( 'repair_escaped_config', array( 52 ), array( 'apply' => true, 'format' => 'json' ) );
 $concurrent = json_decode( $GLOBALS['flow_config_cli_raw'], true );
 flow_config_cli_assert_same( 'https:\\/\\/example.com\\/', $concurrent['step']['source_url'] ?? null, 'concurrent modification rejection does not apply stale repair' );
 flow_config_cli_assert_same( 'concurrent work', $concurrent['step']['prompt_queue'][1]['prompt'] ?? null, 'concurrent modification rejection preserves new queue work' );

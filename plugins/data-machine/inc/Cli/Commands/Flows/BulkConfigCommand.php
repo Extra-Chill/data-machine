@@ -23,7 +23,7 @@ defined( 'ABSPATH' ) || exit;
 class BulkConfigCommand extends BaseCommand {
 
 	/**
-	 * Dispatch a bulk-config subcommand.
+	 * Bulk update handler config across flows by scope (global, pipeline or flow).
 	 *
 	 * ## OPTIONS
 	 *
@@ -81,7 +81,7 @@ class BulkConfigCommand extends BaseCommand {
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
 	 */
-	public function dispatch( array $args, array $assoc_args ): void {
+	public function __invoke( array $args, array $assoc_args ): void {
 		$scope       = $assoc_args['scope'] ?? 'pipeline';
 		$handler     = $assoc_args['handler'] ?? null;
 		$config_json = $assoc_args['config'] ?? null;

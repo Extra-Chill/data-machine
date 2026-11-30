@@ -36,54 +36,15 @@ use DataMachine\Core\AbilityResult;
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Manage per-step queues attached to flow steps.
+ *
+ * ## EXAMPLES
+ *
+ *     wp datamachine flows queue add 42 "Generate a blog post about AI"
+ *     wp datamachine flows queue list 42
+ */
 class QueueCommand extends BaseCommand {
-
-	/**
-	 * Dispatch a queue subcommand.
-	 *
-	 * Called from FlowsCommand to route queue operations to this class.
-	 *
-	 * @param array $args       Positional arguments (action, flow_id, ...).
-	 * @param array $assoc_args Associative arguments.
-	 */
-	public function dispatch( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows queue <add|list|clear|remove|update|move|mode|validate> <flow_id> [args...]' );
-			return;
-		}
-
-		$action    = $args[0];
-		$remaining = array_slice( $args, 1 );
-
-		switch ( $action ) {
-			case 'add':
-				$this->add( $remaining, $assoc_args );
-				break;
-			case 'list':
-				$this->list_queue( $remaining, $assoc_args );
-				break;
-			case 'clear':
-				$this->clear( $remaining, $assoc_args );
-				break;
-			case 'remove':
-				$this->remove( $remaining, $assoc_args );
-				break;
-			case 'update':
-				$this->update( $remaining, $assoc_args );
-				break;
-			case 'move':
-				$this->move( $remaining, $assoc_args );
-				break;
-			case 'mode':
-				$this->mode( $remaining, $assoc_args );
-				break;
-			case 'validate':
-				$this->validate( $remaining, $assoc_args );
-				break;
-			default:
-				WP_CLI::error( "Unknown queue action: {$action}. Use: add, list, clear, remove, update, move, mode, validate" );
-		}
-	}
 
 	/**
 	 * Add a prompt or config patch to a flow step's queue.
@@ -102,7 +63,7 @@ class QueueCommand extends BaseCommand {
 	 *
 	 * [--patch=<json>]
 	 * : JSON-encoded config patch object to enqueue (for fetch steps).
-	 * : The patch is deep-merged into the handler config when the step runs.
+	 *   The patch is deep-merged into the handler config when the step runs.
 	 *
 	 * [--step=<flow_step_id>]
 	 * : Target a specific flow step. Auto-resolved if the flow has exactly one queueable step.
@@ -118,11 +79,6 @@ class QueueCommand extends BaseCommand {
 	 * @subcommand add
 	 */
 	public function add( array $args, array $assoc_args ): void {
-		if ( count( $args ) < 1 ) {
-			WP_CLI::error( 'Usage: wp datamachine flows queue add <flow_id> "prompt text"  or  wp datamachine flows queue add <flow_id> --patch=\'{...}\'' );
-			return;
-		}
-
 		$flow_id      = (int) $args[0];
 		$flow_step_id = $assoc_args['step'] ?? null;
 		$patch_json   = $assoc_args['patch'] ?? null;
@@ -234,7 +190,12 @@ class QueueCommand extends BaseCommand {
 	 *   - json
 	 *   - csv
 	 *   - yaml
+	 *   - ids
+	 *   - count
 	 * ---
+	 *
+	 * [--fields=<fields>]
+	 * : Limit output to specific fields (comma-separated).
 	 *
 	 * ## EXAMPLES
 	 *
@@ -247,11 +208,6 @@ class QueueCommand extends BaseCommand {
 	 * @subcommand list
 	 */
 	public function list_queue( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows queue list <flow_id>' );
-			return;
-		}
-
 		$flow_id      = (int) $args[0];
 		$flow_step_id = $assoc_args['step'] ?? null;
 		$format       = $assoc_args['format'] ?? 'table';
@@ -375,11 +331,6 @@ class QueueCommand extends BaseCommand {
 	 * @subcommand clear
 	 */
 	public function clear( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows queue clear <flow_id>' );
-			return;
-		}
-
 		$flow_id      = (int) $args[0];
 		$flow_step_id = $assoc_args['step'] ?? null;
 
@@ -465,11 +416,6 @@ class QueueCommand extends BaseCommand {
 	 * @subcommand remove
 	 */
 	public function remove( array $args, array $assoc_args ): void {
-		if ( count( $args ) < 2 ) {
-			WP_CLI::error( 'Usage: wp datamachine flows queue remove <flow_id> <index>' );
-			return;
-		}
-
 		$flow_id      = (int) $args[0];
 		$flow_step_id = $assoc_args['step'] ?? null;
 		$index        = (int) $args[1];
@@ -556,11 +502,6 @@ class QueueCommand extends BaseCommand {
 	 * @subcommand update
 	 */
 	public function update( array $args, array $assoc_args ): void {
-		if ( count( $args ) < 2 ) {
-			WP_CLI::error( 'Usage: wp datamachine flows queue update <flow_id> <index> "new prompt text"  or  --patch=\'{...}\'' );
-			return;
-		}
-
 		$flow_id      = (int) $args[0];
 		$flow_step_id = $assoc_args['step'] ?? null;
 		$index        = (int) $args[1];
@@ -666,11 +607,6 @@ class QueueCommand extends BaseCommand {
 	 * @subcommand move
 	 */
 	public function move( array $args, array $assoc_args ): void {
-		if ( count( $args ) < 3 ) {
-			WP_CLI::error( 'Usage: wp datamachine flows queue move <flow_id> <from_index> <to_index>' );
-			return;
-		}
-
 		$flow_id      = (int) $args[0];
 		$flow_step_id = $assoc_args['step'] ?? null;
 		$from_index   = (int) $args[1];
@@ -755,11 +691,6 @@ class QueueCommand extends BaseCommand {
 	 * @subcommand mode
 	 */
 	public function mode( array $args, array $assoc_args ): void {
-		if ( count( $args ) < 2 ) {
-			WP_CLI::error( 'Usage: wp datamachine flows queue mode <flow_id> <drain|loop|static>' );
-			return;
-		}
-
 		$flow_id      = (int) $args[0];
 		$mode         = strtolower( (string) $args[1] );
 		$flow_step_id = $assoc_args['step'] ?? null;
@@ -820,12 +751,9 @@ class QueueCommand extends BaseCommand {
 	 * : Target a specific flow step for queue checking. Auto-resolved if the flow has exactly one queueable step.
 	 *
 	 * [--format=<format>]
-	 * : Output format.
+	 * : Output format: json, or anything else for the human-readable verdict.
 	 * ---
 	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
 	 * ---
 	 *
 	 * ## EXAMPLES
@@ -839,11 +767,6 @@ class QueueCommand extends BaseCommand {
 	 * @subcommand validate
 	 */
 	public function validate( array $args, array $assoc_args ): void {
-		if ( count( $args ) < 2 ) {
-			WP_CLI::error( 'Usage: wp datamachine flows queue validate <flow_id> "topic"' );
-			return;
-		}
-
 		$flow_id      = (int) $args[0];
 		$topic        = $args[1];
 		$post_type    = $assoc_args['post_type'] ?? 'post';

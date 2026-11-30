@@ -380,10 +380,8 @@ class FlowCreationAtomicityTest extends WP_UnitTestCase {
 		$pipeline_ids = array_column( $owned_pipelines, 'pipeline_id', 'pipeline_name' );
 		$pipeline_id  = (int) $pipeline_ids['CLI Owned Pipeline'];
 
-		$flow_method = new ReflectionMethod( FlowsCommand::class, 'createFlow' );
-		$flow_method->setAccessible( true );
-		$flow_method->invoke(
-			new FlowsCommand(),
+		( new FlowsCommand() )->create(
+			array(),
 			array(
 				'pipeline_id' => $pipeline_id,
 				'name'        => 'CLI Owned Flow',
