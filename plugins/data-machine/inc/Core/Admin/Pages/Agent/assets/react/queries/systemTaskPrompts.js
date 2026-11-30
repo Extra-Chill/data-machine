@@ -1,7 +1,8 @@
 /**
  * System Task Prompts Queries
  *
- * TanStack Query hooks for system task prompt CRUD via REST API.
+ * TanStack Query hooks for system task prompt CRUD via the
+ * `datamachine/*-system-task-prompt*` abilities.
  *
  * @since 0.43.0
  */
@@ -10,7 +11,7 @@
  * External dependencies
  */
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { client } from '@shared/utils/api';
+import { executeAbility } from '@shared/utils/api';
 
 const PROMPTS_KEY = [ 'system-task-prompts' ];
 
@@ -21,13 +22,13 @@ export const useSystemTaskPrompts = () =>
 	useQuery( {
 		queryKey: PROMPTS_KEY,
 		queryFn: async () => {
-			const result = await client.get( '/system/tasks/prompts' );
+			const result = await executeAbility( 'list-system-task-prompts' );
 			if ( ! result.success ) {
 				throw new Error(
 					result.message || 'Failed to fetch task prompts'
 				);
 			}
-			return result.data;
+			return result.prompts || [];
 		},
 		staleTime: 60 * 1000,
 	} );
@@ -39,16 +40,17 @@ export const useSavePrompt = () => {
 	const queryClient = useQueryClient();
 	return useMutation( {
 		mutationFn: async ( { taskType, promptKey, prompt } ) => {
-			const result = await client.put(
-				`/system/tasks/prompts/${ taskType }/${ promptKey }`,
-				{ prompt }
-			);
+			const result = await executeAbility( 'set-system-task-prompt', {
+				task_type: taskType,
+				prompt_key: promptKey,
+				prompt,
+			} );
 			if ( ! result.success ) {
 				throw new Error(
 					result.message || 'Failed to save prompt'
 				);
 			}
-			return result.data;
+			return result;
 		},
 		onSuccess: () => {
 			queryClient.invalidateQueries( { queryKey: PROMPTS_KEY } );
@@ -63,15 +65,16 @@ export const useResetPrompt = () => {
 	const queryClient = useQueryClient();
 	return useMutation( {
 		mutationFn: async ( { taskType, promptKey } ) => {
-			const result = await client.delete(
-				`/system/tasks/prompts/${ taskType }/${ promptKey }`
-			);
+			const result = await executeAbility( 'reset-system-task-prompt', {
+				task_type: taskType,
+				prompt_key: promptKey,
+			} );
 			if ( ! result.success ) {
 				throw new Error(
 					result.message || 'Failed to reset prompt'
 				);
 			}
-			return result.data;
+			return result;
 		},
 		onSuccess: () => {
 			queryClient.invalidateQueries( { queryKey: PROMPTS_KEY } );

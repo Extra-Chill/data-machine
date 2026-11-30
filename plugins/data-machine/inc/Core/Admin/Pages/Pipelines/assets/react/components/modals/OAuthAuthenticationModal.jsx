@@ -28,7 +28,7 @@ import RedirectUrlDisplay from './oauth/RedirectUrlDisplay';
  * External dependencies
  */
 import ConfirmationModal from '@shared/components/ConfirmationModal';
-import { client } from '@shared/utils/api';
+import { executeAbility } from '@shared/utils/api';
 
 /**
  * OAuth Authentication Modal Component
@@ -72,11 +72,13 @@ export default function OAuthAuthenticationModal( {
 		onSubmit: async ( config ) => {
 			configSavingRef.current = true;
 			try {
-				const response = await wp.apiFetch( {
-					path: `/datamachine/v1/auth/${ handlerSlug }`,
-					method: 'PUT',
-					data: config,
+				const response = await executeAbility( 'save-auth-config', {
+					handler_slug: handlerSlug,
+					config,
 				} );
+				if ( ! response?.success ) {
+					throw new Error( response?.error || response?.message );
+				}
 				configSavingRef.current = false;
 				configDirtyRef.current = false;
 				if ( response?.config_status ) {
@@ -140,7 +142,9 @@ export default function OAuthAuthenticationModal( {
 			setIsStatusLoading( true );
 
 			try {
-				const response = await client.get( `/auth/${ handlerSlug }/status` );
+				const response = await executeAbility( 'get-auth-status', {
+					handler_slug: handlerSlug,
+				} );
 
 				if ( ! response?.success ) {
 					throw new Error(
@@ -152,7 +156,7 @@ export default function OAuthAuthenticationModal( {
 					);
 				}
 
-				const statusData = response.data || {};
+				const statusData = response;
 				const isAuthenticated = !! statusData.authenticated;
 				if ( generation !== statusGenerationRef.current ) {
 					return statusData;
@@ -279,14 +283,14 @@ export default function OAuthAuthenticationModal( {
 	const handleDisconnect = () => {
 		setIsDisconnectConfirmOpen( false );
 		disconnectOperation.execute( async () => {
-			const response = await wp.apiFetch( {
-				path: `/datamachine/v1/auth/${ handlerSlug }`,
-				method: 'DELETE',
+			const response = await executeAbility( 'disconnect-auth', {
+				handler_slug: handlerSlug,
 			} );
 
 			if ( ! response?.success ) {
 				throw new Error(
-					response?.message ||
+					response?.error ||
+						response?.message ||
 						__( 'Failed to disconnect account.', 'data-machine' )
 				);
 			}

@@ -92,10 +92,6 @@ final class RuntimeServiceProvider {
 		\DataMachine\Api\AgentPing::register();
 		\DataMachine\Api\FlowFiles::register();
 		\DataMachine\Api\Users::register();
-		\DataMachine\Api\Auth::register();
-		\DataMachine\Api\System\System::register();
-		\DataMachine\Api\Tools::register();
-		\DataMachine\Api\Providers::register();
 		\DataMachine\Api\Analytics::register();
 
 		new \DataMachine\Core\Auth\AgentAuthMiddleware();

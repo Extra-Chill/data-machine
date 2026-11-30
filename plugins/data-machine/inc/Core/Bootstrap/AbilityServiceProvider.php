@@ -100,6 +100,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\SourceAggregateAbility();
 		new \DataMachine\Abilities\SourceInventoryAbility();
 		new \DataMachine\Abilities\SystemAbilities();
+		new \DataMachine\Abilities\SystemTaskAbilities();
 		new \DataMachine\Abilities\Media\AltTextAbilities();
 		new \DataMachine\Abilities\Media\ImageGenerationAbilities();
 		new \DataMachine\Abilities\Media\MediaAbilities();

@@ -15,7 +15,7 @@ import { useState, useMemo } from '@wordpress/element';
  * External dependencies
  */
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { client } from '@shared/utils/api';
+import { executeAbility } from '@shared/utils/api';
 import { useUpdateSettings } from '@shared/queries/settings';
 import PromptField from '@shared/components/PromptField';
 /**
@@ -33,13 +33,13 @@ const useSystemTasks = () =>
 	useQuery( {
 		queryKey: SYSTEM_TASKS_KEY,
 		queryFn: async () => {
-			const result = await client.get( '/system/tasks' );
+			const result = await executeAbility( 'list-system-tasks' );
 			if ( ! result.success ) {
 				throw new Error(
 					result.message || 'Failed to fetch system tasks'
 				);
 			}
-			return result.data;
+			return result.tasks || [];
 		},
 		staleTime: 30 * 1000,
 	} );
@@ -48,13 +48,15 @@ const useRunTask = () => {
 	const queryClient = useQueryClient();
 	return useMutation( {
 		mutationFn: async ( taskType ) => {
-			const result = await client.post(
-				`/system/tasks/${ taskType }/run`
-			);
+			const result = await executeAbility( 'run-task', {
+				task_type: taskType,
+			} );
 			if ( ! result.success ) {
-				throw new Error( result.message || 'Failed to run task' );
+				throw new Error(
+					result.error || result.message || 'Failed to run task'
+				);
 			}
-			return result.data;
+			return result;
 		},
 		onSuccess: () => {
 			queryClient.invalidateQueries( { queryKey: SYSTEM_TASKS_KEY } );

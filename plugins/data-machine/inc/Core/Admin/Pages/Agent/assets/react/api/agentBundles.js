@@ -1,25 +1,32 @@
 /**
  * Agent bundle lifecycle API.
+ *
+ * Bundle lifecycle operations run through the `datamachine/*-agent-bundle*`
+ * abilities. Read-only abilities (list, status, plan, rebase preview) are
+ * annotated `readonly`, so the core runner requires GET for them.
  */
 
 /**
  * External dependencies
  */
-import { client } from '@shared/utils/api';
+import { client, executeAbility } from '@shared/utils/api';
 
-export const fetchBundles = () => client.get( '/agent-bundles' );
+const READ = { method: 'GET' };
+
+export const fetchBundles = () =>
+	executeAbility( 'list-agent-bundles', {}, READ );
 
 export const fetchBundleStatus = ( slug ) =>
-	client.get( `/agent-bundles/${ slug }` );
+	executeAbility( 'get-agent-bundle-status', { slug }, READ );
 
 export const planBundleUpgrade = ( data ) =>
-	client.post( '/agent-bundles/plan', data );
+	executeAbility( 'plan-agent-bundle-upgrade', data, READ );
 
 export const rebaseBundleArtifacts = ( data ) =>
-	client.post( '/agent-bundles/rebase', data );
+	executeAbility( 'rebase-agent-bundle-artifacts', data, READ );
 
 export const applyBundleUpgrade = ( data ) =>
-	client.post( '/agent-bundles/upgrade', data );
+	executeAbility( 'apply-agent-bundle-upgrade', data );
 
 export const fetchBundlePendingActions = () =>
 	client.get( '/actions', { kind: 'bundle_upgrade', status: 'pending' } );

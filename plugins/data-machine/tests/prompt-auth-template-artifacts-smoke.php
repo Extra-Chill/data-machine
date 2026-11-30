@@ -130,7 +130,7 @@ require_once dirname( __DIR__ ) . '/vendor/autoload.php';
 
 use DataMachine\Engine\AI\System\SystemTaskPromptRegistry;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
-use DataMachine\Api\System\System;
+use DataMachine\Abilities\SystemTaskAbilities;
 use DataMachine\Engine\Bundle\AgentBundleManifest;
 use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleArrayAdapter;
@@ -304,32 +304,20 @@ add_filter(
 	1
 );
 
-$prompt_list_response = System::get_prompts( new WP_REST_Request() );
-if ( $prompt_list_response instanceof WP_REST_Response ) {
-	$prompt_list_response = $prompt_list_response->get_data();
-}
-/** @var array{data: array<int,array<string,mixed>>} $prompt_list_response */
-$prompt_row           = $prompt_list_response['data'][0] ?? array();
-prompt_artifact_assert_equals( 'REST prompt list exposes artifact ID', 'system-task:fixture_generation:generate', $prompt_row['artifact_id'] ?? null );
-prompt_artifact_assert_equals( 'REST prompt list exposes artifact version', '2026.04.28', $prompt_row['artifact_version'] ?? null );
-prompt_artifact_assert_equals( 'REST prompt list exposes filtered effective source', 'filter', $prompt_row['effective_source'] ?? null );
-prompt_artifact_assert_equals( 'REST prompt list hash matches effective content', hash( 'sha256', 'Filtered artifact prompt.' ), $prompt_row['effective_hash'] ?? null );
+$prompt_list_response = SystemTaskAbilities::listPrompts();
+$prompt_row           = $prompt_list_response['prompts'][0] ?? array();
+prompt_artifact_assert_equals( 'prompt list ability exposes artifact ID', 'system-task:fixture_generation:generate', $prompt_row['artifact_id'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability exposes artifact version', '2026.04.28', $prompt_row['artifact_version'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability exposes filtered effective source', 'filter', $prompt_row['effective_source'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability hash matches effective content', hash( 'sha256', 'Filtered artifact prompt.' ), $prompt_row['effective_hash'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability exposes artifact source path', 'system-tasks/fixture_generation/generate.md', $prompt_row['artifact_source_path'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability exposes default artifact hash', hash( 'sha256', 'Write about {{topic}}.' ), $prompt_row['artifact_hash'] ?? null );
 
-$prompt_detail_request = new WP_REST_Request();
-if ( method_exists( $prompt_detail_request, 'set_param' ) ) {
-	$prompt_detail_request->set_param( 'task_type', 'fixture_generation' );
-	$prompt_detail_request->set_param( 'prompt_key', 'generate' );
-} else {
-	$prompt_detail_request = new WP_REST_Request( array( 'task_type' => 'fixture_generation', 'prompt_key' => 'generate' ) );
-}
-$prompt_detail_response = System::get_prompt( $prompt_detail_request );
-if ( $prompt_detail_response instanceof WP_REST_Response ) {
-	$prompt_detail_response = $prompt_detail_response->get_data();
-}
-/** @var array{data: array<string,mixed>} $prompt_detail_response */
-$prompt_detail          = $prompt_detail_response['data'];
-prompt_artifact_assert_equals( 'REST prompt detail exposes artifact source path', 'system-tasks/fixture_generation/generate.md', $prompt_detail['artifact_source_path'] ?? null );
-prompt_artifact_assert_equals( 'REST prompt detail exposes default artifact hash', hash( 'sha256', 'Write about {{topic}}.' ), $prompt_detail['artifact_hash'] ?? null );
+$set_result = SystemTaskAbilities::setPrompt( array( 'task_type' => 'fixture_generation', 'prompt_key' => 'generate', 'prompt' => 'Saved {{topic}}.' ) );
+prompt_artifact_assert( 'set prompt ability saves an override', is_array( $set_result ) && 'Saved {{topic}}.' === ( $set_result['override'] ?? null ) );
+$reset_result = SystemTaskAbilities::resetPrompt( array( 'task_type' => 'fixture_generation', 'prompt_key' => 'generate' ) );
+prompt_artifact_assert( 'reset prompt ability returns the default', is_array( $reset_result ) && 'Write about {{topic}}.' === ( $reset_result['default'] ?? null ) );
+prompt_artifact_assert( 'set prompt ability rejects unknown prompt keys', SystemTaskAbilities::setPrompt( array( 'task_type' => 'fixture_generation', 'prompt_key' => 'missing', 'prompt' => 'x' ) ) instanceof WP_Error );
 
 $bundle_prompt_files = SystemTaskPromptRegistry::bundle_prompt_files();
 $prompt_payload      = $bundle_prompt_files['system-tasks/fixture_generation/generate.json'] ?? array();
