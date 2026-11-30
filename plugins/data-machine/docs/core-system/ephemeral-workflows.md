@@ -4,10 +4,10 @@ Direct execution (@since v0.8.0) allows you to execute a series of steps without
 
 ## How It Works
 
-When a direct execution workflow is triggered via the `/execute` REST endpoint, the system:
+When a direct execution workflow is triggered through the `datamachine/execute-workflow` ability (PHP, CLI, or `POST /wp-abilities/v1/abilities/datamachine/execute-workflow/run`), the system:
 
 1.  **Validates the Payload**: Ensures the `workflow` object contains a valid `steps` array with supported step types and handlers.
-2.  **Dynamic Config Generation**: The `Execute::build_configs_from_workflow()` method transforms the JSON request into internal `flow_config` and `pipeline_config` formats.
+2.  **Dynamic Config Generation**: The ability transforms the workflow input into internal `flow_config` and `pipeline_config` formats.
 3.  **Direct Execution Mode**: Sets `flow_id = 'direct'` and `pipeline_id = 'direct'` within these configurations. The string `'direct'` explicitly indicates direct execution mode, bypassing normal flow/pipeline lookup.
 4.  **Job Initialization**: Creates a standard Job record. Even though the workflow is ephemeral, the **Job** and its **Logs** are still persisted for monitoring and debugging.
 5.  **Snapshotting**: The dynamically generated configurations are stored in the Job's `engine_data` snapshot. This ensures the workflow definition remains consistent even if it doesn't exist in the `wp_datamachine_flows` table.
@@ -27,4 +27,4 @@ When a direct execution workflow is triggered via the `/execute` REST endpoint, 
 
 ## Example Payload
 
-See the [Execute Endpoint Documentation](../api/endpoints/execute.md) for detailed payload examples.
+See the `datamachine/execute-workflow` input schema in `inc/Abilities/Job/ExecuteWorkflowAbility.php` for the payload shape.

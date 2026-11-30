@@ -16,7 +16,7 @@
 
 Bing Webmaster Tools fetches search analytics data from the Bing Webmaster API. It provides search query stats, traffic and ranking data, page performance, and crawl statistics.
 
-When Data Machine Business is active, it also contributes the `bing` analytics REST route through Data Machine core's `datamachine_analytics_ability_map` extension point.
+The integration has no REST route; use the AI tool, the WP-CLI command, or the `datamachine/bing-webmaster` ability from PHP.
 
 ## Configuration
 
@@ -48,17 +48,14 @@ array(
 - `page_stats` - per-page metrics
 - `crawl_stats` - Bing crawler activity and statistics
 
-## REST Usage
+## PHP Usage
 
-```http
-POST /wp-json/datamachine/v1/analytics/bing
-Content-Type: application/json
-
-{
-  "action": "query_stats",
-  "limit": 20,
-  "days": 30
-}
+```php
+wp_get_ability( 'datamachine/bing-webmaster' )->execute( array(
+    'action' => 'query_stats',
+    'limit'  => 20,
+    'days'   => 30,
+) );
 ```
 
 ## WP-CLI Usage

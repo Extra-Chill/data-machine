@@ -84,15 +84,6 @@ add_action( 'plugins_loaded', function (): void {
 }, 21 );
 
 /**
- * Register business-owned analytics routes with Data Machine core.
- */
-add_filter( 'datamachine_analytics_ability_map', function ( array $ability_map ): array {
-	$ability_map['ga']   = 'datamachine/google-analytics';
-	$ability_map['bing'] = 'datamachine/bing-webmaster';
-	return $ability_map;
-} );
-
-/**
  * Register business-owned WP-CLI commands.
  *
  * The command-string => class map in DataMachineBusiness\Cli\CommandRegistry is

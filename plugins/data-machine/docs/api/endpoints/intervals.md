@@ -197,5 +197,5 @@ Response includes `scheduling_config` with current settings and historical execu
 ## Related Documentation
 
 - [Flows API](flows.md) - Flow management and configuration
-- [Execute API](execute.md) - Immediate flow execution
+- `datamachine/run-flow` ability - Immediate flow execution via `/wp-abilities/v1/abilities/datamachine/run-flow/run`
 - [Jobs API](jobs.md) - Job monitoring and execution history

@@ -119,11 +119,10 @@ final class ProviderModules {
 			new ProviderModule(
 				'pagespeed',
 				array_merge( $abilities, $tools ),
-				array( 'datamachine/pagespeed', 'tool:pagespeed', 'rest:datamachine/v1/analytics/pagespeed' ),
+				array( 'datamachine/pagespeed', 'tool:pagespeed' ),
 				static function (): void {
 					new \DataMachineBusiness\Abilities\PageSpeed\PageSpeedAbility();
 					new \DataMachineBusiness\Tools\PageSpeedTool();
-					\DataMachineBusiness\Api\PageSpeedAnalytics::register();
 				}
 			),
 			new ProviderModule(
@@ -147,12 +146,11 @@ final class ProviderModules {
 			new ProviderModule(
 				'google-search-console',
 				array_merge( $abilities, $tools ),
-				array( 'datamachine/google-search-console', 'datamachine/gsc-opportunity', 'tool:google_search_console', 'rest:datamachine/v1/analytics/gsc' ),
+				array( 'datamachine/google-search-console', 'datamachine/gsc-opportunity', 'tool:google_search_console' ),
 				static function (): void {
 					new \DataMachineBusiness\Abilities\Analytics\GoogleSearchConsoleAbilities();
 					new \DataMachineBusiness\Abilities\Analytics\GscOpportunityAbility();
 					new \DataMachineBusiness\Tools\GoogleSearchConsole();
-					\DataMachineBusiness\Api\GoogleSearchConsoleAnalytics::register();
 				}
 			),
 			new ProviderModule(

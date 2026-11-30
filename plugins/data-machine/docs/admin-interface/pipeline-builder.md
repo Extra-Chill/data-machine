@@ -70,7 +70,7 @@ List mode requests `output_mode=list` with `include_flows=false`; selected pipel
 | Rename flow | `updateFlowTitle(flowId, name)` | `POST /wp-abilities/v1/abilities/datamachine/update-flow/run` with `input.flow_name`, then `get-flows` for the fresh record |
 | Delete flow | `deleteFlow(flowId)` | `POST /wp-abilities/v1/abilities/datamachine/delete-flow/run` with `input.flow_id` |
 | Duplicate flow | `duplicateFlow(flowId)` | `POST /wp-abilities/v1/abilities/datamachine/duplicate-flow/run` with `input.source_flow_id` |
-| Run flow now | `runFlow(flowId)` | `POST /execute` with `flow_id` (transport route, later tranche) |
+| Run flow now | `runFlow(flowId)` | `datamachine/run-flow` ability with `flow_id` |
 | Update schedule | `updateFlowSchedule(flowId, schedulingConfig)` | `POST /wp-abilities/v1/abilities/datamachine/update-flow/run` with `input.scheduling_config`, then `get-flows` for the fresh record |
 
 Flow duplication invalidates the selected pipeline's flow query; the client sends only `source_flow_id` and the ability builds the copy.

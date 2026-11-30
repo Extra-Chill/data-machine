@@ -87,12 +87,9 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Tools\Global\WebFetch();
 		new \DataMachine\Engine\AI\Tools\Global\ConsultAgent();
 
-		\DataMachine\Api\Execute::register();
 		\DataMachine\Api\WebhookTrigger::register();
 		\DataMachine\Api\AgentPing::register();
 		\DataMachine\Api\FlowFiles::register();
-		\DataMachine\Api\Users::register();
-		\DataMachine\Api\Analytics::register();
 
 		new \DataMachine\Core\Auth\AgentAuthMiddleware();
 		new \DataMachine\Core\Auth\UserSessionAgentContext();
