@@ -2,6 +2,13 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.209.3] - 2026-11-30
+
+### Changed
+- convert pipelines command family to native WP-CLI subcommand methods
+- native WP-CLI subcommands for memory and email
+- convert jobs/cycle commands to native WP-CLI subcommands
+
 ## [0.209.2] - 2026-11-30
 
 ### Fixed
