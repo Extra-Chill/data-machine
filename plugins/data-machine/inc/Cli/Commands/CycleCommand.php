@@ -7,8 +7,8 @@
 
 namespace DataMachine\Cli\Commands;
 
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Flows\CycleFlowSelector;
 use WP_CLI;
@@ -16,7 +16,7 @@ use WP_CLI;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Run flows that are due during an external cycle.
+ * Run flows that are due during an external cycle; `run()` is registered as `wp datamachine cycle`.
  */
 class CycleCommand extends BaseCommand {
 
@@ -57,14 +57,15 @@ class CycleCommand extends BaseCommand {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp datamachine cycle run world-of-wordpress
-	 *     wp datamachine cycle run world-of-wordpress --dry-run --format=json
+	 *     wp datamachine cycle world-of-wordpress
+	 *     wp datamachine cycle world-of-wordpress --dry-run --format=json
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Keyed arguments.
 	 */
-	public function __invoke( array $args, array $assoc_args ): void {
-		if ( ! empty( $args ) && 'run' === $args[0] ) {
+	public function run( array $args, array $assoc_args ): void {
+		// Keep the legacy `wp datamachine cycle run [<cycle>]` spelling.
+		if ( 'run' === ( $args[0] ?? null ) ) {
 			array_shift( $args );
 		}
 
@@ -92,14 +93,13 @@ class CycleCommand extends BaseCommand {
 		}
 
 		if ( ! $dry_run && ! empty( $rows ) ) {
-			$ability = wp_get_ability( 'datamachine/run-flow' );
-			if ( ! $ability ) {
+			if ( ! wp_get_ability( 'datamachine/run-flow' ) ) {
 				WP_CLI::error( 'Run flow ability not registered.' );
 				return;
 			}
 
 			foreach ( $rows as &$row ) {
-				$result = AbilityResult::normalize( $ability->execute( array( 'flow_id' => (int) $row['flow_id'] ) ) );
+				$result = AbilityRunner::execute( 'datamachine/run-flow', array( 'flow_id' => (int) $row['flow_id'] ) );
 				if ( ! ( $result['success'] ?? false ) ) {
 					$row['status'] = 'failed_to_start';
 					$row['error']  = (string) ( $result['error'] ?? 'Failed to run flow' );

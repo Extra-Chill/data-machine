@@ -435,16 +435,16 @@ Run flows that are due during an external cycle. Manual flows participate only w
 
 ```bash
 # Run due flows for a named cycle, then drain Data Machine actions
-wp datamachine cycle run world-of-wordpress
+wp datamachine cycle world-of-wordpress
 
 # Preview selected flows without starting jobs
-wp datamachine cycle run world-of-wordpress --dry-run --format=json
+wp datamachine cycle world-of-wordpress --dry-run --format=json
 
 # Start due flows but leave draining to another worker
-wp datamachine cycle run world-of-wordpress --no-drain
+wp datamachine cycle world-of-wordpress --no-drain
 ```
 
-**Options**: `[<cycle>]`, `--dry-run`, `--[no-]drain`, `--format=table|json`
+**Options**: `[<cycle>]`, `--dry-run`, `--[no-]drain`, `--format=table|json`. The legacy `wp datamachine cycle run` spelling still runs the `default` cycle.
 
 ### datamachine pending-actions
 

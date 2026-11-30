@@ -5,10 +5,10 @@ define( 'ABSPATH', __DIR__ . '/' );
 define( 'WP_CLI', true );
 
 final class WP_CLI {
-	/** @var array<string, class-string> */
+	/** @var array<string, class-string|array{0: class-string, 1: string}> */
 	public static array $commands = array();
 
-	public static function add_command( string $command, string $class ): void {
+	public static function add_command( string $command, string|array $class ): void {
 		self::$commands[ $command ] = $class;
 	}
 
@@ -38,10 +38,21 @@ if ( array() === $map ) {
 	fwrite( STDERR, 'FAIL: provider registered no commands.' . PHP_EOL );
 	exit( 1 );
 }
-foreach ( $map as $command => $class ) {
+foreach ( $map as $command => $callable ) {
+	$class = is_array( $callable ) ? $callable[0] : $callable;
 	$path = dirname( __DIR__ ) . '/inc/' . str_replace( '\\', '/', substr( $class, strlen( 'DataMachine\\' ) ) ) . '.php';
 	if ( ! str_starts_with( $command, 'datamachine ' ) || ! is_file( $path ) ) {
 		fwrite( STDERR, "FAIL: invalid command registration {$command} => {$class}." . PHP_EOL );
+		exit( 1 );
+	}
+}
+if ( array( 'DataMachine\\Cli\\Commands\\CycleCommand', 'run' ) !== ( $map['datamachine cycle'] ?? null ) ) {
+	fwrite( STDERR, 'FAIL: datamachine cycle must register the public CycleCommand::run() method as its leaf command.' . PHP_EOL );
+	exit( 1 );
+}
+foreach ( array( 'Jobs', 'Batch', 'Cycle' ) as $family ) {
+	if ( str_contains( (string) file_get_contents( dirname( __DIR__ ) . "/inc/Cli/Commands/{$family}Command.php" ), 'function __invoke' ) ) {
+		fwrite( STDERR, "FAIL: {$family}Command must expose public subcommand methods instead of __invoke dispatch." . PHP_EOL );
 		exit( 1 );
 	}
 }
