@@ -159,7 +159,7 @@ namespace {
 	echo "=== CLI Agent Update Ability Delegation Smoke ===\n";
 
 	reset_cli_agent_update();
-	run_cli_agent_update( PipelinesCommand::class, 'updatePipeline', 9, array( 'agent' => 'roadie' ) );
+	run_cli_agent_update( PipelinesCommand::class, 'update', 9, array( 'agent' => 'roadie' ) );
 	assert_cli_agent_update( 'pipeline resolves the original --agent arguments', array( array( 'agent' => 'roadie' ) ) === $GLOBALS['resolver_calls'] );
 	assert_cli_agent_update(
 		'pipeline executes registered update ability with resolved agent_id',
@@ -173,14 +173,14 @@ namespace {
 	assert_cli_agent_update( 'pipeline preserves agent success output', in_array( 'Agent: set to agent_id=17', $GLOBALS['cli_logs'], true ) );
 
 	reset_cli_agent_update();
-	run_cli_agent_update( PipelinesCommand::class, 'updatePipeline', 9, array( 'agent' => '17', 'cascade-flows' => true ) );
+	run_cli_agent_update( PipelinesCommand::class, 'update', 9, array( 'agent' => '17', 'cascade-flows' => true ) );
 	assert_cli_agent_update( 'pipeline cascade runs after successful base ability', array( 'ability', 'cascade' ) === $GLOBALS['sequence'] );
 	assert_cli_agent_update( 'pipeline cascade preserves reassignment arguments', array( array( 'pipeline_id' => 9, 'from_agent_id' => null, 'to_agent_id' => 17 ) ) === $GLOBALS['cascade_calls'] );
 	assert_cli_agent_update( 'pipeline cascade preserves count output', in_array( 'Cascade: 2 child flow(s) reassigned to agent_id=17.', $GLOBALS['cli_logs'], true ) );
 
 	reset_cli_agent_update();
 	$GLOBALS['cascade_result'] = -1;
-	run_cli_agent_update( PipelinesCommand::class, 'updatePipeline', 9, array( 'agent' => '17', 'cascade-flows' => true ) );
+	run_cli_agent_update( PipelinesCommand::class, 'update', 9, array( 'agent' => '17', 'cascade-flows' => true ) );
 	assert_cli_agent_update( 'partial cascade keeps successful base assignment', in_array( 'Agent: set to agent_id=17', $GLOBALS['cli_logs'], true ) );
 	assert_cli_agent_update( 'partial cascade preserves warning', array( 'Failed to cascade agent_id to child flows.' ) === $GLOBALS['cli_warnings'] );
 	assert_cli_agent_update( 'partial cascade remains a successful CLI update', array( 'Pipeline 9 updated.' ) === $GLOBALS['cli_success'] );
@@ -188,7 +188,7 @@ namespace {
 	foreach ( array( new WP_Error( 'Pipeline ability WP error' ), array( 'success' => false, 'error' => 'Pipeline legacy failure' ) ) as $failure ) {
 		reset_cli_agent_update();
 		$GLOBALS['ability_result'] = $failure;
-		run_cli_agent_update( PipelinesCommand::class, 'updatePipeline', 9, array( 'agent' => '17', 'cascade-flows' => true ) );
+		run_cli_agent_update( PipelinesCommand::class, 'update', 9, array( 'agent' => '17', 'cascade-flows' => true ) );
 		assert_cli_agent_update( 'pipeline ability failure prevents cascade', array() === $GLOBALS['cascade_calls'] );
 		$expected = $failure instanceof WP_Error ? 'Pipeline ability WP error' : 'Pipeline legacy failure';
 		assert_cli_agent_update( 'pipeline ability failure preserves CLI error message', $expected === $GLOBALS['cli_error'] );

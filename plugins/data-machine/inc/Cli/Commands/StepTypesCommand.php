@@ -11,8 +11,8 @@
 namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
-use DataMachine\Abilities\StepTypeAbilities;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -49,8 +49,7 @@ class StepTypesCommand extends BaseCommand {
 	public function list_step_types( array $args, array $assoc_args ): void {
 		$format = $assoc_args['format'] ?? 'table';
 
-		$ability = new StepTypeAbilities();
-		$result  = $ability->executeGetStepTypes( array() );
+		$result = AbilityRunner::execute( 'datamachine/get-step-types' );
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to get step types.' );
@@ -116,10 +115,7 @@ class StepTypesCommand extends BaseCommand {
 			return;
 		}
 
-		$ability = new StepTypeAbilities();
-		$result  = $ability->executeGetStepTypes(
-			array( 'step_type_slug' => $slug )
-		);
+		$result = AbilityRunner::execute( 'datamachine/get-step-types', array( 'step_type_slug' => $slug ) );
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to get step type.' );
@@ -170,12 +166,9 @@ class StepTypesCommand extends BaseCommand {
 			return;
 		}
 
-		$ability = new StepTypeAbilities();
-		$result  = $ability->executeValidateStepType(
-			array( 'step_type' => $slug )
-		);
+		$result = AbilityRunner::execute( 'datamachine/validate-step-type', array( 'step_type' => $slug ) );
 
-		if ( $result['valid'] ) {
+		if ( ! empty( $result['valid'] ) ) {
 			WP_CLI::success( sprintf( 'Step type "%s" is valid.', $slug ) );
 		} else {
 			WP_CLI::error( $result['error'] ?? sprintf( 'Step type "%s" is not valid.', $slug ) );

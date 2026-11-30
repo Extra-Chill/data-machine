@@ -12,6 +12,7 @@
 namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\AgentResolver;
 use DataMachine\Abilities\AuthAbilities;
@@ -124,9 +125,9 @@ class AuthCommand extends BaseCommand {
 		// Check if provider exists.
 		if ( ! $this->abilities->providerExists( $handler_slug ) ) {
 			// Provider not registered — check if handler exists but doesn't require auth.
-			$result = $this->abilities->executeGetAuthStatus( array( 'handler_slug' => $handler_slug ) );
+			$result = AbilityRunner::execute( 'datamachine/get-auth-status', array( 'handler_slug' => $handler_slug ) );
 
-			if ( ! is_wp_error( $result ) && ! empty( $result['success'] ) && ( $result['requires_auth'] ?? true ) === false ) {
+			if ( ! empty( $result['success'] ) && ( $result['requires_auth'] ?? true ) === false ) {
 				WP_CLI::success( sprintf( '%s does not require authentication.', ucfirst( $handler_slug ) ) );
 				return;
 			}
@@ -213,7 +214,8 @@ class AuthCommand extends BaseCommand {
 				);
 			}
 
-			$result = $this->abilities->executeRevokeAuthForUser(
+			$result = AbilityRunner::execute(
+				'datamachine/revoke-auth-for-user',
 				array(
 					'handler_slug' => $handler_slug,
 					'user_id'      => $user_id,
@@ -233,13 +235,8 @@ class AuthCommand extends BaseCommand {
 				WP_CLI::confirm( sprintf( 'Revoke site-wide %s credentials? This will clear stored account data.', ucfirst( $handler_slug ) ) );
 			}
 
-			$result  = $this->abilities->executeDisconnectAuth( array( 'handler_slug' => $handler_slug ) );
+			$result  = AbilityRunner::execute( 'datamachine/disconnect-auth', array( 'handler_slug' => $handler_slug ) );
 			$message = sprintf( '%s site-wide credentials revoked.', ucfirst( $handler_slug ) );
-		}
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
 		}
 
 		if ( ! empty( $result['success'] ) ) {
@@ -425,17 +422,13 @@ class AuthCommand extends BaseCommand {
 			}
 		}
 
-		$result = $this->abilities->executeSetAuthToken(
+		$result = AbilityRunner::execute(
+			'datamachine/set-auth-token',
 			array(
 				'handler_slug' => $handler_slug,
 				'account_data' => $account_data,
 			)
 		);
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
 
 		if ( ! empty( $result['success'] ) ) {
 			WP_CLI::success( $result['message'] ?? sprintf( '%s token set.', ucfirst( $handler_slug ) ) );
@@ -486,14 +479,7 @@ class AuthCommand extends BaseCommand {
 
 		WP_CLI::log( sprintf( 'Refreshing %s token...', ucfirst( $handler_slug ) ) );
 
-		$result = $this->abilities->executeRefreshAuth(
-			array( 'handler_slug' => $handler_slug )
-		);
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
+		$result = AbilityRunner::execute( 'datamachine/refresh-auth', array( 'handler_slug' => $handler_slug ) );
 
 		if ( ! empty( $result['success'] ) ) {
 			WP_CLI::success( $result['message'] ?? sprintf( '%s token refreshed.', ucfirst( $handler_slug ) ) );
@@ -544,12 +530,9 @@ class AuthCommand extends BaseCommand {
 				continue;
 			}
 
-			$result = $this->abilities->executeRefreshAuth( array( 'handler_slug' => $key ) );
+			$result = AbilityRunner::execute( 'datamachine/refresh-auth', array( 'handler_slug' => $key ) );
 
-			if ( is_wp_error( $result ) ) {
-				WP_CLI::log( sprintf( '  %s: FAILED — %s', $key, $result->get_error_message() ) );
-				++$failed;
-			} elseif ( ! empty( $result['success'] ) ) {
+			if ( ! empty( $result['success'] ) ) {
 				$expiry_info = ! empty( $result['expires_at'] ) ? " (expires: {$result['expires_at']})" : '';
 				WP_CLI::log( sprintf( '  %s: refreshed%s', $key, $expiry_info ) );
 				++$refreshed;
@@ -909,17 +892,13 @@ class AuthCommand extends BaseCommand {
 		}
 
 		// Save via abilities layer.
-		$result = $this->abilities->executeSaveAuthConfig(
+		$result = AbilityRunner::execute(
+			'datamachine/save-auth-config',
 			array(
 				'handler_slug' => $handler_slug,
 				'config'       => $config_data,
 			)
 		);
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
 
 		if ( ! empty( $result['success'] ) ) {
 			WP_CLI::success( $result['message'] ?? sprintf( '%s credentials saved.', ucfirst( $handler_slug ) ) );
@@ -993,17 +972,13 @@ class AuthCommand extends BaseCommand {
 			$config[ $field_name ] = $value;
 		}
 
-		$result = $this->abilities->executeSaveAuthConfig(
+		$result = AbilityRunner::execute(
+			'datamachine/save-auth-config',
 			array(
 				'handler_slug' => $handler_slug,
 				'config'       => $config,
 			)
 		);
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
 
 		if ( ! empty( $result['success'] ) ) {
 			WP_CLI::success( $result['message'] ?? sprintf( '%s configuration saved.', ucfirst( $handler_slug ) ) );

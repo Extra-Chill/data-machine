@@ -2,8 +2,9 @@
 /**
  * WP-CLI Pipelines Command
  *
- * Provides CLI access to pipeline listing and management operations.
- * Wraps concrete Pipeline ability primitives.
+ * Native WP-CLI subcommands for pipeline listing and management. Each
+ * subcommand routes through the registered pipeline abilities via
+ * AbilityRunner.
  *
  * @package DataMachine\Cli\Commands
  * @since 0.16.0 Added create, update, delete subcommands.
@@ -12,19 +13,33 @@
 namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\AgentResolver;
-use DataMachine\Cli\UserResolver;
-use DataMachine\Abilities\Pipeline\CreatePipelineAbility;
-use DataMachine\Abilities\Pipeline\DeletePipelineAbility;
-use DataMachine\Abilities\Pipeline\GetPipelinesAbility;
-use DataMachine\Abilities\Pipeline\UpdatePipelineAbility;
 use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Steps\FlowStepConfig;
 use DataMachine\Engine\Debug\SyncRunner;
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Manage Data Machine pipelines.
+ *
+ * ## EXAMPLES
+ *
+ *     # List all pipelines (bare `pipelines` is an alias for `pipelines list`)
+ *     wp datamachine pipelines
+ *
+ *     # Show pipeline 5 (same as `pipelines get 5`)
+ *     wp datamachine pipelines 5
+ *
+ *     # Create a pipeline with steps
+ *     wp datamachine pipelines create --name="Event Pipeline" \
+ *       --steps='[{"step_type":"fetch"},{"step_type":"ai"}]'
+ *
+ *     # Update the system prompt of the pipeline's only AI step
+ *     wp datamachine pipelines update 12 --set-system-prompt="Write a blog post..."
+ */
 class PipelinesCommand extends BaseCommand {
 
 	/**
@@ -35,15 +50,38 @@ class PipelinesCommand extends BaseCommand {
 	private array $default_fields = array( 'id', 'name', 'steps', 'step_types', 'flows', 'location', 'updated' );
 
 	/**
-	 * Get pipelines with optional filtering.
+	 * `find_command_to_run_pre` hook: re-dispatch bare `pipelines` to `list` and
+	 * `pipelines <pipeline_id>` to `get`, which a composite command cannot run itself.
+	 */
+	public static function route_bare_list_spelling(): void {
+		static $routing = false;
+
+		$runner = WP_CLI::get_runner();
+		$args   = (array) $runner->arguments;
+		$rest   = array_slice( $args, 2 );
+
+		if ( $routing || array( 'datamachine', 'pipelines' ) !== array_slice( $args, 0, 2 ) || count( $rest ) > 1 || ! did_action( 'wp_loaded' ) ) {
+			return;
+		}
+		if ( 1 === count( $rest ) && ! ctype_digit( (string) $rest[0] ) ) {
+			return;
+		}
+
+		$routing = true;
+		WP_CLI::run_command( array_merge( array( 'datamachine', 'pipelines', empty( $rest ) ? 'list' : 'get' ), $rest ), (array) $runner->assoc_args );
+		WP_CLI::halt( 0 );
+	}
+
+	/**
+	 * List pipelines with optional filtering.
 	 *
 	 * ## OPTIONS
 	 *
-	 * [<args>...]
-	 * : Subcommand and arguments. Accepts: list [pipeline_id], get <pipeline_id>, create, update <pipeline_id>, delete <pipeline_id>.
+	 * [<pipeline_id>]
+	 * : Ignored; kept so the legacy `list <pipeline_id>` spelling still lists. Use `get <pipeline_id>` to show one pipeline.
 	 *
 	 * [--per_page=<number>]
-	 * : Number of pipelines to return.
+	 * : Number of pipelines to return (1-100).
 	 * ---
 	 * default: 20
 	 * ---
@@ -54,261 +92,93 @@ class PipelinesCommand extends BaseCommand {
 	 * default: 0
 	 * ---
 	 *
+	 * [--search=<search>]
+	 * : Filter pipelines by name (substring match).
+	 *
+	 * [--agent=<slug_or_id>]
+	 * : Only list pipelines owned by this agent.
+	 *
 	 * [--format=<format>]
 	 * : Output format.
 	 * ---
 	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
-	 *   - csv
-	 *   - yaml
-	 *   - ids
-	 *   - count
+	 * options: [table, json, csv, yaml, ids, count]
 	 * ---
 	 *
 	 * [--fields=<fields>]
 	 * : Limit output to specific fields (comma-separated).
 	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine pipelines list --per_page=10 --offset=20
+	 *     wp datamachine pipelines list --format=ids
+	 *     wp datamachine pipelines list --fields=id,name,flows
+	 *
+	 * @subcommand list
+	 */
+	public function list_pipelines( array $args, array $assoc_args ): void {
+		$this->render_pipelines( null, $assoc_args );
+	}
+
+	/**
+	 * Show one pipeline with its steps and flows.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [<pipeline_id>]
+	 * : Pipeline ID. Without it, pipelines are listed as with `list`.
+	 *
+	 * [--per_page=<number>]
+	 * : List fallback: number of pipelines to return (1-100). Default: 20.
+	 *
+	 * [--offset=<number>]
+	 * : List fallback: offset for pagination. Default: 0.
+	 *
 	 * [--search=<search>]
-	 * : Filter pipelines by name (substring match).
+	 * : List fallback: filter pipelines by name (substring match).
 	 *
-	 * [--name=<name>]
-	 * : Pipeline name (create/update subcommands).
+	 * [--agent=<slug_or_id>]
+	 * : Only show pipelines owned by this agent.
 	 *
-	 * [--steps=<json>]
-	 * : JSON array of steps (create subcommand). Each step: {step_type, label?}.
+	 * [--format=<format>]
+	 * : Output format. The single-pipeline view prints JSON for `json` and text otherwise.
+	 * ---
+	 * default: table
+	 * options: [table, json, csv, yaml, ids, count]
+	 * ---
 	 *
-	 * [--config=<json>]
-	 * : JSON object with pipeline configuration (update subcommand).
-	 *
-	 * [--set-system-prompt=<text>]
-	 * : Update the system prompt for an AI step (update subcommand).
-	 *   Auto-resolves to the only AI step if pipeline has exactly one.
-	 *   Use --step to target a specific step when multiple AI steps exist.
-	 *
-	 * [--step=<pipeline_step_id>]
-	 * : Target a specific pipeline step for system prompt update.
-	 *   Use --step to target a specific step when multiple exist.
-	 *
- * [--agent=<slug_or_id>]
- * : Agent slug or ID. For create/update: set the pipeline's agent_id.
- *   For reassign: see --from-agent / --to-agent instead.
- *   For list: filter by agent.
- *
- * [--cascade-flows]
- * : When updating a pipeline's agent, also reassign its child flows (update subcommand).
- *   Default: off for single update, on for bulk reassign.
- *
- * [--from-agent=<id>]
- * : Source agent ID for bulk reassign. Accepts raw numeric ID (need not exist in agents table).
- *   Mutually exclusive with --where-null.
- *
- * [--where-null]
- * : Target rows where agent_id IS NULL (reassign subcommand).
- *   Mutually exclusive with --from-agent.
- *
- * [--to-agent=<slug_or_id>]
- * : Destination agent slug or ID for bulk reassign. Must be a valid agent.
- *
- * [--force]
- * : Skip confirmation prompt (delete/reassign subcommands).
- *
- * [--dry-run]
- * : Show what would change without committing (create/reassign subcommands).
-	 *
-	 * [--add=<filename>]
-	 * : Attach a memory file to a pipeline (memory-files subcommand).
-	 *
-	 * [--remove=<filename>]
-	 * : Detach a memory file from a pipeline (memory-files subcommand).
-	 *
-	 * [--max-steps=<number>]
-	 * : Maximum inline steps for run-sync. Default: 20.
-	 *
-	 * [--max-items=<number>]
-	 * : Maximum packets retained from any sync step. Default: 50.
-	 *
-	 * [--timeout=<seconds>]
-	 * : Maximum wall time for run-sync. Default: 60.
-	 *
-	 * [--show-packets]
-	 * : Include full packets in run-sync output instead of summaries.
-	 *
-	 * [--input-file=<path>]
-	 * : JSON packet input for run-sync, useful when exploring downstream steps.
+	 * [--fields=<fields>]
+	 * : Limit list output to specific fields (comma-separated).
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     # List all pipelines
-	 *     wp datamachine pipelines
-	 *
-	 *     # Get a specific pipeline by ID
-	 *     wp datamachine pipelines 5
-	 *
-	 *     # Alias: pipelines get <id>
 	 *     wp datamachine pipelines get 5
-	 *
-	 *     # List with pagination
-	 *     wp datamachine pipelines --per_page=10 --offset=20
-	 *
-	 *     # Output as CSV
-	 *     wp datamachine pipelines --format=csv
-	 *
-	 *     # Output only IDs (space-separated)
-	 *     wp datamachine pipelines --format=ids
-	 *
-	 *     # Count total pipelines
-	 *     wp datamachine pipelines --format=count
-	 *
-	 *     # Select specific fields
-	 *     wp datamachine pipelines --fields=id,name,flows
-	 *
-	 *     # JSON output
-	 *     wp datamachine pipelines --format=json
-	 *
-	 *     # Create a new pipeline (minimal)
-	 *     wp datamachine pipelines create --name="My Pipeline"
-	 *
-	 *     # Create a pipeline with steps
-	 *     wp datamachine pipelines create --name="Event Pipeline" \
-	 *       --steps='[{"step_type":"fetch"},{"step_type":"ai"}]'
-	 *
-	 *     # Dry-run validation
-	 *     wp datamachine pipelines create --name="Test" --dry-run
-	 *
-	 *     # Update a pipeline name
-	 *     wp datamachine pipelines update 5 --name="New Pipeline Name"
-	 *
-	 *     # Delete a pipeline (with confirmation)
-	 *     wp datamachine pipelines delete 5
-	 *
-	 *     # Update system prompt (auto-resolves if one AI step)
-	 *     wp datamachine pipelines update 12 --set-system-prompt="Write a blog post..."
-	 *
-	 *     # Update system prompt on specific step
-	 *     wp datamachine pipelines update 12 --step=12_abc123 --set-system-prompt="Write a blog post..."
-	 *
-	 *     # Delete a pipeline (skip confirmation)
-	 *     wp datamachine pipelines delete 5 --force
-	 *
-	 *     # List memory files for a pipeline
-	 *     wp datamachine pipelines memory-files 5
-	 *
-	 *     # Attach a memory file
-	 *     wp datamachine pipelines memory-files 5 --add=content-briefing.md
-	 *
-	 *     # Detach a memory file
-	 *     wp datamachine pipelines memory-files 5 --remove=content-briefing.md
-	 *
-	 *     # Run the first flow in a pipeline inline for bounded local exploration
-	 *     wp datamachine pipelines run-sync 5 --input-file=packets.json --show-packets --format=json
-	 *
-	 *     # Update pipeline agent
-	 *     wp datamachine pipelines update 13 --agent=events-bot
-	 *
-	 *     # Update pipeline agent and cascade to child flows
-	 *     wp datamachine pipelines update 13 --agent=events-bot --cascade-flows
-	 *
-	 *     # Bulk reassign: move orphan pipelines → events-bot
-	 *     wp datamachine pipelines reassign --where-null --to-agent=events-bot
-	 *
-	 *     # Bulk reassign: move pipelines from agent_id=1 → events-bot
-	 *     wp datamachine pipelines reassign --from-agent=1 --to-agent=events-bot
-	 *
-	 *     # Dry-run reassign
-	 *     wp datamachine pipelines reassign --where-null --to-agent=events-bot --dry-run
-	 *
+	 *     wp datamachine pipelines get 5 --format=json
 	 */
-	public function __invoke( array $args, array $assoc_args ): void {
-		$pipeline_id = null;
+	public function get( array $args, array $assoc_args ): void {
+		$this->render_pipelines( isset( $args[0] ) ? (int) $args[0] : null, $assoc_args );
+	}
 
-		// Handle 'run-sync' subcommand.
-		if ( ! empty( $args ) && 'run-sync' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine pipelines run-sync <pipeline_id> [--max-steps=N] [--max-items=N] [--timeout=N] [--show-packets] [--input-file=<path>] [--format=json]' );
-				return;
-			}
-			$this->runPipelineSync( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'create' subcommand.
-		if ( ! empty( $args ) && 'create' === $args[0] ) {
-			$this->createPipeline( $assoc_args );
-			return;
-		}
-
-		// Handle 'update' subcommand.
-		if ( ! empty( $args ) && 'update' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine pipelines update <pipeline_id> [--name=<name>] [--config=<json>]' );
-				return;
-			}
-			$this->updatePipeline( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'delete' subcommand.
-		if ( ! empty( $args ) && 'delete' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine pipelines delete <pipeline_id> [--force]' );
-				return;
-			}
-			$this->deletePipeline( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'reassign' subcommand.
-		if ( ! empty( $args ) && 'reassign' === $args[0] ) {
-			$this->reassignPipelines( $assoc_args );
-			return;
-		}
-
-		// Handle 'orphans' subcommand.
-		if ( ! empty( $args ) && 'orphans' === $args[0] ) {
-			$this->listOrphanedPipelines( $assoc_args );
-			return;
-		}
-
-		// Handle 'memory-files' subcommand.
-		if ( ! empty( $args ) && 'memory-files' === $args[0] ) {
-			if ( ! isset( $args[1] ) ) {
-				WP_CLI::error( 'Usage: wp datamachine pipelines memory-files <pipeline_id> [--add=<filename>] [--remove=<filename>]' );
-				return;
-			}
-			$this->memoryFiles( (int) $args[1], $assoc_args );
-			return;
-		}
-
-		// Handle 'get' subcommand: `pipelines get 5`.
-		if ( ! empty( $args ) && 'get' === $args[0] ) {
-			if ( isset( $args[1] ) ) {
-				$pipeline_id = (int) $args[1];
-			}
-		} elseif ( ! empty( $args ) && 'list' !== $args[0] ) {
-			$pipeline_id = (int) $args[0];
-		}
-
+	/**
+	 * Render the pipeline list, or the detail view when a pipeline ID is given.
+	 *
+	 * @param int|null $pipeline_id Pipeline ID, or null to list.
+	 * @param array    $assoc_args  WP-CLI arguments.
+	 */
+	private function render_pipelines( ?int $pipeline_id, array $assoc_args ): void {
 		$per_page = (int) ( $assoc_args['per_page'] ?? 20 );
 		$offset   = (int) ( $assoc_args['offset'] ?? 0 );
 		$format   = $assoc_args['format'] ?? 'table';
 		$search   = $assoc_args['search'] ?? null;
 
-		if ( $per_page < 1 ) {
-			$per_page = 20;
-		}
-		if ( $per_page > 100 ) {
-			$per_page = 100;
-		}
-		if ( $offset < 0 ) {
-			$offset = 0;
-		}
+		$per_page = $per_page < 1 ? 20 : min( 100, $per_page );
+		$offset   = max( 0, $offset );
 
 		$scoping = AgentResolver::buildScopingInput( $assoc_args );
 
 		if ( $pipeline_id ) {
-			$result = ( new GetPipelinesAbility() )->execute(
+			$result = AbilityRunner::execute(
+				'datamachine/get-pipelines',
 				array_merge(
 					$scoping,
 					array(
@@ -318,8 +188,8 @@ class PipelinesCommand extends BaseCommand {
 				)
 			);
 
-			if ( is_wp_error( $result ) || empty( $result['pipelines'] ) ) {
-				WP_CLI::error( is_wp_error( $result ) ? $result->get_error_message() : 'Pipeline not found' );
+			if ( empty( $result['pipelines'] ) ) {
+				WP_CLI::error( $result['error'] ?? 'Pipeline not found' );
 				return;
 			}
 
@@ -332,74 +202,101 @@ class PipelinesCommand extends BaseCommand {
 				'flows'    => $flows,
 			);
 			$this->outputSinglePipeline( $single_result, $format );
-		} else {
-			$ability_input = array_merge(
-				$scoping,
-				array(
-					'per_page'    => $per_page,
-					'offset'      => $offset,
-					'output_mode' => 'full',
-				)
-			);
-
-			if ( null !== $search && '' !== $search ) {
-				$ability_input['search'] = $search;
-			}
-
-			$result = ( new GetPipelinesAbility() )->execute( $ability_input );
-
-			if ( is_wp_error( $result ) ) {
-				WP_CLI::error( $result->get_error_message() );
-				return;
-			}
-
-			$pipelines = $result['pipelines'] ?? array();
-			$total     = $result['total'] ?? 0;
-
-			if ( empty( $pipelines ) ) {
-				WP_CLI::warning( 'No pipelines found.' );
-				return;
-			}
-
-			// Apply the human empty-cell placeholder ("—") ONLY for the table
-			// display. Structured formats (json/csv/yaml/ids/count) must carry
-			// the real value (empty string when there's no summary) — mirrors
-			// the flows-list fix; a display dash in structured output is a
-			// silent data-integrity bug (#2754).
-			$is_table = 'table' === $format;
-
-			// Transform pipelines to flat row format.
-			$items = array_map(
-				function ( $pipeline ) use ( $is_table ) {
-					$config   = $pipeline['pipeline_config'] ?? array();
-					$flows    = $pipeline['flows'] ?? array();
-					$location = $this->extractPipelineLocation( $flows );
-					return array(
-						'id'         => $pipeline['pipeline_id'],
-						'name'       => $pipeline['pipeline_name'],
-						'steps'      => count( $config ),
-						'step_types' => $this->extractStepTypes( $config ),
-						'flows'      => count( $flows ),
-						'location'   => ( $is_table && '' === $location ) ? '—' : $location,
-						'updated'    => $pipeline['updated_at_display'] ?? $pipeline['updated_at'] ?? 'N/A',
-					);
-				},
-				$pipelines
-			);
-
-			$this->format_items( $items, $this->default_fields, $assoc_args, 'id' );
-			$this->output_pagination( $offset, count( $pipelines ), $total, $format, 'pipelines' );
+			return;
 		}
+
+		$ability_input = array_merge(
+			$scoping,
+			array(
+				'per_page'    => $per_page,
+				'offset'      => $offset,
+				'output_mode' => 'full',
+			)
+		);
+
+		if ( null !== $search && '' !== $search ) {
+			$ability_input['search'] = $search;
+		}
+
+		$result = AbilityRunner::execute( 'datamachine/get-pipelines', $ability_input );
+
+		if ( false === ( $result['success'] ?? true ) && isset( $result['error'] ) ) {
+			WP_CLI::error( $result['error'] );
+			return;
+		}
+
+		$pipelines = $result['pipelines'] ?? array();
+		$total     = $result['total'] ?? 0;
+
+		if ( empty( $pipelines ) ) {
+			WP_CLI::warning( 'No pipelines found.' );
+			return;
+		}
+
+		// The "—" empty-cell placeholder is table-only; structured formats carry the real value (#2754).
+		$is_table = 'table' === $format;
+		$items    = array_map(
+			function ( $pipeline ) use ( $is_table ) {
+				$config   = $pipeline['pipeline_config'] ?? array();
+				$flows    = $pipeline['flows'] ?? array();
+				$location = $this->extractPipelineLocation( $flows );
+				return array(
+					'id'         => $pipeline['pipeline_id'],
+					'name'       => $pipeline['pipeline_name'],
+					'steps'      => count( $config ),
+					'step_types' => $this->extractStepTypes( $config ),
+					'flows'      => count( $flows ),
+					'location'   => ( $is_table && '' === $location ) ? '—' : $location,
+					'updated'    => $pipeline['updated_at_display'] ?? $pipeline['updated_at'] ?? 'N/A',
+				);
+			},
+			$pipelines
+		);
+
+		$this->format_items( $items, $this->default_fields, $assoc_args, 'id' );
+		$this->output_pagination( $offset, count( $pipelines ), $total, $format, 'pipelines' );
 	}
 
 	/**
-	 * Run the first flow attached to a pipeline synchronously.
+	 * Run the first flow attached to a pipeline inline for bounded local exploration.
 	 *
-	 * @param int   $pipeline_id Pipeline ID.
-	 * @param array $assoc_args  WP-CLI args.
+	 * ## OPTIONS
+	 *
+	 * <pipeline_id>
+	 * : Pipeline whose first flow runs.
+	 *
+	 * [--max-steps=<number>]
+	 * : Maximum inline steps. Default: 20.
+	 *
+	 * [--max-items=<number>]
+	 * : Maximum packets retained from any step. Default: 50.
+	 *
+	 * [--timeout=<seconds>]
+	 * : Maximum wall time. Default: 60.
+	 *
+	 * [--show-packets]
+	 * : Include full packets instead of summaries.
+	 *
+	 * [--input-file=<path>]
+	 * : JSON packet input, useful when exploring downstream steps.
+	 *
+	 * [--format=<format>]
+	 * : Output format: table (summary), json or yaml.
+	 * ---
+	 * default: table
+	 * options: [table, json, csv, yaml, ids, count]
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine pipelines run-sync 5 --input-file=packets.json --show-packets --format=json
+	 *
+	 * @subcommand run-sync
 	 */
-	private function runPipelineSync( int $pipeline_id, array $assoc_args ): void {
-		$result = ( new GetPipelinesAbility() )->execute(
+	public function run_sync( array $args, array $assoc_args ): void {
+		$pipeline_id = (int) $args[0];
+		$result      = AbilityRunner::execute(
+			'datamachine/get-pipelines',
 			array(
 				'pipeline_id'   => $pipeline_id,
 				'output_mode'   => 'full',
@@ -407,8 +304,8 @@ class PipelinesCommand extends BaseCommand {
 			)
 		);
 
-		if ( is_wp_error( $result ) || empty( $result['pipelines'][0] ) ) {
-			WP_CLI::error( is_wp_error( $result ) ? $result->get_error_message() : 'Pipeline not found' );
+		if ( empty( $result['pipelines'][0] ) ) {
+			WP_CLI::error( $result['error'] ?? 'Pipeline not found' );
 			return;
 		}
 
@@ -418,7 +315,7 @@ class PipelinesCommand extends BaseCommand {
 			return;
 		}
 
-		$format                = (string) ( $assoc_args['format'] ?? 'json' );
+		$format                = (string) ( $assoc_args['format'] ?? 'table' );
 		$packet                = ( new SyncRunner() )->runFlow( (int) $flows[0]['flow_id'], $this->build_sync_runner_options( $assoc_args ) );
 		$packet['pipeline_id'] = $pipeline_id;
 		$this->output_sync_runner_packet( $packet, $format );
@@ -573,9 +470,34 @@ class PipelinesCommand extends BaseCommand {
 	/**
 	 * Create a new pipeline.
 	 *
-	 * @param array $assoc_args Associative arguments (name, steps, dry-run).
+	 * ## OPTIONS
+	 *
+	 * [--name=<name>]
+	 * : Pipeline name (required).
+	 *
+	 * [--steps=<json>]
+	 * : JSON array of steps. Each step: {step_type, label?}.
+	 *
+	 * [--agent=<slug_or_id>]
+	 * : Set the pipeline's agent.
+	 *
+	 * [--dry-run]
+	 * : Validate and preview without creating.
+	 *
+	 * [--format=<format>]
+	 * : Output format. `json` also prints the ability response.
+	 * ---
+	 * default: table
+	 * options: [table, json, csv, yaml, ids, count]
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine pipelines create --name="Event Pipeline" \
+	 *       --steps='[{"step_type":"fetch"},{"step_type":"ai"}]'
+	 *     wp datamachine pipelines create --name="Test" --dry-run
 	 */
-	private function createPipeline( array $assoc_args ): void {
+	public function create( array $args, array $assoc_args ): void {
 		$pipeline_name = $assoc_args['name'] ?? null;
 		$dry_run       = isset( $assoc_args['dry-run'] );
 		$format        = $assoc_args['format'] ?? 'table';
@@ -626,7 +548,7 @@ class PipelinesCommand extends BaseCommand {
 			);
 		}
 
-		$result = AbilityResult::normalize( ( new CreatePipelineAbility() )->execute( $input ) );
+		$result = AbilityRunner::execute( 'datamachine/create-pipeline', $input );
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to create pipeline' );
@@ -663,13 +585,48 @@ class PipelinesCommand extends BaseCommand {
 	}
 
 	/**
-	 * Update an existing pipeline.
+	 * Update a pipeline's name, agent, step configs or AI system prompt.
 	 *
-	 * @param int   $pipeline_id Pipeline ID to update.
-	 * @param array $assoc_args  Associative arguments (name, config).
+	 * ## OPTIONS
+	 *
+	 * <pipeline_id>
+	 * : Pipeline ID to update.
+	 *
+	 * [--name=<name>]
+	 * : New pipeline name.
+	 *
+	 * [--config=<json>]
+	 * : JSON object keyed by pipeline step ID with step config updates (system_prompt, disabled_tools).
+	 *
+	 * [--set-system-prompt=<text>]
+	 * : Update the system prompt for an AI step. Auto-resolves to the only AI
+	 *   step if the pipeline has exactly one; use --step when there are several.
+	 *
+	 * [--step=<pipeline_step_id>]
+	 * : Target pipeline step for --set-system-prompt.
+	 *
+	 * [--agent=<slug_or_id>]
+	 * : Set the pipeline's agent.
+	 *
+	 * [--cascade-flows]
+	 * : With --agent, also reassign the pipeline's child flows.
+	 *
+	 * [--format=<format>]
+	 * : Output format. `json` also prints the ability response.
+	 * ---
+	 * default: table
+	 * options: [table, json, csv, yaml, ids, count]
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine pipelines update 5 --name="New Pipeline Name"
+	 *     wp datamachine pipelines update 12 --step=12_abc123 --set-system-prompt="Write a blog post..."
+	 *     wp datamachine pipelines update 13 --agent=events-bot --cascade-flows
 	 */
-	private function updatePipeline( int $pipeline_id, array $assoc_args ): void {
-		$format = $assoc_args['format'] ?? 'table';
+	public function update( array $args, array $assoc_args ): void {
+		$pipeline_id = (int) $args[0];
+		$format      = $assoc_args['format'] ?? 'table';
 
 		if ( $pipeline_id <= 0 ) {
 			WP_CLI::error( 'pipeline_id must be a positive integer' );
@@ -697,17 +654,13 @@ class PipelinesCommand extends BaseCommand {
 				return;
 			}
 
-			$ability      = wp_get_ability( 'datamachine/update-pipeline' );
-			$agent_result = $ability->execute(
+			$agent_result = AbilityRunner::execute(
+				'datamachine/update-pipeline',
 				array(
 					'pipeline_id' => $pipeline_id,
 					'agent_id'    => $new_agent_id,
 				)
 			);
-
-			if ( is_wp_error( $agent_result ) ) {
-				WP_CLI::error( $agent_result->get_error_message() );
-			}
 
 			if ( ! $agent_result['success'] ) {
 				WP_CLI::error( $agent_result['error'] ?? 'Failed to update pipeline agent_id.' );
@@ -730,12 +683,13 @@ class PipelinesCommand extends BaseCommand {
 
 		// Update name if provided.
 		if ( $has_name ) {
-			$result = AbilityResult::normalize( ( new UpdatePipelineAbility() )->execute(
+			$result = AbilityRunner::execute(
+				'datamachine/update-pipeline',
 				array(
 					'pipeline_id'   => $pipeline_id,
 					'pipeline_name' => $assoc_args['name'],
 				)
-			) );
+			);
 
 			if ( ! $result['success'] ) {
 				WP_CLI::error( $result['error'] ?? 'Failed to update pipeline name' );
@@ -795,13 +749,11 @@ class PipelinesCommand extends BaseCommand {
 
 				$step_result = AbilityResult::normalize( $step_ability->executeUpdatePipelineStep( $step_input ) );
 
+				$step_results[ $step_id ] = $step_result;
 				if ( ! $step_result['success'] ) {
 					WP_CLI::warning( "Failed to update step {$step_id}: " . ( $step_result['error'] ?? 'Unknown error' ) );
-					$step_results[ $step_id ] = $step_result;
 				} else {
-					$fields = implode( ', ', $step_result['updated_fields'] ?? array() );
-					WP_CLI::log( sprintf( 'Updated step %s: %s', $step_id, $fields ) );
-					$step_results[ $step_id ] = $step_result;
+					WP_CLI::log( sprintf( 'Updated step %s: %s', $step_id, implode( ', ', $step_result['updated_fields'] ?? array() ) ) );
 				}
 			}
 		}
@@ -829,12 +781,11 @@ class PipelinesCommand extends BaseCommand {
 				)
 			) );
 
+			$step_results[ $step_id ] = $prompt_result;
 			if ( ! $prompt_result['success'] ) {
 				WP_CLI::warning( 'Failed to update system prompt: ' . ( $prompt_result['error'] ?? 'Unknown error' ) );
-				$step_results[ $step_id ] = $prompt_result;
 			} else {
 				WP_CLI::log( sprintf( 'System prompt updated for step: %s', $step_id ) );
-				$step_results[ $step_id ] = $prompt_result;
 			}
 		}
 
@@ -848,16 +799,13 @@ class PipelinesCommand extends BaseCommand {
 			WP_CLI::success( sprintf( 'Pipeline %d updated.', $pipeline_id ) );
 		}
 
-		// Output JSON format: return ability response payload.
 		if ( 'json' === $format ) {
-			// If we have a pipeline update result, add step_results to it.
 			if ( $result ) {
 				if ( ! empty( $step_results ) ) {
 					$result['step_results'] = $step_results;
 				}
 				WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT ) );
 			} elseif ( ! empty( $step_results ) ) {
-				// Only step updates, no name update.
 				$output = array(
 					'success'      => (bool) $any_success,
 					'pipeline_id'  => $pipeline_id,
@@ -878,14 +826,15 @@ class PipelinesCommand extends BaseCommand {
 	 * @return array{step_id?: string, error?: string}
 	 */
 	private function resolveAiStep( int $pipeline_id ): array {
-		$result = ( new GetPipelinesAbility() )->execute(
+		$result = AbilityRunner::execute(
+			'datamachine/get-pipelines',
 			array(
 				'pipeline_id' => $pipeline_id,
 				'output_mode' => 'full',
 			)
 		);
 
-		if ( is_wp_error( $result ) || empty( $result['pipelines'] ) ) {
+		if ( empty( $result['pipelines'] ) ) {
 			return array( 'error' => 'Pipeline not found' );
 		}
 
@@ -916,15 +865,38 @@ class PipelinesCommand extends BaseCommand {
 	}
 
 	/**
-	 * Manage memory files attached to a pipeline.
+	 * List, attach or detach the memory files of a pipeline.
 	 *
 	 * Without --add or --remove, lists current memory files.
-	 * With --add, attaches a file. With --remove, detaches a file.
 	 *
-	 * @param int   $pipeline_id Pipeline ID.
-	 * @param array $assoc_args  Arguments (add, remove, format).
+	 * ## OPTIONS
+	 *
+	 * <pipeline_id>
+	 * : Pipeline ID.
+	 *
+	 * [--add=<filename>]
+	 * : Attach a memory file.
+	 *
+	 * [--remove=<filename>]
+	 * : Detach a memory file.
+	 *
+	 * [--format=<format>]
+	 * : Output format for the list.
+	 * ---
+	 * default: table
+	 * options: [table, json, csv, yaml, ids, count]
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine pipelines memory-files 5
+	 *     wp datamachine pipelines memory-files 5 --add=content-briefing.md
+	 *     wp datamachine pipelines memory-files 5 --remove=content-briefing.md
+	 *
+	 * @subcommand memory-files
 	 */
-	private function memoryFiles( int $pipeline_id, array $assoc_args ): void {
+	public function memory_files( array $args, array $assoc_args ): void {
+		$pipeline_id = (int) $args[0];
 		if ( $pipeline_id <= 0 ) {
 			WP_CLI::error( 'pipeline_id must be a positive integer' );
 			return;
@@ -934,16 +906,13 @@ class PipelinesCommand extends BaseCommand {
 		$add_file = $assoc_args['add'] ?? null;
 		$rm_file  = $assoc_args['remove'] ?? null;
 
-		$db = new \DataMachine\Core\Database\Pipelines\Pipelines();
-
-		// Verify pipeline exists.
-		$pipeline = $db->get_pipeline( $pipeline_id );
-		if ( ! $pipeline ) {
-			WP_CLI::error( "Pipeline {$pipeline_id} not found" );
+		$current = AbilityRunner::execute( 'datamachine/get-pipeline-memory-files', array( 'pipeline_id' => $pipeline_id ) );
+		if ( empty( $current['success'] ) ) {
+			WP_CLI::error( 'pipeline_not_found' === ( $current['wp_error_code'] ?? '' ) ? "Pipeline {$pipeline_id} not found" : ( $current['error'] ?? 'Failed to get memory files' ) );
 			return;
 		}
 
-		$current_files = $db->get_pipeline_memory_files( $pipeline_id );
+		$current_files = (array) ( $current['memory_files'] ?? array() );
 
 		// Add a file.
 		if ( $add_file ) {
@@ -955,13 +924,7 @@ class PipelinesCommand extends BaseCommand {
 			}
 
 			$current_files[] = $add_file;
-			$result          = $db->update_pipeline_memory_files( $pipeline_id, $current_files );
-
-			if ( ! $result ) {
-				WP_CLI::error( 'Failed to update memory files' );
-				return;
-			}
-
+			$this->saveMemoryFiles( $pipeline_id, $current_files );
 			WP_CLI::success( sprintf( 'Added "%s" to pipeline %d. Files: %s', $add_file, $pipeline_id, implode( ', ', $current_files ) ) );
 			return;
 		}
@@ -976,13 +939,7 @@ class PipelinesCommand extends BaseCommand {
 			}
 
 			$current_files = array_values( array_diff( $current_files, array( $rm_file ) ) );
-			$result        = $db->update_pipeline_memory_files( $pipeline_id, $current_files );
-
-			if ( ! $result ) {
-				WP_CLI::error( 'Failed to update memory files' );
-				return;
-			}
-
+			$this->saveMemoryFiles( $pipeline_id, $current_files );
 			WP_CLI::success( sprintf( 'Removed "%s" from pipeline %d.', $rm_file, $pipeline_id ) );
 
 			if ( ! empty( $current_files ) ) {
@@ -1004,25 +961,50 @@ class PipelinesCommand extends BaseCommand {
 			return;
 		}
 
-		$items = array_map(
-			function ( $filename ) {
-				return array( 'filename' => $filename );
-			},
-			$current_files
-		);
-
+		$items = array_map( fn( $filename ) => array( 'filename' => $filename ), $current_files );
 		\WP_CLI\Utils\format_items( $format, $items, array( 'filename' ) );
 	}
 
 	/**
-	 * Delete a pipeline.
+	 * Replace the memory files attached to a pipeline; errors out on failure.
 	 *
-	 * @param int   $pipeline_id Pipeline ID to delete.
-	 * @param array $assoc_args  Associative arguments (force).
+	 * @param int   $pipeline_id Pipeline ID.
+	 * @param array $memory_files Full list of memory filenames.
 	 */
-	private function deletePipeline( int $pipeline_id, array $assoc_args ): void {
-		$force  = isset( $assoc_args['force'] );
-		$format = $assoc_args['format'] ?? 'table';
+	private function saveMemoryFiles( int $pipeline_id, array $memory_files ): void {
+		$result = AbilityRunner::execute( 'datamachine/update-pipeline-memory-files', compact( 'pipeline_id', 'memory_files' ) );
+		if ( empty( $result['success'] ) ) {
+			WP_CLI::error( 'Failed to update memory files' );
+		}
+	}
+
+	/**
+	 * Delete a pipeline and its flows.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <pipeline_id>
+	 * : Pipeline ID to delete.
+	 *
+	 * [--force]
+	 * : Skip the confirmation prompt.
+	 *
+	 * [--format=<format>]
+	 * : Output format. `json` also prints the ability response.
+	 * ---
+	 * default: table
+	 * options: [table, json, csv, yaml, ids, count]
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine pipelines delete 5
+	 *     wp datamachine pipelines delete 5 --force
+	 */
+	public function delete( array $args, array $assoc_args ): void {
+		$pipeline_id = (int) $args[0];
+		$force       = isset( $assoc_args['force'] );
+		$format      = $assoc_args['format'] ?? 'table';
 
 		if ( $pipeline_id <= 0 ) {
 			WP_CLI::error( 'pipeline_id must be a positive integer' );
@@ -1030,10 +1012,10 @@ class PipelinesCommand extends BaseCommand {
 		}
 
 		// First, get pipeline info for confirmation.
-		$info = ( new GetPipelinesAbility() )->execute( array( 'pipeline_id' => $pipeline_id ) );
+		$info = AbilityRunner::execute( 'datamachine/get-pipelines', array( 'pipeline_id' => $pipeline_id ) );
 
-		if ( is_wp_error( $info ) || empty( $info['pipelines'] ) ) {
-			WP_CLI::error( is_wp_error( $info ) ? $info->get_error_message() : 'Pipeline not found' );
+		if ( empty( $info['pipelines'] ) ) {
+			WP_CLI::error( $info['error'] ?? 'Pipeline not found' );
 			return;
 		}
 
@@ -1051,7 +1033,7 @@ class PipelinesCommand extends BaseCommand {
 			) );
 		}
 
-		$result = AbilityResult::normalize( ( new DeletePipelineAbility() )->execute( array( 'pipeline_id' => $pipeline_id ) ) );
+		$result = AbilityRunner::execute( 'datamachine/delete-pipeline', array( 'pipeline_id' => $pipeline_id ) );
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Failed to delete pipeline' );
@@ -1071,20 +1053,43 @@ class PipelinesCommand extends BaseCommand {
 	}
 
 	/**
-	 * Bulk-reassign agent_id on pipelines.
+	 * Bulk-reassign agent_id on pipelines (and, by default, their flows).
 	 *
 	 * Requires exactly one of --from-agent or --where-null, plus --to-agent.
 	 *
-	 * @param array $assoc_args Associative arguments.
+	 * ## OPTIONS
+	 *
+	 * [--from-agent=<id>]
+	 * : Source agent ID. Accepts a raw numeric ID (need not exist in the agents
+	 *   table). Mutually exclusive with --where-null.
+	 *
+	 * [--where-null]
+	 * : Target rows where agent_id IS NULL. Mutually exclusive with --from-agent.
+	 *
+	 * [--to-agent=<slug_or_id>]
+	 * : Destination agent slug or ID (required). Must be a valid agent.
+	 *
+	 * [--cascade-flows]
+	 * : Accepted for compatibility. Flows with the source agent_id are always reassigned too.
+	 *
+	 * [--dry-run]
+	 * : Show what would change without committing.
+	 *
+	 * [--force]
+	 * : Skip the confirmation prompt.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine pipelines reassign --from-agent=1 --to-agent=events-bot
+	 *     wp datamachine pipelines reassign --where-null --to-agent=events-bot --dry-run
 	 */
-	private function reassignPipelines( array $assoc_args ): void {
+	public function reassign( array $args, array $assoc_args ): void {
 		$has_from   = isset( $assoc_args['from-agent'] );
 		$has_null   = isset( $assoc_args['where-null'] );
 		$has_to     = isset( $assoc_args['to-agent'] );
 		$dry_run    = isset( $assoc_args['dry-run'] );
 		$force      = isset( $assoc_args['force'] );
 		$no_cascade = isset( $assoc_args['no-cascade-flows'] );
-		$format     = $assoc_args['format'] ?? 'table';
 
 		if ( ! $has_to ) {
 			WP_CLI::error( '--to-agent is required.' );
@@ -1191,11 +1196,29 @@ class PipelinesCommand extends BaseCommand {
 	}
 
 	/**
-	 * List pipelines with NULL agent_id without mutating data.
+	 * List pipelines with a NULL agent_id without mutating data.
 	 *
-	 * @param array $assoc_args Associative arguments.
+	 * ## OPTIONS
+	 *
+	 * [--limit=<number>]
+	 * : Number of pipelines to return (1-100). Default: 20.
+	 *
+	 * [--offset=<number>]
+	 * : Offset for pagination. Default: 0.
+	 *
+	 * [--format=<format>]
+	 * : Output format: table or json.
+	 * ---
+	 * default: table
+	 * options: [table, json, csv, yaml, ids, count]
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine pipelines orphans
+	 *     wp datamachine pipelines orphans --format=json
 	 */
-	private function listOrphanedPipelines( array $assoc_args ): void {
+	public function orphans( array $args, array $assoc_args ): void {
 		$limit  = max( 1, min( 100, (int) ( $assoc_args['limit'] ?? 20 ) ) );
 		$offset = max( 0, (int) ( $assoc_args['offset'] ?? 0 ) );
 		$format = $assoc_args['format'] ?? 'table';
