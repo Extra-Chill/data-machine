@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.209.4] - 2026-11-30
+
+### Changed
+- route content and system subcommands through AbilityRunner
+
 ## [0.209.3] - 2026-11-30
 
 ### Changed
