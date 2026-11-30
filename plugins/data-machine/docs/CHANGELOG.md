@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.209.2] - 2026-11-30
+
+### Fixed
+- read actor links directly from usermeta
+
 ## [0.209.1] - 2026-11-30
 
 ### Changed
