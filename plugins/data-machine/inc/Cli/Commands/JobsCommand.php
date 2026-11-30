@@ -18,13 +18,7 @@ use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\AgentResolver;
 use DataMachine\Cli\UserResolver;
-use DataMachine\Abilities\Job\DeleteJobsAbility;
-use DataMachine\Abilities\Job\FailJobAbility;
-use DataMachine\Abilities\Job\GetJobsAbility;
-use DataMachine\Abilities\Job\RecoverStuckJobsAbility;
-use DataMachine\Abilities\Job\RetryJobAbility;
 use DataMachine\Abilities\Engine\PipelineBatchScheduler;
-use DataMachine\Abilities\Job\RunMetricsAbility;
 use DataMachine\Core\AbilityResult;
 use DataMachine\Core\ExecutionQuery;
 use DataMachine\Core\JobArtifacts;
@@ -226,11 +220,9 @@ class JobsCommand extends BaseCommand {
 			$ability_input['pending_grace_minutes'] = $pending_grace;
 		}
 
-		$ability = wp_get_ability( 'datamachine/recover-stuck-jobs' );
-		$result  = $ability->execute( $ability_input );
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
+		$result = AbilityRunner::execute( 'datamachine/recover-stuck-jobs', $ability_input );
+		if ( empty( $result['success'] ) ) {
+			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
 			return;
 		}
 
@@ -1765,10 +1757,9 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		$result = ( new GetJobsAbility() )->execute( array( 'job_id' => (int) $job_id ) );
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
+		$result = AbilityRunner::execute( 'datamachine/get-jobs', array( 'job_id' => (int) $job_id ) );
+		if ( empty( $result['success'] ) ) {
+			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
 			return;
 		}
 
@@ -1841,10 +1832,9 @@ class JobsCommand extends BaseCommand {
 		$format = $assoc_args['format'] ?? 'text';
 		$raw    = isset( $assoc_args['raw'] );
 
-		$result = ( new GetJobsAbility() )->execute( array( 'job_id' => $job_id ) );
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
+		$result = AbilityRunner::execute( 'datamachine/get-jobs', array( 'job_id' => $job_id ) );
+		if ( empty( $result['success'] ) ) {
+			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
 			return;
 		}
 
@@ -2410,7 +2400,13 @@ class JobsCommand extends BaseCommand {
 			$input['since'] = gmdate( 'Y-m-d H:i:s', $timestamp );
 		}
 
-		$summary = ( new Jobs() )->get_jobs_summary( $input );
+		$result = AbilityRunner::execute( 'datamachine/get-jobs-summary', $input );
+		if ( empty( $result['success'] ) ) {
+			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+			return;
+		}
+
+		$summary = $result['summary'] ?? array();
 
 		if ( empty( $summary ) ) {
 			WP_CLI::warning( 'No job summary data available.' );
@@ -2508,7 +2504,7 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		$result = AbilityResult::normalize( ( new RunMetricsAbility() )->execute( array( 'job_id' => (int) $args[0] ) ) );
+		$result = AbilityRunner::execute( 'datamachine/get-run-metrics', array( 'job_id' => (int) $args[0] ) );
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
 			return;
@@ -2591,12 +2587,13 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		$result = AbilityResult::normalize( ( new FailJobAbility() )->execute(
+		$result = AbilityRunner::execute(
+			'datamachine/fail-job',
 			array(
 				'job_id' => (int) $args[0],
 				'reason' => $assoc_args['reason'] ?? 'manual',
 			)
-		) );
+		);
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
@@ -2636,12 +2633,13 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		$result = AbilityResult::normalize( ( new RetryJobAbility() )->execute(
+		$result = AbilityRunner::execute(
+			'datamachine/retry-job',
 			array(
 				'job_id' => (int) $args[0],
 				'force'  => isset( $assoc_args['force'] ),
 			)
-		) );
+		);
 
 		if ( ! $result['success'] ) {
 			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
@@ -2718,15 +2716,15 @@ class JobsCommand extends BaseCommand {
 			WP_CLI::confirm( $message );
 		}
 
-		$result = ( new DeleteJobsAbility() )->execute(
+		$result = AbilityRunner::execute(
+			'datamachine/delete-jobs',
 			array(
 				'type'              => $type,
 				'cleanup_processed' => $cleanup_processed,
 			)
 		);
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
+		if ( empty( $result['success'] ) ) {
+			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
 			return;
 		}
 

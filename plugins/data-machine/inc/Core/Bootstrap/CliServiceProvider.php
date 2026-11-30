@@ -43,7 +43,7 @@ final class CliServiceProvider {
 			'datamachine alt-text'          => \DataMachine\Cli\Commands\AltTextCommand::class,
 			'datamachine jobs'              => \DataMachine\Cli\Commands\JobsCommand::class,
 			'datamachine migrate'           => \DataMachine\Cli\Commands\MigrateCommand::class,
-			'datamachine cycle'             => \DataMachine\Cli\Commands\CycleCommand::class,
+			'datamachine cycle'             => array( \DataMachine\Cli\Commands\CycleCommand::class, 'run' ),
 			'datamachine drain'             => \DataMachine\Cli\Commands\DrainCommand::class,
 			'datamachine worker'            => \DataMachine\Cli\Commands\WorkerCommand::class,
 			'datamachine ai'                => \DataMachine\Cli\Commands\AICommand::class,
@@ -73,8 +73,10 @@ final class CliServiceProvider {
 			'datamachine chat-identity'     => \DataMachine\Cli\Commands\ChatIdentityCommand::class,
 		);
 
-		foreach ( $commands as $command => $class ) {
-			WP_CLI::add_command( $command, $class );
+		foreach ( $commands as $command => $callable ) {
+			// WP-CLI instantiates `array( class-string, method )` lazily; PHPStan cannot treat it as callable.
+			// @phpstan-ignore-next-line
+			WP_CLI::add_command( $command, $callable );
 		}
 
 		// Bare `flows` and `flows <pipeline_id>` keep listing flows.
