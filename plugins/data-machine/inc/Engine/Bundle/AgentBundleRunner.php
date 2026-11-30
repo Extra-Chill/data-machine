@@ -293,7 +293,7 @@ final class AgentBundleRunner {
 			$policy = HostToolPolicy::environmentSnapshot();
 		}
 
-		if ( empty( $policy ) || ! is_array( $policy ) ) {
+		if ( empty( $policy ) ) {
 			return;
 		}
 
@@ -755,6 +755,13 @@ final class AgentBundleRunner {
 		$result   = empty( $bundle )
 			? $this->bundler->import_directory_object( $directory, null, $owner_id, false, $options )
 			: $this->bundler->import( $bundle, null, $owner_id, false, $options );
+		if ( is_wp_error( $result ) ) {
+			return array(
+				'success'    => false,
+				'error'      => $result->get_error_message(),
+				'error_code' => $result->get_error_code(),
+			);
+		}
 		if ( empty( $result['success'] ) ) {
 			return array(
 				'success' => false,

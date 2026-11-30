@@ -689,7 +689,11 @@ class AgentBundleCommand extends BaseCommand {
 		}
 
 		$result = $this->bundler()->import( $bundle, $slug, $owner, $dry_run, array( 'reconcile_runtime' => $reconcile_runtime ) );
-		$agent  = $this->resolve_bundle_agent( $bundle, (string) $slug );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+		$agent = $this->resolve_bundle_agent( $bundle, (string) $slug );
 		if ( $agent ) {
 			$result['runtime_drift'] = $this->runtime_drifts_for_bundle( $bundle, $agent, $reconcile_runtime ? 'replace_bundle_seed' : 'preserve_existing' );
 		}

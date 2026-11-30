@@ -1608,6 +1608,9 @@ class AgentAbilities {
 				'reconcile_runtime' => 'upgrade' === $on_conflict,
 			)
 		);
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
 		if ( empty( $result['success'] ) ) {
 			$result['auth_warnings'] = $auth_warnings;
 			$code                    = sanitize_key( (string) ( $result['error_code'] ?? 'agent_import_failed' ) );

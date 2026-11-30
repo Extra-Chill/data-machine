@@ -44,7 +44,6 @@ use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleInstalledArtifact;
 use DataMachine\Engine\Bundle\AgentBundleManifest;
 use DataMachine\Engine\Bundle\BundleSchema;
-use DataMachine\Engine\Bundle\BundleValidationException;
 use DataMachine\Engine\Agents\PersistedAgentGraphProjector;
 use DataMachine\Engine\Agents\AgentSubagentGraph;
 use WP_UnitTestCase;
@@ -182,6 +181,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 	 */
 	private function fixture_bundle( string $slug = 'wc-static-site-agent' ): array {
 		return array(
+			'bundle_schema_version' => BundleSchema::VERSION,
 			'bundle_version' => '1',
 			'bundle_slug'    => $slug,
 			'agent'          => array(
@@ -223,75 +223,42 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_legacy_import_persists_template_metadata_with_existing_precedence(): void {
-		$bundle                      = $this->fixture_bundle( 'template-metadata-agent' );
-		$bundle['template_slug']     = 'top-level-template';
-		$bundle['template_version']  = ' 4.5.6 ';
-		$bundle['source_ref']        = ' refs/tags/v4.5.6 ';
-		$bundle['source_revision']   = ' revision-456 ';
-		$bundle['template']          = array(
-			'slug'    => 'nested-template',
-			'version' => '3.0.0',
-		);
-		$bundle['template_metadata'] = array(
-			'template_slug'    => 'legacy-template',
-			'template_version' => '2.0.0',
-			'source_ref'       => 'legacy-ref',
-			'source_revision'  => 'legacy-revision',
-		);
+	public function test_current_schema_import_records_template_metadata_from_bundle_identity(): void {
+		$result = $this->bundler->import( $this->fixture_bundle( 'template-metadata-agent' ), null, $this->owner_id );
 
-		$result = $this->bundler->import( $bundle, null, $this->owner_id );
-
+		$this->assertIsArray( $result );
 		$this->assertTrue( (bool) $result['success'] );
 		$agent    = $this->agents_repo->get_by_slug( 'template-metadata-agent' );
 		$metadata = $agent['agent_config']['datamachine_bundle'] ?? array();
-		$this->assertSame( 'top-level-template', $metadata['template_slug'] ?? null );
-		$this->assertSame( '4.5.6', $metadata['template_version'] ?? null );
+		$this->assertSame( 'template-metadata-agent', $metadata['template_slug'] ?? null );
+		$this->assertSame( '1', $metadata['template_version'] ?? null );
 		$this->assertSame( 'template-metadata-agent', $metadata['bundle_slug'] ?? null );
 		$this->assertSame( '1', $metadata['bundle_version'] ?? null );
-		$this->assertSame( 'refs/tags/v4.5.6', $metadata['source_ref'] ?? null );
-		$this->assertSame( 'revision-456', $metadata['source_revision'] ?? null );
 	}
 
-	public function test_legacy_import_preserves_explicit_empty_template_slug_semantics(): void {
-		$bundle                  = $this->fixture_bundle( 'empty-template-slug-agent' );
-		$bundle['template_slug'] = '';
-		$bundle['template']      = array(
-			'slug'    => 'nested-template',
-			'version' => '2.0.0',
+	public function test_import_rejects_unsupported_or_missing_schema_version_before_mutation(): void {
+		$cases = array(
+			'legacy-schema-agent'  => 0,
+			'future-schema-agent'  => BundleSchema::VERSION + 1,
+			'missing-schema-agent' => null,
 		);
 
-		$result = $this->bundler->import( $bundle, null, $this->owner_id );
+		foreach ( $cases as $slug => $version ) {
+			$bundle = $this->fixture_bundle( $slug );
+			if ( null === $version ) {
+				unset( $bundle['bundle_schema_version'] );
+			} else {
+				$bundle['bundle_schema_version'] = $version;
+			}
 
-		$this->assertTrue( (bool) $result['success'] );
-		$agent    = $this->agents_repo->get_by_slug( 'empty-template-slug-agent' );
-		$metadata = $agent['agent_config']['datamachine_bundle'] ?? array();
-		$this->assertSame( 'template', $metadata['template_slug'] ?? null );
-		$this->assertSame( '2.0.0', $metadata['template_version'] ?? null );
-	}
+			$result = $this->bundler->import( $bundle, null, $this->owner_id );
 
-	public function test_legacy_import_rejects_explicit_empty_template_version(): void {
-		$bundle                     = $this->fixture_bundle( 'empty-template-version-agent' );
-		$bundle['template_version'] = ' ';
-		$bundle['template']         = array( 'version' => '2.0.0' );
-
-		$this->expectException( BundleValidationException::class );
-		$this->expectExceptionMessage( 'agent template metadata template_version must be a non-empty string.' );
-
-		$this->bundler->import( $bundle, null, $this->owner_id );
-	}
-
-	public function test_legacy_import_validates_nested_source_metadata_before_mutation(): void {
-		$bundle                      = $this->fixture_bundle( 'oversized-source-agent' );
-		$bundle['template_metadata'] = array( 'source_ref' => str_repeat( 'x', 192 ) );
-
-		$this->expectException( BundleValidationException::class );
-		$this->expectExceptionMessage( 'agent template metadata source fields must be 191 characters or fewer.' );
-
-		try {
-			$this->bundler->import( $bundle, null, $this->owner_id );
-		} finally {
-			$this->assertNull( $this->agents_repo->get_by_slug( 'oversized-source-agent' ) );
+			$this->assertWPError( $result );
+			$this->assertSame( 'datamachine_bundle_unsupported_schema', $result->get_error_code() );
+			$found = null === $version ? 'none' : (string) $version;
+			$this->assertStringContainsString( 'found ' . $found, $result->get_error_message() );
+			$this->assertStringContainsString( 'expected ' . BundleSchema::VERSION, $result->get_error_message() );
+			$this->assertNull( $this->agents_repo->get_by_slug( $slug ), "Unsupported schema import {$slug} creates no agent." );
 		}
 	}
 
@@ -1026,11 +993,11 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertSame( $flow_ids_before, $flow_ids, 'Failed import leaves the flow row set unchanged.' );
 	}
 
-	public function test_legacy_file_maps_reject_unsafe_paths_before_mutation(): void {
+	public function test_file_maps_reject_unsafe_paths_before_mutation(): void {
 		$maps = array(
 			'agent'    => static function ( array &$bundle ): void { $bundle['files'] = array( '../escape.md' => 'x' ); },
 			'pipeline' => static function ( array &$bundle ): void { $bundle['pipelines'][0]['memory_file_contents'] = array( 'dir//file.md' => 'x' ); },
-			'flow'     => static function ( array &$bundle ): void { $bundle['flows'][0]['memory_file_contents'] = array( '/escape.md' => 'x' ); },
+			'flow'     => static function ( array &$bundle ): void { $bundle['flows'][0]['memory_file_contents'] = array( 'notes/../escape.md' => 'x' ); },
 		);
 
 		foreach ( $maps as $label => $mutate ) {
