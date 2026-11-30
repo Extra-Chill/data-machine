@@ -9,6 +9,7 @@ namespace DataMachine\Tests\Unit\Core\Database\Agents;
 
 use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Cli\Commands\Agents\AccessCommand;
 use DataMachine\Cli\Commands\AgentsCommand;
 use WP_UnitTestCase;
 
@@ -111,9 +112,10 @@ class AgentAccessActionsTest extends WP_UnitTestCase {
 		if ( ! class_exists( '\WP_CLI' ) ) {
 			require_once dirname( __DIR__, 4 ) . '/Doubles/AccessActionsCli.php';
 		}
-		$command = new AgentsCommand();
-		$command->access( array( 'grant', 'access-actions', (string) $this->user_id ), array( 'role' => 'viewer' ) );
-		$command->access( array( 'grant', 'access-actions', (string) $this->user_id ), array( 'role' => 'viewer' ) );
+		class_exists( AgentsCommand::class ); // Loads the nested command classes.
+		$command = new AccessCommand();
+		$command->grant( array( 'access-actions', (string) $this->user_id ), array( 'role' => 'viewer' ) );
+		$command->grant( array( 'access-actions', (string) $this->user_id ), array( 'role' => 'viewer' ) );
 		$this->assertCount( 1, $this->granted );
 		$this->assertSame( null, $this->granted[0][4] );
 	}
