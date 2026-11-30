@@ -365,10 +365,8 @@ class FlowCreationAtomicityTest extends WP_UnitTestCase {
 		);
 		$agent_id = (int) $agent['agent_id'];
 
-		$pipeline_method = new ReflectionMethod( PipelinesCommand::class, 'createPipeline' );
-		$pipeline_method->setAccessible( true );
-		$pipeline_method->invoke(
-			new PipelinesCommand(),
+		( new PipelinesCommand() )->create(
+			array(),
 			array(
 				'name'  => 'CLI Owned Pipeline',
 				'agent' => 'cli-create-owner',
