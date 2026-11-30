@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.94.3] - 2026-11-30
+
+### Changed
+- skip venue resolution in fetch-phase source identity lookup
+
 ## [0.94.2] - 2026-11-29
 
 ### Fixed
