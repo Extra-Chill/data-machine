@@ -12,115 +12,24 @@ namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
 use DataMachine\Abilities\AgentAbilities;
+use DataMachine\Cli\UserResolver;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Engine\Bundle\BundleSource;
+use DataMachine\Core\Database\Agents\Agents;
 
 defined( 'ABSPATH' ) || exit;
 
+// phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound -- the nested `agents active|access|token` groups live beside their parent command.
+
 /**
- * Data Machine Agents CLI Command.
+ * Manage Data Machine agent identities and packages.
+ *
+ * The `active`, `access` and `token` groups are registered as their own
+ * commands in CliServiceProvider (see the Agents*Command classes below).
  *
  * @since 0.37.0
  */
 class AgentsCommand extends AgentBundleCommand {
-
-	/**
-	 * Get or set the active agent for CLI/default user context.
-	 *
-	 * ## OPTIONS
-	 *
-	 * <action>
-	 * : Action to perform.
-	 * ---
-	 * options:
-	 *   - get
-	 *   - set
-	 * ---
-	 *
-	 * [<agent>]
-	 * : Agent slug or ID. Required for `set`.
-	 *
-	 * [--user_id=<id>]
-	 * : User ID whose active agent should be read or changed.
-	 *
-	 * [--format=<format>]
-	 * : Output format for `get`.
-	 * ---
-	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
-	 *   - csv
-	 *   - yaml
-	 * ---
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     wp datamachine agents active get
-	 *     wp datamachine agents active set example-agent
-	 *     wp datamachine agents active set wordpress-com-wiki --user_id=1
-	 *
-	 * @subcommand active
-	 */
-	public function active( array $args, array $assoc_args ): void {
-		$action = isset( $args[0] ) ? (string) $args[0] : '';
-		if ( ! in_array( $action, array( 'get', 'set' ), true ) ) {
-			WP_CLI::error( 'Usage: wp datamachine agents active <get|set> [agent] [--user_id=<id>]' );
-			return;
-		}
-
-		$input        = array();
-		$user_id_flag = \WP_CLI\Utils\get_flag_value( $assoc_args, 'user_id', null );
-		if ( null !== $user_id_flag ) {
-			$input['user_id'] = (int) $user_id_flag;
-		}
-
-		if ( 'get' === $action ) {
-			$result = AgentAbilities::getActiveAgent( $input );
-		} else {
-			$agent = isset( $args[1] ) ? (string) $args[1] : '';
-			if ( '' === $agent ) {
-				WP_CLI::error( 'Agent is required. Usage: wp datamachine agents active set <agent>' );
-				return;
-			}
-
-			$input['agent'] = $agent;
-			$result         = AgentAbilities::setActiveAgent( $input );
-		}
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( 'get' === $action ) {
-			if ( empty( $result['success'] ) ) {
-				WP_CLI::error( $result['error'] ?? 'Failed to get active agent.' );
-				return;
-			}
-
-			$item = array(
-				'agent_slug'   => $result['agent_slug'] ?? '',
-				'source'       => $result['source'] ?? '',
-				'needs_choice' => ! empty( $result['needs_choice'] ) ? 'Yes' : 'No',
-			);
-
-			if ( ! empty( $result['agent'] ) && is_array( $result['agent'] ) ) {
-				$item['agent_id']   = (int) ( $result['agent']['agent_id'] ?? 0 );
-				$item['agent_name'] = (string) ( $result['agent']['agent_name'] ?? '' );
-			}
-
-			$this->format_items( array( $item ), array_keys( $item ), $assoc_args );
-			return;
-		}
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to set active agent.' );
-			return;
-		}
-
-		WP_CLI::success( sprintf( 'Active agent set to %s for user %d.', (string) $result['agent_slug'], (int) $result['user_id'] ) );
-	}
 
 	/**
 	 * List registered agent identities.
@@ -186,15 +95,7 @@ class AgentsCommand extends AgentBundleCommand {
 
 		$result = AgentAbilities::listAgents( $input );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to list agents.' );
-			return;
-		}
+		$result = $this->require_success( $result, 'Failed to list agents.' );
 
 		if ( empty( $result['agents'] ) ) {
 			WP_CLI::warning( 'No agents found for the given scope.' );
@@ -259,8 +160,6 @@ class AgentsCommand extends AgentBundleCommand {
 	 *
 	 *     wp datamachine agents rename old-agent content-agent
 	 *     wp datamachine agents rename old-agent content-agent --dry-run
-	 *
-	 * @subcommand rename
 	 */
 	public function rename( array $args, array $assoc_args ): void {
 		$old_slug = sanitize_title( $args[0] );
@@ -328,8 +227,6 @@ class AgentsCommand extends AgentBundleCommand {
 	 *
 	 *     wp datamachine agents create analytics-bot --name="Analytics Bot" --owner=1
 	 *     wp datamachine agents create content-agent --owner=editor
-	 *
-	 * @subcommand create
 	 */
 	public function create( array $args, array $assoc_args ): void {
 		$slug   = sanitize_title( $args[0] ?? '' );
@@ -348,7 +245,7 @@ class AgentsCommand extends AgentBundleCommand {
 			return;
 		}
 
-		$owner_id = $this->resolveUserId( $owner_value );
+		$owner_id = UserResolver::resolveIdentifier( $owner_value );
 
 		$config = array();
 		if ( isset( $assoc_args['config'] ) ) {
@@ -374,15 +271,7 @@ class AgentsCommand extends AgentBundleCommand {
 			)
 		);
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to create agent.' );
-			return;
-		}
+		$result = $this->require_success( $result, 'Failed to create agent.' );
 
 		WP_CLI::success( $result['message'] );
 
@@ -418,8 +307,6 @@ class AgentsCommand extends AgentBundleCommand {
 	 *
 	 *     wp datamachine agents show content-agent
 	 *     wp datamachine agents show 1 --format=json
-	 *
-	 * @subcommand show
 	 */
 	public function show( array $args, array $assoc_args ): void {
 		$identifier = $args[0] ?? '';
@@ -431,15 +318,7 @@ class AgentsCommand extends AgentBundleCommand {
 
 		$result = AgentAbilities::getAgent( $input );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Agent not found.' );
-			return;
-		}
+		$result = $this->require_success( $result, 'Agent not found.' );
 
 		$agent = $result['agent'];
 
@@ -502,8 +381,6 @@ class AgentsCommand extends AgentBundleCommand {
 	 *
 	 *     wp datamachine agents delete analytics-bot
 	 *     wp datamachine agents delete analytics-bot --delete-files --yes
-	 *
-	 * @subcommand delete
 	 */
 	public function delete( array $args, array $assoc_args ): void {
 		$identifier   = $args[0] ?? '';
@@ -516,14 +393,7 @@ class AgentsCommand extends AgentBundleCommand {
 
 		// Get agent info for confirmation.
 		$info = AgentAbilities::getAgent( $input );
-		if ( is_wp_error( $info ) ) {
-			WP_CLI::error( $info->get_error_message() );
-			return;
-		}
-		if ( ! $info['success'] ) {
-			WP_CLI::error( $info['error'] ?? 'Agent not found.' );
-			return;
-		}
+		$info = $this->require_success( $info, 'Agent not found.' );
 
 		$agent = $info['agent'];
 
@@ -542,15 +412,7 @@ class AgentsCommand extends AgentBundleCommand {
 		$input['delete_files'] = $delete_files;
 		$result                = AgentAbilities::deleteAgent( $input );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to delete agent.' );
-			return;
-		}
+		$result = $this->require_success( $result, 'Failed to delete agent.' );
 
 		WP_CLI::success( $result['message'] );
 	}
@@ -587,8 +449,6 @@ class AgentsCommand extends AgentBundleCommand {
 	 *
 	 *     # Delete candidates
 	 *     wp datamachine agents prune --yes
-	 *
-	 * @subcommand prune
 	 */
 	public function prune( array $args, array $assoc_args ): void {
 		$apply = isset( $assoc_args['yes'] );
@@ -599,15 +459,7 @@ class AgentsCommand extends AgentBundleCommand {
 			)
 		);
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to prune agents.' );
-			return;
-		}
+		$result = $this->require_success( $result, 'Failed to prune agents.' );
 
 		$candidates = $result['candidates'] ?? array();
 
@@ -638,464 +490,6 @@ class AgentsCommand extends AgentBundleCommand {
 		}
 
 		WP_CLI::success( sprintf( 'Deleted %d pruneable agent(s).', (int) $result['deleted_count'] ) );
-	}
-
-	/**
-	 * Manage agent access grants.
-	 *
-	 * ## OPTIONS
-	 *
-	 * <action>
-	 * : Action: grant, grant-audience, revoke, revoke-audience, or list.
-	 *
-	 * <slug>
-	 * : Agent slug.
-	 *
-	 * [<principal>]
-	 * : User ID/login/email for user grants, or audience slug / audience:<slug> for audience grants.
-	 *
-	 * [--role=<role>]
-	 * : Access role (grant only).
-	 * ---
-	 * default: operator
-	 * options:
-	 *   - admin
-	 *   - operator
-	 *   - viewer
-	 * ---
-	 *
-	 * [--format=<format>]
-	 * : Output format (list only).
-	 * ---
-	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
-	 *   - csv
-	 *   - yaml
-	 * ---
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     wp datamachine agents access grant content-agent 2 --role=admin
-	 *     wp datamachine agents access grant-audience content-agent audience:editors --role=operator
-	 *     wp datamachine agents access revoke content-agent 2
-	 *     wp datamachine agents access revoke-audience content-agent audience:editors
-	 *     wp datamachine agents access list content-agent
-	 *
-	 * @subcommand access
-	 */
-	public function access( array $args, array $assoc_args ): void {
-		$action = $args[0] ?? '';
-		$slug   = $args[1] ?? '';
-
-		if ( empty( $action ) || empty( $slug ) ) {
-			WP_CLI::error( 'Usage: wp datamachine agents access <grant|revoke|list> <slug> [user] [--role=<role>]' );
-			return;
-		}
-
-		// Resolve agent.
-		$agents_repo = new \DataMachine\Core\Database\Agents\Agents();
-		$agent       = $agents_repo->get_by_slug( sanitize_title( $slug ) );
-
-		if ( ! $agent ) {
-			WP_CLI::error( sprintf( 'Agent "%s" not found.', $slug ) );
-			return;
-		}
-
-		$agent_id    = (int) $agent['agent_id'];
-		$access_repo = new \DataMachine\Core\Database\Agents\AgentAccess();
-
-		switch ( $action ) {
-			case 'list':
-				$grants           = $access_repo->get_users_for_agent( (string) $agent_id );
-				$principal_grants = $access_repo->get_principals_for_agent( (string) $agent_id );
-
-				if ( empty( $grants ) && empty( $principal_grants ) ) {
-					WP_CLI::warning( sprintf( 'No access grants for agent "%s".', $slug ) );
-					return;
-				}
-
-				$items = array();
-				/** @var list<\WP_Agent_Access_Grant> $grants */
-				foreach ( $grants as $grant ) {
-					$user    = get_user_by( 'id', $grant->user_id );
-					$items[] = array(
-						'principal' => 'user:' . $grant->user_id,
-						'label'     => $user ? $user->user_login : '(deleted)',
-						'role'      => $grant->role,
-					);
-				}
-				foreach ( $principal_grants as $grant ) {
-					$principal_type = (string) ( $grant['principal_type'] ?? '' );
-					$principal_id   = (string) ( $grant['principal_id'] ?? '' );
-					$items[]        = array(
-						'principal' => $principal_type . ':' . $principal_id,
-						'label'     => $principal_id,
-						'role'      => (string) ( $grant['role'] ?? '' ),
-					);
-				}
-
-				$this->format_items( $items, array( 'principal', 'label', 'role' ), $assoc_args, 'principal' );
-				break;
-
-			case 'grant-audience':
-				$audience = $args[2] ?? null;
-				if ( null === $audience ) {
-					WP_CLI::error( 'Audience is required. Usage: wp datamachine agents access grant-audience <slug> <audience|audience:slug> [--role=<role>]' );
-					return;
-				}
-
-				list( $principal_type, $principal_id ) = $this->resolveAudiencePrincipal( (string) $audience );
-				$role                                  = (string) ( $assoc_args['role'] ?? 'operator' );
-
-				try {
-					$access_repo->grant_principal_access( (string) $agent_id, $principal_type, $principal_id, $role );
-					$ok = true;
-				} catch ( \Throwable $e ) {
-					$ok = false;
-				}
-
-				if ( $ok ) {
-					WP_CLI::success( sprintf( 'Granted %s access to %s:%s for agent "%s".', $role, $principal_type, $principal_id, $slug ) );
-				} else {
-					WP_CLI::error( 'Failed to grant audience access.' );
-				}
-				break;
-
-			case 'grant':
-				$user_value = $args[2] ?? null;
-				if ( null === $user_value ) {
-					WP_CLI::error( 'User is required for grant. Usage: wp datamachine agents access grant <slug> <user> [--role=<role>]' );
-					return;
-				}
-
-				$user_id = $this->resolveUserId( $user_value );
-				$role    = $assoc_args['role'] ?? 'operator';
-
-				try {
-					$access_repo->grant_access( new \WP_Agent_Access_Grant( (string) $agent_id, $user_id, (string) $role ) );
-					$ok = true;
-				} catch ( \Throwable $e ) {
-					$ok = false;
-				}
-				if ( $ok ) {
-					$user = get_user_by( 'id', $user_id );
-					WP_CLI::success( sprintf(
-						'Granted %s access to %s for agent "%s".',
-						$role,
-						$user ? $user->user_login : "user #{$user_id}",
-						$slug
-					) );
-				} else {
-					WP_CLI::error( 'Failed to grant access.' );
-				}
-				break;
-
-			case 'revoke':
-				$user_value = $args[2] ?? null;
-				if ( null === $user_value ) {
-					WP_CLI::error( 'User is required for revoke.' );
-					return;
-				}
-
-				$user_id = $this->resolveUserId( $user_value );
-				$ok      = $access_repo->revoke_access( (string) $agent_id, $user_id );
-
-				if ( $ok ) {
-					WP_CLI::success( sprintf( 'Revoked access for user %d on agent "%s".', $user_id, $slug ) );
-				} else {
-					WP_CLI::warning( 'No access grant found to revoke.' );
-				}
-				break;
-
-			case 'revoke-audience':
-				$audience = $args[2] ?? null;
-				if ( null === $audience ) {
-					WP_CLI::error( 'Audience is required for revoke-audience.' );
-					return;
-				}
-
-				list( $principal_type, $principal_id ) = $this->resolveAudiencePrincipal( (string) $audience );
-				$ok                                    = $access_repo->revoke_principal_access( (string) $agent_id, $principal_type, $principal_id );
-
-				if ( $ok ) {
-					WP_CLI::success( sprintf( 'Revoked access for %s:%s on agent "%s".', $principal_type, $principal_id, $slug ) );
-				} else {
-					WP_CLI::warning( 'No audience access grant found to revoke.' );
-				}
-				break;
-
-			default:
-				WP_CLI::error( "Unknown action: {$action}. Use: grant, grant-audience, revoke, revoke-audience, list" );
-		}
-	}
-
-	/**
-	 * Resolve audience CLI syntax to an explicit principal tuple.
-	 *
-	 * @return array{0:string,1:string}
-	 */
-	private function resolveAudiencePrincipal( string $audience ): array {
-		$audience = trim( $audience );
-		$type     = 'audience';
-		$id       = $audience;
-
-		if ( false !== strpos( $audience, ':' ) ) {
-			list( $type, $id ) = explode( ':', $audience, 2 );
-		}
-
-		$type = sanitize_key( $type );
-		$id   = sanitize_title( $id );
-
-		if ( '' === $type || '' === $id || 'user' === $type ) {
-			WP_CLI::error( 'Audience principal must be a non-user value such as audience:editors.' );
-		}
-
-		return array( $type, $id );
-	}
-
-	/**
-	 * Manage agent bearer tokens for runtime authentication.
-	 *
-	 * ## OPTIONS
-	 *
-	 * <action>
-	 * : Action: create, revoke, or list.
-	 *
-	 * <slug>
-	 * : Agent slug or numeric ID.
-	 *
-	 * [<token_id>]
-	 * : Token ID (required for revoke).
-	 *
-	 * [--label=<label>]
-	 * : Human-readable label for the token (create only).
-	 *
-	 * [--expires-in=<seconds>]
-	 * : Token expiry in seconds from now (create only). Default: never.
-	 *
-	 * [--capabilities=<json>]
-	 * : JSON array of allowed capabilities (create only). Default: all agent caps.
-	 *
-	 * [--format=<format>]
-	 * : Output format (list only).
-	 * ---
-	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
-	 * ---
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     # Create a token for an agent
-	 *     wp datamachine agents token create content-agent --label="desktop-client"
-	 *
-	 *     # Create a token with 90-day expiry
-	 *     wp datamachine agents token create content-agent --label="ci" --expires-in=7776000
-	 *
-	 *     # Create a token with restricted capabilities
-	 *     wp datamachine agents token create content-agent --capabilities='["datamachine_use_tools"]'
-	 *
-	 *     # List tokens for an agent
-	 *     wp datamachine agents token list content-agent
-	 *
-	 *     # Revoke a token
-	 *     wp datamachine agents token revoke content-agent 3
-	 *
-	 * @subcommand token
-	 */
-	public function token( array $args, array $assoc_args ): void {
-		$action     = $args[0] ?? '';
-		$identifier = $args[1] ?? '';
-
-		if ( empty( $action ) || empty( $identifier ) ) {
-			WP_CLI::error( 'Usage: wp datamachine agents token <create|revoke|list> <slug|id> [token_id] [--label=...] [--expires-in=...]' );
-			return;
-		}
-
-		// Resolve agent.
-		$agents_repo = new \DataMachine\Core\Database\Agents\Agents();
-		$agent       = is_numeric( $identifier )
-			? $agents_repo->get_agent( (int) $identifier )
-			: $agents_repo->get_by_slug( sanitize_title( $identifier ) );
-
-		if ( ! $agent ) {
-			WP_CLI::error( sprintf( 'Agent "%s" not found.', $identifier ) );
-			return;
-		}
-
-		$agent_id = (int) $agent['agent_id'];
-
-		$abilities = new \DataMachine\Abilities\AgentTokenAbilities();
-
-		switch ( $action ) {
-			case 'create':
-				$this->tokenCreate( $abilities, $agent, $assoc_args );
-				break;
-
-			case 'list':
-				$this->tokenList( $abilities, $agent_id, $assoc_args );
-				break;
-
-			case 'revoke':
-				$token_id = intval( $args[2] ?? 0 );
-				if ( $token_id <= 0 ) {
-					WP_CLI::error( 'Token ID is required for revoke. Usage: wp datamachine agents token revoke <slug> <token_id>' );
-					return;
-				}
-				$this->tokenRevoke( $abilities, $agent_id, $token_id );
-				break;
-
-			default:
-				WP_CLI::error( "Unknown action: {$action}. Use: create, revoke, list" );
-		}
-	}
-
-	/**
-	 * Create an agent token.
-	 *
-	 * @param \DataMachine\Abilities\AgentTokenAbilities $abilities Token abilities.
-	 * @param array                                      $agent     Agent row.
-	 * @param array                                      $assoc_args CLI arguments.
-	 */
-	private function tokenCreate( $abilities, array $agent, array $assoc_args ): void {
-		$agent_id     = (int) $agent['agent_id'];
-		$label        = $assoc_args['label'] ?? '';
-		$expires_in   = isset( $assoc_args['expires-in'] ) ? intval( $assoc_args['expires-in'] ) : null;
-		$capabilities = null;
-
-		if ( isset( $assoc_args['capabilities'] ) ) {
-			$capabilities = json_decode( $assoc_args['capabilities'], true );
-			if ( ! is_array( $capabilities ) ) {
-				WP_CLI::error( 'Invalid JSON in --capabilities.' );
-				return;
-			}
-		}
-
-		$result = $abilities->executeCreateToken(
-			array(
-				'agent_id'     => $agent_id,
-				'label'        => $label,
-				'capabilities' => $capabilities,
-				'expires_in'   => $expires_in,
-			)
-		);
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to create token.' );
-			return;
-		}
-
-		WP_CLI::success( 'Token created!' );
-		WP_CLI::log( '' );
-		WP_CLI::log( WP_CLI::colorize( '%YSave this token now — it cannot be retrieved again:%n' ) );
-		WP_CLI::log( '' );
-		WP_CLI::log( '  ' . $result['raw_token'] );
-		WP_CLI::log( '' );
-		WP_CLI::log( sprintf( 'Token ID:    %d', $result['token_id'] ) );
-		WP_CLI::log( sprintf( 'Agent:       %s (ID: %d)', $agent['agent_slug'], $agent_id ) );
-		if ( ! empty( $label ) ) {
-			WP_CLI::log( sprintf( 'Label:       %s', $label ) );
-		}
-		if ( null !== $expires_in ) {
-			$days = intval( $expires_in / DAY_IN_SECONDS );
-			WP_CLI::log( sprintf( 'Expires in:  %d days', $days ) );
-		}
-		if ( null !== $capabilities ) {
-			$scope = \DataMachine\Core\Database\Agents\AgentTokens::normalize_capability_payload( $capabilities );
-			WP_CLI::log( sprintf( 'Scope:       %s', \DataMachine\Core\Database\Agents\AgentTokens::scope_label( $capabilities ) ) );
-			WP_CLI::log( sprintf( 'Capabilities: %s', implode( ', ', $scope['allowed_capabilities'] ?? array() ) ) );
-		}
-	}
-
-	/**
-	 * List tokens for an agent.
-	 *
-	 * @param \DataMachine\Abilities\AgentTokenAbilities $abilities  Token abilities.
-	 * @param int                                        $agent_id   Agent ID.
-	 * @param array                                      $assoc_args CLI arguments.
-	 */
-	private function tokenList( $abilities, int $agent_id, array $assoc_args ): void {
-		$result = $abilities->executeListTokens( array( 'agent_id' => $agent_id ) );
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to list tokens.' );
-			return;
-		}
-
-		$tokens = $result['tokens'] ?? array();
-
-		if ( empty( $tokens ) ) {
-			WP_CLI::warning( 'No tokens found for this agent.' );
-			return;
-		}
-
-		$format = $assoc_args['format'] ?? 'table';
-
-		if ( 'json' === $format ) {
-			WP_CLI::log( (string) wp_json_encode( $tokens, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
-			return;
-		}
-
-		$items = array();
-		foreach ( $tokens as $token ) {
-			$expired = false;
-			if ( ! empty( $token['expires_at'] ) ) {
-				$expired = strtotime( $token['expires_at'] ) < time();
-			}
-
-			$items[] = array(
-				'token_id'  => $token['token_id'],
-				'prefix'    => $token['token_prefix'] . '...',
-				'label'     => ! empty( $token['label'] ) ? $token['label'] : '(none)',
-				'scope'     => $token['scope_label'] ?? 'Full owner ceiling',
-				'last_used' => $token['last_used_at'] ?? 'never',
-				'expires'   => $token['expires_at'] ?? 'never',
-				'status'    => $expired ? 'expired' : 'active',
-			);
-		}
-
-		$this->format_items( $items, array( 'token_id', 'prefix', 'label', 'scope', 'last_used', 'expires', 'status' ), $assoc_args, 'token_id' );
-	}
-
-	/**
-	 * Revoke an agent token.
-	 *
-	 * @param \DataMachine\Abilities\AgentTokenAbilities $abilities Token abilities.
-	 * @param int                                        $agent_id  Agent ID.
-	 * @param int                                        $token_id  Token ID.
-	 */
-	private function tokenRevoke( $abilities, int $agent_id, int $token_id ): void {
-		$result = $abilities->executeRevokeToken(
-			array(
-				'agent_id' => $agent_id,
-				'token_id' => $token_id,
-			)
-		);
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to revoke token.' );
-			return;
-		}
-
-		WP_CLI::success( $result['message'] ?? 'Token revoked.' );
 	}
 
 	/**
@@ -1143,8 +537,6 @@ class AgentsCommand extends AgentBundleCommand {
 	 *     # Set site_scope (special: updates the agent column directly)
 	 *     wp datamachine agents config content-agent --set='site_scope=7'
 	 *     wp datamachine agents config content-agent --set='site_scope=null'
-	 *
-	 * @subcommand config
 	 */
 	public function config( array $args, array $assoc_args ): void {
 		$identifier = $args[0] ?? '';
@@ -1374,8 +766,6 @@ class AgentsCommand extends AgentBundleCommand {
 	 *
 	 *     # Export backup profile as directory
 	 *     wp datamachine agents export mattic-agent --profile=backup --destination=/tmp/mattic-bundle
-	 *
-	 * @subcommand export
 	 */
 	public function export( array $args, array $assoc_args ): void {
 		$identifier   = (string) ( $args[0] ?? '' );
@@ -1411,14 +801,7 @@ class AgentsCommand extends AgentBundleCommand {
 
 		WP_CLI::log( sprintf( 'Exporting agent "%s"...', $agent['agent_slug'] ) );
 		$result = AgentAbilities::exportAgent( $input );
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( (string) ( $result['error'] ?? 'Failed to export agent.' ) );
-			return;
-		}
+		$result = $this->require_success( $result, 'Failed to export agent.' );
 
 		$manifest = is_array( $result['manifest'] ?? null ) ? $result['manifest'] : array();
 		$included = is_array( $manifest['included'] ?? null ) ? $manifest['included'] : array();
@@ -1512,7 +895,7 @@ class AgentsCommand extends AgentBundleCommand {
 		// Resolve owner.
 		$owner_id = 0;
 		if ( isset( $assoc_args['owner'] ) ) {
-			$owner_id = $this->resolveUserId( $assoc_args['owner'] );
+			$owner_id = UserResolver::resolveIdentifier( $assoc_args['owner'] );
 		}
 
 		if ( $dry_run && 'json' !== $format ) {
@@ -1547,15 +930,7 @@ class AgentsCommand extends AgentBundleCommand {
 
 		$result = $ability->execute( $ability_input );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to import agent bundle.' );
-			return;
-		}
+		$result = $this->require_success( $result, 'Failed to import agent bundle.' );
 
 		if ( 'json' === $format ) {
 			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );
@@ -1692,38 +1067,5 @@ class AgentsCommand extends AgentBundleCommand {
 
 		$prefix = $dry_run ? '[dry-run] Would delete' : 'Cleaned up';
 		WP_CLI::success( sprintf( '%s %d file(s) and %d directory(ies).', $prefix, $deleted_files, $deleted_dirs ) );
-	}
-
-	/**
-	 * Resolve a user identifier to a WordPress user ID.
-	 *
-	 * @param string|int $value User ID, login, or email.
-	 * @return int WordPress user ID.
-	 */
-	private function resolveUserId( $value ): int {
-		if ( is_numeric( $value ) ) {
-			$user = get_user_by( 'id', (int) $value );
-			if ( ! $user ) {
-				WP_CLI::error( sprintf( 'User ID %d not found.', (int) $value ) );
-				return 0;
-			}
-			return $user->ID;
-		}
-
-		if ( is_email( $value ) ) {
-			$user = get_user_by( 'email', $value );
-			if ( ! $user ) {
-				WP_CLI::error( sprintf( 'User with email "%s" not found.', $value ) );
-				return 0;
-			}
-			return $user->ID;
-		}
-
-		$user = get_user_by( 'login', $value );
-		if ( ! $user ) {
-			WP_CLI::error( sprintf( 'User with login "%s" not found.', $value ) );
-			return 0;
-		}
-		return $user->ID;
 	}
 }

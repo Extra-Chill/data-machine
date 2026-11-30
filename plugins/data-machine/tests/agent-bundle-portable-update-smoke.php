@@ -307,6 +307,47 @@ assert_bundle_update( 'package CLI exposes upgrade command', str_contains( $bund
 assert_bundle_update( 'package CLI delegates upgrades to canonical ability', str_contains( $bundle_cli_source, 'AgentAbilities::applyAgentBundleUpgrade( $input )' ) );
 assert_bundle_update( 'package CLI delegates staged action resolution to canonical ability', str_contains( $bundle_cli_source, 'AgentAbilities::resolveAgentBundleUpgradeAction(' ) );
 
+// Native WP-CLI subcommands (#3457, #4125): every subcommand is a documented public method, no `$args[0]` dispatch.
+$cli_sources = array();
+foreach ( array( 'AgentsCommand', 'AgentBundleCommand', 'ExternalCommand', 'ChatIdentityCommand', 'Agents/ActiveCommand', 'Agents/AccessCommand', 'Agents/TokenCommand' ) as $cli_file ) {
+	$cli_sources[ $cli_file ] = file_get_contents( dirname( __DIR__ ) . "/inc/Cli/Commands/{$cli_file}.php" ) ?: '';
+	assert_bundle_update( "{$cli_file} has no action switch or dispatch shim", ! preg_match( '/switch \( \$action \)|function dispatch\(|\$action\s*=\s*\$args\[0\]/', $cli_sources[ $cli_file ] ) );
+}
+// Documented public methods of one class (by file => class), keyed by subcommand spelling.
+$cli_subcommands = static function ( string $file, string $class_name ) use ( &$cli_sources ): array {
+	$source = $cli_sources[ $file ];
+	$start  = strpos( $source, "\nclass {$class_name} " );
+	if ( false === $start ) {
+		return array();
+	}
+	$end  = strpos( $source, "\nclass ", $start + 1 );
+	$body = false === $end ? substr( $source, $start ) : substr( $source, $start, $end - $start );
+	preg_match_all( '#(/\*\*(?:(?!\*/).)*\*/)\s*public function (\w+)\(#s', $body, $matches, PREG_SET_ORDER );
+	$out = array();
+	foreach ( $matches as $match ) {
+		if ( ! str_starts_with( $match[2], '__' ) ) {
+			$out[ preg_match( '/@subcommand\s+(\S+)/', $match[1], $m ) ? $m[1] : $match[2] ] = $match[1];
+		}
+	}
+	return $out;
+};
+$cli_expected = array(
+	'datamachine agents'        => array( $cli_subcommands( 'AgentsCommand', 'AgentsCommand' ) + $cli_subcommands( 'AgentBundleCommand', 'AgentBundleCommand' ), array( 'list', 'rename', 'create', 'show', 'delete', 'prune', 'config', 'export', 'import', 'cleanup-legacy-context-files', 'install', 'run-bundle', 'installed', 'graph', 'status', 'inspect', 'validate', 'diff', 'upgrade', 'adopt', 'apply', 'rebase' ) ),
+	'datamachine agents active' => array( $cli_subcommands( 'Agents/ActiveCommand', 'ActiveCommand' ), array( 'get', 'set' ) ),
+	'datamachine agents access' => array( $cli_subcommands( 'Agents/AccessCommand', 'AccessCommand' ), array( 'grant', 'grant-audience', 'revoke', 'revoke-audience', 'list' ) ),
+	'datamachine agents token'  => array( $cli_subcommands( 'Agents/TokenCommand', 'TokenCommand' ), array( 'create', 'list', 'revoke' ) ),
+	'datamachine external'      => array( $cli_subcommands( 'ExternalCommand', 'ExternalCommand' ), array( 'add', 'list', 'remove', 'show', 'test', 'connect', 'call' ) ),
+	'datamachine chat-identity' => array( $cli_subcommands( 'ChatIdentityCommand', 'ChatIdentityCommand' ), array( 'link', 'unlink', 'list' ) ),
+);
+foreach ( $cli_expected as $cli_command => list( $cli_actual, $cli_names ) ) {
+	assert_bundle_update( "{$cli_command} is registered natively", 1 === preg_match( "/'" . preg_quote( $cli_command, '/' ) . "'\\s*=>/", $bootstrap_source ) );
+	assert_bundle_update( "{$cli_command} exposes exactly the expected subcommands", array() === array_diff( $cli_names, array_keys( $cli_actual ) ) && array() === array_diff( array_keys( $cli_actual ), $cli_names ) );
+	foreach ( $cli_actual as $cli_name => $cli_doc ) {
+		assert_bundle_update( "{$cli_command} {$cli_name} documents EXAMPLES", str_contains( $cli_doc, '## EXAMPLES' ) );
+	}
+}
+assert_bundle_update( 'grant-audience routes through the registered ability', str_contains( $cli_sources['Agents/AccessCommand'], "AbilityRunner::execute(\n\t\t\t'datamachine/grant-agent-audience-access'" ) );
+
 $failure_count = is_array( $GLOBALS['failures'] ?? null ) ? count( $GLOBALS['failures'] ) : 0;
 if ( 0 !== $failure_count ) {
 	echo "\nFAILED: " . $failure_count . " portable update assertions failed.\n";

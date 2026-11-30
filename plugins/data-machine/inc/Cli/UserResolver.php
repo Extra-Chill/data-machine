@@ -43,6 +43,7 @@ class UserResolver {
 			$user = get_user_by( 'id', (int) $user_value );
 			if ( ! $user ) {
 				WP_CLI::error( sprintf( 'User ID %d not found.', (int) $user_value ) );
+				return 0;
 			}
 			return $user->ID;
 		}
@@ -52,6 +53,7 @@ class UserResolver {
 			$user = get_user_by( 'email', $user_value );
 			if ( ! $user ) {
 				WP_CLI::error( sprintf( 'User with email "%s" not found.', $user_value ) );
+				return 0;
 			}
 			return $user->ID;
 		}
@@ -60,6 +62,7 @@ class UserResolver {
 		$user = get_user_by( 'login', $user_value );
 		if ( ! $user ) {
 			WP_CLI::error( sprintf( 'User with login "%s" not found.', $user_value ) );
+			return 0;
 		}
 		return $user->ID;
 	}
@@ -88,5 +91,21 @@ class UserResolver {
 		}
 
 		return 0;
+	}
+
+	/**
+	 * Resolve a required user identifier (ID, login, or email) to a user ID.
+	 *
+	 * Unlike resolve(), an empty value is an error rather than "unscoped".
+	 *
+	 * @param string|int $value User ID, login, or email.
+	 * @return int WordPress user ID.
+	 */
+	public static function resolveIdentifier( $value ): int {
+		if ( '' === (string) $value ) {
+			WP_CLI::error( 'User with login "" not found.' );
+		}
+
+		return self::resolve( array( 'user' => $value ) );
 	}
 }

@@ -61,8 +61,6 @@ class ExternalCommand extends BaseCommand {
 	 *
 	 *     # Register and verify the token works
 	 *     wp datamachine external add remote.example content-agent --token="..." --verify
-	 *
-	 * @subcommand add
 	 */
 	public function add( array $args, array $assoc_args ): void {
 		$site       = $args[0] ?? '';
@@ -199,8 +197,6 @@ class ExternalCommand extends BaseCommand {
 	 *
 	 *     wp datamachine external remove remote.example/content-agent
 	 *     wp datamachine external remove remote.example/content-agent --yes
-	 *
-	 * @subcommand remove
 	 */
 	public function remove( array $args, array $assoc_args ): void {
 		$key = $args[0] ?? '';
@@ -242,25 +238,9 @@ class ExternalCommand extends BaseCommand {
 	 *
 	 *     wp datamachine external show remote.example/content-agent
 	 *     wp datamachine external show remote.example/content-agent --show-token
-	 *
-	 * @subcommand show
 	 */
 	public function show( array $args, array $assoc_args ): void {
-		$key = $args[0] ?? '';
-
-		if ( empty( $key ) ) {
-			WP_CLI::error( 'Connection key is required.' );
-			return;
-		}
-
-		$tokens = get_option( AgentAuthCallback::OPTION_KEY, array() );
-
-		if ( ! isset( $tokens[ $key ] ) ) {
-			WP_CLI::error( sprintf( 'No connection found for "%s".', $key ) );
-			return;
-		}
-
-		$data = $tokens[ $key ];
+		$data = $this->connection( (string) ( $args[0] ?? '' ) );
 
 		WP_CLI::log( sprintf( 'Remote site:  %s', $data['remote_site'] ?? '' ) );
 		WP_CLI::log( sprintf( 'Agent slug:   %s', $data['agent_slug'] ?? '' ) );
@@ -287,25 +267,9 @@ class ExternalCommand extends BaseCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine external test remote.example/content-agent
-	 *
-	 * @subcommand test
 	 */
 	public function test( array $args, array $assoc_args ): void {
-		$key = $args[0] ?? '';
-
-		if ( empty( $key ) ) {
-			WP_CLI::error( 'Connection key is required.' );
-			return;
-		}
-
-		$tokens = get_option( AgentAuthCallback::OPTION_KEY, array() );
-
-		if ( ! isset( $tokens[ $key ] ) ) {
-			WP_CLI::error( sprintf( 'No connection found for "%s".', $key ) );
-			return;
-		}
-
-		$data       = $tokens[ $key ];
+		$data       = $this->connection( (string) ( $args[0] ?? '' ) );
 		$site       = (string) ( $data['remote_site'] ?? '' );
 		$agent_slug = (string) ( $data['agent_slug'] ?? '' );
 
@@ -391,8 +355,6 @@ class ExternalCommand extends BaseCommand {
 	 *
 	 *     # Attempt to open the URL in a browser
 	 *     wp datamachine external connect remote.example content-agent --open
-	 *
-	 * @subcommand connect
 	 */
 	public function connect( array $args, array $assoc_args ): void {
 		$site       = $args[0] ?? '';
@@ -489,8 +451,6 @@ class ExternalCommand extends BaseCommand {
 	 *     # Trigger a flow on the peer site
 	 *     wp datamachine external call remote.example/content-agent POST /wp-json/datamachine/v1/trigger/42 \
 	 *         --body='{"source":"local-agent"}'
-	 *
-	 * @subcommand call
 	 */
 	public function call( array $args, array $assoc_args ): void {
 		$key    = $args[0] ?? '';
@@ -502,13 +462,7 @@ class ExternalCommand extends BaseCommand {
 			return;
 		}
 
-		$tokens = get_option( AgentAuthCallback::OPTION_KEY, array() );
-		if ( ! isset( $tokens[ $key ] ) ) {
-			WP_CLI::error( sprintf( 'No connection found for "%s". Run `wp datamachine external list` to see registered connections.', $key ) );
-			return;
-		}
-
-		$data       = $tokens[ $key ];
+		$data       = $this->connection( $key, ' Run `wp datamachine external list` to see registered connections.' );
 		$site       = (string) ( $data['remote_site'] ?? '' );
 		$agent_slug = (string) ( $data['agent_slug'] ?? '' );
 
@@ -578,5 +532,25 @@ class ExternalCommand extends BaseCommand {
 		if ( ! $result['success'] ) {
 			WP_CLI::halt( 1 );
 		}
+	}
+
+	/**
+	 * Load a stored connection by key, erroring when it is missing.
+	 *
+	 * @param string $key  Connection key (site/agent_slug).
+	 * @param string $hint Text appended to the not-found error.
+	 * @return array
+	 */
+	private function connection( string $key, string $hint = '' ): array {
+		if ( empty( $key ) ) {
+			WP_CLI::error( 'Connection key is required.' );
+		}
+
+		$tokens = get_option( AgentAuthCallback::OPTION_KEY, array() );
+		if ( ! isset( $tokens[ $key ] ) ) {
+			WP_CLI::error( sprintf( 'No connection found for "%s".%s', $key, $hint ) );
+		}
+
+		return $tokens[ $key ];
 	}
 }

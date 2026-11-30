@@ -263,7 +263,7 @@ wp datamachine agents rename old-slug new-slug --dry-run
 # Delete an agent
 wp datamachine agents delete my-agent --delete-files --yes
 
-# Manage access grants
+# Manage access grants (each `access`, `token` and `active` subcommand has its own --help)
 wp datamachine agents access grant my-agent 2 --role=operator
 wp datamachine agents access grant-audience my-agent audience:public --role=operator
 wp datamachine agents access revoke my-agent 2

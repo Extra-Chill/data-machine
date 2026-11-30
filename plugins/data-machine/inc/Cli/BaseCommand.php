@@ -99,6 +99,7 @@ class BaseCommand extends WP_CLI_Command {
 		$contents = file_get_contents( $input_file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- CLI reads a local JSON path supplied by --input-file.
 		if ( false === $contents ) {
 			WP_CLI::error( sprintf( 'Unable to read input file: %s', $input_file ) );
+			return array();
 		}
 
 		$decoded = json_decode( $contents, true );
@@ -117,6 +118,27 @@ class BaseCommand extends WP_CLI_Command {
 		}
 
 		return array( $decoded );
+	}
+
+	/**
+	 * Exit with the ability error unless an ability result succeeded.
+	 *
+	 * @param array|\WP_Error $result   Ability result.
+	 * @param string          $fallback Error message when the result carries none.
+	 * @return array Successful result.
+	 */
+	protected function require_success( $result, string $fallback ): array {
+		if ( $result instanceof \WP_Error ) {
+			WP_CLI::error( $result->get_error_message() );
+			return array();
+		}
+
+		if ( empty( $result['success'] ) ) {
+			WP_CLI::error( $result['error'] ?? $fallback );
+			return array();
+		}
+
+		return $result;
 	}
 
 	/**

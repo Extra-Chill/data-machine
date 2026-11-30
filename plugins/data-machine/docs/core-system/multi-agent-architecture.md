@@ -244,9 +244,9 @@ wp datamachine agents delete <slug> [--delete-files]
 wp datamachine agents rename <old_slug> <new_slug>
 
 # Manage access grants
-wp datamachine agents access <agent_slug> list
-wp datamachine agents access <agent_slug> grant <user_id> [--role=admin|operator|viewer]
-wp datamachine agents access <agent_slug> revoke <user_id>
+wp datamachine agents access list <agent_slug>
+wp datamachine agents access grant <agent_slug> <user_id> [--role=admin|operator|viewer]
+wp datamachine agents access revoke <agent_slug> <user_id>
 ```
 
 ### AgentResolver
