@@ -127,7 +127,7 @@ class ResidentAdvisor extends EventImportHandler {
 
 		$area_id = $this->resolveAreaId( $area_input, (string) ( $config['country'] ?? '' ), $context );
 		if ( null === $area_id ) {
-			if ( null !== $this->block ) {
+			if ( $this->isBlocked() ) {
 				return $this->blockedError();
 			}
 			$context->log( 'error', 'ResidentAdvisor: Could not resolve area', array( 'area' => $area_input ) );
@@ -140,7 +140,7 @@ class ResidentAdvisor extends EventImportHandler {
 		$raw_events = $this->fetchListings( $area_id, $horizon_days, $context );
 
 		if ( empty( $raw_events ) ) {
-			if ( null !== $this->block ) {
+			if ( $this->isBlocked() ) {
 				return $this->blockedError();
 			}
 			$context->log( 'info', 'ResidentAdvisor: No listings returned', array( 'area_id' => $area_id ) );
@@ -526,12 +526,20 @@ class ResidentAdvisor extends EventImportHandler {
 		}
 	}
 
+	/**
+	 * Whether a source block was recorded during this run. A method call, so
+	 * static analysis does not narrow the property after the reset in fetch.
+	 */
+	private function isBlocked(): bool {
+		return null !== $this->block;
+	}
+
 	private function backoffSeconds( array $result, int $attempt ): int {
 		$retry_after = $this->retryAfterSeconds( $result );
 		if ( null !== $retry_after ) {
 			return min( max( $retry_after, 1 ), self::RATE_LIMIT_BACKOFF_MAX_SECONDS );
 		}
-		return min( 5 * ( 2 ** $attempt ), self::RATE_LIMIT_BACKOFF_MAX_SECONDS );
+		return (int) min( 5 * ( 2 ** $attempt ), self::RATE_LIMIT_BACKOFF_MAX_SECONDS );
 	}
 
 	private function retryAfterSeconds( array $result ): ?int {
