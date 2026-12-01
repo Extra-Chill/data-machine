@@ -4,7 +4,7 @@ Web scraping handler that extracts event data from arbitrary HTML pages using st
 
 ## Overview
 
-The Universal Web Scraper handler prioritizes structured data extraction for maximum accuracy, falling back to HTML-section extraction when structured data is unavailable. It supports multiple extractor implementations, XPath-based event section detection, automatic pagination (up to `MAX_PAGES = 20`), and ProcessedItems tracking to prevent duplicate processing. It features a "Smart Fallback" mechanism that retries requests with standard headers if browser-mode requests are blocked by captchas (SiteGround/Cloudflare) or return 403 errors.
+The Universal Web Scraper handler prioritizes structured data extraction for maximum accuracy, falling back to HTML-section extraction when structured data is unavailable. It supports multiple extractor implementations, XPath-based event section detection, automatic pagination (up to `MAX_PAGES = 20`), and ProcessedItems tracking to prevent duplicate processing. Page fetches go through the shared tiered fetcher (see [tiered-fetch.md](tiered-fetch.md)), which escalates plain fetch → browser headers → proxy → headless render when a source answers with a bot challenge (Cloudflare, SiteGround, DataDome) or a block status.
 
 ## Features
 

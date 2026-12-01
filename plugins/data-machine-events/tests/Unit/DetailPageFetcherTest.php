@@ -46,33 +46,33 @@ class DetailPageFetcherTest extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_browser_mode_transport_failure_retries_once_in_standard_mode(): void {
+	public function test_plain_transport_failure_retries_once_with_browser_headers(): void {
 		$this->fake_http(
 			fn ( bool $browser ) => $browser
-				? new \WP_Error( 'http_request_failed', 'cURL error 52: Empty reply from server' )
-				: self::page( '<p>Monday, November 2, 2026 | 7:30 PM</p>' )
+				? self::page( '<p>Monday, November 2, 2026 | 7:30 PM</p>' )
+				: new \WP_Error( 'http_request_failed', 'cURL error 52: Empty reply from server' )
 		);
 
 		$body = ( new DetailPageFetcher() )->fetch( 'https://venue.example/event/show/' );
 
 		$this->assertSame( '<p>Monday, November 2, 2026 | 7:30 PM</p>', $body );
 		$this->assertCount( 2, $this->agents );
-		$this->assertStringContainsString( 'Mozilla/', $this->agents[0] );
-		$this->assertStringNotContainsString( 'Mozilla/', $this->agents[1] );
+		$this->assertStringNotContainsString( 'Mozilla/', $this->agents[0] );
+		$this->assertStringContainsString( 'Mozilla/', $this->agents[1] );
 	}
 
-	public function test_captcha_page_retries_in_standard_mode(): void {
+	public function test_captcha_page_retries_with_browser_headers(): void {
 		$this->fake_http(
-			fn ( bool $browser ) => self::page( $browser ? '<div class="cloudflare-challenge"></div>' : '<p>Real page</p>' )
+			fn ( bool $browser ) => self::page( $browser ? '<p>Real page</p>' : '<div class="cloudflare-challenge"></div>' )
 		);
 
 		$this->assertSame( '<p>Real page</p>', ( new DetailPageFetcher() )->fetch( 'https://venue.example/event/show/' ) );
 	}
 
-	public function test_successful_browser_fetch_does_not_retry(): void {
-		$this->fake_http( fn ( bool $browser ) => self::page( '<p>Browser page</p>' ) );
+	public function test_successful_plain_fetch_does_not_retry(): void {
+		$this->fake_http( fn ( bool $browser ) => self::page( '<p>Plain page</p>' ) );
 
-		$this->assertSame( '<p>Browser page</p>', ( new DetailPageFetcher() )->fetch( 'https://venue.example/event/show/' ) );
+		$this->assertSame( '<p>Plain page</p>', ( new DetailPageFetcher() )->fetch( 'https://venue.example/event/show/' ) );
 		$this->assertCount( 1, $this->agents );
 	}
 
