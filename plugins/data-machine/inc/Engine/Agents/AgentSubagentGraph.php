@@ -130,17 +130,6 @@ final class AgentSubagentGraph {
 		if ( array() === $policy ) {
 			return array();
 		}
-		if ( array_key_exists( 'allow', $policy ) || array_key_exists( 'default', $policy ) ) {
-			$legacy_unknown = array_diff( array_keys( $policy ), array( 'allow', 'default' ) );
-			if ( ! empty( $legacy_unknown ) || ( array_key_exists( 'default', $policy ) && 'deny' !== $policy['default'] ) ) {
-				throw new BundleValidationException( sprintf( '%s legacy tool policy must be an allowlist with a deny default.', esc_html( $label ) ) );
-			}
-			$policy = array(
-				'mode'  => 'allow',
-				'tools' => $policy['allow'] ?? array(),
-			);
-		}
-
 		$unknown = array_diff( array_keys( $policy ), array( 'mode', 'tools', 'categories' ) );
 		if ( ! empty( $unknown ) ) {
 			throw new BundleValidationException( sprintf( '%s tool policy has unsupported fields: %s.', esc_html( $label ), esc_html( implode( ', ', $unknown ) ) ) );

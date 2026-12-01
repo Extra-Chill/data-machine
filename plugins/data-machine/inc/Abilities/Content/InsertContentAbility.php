@@ -122,27 +122,31 @@ class InsertContentAbility {
 			'method'      => 'handleToolCall',
 			'description' => 'Insert new content into a WordPress post at a specific position (beginning, end, or after a specific paragraph). Returns a canonical preview diff for user review.',
 			'parameters'  => array(
-				'post_id'               => array(
-					'type'        => 'integer',
-					'description' => 'The post ID to insert content into.',
+				'type'       => 'object',
+				'properties' => array(
+					'post_id'               => array(
+						'type'        => 'integer',
+						'description' => 'The post ID to insert content into.',
+					),
+					'blog_id'               => array(
+						'type'        => 'integer',
+						'description' => 'Optional multisite blog ID the post lives on. Omit for the current site.',
+					),
+					'content'               => array(
+						'type'        => 'string',
+						'description' => 'The new content to insert (wrapped in paragraph blocks automatically).',
+					),
+					'position'              => array(
+						'type'        => 'string',
+						'enum'        => array( 'beginning', 'end', 'after_paragraph' ),
+						'description' => 'Where to insert the content.',
+					),
+					'target_paragraph_text' => array(
+						'type'        => 'string',
+						'description' => 'Required when position is "after_paragraph". A short phrase (3-8 words) from the target paragraph.',
+					),
 				),
-				'blog_id'               => array(
-					'type'        => 'integer',
-					'description' => 'Optional multisite blog ID the post lives on. Omit for the current site.',
-				),
-				'content'               => array(
-					'type'        => 'string',
-					'description' => 'The new content to insert (wrapped in paragraph blocks automatically).',
-				),
-				'position'              => array(
-					'type'        => 'string',
-					'enum'        => array( 'beginning', 'end', 'after_paragraph' ),
-					'description' => 'Where to insert the content.',
-				),
-				'target_paragraph_text' => array(
-					'type'        => 'string',
-					'description' => 'Required when position is "after_paragraph". A short phrase (3-8 words) from the target paragraph.',
-				),
+				'required'   => array( 'post_id', 'content', 'position' ),
 			),
 		);
 	}

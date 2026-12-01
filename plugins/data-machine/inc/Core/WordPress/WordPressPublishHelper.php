@@ -109,7 +109,8 @@ class WordPressPublishHelper {
 	 *
 	 * @param string      $content The content to modify.
 	 * @param string|null $source_url Source URL to append.
-	 * @param array       $config Handler configuration (checks 'link_handling' and 'content_format').
+	 * @param array       $config Handler configuration: 'link_handling' and the explicit
+	 *                            source 'content_format' (html, markdown, or blocks; defaults to html).
 	 * @return string Modified content.
 	 */
 	public static function applySourceAttribution( string $content, ?string $source_url, array $config ): string {
@@ -126,9 +127,7 @@ class WordPressPublishHelper {
 			return $content;
 		}
 
-		$content_format = isset( $config['content_format'] )
-			? sanitize_key( $config['content_format'] )
-			: ( self::contentHasBlocks( $content ) ? 'blocks' : 'html' );
+		$content_format = sanitize_key( (string) ( $config['content_format'] ?? '' ) );
 		$content_format = '' !== $content_format ? $content_format : 'html';
 
 		if ( 'markdown' === $content_format ) {
@@ -140,13 +139,6 @@ class WordPressPublishHelper {
 		}
 
 		return $content . "\n\n<p><strong>Source:</strong> <a href=\"{$sanitized_url}\">{$sanitized_url}</a></p>";
-	}
-
-	/**
-	 * Determine whether legacy callers passed block markup without an explicit format.
-	 */
-	private static function contentHasBlocks( string $content ): bool {
-		return strpos( $content, '<!-- wp:' ) !== false;
 	}
 
 	/**
