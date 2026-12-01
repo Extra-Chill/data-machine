@@ -115,6 +115,13 @@ require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/performance.php';
 require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/web-fetch-guard.php';
 \DataMachineEvents\Core\register_web_fetch_guard();
 
+// Route requests to hosts on the `proxy_hosts` fetch-tier setting through the
+// configured proxy (residential egress for IP-blocked sources such as AXS).
+// See docs/tiered-fetch.md.
+if ( class_exists( '\\DataMachineEvents\\Core\\Fetch\\ProxyRouter' ) ) {
+	\DataMachineEvents\Core\Fetch\ProxyRouter::register();
+}
+
 // Strip generic content-writing tools from events AI steps so the model can only
 // publish through the adjacent `upsert_event` handler (see issue #412). Hooked
 // unconditionally so it is registered before any pipeline AI step resolves; the

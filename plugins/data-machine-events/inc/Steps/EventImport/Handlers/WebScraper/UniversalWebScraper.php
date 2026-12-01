@@ -155,6 +155,13 @@ class UniversalWebScraper extends EventImportHandler {
 	 */
 	private array $fetch_tiers = array();
 
+	/**
+	 * Whether each URL's final fetch went through the proxy (recorded in engine data).
+	 *
+	 * @var array<string, bool>
+	 */
+	private array $fetch_via_proxy = array();
+
 	public function __construct() {
 		parent::__construct( 'universal_web_scraper' );
 
@@ -316,7 +323,8 @@ class UniversalWebScraper extends EventImportHandler {
 		// The detail-page enrichment budget spans the whole fetch cycle.
 		$this->detail_enricher->resetBudget();
 		$this->linked_event_pages->resetBudget();
-		$this->fetch_tiers = array();
+		$this->fetch_tiers     = array();
+		$this->fetch_via_proxy = array();
 
 		$context->log(
 			'info',
@@ -943,8 +951,14 @@ class UniversalWebScraper extends EventImportHandler {
 			)
 		);
 
-		$this->fetch_tiers[ $url ] = $fetch['success'] ? (string) $fetch['tier'] : ( $fetch['blocked'] ? 'bot_blocked' : 'failed' );
-		$context->storeEngineData( array( 'fetch_tiers' => $this->fetch_tiers ) );
+		$this->fetch_tiers[ $url ]     = $fetch['success'] ? (string) $fetch['tier'] : ( $fetch['blocked'] ? 'bot_blocked' : 'failed' );
+		$this->fetch_via_proxy[ $url ] = ! empty( $fetch['via_proxy'] );
+		$context->storeEngineData(
+			array(
+				'fetch_tiers'     => $this->fetch_tiers,
+				'fetch_via_proxy' => $this->fetch_via_proxy,
+			)
+		);
 
 		$context->log(
 			$fetch['success'] ? 'info' : 'warning',
@@ -952,6 +966,7 @@ class UniversalWebScraper extends EventImportHandler {
 			array(
 				'url'        => $url,
 				'fetch_tier' => $fetch['tier'],
+				'via_proxy'  => ! empty( $fetch['via_proxy'] ),
 				'attempts'   => $attempt_summary,
 				'challenge'  => $fetch['challenge'],
 				'blocked'    => $fetch['blocked'],

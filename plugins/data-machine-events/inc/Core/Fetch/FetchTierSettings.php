@@ -9,7 +9,7 @@
  *
  * Example (WP-CLI):
  *   wp option update data_machine_events_fetch_tiers \
- *     '{"headless_enabled":true,"proxy_url":"http://user:pass@proxy.example:8000"}' --format=json
+ *     '{"headless_enabled":true,"proxy_url":"http://user:pass@proxy.example:8000","proxy_hosts":["api.axs.com"]}' --format=json
  *
  * @package DataMachineEvents\Core\Fetch
  */
@@ -44,6 +44,9 @@ class FetchTierSettings {
 			'render_budget_ms'  => 15000,
 			// Optional proxy URL (http/https/socks5). Empty = direct.
 			'proxy_url'         => '',
+			// Hosts whose requests always go through `proxy_url` (subdomains match too).
+			// Applied to every WordPress HTTP request, so dedicated handlers need no proxy code.
+			'proxy_hosts'       => array(),
 			// Minimum seconds between requests to the same host.
 			'host_min_interval' => 1,
 			// Consecutive fully-failed fetches before a host enters backoff.
@@ -75,5 +78,75 @@ class FetchTierSettings {
 		$settings = apply_filters( 'data_machine_events_fetch_tier_settings', $settings );
 
 		return array_merge( self::defaults(), (array) $settings );
+	}
+
+	/**
+	 * Configured proxy URL (trimmed; empty = direct).
+	 *
+	 * @param array<string, mixed> $settings Resolved settings.
+	 */
+	public static function proxyUrl( array $settings ): string {
+		return trim( (string) ( $settings['proxy_url'] ?? '' ) );
+	}
+
+	/**
+	 * Normalised `proxy_hosts` list: lowercase bare hosts, no scheme/path/port.
+	 *
+	 * Accepts an array or a comma/whitespace separated string.
+	 *
+	 * @param array<string, mixed> $settings Resolved settings.
+	 * @return string[]
+	 */
+	public static function proxyHosts( array $settings ): array {
+		$raw = $settings['proxy_hosts'] ?? array();
+		if ( is_string( $raw ) ) {
+			$raw = preg_split( '/[\s,]+/', $raw );
+		}
+		if ( ! is_array( $raw ) ) {
+			return array();
+		}
+
+		$hosts = array();
+		foreach ( $raw as $entry ) {
+			$entry = strtolower( trim( (string) $entry ) );
+			if ( '' === $entry ) {
+				continue;
+			}
+			if ( false !== strpos( $entry, '://' ) ) {
+				$entry = (string) wp_parse_url( $entry, PHP_URL_HOST );
+			}
+			$entry = preg_replace( '#[/:].*$#', '', ltrim( $entry, '*.' ) );
+			if ( '' !== $entry ) {
+				$hosts[] = $entry;
+			}
+		}
+
+		return array_values( array_unique( $hosts ) );
+	}
+
+	/**
+	 * Whether a URL's host is on the `proxy_hosts` list (exact host or subdomain)
+	 * and a proxy is configured.
+	 *
+	 * @param string               $url      Absolute URL.
+	 * @param array<string, mixed> $settings Resolved settings.
+	 */
+	public static function routesViaProxy( string $url, array $settings ): bool {
+		if ( '' === self::proxyUrl( $settings ) ) {
+			return false;
+		}
+
+		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+		if ( '' === $host ) {
+			return false;
+		}
+
+		foreach ( self::proxyHosts( $settings ) as $entry ) {
+			if ( $host === $entry || str_ends_with( $host, '.' . $entry ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 }
