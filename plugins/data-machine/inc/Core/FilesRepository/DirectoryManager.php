@@ -190,29 +190,6 @@ class DirectoryManager {
 	}
 
 	/**
-	 * Get agent directory path.
-	 *
-	 * When a user_id is provided, returns the per-agent subdirectory
-	 * ({base}/agent/{user_id}). When user_id is 0, returns the legacy
-	 * shared directory ({base}/agent) for backward compatibility.
-	 *
-	 * @since 0.37.0 Added $user_id parameter for multi-agent partitioning.
-	 *
-	 * @param int $user_id WordPress user ID. 0 = legacy shared directory.
-	 * @return string Full path to agent directory.
-	 */
-	public function get_agent_directory( int $user_id = 0 ): string {
-		$upload_dir = wp_upload_dir();
-		$base       = trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR;
-
-		if ( 0 < $user_id ) {
-			return "{$base}/agent/{$user_id}";
-		}
-
-		return "{$base}/agent";
-	}
-
-	/**
 	 * Get shared site directory path.
 	 *
 	 * @since 0.36.1
@@ -516,42 +493,6 @@ class DirectoryManager {
 				return false;
 			}
 		}
-		return true;
-	}
-
-	/**
-	 * Ensure the agent directory and its parents are group-writable.
-	 *
-	 * Agent files need to be writable by both the web server user (www-data)
-	 * and the coding agent user (e.g. opencode). This method creates the
-	 * agent directory if needed and sets 0775 permissions on the agent
-	 * directory and its parent (datamachine-files/).
-	 *
-	 * @since 0.32.0
-	 * @since 0.37.0 Added $user_id parameter for multi-agent partitioning.
-	 *
-	 * @param int $user_id WordPress user ID. 0 = legacy shared directory.
-	 * @return bool True if directory exists and permissions were set.
-	 */
-	public function ensure_agent_directory_writable( int $user_id = 0 ): bool {
-		$agent_dir = $this->get_agent_directory( $user_id );
-
-		if ( ! $this->ensure_directory_exists( $agent_dir ) ) {
-			return false;
-		}
-
-		$perms = FilesystemHelper::AGENT_DIR_PERMISSIONS;
-
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod
-		chmod( $agent_dir, $perms );
-
-		// Also set the parent datamachine-files/ directory.
-		$parent = dirname( $agent_dir );
-		if ( is_dir( $parent ) ) {
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod
-			chmod( $parent, $perms );
-		}
-
 		return true;
 	}
 }

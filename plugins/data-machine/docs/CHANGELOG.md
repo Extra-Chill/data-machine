@@ -2,6 +2,13 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.211.0] - 2026-12-01
+
+### Changed
+- delete legacy default-mailbox marker and plaintext queued-email payloads
+- delete legacy flow-schedule bridge and routine migration
+- delete job migrations framework and `wp datamachine migrate`
+
 ## [0.210.2] - 2026-12-01
 
 ### Changed

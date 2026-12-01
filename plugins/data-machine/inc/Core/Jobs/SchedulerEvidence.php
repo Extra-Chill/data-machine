@@ -26,7 +26,6 @@ use DataMachine\Abilities\Engine\PipelineBatchScheduler;
 use DataMachine\Core\DirectJobEnqueuer;
 use DataMachine\Engine\AI\AIConcurrencyBackpressure;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
-use DataMachine\Engine\Scheduling\FlowRoutines;
 use DataMachine\Engine\Tasks\TaskScheduler;
 
 defined( 'ABSPATH' ) || exit;
@@ -75,7 +74,7 @@ final class SchedulerEvidence {
 			AIConcurrencyBackpressure::RESUME_HOOK => array( 'arg' => 'job_id' ),
 			PipelineBatchScheduler::BATCH_HOOK     => array( 'arg' => 'parent_job_id' ),
 			TaskScheduler::BATCH_HOOK              => array( 'arg' => 'parent_job_id' ),
-			FlowRoutines::LEGACY_HOOK              => array(
+			'datamachine_run_flow_now'             => array(
 				'arg'      => 'job_id',
 				'position' => 1,
 			),

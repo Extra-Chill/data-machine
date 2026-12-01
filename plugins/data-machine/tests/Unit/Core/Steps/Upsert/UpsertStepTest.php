@@ -91,9 +91,9 @@ class UpsertStepTest extends WP_UnitTestCase {
 			array(
 				'type'     => 'tool_result',
 				'metadata' => array(
-					'handler_tool' => 'publish_post',
-					'tool_success' => true,
-					'tool_result'  => array(
+					'handler_tool'         => 'publish_post',
+					'tool_success'         => true,
+					'tool_result_envelope' => array(
 						'success' => true,
 					),
 				),

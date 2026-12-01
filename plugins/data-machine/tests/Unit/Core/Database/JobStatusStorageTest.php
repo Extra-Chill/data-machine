@@ -9,8 +9,6 @@ namespace DataMachine\Tests\Unit\Core\Database;
 
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\Jobs\JobStatusMigration;
-use DataMachine\Core\Database\Migrations\JobsStatusReasonBackfill;
-use DataMachine\Core\Database\Migrations\MigrationRunner;
 use DataMachine\Core\JobStatus;
 use WP_UnitTestCase;
 
@@ -71,30 +69,6 @@ class JobStatusStorageTest extends WP_UnitTestCase {
 		ksort( $expected );
 
 		$this->assertSame( $expected, $by_status );
-	}
-
-	public function test_schema_backfill_splits_compound_status_and_preserves_detail(): void {
-		$job_id = $this->create_pending_job( 'Schema backfill' );
-		global $wpdb;
-		$wpdb->update(
-			$wpdb->prefix . Jobs::TABLE_NAME,
-			array(
-				'status'        => 'failed - Exception: timeout - retry exhausted',
-				'status_reason' => null,
-			),
-			array( 'job_id' => $job_id ),
-			array( '%s', null ),
-			array( '%d' )
-		);
-
-		delete_option( JobsStatusReasonBackfill::LEGACY_OPTION );
-		delete_option( JobsStatusReasonBackfill::STATE_OPTION );
-		$result = MigrationRunner::run( 'jobs.status-reason-backfill', 250, true );
-		$this->assertTrue( $result['success'] );
-
-		$row = $this->raw_job_row( $job_id );
-		$this->assertSame( JobStatus::FAILED, $row['status'] );
-		$this->assertSame( 'Exception: timeout - retry exhausted', $row['status_reason'] );
 	}
 
 	public function test_migration_splits_compound_values_including_separator_in_detail(): void {

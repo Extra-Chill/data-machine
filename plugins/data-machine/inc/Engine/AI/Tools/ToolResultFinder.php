@@ -20,9 +20,7 @@ class ToolResultFinder {
 	/**
 	 * Project the stable tool-result data payload from a result packet.
 	 *
-	 * New packets carry both the full execution envelope and projected data.
-	 * Legacy packets overloaded metadata.tool_result, so compatibility remains
-	 * isolated here instead of leaking into every consumer.
+	 * Packets carry both the full execution envelope and projected data.
 	 *
 	 * @param array $entry Tool result packet.
 	 * @return array
@@ -80,10 +78,6 @@ class ToolResultFinder {
 
 		if ( is_array( $metadata['tool_result_envelope'] ?? null ) ) {
 			return $metadata['tool_result_envelope'];
-		}
-
-		if ( is_array( $metadata['tool_result'] ?? null ) ) {
-			return $metadata['tool_result'];
 		}
 
 		if ( is_array( $metadata['tool_result_data'] ?? null ) ) {

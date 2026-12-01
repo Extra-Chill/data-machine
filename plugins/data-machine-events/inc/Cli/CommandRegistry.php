@@ -55,6 +55,10 @@ class CommandRegistry {
 				'file'  => $cli . 'DiceFmTestCommand.php',
 				'class' => DiceFmTestCommand::class,
 			),
+			'data-machine-events test-songkick'           => array(
+				'file'  => $cli . 'SongkickTestCommand.php',
+				'class' => SongkickTestCommand::class,
+			),
 
 			// Settings + venue event lookups.
 			'data-machine-events settings'                => array(

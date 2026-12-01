@@ -1,0 +1,134 @@
+{
+ "data": {
+  "eventListings": {
+   "data": [
+    {
+     "id": "12527846",
+     "listingDate": "2026-12-04T00:00:00.000",
+     "event": {
+      "id": "2527846",
+      "title": "Bijou",
+      "date": "2026-12-04T00:00:00.000",
+      "startTime": "2026-12-04T22:00:00.000",
+      "endTime": "2026-12-05T04:00:00.000",
+      "cost": "15",
+      "content": "As G-House powers forward at a menacing pace, BIJOU is the name on everyone’s lips. Instead of setting the bar for the genre, he only raises it higher. Rather than embracing the standard, he constantly pushes the envelope further with a distinct, robust soundscape all his own.\n\nBIJOU’s show-stopping",
+      "contentUrl": "/events/2527846",
+      "minimumAge": 21,
+      "isTicketed": true,
+      "artists": [
+       {
+        "id": "122854",
+        "name": "Sangarang"
+       },
+       {
+        "id": "152887",
+        "name": "Soluna"
+       }
+      ],
+      "venue": {
+       "id": "207254",
+       "name": "SILO",
+       "address": "90 Scott Ave, East Williamsburg, Brooklyn",
+       "contentUrl": "/clubs/207254",
+       "location": {
+        "latitude": 41,
+        "longitude": -74
+       },
+       "area": {
+        "id": "8",
+        "name": "New York City",
+        "urlName": "newyorkcity",
+        "ianaTimeZone": "America/New_York",
+        "country": {
+         "name": "United States of America",
+         "urlCode": "US"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "12531534",
+     "listingDate": "2026-12-04T00:00:00.000",
+     "event": {
+      "id": "2531534",
+      "title": "Medellin Fridays - Colombian Latin & Reggaeton Party NYC",
+      "date": "2026-12-04T00:00:00.000",
+      "startTime": "2026-12-04T17:00:00.000",
+      "endTime": "2026-12-05T03:00:00.000",
+      "cost": "",
+      "content": "Medellin Fridays - where Colombians party in New York City!\nJoin us at the hottest spot in Lower East Side!\n$8 Margaritas until 8 PM – Come early, stay late for reggaeton!\nFree Hot Dogs all night long!\nLet the rhythm take over your night. See you on the dance floor!\nVIP Bottle Service Available For ",
+      "contentUrl": "/events/2531534",
+      "minimumAge": 21,
+      "isTicketed": true,
+      "artists": [],
+      "venue": {
+       "id": "254498",
+       "name": "San Antonios",
+       "address": "247 Eldridge St, New York, NY 10002, US",
+       "contentUrl": "/clubs/254498",
+       "location": {
+        "latitude": 40.72,
+        "longitude": -73.99
+       },
+       "area": {
+        "id": "8",
+        "name": "New York City",
+        "urlName": "newyorkcity",
+        "ianaTimeZone": "America/New_York",
+        "country": {
+         "name": "United States of America",
+         "urlCode": "US"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "12547700",
+     "listingDate": "2026-12-04T00:00:00.000",
+     "event": {
+      "id": "2547700",
+      "title": "Linska & Guests",
+      "date": "2026-12-04T00:00:00.000",
+      "startTime": "2026-12-04T22:00:00.000",
+      "endTime": "2026-12-05T04:00:00.000",
+      "cost": "",
+      "content": "Linska plays 99 Scott in Brooklyn on Friday, December 4, 2026.\n\nThe London born, Los Angeles based producer has found an audience across tech house and techno with records that put dark, driving production alongside prominent vocals. Her breakout single, “Bad Boy,” passed 15 million streams and reac",
+      "contentUrl": "/events/2547700",
+      "minimumAge": 21,
+      "isTicketed": false,
+      "artists": [
+       {
+        "id": "154215",
+        "name": "Linska"
+       }
+      ],
+      "venue": {
+       "id": "103503",
+       "name": "99 Scott Ave",
+       "address": "99 Scott Ave, Brooklyn, NY 11237",
+       "contentUrl": "/clubs/103503",
+       "location": {
+        "latitude": 40.710505,
+        "longitude": -73.923656
+       },
+       "area": {
+        "id": "8",
+        "name": "New York City",
+        "urlName": "newyorkcity",
+        "ianaTimeZone": "America/New_York",
+        "country": {
+         "name": "United States of America",
+         "urlCode": "US"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "totalResults": 121
+  }
+ }
+}
