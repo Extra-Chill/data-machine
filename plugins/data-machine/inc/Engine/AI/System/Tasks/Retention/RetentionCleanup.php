@@ -1076,8 +1076,8 @@ class RetentionCleanup {
 
 	public static function cleanupProcessedItems(): array {
 		$max_age_days = self::processedItemsMaxAgeDays();
-		$deleted      = ( new ProcessedItems() )->delete_old_processed_items( $max_age_days );
-		$deleted      = false !== $deleted ? (int) $deleted : 0;
+		$processed    = new ProcessedItems();
+		$deleted      = (int) $processed->delete_old_processed_items( $max_age_days ) + (int) $processed->delete_expired_claims();
 
 		if ( $deleted > 0 ) {
 			self::log(

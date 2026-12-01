@@ -597,20 +597,6 @@ class ProcessedItems extends BaseRepository {
 	}
 
 	/**
-	 * Atomically claim a source item for in-flight processing.
-	 *
-	 * @param string $flow_step_id     Flow step ID.
-	 * @param string $source_type      Source type.
-	 * @param string $item_identifier  Unique item identifier.
-	 * @param int    $job_id           Job creating the claim.
-	 * @param int    $ttl_seconds      Claim TTL in seconds.
-	 * @return bool True when this caller owns the claim; false when already processed or actively claimed.
-	 */
-	public function claim_item( string $flow_step_id, string $source_type, string $item_identifier, int $job_id, int $ttl_seconds = self::DEFAULT_CLAIM_TTL_SECONDS ): bool {
-		return false !== $this->claim_item_owned( $flow_step_id, $source_type, $item_identifier, $job_id, $ttl_seconds );
-	}
-
-	/**
 	 * Atomically claim a source identity and return its ownership token.
 	 *
 	 * The first argument is an identity scope. Existing callers use their flow
@@ -804,43 +790,6 @@ class ProcessedItems extends BaseRepository {
 
 		// A renewal in the same second may be a no-op after the ownership lock.
 		return false !== $updated;
-	}
-
-	/**
-	 * Complete a descriptor-less claim while the completing job still owns it.
-	 *
-	 * Reacquisition replaces job_id, so a stale legacy completion cannot mutate
-	 * a token-owned replacement generation.
-	 *
-	 * @param string $flow_step_id    Flow step identity scope.
-	 * @param string $source_type     Source type.
-	 * @param string $item_identifier Unique item identifier.
-	 * @param int    $job_id          Completing legacy job ID.
-	 * @return int|false Number of completed claims, or false on error.
-	 */
-	public function complete_claim_for_job( string $flow_step_id, string $source_type, string $item_identifier, int $job_id ): int|false {
-		if ( 1 > $job_id ) {
-			return false;
-		}
-
-		$now = current_time( 'mysql', true );
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Table identifier uses %i; all values use typed placeholders.
-		$query = $this->wpdb->prepare(
-			'UPDATE %i SET status = %s, processed_timestamp = %s, claim_expires_at = NULL, claim_token = NULL WHERE flow_step_id = %s AND source_type = %s AND item_identifier = %s AND job_id = %d AND status = %s',
-			$this->table_name,
-			self::STATUS_PROCESSED,
-			$now,
-			$flow_step_id,
-			$source_type,
-			$item_identifier,
-			$job_id,
-			self::STATUS_CLAIMED
-		);
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Dynamic identifier is prepared with %i; every value uses a typed placeholder.
-		$result = $this->wpdb->query( $query );
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
-		return false === $result ? false : (int) $result;
 	}
 
 	/**
@@ -1084,10 +1033,7 @@ class ProcessedItems extends BaseRepository {
 	}
 
 	/**
-	 * Delete expired legacy claims that have no ownership generation.
-	 *
-	 * Token-owned rows remain available for either completion by the current
-	 * generation or atomic takeover by a replacement generation.
+	 * Delete every in-flight claim whose claim_expires_at has passed.
 	 *
 	 * @return int|false Number of rows deleted, or false on error.
 	 */
@@ -1098,7 +1044,7 @@ class ProcessedItems extends BaseRepository {
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Prepared with %i table placeholder.
 		$result = $this->wpdb->query(
 			$this->wpdb->prepare(
-				'DELETE FROM %i WHERE status = %s AND claim_token IS NULL AND claim_expires_at IS NOT NULL AND claim_expires_at <= %s',
+				'DELETE FROM %i WHERE status = %s AND claim_expires_at IS NOT NULL AND claim_expires_at <= %s',
 				$this->table_name,
 				self::STATUS_CLAIMED,
 				$now

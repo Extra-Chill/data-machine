@@ -257,7 +257,7 @@ class ProcessedItemsTest extends WP_UnitTestCase {
 
 		$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'claim-existing', 10 );
 
-		$this->assertTrue( $this->db->claim_item( $this->flow_step_id, $this->source_type, 'claim-existing', 11 ) );
+		$this->assertIsString( $this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'claim-existing', 11 ) );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		$row = $wpdb->get_row(
@@ -277,8 +277,37 @@ class ProcessedItemsTest extends WP_UnitTestCase {
 	}
 
 	public function test_claim_item_does_not_steal_active_claim(): void {
-		$this->assertTrue( $this->db->claim_item( $this->flow_step_id, $this->source_type, 'active-claim', 10 ) );
-		$this->assertFalse( $this->db->claim_item( $this->flow_step_id, $this->source_type, 'active-claim', 11 ) );
+		$this->assertIsString( $this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'active-claim', 10 ) );
+		$this->assertFalse( $this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'active-claim', 11 ) );
+	}
+
+	public function test_delete_expired_claims_sweeps_rows_regardless_of_claim_token(): void {
+		global $wpdb;
+
+		$this->owned_claim( 'expired-owned', 12 );
+		$this->owned_claim( 'expired-tokenless', 13 );
+		$this->owned_claim( 'active-owned', 14 );
+		foreach ( array( 'expired-owned' => 'token', 'expired-tokenless' => null ) as $identifier => $token ) {
+			$data = array( 'claim_expires_at' => gmdate( 'Y-m-d H:i:s', time() - 60 ) );
+			if ( null === $token ) {
+				$data['claim_token'] = null;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update(
+				$this->db->get_table_name(),
+				$data,
+				array(
+					'flow_step_id'    => $this->flow_step_id,
+					'source_type'     => $this->source_type,
+					'item_identifier' => $identifier,
+				)
+			);
+		}
+
+		$this->assertSame( 2, $this->db->delete_expired_claims() );
+		$this->assertNull( $this->row( 'expired-owned' ) );
+		$this->assertNull( $this->row( 'expired-tokenless' ) );
+		$this->assertSame( ProcessedItems::STATUS_CLAIMED, $this->row( 'active-owned' )['status'] );
 	}
 
 	public function test_deferral_count_persists_across_source_reappearance_and_same_job_is_idempotent(): void {
