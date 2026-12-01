@@ -23,8 +23,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 class EmailAuth extends BaseAuthProvider {
 	public const OPERATIONS = array( 'read', 'search', 'draft', 'send', 'reply', 'organize', 'delete', 'unsubscribe' );
 
+	public const PROVIDER_SLUG = 'email_imap';
+
+	/** Mailbox secrets encrypted at rest, beyond the base list. */
+	public const SECRET_FIELDS = array( 'imap_password', 'smtp_password' );
+
 	public function __construct() {
-		parent::__construct( 'email_imap' );
+		parent::__construct( self::PROVIDER_SLUG );
 	}
 
 	/**
@@ -87,7 +92,7 @@ class EmailAuth extends BaseAuthProvider {
 	}
 
 	protected function get_encrypted_fields(): array {
-		return array_values( array_unique( array_merge( parent::get_encrypted_fields(), array( 'imap_password', 'smtp_password' ) ) ) );
+		return array_values( array_unique( array_merge( parent::get_encrypted_fields(), self::SECRET_FIELDS ) ) );
 	}
 
 	public function strip_auth_config_secrets( array $handler_config ): array {

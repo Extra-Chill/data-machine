@@ -307,8 +307,10 @@ not someone "calling" the agent right now).
 
 Existing installs need no action. The legacy site-wide flow
 (`get_account()` / `save_account()` without a context arg) continues to
-work unchanged. Tokens stored before the encryption-at-rest feature landed
-in v0.88.0 are lazy-migrated on next save. Per-user storage activates only
+work unchanged. Secret fields must be stored as fingerprinted
+`dm:enc:v1:` envelopes; a plaintext or fingerprint-less value reads as null
+with a decryption error, and the wake briefing credential audit reports it.
+Re-authenticate the connection to store it encrypted. Per-user storage activates only
 when callers opt in via `get_account_for_user( $user_id )` or by setting
 `calling_user_id > 0` in the payload.
 
