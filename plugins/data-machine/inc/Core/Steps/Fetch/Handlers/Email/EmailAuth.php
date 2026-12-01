@@ -90,6 +90,10 @@ class EmailAuth extends BaseAuthProvider {
 			&& ! empty( $config['imap_password'] );
 	}
 
+	protected function get_encrypted_fields(): array {
+		return array_values( array_unique( array_merge( parent::get_encrypted_fields(), self::SECRET_FIELDS ) ) );
+	}
+
 	public function strip_auth_config_secrets( array $handler_config ): array {
 		foreach ( array( 'imap_host', 'imap_port', 'imap_encryption', 'imap_user', 'imap_password', 'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_user', 'smtp_password' ) as $field ) {
 			unset( $handler_config[ $field ] );
