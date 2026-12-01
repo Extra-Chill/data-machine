@@ -38,8 +38,8 @@ class WordPressLifecycleTest extends WP_UnitTestCase {
 
 		$handlers = apply_filters( 'datamachine_handlers', array(), 'event_import' );
 		$this->assertSame(
-			array( 'dice_fm', 'event_flyer', 'resident_advisor', 'single_recurring', 'ticketmaster', 'universal_web_scraper' ),
-			array_values( array_intersect( array( 'dice_fm', 'event_flyer', 'resident_advisor', 'single_recurring', 'ticketmaster', 'universal_web_scraper' ), array_keys( $handlers ) ) )
+			array( 'axs', 'dice_fm', 'event_flyer', 'resident_advisor', 'single_recurring', 'ticketmaster', 'universal_web_scraper' ),
+			array_values( array_intersect( array( 'axs', 'dice_fm', 'event_flyer', 'resident_advisor', 'single_recurring', 'ticketmaster', 'universal_web_scraper' ), array_keys( $handlers ) ) )
 		);
 	}
 
