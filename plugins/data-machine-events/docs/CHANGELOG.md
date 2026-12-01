@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.98.1] - 2026-12-01
+
+### Fixed
+- parse See Tickets entity-encoded JSON-LD and relative event URLs
+
 ## [0.98.0] - 2026-12-01
 
 ### Added
