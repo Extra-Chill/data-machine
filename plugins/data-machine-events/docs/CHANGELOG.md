@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.99.0] - 2026-12-01
+
+### Added
+- authenticated residential proxy egress for blocked event sources
+
 ## [0.98.1] - 2026-12-01
 
 ### Fixed
