@@ -132,11 +132,11 @@ assert_action_scheduler_group_contains( 'actionscheduler_groups', $group_src, 'c
 assert_action_scheduler_group_contains( 'wp_insert_term( $group, $taxonomy', $group_src, 'legacy post-store group storage creates missing action-group term' );
 
 $ensure_pos = strpos( $drain_src, 'GroupRegistrar::ensureDataMachineGroup()' );
-$claim_pos  = strpos( $drain_src, 'stake_claim( $claim_size, null, $hooks ?? array(), self::GROUP )' );
+$claim_pos  = strpos( $drain_src, 'new WP_Agent_Workflow_Scoped_Drain()' );
 
 assert_action_scheduler_group_true( false !== $ensure_pos, 'drain defensively ensures AS group before claiming' );
-assert_action_scheduler_group_true( false !== $claim_pos, 'drain stakes a group-scoped claim' );
-assert_action_scheduler_group_true( $ensure_pos < $claim_pos, 'drain ensures group before staking group claim' );
+assert_action_scheduler_group_true( false !== $claim_pos, 'drain delegates group-scoped claims to the Agents API scoped drain' );
+assert_action_scheduler_group_true( $ensure_pos < $claim_pos, 'drain ensures group before the scoped drain claims' );
 
 \DataMachine\Core\ActionScheduler\GroupRegistrar::ensureDataMachineGroup();
 
