@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.210.0] - 2026-12-01
+
+### Changed
+- retire datamachine/v1 execute, analytics and users routes
+
 ## [0.209.5] - 2026-11-30
 
 ### Changed
