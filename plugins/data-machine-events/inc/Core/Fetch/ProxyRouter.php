@@ -50,7 +50,7 @@ class ProxyRouter {
 	 * without `proxy_hosts` never touch `http_api_curl`.
 	 *
 	 * @param mixed  $args Request args.
-	 * @param string $url  Request URL.
+	 * @param mixed  $url  Request URL.
 	 * @return mixed
 	 */
 	public static function filterRequestArgs( $args, $url ) {

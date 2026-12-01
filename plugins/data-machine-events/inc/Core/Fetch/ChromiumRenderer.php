@@ -245,7 +245,7 @@ class ChromiumRenderer implements HeadlessRenderer {
 	private function run( array $command, int $timeout, ?LocalProxyForwarder $forwarder ): array {
 		$pipes   = array();
 		$process = proc_open( // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found, WordPress.PHP.DiscouragedPHPFunctions.system_calls_proc_open -- Headless browser render is an explicit, opt-in tier.
-			$command,
+			array_values( $command ),
 			array(
 				0 => array( 'pipe', 'r' ),
 				1 => array( 'pipe', 'w' ),

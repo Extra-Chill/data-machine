@@ -951,7 +951,7 @@ class UniversalWebScraper extends EventImportHandler {
 			)
 		);
 
-		$this->fetch_tiers[ $url ] = $fetch['success'] ? (string) $fetch['tier'] : ( $fetch['blocked'] ? 'bot_blocked' : 'failed' );
+		$this->fetch_tiers[ $url ]     = $fetch['success'] ? (string) $fetch['tier'] : ( $fetch['blocked'] ? 'bot_blocked' : 'failed' );
 		$this->fetch_via_proxy[ $url ] = ! empty( $fetch['via_proxy'] );
 		$context->storeEngineData(
 			array(

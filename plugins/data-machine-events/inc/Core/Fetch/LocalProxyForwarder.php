@@ -57,7 +57,7 @@ class LocalProxyForwarder {
 	/**
 	 * Open connections.
 	 *
-	 * @var array<int, array{client: resource, remote: resource|null, state: string, head: string, to_client: string, to_remote: string, client_eof: bool, remote_eof: bool}>
+	 * @var array<int, array<string, mixed>> Keys: client, remote, state, head, to_client, to_remote, client_eof, remote_eof.
 	 */
 	private array $conns = array();
 
@@ -76,7 +76,7 @@ class LocalProxyForwarder {
 
 		$scheme = strtolower( (string) ( $parts['scheme'] ?? 'http' ) );
 		if ( ! self::supportsScheme( $scheme ) ) {
-			throw new \InvalidArgumentException( sprintf( 'Unsupported proxy scheme for headless forwarding: %s', $scheme ) );
+			throw new \InvalidArgumentException( esc_html( sprintf( 'Unsupported proxy scheme for headless forwarding: %s', $scheme ) ) );
 		}
 
 		$this->scheme          = $scheme;
@@ -499,12 +499,14 @@ class LocalProxyForwarder {
 	 */
 	private static function readExactly( $socket, int $length ): ?string {
 		$data = '';
-		while ( strlen( $data ) < $length ) {
-			$chunk = fread( $socket, $length - strlen( $data ) );
+		$have = 0;
+		while ( $have < $length ) {
+			$chunk = fread( $socket, max( 1, $length - $have ) );
 			if ( false === $chunk || '' === $chunk ) {
 				return null;
 			}
 			$data .= $chunk;
+			$have += strlen( $chunk );
 		}
 
 		return $data;
