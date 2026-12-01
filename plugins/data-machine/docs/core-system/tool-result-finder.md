@@ -24,7 +24,7 @@ Data Packet Array Flow:
 │  Each entry may have:                               │
 │  • type: 'tool_result' or 'ai_handler_complete'    │
 │  • metadata.handler_tool: 'twitter', 'wordpress'   │
-│  • metadata.tool_result: {success, data, error}    │
+│  • metadata.tool_result_envelope: {success, data}  │
 └─────────────────────────────────────────────────────┘
                         │
                         ▼
@@ -73,7 +73,7 @@ $data = [
         'metadata' => [
             'handler_tool' => 'wordpress_update',
             'tool_name' => 'wordpress_update',
-            'tool_result' => [
+            'tool_result_envelope' => [
                 'success' => true,
                 'data' => [
                     'updated_id' => 123,
@@ -89,7 +89,7 @@ $data = [
 $result = ToolResultFinder::findHandlerResult($data, 'wordpress_update');
 
 if ($result) {
-    $tool_result = $result['metadata']['tool_result'] ?? [];
+    $tool_result = $result['metadata']['tool_result_envelope'] ?? [];
     $success = $tool_result['success'] ?? false;
     $updated_id = $tool_result['data']['updated_id'] ?? null;
 
@@ -146,7 +146,7 @@ While Publish steps currently don't use ToolResultFinder (they execute tools dir
 $tool_result = ToolResultFinder::findHandlerResult($data, 'twitter');
 
 if ($tool_result) {
-    $tweet_url = $tool_result['metadata']['tool_result']['data']['url'] ?? null;
+    $tweet_url = $tool_result['metadata']['tool_result_envelope']['data']['url'] ?? null;
     // Use tweet URL for logging or follow-up actions
 }
 ```
@@ -162,7 +162,7 @@ $data = [
         'metadata' => [
             'handler_tool' => 'wordpress_update',  // Handler slug
             'tool_name' => 'wordpress_update',     // Tool name
-            'tool_result' => [                     // Tool execution result
+            'tool_result_envelope' => [            // Tool execution result
                 'success' => true,
                 'data' => [
                     'updated_id' => 123,
@@ -195,7 +195,7 @@ Standard tool execution result from AI step:
     'metadata' => [
         'handler_tool' => 'twitter',
         'tool_name' => 'twitter_publish',
-        'tool_result' => [
+        'tool_result_envelope' => [
             'success' => true,
             'data' => ['id' => '123', 'url' => 'https://twitter.com/user/status/123'],
             'tool_name' => 'twitter_publish'
@@ -215,7 +215,7 @@ Legacy format for handler completion:
     'type' => 'ai_handler_complete',
     'metadata' => [
         'handler_tool' => 'wordpress',
-        'tool_result' => [
+        'tool_result_envelope' => [
             'success' => true,
             'data' => ['id' => 456, 'url' => 'https://example.com/post-456/']
         ]

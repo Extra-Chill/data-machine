@@ -2,6 +2,13 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.95.0] - 2026-12-01
+
+### Added
+- add AXS event import handler
+- add Songkick listing import handler
+- add Resident Advisor GraphQL event import handler
+
 ## [0.94.3] - 2026-11-30
 
 ### Changed

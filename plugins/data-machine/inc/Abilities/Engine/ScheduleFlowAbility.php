@@ -180,7 +180,7 @@ class ScheduleFlowAbility {
 					array(
 						'hook'     => FlowRoutines::ONE_TIME_HOOK,
 						'args'     => array( 'flow_id' => $flow_id ),
-						'group'    => FlowRoutines::LEGACY_GROUP,
+						'group'    => FlowRoutines::ONE_TIME_GROUP,
 						'status'   => 'pending',
 						'per_page' => 1,
 					),

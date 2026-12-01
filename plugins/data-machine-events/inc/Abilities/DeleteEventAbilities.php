@@ -335,7 +335,7 @@ class DeleteEventAbilities {
 					EventIdentifierGenerator::generateLegacy( $post->post_title, $date, $venue ),
 				)
 			);
-			foreach ( array( 'dice_fm', 'universal_web_scraper', 'single_recurring', 'event_flyer', 'ticketmaster' ) as $source ) {
+			foreach ( array( 'dice_fm', 'axs', 'universal_web_scraper', 'single_recurring', 'event_flyer', 'ticketmaster' ) as $source ) {
 				foreach ( $identifiers as $identifier ) {
 					EventOwnership::linkSourceIdentity( (int) $post->ID, hash( 'sha256', $source . "\0" . $identifier ) );
 				}

@@ -177,8 +177,8 @@ $agent = array(
 	'owner_id'     => 1,
 	'site_scope'   => 7,
 	'agent_config' => array(
-		'provider'                => 'openai',
-		'model'                   => 'gpt-5.5',
+		'default_provider'        => 'openai',
+		'default_model'           => 'gpt-5.5',
 		'tool_policy'             => array( 'allow' => array( 'datamachine/search' ) ),
 		'example_extension'       => array( 'graph' => array( 'enabled' => true ) ),
 		'example'                 => array(
@@ -251,8 +251,8 @@ foreach ( array( 'share', 'backup', 'fork' ) as $profile ) {
 		export_config_assert( "{$profile} omits tracking-excluded plugin config", ! isset( $config['plugin_runtime'] ) );
 	}
 	export_config_assert( "{$profile} honors explicit backup-private exclusion", ! isset( $config['backup_private'] ) );
-	export_config_assert_equals( "{$profile} keeps normalized provider", 'openai', $config['default_provider'] ?? null );
-	export_config_assert_equals( "{$profile} keeps normalized model", 'gpt-5.5', $config['default_model'] ?? null );
+	export_config_assert_equals( "{$profile} keeps default provider", 'openai', $config['default_provider'] ?? null );
+	export_config_assert_equals( "{$profile} keeps default model", 'gpt-5.5', $config['default_model'] ?? null );
 	export_config_assert_equals( "{$profile} keeps tool policy", array( 'datamachine/search' ), $config['tool_policy']['allow'] ?? null );
 	export_config_assert_equals( "{$profile} keeps plugin bundle-owned policy", true, $config['example_extension']['graph']['enabled'] ?? null );
 	export_config_assert_equals( "{$profile} keeps site scope", 7, $round_trip['agent']['site_scope'] ?? null );

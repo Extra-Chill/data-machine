@@ -30,7 +30,7 @@ Data Machine Events brings full-featured event management to WordPress:
 |----------|----------|
 | **Ticketing** | Ticketmaster, Eventbrite, AEG/AXS, Prekindle, Freshtix |
 | **Calendars** | ICS, Google Calendar (Embedded), Timely |
-| **Platforms** | Dice FM, DoStuff Media, OpenDate, Red Rocks |
+| **Platforms** | Dice FM, Resident Advisor, Songkick, DoStuff Media, OpenDate, Red Rocks |
 | **Universal** | Web Scraper (auto-detects 10+ site types) |
 
 The Universal Web Scraper handles Squarespace, Wix, WordPress (Tribe), Bandzoogle, and more with automatic pagination.

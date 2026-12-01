@@ -83,7 +83,7 @@ namespace {
 		$result = $ability->execute( array( 'flow_id' => $id, 'interval_or_timestamp' => (string) $timestamp ) );
 		check( is_array( $result ) && $result['success'] && 'one_time' === $result['schedule_type'], 'Ability must report a one-time run' );
 		check( Flows::$configs[$id] === $config, 'Delayed run must preserve all scheduling config' );
-		check( $GLOBALS['actions'][$result['action_id']] === array( 'timestamp' => $timestamp, 'hook' => FlowRoutines::ONE_TIME_HOOK, 'args' => array( 'flow_id' => $id ), 'group' => FlowRoutines::LEGACY_GROUP ), 'Returned action must use the engine bridge contract at T' );
+		check( $GLOBALS['actions'][$result['action_id']] === array( 'timestamp' => $timestamp, 'hook' => FlowRoutines::ONE_TIME_HOOK, 'args' => array( 'flow_id' => $id ), 'group' => FlowRoutines::ONE_TIME_GROUP ), 'Returned action must use the engine bridge contract at T' );
 		unset( $GLOBALS['actions'][$result['action_id']] ); // Single action consumed.
 		JobCompleteHandler::handle( $id, 'completed' );
 		check( Flows::$configs[$id] === $config, 'Completion must preserve recurring config' );

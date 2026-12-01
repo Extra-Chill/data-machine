@@ -3,8 +3,8 @@
  * Jobs::create_table() must not ALTER, SELECT, or UPDATE existing job rows.
  *
  * The 2026-09-19 outage was Jobs::backfill_status_reason_column() walking
- * 1.25M rows on every web init. Schema repairs belong to MigrationRunner
- * and operator CLI, not create_table().
+ * 1.25M rows on every web init. Schema repairs belong to named operator CLI
+ * commands, not create_table().
  */
 
 $jobs_path = dirname( __DIR__ ) . '/inc/Core/Database/Jobs/Jobs.php';
@@ -35,14 +35,6 @@ if ( preg_match( '/create_table\(\)[^{]*\{.*ALTER TABLE/s', $jobs ) ) {
 	++$failed;
 } else {
 	echo "PASS: Jobs::create_table has no ALTER TABLE\n";
-}
-
-$runner = dirname( __DIR__ ) . '/inc/Core/Database/Migrations/MigrationRunner.php';
-if ( ! is_file( $runner ) ) {
-	fwrite( STDERR, "FAIL: MigrationRunner.php missing\n" );
-	++$failed;
-} else {
-	echo "PASS: MigrationRunner.php exists\n";
 }
 
 exit( $failed > 0 ? 1 : 0 );

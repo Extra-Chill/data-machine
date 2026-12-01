@@ -413,10 +413,10 @@ class SendEmailQueuedAbility {
 	/**
 	 * Worker callback — runs when Action Scheduler dispatches the hook.
 	 *
-	 * Calls `datamachine/send-email` with the payload. On failure, re-enqueues
+	 * Loads the encrypted payload for the stored reference and calls `datamachine/send-email`. On failure, re-enqueues
 	 * a retry with a 5-minute delay, up to MAX_ATTEMPTS total attempts.
 	 *
-	 * @param mixed $payload Send-email payload (includes `_attempt`).
+	 * @param mixed $payload Compact stored-payload reference.
 	 * @return void
 	 */
 	public function runWorker( $payload ): void {
@@ -430,44 +430,38 @@ class SendEmailQueuedAbility {
 			return;
 		}
 
-		if ( array_key_exists( self::REFERENCE_KEY, $payload ) ) {
-			$reference_id = $this->validatePayloadReference( $payload );
-			if ( is_wp_error( $reference_id ) ) {
-				$this->deleteReferencedOptionByShape( $payload );
-				do_action( 'datamachine_log', 'error', 'Email worker: stored payload reference rejected', array( 'reason' => $reference_id->get_error_code() ) );
-				return;
-			}
-
-			if ( ! $this->acquireReferenceLock( $reference_id ) ) {
-				do_action( 'datamachine_log', 'warning', 'Email worker: payload dispatch already active', array( 'reason' => 'email_queue_dispatch_locked' ) );
-				return;
-			}
-
-			try {
-				// Re-read only after acquiring the lock. A prior worker may have sent
-				// and deleted the option while this worker waited.
-				$envelope = get_option( $this->payloadOptionName( $reference_id ), null );
-				if ( ! is_array( $envelope ) ) {
-					do_action( 'datamachine_log', 'error', 'Email worker: stored payload unavailable', array( 'reason' => 'email_queue_payload_missing' ) );
-					return;
-				}
-
-				$decrypted = $this->decryptQueuedPayload( $envelope, $reference_id );
-				if ( is_wp_error( $decrypted ) ) {
-					$this->deleteStoredPayload( $payload );
-					do_action( 'datamachine_log', 'error', 'Email worker: stored payload rejected', array( 'reason' => $decrypted->get_error_code() ) );
-					return;
-				}
-
-				$this->dispatchPayload( $decrypted, $payload );
-			} finally {
-				$this->releaseReferenceLock( $reference_id );
-			}
+		$reference_id = $this->validatePayloadReference( $payload );
+		if ( is_wp_error( $reference_id ) ) {
+			$this->deleteReferencedOptionByShape( $payload );
+			do_action( 'datamachine_log', 'error', 'Email worker: stored payload reference rejected', array( 'reason' => $reference_id->get_error_code() ) );
 			return;
 		}
 
-		// Already-persisted legacy Action Scheduler jobs carry plaintext arrays.
-		$this->dispatchPayload( $payload, null );
+		if ( ! $this->acquireReferenceLock( $reference_id ) ) {
+			do_action( 'datamachine_log', 'warning', 'Email worker: payload dispatch already active', array( 'reason' => 'email_queue_dispatch_locked' ) );
+			return;
+		}
+
+		try {
+			// Re-read only after acquiring the lock. A prior worker may have sent
+			// and deleted the option while this worker waited.
+			$envelope = get_option( $this->payloadOptionName( $reference_id ), null );
+			if ( ! is_array( $envelope ) ) {
+				do_action( 'datamachine_log', 'error', 'Email worker: stored payload unavailable', array( 'reason' => 'email_queue_payload_missing' ) );
+				return;
+			}
+
+			$decrypted = $this->decryptQueuedPayload( $envelope, $reference_id );
+			if ( is_wp_error( $decrypted ) ) {
+				$this->deleteStoredPayload( $payload );
+				do_action( 'datamachine_log', 'error', 'Email worker: stored payload rejected', array( 'reason' => $decrypted->get_error_code() ) );
+				return;
+			}
+
+			$this->dispatchPayload( $decrypted, $payload );
+		} finally {
+			$this->releaseReferenceLock( $reference_id );
+		}
 	}
 
 	/**
@@ -506,9 +500,9 @@ class SendEmailQueuedAbility {
 	}
 
 	/**
-	 * Verify authorization and dispatch one decrypted or legacy payload.
+	 * Verify authorization and dispatch one decrypted payload.
 	 */
-	private function dispatchPayload( array $payload, ?array $reference ): void {
+	private function dispatchPayload( array $payload, array $reference ): void {
 
 		$attempt = isset( $payload['_attempt'] ) ? max( 1, (int) $payload['_attempt'] ) : 1;
 		$grant   = $this->verifyMailboxGrant( $payload );
@@ -569,8 +563,7 @@ class SendEmailQueuedAbility {
 		// Re-enqueue with backoff. Bump the attempt counter on the payload.
 		$payload['_attempt'] = $attempt + 1;
 		$retry_at            = time() + self::RETRY_BACKOFF_SECONDS;
-		$created_retry_store = null === $reference;
-		$retry_reference     = $created_retry_store ? $this->storeQueuedPayload( $payload ) : $this->replaceStoredPayload( $reference, $payload );
+		$retry_reference     = $this->replaceStoredPayload( $reference, $payload );
 		if ( is_wp_error( $retry_reference ) ) {
 			$this->deleteStoredPayload( $reference );
 			do_action(
@@ -581,12 +574,6 @@ class SendEmailQueuedAbility {
 			);
 			return;
 		}
-		if ( $created_retry_store && ! $this->schedulePayloadCleanup( $retry_reference, $retry_at ) ) {
-			$this->deleteStoredPayload( $retry_reference );
-			do_action( 'datamachine_log', 'error', 'Email worker: retry payload cleanup scheduling failed', array( 'attempt' => $attempt ) );
-			return;
-		}
-
 		try {
 			$retry_action_id = as_schedule_single_action( $retry_at, self::WORKER_HOOK, array( $retry_reference ), self::GROUP );
 		} catch ( \Throwable ) {
