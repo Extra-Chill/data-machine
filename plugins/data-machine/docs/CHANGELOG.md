@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.210.1] - 2026-12-01
+
+### Changed
+- delete unused external-token REST routes
+- remove duplicate datamachine/v1/actions REST routes in favor of abilities
+
 ## [0.210.0] - 2026-12-01
 
 ### Changed
