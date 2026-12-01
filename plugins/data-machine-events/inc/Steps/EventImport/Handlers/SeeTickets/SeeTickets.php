@@ -509,7 +509,8 @@ class SeeTickets extends EventImportHandler {
 		} elseif ( preg_match( '/(Z|[+-]\d{2}:?\d{2})$/i', $value ) ) {
 			$parsed = $this->parseDateTimeUtc( $value, $timezone );
 		} else {
-			$parts  = preg_split( '/[T ]/', $value, 2 ) ?: array( $value );
+			$parts  = preg_split( '/[T ]/', $value, 2 );
+			$parts  = false === $parts ? array( $value ) : $parts;
 			$parsed = $this->parseDateTimeLocal( $parts[0], substr( (string) ( $parts[1] ?? '' ), 0, 5 ), $timezone );
 		}
 
@@ -559,7 +560,8 @@ class SeeTickets extends EventImportHandler {
 	 */
 	public static function parseListingUrls( string $raw ): array {
 		$urls = array();
-		foreach ( preg_split( '/[\s,]+/', $raw ) ?: array() as $candidate ) {
+		$candidates = preg_split( '/[\s,]+/', $raw );
+		foreach ( false === $candidates ? array() : $candidates as $candidate ) {
 			$candidate = trim( $candidate );
 			if ( '' === $candidate ) {
 				continue;
