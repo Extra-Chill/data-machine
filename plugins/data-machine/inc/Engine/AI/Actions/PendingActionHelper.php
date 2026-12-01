@@ -173,7 +173,7 @@ class PendingActionHelper {
 		);
 
 		$instruction = sprintf(
-			'This action is staged for human approval and has not been applied. Report the preview and stop; do not retry the action. A human resolves it through the agents/resolve-pending-action ability (REST POST /datamachine/v1/actions/resolve or wp datamachine pending-actions accept|reject) with action_id "%s".',
+			'This action is staged for human approval and has not been applied. Report the preview and stop; do not retry the action. A human resolves it through the agents/resolve-pending-action ability (REST /wp-abilities/v1 or wp datamachine pending-actions accept|reject) with action_id "%s".',
 			$action_id
 		);
 

@@ -125,9 +125,8 @@ foreach ( array( 'datamachine/list-pending-actions', 'datamachine/get-pending-ac
 foreach ( array( 'agents_list_pending_actions', 'agents_get_pending_action', 'agents_summary_pending_actions' ) as $canonical_callback ) {
 	datamachine_pending_actions_assert( str_contains( $inspection_source, $canonical_callback ), 'Data Machine pending-action alias delegates to Agents API ' . $canonical_callback, $failures, $passes );
 }
-foreach ( array( '/actions', '/actions/(?P<action_id>', '/actions/summary' ) as $route ) {
-	datamachine_pending_actions_assert( str_contains( $inspection_source, $route ), $route . ' REST route is registered', $failures, $passes );
-}
+datamachine_pending_actions_assert( str_contains( $inspection_source, "'show_in_rest' => true" ), 'pending-action inspection abilities are exposed through /wp-abilities/v1', $failures, $passes );
+datamachine_pending_actions_assert( ! str_contains( $inspection_source, 'register_rest_route' ) && ! str_contains( $inspection_source, 'rest_api_init' ), 'duplicate datamachine/v1/actions inspection REST routes are not registered', $failures, $passes );
 datamachine_pending_actions_assert( str_contains( $cli_bootstrap, 'datamachine pending-actions' ), 'pending-actions CLI command is registered', $failures, $passes );
 datamachine_pending_actions_assert( str_contains( $cli_command_source, 'public function list' ) && str_contains( $cli_command_source, 'public function get' ) && str_contains( $cli_command_source, 'public function summary' ), 'CLI exposes list/get/summary subcommands', $failures, $passes );
 foreach ( array( 'agents_list_pending_actions', 'agents_get_pending_action', 'agents_summary_pending_actions' ) as $canonical_callback ) {
@@ -141,7 +140,8 @@ datamachine_pending_actions_assert( str_contains( $resolver_source, 'datamachine
 datamachine_pending_actions_assert( str_contains( $resolver_source, 'can_resolve_pending_action' ) && str_contains( $resolver_source, 'handle_pending_action( $pending_action, $decision' ), 'Agents API handler permission and apply contracts are used through the existing handler filter', $failures, $passes );
 datamachine_pending_actions_assert( str_contains( $resolver_source, 'agents_resolve_pending_action' ), 'Data Machine delegates through canonical Agents API resolution', $failures, $passes );
 datamachine_pending_actions_assert( ! str_contains( $resolver_source, "'datamachine/resolve-pending-action'" ) && ! str_contains( $resolver_source, 'execute_legacy_alias' ), 'deprecated resolver alias is not registered', $failures, $passes );
-datamachine_pending_actions_assert( str_contains( $plugin_source, 'ResolvePendingActionAbility()' ), 'Data Machine REST resolver adapter remains registered', $failures, $passes );
+datamachine_pending_actions_assert( ! str_contains( $resolver_source, 'register_rest_route' ) && ! str_contains( $resolver_source, 'rest_api_init' ), 'duplicate datamachine/v1/actions/resolve REST route is not registered (agents/resolve-pending-action is canonical)', $failures, $passes );
+datamachine_pending_actions_assert( str_contains( datamachine_pending_actions_source( 'inc/Core/Bootstrap/HostIntegrationServiceProvider.php' ), 'ResolvePendingActionAbility::adapter()' ), 'Data Machine resolver adapter remains wired into Agents API', $failures, $passes );
 datamachine_pending_actions_assert( str_contains( $resolver_adapter, "'pending_action_resolution_failed'" ) && str_contains( $resolver_adapter, 'new \\WP_Error' ), 'Data Machine domain failure arrays become WP_Error only at the Agents API resolver boundary', $failures, $passes );
 datamachine_pending_actions_assert( ! str_contains( $plugin_source, 'ResolvePendingAction()' ), 'interactive resolver model tool is not registered', $failures, $passes );
 datamachine_pending_actions_assert( str_contains( $plugin_source, 'agents_pending_action_permission' ) || str_contains( datamachine_pending_actions_source( 'inc/bootstrap.php' ), 'agents_pending_action_permission' ), 'Data Machine grants canonical pending-action abilities through its tool permission policy', $failures, $passes );

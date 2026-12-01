@@ -253,7 +253,7 @@ Full REST API under `datamachine/v1`:
 - `POST /agent-ping/confirm`, `POST /agent-ping/callback/{callback_id}` — Agent Ping confirmation/callbacks
 - `GET /handlers`, `/step-types`, `/providers`, `/tools`, `/settings`, `/system/*` — Discovery and settings
 - `GET|POST /auth/*`, `/email/*`, `/links/*`; `DELETE /processed-items` — Supporting product surfaces
-- `GET /actions/pending`, `GET /actions/pending/{id}`, `POST /actions/resolve` — Approval-gated pending actions
+- `GET|POST /actions/resolve-by-token` — Signed approve/reject links for pending actions (inspection and resolution run through the `datamachine/*-pending-action*` and `agents/resolve-pending-action` abilities)
 
 Detailed endpoint docs live under [`docs/api/`](docs/api/). Routes under `wp-json/datamachine/v1` are the Data Machine product API, not the generic Agents API substrate. Chat sessions and the chat REST surface are owned by Agents API (`agents/chat`) and host chat runtimes, not Data Machine.
 

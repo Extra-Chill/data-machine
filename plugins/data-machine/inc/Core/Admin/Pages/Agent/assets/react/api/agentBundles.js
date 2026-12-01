@@ -9,7 +9,7 @@
 /**
  * External dependencies
  */
-import { client, executeAbility } from '@shared/utils/api';
+import { executeAbility } from '@shared/utils/api';
 
 const READ = { method: 'GET' };
 
@@ -28,8 +28,13 @@ export const rebaseBundleArtifacts = ( data ) =>
 export const applyBundleUpgrade = ( data ) =>
 	executeAbility( 'apply-agent-bundle-upgrade', data );
 
+// Pending-action abilities are not annotated `readonly`, so they run via POST.
 export const fetchBundlePendingActions = () =>
-	client.get( '/actions', { kind: 'bundle_upgrade', status: 'pending' } );
+	executeAbility( 'list-pending-actions', {
+		kind: 'bundle_upgrade',
+		status: 'pending',
+	} );
 
+// Input: { action_id, decision: 'accepted'|'rejected' }.
 export const resolvePendingAction = ( data ) =>
-	client.post( '/actions/resolve', data );
+	executeAbility( 'agents/resolve-pending-action', data );

@@ -210,7 +210,7 @@ The result is an Agents API `approval_required` message with:
 | `payload.pending_action.action_id` | Identifier to resolve later. |
 | `payload.pending_action.summary` | Human-readable preview summary. |
 | `payload.pending_action.preview` | Renderable preview data. |
-| `payload.resolve_with` | Ability a human uses to resolve the action: `agents/resolve-pending-action` (also REST `POST /datamachine/v1/actions/resolve` and `wp datamachine pending-actions accept\|reject`). The model does not resolve its own staged actions. |
+| `payload.resolve_with` | Ability a human uses to resolve the action: `agents/resolve-pending-action` (run over REST at `/wp-abilities/v1`, or `wp datamachine pending-actions accept\|reject`). The model does not resolve its own staged actions. |
 | `payload.resolve_params` | Required resolution arguments. |
 | top-level `staged` and `action_id` | Data Machine compatibility fields for internal callers. |
 
