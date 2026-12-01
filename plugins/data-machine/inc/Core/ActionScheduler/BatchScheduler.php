@@ -376,8 +376,8 @@ class BatchScheduler {
 		// table so stale persistent-cache state cannot hide a committed worklist.
 		$parent_job    = ( new Jobs() )->get_job( $parent_job_id );
 		$parent_engine = is_array( $parent_job['engine_data'] ?? null ) ? $parent_job['engine_data'] : array();
-		$state = is_array( $parent_engine['batch_state'] ?? null ) ? $parent_engine['batch_state'] : null;
-		$total = (int) ( $parent_engine['batch_total'] ?? 0 );
+		$state         = is_array( $parent_engine['batch_state'] ?? null ) ? $parent_engine['batch_state'] : null;
+		$total         = (int) ( $parent_engine['batch_total'] ?? 0 );
 		if ( is_array( $state ) && ! empty( $state['worklist_complete'] ) ) {
 			return self::chunkResult(
 				0,
