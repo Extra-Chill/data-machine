@@ -45,7 +45,6 @@ final class CliServiceProvider {
 			'datamachine flows bulk-config' => \DataMachine\Cli\Commands\Flows\BulkConfigCommand::class,
 			'datamachine alt-text'          => \DataMachine\Cli\Commands\AltTextCommand::class,
 			'datamachine jobs'              => \DataMachine\Cli\Commands\JobsCommand::class,
-			'datamachine migrate'           => \DataMachine\Cli\Commands\MigrateCommand::class,
 			'datamachine cycle'             => array( \DataMachine\Cli\Commands\CycleCommand::class, 'run' ),
 			'datamachine drain'             => \DataMachine\Cli\Commands\DrainCommand::class,
 			'datamachine worker'            => \DataMachine\Cli\Commands\WorkerCommand::class,
