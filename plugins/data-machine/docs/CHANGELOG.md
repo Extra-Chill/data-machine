@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.210.2] - 2026-12-01
+
+### Changed
+- delete dead REST result-presentation helpers
+
 ## [0.210.1] - 2026-12-01
 
 ### Changed
