@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.97.0] - 2026-12-01
+
+### Added
+- tiered fetch with headless render and proxy escalation
+
 ## [0.96.0] - 2026-12-01
 
 ### Changed
