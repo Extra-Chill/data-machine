@@ -530,9 +530,14 @@ $system_input['_mailbox_grant'] = $grant_method->invoke(
 );
 $system_input['_attempt'] = 1;
 ec_assert( 'system grant records no user identity', 'system' === $system_input['_mailbox_grant']['issuer_type'] && 0 === $system_input['_mailbox_grant']['user_id'] );
+$store_method = new ReflectionMethod( \DataMachine\Abilities\Publish\SendEmailQueuedAbility::class, 'storeQueuedPayload' );
+$store_method->setAccessible( true );
+$store_payload = static function ( array $payload ) use ( $store_method ): array {
+	return $store_method->invoke( new \DataMachine\Abilities\Publish\SendEmailQueuedAbility(), $payload );
+};
 $GLOBALS['ec_wp_mail_calls'] = array();
 $system_worker = new \DataMachine\Abilities\Publish\SendEmailQueuedAbility();
-$system_worker->runWorker( $system_input );
+$system_worker->runWorker( $store_payload( $system_input ) );
 ec_assert( 'worker accepts signed system issuer grant', 1 === count( $GLOBALS['ec_wp_mail_calls'] ) );
 $GLOBALS['ec_scheduled'] = array();
 
@@ -585,7 +590,7 @@ $decrypt_method = new ReflectionMethod( \DataMachine\Abilities\Publish\SendEmail
 $decrypt_method->setAccessible( true );
 $decrypted_payload = $decrypt_method->invoke( new \DataMachine\Abilities\Publish\SendEmailQueuedAbility(), $stored_envelope, $reference_id );
 ec_assert( 'encrypted queue payload decrypts exactly for delivery', 'user@example.com' === ( $decrypted_payload['to'] ?? '' ) && 'Subject' === ( $decrypted_payload['subject'] ?? '' ) && $large_body === ( $decrypted_payload['body'] ?? '' ) && 'private-reply@example.com' === ( $decrypted_payload['reply_to'] ?? '' ) && 'Bearer secret-auth-material' === ( $decrypted_payload['context']['authorization'] ?? '' ) );
-$legacy_payload = $decrypted_payload;
+$signed_payload = $decrypted_payload;
 
 $GLOBALS['ec_wp_mail_calls'] = array();
 $GLOBALS['ec_logs']          = array();
@@ -680,18 +685,17 @@ $GLOBALS['ec_options']   = array();
 $GLOBALS['ec_option_autoload'] = array();
 
 $worker = new \DataMachine\Abilities\Publish\SendEmailQueuedAbility();
-$legacy_payload['_attempt'] = 1;
-$worker->runWorker( $legacy_payload );
+$signed_payload['_attempt'] = 1;
+$first_attempt_reference    = $store_payload( $signed_payload );
+$worker->runWorker( $first_attempt_reference );
 
-ec_assert( 'worker scheduled retry and bounded cleanup on first legacy failure', 1 === count( ec_scheduled_for_hook( 'datamachine_send_email_worker' ) ) && 1 === count( ec_scheduled_for_hook( \DataMachine\Abilities\Publish\SendEmailQueuedAbility::CLEANUP_HOOK ) ) );
-$legacy_retry_order = array_values( $GLOBALS['ec_scheduled'] );
-ec_assert( 'legacy retry cleanup is scheduled before retry send', \DataMachine\Abilities\Publish\SendEmailQueuedAbility::CLEANUP_HOOK === ( $legacy_retry_order[0]['hook'] ?? '' ) && 'datamachine_send_email_worker' === ( $legacy_retry_order[1]['hook'] ?? '' ) );
+ec_assert( 'worker scheduled one retry on first failure', 1 === count( ec_scheduled_for_hook( 'datamachine_send_email_worker' ) ) && 1 === count( $GLOBALS['ec_scheduled'] ) );
 $retry_actions = ec_scheduled_for_hook( 'datamachine_send_email_worker' );
 $retry = $retry_actions[0] ?? array();
 ec_assert( 'retry uses worker hook', ( $retry['hook'] ?? '' ) === 'datamachine_send_email_worker' );
 $retry_reference = $retry['args'][0] ?? array();
 $retry_raw       = serialize( $retry['args'] );
-ec_assert( 'legacy retry scheduler args contain compact reference only', array( '_datamachine_email_payload' ) === array_keys( $retry_reference ) && strlen( $retry_raw ) < 8000 );
+ec_assert( 'retry scheduler args reuse the compact stored reference', $first_attempt_reference === $retry_reference && strlen( $retry_raw ) < 8000 );
 ec_assert( 'retry scheduler args omit recipient, subject, body, and auth material', ! str_contains( $retry_raw, 'user@example.com' ) && ! str_contains( $retry_raw, 'Subject' ) && ! str_contains( $retry_raw, 'recovery-code-123' ) && ! str_contains( $retry_raw, 'Bearer secret-auth-material' ) );
 ec_assert( 'retry failure log omits queued plaintext', ! str_contains( serialize( $GLOBALS['ec_logs'] ), 'user@example.com' ) && ! str_contains( serialize( $GLOBALS['ec_logs'] ), 'Subject' ) && ! str_contains( serialize( $GLOBALS['ec_logs'] ), 'recovery-code-123' ) && ! str_contains( serialize( $GLOBALS['ec_logs'] ), 'Bearer secret-auth-material' ) );
 $retry_reference_id = $retry_reference['_datamachine_email_payload']['id'] ?? '';
@@ -720,28 +724,32 @@ ec_assert( 'terminal send failure deletes stored envelope', ! isset( $GLOBALS['e
 $GLOBALS['ec_wp_mail_result'] = true;
 $GLOBALS['ec_scheduled']      = array();
 $GLOBALS['ec_wp_mail_calls']  = array();
-$legacy_payload['_attempt'] = 1;
-$worker->runWorker( $legacy_payload );
+$signed_payload['_attempt'] = 1;
+$worker->runWorker( $store_payload( $signed_payload ) );
 ec_assert( 'worker success: no retry', count( $GLOBALS['ec_scheduled'] ) === 0 );
 ec_assert( 'worker success: wp_mail invoked', count( $GLOBALS['ec_wp_mail_calls'] ) === 1 );
 ec_assert( 'worker strips _attempt before forwarding', ! isset( $GLOBALS['ec_wp_mail_calls'][0]['_attempt'] ) );
-ec_assert( 'already-persisted legacy plaintext payload remains consumable', array( 'user@example.com' ) === $GLOBALS['ec_wp_mail_calls'][0]['to'] && 'Subject' === $GLOBALS['ec_wp_mail_calls'][0]['subject'] && $large_body === $GLOBALS['ec_wp_mail_calls'][0]['body'] );
+ec_assert( 'stored payload delivers exact message', array( 'user@example.com' ) === $GLOBALS['ec_wp_mail_calls'][0]['to'] && 'Subject' === $GLOBALS['ec_wp_mail_calls'][0]['subject'] && $large_body === $GLOBALS['ec_wp_mail_calls'][0]['body'] );
 
 $GLOBALS['ec_wp_mail_calls'] = array();
-$worker->runWorker( array( 'to' => 'user@example.com', 'subject' => 'Ambient bypass', 'body' => 'body' ) );
+$worker->runWorker( array( 'to' => 'user@example.com', 'subject' => 'Plaintext bypass', 'body' => 'body' ) );
+ec_assert( 'worker rejects plaintext payload without stored reference', 0 === count( $GLOBALS['ec_wp_mail_calls'] ) );
+
+$GLOBALS['ec_wp_mail_calls'] = array();
+$worker->runWorker( $store_payload( array( 'to' => 'user@example.com', 'subject' => 'Ambient bypass', 'body' => 'body' ) ) );
 ec_assert( 'worker denies missing signed grant despite ambient scheduler access', 0 === count( $GLOBALS['ec_wp_mail_calls'] ) );
 
-$tampered = $legacy_payload;
+$tampered = $signed_payload;
 $tampered['from_email'] = 'tampered@example.com';
 $GLOBALS['ec_wp_mail_calls'] = array();
-$worker->runWorker( $tampered );
+$worker->runWorker( $store_payload( $tampered ) );
 ec_assert( 'worker denies tampered sender payload', 0 === count( $GLOBALS['ec_wp_mail_calls'] ) );
 
-$tampered = $legacy_payload;
+$tampered = $signed_payload;
 $tampered['to']   = 'redirected@example.com';
 $tampered['body'] = 'replacement body';
 $GLOBALS['ec_wp_mail_calls'] = array();
-$worker->runWorker( $tampered );
+$worker->runWorker( $store_payload( $tampered ) );
 ec_assert( 'worker denies tampered recipient and body payload', 0 === count( $GLOBALS['ec_wp_mail_calls'] ) );
 
 echo "\nCase 9b: durable storage failures are closed and cleaned up\n";
@@ -786,14 +794,13 @@ $GLOBALS['ec_schedule_throw'] = false;
 $GLOBALS['ec_wp_mail_result']  = false;
 $GLOBALS['ec_schedule_result'] = false;
 $GLOBALS['ec_scheduled']       = array();
-$worker->runWorker( $legacy_payload );
-ec_assert( 'legacy retry cleanup failure leaves no retry or storage', array() === $GLOBALS['ec_options'] && 0 === count( ec_scheduled_for_hook( 'datamachine_send_email_worker' ) ) );
+$worker->runWorker( $store_payload( $signed_payload ) );
+ec_assert( 'retry scheduling failure leaves no retry or storage', array() === $GLOBALS['ec_options'] && 0 === count( ec_scheduled_for_hook( 'datamachine_send_email_worker' ) ) );
 $GLOBALS['ec_schedule_result'] = true;
 $GLOBALS['ec_schedule_fail_hook'] = 'datamachine_send_email_worker';
 $GLOBALS['ec_scheduled'] = array();
-$worker->runWorker( $legacy_payload );
-$legacy_failed_cleanup = ec_scheduled_for_hook( \DataMachine\Abilities\Publish\SendEmailQueuedAbility::CLEANUP_HOOK );
-ec_assert( 'legacy retry send failure cleans storage with harmless cleanup left', array() === $GLOBALS['ec_options'] && 1 === count( $legacy_failed_cleanup ) && 0 === count( ec_scheduled_for_hook( 'datamachine_send_email_worker' ) ) );
+$worker->runWorker( $store_payload( $signed_payload ) );
+ec_assert( 'retry scheduling exception cleans storage', array() === $GLOBALS['ec_options'] && 0 === count( ec_scheduled_for_hook( 'datamachine_send_email_worker' ) ) );
 $GLOBALS['ec_schedule_fail_hook'] = '';
 $GLOBALS['ec_wp_mail_result']  = true;
 
