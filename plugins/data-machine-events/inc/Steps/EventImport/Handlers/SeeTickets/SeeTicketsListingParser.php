@@ -58,7 +58,7 @@ class SeeTicketsListingParser {
 	 * @return array<int, array<string, mixed>> Normalized raw rows (see mapNode()).
 	 */
 	public static function parse( string $html ): array {
-		if ( ! preg_match_all( '/<script[^>]*type=["\']application\/ld\+json["\'][^>]*>(.*?)<\/script>/is', $html, $matches ) ) {
+		if ( ! preg_match_all( '/<script[^>]*type=["\']application\/ld(?:\+|&#x2B;|&#43;|&plus;)json["\'][^>]*>(.*?)<\/script>/is', $html, $matches ) ) {
 			return array();
 		}
 
@@ -120,7 +120,11 @@ class SeeTicketsListingParser {
 	 * Canonical event URL: scheme, host, and path only (drops tracking/affiliate query).
 	 */
 	public static function canonicalUrl( string $url ): string {
-		$url   = trim( html_entity_decode( $url, ENT_QUOTES ) );
+		$url = trim( html_entity_decode( $url, ENT_QUOTES ) );
+		// Search result JSON-LD uses root-relative event URLs ("/event/...").
+		if ( str_starts_with( $url, '/' ) && ! str_starts_with( $url, '//' ) ) {
+			$url = 'https://www.seetickets.com' . $url;
+		}
 		$parts = wp_parse_url( $url );
 		if ( empty( $parts['host'] ) ) {
 			return '';
