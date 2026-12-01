@@ -36,8 +36,8 @@ Ability inputs are passed as `{ "input": { ... } }` in the run-request body. Err
 | GET | `/agent/authorize` | Browser session | Show consent or redirect to login. |
 | POST | `/agent/authorize` | Browser session plus nonce | Approve or deny authorization. |
 | GET | `/agent/auth/callback` | Callback payload | Receive and store an external token. |
-| GET | `/agent/auth/tokens` | `manage_options` | List stored external token metadata. |
-| GET | `/agent/auth/tokens/{key}` | `manage_options` | Return one stored external token record. |
+
+Stored external tokens are not exposed over REST. Inspect them with `wp datamachine external list` and `wp datamachine external show <key>`.
 
 ### Browser Authorization Parameters
 
@@ -50,7 +50,6 @@ Ability inputs are passed as `{ "input": { ... } }` in the run-request body. Err
 | `code_challenge_method` | `/agent/authorize` | string | Optional challenge method. |
 | `state` | `/agent/authorize` | string | Optional opaque client state echoed through redirects. |
 | `token`, `agent_slug`, `agent_id`, `error` | `/agent/auth/callback` | mixed | Callback result fields from the remote authorizing site. |
-| `key` | `/agent/auth/tokens/{key}` | string | Storage key in the form `remote-site/agent-slug`. |
 
 ## Response Shapes
 
