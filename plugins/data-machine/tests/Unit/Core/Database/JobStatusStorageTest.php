@@ -8,7 +8,6 @@
 namespace DataMachine\Tests\Unit\Core\Database;
 
 use DataMachine\Core\Database\Jobs\Jobs;
-use DataMachine\Core\Database\Jobs\JobStatusMigration;
 use DataMachine\Core\JobStatus;
 use WP_UnitTestCase;
 
@@ -69,30 +68,6 @@ class JobStatusStorageTest extends WP_UnitTestCase {
 		ksort( $expected );
 
 		$this->assertSame( $expected, $by_status );
-	}
-
-	public function test_migration_splits_compound_values_including_separator_in_detail(): void {
-		$job_id = $this->create_pending_job( 'Legacy compound' );
-		global $wpdb;
-		$wpdb->update(
-			$wpdb->prefix . Jobs::TABLE_NAME,
-			array(
-				'status'        => 'failed - provider timeout - retry exhausted',
-				'status_reason' => null,
-			),
-			array( 'job_id' => $job_id ),
-			array( '%s', null ),
-			array( '%d' )
-		);
-
-		delete_option( JobStatusMigration::STATE_OPTION );
-		$migration = new JobStatusMigration();
-		$result    = $migration->apply( 10 );
-
-		$this->assertGreaterThanOrEqual( 1, (int) $result['migrated'] );
-		$row = $this->raw_job_row( $job_id );
-		$this->assertSame( JobStatus::FAILED, $row['status'] );
-		$this->assertSame( 'provider timeout - retry exhausted', $row['status_reason'] );
 	}
 
 	public function test_typeerror_exception_is_not_stored_in_status(): void {

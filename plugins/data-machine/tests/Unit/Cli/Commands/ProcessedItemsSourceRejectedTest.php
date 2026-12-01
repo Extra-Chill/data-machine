@@ -37,8 +37,7 @@ class ProcessedItemsSourceRejectedTest extends WP_UnitTestCase {
 		$this->processed = new ProcessedItems();
 
 		$this->jobs = array(
-			'legacy_string'      => $this->insert_job( 'agent_skipped - source-rejected', null, array() ),
-			'legacy_structured'  => $this->insert_job( 'agent_skipped', 'source-rejected', array( 'job_status_reason' => 'source-rejected' ) ),
+			'structured_skip'    => $this->insert_job( 'agent_skipped', 'source-rejected', array( 'job_status_reason' => 'source-rejected' ) ),
 			'modern_rejected'    => $this->insert_job(
 				'completed_no_items',
 				null,
@@ -101,9 +100,9 @@ class ProcessedItemsSourceRejectedTest extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_default_matches_legacy_and_modern_rejection_evidence_only(): void {
+	public function test_default_matches_step_result_rejection_evidence_only(): void {
 		$this->assertSame(
-			array( 'legacy_string', 'legacy_structured', 'modern_other', 'modern_rejected' ),
+			array( 'modern_other', 'modern_rejected' ),
 			$this->matching_job_names( array( 'flow' => self::FLOW_ID ) )
 		);
 	}
@@ -123,7 +122,7 @@ class ProcessedItemsSourceRejectedTest extends WP_UnitTestCase {
 		);
 
 		$this->assertSame(
-			array( 'legacy_string', 'legacy_structured' ),
+			array( 'structured_skip' ),
 			$this->matching_job_names( array( 'flow' => self::FLOW_ID, 'job-status' => 'agent_skipped - source-rejected' ) )
 		);
 	}

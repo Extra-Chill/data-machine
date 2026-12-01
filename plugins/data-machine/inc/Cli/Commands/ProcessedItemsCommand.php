@@ -27,11 +27,6 @@ defined( 'ABSPATH' ) || exit;
 class ProcessedItemsCommand extends BaseCommand {
 
 	/**
-	 * Legacy job status written before AI rejections finished as completed_no_items.
-	 */
-	private const LEGACY_SOURCE_REJECTED_JOB_STATUS = 'agent_skipped - source-rejected';
-
-	/**
 	 * Step result value FetchItemDispositionTool records for reject_source.
 	 */
 	private const SOURCE_REJECTED_STEP_RESULT = 'source_rejected';
@@ -556,8 +551,7 @@ class ProcessedItemsCommand extends BaseCommand {
 	/**
 	 * List processed items whose owning job rejected its source.
 	 *
-	 * Matches persisted rejection evidence by default: legacy
-	 * `agent_skipped - source-rejected` jobs and current reject_source jobs
+	 * Matches persisted rejection evidence by default: reject_source jobs
 	 * (typically `completed_no_items`) that recorded a source_rejection_reason.
 	 *
 	 * ## OPTIONS
@@ -579,9 +573,8 @@ class ProcessedItemsCommand extends BaseCommand {
 	 *
 	 * [--job-status=<status>]
 	 * : Match owning jobs by this exact status instead of persisted source-rejection
-	 * evidence. By default, jobs match when they carry the legacy
-	 * `agent_skipped - source-rejected` status or a `reject_source` step result
-	 * with a non-empty `source_rejection_reason`, so empty `completed_no_items`
+	 * evidence. By default, jobs match when they carry a `reject_source` step
+	 * result with a non-empty `source_rejection_reason`, so empty `completed_no_items`
 	 * runs without rejection evidence are excluded.
 	 *
 	 * [--reason=<substring>]
@@ -703,9 +696,8 @@ class ProcessedItemsCommand extends BaseCommand {
 	 *
 	 * [--job-status=<status>]
 	 * : Match owning jobs by this exact status instead of persisted source-rejection
-	 * evidence. By default, jobs match when they carry the legacy
-	 * `agent_skipped - source-rejected` status or a `reject_source` step result
-	 * with a non-empty `source_rejection_reason`, so empty `completed_no_items`
+	 * evidence. By default, jobs match when they carry a `reject_source` step
+	 * result with a non-empty `source_rejection_reason`, so empty `completed_no_items`
 	 * runs without rejection evidence are excluded.
 	 *
 	 * [--reason=<substring>]
@@ -814,8 +806,7 @@ class ProcessedItemsCommand extends BaseCommand {
 			// Explicit operator override: match the owning job status only.
 			$parsed_status = JobStatus::fromString( $job_status );
 			if ( $parsed_status->hasReason() ) {
-				$where_parts[] = '(j.status = %s OR (j.status = %s AND (j.status_reason = %s OR j.engine_data LIKE %s)))';
-				$values[]      = $job_status;
+				$where_parts[] = '(j.status = %s AND (j.status_reason = %s OR j.engine_data LIKE %s))';
 				$values[]      = $parsed_status->getBaseStatus();
 				$values[]      = $parsed_status->getReason();
 				$values[]      = '%' . $wpdb->esc_like( '"job_status_reason":"' . $parsed_status->getReason() . '"' ) . '%';
@@ -825,15 +816,9 @@ class ProcessedItemsCommand extends BaseCommand {
 			}
 		} else {
 			// Default: match persisted source-rejection evidence, not a status string.
-			// Legacy runs finished as `agent_skipped - source-rejected`; current AI
-			// reject_source runs finish as completed_no_items with the rejection
+			// AI reject_source runs finish as completed_no_items with the rejection
 			// recorded in engine_data step_results (see FetchItemDispositionTool).
-			$legacy        = JobStatus::fromString( self::LEGACY_SOURCE_REJECTED_JOB_STATUS );
-			$where_parts[] = '(j.status = %s OR (j.status = %s AND (j.status_reason = %s OR j.engine_data LIKE %s)) OR j.engine_data LIKE %s OR j.engine_data REGEXP %s)';
-			$values[]      = self::LEGACY_SOURCE_REJECTED_JOB_STATUS;
-			$values[]      = $legacy->getBaseStatus();
-			$values[]      = $legacy->getReason();
-			$values[]      = '%' . $wpdb->esc_like( '"job_status_reason":"' . $legacy->getReason() . '"' ) . '%';
+			$where_parts[] = '(j.engine_data LIKE %s OR j.engine_data REGEXP %s)';
 			$values[]      = '%' . $wpdb->esc_like( '"result":"' . self::SOURCE_REJECTED_STEP_RESULT . '"' ) . '%';
 			$values[]      = '"' . self::SOURCE_REJECTION_REASON_KEY . '":"[^"]';
 		}
