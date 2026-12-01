@@ -1,5 +1,5 @@
 <?php
-/** Canonical ability result and REST presentation smoke. */
+/** Canonical ability result presentation smoke. */
 
 declare( strict_types=1 );
 
@@ -11,17 +11,11 @@ class WP_Error {
 	public function get_error_message(): string { return $this->message; }
 	public function get_error_data() { return $this->data; }
 }
-class WP_REST_Response {
-	public function __construct( public $data ) {}
-}
 function is_wp_error( $value ): bool { return $value instanceof WP_Error; }
-function rest_ensure_response( $value ) { return new WP_REST_Response( $value ); }
 function __( string $message, string $domain = '' ): string { unset( $domain ); return $message; }
 
 require_once dirname( __DIR__ ) . '/inc/Core/AbilityResult.php';
-require_once dirname( __DIR__ ) . '/inc/Api/RestResultSpec.php';
 
-use DataMachine\Api\RestResultSpec;
 use DataMachine\Core\AbilityResult;
 
 $failures = 0;
@@ -46,25 +40,9 @@ $collection = AbilityResult::collection_envelope(
 	array( 'data_key' => 'rows', 'data_extra' => array( 'scope' => 'mine' ), 'top_extra' => array( 'filters_applied' ) )
 );
 $assert( 1 === $collection['total'] && 7 === $collection['data']['rows'][0]['id'] && 'mine' === $collection['data']['scope'], 'collection envelope applies data and inferred total' );
-$assert( $error === AbilityResult::rest_collection_response( $error, 'items' ), 'REST collection preserves canonical WP_Error' );
-$rest_collection = AbilityResult::rest_collection_response( array( 'items' => array( 1, 2 ), 'total' => 8 ), 'items' );
-$assert( $rest_collection instanceof WP_REST_Response && 8 === $rest_collection->data['total'], 'REST collection presents success response' );
 $assert( array( array( 'id' => 1 ) ) === AbilityResult::cli_collection_payload( array( array( 'id' => 1 ) ), array(), 'items' ), 'CLI collection defaults to rows' );
 $cli_envelope = AbilityResult::cli_collection_payload( array( array( 'id' => 1 ) ), array( 'filters_applied' => array( 'agent' ) ), 'items', true );
 $assert( 1 === $cli_envelope['total'] && array( 'agent' ) === $cli_envelope['filters_applied'], 'CLI collection supports explicit envelope' );
-$assert( $error === AbilityResult::rest_item_response( $error ), 'REST item preserves canonical WP_Error' );
-$rest_item = AbilityResult::rest_item_response( array( 'id' => 7 ), array( 'id' => 7 ), array( 'message' => 'ok' ) );
-$assert( $rest_item instanceof WP_REST_Response && 7 === $rest_item->data['data']['id'] && 'ok' === $rest_item->data['message'], 'REST item presents data and extras' );
-
-$legacy = RestResultSpec::legacy_error( $error, 'rest_forbidden' );
-$assert( 'rest_forbidden' === $legacy->get_error_code() && 'forbidden' === $legacy->get_error_data()['ability_error_code'], 'legacy REST code retains native ability code' );
-$spec = RestResultSpec::item(
-	static fn( array $result ): array => array( 'id' => $result['id'] ),
-	static fn( array $result ): array => array( 'message' => $result['message'] )
-);
-$assert( $error === $spec->response( $error ), 'RestResultSpec preserves WP_Error' );
-$spec_response = $spec->response( array( 'id' => 9, 'message' => 'mapped' ) );
-$assert( 9 === $spec_response->data['data']['id'] && 'mapped' === $spec_response->data['message'], 'RestResultSpec maps successful result' );
 
 if ( $failures ) { exit( 1 ); }
 echo "Ability result presentation smoke passed.\n";

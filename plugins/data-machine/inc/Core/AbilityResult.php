@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit;
  * Presents core WP_Ability results at transport boundaries.
  *
  * Native callbacks return WP_Error directly. Array shaping remains only for
- * CLI, REST, and AI-tool presentation.
+ * CLI and AI-tool presentation.
  */
 class AbilityResult {
 
@@ -83,7 +83,7 @@ class AbilityResult {
 	 * @param array  $result     Successful ability result.
 	 * @param string $items_key  Key containing collection items in the ability result.
 	 * @param array  $options    Presentation options.
-	 * @return array REST/CLI-safe collection envelope.
+	 * @return array CLI-safe collection envelope.
 	 */
 	public static function collection_envelope( array $result, string $items_key, array $options = array() ): array {
 		$items      = $result[ $items_key ] ?? array();
@@ -122,26 +122,6 @@ class AbilityResult {
 	}
 
 	/**
-	 * Present a successful ability collection as a REST response.
-	 *
-	 * @param mixed  $result          Ability execution result.
-	 * @param string $items_key       Key containing collection items in the ability result.
-	 * @param array  $options         Collection presentation options.
-	 * @param string $default_code    Default error code.
-	 * @param string $default_message Default error message.
-	 * @param int    $default_status  Default HTTP status.
-	 * @return \WP_REST_Response|\WP_Error REST response or error.
-	 */
-	// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- Preserve the public presentation API's legacy error defaults.
-	public static function rest_collection_response( $result, string $items_key, array $options = array(), string $default_code = 'ability_failed', string $default_message = 'Ability execution failed.', int $default_status = 500 ) {
-		if ( is_wp_error( $result ) ) {
-			return $result;
-		}
-
-		return rest_ensure_response( self::collection_envelope( self::normalize( $result ), $items_key, $options ) );
-	}
-
-	/**
 	 * Present collection rows for CLI JSON while allowing explicit envelope opt-in.
 	 *
 	 * @param array  $items        Rows formatted for CLI output.
@@ -158,39 +138,6 @@ class AbilityResult {
 		$result[ $items_key ] = $items;
 
 		return self::collection_envelope( $result, $items_key, array( 'top_extra' => array( 'filters_applied' ) ) );
-	}
-
-	/**
-	 * Present an ability result as a single-resource REST response.
-	 *
-	 * @param mixed  $result          Ability execution result.
-	 * @param mixed  $data            Data payload for the response.
-	 * @param array  $extra           Extra top-level envelope fields.
-	 * @param string $default_code    Default error code.
-	 * @param string $default_message Default error message.
-	 * @param int    $default_status  Default HTTP status.
-	 * @return \WP_REST_Response|\WP_Error REST response or error.
-	 */
-	// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- Preserve the public presentation API's legacy error defaults.
-	public static function rest_item_response( $result, $data = null, array $extra = array(), string $default_code = 'ability_failed', string $default_message = 'Ability execution failed.', int $default_status = 500 ) {
-		if ( is_wp_error( $result ) ) {
-			return $result;
-		}
-
-		$normalized = self::normalize( $result );
-		if ( null === $data ) {
-			$data = $normalized;
-		}
-
-		return rest_ensure_response(
-			array_merge(
-				array(
-					'success' => true,
-					'data'    => $data,
-				),
-				$extra
-			)
-		);
 	}
 
 	/**
