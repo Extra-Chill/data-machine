@@ -332,7 +332,7 @@ class TieredFetcher {
 			(int) $this->settings['backoff_max'],
 			(int) $this->settings['backoff_base'] * ( 2 ** min( 16, $failures - $threshold ) )
 		);
-		$until = (int) ( $this->clock )() + $window;
+		$until  = (int) ( $this->clock )() + $window;
 		set_transient( $this->key( 'backoff', $host ), $until, $window );
 	}
 

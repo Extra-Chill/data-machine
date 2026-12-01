@@ -191,10 +191,10 @@ class ChromiumRenderer implements HeadlessRenderer {
 		}
 
 		$timeout = max( 5, (int) ( $options['timeout'] ?? $this->settings['render_timeout'] ?? 60 ) );
-		$command = $this->buildCommand( $url, $options );
+		$command = array_values( $this->buildCommand( $url, $options ) );
 
 		$pipes   = array();
-		$process = proc_open( // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Headless browser render is an explicit, opt-in tier.
+		$process = proc_open( // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found, WordPress.PHP.DiscouragedPHPFunctions.system_calls_proc_open -- Headless browser render is an explicit, opt-in tier.
 			$command,
 			array(
 				0 => array( 'pipe', 'r' ),

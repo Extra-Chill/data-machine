@@ -32,28 +32,28 @@ class FetchTierSettings {
 	public static function defaults(): array {
 		return array(
 			// Headless render tier is opt-in per install.
-			'headless_enabled'      => false,
+			'headless_enabled'  => false,
 			// Explicit Chromium binary path; empty = auto-detect Playwright cache / PATH.
-			'chromium_path'         => '',
+			'chromium_path'     => '',
 			// Directory for persistent per-host browser profiles (challenge cookies).
 			// Empty = WordPress temp dir. Must not be web-accessible.
-			'profile_dir'           => '',
+			'profile_dir'       => '',
 			// Wall-clock limit for one headless render, seconds.
-			'render_timeout'        => 60,
+			'render_timeout'    => 60,
 			// Virtual time budget Chromium gives page JS (challenge scripts), ms.
-			'render_budget_ms'      => 15000,
+			'render_budget_ms'  => 15000,
 			// Optional proxy URL (http/https/socks5). Empty = direct.
-			'proxy_url'             => '',
+			'proxy_url'         => '',
 			// Minimum seconds between requests to the same host.
-			'host_min_interval'     => 1,
+			'host_min_interval' => 1,
 			// Consecutive fully-failed fetches before a host enters backoff.
-			'backoff_threshold'     => 3,
+			'backoff_threshold' => 3,
 			// First backoff window in seconds; doubles per further failure.
-			'backoff_base'          => 900,
+			'backoff_base'      => 900,
 			// Upper bound for the backoff window in seconds.
-			'backoff_max'           => DAY_IN_SECONDS,
+			'backoff_max'       => DAY_IN_SECONDS,
 			// How long to remember the tier that last worked for a host, seconds.
-			'tier_memory_ttl'       => 7 * DAY_IN_SECONDS,
+			'tier_memory_ttl'   => 7 * DAY_IN_SECONDS,
 		);
 	}
 
@@ -74,6 +74,6 @@ class FetchTierSettings {
 		 */
 		$settings = apply_filters( 'data_machine_events_fetch_tier_settings', $settings );
 
-		return array_merge( self::defaults(), is_array( $settings ) ? $settings : array() );
+		return array_merge( self::defaults(), (array) $settings );
 	}
 }

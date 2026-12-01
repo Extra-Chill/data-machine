@@ -965,7 +965,7 @@ class UniversalWebScraper extends EventImportHandler {
 		);
 
 		if ( ! $result['success'] ) {
-			$error_message = $result['error'] ?? 'Unknown error';
+			$error_message = '' !== $result['error'] ? $result['error'] : 'Unknown error';
 
 			// Distinguish permanently-unreachable sources (DNS gone) from
 			// transient transport failures. A dead-DNS venue site retries its
