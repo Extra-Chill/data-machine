@@ -66,6 +66,21 @@ class SeeTicketsHandlerTest extends WP_UnitTestCase {
 		$this->assertFalse( SeeTicketsListingParser::hasNextPage( $this->fixture( 'venue-listing-page-2.html' ), 3 ) );
 	}
 
+	public function test_parser_reads_entity_encoded_json_ld_with_relative_urls(): void {
+		// Live seetickets.com search pages emit type="application/ld&#x2B;json".
+		$html = '<html><body><script type="application/ld&#x2B;json">'
+			. '[{"@context":"http://schema.org","@type":"MusicEvent","name":"Encoded Gig",'
+			. '"startDate":"2027-01-28T19:30","url":"/event/encoded-gig/the-room/3748109",'
+			. '"location":{"@type":"place","name":"The Room","address":"London"}}]'
+			. '</script></body></html>';
+
+		$rows = SeeTicketsListingParser::parse( $html );
+
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'https://www.seetickets.com/event/encoded-gig/the-room/3748109', $rows[0]['url'] );
+		$this->assertSame( '3748109', $rows[0]['id'] );
+	}
+
 	public function test_parser_detects_real_block_interstitial(): void {
 		$html = $this->fixture( 'blocked-interstitial.html' );
 		$this->assertTrue( SeeTicketsListingParser::isBlockPage( $html ) );
