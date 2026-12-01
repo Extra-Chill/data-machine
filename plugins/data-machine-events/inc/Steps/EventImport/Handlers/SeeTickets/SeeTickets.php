@@ -559,7 +559,7 @@ class SeeTickets extends EventImportHandler {
 	 * @return string[]
 	 */
 	public static function parseListingUrls( string $raw ): array {
-		$urls = array();
+		$urls       = array();
 		$candidates = preg_split( '/[\s,]+/', $raw );
 		foreach ( false === $candidates ? array() : $candidates as $candidate ) {
 			$candidate = trim( $candidate );
