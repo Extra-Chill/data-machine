@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.213.0] - 2026-12-01
+
+### Changed
+- delete job-status normalization and legacy AI-concurrency reconciler
+- delete legacy input-shape aliases for tools, bundles, schemas, and post identity
+
 ## [0.212.0] - 2026-12-01
 
 ### Changed
