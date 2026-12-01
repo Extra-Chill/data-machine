@@ -222,58 +222,61 @@ class UpsertPostAbility {
 			'method'      => 'handleToolCall',
 			'description' => 'Idempotently create or update a WordPress post. For normal authored prose, write content as markdown and omit content_format; Data Machine converts that authoring format to the post type stored format. Only set content_format when you are intentionally providing html or serialized block markup.',
 			'parameters'  => array(
-				'post_type'              => array(
-					'type'        => 'string',
-					'description' => 'Post type slug.',
-				),
-				'title'                  => array(
-					'type'        => 'string',
-					'description' => 'Post title.',
-				),
-				'content'                => array(
-					'type'        => 'string',
-					'description' => 'Post content to author. Use markdown for normal prose unless content_format explicitly says otherwise.',
-				),
-				'content_format'         => array(
-					'type'        => 'string',
-					'enum'        => array( 'markdown', 'html', 'blocks' ),
-					'description' => 'Optional authoring/source format for content. Omit for normal prose; AI tool calls default to markdown. Set to html or blocks only when content is already in that format. This is distinct from the stored format chosen by the post type.',
-				),
-				'slug'                   => array(
-					'type'        => 'string',
-					'description' => 'Post slug for lookup.',
-				),
-				'parent_id'              => array(
-					'type'        => 'integer',
-					'description' => 'Parent post ID.',
-				),
-				'parent_path'            => array(
-					'type'        => 'string',
-					'description' => 'Slash-delimited parent path (e.g. "artist/link-pages").',
-				),
-				'post_author'            => array(
-					'type'        => 'integer',
-					'description' => 'Post author user ID (create only).',
-				),
-				'content_hash'           => array(
-					'type'        => 'string',
-					'description' => 'Hash for idempotency check.',
-				),
-				'source_url'             => array(
-					'type'        => 'string',
-					'description' => 'Original source URL for attribution and dedupe.',
-				),
-				'original_date_gmt'      => array(
-					'type'        => 'string',
-					'description' => 'Original source publication date in GMT.',
-				),
+				'type'       => 'object',
+				'properties' => array(
+					'post_type'              => array(
+						'type'        => 'string',
+						'description' => 'Post type slug.',
+					),
+					'title'                  => array(
+						'type'        => 'string',
+						'description' => 'Post title.',
+					),
+					'content'                => array(
+						'type'        => 'string',
+						'description' => 'Post content to author. Use markdown for normal prose unless content_format explicitly says otherwise.',
+					),
+					'content_format'         => array(
+						'type'        => 'string',
+						'enum'        => array( 'markdown', 'html', 'blocks' ),
+						'description' => 'Optional authoring/source format for content. Omit for normal prose; AI tool calls default to markdown. Set to html or blocks only when content is already in that format. This is distinct from the stored format chosen by the post type.',
+					),
+					'slug'                   => array(
+						'type'        => 'string',
+						'description' => 'Post slug for lookup.',
+					),
+					'parent_id'              => array(
+						'type'        => 'integer',
+						'description' => 'Parent post ID.',
+					),
+					'parent_path'            => array(
+						'type'        => 'string',
+						'description' => 'Slash-delimited parent path (e.g. "artist/link-pages").',
+					),
+					'post_author'            => array(
+						'type'        => 'integer',
+						'description' => 'Post author user ID (create only).',
+					),
+					'content_hash'           => array(
+						'type'        => 'string',
+						'description' => 'Hash for idempotency check.',
+					),
+					'source_url'             => array(
+						'type'        => 'string',
+						'description' => 'Original source URL for attribution and dedupe.',
+					),
+					'original_date_gmt'      => array(
+						'type'        => 'string',
+						'description' => 'Original source publication date in GMT.',
+					),
 
-				'add_source_attribution' => array(
-					'type'        => 'boolean',
-					'description' => 'When true, append a clickable source link to the stored content when source_url is available.',
+					'add_source_attribution' => array(
+						'type'        => 'boolean',
+						'description' => 'When true, append a clickable source link to the stored content when source_url is available.',
+					),
 				),
+				'required'   => array( 'post_type', 'title', 'content' ),
 			),
-			'required'    => array( 'post_type', 'title', 'content' ),
 		);
 	}
 
@@ -318,7 +321,7 @@ class UpsertPostAbility {
 		$slug              = sanitize_title( $input['slug'] ?? '' );
 		$parent_id         = absint( $input['parent_id'] ?? 0 );
 		$parent_path       = trim( $input['parent_path'] ?? '' );
-		$identity_meta     = $input['identity_meta'] ?? array();
+		$identity_meta     = ! empty( $input['identity_meta'] ) ? $input['identity_meta'] : null;
 		$content_hash      = $input['content_hash'] ?? '';
 		$raw_source        = $input['raw_source'] ?? '';
 		$source_url        = esc_url_raw( (string) ( $input['source_url'] ?? '' ) );
@@ -411,43 +414,26 @@ class UpsertPostAbility {
 			'meta_input'        => $meta_input,
 		);
 
-		if ( $post_id > 0 ) {
-			$existing_id = self::resolve_existing_post( $post_id, $slug, $parent_id, is_array( $identity_meta ) ? $identity_meta : array(), $post_type );
+		// Explicit post IDs are validated up front; slug lookup only runs here
+		// when no identity is provided (identity writes resolve slugs under lock).
+		$existing_id = 0;
+		if ( $post_id > 0 || null === $identity_meta ) {
+			$existing_id = self::resolve_existing_post( $post_id, $slug, $parent_id, $post_type );
 			if ( is_wp_error( $existing_id ) ) {
-				return new \WP_Error(
-					$existing_id->get_error_code(),
-					$existing_id->get_error_message(),
-					array_merge( array( 'status' => 404 ), is_array( $existing_id->get_error_data() ) ? $existing_id->get_error_data() : array() )
-				);
-			}
-
-			if ( ! self::has_usable_identity_meta( $identity_meta ) ) {
-				return self::callback_result( self::execute_resolved_write( $write_context, (int) $existing_id ) );
+				return new \WP_Error( $existing_id->get_error_code(), $existing_id->get_error_message(), array_merge( array( 'status' => 404 ), is_array( $existing_id->get_error_data() ) ? $existing_id->get_error_data() : array() ) );
 			}
 		}
 
-		if ( self::has_usable_identity_meta( $identity_meta ) ) {
+		// The post-identity reservations table owns identity: any provided
+		// identity_meta resolves through it (or fails validation there).
+		if ( null !== $identity_meta ) {
 			return self::execute_identity_backed(
 				$write_context,
-				$identity_meta,
+				is_array( $identity_meta ) ? $identity_meta : array(),
 				$slug,
 				$parent_id,
 				$post_id
 			);
-		}
-
-		// Preserve explicit > identity > slug resolution for omitted, partial,
-		// empty, and otherwise unusable identity_meta direct-execute inputs.
-		$existing_id = self::resolve_existing_post(
-			$post_id,
-			$slug,
-			$parent_id,
-			is_array( $identity_meta ) ? $identity_meta : array(),
-			$post_type
-		);
-
-		if ( is_wp_error( $existing_id ) ) {
-			return new \WP_Error( $existing_id->get_error_code(), $existing_id->get_error_message(), array_merge( array( 'status' => 404 ), is_array( $existing_id->get_error_data() ) ? $existing_id->get_error_data() : array() ) );
 		}
 
 		return self::callback_result( self::execute_resolved_write( $write_context, (int) $existing_id ) );
@@ -535,9 +521,12 @@ class UpsertPostAbility {
 
 		// Protected (underscore-prefixed) meta is internal plugin/core state.
 		// Only principals trusted to edit any post of this type may set it.
-		$meta_keys = is_array( $input['meta_input'] ?? null ) ? array_map( 'strval', array_keys( $input['meta_input'] ) ) : array();
-		if ( self::has_usable_identity_meta( $input['identity_meta'] ?? null ) ) {
-			$meta_keys[] = sanitize_key( (string) $input['identity_meta']['key'] );
+		$meta_keys    = is_array( $input['meta_input'] ?? null ) ? array_map( 'strval', array_keys( $input['meta_input'] ) ) : array();
+		$identity_key = is_array( $input['identity_meta'] ?? null ) && is_string( $input['identity_meta']['key'] ?? null )
+			? sanitize_key( $input['identity_meta']['key'] )
+			: '';
+		if ( '' !== $identity_key ) {
+			$meta_keys[] = $identity_key;
 		}
 		foreach ( $meta_keys as $meta_key ) {
 			if ( is_protected_meta( $meta_key, 'post' ) && ! PermissionHelper::can_wp_capability( $caps->edit_others_posts ) ) {
@@ -612,7 +601,7 @@ class UpsertPostAbility {
 
 		$slug_fallback_id = 0;
 		if ( $explicit_post_id <= 0 && '' !== $slug ) {
-			$slug_fallback_id = self::resolve_existing_post( 0, $slug, $parent_id, array(), $post_type );
+			$slug_fallback_id = self::resolve_existing_post( 0, $slug, $parent_id, $post_type );
 			if ( is_wp_error( $slug_fallback_id ) ) {
 				return self::callback_result( array(
 					'success'    => false,
@@ -991,16 +980,6 @@ class UpsertPostAbility {
 		);
 	}
 
-	/** Match the historical direct-execute identity_meta truthiness contract. */
-	private static function has_usable_identity_meta( $identity_meta ): bool {
-		if ( ! is_array( $identity_meta ) || empty( $identity_meta['key'] ) || empty( $identity_meta['value'] ) ) {
-			return false;
-		}
-
-		return '' !== sanitize_key( (string) $identity_meta['key'] )
-			&& '' !== sanitize_text_field( (string) $identity_meta['value'] );
-	}
-
 	/**
 	 * Apply source metadata to an existing post when content is unchanged.
 	 *
@@ -1029,12 +1008,12 @@ class UpsertPostAbility {
 	/**
 	 * Resolve an existing post by the provided identity fields.
 	 *
-	 * Priority: post_id > identity_meta > slug+parent_id.
+	 * Priority: post_id > slug+parent_id. Identity meta resolves through
+	 * PostIdentityReservations, never through this lookup.
 	 *
 	 * @param int    $post_id      Explicit post ID.
 	 * @param string $slug         Post slug.
 	 * @param int    $parent_id    Parent post ID.
-	 * @param array  $identity_meta Custom meta identity.
 	 * @param string $post_type    Post type.
 	 * @return int|\WP_Error Existing post ID, 0 if not found, or WP_Error.
 	 */
@@ -1042,7 +1021,6 @@ class UpsertPostAbility {
 		int $post_id,
 		string $slug,
 		int $parent_id,
-		array $identity_meta,
 		string $post_type
 	) {
 		// 1. Explicit post_id.
@@ -1058,34 +1036,7 @@ class UpsertPostAbility {
 			);
 		}
 
-		// 2. Custom meta identity.
-		if ( ! empty( $identity_meta['key'] ) && ! empty( $identity_meta['value'] ) ) {
-			$meta_key   = sanitize_key( $identity_meta['key'] );
-			$meta_value = sanitize_text_field( $identity_meta['value'] );
-
-			$args = array(
-				'post_type'      => $post_type,
-				'post_status'    => 'any',
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Legacy direct-execute fallback; valid identities use the indexed post-identity-reservations table.
-				'meta_query'     => array(
-					array(
-						'key'   => $meta_key,
-						'value' => $meta_value,
-					),
-				),
-				'posts_per_page' => 1,
-				'fields'         => 'ids',
-				'no_found_rows'  => true,
-			);
-
-			$query = new \WP_Query( $args );
-			if ( ! empty( $query->posts ) ) {
-				$found = $query->posts[0];
-				return $found instanceof \WP_Post ? (int) $found->ID : (int) $found;
-			}
-		}
-
-		// 3. Slug + parent_id.
+		// 2. Slug + parent_id.
 		if ( '' !== $slug ) {
 			$args = array(
 				'post_type'      => $post_type,

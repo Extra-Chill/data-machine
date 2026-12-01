@@ -1293,7 +1293,10 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$source_config = array(
 			'default_provider'        => 'openai',
 			'default_model'           => 'gpt-5.5',
-			'tool_policy'             => array( 'allow' => array( 'datamachine/search' ) ),
+			'tool_policy'        => array(
+				'mode'  => 'allow',
+				'tools' => array( 'datamachine/search' ),
+			),
 			'example_extension'       => array( 'graph' => array( 'enabled' => true ) ),
 			'example'                 => array(
 				'runtime_endpoints' => array( 'events' => array( 'url' => 'https://runtime.example.test' ) ),
@@ -1381,7 +1384,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertSame( 7, (int) ( $restored['site_scope'] ?? 0 ), 'Fresh restore preserves site scope.' );
 		$this->assertSame( 'openai', $restored_config['default_provider'] ?? null );
 		$this->assertSame( 'gpt-5.5', $restored_config['default_model'] ?? null );
-		$this->assertSame( array( 'datamachine/search' ), $restored_config['tool_policy']['allow'] ?? null );
+		$this->assertSame( array( 'datamachine/search' ), $restored_config['tool_policy']['tools'] ?? null );
 		$this->assertTrue( $restored_config['example_extension']['graph']['enabled'] ?? false );
 		$this->assertSame( 'https://runtime.example.test', $restored_config['example']['runtime_endpoints']['events']['url'] ?? null );
 		$this->assertSame( 'runtime:events', $restored_config['example']['auth_refs']['events'] ?? null );
