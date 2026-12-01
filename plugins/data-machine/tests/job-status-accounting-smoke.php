@@ -120,7 +120,6 @@ $assert( 'step fails when only an AI fallback packet exists', false === $evaluat
 echo "\n[4] reconcile-status command exists with repair markers\n";
 $jobs_command = file_get_contents( __DIR__ . '/../inc/Cli/Commands/JobsCommand.php' );
 $jobs_repository = file_get_contents( __DIR__ . '/../inc/Core/Database/Jobs/Jobs.php' );
-$contention_reconciler = file_get_contents( __DIR__ . '/../inc/Core/Database/Jobs/LegacyAIConcurrencyReconciler.php' );
 $assert( 'CLI exposes reconcile-status subcommand', str_contains( $jobs_command, '@subcommand reconcile-status' ) );
 $assert( 'CLI detects successful wiki update artifacts', str_contains( $jobs_command, 'Updated wiki article:' ) );
 $assert( 'CLI detects source rejection artifacts', str_contains( $jobs_command, 'Source rejected:' ) );
@@ -128,8 +127,6 @@ $assert( 'CLI inspects processing rows with terminal artifacts', str_contains( $
 $assert( 'CLI requires successful runtime provenance', str_contains( $jobs_command, 'engine_data_has_successful_runtime' ) );
 $assert( 'CLI requires successful handler tool summary', str_contains( $jobs_command, 'engine_data_has_successful_handler_tool' ) );
 $assert( 'CLI supports dry-run output', str_contains( $jobs_command, "'dry_run' => $" ) || str_contains( $jobs_command, "'dry_run' => \$dry_run" ) );
-$assert( 'historical concurrency failures reconcile without replay', str_contains( $contention_reconciler, 'failed - ai_concurrency_defer_exhausted' ) && str_contains( $contention_reconciler, 'cancelled - ai_concurrency_stranded' ) );
-$assert( 'historical contention uses exact repository reconciliation', str_contains( $jobs_command, 'LegacyAIConcurrencyReconciler' ) );
 
 echo "\n[5] compact job summary avoids heavyweight breakdowns\n";
 $summary_ability = file_get_contents( __DIR__ . '/../inc/Abilities/Job/JobsSummaryAbility.php' );

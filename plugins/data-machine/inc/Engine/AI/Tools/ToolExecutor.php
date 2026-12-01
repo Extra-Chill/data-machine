@@ -420,15 +420,6 @@ class ToolExecutor {
 		return self::finishPendingPacketExecution( $tool_name, $disposition_id, $job_id, $state, $token, $request_id );
 	}
 
-	/** Backward-compatible success recorder for callers that already own a reservation. */
-	public static function recordPacketExecutionSuccess( string $tool_name, string $disposition_id, array $payload ): bool {
-		$reservation = self::beginPacketExecution( $tool_name, $disposition_id, $payload );
-		if ( empty( $reservation['acquired'] ) ) {
-			return ! empty( $reservation['result']['success'] );
-		}
-		return self::finishPacketExecution( $tool_name, $disposition_id, $payload, (string) $reservation['token'], 'succeeded' );
-	}
-
 	private static function duplicatePacketExecutionResult( string $tool_name, string $disposition_id ): array {
 		return array(
 			'success'               => true,

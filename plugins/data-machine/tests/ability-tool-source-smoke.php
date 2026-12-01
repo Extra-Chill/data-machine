@@ -276,11 +276,14 @@ $ability  = new Ability_Tool_Source_Smoke_Ability(
 	'Summarize a demo payload.',
 	'demo-category',
 	array(
-		'message' => array(
-			'type'        => 'string',
-			'description' => 'Message to summarize.',
-			'required'    => true,
+		'type'       => 'object',
+		'properties' => array(
+			'message' => array(
+				'type'        => 'string',
+				'description' => 'Message to summarize.',
+			),
 		),
+		'required'   => array( 'message' ),
 	),
 	array(
 		'annotations' => array(
@@ -397,7 +400,6 @@ assert_ability_tool_source_equals( 'demo-category', $tools['summarize_demo']['ab
 assert_ability_tool_source_equals( 'Model-facing summary override.', $tools['summarize_demo']['description'] ?? '', 'definition filter can override model-facing description', $failures, $passes );
 assert_ability_tool_source_equals( array( 'message' ), $tools['summarize_demo']['parameters']['required'] ?? array(), 'generated parameters come from ability input schema', $failures, $passes );
 assert_ability_tool_source_equals( 'object', $tools['summarize_demo']['parameters']['type'] ?? '', 'ability input schema is normalized to root object schema', $failures, $passes );
-assert_ability_tool_source_equals( false, isset( $tools['summarize_demo']['parameters']['properties']['message']['required'] ), 'ability input schema strips property-level required flag', $failures, $passes );
 assert_ability_tool_source_equals( true, $tools['summarize_demo']['annotations']['readonly'] ?? false, 'generated tool carries ability annotations', $failures, $passes );
 
 echo "\n[2] source policy handles opt-in, missing abilities, config, and modes:\n";

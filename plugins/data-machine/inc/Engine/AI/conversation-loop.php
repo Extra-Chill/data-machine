@@ -2045,7 +2045,7 @@ function datamachine_continue_runtime_tool_request( array $request, array $canon
 		'success'    => ! empty( $tool_result['success'] ),
 		'created_at' => gmdate( 'c' ),
 	);
-	$metadata['has_pending_tools']        = datamachine_session_has_pending_runtime_tools( $metadata );
+	$metadata['has_pending_tools']        = datamachine_session_has_unresolved_runtime_tool_requests( $metadata );
 	$metadata['status']                   = $metadata['has_pending_tools'] ? 'processing' : 'processing';
 	$metadata['last_activity']            = function_exists( 'current_time' ) ? current_time( 'mysql', true ) : gmdate( 'Y-m-d H:i:s' );
 
@@ -2169,7 +2169,7 @@ function datamachine_timeout_runtime_tool_request( string $request_id ): void {
 }
 
 /** @param array<string,mixed> $metadata Session metadata. */
-function datamachine_session_has_pending_runtime_tools( array $metadata ): bool {
+function datamachine_session_has_unresolved_runtime_tool_requests( array $metadata ): bool {
 	foreach ( (array) ( $metadata['runtime_tool_requests'] ?? array() ) as $request ) {
 		if ( is_array( $request ) && 'pending' === (string) ( datamachine_runtime_tool_datamachine_metadata( $request )['persistence_status'] ?? '' ) ) {
 			return true;

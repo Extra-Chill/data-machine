@@ -217,9 +217,6 @@ class ToolManager {
 	 * adjacent handler(s) can lazily produce tools and which runtime context values
 	 * should be bound onto each produced tool definition.
 	 *
-	 * Existing `_handler_callable` arrays remain supported; this helper is the
-	 * first-class shape new handler registrations should use.
-	 *
 	 * @param callable $handler_callable Callback that returns tools for a handler.
 	 * @param array    $args             Declaration args: handler, handler_types, handler_categories, modes,
 	 *                                   access_level, ability, client_context_bindings.
@@ -231,7 +228,7 @@ class ToolManager {
 	}
 
 	/**
-	 * Normalize legacy and first-class handler-tool declarations.
+	 * Normalize handler-tool declarations.
 	 *
 	 * @param array $definition Raw declaration.
 	 * @return array<string,mixed> Normalized declaration.
@@ -243,11 +240,6 @@ class ToolManager {
 		if ( ! isset( $definition['access_level'] ) && ! isset( $definition['ability'] ) ) {
 			$definition['access_level'] = 'admin';
 		}
-
-		if ( isset( $definition['context_bindings'] ) && ! isset( $definition['client_context_bindings'] ) ) {
-			$definition['client_context_bindings'] = $definition['context_bindings'];
-		}
-		unset( $definition['context_bindings'] );
 
 		if ( isset( $definition['handler_types'] ) && is_string( $definition['handler_types'] ) ) {
 			$definition['handler_types'] = array( $definition['handler_types'] );
@@ -435,13 +427,6 @@ class ToolManager {
 			: array();
 		if ( ! empty( $declared_bindings ) ) {
 			$tool_def['client_context_bindings'] = self::mergeContextBindings( $tool_def['client_context_bindings'] ?? array(), $declared_bindings );
-		}
-
-		// Compatibility fallback for existing third-party handler declarations.
-		// New registrations should declare context bindings on the handler-tool
-		// declaration so ownership is visible before the callback is invoked.
-		if ( 'handle_tool_call' === ( $tool_def['method'] ?? '' ) ) {
-			$tool_def['client_context_bindings'] = self::mergeContextBindings( $tool_def['client_context_bindings'] ?? array(), array( 'job_id' ) );
 		}
 
 		if ( class_exists( ProcessedItems::class ) && ! empty( ProcessedItems::disposition_claims( $engine_data ) ) ) {

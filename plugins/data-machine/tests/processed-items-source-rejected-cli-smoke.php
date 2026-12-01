@@ -76,8 +76,7 @@ if ( PHP_VERSION_ID < 80100 ) {
 echo "Test 1: default query matches persisted source-rejection evidence\n";
 $result = $query_parts->invoke( $cmd, array(), 'wp_datamachine_processed_items', 'wp_datamachine_jobs' );
 datamachine_source_rejected_assert( str_contains( $result['where_sql'], 'pi.status = %s' ), 'filters processed item status' );
-datamachine_source_rejected_assert( str_contains( $result['where_sql'], 'j.status = %s' ), 'still matches legacy job status' );
-datamachine_source_rejected_assert( str_contains( $result['where_sql'], 'j.status_reason = %s' ), 'matches legacy structured status_reason column' );
+datamachine_source_rejected_assert( ! str_contains( $result['where_sql'], 'j.status = %s' ), 'does not match by job status' );
 datamachine_source_rejected_assert( str_contains( $result['where_sql'], 'j.engine_data REGEXP %s' ), 'matches rejection reason evidence' );
 datamachine_source_rejected_assert( ! in_array( 'completed_no_items', $result['values'], true ), 'does not match completed_no_items by status alone' );
 datamachine_source_rejected_assert(
@@ -85,17 +84,13 @@ datamachine_source_rejected_assert(
 		'wp_datamachine_processed_items',
 		'wp_datamachine_jobs',
 		'processed',
-		'agent_skipped - source-rejected',
-		'agent_skipped',
-		'source-rejected',
-		'%"job_status_reason":"source-rejected"%',
 		'%"result":"source_rejected"%',
 		'"source_rejection_reason":"[^"]',
 	) === $result['values'],
-	'default values cover legacy storage and modern step-result evidence'
+	'default values cover step-result evidence'
 );
-datamachine_source_rejected_assert( 1 === preg_match( '/' . $result['values'][8] . '/', '{"step_results":{"1_2":{"source_rejection_reason":"irrelevant_location"}}}' ), 'reason pattern matches non-empty reason' );
-datamachine_source_rejected_assert( 0 === preg_match( '/' . $result['values'][8] . '/', '{"step_results":{"1_2":{"source_rejection_reason":""}}}' ), 'reason pattern ignores empty reason' );
+datamachine_source_rejected_assert( 1 === preg_match( '/' . $result['values'][4] . '/', '{"step_results":{"1_2":{"source_rejection_reason":"irrelevant_location"}}}' ), 'reason pattern matches non-empty reason' );
+datamachine_source_rejected_assert( 0 === preg_match( '/' . $result['values'][4] . '/', '{"step_results":{"1_2":{"source_rejection_reason":""}}}' ), 'reason pattern ignores empty reason' );
 
 echo "Test 1b: explicit --job-status overrides evidence matching\n";
 $result = $query_parts->invoke( $cmd, array( 'job-status' => 'completed_no_items' ), 'wp_datamachine_processed_items', 'wp_datamachine_jobs' );

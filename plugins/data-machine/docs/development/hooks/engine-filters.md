@@ -97,11 +97,14 @@ $tools = apply_filters( 'datamachine_tools', array() );
     'method'           => 'handle_tool_call',
     'description'      => 'Clear, AI-readable description.',
     'parameters'       => [
-        'query' => [
-            'type'        => 'string',
-            'required'    => true,
-            'description' => 'Search query',
+        'type'       => 'object',
+        'properties' => [
+            'query' => [
+                'type'        => 'string',
+                'description' => 'Search query',
+            ],
         ],
+        'required'   => ['query'],
     ],
     'modes'            => ['system'],           // which modes can see this tool (required)
     'requires_config'  => true,                 // checked via datamachine_tool_configured
@@ -119,11 +122,14 @@ add_filter( 'datamachine_tools', function ( $tools ) {
         'method'          => 'handle_tool_call',
         'description'     => 'Search the My Plugin index.',
         'parameters'      => [
-            'query' => [
-                'type'        => 'string',
-                'required'    => true,
-                'description' => 'Search terms',
+            'type'       => 'object',
+            'properties' => [
+                'query' => [
+                    'type'        => 'string',
+                    'description' => 'Search terms',
+                ],
             ],
+            'required'   => ['query'],
         ],
         'modes'           => ['system'],
         'requires_config' => false,

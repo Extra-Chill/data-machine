@@ -2,9 +2,9 @@
 /**
  * Smoke coverage for jobs cleanup status matching (#2858).
  *
- * Verifies that count_old_jobs() / delete_old_jobs() match compound failed
- * statuses (`failed - x`, `failed: y`) and bare `failed`, that the completed
- * IN-optimization is unchanged, and that the age filter protects recent jobs.
+ * Verifies that count_old_jobs() / delete_old_jobs() match canonical statuses
+ * exactly, that the completed IN-optimization is unchanged, and that the age
+ * filter protects recent jobs.
  *
  * Runs via: php tests/jobs-cleanup-status-variants-smoke.php
  *
@@ -28,12 +28,6 @@ if ( ! function_exists( 'do_action' ) ) {
 if ( ! function_exists( 'sanitize_text_field' ) ) {
 	function sanitize_text_field( $value ) {
 		return is_scalar( $value ) ? (string) $value : '';
-	}
-}
-
-if ( ! function_exists( 'get_option' ) ) {
-	function get_option( string $option, $default = false ) {
-		return $default;
 	}
 }
 
@@ -221,9 +215,8 @@ function dm_jobs_with( array $rows ): Jobs {
 echo "=== jobs-cleanup-status-variants-smoke ===\n";
 
 /*
- * Build a representative row set mirroring the production evidence in #2858:
- *  - compound failures (the only real failure shape in production)
- *  - one bare `failed` row (defensive: must still match)
+ * Build a representative row set:
+ *  - old failed rows
  *  - completed variants (IN optimization must stay intact)
  *  - a recent failed row that must be protected by the age filter
  *  - a non-terminal status that must never be touched
@@ -232,29 +225,28 @@ $old_ts   = gmdate( 'Y-m-d H:i:s', time() - ( 30 * DAY_IN_SECONDS ) );
 $recent_ts = gmdate( 'Y-m-d H:i:s', time() - ( 1 * DAY_IN_SECONDS ) );
 
 $base_rows = array(
-	array( 'status' => 'failed - packet_failure', 'created_at' => $old_ts ),
-	array( 'status' => 'failed: Daily memory completion policy was not satisfied', 'created_at' => $old_ts ),
+	array( 'status' => 'failed', 'created_at' => $old_ts ),
+	array( 'status' => 'failed', 'created_at' => $old_ts ),
 	array( 'status' => 'failed', 'created_at' => $old_ts ),
 	array( 'status' => 'completed', 'created_at' => $old_ts ),
 	array( 'status' => 'completed_no_items', 'created_at' => $old_ts ),
 	array( 'status' => 'agent_skipped', 'created_at' => $old_ts ),
-	array( 'status' => 'failed - recent', 'created_at' => $recent_ts ),
+	array( 'status' => 'failed', 'created_at' => $recent_ts ),
 	array( 'status' => 'processing', 'created_at' => $old_ts ),
 );
 
-// --- count_old_jobs('failed') must see all 3 old failed rows (compound + bare) ---
+// --- count_old_jobs('failed') must see all 3 old failed rows ---
 $jobs = dm_jobs_with( $base_rows );
 $count = $jobs->count_old_jobs( 'failed', 7 );
 dm_cleanup_assert(
-	'count_old_jobs(failed) matches compound + bare failed (3)',
+	'count_old_jobs(failed) matches old failed rows (3)',
 	3 === $count,
 	"expected 3, got {$count}; query: " . $GLOBALS['wpdb']->last_query
 );
 dm_cleanup_assert(
-	'count_old_jobs(failed) uses exact base plus bounded legacy delimiters',
+	'count_old_jobs(failed) uses exact status matching',
 	false !== strpos( $GLOBALS['wpdb']->last_query, "status IN ('failed')" )
-		&& false !== strpos( $GLOBALS['wpdb']->last_query, "status LIKE 'failed - %'" )
-		&& false !== strpos( $GLOBALS['wpdb']->last_query, "status LIKE 'failed:%'" )
+		&& false === strpos( $GLOBALS['wpdb']->last_query, 'status LIKE' )
 );
 dm_cleanup_assert(
 	'count_old_jobs(failed) applies the age cutoff',
@@ -270,15 +262,15 @@ dm_cleanup_assert(
 	"expected 3, got {$deleted}; query: " . $GLOBALS['wpdb']->last_query
 );
 dm_cleanup_assert(
-	'delete_old_jobs(failed) uses bounded legacy delimiters',
-	false !== strpos( $GLOBALS['wpdb']->last_query, "status LIKE 'failed - %'" )
+	'delete_old_jobs(failed) uses exact status matching',
+	false === strpos( $GLOBALS['wpdb']->last_query, 'status LIKE' )
 );
 
 // Recent failed job survived the age-gated delete.
 $remaining_statuses = array_column( $GLOBALS['wpdb']->rows, 'status' );
 dm_cleanup_assert(
 	'recent failed job is NOT deleted (age filter protects it)',
-	in_array( 'failed - recent', $remaining_statuses, true ),
+	in_array( 'failed', $remaining_statuses, true ),
 	'remaining: ' . implode( ',', $remaining_statuses )
 );
 
@@ -318,8 +310,7 @@ dm_cleanup_assert(
 $remaining_statuses = array_column( $GLOBALS['wpdb']->rows, 'status' );
 dm_cleanup_assert(
 	'delete_old_jobs(completed) leaves failed rows untouched',
-	in_array( 'failed', $remaining_statuses, true )
-	&& in_array( 'failed - packet_failure', $remaining_statuses, true )
+	4 === count( array_keys( $remaining_statuses, 'failed', true ) )
 );
 
 // --- empty/invalid inputs are rejected without touching rows ---

@@ -683,7 +683,7 @@ class PostIdentityReservations extends BaseRepository {
 					$post_id = $explicit_post_id;
 					$adopted = true;
 				} else {
-					$candidates = $this->find_legacy_candidates( $identity );
+					$candidates = $this->find_posts_identified_by_meta( $identity );
 				}
 
 				if ( $explicit_post_id <= 0 && count( $candidates ) > 1 ) {
@@ -819,8 +819,14 @@ class PostIdentityReservations extends BaseRepository {
 		}
 	}
 
-	/** @return int[] */
-	protected function find_legacy_candidates( array $identity ): array {
+	/**
+	 * Find posts already carrying this identity in post meta, so an unlinked
+	 * reservation can adopt the post instead of creating a duplicate.
+	 *
+	 * @param array $identity Normalized identity.
+	 * @return int[]
+	 */
+	protected function find_posts_identified_by_meta( array $identity ): array {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$ids = $this->wpdb->get_col(
 			$this->wpdb->prepare(

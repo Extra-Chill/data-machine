@@ -107,7 +107,6 @@ namespace {
 	use function DataMachine\Engine\AI\datamachine_prepare_runtime_tool_pending_result;
 	use function DataMachine\Engine\AI\datamachine_prepare_runtime_tool_request;
 	use function DataMachine\Engine\AI\datamachine_runtime_tool_request_store;
-	use function DataMachine\Engine\AI\datamachine_session_has_pending_runtime_tools;
 	use function DataMachine\Engine\AI\datamachine_submit_runtime_tool_result;
 	use function DataMachine\Engine\AI\datamachine_timeout_runtime_tool_request;
 

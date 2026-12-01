@@ -82,6 +82,19 @@ function datamachine_socials_bootstrap() {
 	\DataMachineSocials\Bootstrap\PlatformBootstrap::instance()->register();
 
 	// Register task handlers for DM Task System.
+	// Bluesky app passwords are account credentials: encrypt them at rest.
+	add_filter(
+		'datamachine_auth_encrypted_fields',
+		static function ( array $fields, string $provider_slug ): array {
+			if ( 'bluesky' === $provider_slug ) {
+				$fields[] = 'app_password';
+			}
+			return $fields;
+		},
+		10,
+		2
+	);
+
 	add_filter( 'datamachine_tasks', function ( array $tasks ): array {
 		$tasks['social_cross_post'] = \DataMachineSocials\Tasks\SocialCrossPostTask::class;
 		return $tasks;

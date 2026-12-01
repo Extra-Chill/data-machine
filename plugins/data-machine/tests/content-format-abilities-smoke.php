@@ -766,9 +766,9 @@ namespace {
 	assert_content_ability( 'blocks-engine-conversion-error-code-is-distinct-from-missing-transformer', 'datamachine_content_format_blocks_engine_conversion_failed' === $conversion_error->get_error_code() );
 
 	$tool = DataMachine\Abilities\Content\UpsertPostAbility::getToolDefinition();
-	assert_content_ability( 'model-tool-content-format-is-optional', ! in_array( 'content_format', $tool['required'] ?? array(), true ) );
+	assert_content_ability( 'model-tool-content-format-is-optional', ! in_array( 'content_format', $tool['parameters']['required'] ?? array(), true ) );
 	assert_content_ability( 'model-tool-description-prefers-markdown-authoring', false !== strpos( $tool['description'], 'write content as markdown' ) );
-	assert_content_ability( 'model-tool-content-format-description-defaults-markdown', false !== strpos( $tool['parameters']['content_format']['description'] ?? '', 'default to markdown' ) );
+	assert_content_ability( 'model-tool-content-format-description-defaults-markdown', false !== strpos( $tool['parameters']['properties']['content_format']['description'] ?? '', 'default to markdown' ) );
 	assert_content_ability( 'model-tool-guidance-does-not-default-to-blocks', false === strpos( $tool['parameters']['content_format']['description'] ?? '', 'Defaults to blocks' ) );
 
 	echo "\nContentFormat abilities smoke: {$total} assertions, {$failed} failures.\n";

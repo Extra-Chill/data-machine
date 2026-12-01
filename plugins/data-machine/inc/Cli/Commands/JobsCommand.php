@@ -28,8 +28,6 @@ use DataMachine\Core\Jobs\JobReaper;
 use DataMachine\Core\Jobs\SchedulerEvidence;
 use DataMachine\Engine\AI\TranscriptStore;
 use DataMachine\Core\Database\Jobs\Jobs;
-use DataMachine\Core\Database\Jobs\LegacyAIConcurrencyReconciler;
-use DataMachine\Core\Database\Jobs\JobStatusMigration;
 use AgentsAPI\AI\WP_Agent_Message;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
 use DataMachine\Engine\Tasks\TaskRegistry;
@@ -37,57 +35,6 @@ use DataMachine\Engine\Tasks\TaskRegistry;
 defined( 'ABSPATH' ) || exit;
 
 class JobsCommand extends BaseCommand {
-
-	/**
-	 * Inspect or apply one bounded batch of canonical job-status normalization.
-	 *
-	 * ## OPTIONS
-	 *
-	 * [--apply]
-	 * : Normalize one bounded batch. Without this flag the command is read-only.
-	 *
-	 * [--limit=<count>]
-	 * : Maximum noncanonical candidate rows to inspect in this invocation (1-1000).
-	 * ---
-	 * default: 250
-	 * ---
-	 *
-	 * [--format=<format>]
-	 * : Output format: table or json.
-	 * ---
-	 * default: table
-	 * ---
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     wp datamachine jobs normalize-status
-	 *     wp datamachine jobs normalize-status --apply --limit=250
-	 *
-	 * @subcommand normalize-status
-	 */
-	public function normalize_status( array $args, array $assoc_args ): void {
-		$apply  = isset( $assoc_args['apply'] );
-		$limit  = max( 1, min( 1000, (int) ( $assoc_args['limit'] ?? 250 ) ) );
-		$format = $assoc_args['format'] ?? 'table';
-		$migration = new JobStatusMigration();
-		$result = $apply ? $migration->apply( $limit ) : $migration->inspect();
-
-		if ( 'json' === $format ) {
-			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
-		} else {
-			foreach ( array( 'status', 'cursor', 'scanned', 'migrated', 'unknown', 'conflicts', 'errors', 'remaining' ) as $field ) {
-				WP_CLI::log( sprintf( '%-12s %s', ucfirst( $field ) . ':', (string) ( $result[ $field ] ?? 0 ) ) );
-			}
-		}
-
-		if ( $result['complete'] ) {
-			WP_CLI::success( 'Job status storage is normalized.' );
-		} elseif ( $apply ) {
-			WP_CLI::log( 'Batch complete. Re-run with --apply until status is complete; inspect unknown rows before proceeding if remaining stops decreasing.' );
-		} else {
-			WP_CLI::log( 'Dry run only. Re-run with --apply to process one bounded batch.' );
-		}
-	}
 
 	/**
 	 * Default fields for job list output.
@@ -707,134 +654,6 @@ class JobsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Trim runtime queue payloads from persisted job engine_data.
-	 *
-	 * Historical batch child jobs may carry copied flow runtime queues in
-	 * engine_data. Those queues are read from the live flow record at execution
-	 * time, so keeping them on each child only inflates Action Scheduler memory.
-	 *
-	 * ## OPTIONS
-	 *
-	 * [--yes]
-	 * : Apply changes. Without this flag the command is a dry run.
-	 *
-	 * [--limit=<limit>]
-	 * : Maximum rows to inspect.
-	 * ---
-	 * default: 500
-	 * ---
-	 *
-	 * [--format=<format>]
-	 * : Output format.
-	 * ---
-	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
-	 *   - yaml
-	 * ---
-	 *
-	 * @subcommand trim-runtime-queues
-	 */
-	public function trim_runtime_queues( array $args, array $assoc_args ): void {
-		global $wpdb;
-
-		$apply  = isset( $assoc_args['yes'] );
-		$limit  = isset( $assoc_args['limit'] ) ? max( 1, min( 5000, (int) $assoc_args['limit'] ) ) : 500;
-		$format = $assoc_args['format'] ?? 'table';
-
-		$jobs_table = $wpdb->prefix . 'datamachine_jobs';
-		$jobs_db    = new Jobs();
-
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT job_id, flow_id, pipeline_id, parent_job_id, status, engine_data
-				FROM %i
-				WHERE status IN ('pending', 'processing')
-				AND (engine_data LIKE %s OR engine_data LIKE %s OR engine_data LIKE %s)
-				ORDER BY job_id ASC
-				LIMIT %d",
-				$jobs_table,
-				'%' . $wpdb->esc_like( '"config_patch_queue"' ) . '%',
-				'%' . $wpdb->esc_like( '"prompt_queue"' ) . '%',
-				'%' . $wpdb->esc_like( '"_queue_consume_revision"' ) . '%',
-				$limit
-			),
-			ARRAY_A
-		);
-
-		$items   = array();
-		$summary = array(
-			'inspected' => count( $rows ),
-			'trimmed'   => 0,
-			'updated'   => 0,
-			'failed'    => 0,
-		);
-
-		foreach ( $rows as $row ) {
-			$job_id = (int) ( $row['job_id'] ?? 0 );
-			$before = $this->decode_job_engine_data( $row['engine_data'] ?? null );
-			$after  = $this->strip_runtime_queues_from_engine_data( $before );
-
-			$before_json  = wp_json_encode( $before );
-			$after_json   = wp_json_encode( $after );
-			$before_bytes = strlen( false === $before_json ? '' : $before_json );
-			$after_bytes  = strlen( false === $after_json ? '' : $after_json );
-			$changed      = $after !== $before;
-
-			$item = array(
-				'job_id'        => $job_id,
-				'flow_id'       => $row['flow_id'] ?? '',
-				'pipeline_id'   => $row['pipeline_id'] ?? '',
-				'parent_job_id' => (int) ( $row['parent_job_id'] ?? 0 ),
-				'status'        => $row['status'] ?? '',
-				'before_bytes'  => $before_bytes,
-				'after_bytes'   => $after_bytes,
-				'saved_bytes'   => max( 0, $before_bytes - $after_bytes ),
-				'action'        => $changed ? ( $apply ? 'updated' : 'would_update' ) : 'unchanged',
-			);
-
-			if ( $changed ) {
-				++$summary['trimmed'];
-				if ( $apply ) {
-					if ( $jobs_db->store_engine_data( $job_id, $after ) ) {
-						++$summary['updated'];
-					} else {
-						++$summary['failed'];
-						$item['action'] = 'failed';
-					}
-				}
-			}
-
-			$items[] = $item;
-		}
-
-		if ( 'json' === $format || 'yaml' === $format ) {
-			WP_CLI::print_value(
-				array(
-					'success' => 0 === $summary['failed'],
-					'dry_run' => ! $apply,
-					'summary' => $summary,
-					'jobs'    => $items,
-				),
-				array( 'format' => $format )
-			);
-			return;
-		}
-
-		if ( empty( $items ) ) {
-			WP_CLI::success( 'No pending or processing jobs with runtime queue payloads found.' );
-			return;
-		}
-
-		$this->format_items( $items, array( 'job_id', 'flow_id', 'status', 'before_bytes', 'after_bytes', 'saved_bytes', 'action' ), $assoc_args, 'job_id' );
-		WP_CLI::log( sprintf( 'Inspected %d jobs; %d need trimming; %d updated; %d failed.', $summary['inspected'], $summary['trimmed'], $summary['updated'], $summary['failed'] ) );
-		if ( ! $apply ) {
-			WP_CLI::log( 'Dry run - pass --yes to apply changes.' );
-		}
-	}
-
-	/**
 	 * Reconcile jobs whose persisted status disagrees with successful engine artifacts.
 	 *
 	 * Repairs historical rows where a completed engine artifact disagrees with the
@@ -871,24 +690,23 @@ class JobsCommand extends BaseCommand {
 		$limit   = isset( $assoc_args['limit'] ) ? max( 1, min( 5000, (int) $assoc_args['limit'] ) ) : 500;
 		$format  = $assoc_args['format'] ?? 'table';
 
-		$jobs_table                   = $wpdb->prefix . 'datamachine_jobs';
-		$jobs_db                      = new Jobs();
-		$failed_like                  = $wpdb->esc_like( 'failed' ) . '%';
-		$agent_skipped_like           = $wpdb->esc_like( 'agent_skipped' ) . '%';
-		$historical_contention_status = LegacyAIConcurrencyReconciler::SOURCE_STATUS;
+		$jobs_table         = $wpdb->prefix . 'datamachine_jobs';
+		$jobs_db            = new Jobs();
+		$failed_like        = $wpdb->esc_like( 'failed' ) . '%';
+		$agent_skipped_like = $wpdb->esc_like( 'agent_skipped' ) . '%';
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT job_id, flow_id, parent_job_id, status, label, engine_data
 				FROM %i
-				WHERE ((status LIKE %s OR status = 'processing')
+				WHERE (status LIKE %s OR status = 'processing')
 				AND (
 					engine_data LIKE %s
 					OR engine_data LIKE %s
 					OR JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.job_status')) LIKE %s
 					OR JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.runtime_provenance.status.status')) = 'completed'
 					OR JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.runtime_provenance.status.completed')) = 'true'
-				)) OR status = %s
+				)
 				ORDER BY COALESCE(completed_at, created_at) DESC
 				LIMIT %d",
 				$jobs_table,
@@ -896,7 +714,6 @@ class JobsCommand extends BaseCommand {
 				'%Updated wiki article:%',
 				'%Source rejected:%',
 				$agent_skipped_like,
-				$historical_contention_status,
 				$limit
 			),
 			ARRAY_A
@@ -906,8 +723,7 @@ class JobsCommand extends BaseCommand {
 		$updated = 0;
 
 		foreach ( $rows as $row ) {
-			$plan          = $this->resolve_reconciled_job_plan( $row );
-			$target_status = $plan['target_status'];
+			$target_status = $this->resolve_reconciled_job_status( $row );
 			if ( '' === $target_status ) {
 				continue;
 			}
@@ -917,18 +733,11 @@ class JobsCommand extends BaseCommand {
 				'flow_id'       => (int) $row['flow_id'],
 				'from_status'   => (string) $row['status'],
 				'target_status' => $target_status,
-				'reason'        => str_contains( $target_status, 'ai_concurrency_stranded' ) ? 'historical_concurrency_contention' : ( str_starts_with( $target_status, 'agent_skipped' ) ? 'source_rejected' : 'successful_handler_artifact' ),
+				'reason'        => str_starts_with( $target_status, 'agent_skipped' ) ? 'source_rejected' : 'successful_handler_artifact',
 				'label'         => (string) ( $row['label'] ?? '' ),
 			);
 
-			$reconciled = false;
-			if ( ! $dry_run && 'legacy_ai_concurrency' === $plan['strategy'] ) {
-				$transition             = ( new LegacyAIConcurrencyReconciler() )->reconcile( (int) $row['job_id'] );
-				$reconciled             = ! empty( $transition['success'] );
-				$item['reconciliation'] = $transition['reconciliation'] ?? array();
-			} elseif ( ! $dry_run ) {
-				$reconciled = $jobs_db->complete_job( (int) $row['job_id'], $target_status );
-			}
+			$reconciled = ! $dry_run && $jobs_db->complete_job( (int) $row['job_id'], $target_status );
 
 			if ( $reconciled ) {
 				++$updated;
@@ -1100,10 +909,6 @@ class JobsCommand extends BaseCommand {
 	 * @return string Corrected status, or empty string when the row is not safe to repair.
 	 */
 	private function resolve_reconciled_job_status( array $row ): string {
-		if ( LegacyAIConcurrencyReconciler::SOURCE_STATUS === (string) ( $row['status'] ?? '' ) ) {
-			return LegacyAIConcurrencyReconciler::TARGET_STATUS;
-		}
-
 		$engine_data = $this->decode_job_engine_data( $row['engine_data'] ?? null );
 
 		$job_status = isset( $engine_data['job_status'] ) ? (string) $engine_data['job_status'] : '';
@@ -1124,20 +929,6 @@ class JobsCommand extends BaseCommand {
 		}
 
 		return '';
-	}
-
-	/**
-	 * Resolve both the target and the only authorized transition mechanism.
-	 *
-	 * @return array{target_status:string,strategy:string}
-	 */
-	private function resolve_reconciled_job_plan( array $row ): array {
-		$is_legacy_contention = LegacyAIConcurrencyReconciler::SOURCE_STATUS === (string) ( $row['status'] ?? '' );
-
-		return array(
-			'target_status' => $this->resolve_reconciled_job_status( $row ),
-			'strategy'      => $is_legacy_contention ? 'legacy_ai_concurrency' : 'terminal_transition',
-		);
 	}
 
 	/**
@@ -1275,34 +1066,6 @@ class JobsCommand extends BaseCommand {
 
 		$decoded = json_decode( $engine_data, true );
 		return is_array( $decoded ) ? $decoded : array();
-	}
-
-	/**
-	 * Strip runtime queue fields from engine_data flow config.
-	 *
-	 * @param array<string,mixed> $engine_data Decoded engine data.
-	 * @return array<string,mixed> Engine data without copied runtime queue payloads.
-	 */
-	private function strip_runtime_queues_from_engine_data( array $engine_data ): array {
-		$flow_config = is_array( $engine_data['flow_config'] ?? null ) ? $engine_data['flow_config'] : array();
-
-		foreach ( $flow_config as $flow_step_id => $flow_step_config ) {
-			if ( ! is_array( $flow_step_config ) ) {
-				continue;
-			}
-
-			unset(
-				$flow_step_config['prompt_queue'],
-				$flow_step_config['config_patch_queue'],
-				$flow_step_config['_queue_consume_revision']
-			);
-
-			$flow_config[ $flow_step_id ] = $flow_step_config;
-		}
-
-		$engine_data['flow_config'] = $flow_config;
-
-		return $engine_data;
 	}
 
 	/**

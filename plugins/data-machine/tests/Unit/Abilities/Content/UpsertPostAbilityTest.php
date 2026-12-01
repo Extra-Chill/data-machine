@@ -333,32 +333,23 @@ class UpsertPostAbilityTest extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_empty_partial_and_zero_identity_values_keep_slug_fallback_behavior(): void {
-		$cases = array(
-			array(),
-			array( 'key' => '_source' ),
-			array( 'value' => 'partial' ),
-			array( 'key' => '', 'value' => 'empty-key' ),
-			array( 'key' => '_source', 'value' => '' ),
-			array( 'key' => '_source', 'value' => '0' ),
+	/**
+	 * An empty identity_meta is treated as absent and resolves by slug.
+	 */
+	public function test_empty_identity_meta_keeps_slug_lookup(): void {
+		$post_id                = self::factory()->post->create(
+			array(
+				'post_type' => 'post',
+				'post_name' => 'identity-empty-slug',
+			)
 		);
+		$input                  = $this->input( 'unused', 'Fallback' );
+		$input['slug']          = 'identity-empty-slug';
+		$input['identity_meta'] = array();
+		$result                 = UpsertPostAbility::execute( $input );
 
-		foreach ( $cases as $index => $identity_meta ) {
-			$slug    = 'identity-fallback-' . $index;
-			$post_id = self::factory()->post->create(
-				array(
-					'post_type' => 'post',
-					'post_name' => $slug,
-				)
-			);
-			$input                  = $this->input( 'unused-' . $index, 'Fallback' );
-			$input['slug']          = $slug;
-			$input['identity_meta'] = $identity_meta;
-			$result                 = UpsertPostAbility::execute( $input );
-
-			$this->assertTrue( $result['success'] );
-			$this->assertSame( $post_id, $result['post_id'], 'Unusable identity_meta must retain slug lookup behavior.' );
-		}
+		$this->assertTrue( $result['success'] );
+		$this->assertSame( $post_id, $result['post_id'], 'Empty identity_meta resolves by slug.' );
 
 		global $wpdb;
 		$count = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $this->repository->get_table_name() ) );
@@ -441,7 +432,10 @@ class UpsertPostAbilityTest extends WP_UnitTestCase {
 		$this->assertNull( $this->repository->get_reservation( $identity['identity_hash'] ) );
 	}
 
-	public function test_legacy_identity_candidate_wins_over_slug_candidate(): void {
+	/**
+	 * A post already identified by meta is adopted over a slug match.
+	 */
+	public function test_meta_identified_post_wins_over_slug_candidate(): void {
 		$identity_id = self::factory()->post->create( array( 'post_type' => 'post' ) );
 		$slug_id     = self::factory()->post->create( array( 'post_type' => 'post', 'post_name' => 'identity-vs-slug' ) );
 		update_post_meta( $identity_id, '_source', 'identity-vs-slug' );
@@ -454,7 +448,10 @@ class UpsertPostAbilityTest extends WP_UnitTestCase {
 		$this->assertNotSame( $slug_id, $result['post_id'] );
 	}
 
-	public function test_slug_candidate_is_adopted_when_identity_has_no_legacy_match(): void {
+	/**
+	 * The slug candidate is adopted when no post carries the identity meta.
+	 */
+	public function test_slug_candidate_is_adopted_when_no_post_carries_identity_meta(): void {
 		$slug_id       = self::factory()->post->create( array( 'post_type' => 'post', 'post_name' => 'identity-miss-slug' ) );
 		$input         = $this->input( 'identity-miss', 'Slug wins' );
 		$input['slug'] = 'identity-miss-slug';
@@ -489,14 +486,15 @@ class UpsertPostAbilityTest extends WP_UnitTestCase {
 		$this->assertIdentityLockIsFree( 'linked-conflict' );
 	}
 
-	public function test_unusable_identity_meta_keeps_direct_explicit_post_behavior(): void {
+	/**
+	 * Malformed identity_meta fails validation instead of falling back.
+	 */
+	public function test_malformed_identity_meta_is_rejected(): void {
 		$identity = static fn( $key, $value ): array => array(
 			'key'   => $key,
 			'value' => $value,
 		);
 		$cases    = array(
-			'omitted'               => null,
-			'empty-array'           => array(),
 			'partial-key'           => array( 'key' => '_source' ),
 			'partial-value'         => array( 'value' => 'partial' ),
 			'empty-key'             => $identity( '', 'empty-key' ),
@@ -504,10 +502,7 @@ class UpsertPostAbilityTest extends WP_UnitTestCase {
 			'false-key'             => $identity( false, 'false-key' ),
 			'false-value'           => $identity( '_source', false ),
 			'integer-zero-value'    => $identity( '_source', 0 ),
-			'string-zero-value'     => $identity( '_source', '0' ),
 			'non-array-string'      => 'not-an-array',
-			'non-array-false'       => false,
-			'non-array-null'        => null,
 			'sanitized-empty-key'   => $identity( '!!!', 'sanitized-empty' ),
 			'sanitized-empty-value' => $identity( '_source', '<>' ),
 		);
@@ -515,22 +510,18 @@ class UpsertPostAbilityTest extends WP_UnitTestCase {
 		foreach ( $cases as $label => $identity_meta ) {
 			$post_id = self::factory()->post->create( array( 'post_type' => 'post' ) );
 			$input   = array(
-				'post_type' => 'post',
-				'post_id'   => $post_id,
-				'title'     => 'Direct explicit ' . $label,
-				'content'   => '<!-- wp:paragraph --><p>Direct body</p><!-- /wp:paragraph -->',
+				'post_type'     => 'post',
+				'post_id'       => $post_id,
+				'title'         => 'Malformed identity ' . $label,
+				'content'       => '<!-- wp:paragraph --><p>Direct body</p><!-- /wp:paragraph -->',
+				'identity_meta' => $identity_meta,
 			);
-			if ( 'omitted' !== $label ) {
-				$input['identity_meta'] = $identity_meta;
-			}
 
 			$result = UpsertPostAbility::execute( $input );
 
-			$this->assertTrue( $result['success'], $label );
-			$this->assertSame( 'updated', $result['action'], $label );
-			$this->assertSame( $post_id, $result['post_id'], $label );
-			$this->assertSame( 'Direct explicit ' . $label, get_post( $post_id )->post_title, $label );
-			$this->assertSame( '', get_post_meta( $post_id, '_source', true ), $label );
+			$this->assertWPError( $result, $label );
+			$this->assertSame( 'invalid_identity_meta', $result->get_error_code(), $label );
+			$this->assertNotSame( 'Malformed identity ' . $label, get_post( $post_id )->post_title, $label );
 		}
 
 		global $wpdb;

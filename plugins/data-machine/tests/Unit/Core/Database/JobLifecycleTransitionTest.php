@@ -8,7 +8,6 @@
 namespace DataMachine\Tests\Unit\Core\Database;
 
 use DataMachine\Core\Database\Jobs\Jobs;
-use DataMachine\Core\Database\Jobs\LegacyAIConcurrencyReconciler;
 use DataMachine\Core\JobStatus;
 use DataMachine\Core\RecoveryExecutionFence;
 use DataMachine\Core\ChildJobRecoveryPolicy;
@@ -231,17 +230,15 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 		$this->assertSame( 'scheduler_action_missing', $job['engine_data']['ai_concurrency_history'][0]['reason'] );
 	}
 
-	public function test_legacy_expired_pending_ai_deferral_without_generation_is_recoverable(): void {
-		$job_id = $this->db_jobs->create_job( array( 'label' => 'Legacy expired pending AI deferral' ) );
-		$this->storePendingAIDeferral( $job_id, 900000002, 0, true );
-
-		$dry_run = ( new RecoverStuckJobsAbility() )->execute( array( 'dry_run' => true, 'job_id' => $job_id, 'limit' => 1 ) );
-		$this->assertSame( 1, $dry_run['pending_ai_terminalized'] );
-		$this->assertSame( 0, $dry_run['jobs'][0]['generation'] );
+	public function test_unfenced_expired_pending_ai_deferral_is_guarded(): void {
+		$job_id = $this->db_jobs->create_job( array( 'label' => 'Unfenced expired pending AI deferral' ) );
+		$this->storePendingAIDeferral( $job_id, 900000002, 0, false );
 
 		$applied = ( new RecoverStuckJobsAbility() )->execute( array( 'job_id' => $job_id, 'limit' => 1 ) );
-		$this->assertSame( 1, $applied['pending_ai_terminalized'] );
-		$this->assertSame( JobStatus::CANCELLED, $this->db_jobs->get_job( $job_id )['status'] );
+		$this->assertSame( 0, $applied['pending_ai_terminalized'] );
+		$this->assertSame( 1, $applied['pending_ai_guarded'] );
+		$this->assertSame( 'incomplete_ai_resume_ownership', $applied['jobs'][0]['reason'] );
+		$this->assertSame( JobStatus::PENDING, $this->db_jobs->get_job( $job_id )['status'] );
 	}
 
 	public function test_pending_ai_recovery_honors_exact_scope_and_limit(): void {
@@ -268,14 +265,14 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 		$this->assertCount( 1, array_filter( $job_ids, fn( int $id ): bool => JobStatus::PENDING === $this->db_jobs->get_job( $id )['status'] ) );
 	}
 
-	private function storePendingAIDeferral( int $job_id, int $action_id, int $generation, bool $legacy = false ): void {
+	private function storePendingAIDeferral( int $job_id, int $action_id, int $generation, bool $fenced = true ): void {
 		$engine = datamachine_get_engine_data( $job_id );
 		$engine['ai_concurrency_throttle'] = array(
 			'flow_step_id'      => 'ai-step',
 			'next_retry_at'     => gmdate( 'c', time() - HOUR_IN_SECONDS ),
 			'action_id'         => $action_id,
 		);
-		if ( ! $legacy ) {
+		if ( $fenced ) {
 			$engine['ai_concurrency_throttle']['state']             = 'deferred';
 			$engine['ai_concurrency_throttle']['resume_generation'] = $generation;
 			$engine['ai_concurrency_resume_ownership'] = array(
@@ -825,86 +822,6 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 
 		$job = $this->db_jobs->get_job( $job_id );
 		$this->assertSame( JobStatus::CANCELLED, $job['status'] );
-	}
-
-	public function test_exact_legacy_ai_contention_failure_can_be_audited_and_reclassified(): void {
-		$job_id = $this->db_jobs->create_job( array( 'label' => 'Legacy AI contention' ) );
-		$this->assertIsInt( $job_id );
-		$this->assertTrue(
-			datamachine_merge_engine_data(
-				$job_id,
-				array(
-					'run_metrics' => array(
-						'terminal_status' => LegacyAIConcurrencyReconciler::SOURCE_STATUS,
-						'counts'          => array( 'failed' => 1 ),
-					),
-				)
-			)
-		);
-		global $wpdb;
-		$this->assertSame(
-			1,
-			$wpdb->update(
-				$wpdb->prefix . 'datamachine_jobs',
-				array( 'status' => LegacyAIConcurrencyReconciler::SOURCE_STATUS ),
-				array( 'job_id' => $job_id ),
-				array( '%s' ),
-				array( '%d' )
-			)
-		);
-
-		$generic_rewrite = $this->db_jobs->transition_job_status_result( $job_id, LegacyAIConcurrencyReconciler::TARGET_STATUS, true );
-		$this->assertFalse( $generic_rewrite['success'] );
-
-		$audits          = array();
-		$terminal_hooks  = array();
-		$audit_listener  = static function ( int $reconciled_job_id, array $audit ) use ( &$audits ): void {
-			$audits[] = array( $reconciled_job_id, $audit );
-		};
-		$terminal_listener = static function ( int $completed_job_id, string $status ) use ( &$terminal_hooks ): void {
-			$terminal_hooks[] = array( $completed_job_id, $status );
-		};
-		add_action( 'datamachine_job_status_reconciled', $audit_listener, 10, 2 );
-		add_action( 'datamachine_job_complete', $terminal_listener, 10, 2 );
-		try {
-			$reconciled = ( new LegacyAIConcurrencyReconciler() )->reconcile( $job_id );
-		} finally {
-			remove_action( 'datamachine_job_status_reconciled', $audit_listener, 10 );
-			remove_action( 'datamachine_job_complete', $terminal_listener, 10 );
-		}
-		$this->assertTrue( $reconciled['success'] );
-		$this->assertTrue( $reconciled['changed'] );
-		$this->assertSame( LegacyAIConcurrencyReconciler::SOURCE_STATUS, $reconciled['current_status'] );
-		$this->assertSame( LegacyAIConcurrencyReconciler::TARGET_STATUS, $reconciled['status'] );
-
-		$job = $this->db_jobs->get_job( $job_id );
-		$this->assertSame( LegacyAIConcurrencyReconciler::TARGET_STATUS, $job['status'] );
-		$this->assertSame( 'datamachine.status_reconciliation.v1', $job['engine_data']['status_reconciliation']['schema'] );
-		$this->assertSame( LegacyAIConcurrencyReconciler::SOURCE_STATUS, $job['engine_data']['status_reconciliation']['source_status'] );
-		$this->assertSame( LegacyAIConcurrencyReconciler::TARGET_STATUS, $job['engine_data']['status_reconciliation']['target_status'] );
-		$this->assertSame( 0, $job['engine_data']['run_metrics']['counts']['failed'] );
-		$this->assertCount( 1, $audits );
-		$this->assertSame( $job_id, $audits[0][0] );
-		$this->assertSame( array(), $terminal_hooks );
-
-		$idempotent = ( new LegacyAIConcurrencyReconciler() )->reconcile( $job_id );
-		$this->assertTrue( $idempotent['success'] );
-		$this->assertFalse( $idempotent['changed'] );
-	}
-
-	public function test_legacy_ai_contention_reconciliation_rejects_every_other_terminal_status(): void {
-		$job_id = $this->db_jobs->create_job( array( 'label' => 'Unrelated terminal status' ) );
-		$this->assertIsInt( $job_id );
-		$this->assertTrue( $this->db_jobs->complete_job( $job_id, JobStatus::failed( 'handler_failure' )->toString() ) );
-
-		$reconciled = ( new LegacyAIConcurrencyReconciler() )->reconcile( $job_id );
-		$this->assertFalse( $reconciled['success'] );
-		$this->assertFalse( $reconciled['changed'] );
-
-		$job = $this->db_jobs->get_job( $job_id );
-		$this->assertSame( JobStatus::FAILED, $job['status'] );
-		$this->assertSame( 'handler_failure', $job['engine_data']['job_status_reason'] );
-		$this->assertArrayNotHasKey( 'status_reconciliation', $job['engine_data'] );
 	}
 
 	public function test_ai_resume_generation_ownership_advances_with_cas(): void {

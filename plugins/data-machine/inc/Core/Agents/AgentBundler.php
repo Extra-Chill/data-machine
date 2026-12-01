@@ -2596,113 +2596,19 @@ class AgentBundler {
 	/**
 	 * Read bundle from a directory export.
 	 *
+	 * The directory must be a schema-versioned bundle; manifests without
+	 * `schema_version` fail validation.
+	 *
 	 * @param string $directory Source directory.
-	 * @return array|null Bundle data or null on failure.
+	 * @return array|null Bundle data, or null when no manifest.json exists.
+	 * @throws BundleValidationException When the bundle is invalid.
 	 */
 	public function from_directory( string $directory ): ?array {
-		try {
-			return AgentBundleArrayAdapter::to_array_bundle( AgentBundleDirectory::read( $directory ) );
-		} catch ( BundleValidationException $e ) {
-			if ( $this->is_directory_bundle_schema( $directory ) ) {
-				throw $e;
-			}
-			// Fall through to the legacy monolithic manifest reader for old exports.
-		}
-
-		$manifest_path = $directory . '/manifest.json';
-		if ( ! file_exists( $manifest_path ) ) {
+		if ( ! file_exists( rtrim( $directory, '/\\' ) . '/manifest.json' ) ) {
 			return null;
 		}
 
-		$manifest = json_decode( $this->read_text_file( $manifest_path ), true );
-		if ( ! is_array( $manifest ) ) {
-			return null;
-		}
-
-		$bundle = $manifest;
-
-		// Read agent identity files.
-		$agent_dir       = $directory . '/agent';
-		$bundle['files'] = array();
-		if ( is_dir( $agent_dir ) ) {
-			$bundle['files'] = $this->read_directory_recursive( $agent_dir );
-		}
-
-		// Read USER.md template.
-		$user_md_path            = $directory . '/USER.md';
-		$bundle['user_template'] = file_exists( $user_md_path )
-			? $this->read_text_file( $user_md_path )
-			: '';
-
-		// Read pipeline memory files.
-		$pipelines_dir = $directory . '/pipelines';
-		if ( is_dir( $pipelines_dir ) ) {
-			$pipeline_dirs = $this->glob_directories( $pipelines_dir );
-			foreach ( $pipeline_dirs as $i => $pipeline_dir ) {
-				if ( isset( $bundle['pipelines'][ $i ] ) ) {
-					$bundle['pipelines'][ $i ]['memory_file_contents'] = $this->read_directory_recursive( $pipeline_dir );
-				}
-			}
-		}
-
-		// Read flow memory files.
-		$flows_dir = $directory . '/flows';
-		if ( is_dir( $flows_dir ) ) {
-			$flow_dirs = $this->glob_directories( $flows_dir );
-			foreach ( $flow_dirs as $i => $flow_dir ) {
-				if ( isset( $bundle['flows'][ $i ] ) ) {
-					$bundle['flows'][ $i ]['memory_file_contents'] = $this->read_directory_recursive( $flow_dir );
-				}
-			}
-		}
-
-		return $bundle;
-	}
-
-	private function is_directory_bundle_schema( string $directory ): bool {
-		$manifest_path = rtrim( $directory, '/\\' ) . '/manifest.json';
-		if ( ! file_exists( $manifest_path ) ) {
-			return false;
-		}
-
-		$manifest = json_decode( $this->read_text_file( $manifest_path ), true );
-		return is_array( $manifest ) && array_key_exists( 'schema_version', $manifest );
-	}
-
-	/**
-	 * Read all text files from a directory recursively.
-	 *
-	 * @param string $directory Directory to read.
-	 * @param string $prefix    Path prefix.
-	 * @return array<string, string> relative_path => content.
-	 */
-	private function read_directory_recursive( string $directory, string $prefix = '' ): array {
-		$files = array();
-
-		if ( ! is_dir( $directory ) ) {
-			return $files;
-		}
-
-		$iterator = new \DirectoryIterator( $directory );
-		foreach ( $iterator as $item ) {
-			if ( $item->isDot() ) {
-				continue;
-			}
-
-			$relative = $prefix . $item->getFilename();
-
-			if ( $item->isDir() ) {
-				$sub_files = $this->read_directory_recursive( $item->getPathname(), $relative . '/' );
-				$files     = array_merge( $files, $sub_files );
-			} elseif ( $item->isFile() ) {
-				$ext = strtolower( $item->getExtension() );
-				if ( in_array( $ext, array( 'md', 'txt', 'json', 'yaml', 'yml', 'csv' ), true ) ) {
-					$files[ $relative ] = $this->read_text_file( $item->getPathname() );
-				}
-			}
-		}
-
-		return $files;
+		return AgentBundleArrayAdapter::to_array_bundle( AgentBundleDirectory::read( $directory ) );
 	}
 
 	/**
