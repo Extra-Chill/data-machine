@@ -1,0 +1,458 @@
+{
+ "meta": {
+  "total": 5,
+  "locale": "en-US",
+  "page": 1,
+  "rows": 100
+ },
+ "events": [
+  {
+   "eventId": "1511118",
+   "active": true,
+   "modifiedUTC": "2026-11-09T21:03:13",
+   "title": {
+    "presentedBy": "<a href=\"https://www.axs.com/artists/204791/the-bad-plus-tickets\">KGNU Presents</a>",
+    "presentedByText": "KGNU Presents",
+    "headliners": "<a href=\"/artists/204791/the-bad-plus-tickets\">The Bad Plus</a> Farewell Tour",
+    "headlinersText": "The Bad Plus Farewell Tour",
+    "supporting": null,
+    "supportingText": null,
+    "tour": null,
+    "eventTitle": "<a href=\"https://www.axs.com/artists/204791/the-bad-plus-tickets\">The Bad Plus Farewell Tour</a>",
+    "eventTitleText": "The Bad Plus Farewell Tour"
+   },
+   "age": "16 & Over",
+   "currency": "USD",
+   "eventDateTime": "2026-12-01T20:00:00",
+   "eventDateTimeZone": "America/Denver",
+   "eventDateTimeUTC": "2026-12-02T03:00:00",
+   "eventDateTimeISO": "2026-12-01T20:00:00-07:00",
+   "dateOnly": false,
+   "hideEventTime": false,
+   "additionalDates": [],
+   "doorDateTime": "2026-12-01T19:00:00",
+   "ticketing": {
+    "listingContiguous": false,
+    "transferContiguous": false,
+    "transferText": null,
+    "listingText": null,
+    "statusId": 1,
+    "status": "Buy Tickets",
+    "statusSendAutomatedEmail": false,
+    "customRefundRequestText": null,
+    "customRefundRequestCTA": null,
+    "callToAction": "Get your tickets today!",
+    "callToActionEnabled": false,
+    "url": "https://www.axs.com/events/1511118/the-bad-plus-farewell-tour-tickets",
+    "eventUrl": "https://www.axs.com/events/1511118/the-bad-plus-farewell-tour-tickets",
+    "ticketLinkExists": true
+   },
+   "ticketPriceLow": "$0",
+   "ticketPriceHigh": "$0",
+   "bio": "<p dir=\"ltr\">This is the farewell tour of The Bad Plus — the last chance to see them live.</p>\n<br>\n<p dir=\"ltr\">For over two decades, The Bad Plus have been one of the most influential and distinctive formations in modern jazz. The American band came to international attention in the early 2000s an",
+   "description": null,
+   "majorCategoryId1": "2",
+   "majorCategoryId1Label": "Music",
+   "majorCategoryId2": null,
+   "majorCategoryId2Label": null,
+   "majorCategoryId3": null,
+   "majorCategoryId3Label": null,
+   "minorCategoryId1Label": "Jazz / Blues",
+   "venue": {
+    "venueId": "100811",
+    "title": "Bluebird Theater",
+    "address": "3317 E. Colfax Ave",
+    "city": "Denver",
+    "state": "CO",
+    "postalCode": "80206",
+    "country": "United States",
+    "countryCode": "US",
+    "url": "https://www.axs.com/venues/100811/bluebird-theater-denver-tickets",
+    "venueUrl": "http://www.bluebirdtheater.net/",
+    "longitude": "-104.948382",
+    "latitude": "39.7402806",
+    "timezone": "America/Denver"
+   },
+   "media": {
+    "17": {
+     "media_id": "5423200",
+     "width": 678,
+     "height": 399,
+     "file_name": "https://images.discovery-prod.axs.com/2026/07/the-bad-plus-farewell-tour-tickets_12-01-26_17_6a4d27a3264d6.jpg"
+    },
+    "1": {
+     "media_id": "5423201",
+     "width": 318,
+     "height": 187,
+     "file_name": "https://images.discovery-prod.axs.com/2026/07/the-bad-plus-farewell-tour-tickets_12-01-26_1_6a4d27a36f97e.jpg"
+    }
+   }
+  },
+  {
+   "eventId": "1511128",
+   "active": true,
+   "modifiedUTC": "2026-11-04T21:38:10",
+   "title": {
+    "presentedBy": null,
+    "presentedByText": null,
+    "headliners": "<a href=\"/artists/1117283/chrissy-chlapecka-tickets\">Chrissy Chlapecka</a>",
+    "headlinersText": "Chrissy Chlapecka",
+    "supporting": "Slajer",
+    "supportingText": "Slajer",
+    "tour": null,
+    "eventTitle": "<a href=\"/artists/1117283/chrissy-chlapecka-tickets\">Chrissy Chlapecka</a>",
+    "eventTitleText": "Chrissy Chlapecka"
+   },
+   "age": "16 & Over",
+   "currency": "USD",
+   "eventDateTime": "2026-12-02T20:00:00",
+   "eventDateTimeZone": "America/Denver",
+   "eventDateTimeUTC": "2026-12-03T03:00:00",
+   "eventDateTimeISO": "2026-12-02T20:00:00-07:00",
+   "dateOnly": false,
+   "hideEventTime": false,
+   "additionalDates": [],
+   "doorDateTime": "2026-12-02T19:00:00",
+   "ticketing": {
+    "listingContiguous": false,
+    "transferContiguous": false,
+    "transferText": null,
+    "listingText": null,
+    "statusId": 1,
+    "status": "Buy Tickets",
+    "statusSendAutomatedEmail": false,
+    "customRefundRequestText": null,
+    "customRefundRequestCTA": null,
+    "callToAction": "Get your tickets today!",
+    "callToActionEnabled": false,
+    "url": "https://www.axs.com/events/1511128/chrissy-chlapecka-tickets",
+    "eventUrl": "https://www.axs.com/events/1511128/chrissy-chlapecka-tickets",
+    "ticketLinkExists": true
+   },
+   "ticketPriceLow": "$0",
+   "ticketPriceHigh": "$0",
+   "bio": "<div>Breakout pop star Chrissy Chlapecka &ldquo;has taken on the music industry with glittery gusto&rdquo; says PAPER Magazine. In the last year alone, the Chicago native has transformed from viral TikTok personality to an undeniable musical force. Her 2023 debut hit &ldquo;I&rsquo;m So Hot&rdquo; h",
+   "description": "<p>General Admission includes:</p>\r\n<p>- One (1) GA ticket</p>\r\n<p>VIP Meet &amp; Greet Package includes:</p>\r\n<p>- One (1) GA ticket</p>\r\n<p>- 1 on 1 Meet &amp; Greet with Chrissy</p>\r\n<p>- a picture and a polaroid!</p>",
+   "majorCategoryId1": "2",
+   "majorCategoryId1Label": "Music",
+   "majorCategoryId2": null,
+   "majorCategoryId2Label": null,
+   "majorCategoryId3": null,
+   "majorCategoryId3Label": null,
+   "minorCategoryId1Label": "Pop",
+   "venue": {
+    "venueId": "100811",
+    "title": "Bluebird Theater",
+    "address": "3317 E. Colfax Ave",
+    "city": "Denver",
+    "state": "CO",
+    "postalCode": "80206",
+    "country": "United States",
+    "countryCode": "US",
+    "url": "https://www.axs.com/venues/100811/bluebird-theater-denver-tickets",
+    "venueUrl": "http://www.bluebirdtheater.net/",
+    "longitude": "-104.948382",
+    "latitude": "39.7402806",
+    "timezone": "America/Denver"
+   },
+   "media": {
+    "17": {
+     "media_id": 5506332,
+     "width": 678,
+     "height": 399,
+     "file_name": "https://images.discovery-prod.axs.com/2026/11/chrissy-chlapecka-tickets_12-02-26_17_6aeba5bf3b8b7.png"
+    },
+    "1": {
+     "media_id": 5506333,
+     "width": 318,
+     "height": 187,
+     "file_name": "https://images.discovery-prod.axs.com/2026/11/chrissy-chlapecka-tickets_12-02-26_1_6aeba5bf9c406.png"
+    }
+   }
+  },
+  {
+   "eventId": "1455615",
+   "active": true,
+   "modifiedUTC": "2026-11-30T18:00:08",
+   "title": {
+    "presentedBy": "<a href=\"https://www.axs.com/artists/103879/alter-bridge-tickets\">107.9 KBPI Presents</a>",
+    "presentedByText": "107.9 KBPI Presents",
+    "headliners": "<a href=\"/artists/103879/alter-bridge-tickets\">Alter Bridge</a>",
+    "headlinersText": "Alter Bridge",
+    "supporting": "<a href=\"/artists/792/big-wreck-tickets\">Big Wreck</a>, <a href=\"/artists/1110197/tim-montana-tickets\">Tim Montana</a>",
+    "supportingText": "Big Wreck, Tim Montana",
+    "tour": "What Lies Within Tour",
+    "eventTitle": "<a href=\"https://www.axs.com/artists/103879/alter-bridge-tickets\">Alter Bridge</a>",
+    "eventTitleText": "Alter Bridge"
+   },
+   "age": "16 & Over",
+   "currency": "USD",
+   "eventDateTime": "2026-11-30T19:00:00",
+   "eventDateTimeZone": "America/Denver",
+   "eventDateTimeUTC": "2026-12-01T02:00:00",
+   "eventDateTimeISO": "2026-11-30T19:00:00-07:00",
+   "dateOnly": false,
+   "hideEventTime": false,
+   "additionalDates": [],
+   "doorDateTime": "2026-11-30T18:00:00",
+   "ticketing": {
+    "listingContiguous": false,
+    "transferContiguous": false,
+    "transferText": null,
+    "listingText": null,
+    "statusId": 2,
+    "status": "Cancelled",
+    "statusSendAutomatedEmail": false,
+    "customRefundRequestText": null,
+    "customRefundRequestCTA": null,
+    "callToAction": null,
+    "callToActionEnabled": false,
+    "url": "https://www.axs.com/events/1455615/alter-bridge-tickets",
+    "eventUrl": "https://www.axs.com/events/1455615/alter-bridge-tickets",
+    "ticketLinkExists": true
+   },
+   "ticketPriceLow": "$0",
+   "ticketPriceHigh": "$0",
+   "bio": "<p>Back in 2004, four lifelong musicians got together down in Florida. Even though they had traveled separate paths, similar lessons learned, wisdom earned, and dues paid united these gentlemen—Myles Kennedy [vocals, guitar], Mark Tremonti [guitar, vocals], Brian Marshall [bass], and Scott Phillips ",
+   "description": "<p>Unfortunately due to extreme winter weather conditions we will not be able to make it to Denver (11/30) and will have to cancel our show at Mission Ballroom. This was not an easy decision but the safety of our band and crew has to come first. We greatly apologize to all the fans that planned to come rock with us.&nbsp;</p>\n<p>&nbsp;</p>\n<p>Ticket and VIP refunds will be processed.&nbsp;</p>\n<p>&nbsp;</p>\n<p>Thank you for understanding</p>\n<p>&nbsp;</p>\n<p>Alter Bridge</p>\n\n\n<p>&nbsp;</p>\n<p><strong>TIERED PRICING</strong>: This event has a tiered pricing structure in the General Admission area. All General Admission tiers have the same access. Once a price level sells out it may no longer be visible or available for selection.</p>\n<p>&nbsp; &nbsp; &nbsp; &nbsp; *Please note: multiple GA price levels may be available at the same time</p>\n<p>This show is <strong>GENERAL ADMISSION with a RESERVED East or West Balcony configuration</strong></p>\n<p>Please see below for the different ticket options available on this event&nbsp; &nbsp; &nbsp; &nbsp; *Access is granted based on your purchased ticket type</p>\n<p>&nbsp; &nbsp; &nbsp; &nbsp; *All East and West Balcony tickets have access to the general admission areas</p>\n<p><strong>GENERAL ADMISSION TICKETS</strong>: First-come, First-served Access to the Floor and Bowl Areas</p>\n<p><strong>RESERVED TICKETS</strong>: Seated Balcony Access in the East or West Sections with Nearby Bar and Exclusive Restrooms</p>",
+   "majorCategoryId1": "2",
+   "majorCategoryId1Label": "Music",
+   "majorCategoryId2": null,
+   "majorCategoryId2Label": null,
+   "majorCategoryId3": null,
+   "majorCategoryId3Label": null,
+   "minorCategoryId1Label": "Hard Rock / Metal",
+   "venue": {
+    "venueId": "127278",
+    "title": "Mission Ballroom",
+    "address": "4242 Wynkoop Street",
+    "city": "Denver",
+    "state": "CO",
+    "postalCode": "80216",
+    "country": "United States",
+    "countryCode": "US",
+    "url": "https://www.axs.com/venues/127278/mission-ballroom-denver-tickets",
+    "venueUrl": "http://www.missionballroom.com/",
+    "longitude": "-104.9722193",
+    "latitude": "39.7739104",
+    "timezone": "America/Denver"
+   },
+   "media": {
+    "17": {
+     "media_id": "5395729",
+     "width": 678,
+     "height": 399,
+     "file_name": "https://images.discovery-prod.axs.com/2026/05/alter-bridge-tickets_11-30-26_17_6a159a9b0ac8d.jpg"
+    },
+    "1": {
+     "media_id": "5395730",
+     "width": 318,
+     "height": 187,
+     "file_name": "https://images.discovery-prod.axs.com/2026/05/alter-bridge-tickets_11-30-26_1_6a159a9b53b95.jpg"
+    }
+   }
+  },
+  {
+   "eventId": "1234678",
+   "active": true,
+   "modifiedUTC": "2026-07-29T08:24:56",
+   "title": {
+    "presentedBy": "Off The Kerb presents",
+    "presentedByText": "Off The Kerb presents",
+    "headliners": "<a href=\"/uk/artists/1100378/kevin-bridges-tickets\">Kevin Bridges</a>",
+    "headlinersText": "Kevin Bridges",
+    "supporting": null,
+    "supportingText": null,
+    "tour": "Here If You Need Me",
+    "eventTitle": "<a href=\"/uk/artists/1100378/kevin-bridges-tickets\">Kevin Bridges</a>",
+    "eventTitleText": "Kevin Bridges"
+   },
+   "age": null,
+   "currency": "GBP",
+   "eventDateTime": "2026-09-01T20:00:00",
+   "eventDateTimeZone": "Europe/London",
+   "eventDateTimeUTC": "2026-09-01T19:00:00",
+   "eventDateTimeISO": "2026-09-01T20:00:00+01:00",
+   "dateOnly": false,
+   "hideEventTime": false,
+   "additionalDates": [
+    {
+     "eventDateTime": "2026-09-02T20:00:00",
+     "eventDateTimeZone": "Europe/London",
+     "eventDateTimeUTC": "2026-09-02T19:00:00",
+     "eventDateTimeISO": "2026-09-02T20:00:00+01:00"
+    },
+    {
+     "eventDateTime": "2026-09-03T20:00:00",
+     "eventDateTimeZone": "Europe/London",
+     "eventDateTimeUTC": "2026-09-03T19:00:00",
+     "eventDateTimeISO": "2026-09-03T20:00:00+01:00"
+    },
+    {
+     "eventDateTime": "2026-10-14T20:00:00",
+     "eventDateTimeZone": "Europe/London",
+     "eventDateTimeUTC": "2026-10-14T19:00:00",
+     "eventDateTimeISO": "2026-10-14T20:00:00+01:00"
+    }
+   ],
+   "doorDateTime": "2026-09-01T19:00:00",
+   "ticketing": {
+    "listingContiguous": false,
+    "transferContiguous": false,
+    "transferText": null,
+    "listingText": null,
+    "statusId": 1,
+    "status": "Buy Tickets",
+    "statusSendAutomatedEmail": false,
+    "customRefundRequestText": null,
+    "customRefundRequestCTA": null,
+    "callToAction": "Sold on Third-Party Site",
+    "callToActionEnabled": false,
+    "url": "https://www.axs.com/events/1234678/kevin-bridges-tickets",
+    "eventUrl": "https://www.axs.com/events/1234678/kevin-bridges-tickets",
+    "ticketLinkExists": true
+   },
+   "ticketPriceLow": "£0",
+   "ticketPriceHigh": "£0",
+   "bio": "<span style=\"color: #183247; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; font-size: 14px;\">Don't miss your chance to see Kevin Bridges on his 2025 Tour across the US and Canada</span>",
+   "description": "<p><strong>Age Restriction:</strong><br />Strictly 14+. Likely to be swearing and adult content.</p>\r\n<p><strong>Bag Policy:</strong><br />For security reasons only small bags will be allowed into the venue. We class a small bag as A4 size or smaller.<br />Large bags such as backpacks, suitcases, travel cases, laptop bags and large tote bags are NOT permitted inside the venue, including our cloakroom. Use <a href=\"https://stasher.com/luggage-storage/london/hammersmith\" target=\"_blank\"><strong>Stasher</strong></a> or <a href=\"https://bounce.com/\" target=\"_blank\"><strong>Bounce</strong></a> to find places in the local area where you can leave your large items.<br />No bags are permitted in the Rear Circle Standing section for events.<br />Merchandise purchased inside the venue during the event will be permitted.<br />There is a <a href=\"https://www.eventimapollo.com/venue-info/house-rules/\" target=\"_blank\">cloakroom</a> on site where bags smaller than A4 can be stored however, please note there is limited capacity for the cloakroom.</p>",
+   "majorCategoryId1": "1",
+   "majorCategoryId1Label": "Arts & Family",
+   "majorCategoryId2": null,
+   "majorCategoryId2Label": null,
+   "majorCategoryId3": null,
+   "majorCategoryId3Label": null,
+   "minorCategoryId1Label": "Comedy",
+   "venue": {
+    "venueId": "102116",
+    "title": "Eventim Apollo",
+    "address": "45 Queen Caroline Street",
+    "city": "London",
+    "state": null,
+    "postalCode": "W6 9QH",
+    "country": "United Kingdom",
+    "countryCode": "GB",
+    "url": "https://www.axs.com/uk/venues/102116/eventim-apollo-london-tickets",
+    "venueUrl": "https://www.eventimapollo.com/",
+    "longitude": "-0.2252653",
+    "latitude": "51.4908747",
+    "timezone": "Europe/London"
+   },
+   "media": {
+    "17": {
+     "media_id": "5278710",
+     "width": 678,
+     "height": 399,
+     "file_name": "https://images.discovery-prod.axs.com/2025/11/kevin-bridges-tickets_09-01-26_17_6929774987d94.jpg"
+    },
+    "1": {
+     "media_id": "5278711",
+     "width": 318,
+     "height": 187,
+     "file_name": "https://images.discovery-prod.axs.com/2025/11/kevin-bridges-tickets_09-01-26_1_69297749c8614.jpg"
+    }
+   }
+  },
+  {
+   "eventId": "1418827",
+   "active": true,
+   "modifiedUTC": "2026-09-27T15:13:02",
+   "title": {
+    "presentedBy": null,
+    "presentedByText": null,
+    "headliners": "Wilmington Symphony Orchestra: 2026-2027 Season",
+    "headlinersText": "Wilmington Symphony Orchestra: 2026-2027 Season",
+    "supporting": null,
+    "supportingText": null,
+    "tour": null,
+    "eventTitle": "Wilmington Symphony Orchestra: 2026-2027 Season",
+    "eventTitleText": "Wilmington Symphony Orchestra: 2026-2027 Season"
+   },
+   "age": null,
+   "currency": "USD",
+   "eventDateTime": "2026-09-26T19:29:00",
+   "eventDateTimeZone": "America/New_York",
+   "eventDateTimeUTC": "2026-09-26T23:29:00",
+   "eventDateTimeISO": "2026-09-26T19:29:00-04:00",
+   "dateOnly": false,
+   "hideEventTime": false,
+   "additionalDates": [
+    {
+     "eventDateTime": "2026-11-14T19:30:00",
+     "eventDateTimeZone": "America/New_York",
+     "eventDateTimeUTC": "2026-11-15T00:30:00",
+     "eventDateTimeISO": "2026-11-14T19:30:00-05:00"
+    },
+    {
+     "eventDateTime": "2027-01-16T19:30:00",
+     "eventDateTimeZone": "America/New_York",
+     "eventDateTimeUTC": "2027-01-17T00:30:00",
+     "eventDateTimeISO": "2027-01-16T19:30:00-05:00"
+    },
+    {
+     "eventDateTime": "2027-03-13T19:30:00",
+     "eventDateTimeZone": "America/New_York",
+     "eventDateTimeUTC": "2027-03-14T00:30:00",
+     "eventDateTimeISO": "2027-03-13T19:30:00-05:00"
+    }
+   ],
+   "doorDateTime": null,
+   "ticketing": {
+    "listingContiguous": false,
+    "transferContiguous": false,
+    "transferText": null,
+    "listingText": null,
+    "statusId": 1,
+    "status": "Buy Tickets",
+    "statusSendAutomatedEmail": false,
+    "customRefundRequestText": null,
+    "customRefundRequestCTA": null,
+    "callToAction": "Full Season Subscription",
+    "callToActionEnabled": false,
+    "url": "https://www.axs.com/events/1418827/wilmington-symphony-orchestra-2026-2027-season-tickets",
+    "eventUrl": "https://www.axs.com/events/1418827/wilmington-symphony-orchestra-2026-2027-season-tickets",
+    "ticketLinkExists": true
+   },
+   "ticketPriceLow": "$0",
+   "ticketPriceHigh": "$0",
+   "bio": "",
+   "description": "<p>The Wilmington Symphony Orchestra&rsquo;s 55th season, led by Music Director Peter Askim, celebrates America&rsquo;s 250th&nbsp;anniversary with a dynamic blend of tradition and innovation. Highlights include Dvoř&aacute;k&rsquo;s &ldquo;New World&rdquo; Symphony,&nbsp;Beethoven&rsquo;s Fifth, and Holst&rsquo;s The Planets, alongside works by Carlos Simon, Gabriela Lena Frank, and a new&nbsp;commission in honor of America 250 by local composer and UNCW faculty member Chelsea Loew. The season features&nbsp;renowned guest artist Stefan Jackiw and Sphinx artist Andres Sanchez, as well as collaborations with the Cape Fear&nbsp;Chorale&mdash; underscoring the orchestra&rsquo;s commitment to community, education, and the evolving American musical voice.</p>\r\n<p>&nbsp;</p>\r\n<p><strong>9/26/26 at 7:30pm</strong>:&nbsp;Barber Violin Concerto + Dvoř&aacute;k Symphony No. 9</p>\r\n<p>Peter Askim, Conductor<br />Stephan Jackiw, Violin&zwj;<br /><br />Carlos Simon: Festive Fanfare and Overture<br />Samuel Barber: Violin Concerto<br />Anton&iacute;n Dvoř&aacute;k: Symphony No. 9 in E minor, \"From the New World\"</p>\r\n<p><br /><strong>11/14/26 at 7:30pm</strong>: Beethoven&rsquo;s Fifth Symphony</p>\r\n<p>Peter Askim, Conductor<br /><br />Wolfgang Amadeus Mozart: Overture to the Magic Flute<br />Gabriela Lena Frank: Escaramuza<br />Jeffrey Scott: The Journey<br />Ludwig van Beethoven: Symphony No. 5 in C Minor, Op. 67</p>\r\n<p><br /><strong>01/16/27 at 7:30pm</strong>: Bernstein Chichester Psalms + Still Symphony No. 1</p>\r\n<p>Peter Askim, Conductor<br />Cape Fear Chorale<br /><br />Jerod Impichchaachaaha' Tate: Chokfi'<br />Chelsea Loew: Newly Commissioned Work in Honor of America 250<br />Samuel Barber: Adagio for Strings<br />Leonard Bernstein: Chichester Psalms with Cape Fear Chorale<br />Willliam Grant Still: Symphony No. 1, \"Afro-American\"</p>\r\n<p><br /><strong>03/13/27 at 7:30pm</strong>: Brahms Symphony No. 2</p>\r\n<p>Peter Askim, Conductor<br /><br />George Frederic Handel: Selections from Water Music<br />Barbara Gallagher: Suite from The Flowers<br />Ryan Lindveit: Desire Lines<br />Johannes Brahms: Symphony No. 2 in D, Op. 73</p>\r\n<p><br /><strong>05/01/27 at 7:30pm:</strong> Schumann Cello Concerto + Selections from The Planets</p>\r\n<p>Peter Askim, Conductor<br />Andres Sanchez, Cello<br /><br />Jennifer Higdon: Blue Cathedral<br />Ernesto Ferreri: hymnus ad cosmos<br />Robert Schumann: Cello Concerto with Andres Sanchez, Cello<br />Gustav Holst: Selections from The Planets</p>",
+   "majorCategoryId1": "2",
+   "majorCategoryId1Label": "Music",
+   "majorCategoryId2": null,
+   "majorCategoryId2Label": null,
+   "majorCategoryId3": null,
+   "majorCategoryId3Label": null,
+   "minorCategoryId1Label": "Classical",
+   "venue": {
+    "venueId": "133103",
+    "title": "Wilson Center",
+    "address": "703 North 3rd Street",
+    "city": "Wilmington",
+    "state": "NC",
+    "postalCode": "28401",
+    "country": "United States",
+    "countryCode": "US",
+    "url": "https://www.axs.com/venues/133103/wilson-center-wilmington-tickets",
+    "venueUrl": "https://www.wilsoncentertickets.com/your-visit",
+    "longitude": "-77.9477448",
+    "latitude": "34.2438376",
+    "timezone": "America/New_York"
+   },
+   "media": {
+    "17": {
+     "media_id": "5370878",
+     "width": 678,
+     "height": 399,
+     "file_name": "https://images.discovery-prod.axs.com/2026/04/wilmington-symphony-orchestra-2026-2027-season-tickets_09-26-26_17_69e6c62caa04c.jpg"
+    },
+    "1": {
+     "media_id": "5370879",
+     "width": 318,
+     "height": 187,
+     "file_name": "https://images.discovery-prod.axs.com/2026/04/wilmington-symphony-orchestra-2026-2027-season-tickets_09-26-26_1_69e6c62cead1a.jpg"
+    }
+   }
+  }
+ ]
+}
