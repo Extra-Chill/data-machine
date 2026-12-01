@@ -7,14 +7,18 @@ single-flight scheduling, and drift repair.
 
 ## Identity contract
 
-| | Before (bespoke scheduler) | After (routines) |
-|---|---|---|
-| Hook | `datamachine_run_flow_now` | `wp_agent_routine_run_scheduled` |
-| Args | `[flow_id, null, {generation}]` | `['routine_id' => 'flow-N']` |
-| Group | `data-machine` | `agents-api` |
-| Fencing | DM generation options | substrate generations (`agents_routine_generation_<id>`) |
-| One-time | single action, same hook | single action under `datamachine_run_flow_once` (group `data-machine`) |
-| Reconcile | `FlowScheduleReconciler` + lock | `Registry::reconcile()` via `FlowRoutines::reconcile()` |
+| | Routines |
+|---|---|
+| Hook | `wp_agent_routine_run_scheduled` |
+| Args | `['routine_id' => 'flow-N']` |
+| Group | `agents-api` |
+| Fencing | substrate generations (`agents_routine_generation_<id>`) |
+| One-time | single action under `datamachine_run_flow_once` (group `data-machine`) |
+| Reconcile | `Registry::reconcile()` via `FlowRoutines::reconcile()` |
+
+`datamachine_run_flow_now` is not a scheduling hook: it carries one-off wakes
+(`[flow_id]` / `[flow_id, job_id]`) from queue backpressure deferrals and
+stuck-job recovery.
 
 ## How it works
 
@@ -45,20 +49,9 @@ single-flight scheduling, and drift repair.
   actually registered this request, targeting `datamachine/run-flow` or
   `datamachine/dispatch-system-task`.
 
-## Migration
-
-Boot does not cancel legacy generated actions (hook `datamachine_run_flow_now`,
-args `[flow_id, null, {generation}]`). Use the explicit migration command to
-inspect and cancel them:
+## Reconcile
 
 ```bash
-wp datamachine flows migrate-routines            # dry run: prints the plan
-wp datamachine flows migrate-routines --apply    # cancel legacy chains now
 wp datamachine flows reconcile-schedules         # audit routine coverage
 wp datamachine flows reconcile-schedules --apply # repair missing coverage
 ```
-
-First runs after the migration shift by up to `min(interval, 3600)`s because
-the substrate staggers the new chains deterministically per routine id.
-`datamachine_run_flow_now` remains a live hook for queue backpressure deferral
-ticks and is scheduled to retire one release after this migration.

@@ -117,6 +117,38 @@ abstract class EventImportHandler extends FetchHandler {
 		return 0;
 	}
 
+	/**
+	 * Sort eligible items by event start, nearest first (stable).
+	 *
+	 * The max_items throttle slices from the front, so API handlers with big
+	 * backlogs fill the next few weeks before far-future dates.
+	 *
+	 * @param array $items Eligible items with `_engine_data` metadata.
+	 * @return array Sorted items.
+	 */
+	public static function sortItemsByStart( array $items ): array {
+		$keyed = array();
+		foreach ( array_values( $items ) as $index => $item ) {
+			$event   = $item['metadata']['_engine_data'] ?? array();
+			$start   = trim( ( $event['startDate'] ?? '' ) . ' ' . ( $event['startTime'] ?? '' ) );
+			$keyed[] = array(
+				'key'   => '' !== $start ? $start : '9999-12-31',
+				'index' => $index,
+				'item'  => $item,
+			);
+		}
+
+		usort(
+			$keyed,
+			static function ( array $a, array $b ): int {
+				$cmp = strcmp( $a['key'], $b['key'] );
+				return 0 !== $cmp ? $cmp : $a['index'] <=> $b['index'];
+			}
+		);
+
+		return array_column( $keyed, 'item' );
+	}
+
 	protected function sanitizeText( string $text ): string {
 		return sanitize_text_field( trim( $text ) );
 	}

@@ -4,7 +4,7 @@
  * Plugin Name: Data Machine Events
  * Plugin URI: https://chubes.net
  * Description: WordPress events plugin with block-first architecture. Features AI-driven event creation via Data Machine integration, Event Details blocks for data storage, Calendar blocks for display, and venue taxonomy management.
- * Version: 0.94.3
+ * Version: 0.95.0
  * Author: Chris Huber
  * Author URI: https://chubes.net
  * License: GPL v2 or later
@@ -29,7 +29,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 if ( file_exists( __DIR__ . '/vendor/autoload.php' ) ) {
 	require_once __DIR__ . '/vendor/autoload.php';
 }
-define( 'DATA_MACHINE_EVENTS_VERSION', '0.94.3' );
+define( 'DATA_MACHINE_EVENTS_VERSION', '0.95.0' );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_FILE', __FILE__ );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -302,6 +302,7 @@ class DATAMACHINE_Events {
 			\DataMachineEvents\Abilities\TicketmasterTest::class,
 			\DataMachineEvents\Abilities\TicketmasterAttractionAbilities::class,
 			\DataMachineEvents\Abilities\DiceFmTest::class,
+			\DataMachineEvents\Abilities\SongkickTest::class,
 			\DataMachineEvents\Abilities\GeocodingAbilities::class,
 			\DataMachineEvents\Abilities\VenueStatsAbilities::class,
 			\DataMachineEvents\Abilities\FilterAbilities::class,
@@ -492,6 +493,11 @@ class DATAMACHINE_Events {
 			new \DataMachineEvents\Abilities\DiceFmTest();
 		}
 
+		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/SongkickTest.php' ) ) {
+			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/SongkickTest.php';
+			new \DataMachineEvents\Abilities\SongkickTest();
+		}
+
 		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/GeocodingAbilities.php' ) ) {
 			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/GeocodingAbilities.php';
 			new \DataMachineEvents\Abilities\GeocodingAbilities();
@@ -611,6 +617,9 @@ class DATAMACHINE_Events {
 		$handlers = array(
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Ticketmaster\\Ticketmaster',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\DiceFm\\DiceFm',
+			'DataMachineEvents\\Steps\\EventImport\\Handlers\\ResidentAdvisor\\ResidentAdvisor',
+			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Songkick\\Songkick',
+			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Axs\\Axs',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\WebScraper\\UniversalWebScraper',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\EventFlyer\\EventFlyer',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\SingleRecurring\\SingleRecurring',

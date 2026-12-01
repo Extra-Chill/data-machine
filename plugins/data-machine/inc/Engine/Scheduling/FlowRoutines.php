@@ -9,10 +9,8 @@
  * One-time flow runs stay as plain Action Scheduler single actions under
  * `datamachine_run_flow_once` — routines are recurring by definition.
  *
- * Identity contract (old → new):
- *  - hook `datamachine_run_flow_now`, args `[flow_id, null, generation]`,
- *    group `data-machine`  →  hook `wp_agent_routine_run_scheduled`,
- *    args `['routine_id' => 'flow-N']`, group `agents-api`.
+ * Identity contract: recurring wakes use hook `wp_agent_routine_run_scheduled`,
+ * args `['routine_id' => 'flow-N']`, group `agents-api`.
  *
  * `boot()` runs on every request that loads the full runtime: the routine
  * registry is in-memory by design, so persisted flows and schedules are
@@ -57,29 +55,14 @@ final class FlowRoutines {
 	public const ROUTINE_GROUP = 'agents-api';
 
 	/**
-	 * Legacy recurring hook; still a live execution path for queue
-	 * backpressure deferrals and straggler actions until one release after
-	 * this migration.
-	 *
-	 * TODO(3458): retire this hook's remaining uses one release after the
-	 * routines migration ships.
-	 */
-	public const LEGACY_HOOK = 'datamachine_run_flow_now';
-
-	/**
 	 * Action Scheduler hook for one-time (timestamp) flow runs.
 	 */
 	public const ONE_TIME_HOOK = 'datamachine_run_flow_once';
 
 	/**
-	 * Data Machine's own Action Scheduler group (legacy actions + one_time).
+	 * Action Scheduler group for one-time flow runs (Data Machine's own group).
 	 */
-	public const LEGACY_GROUP = GroupRegistrar::GROUP;
-
-	/**
-	 * Option marking the one-shot legacy-action migration as done.
-	 */
-	public const MIGRATED_OPTION = 'datamachine_routines_migrated_v1';
+	public const ONE_TIME_GROUP = GroupRegistrar::GROUP;
 
 	/**
 	 * Wake target for flow routines.
@@ -416,7 +399,7 @@ final class FlowRoutines {
 			$timestamp = as_next_scheduled_action(
 				self::ONE_TIME_HOOK,
 				array( 'flow_id' => $flow_id ),
-				self::LEGACY_GROUP
+				self::ONE_TIME_GROUP
 			);
 		}
 
@@ -458,7 +441,6 @@ final class FlowRoutines {
 	 *
 	 * Runs on `init` of every full-runtime request. Reads desired schedules
 	 * from the flow table; matching schedule records bypass Action Scheduler.
-	 * Legacy schedule conversion runs via `wp datamachine flows migrate-routines`.
 	 *
 	 * Per-routine registration is isolated with its own try/catch (see
 	 * {@see register_routine_logged()}) so one bad routine does not stop the
@@ -507,7 +489,7 @@ final class FlowRoutines {
 			if ( ! self::system_schedule_active( $schedule ) ) {
 				// Clear a previously minted schedule on disable, even if the
 				// registry is empty in this request. Without a generation, leave
-				// any legacy orphan for the hourly pass instead of querying AS.
+				// any stray action for the hourly pass instead of querying AS.
 				if ( is_wp_error( WP_Agent_Routine_Registry::unregister( $routine_id ) ) && null !== self::current_generation( $routine_id ) ) {
 					WP_Agent_Routine_Registry::backend()?->unregister( $routine_id );
 				}
@@ -794,116 +776,6 @@ final class FlowRoutines {
 	}
 
 	/**
-	 * Build the migration/cancellation plan for legacy generated actions.
-	 *
-	 * Legacy recurring chains live under `datamachine_run_flow_now` with the
-	 * generated three-element args shape `[flow_id, null, {generation}]`.
-	 * Single-argument actions (queue backpressure deferrals) are never
-	 * touched — they are transient execution ticks, not recurring chains.
-	 *
-	 * @param bool $dry_run Report the plan without cancelling anything.
-	 * @return array<string, mixed> Per-flow plan.
-	 */
-	public static function migrate_legacy_schedules( bool $dry_run = false ): array {
-		$plan = array(
-			'dry_run'           => $dry_run,
-			'legacy_actions'    => 0,
-			'cancelled'         => 0,
-			'flows'             => array(),
-			'details_truncated' => false,
-			'errors'            => array(),
-		);
-
-		if ( ! function_exists( 'as_get_scheduled_actions' ) || ! class_exists( '\ActionScheduler_Store' ) ) {
-			$plan['errors']['_action_scheduler'] = 'Action Scheduler is unavailable.';
-			return $plan;
-		}
-
-		$ids = as_get_scheduled_actions(
-			array(
-				'hook'     => self::LEGACY_HOOK,
-				'group'    => self::LEGACY_GROUP,
-				'status'   => \ActionScheduler_Store::STATUS_PENDING,
-				'per_page' => -1,
-			),
-			'ids'
-		);
-
-		$by_flow = array();
-		foreach ( $ids as $id ) {
-			$action_id = (int) $id;
-			if ( $action_id <= 0 ) {
-				continue;
-			}
-
-			try {
-				$action = \ActionScheduler_Store::instance()->fetch_action( (string) $action_id );
-			} catch ( \Throwable $error ) {
-				unset( $error );
-				continue;
-			}
-
-			$args    = $action->get_args();
-			$flow_id = isset( $args[0] ) ? (int) $args[0] : 0;
-
-			if ( $flow_id <= 0 || ! isset( $args[2] ) || ! is_array( $args[2] ) ) {
-				// Not a generated recurring chain (e.g. a backpressure
-				// deferral tick with args `[flow_id]`): leave it alone.
-				continue;
-			}
-
-			$by_flow[ $flow_id ][] = $action_id;
-		}
-
-		$plan['legacy_actions'] = array_sum( array_map( 'count', $by_flow ) );
-
-		foreach ( $by_flow as $flow_id => $action_ids ) {
-			$entry = array(
-				'flow_id'           => $flow_id,
-				'routine_id'        => self::routine_id( $flow_id ),
-				'legacy_action_ids' => $action_ids,
-				'cancelled'         => false,
-			);
-
-			if ( ! $dry_run ) {
-				foreach ( $action_ids as $action_id ) {
-					try {
-						\ActionScheduler_Store::instance()->cancel_action( (string) $action_id );
-						++$plan['cancelled'];
-					} catch ( \Throwable $error ) {
-						unset( $error );
-						$plan['errors'][ 'action_' . $action_id ] = 'Failed to cancel the legacy action.';
-					}
-				}
-
-				$entry['cancelled'] = count( $action_ids ) === count(
-					array_filter( $action_ids, static fn( $id ) => ! in_array( 'action_' . $id, array_keys( $plan['errors'] ), true ) )
-				);
-			}
-
-			if ( count( $plan['flows'] ) < 2000 ) {
-				$plan['flows'][] = $entry;
-			} else {
-				$plan['details_truncated'] = true;
-			}
-		}
-
-		if ( ! $dry_run && array() === $plan['errors'] ) {
-			update_option(
-				self::MIGRATED_OPTION,
-				array(
-					'migrated_at'    => time(),
-					'legacy_actions' => $plan['legacy_actions'],
-					'flows'          => count( $plan['flows'] ),
-				),
-				false
-			);
-		}
-
-		return $plan;
-	}
-
-	/**
 	 * Detect whether a value looks like a cron expression.
 	 *
 	 * Cron expressions have 5-6 space-separated parts (minute hour day month
@@ -1120,7 +992,7 @@ final class FlowRoutines {
 			return;
 		}
 
-		as_unschedule_all_actions( self::ONE_TIME_HOOK, array( 'flow_id' => $flow_id ), self::LEGACY_GROUP );
+		as_unschedule_all_actions( self::ONE_TIME_HOOK, array( 'flow_id' => $flow_id ), self::ONE_TIME_GROUP );
 	}
 
 	/**
@@ -1178,7 +1050,7 @@ final class FlowRoutines {
 			$timestamp,
 			self::ONE_TIME_HOOK,
 			array( 'flow_id' => $flow_id ),
-			self::LEGACY_GROUP
+			self::ONE_TIME_GROUP
 		);
 		if ( ! $action_id ) {
 			return new \WP_Error( 'schedule_failed', 'The one-time run could not be scheduled.', array(
@@ -1275,7 +1147,7 @@ final class FlowRoutines {
 		$one_time = as_next_scheduled_action(
 			self::ONE_TIME_HOOK,
 			array( 'flow_id' => $flow_id ),
-			self::LEGACY_GROUP
+			self::ONE_TIME_GROUP
 		);
 
 		return is_int( $one_time ) && $one_time > 0;
