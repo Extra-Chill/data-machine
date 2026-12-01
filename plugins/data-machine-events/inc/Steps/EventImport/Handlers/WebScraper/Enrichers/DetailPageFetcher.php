@@ -15,6 +15,8 @@
 
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers;
 
+use DataMachineEvents\Core\Fetch\ChallengeDetector;
+use DataMachineEvents\Core\Fetch\TieredFetcher;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\BaseExtractor;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -45,42 +47,27 @@ class DetailPageFetcher extends BaseExtractor {
 	/**
 	 * Fetch a detail/ticket page for enrichment.
 	 *
-	 * Browser-mode UA first, 15s timeout. Some servers drop or challenge
-	 * browser-shaped requests while answering a plain one, so a failed or
-	 * captcha response is retried once in standard mode — the same policy
-	 * UniversalWebScraper::fetch_html() applies to listing pages.
+	 * Uses the shared TieredFetcher (plain → browser headers → proxy →
+	 * headless render) with a 15s HTTP timeout, so detail pages behind the
+	 * same bot challenge as their listing page reuse the tier that worked.
 	 *
 	 * @param string $url URL to fetch.
 	 * @return string|null Response body, or null on failure.
 	 */
 	public function fetch( string $url ): ?string {
-		$body = $this->fetchUrl(
-			$url,
-			array(
-				'timeout'      => 15,
-				'browser_mode' => true,
-			),
-			'DetailPageEnricher'
-		);
-
-		if ( null !== $body && ! self::isChallengePage( $body ) ) {
-			return $body;
-		}
-
-		$fallback = $this->fetchUrl(
-			$url,
-			array(
-				'timeout'      => 15,
-				'browser_mode' => false,
-			),
-			'DetailPageEnricher (standard mode)'
-		);
-
-		if ( null === $fallback || self::isChallengePage( $fallback ) ) {
+		if ( ! class_exists( '\\DataMachine\\Core\\HttpClient' ) ) {
 			return null;
 		}
 
-		return $fallback;
+		$result = ( new TieredFetcher() )->fetch(
+			$url,
+			array(
+				'timeout' => 15,
+				'context' => 'DetailPageEnricher',
+			)
+		);
+
+		return $result['success'] ? $result['data'] : null;
 	}
 
 	/**
@@ -89,8 +76,6 @@ class DetailPageFetcher extends BaseExtractor {
 	 * @param string $body Response body.
 	 */
 	public static function isChallengePage( string $body ): bool {
-		return false !== strpos( $body, 'sgcaptcha' )
-			|| false !== strpos( $body, 'cloudflare-challenge' )
-			|| false !== strpos( $body, 'Checking your browser' );
+		return ChallengeDetector::isChallenge( $body );
 	}
 }
