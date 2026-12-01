@@ -611,6 +611,7 @@ class DATAMACHINE_Events {
 		$handlers = array(
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Ticketmaster\\Ticketmaster',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\DiceFm\\DiceFm',
+			'DataMachineEvents\\Steps\\EventImport\\Handlers\\ResidentAdvisor\\ResidentAdvisor',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\WebScraper\\UniversalWebScraper',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\EventFlyer\\EventFlyer',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\SingleRecurring\\SingleRecurring',
