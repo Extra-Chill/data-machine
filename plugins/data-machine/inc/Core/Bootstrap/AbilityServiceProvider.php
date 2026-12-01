@@ -131,7 +131,6 @@ final class AbilityServiceProvider {
 		\DataMachine\Engine\AI\Actions\PendingActionObservers::register( new \DataMachine\Engine\AI\Actions\WordPressActionDispatchObserver() );
 		new \DataMachine\Engine\AI\Actions\PendingActionInspectionAbility();
 		new \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility();
-		new \DataMachine\Engine\AI\Actions\ResolvePendingActionAbility();
 
 		new \DataMachine\Abilities\Fetch\FetchFilesAbility();
 		new \DataMachine\Abilities\Email\EmailAbilities();

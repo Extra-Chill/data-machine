@@ -31,8 +31,7 @@
  *                 before apply. Must return true. Return a WP_Error (or false)
  *                 to deny. Defaults to "anyone with access to the ability".
  *
- * REST surface: POST /datamachine/v1/actions/resolve
- * Ability slug: agents/resolve-pending-action
+ * Ability slug: agents/resolve-pending-action (REST: /wp-abilities/v1)
  *
  * @package DataMachine\Engine\AI\Actions
  * @since   0.72.0
@@ -46,18 +45,10 @@ use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Handler;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Status;
 use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
 use AgentsAPI\AI\WP_Agent_Execution_Principal;
-use DataMachine\Abilities\PermissionHelper;
 
 defined( 'ABSPATH' ) || exit;
 
 class ResolvePendingActionAbility {
-
-	/**
-	 * Ensure the adapter registers exactly once.
-	 *
-	 * @var bool
-	 */
-	private static bool $registered = false;
 
 	/**
 	 * Agents API resolver adapter singleton.
@@ -75,65 +66,6 @@ class ResolvePendingActionAbility {
 		}
 
 		return self::$adapter;
-	}
-
-	public function __construct() {
-		if ( self::$registered ) {
-			return;
-		}
-
-		$this->register_rest_route();
-		self::$registered = true;
-	}
-
-	/**
-	 * Register the REST route.
-	 */
-	private function register_rest_route(): void {
-		add_action(
-			'rest_api_init',
-			function () {
-				register_rest_route(
-					'datamachine/v1',
-					'/actions/resolve',
-					array(
-						'methods'             => 'POST',
-						'callback'            => array( self::class, 'handle_rest' ),
-						'permission_callback' => fn() => PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage(),
-						'args'                => array(
-							'action_id' => array(
-								'required'          => true,
-								'type'              => 'string',
-								'sanitize_callback' => 'sanitize_text_field',
-							),
-							'decision'  => array(
-								'required'          => true,
-								'type'              => 'string',
-								'enum'              => array( 'accepted', 'rejected' ),
-								'sanitize_callback' => 'sanitize_text_field',
-							),
-						),
-					)
-				);
-			}
-		);
-	}
-
-	/**
-	 * REST handler — delegates to execute().
-	 *
-	 * @param \WP_REST_Request $request REST request.
-	 * @return \WP_REST_Response|\WP_Error
-	 */
-	public static function handle_rest( \WP_REST_Request $request ) {
-		$result = self::execute(
-			array(
-				'action_id' => $request->get_param( 'action_id' ),
-				'decision'  => $request->get_param( 'decision' ),
-			)
-		);
-
-		return is_wp_error( $result ) ? $result : new \WP_REST_Response( $result, 200 );
 	}
 
 	/**

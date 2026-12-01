@@ -439,14 +439,10 @@ datamachine_signed_assert( \DataMachine\Engine\AI\Actions\SignPendingActionResol
 $repeat_preview = \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility::preview_token( (string) ( $query['t'] ?? '' ) );
 datamachine_signed_assert( true === ( $repeat_preview['requires_confirmation'] ?? false ) && $applies_before === $GLOBALS['__signed_applies'], 'repeated previews (unfurler retries) stay side-effect free', $failures, $passes );
 
-// #3604: the inspection route must not shadow literal sibling routes.
-$inspection_pattern = '#^/actions/(?P<action_id>act_[a-zA-Z0-9_\-]+)$#';
-datamachine_signed_assert( 1 === preg_match( $inspection_pattern, '/actions/act_11111111-2222-4333-8444-555555555555' ), 'inspection route still matches real action IDs', $failures, $passes );
-foreach ( array( 'resolve-by-token', 'resolve', 'summary' ) as $sibling ) {
-	datamachine_signed_assert( 0 === preg_match( $inspection_pattern, '/actions/' . $sibling ), "inspection route does not shadow /actions/{$sibling}", $failures, $passes );
-}
+// #3456: the /actions/{id} inspection route (which once risked shadowing
+// resolve-by-token, #3604) is gone; abilities serve inspection instead.
 $inspection_source = (string) file_get_contents( dirname( __DIR__ ) . '/inc/Engine/AI/Actions/PendingActionInspectionAbility.php' );
-datamachine_signed_assert( str_contains( $inspection_source, "'/actions/(?P<action_id>act_[a-zA-Z0-9_\\-]+)'" ), 'registered inspection route uses the act_-prefixed pattern', $failures, $passes );
+datamachine_signed_assert( ! str_contains( $inspection_source, 'register_rest_route' ) && ! str_contains( $inspection_source, '/actions/(?P<action_id>' ), 'inspection REST route is no longer registered', $failures, $passes );
 
 $resolved = \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility::resolve_token( (string) ( $query['t'] ?? '' ) );
 

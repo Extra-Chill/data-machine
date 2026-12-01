@@ -253,11 +253,9 @@ The resolved hook receives the same canonical value-object signature as `WP_Agen
 - Ability: `agents/resolve-pending-action`
 - Ability: `datamachine/sign-pending-action-resolution`
 - CLI: `wp datamachine pending-actions accept|reject <action_id>`
-- REST: `GET /datamachine/v1/actions`
-- REST: `GET /datamachine/v1/actions/{action_id}`
-- REST: `GET /datamachine/v1/actions/summary`
+- Ability: `datamachine/list-pending-actions`, `datamachine/get-pending-action`, `datamachine/summarize-pending-actions`
+- REST (abilities runner): `POST /wp-abilities/v1/abilities/{ability}/run`
 - REST: `GET /datamachine/v1/actions/resolve-by-token?t={token}`
-- REST resolver: `POST /datamachine/v1/actions/resolve`
 - CLI: `wp datamachine pending-actions list|get|summary`
 
 `PendingActionStore::get()` remains the live-pending lookup used by legacy callers. Resolved rows are retained for audit and are available through inspect/list/get surfaces.
@@ -289,6 +287,6 @@ array(
 
 The public token route validates the signature and expiry. GET only previews a confirmation page; resolution requires POST with the confirmation signature. `resolve_token()` supplies a principal for the verified link bearer, identified by the signed nonce, rather than attributing the decision to a WordPress user. Already-resolved accepted/rejected rows return their existing decision. Expired, deleted, missing, or otherwise non-resolvable rows return `410`.
 
-`datamachine/list-pending-actions`, `datamachine/get-pending-action`, `datamachine/summarize-pending-actions`, and `POST /datamachine/v1/actions/resolve` remain available to Data Machine clients. Resolution requires an authenticated execution principal; select a WordPress user with `--user` for WP-CLI resolution. New clients should call the canonical `agents/*pending-action*` abilities. Data Machine supplies the host store/resolver through `wp_agent_pending_action_store` and `wp_agent_pending_action_resolver`; Agents API does not own Data Machine's storage table.
+`datamachine/list-pending-actions`, `datamachine/get-pending-action`, and `datamachine/summarize-pending-actions` remain available to Data Machine clients over `/wp-abilities/v1`; the former `/datamachine/v1/actions`, `/actions/{action_id}`, `/actions/summary`, and `/actions/resolve` routes were removed in favor of these abilities and `agents/resolve-pending-action`. Resolution requires an authenticated execution principal; select a WordPress user with `--user` for WP-CLI resolution. New clients should call the canonical `agents/*pending-action*` abilities. Data Machine supplies the host store/resolver through `wp_agent_pending_action_store` and `wp_agent_pending_action_resolver`; Agents API does not own Data Machine's storage table.
 
 Use `SignPendingActionResolutionAbility::rotate_secret()` to invalidate existing signed URLs during a security incident.

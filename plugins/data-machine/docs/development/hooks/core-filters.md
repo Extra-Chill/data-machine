@@ -413,8 +413,8 @@ through the same lane.
 > `PendingActionHelper::stage()` to stage a pending invocation and register
 > your apply callback on `datamachine_pending_action_handlers`. The
 > `ResolvePendingActionAbility` (canonical ability slug
-> `agents/resolve-pending-action`, REST route
-> `POST /datamachine/v1/actions/resolve`, CLI
+> `agents/resolve-pending-action`, REST via
+> `POST /wp-abilities/v1/abilities/agents/resolve-pending-action/run`, CLI
 > `wp datamachine pending-actions accept|reject`) finalizes every kind.
 
 ### `datamachine_pending_action_handlers`
