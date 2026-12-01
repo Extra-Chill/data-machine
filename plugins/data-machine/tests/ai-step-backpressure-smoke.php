@@ -333,7 +333,6 @@ $engine_src           = file_get_contents( __DIR__ . '/../inc/Abilities/Engine/E
 $retry_src            = file_get_contents( __DIR__ . '/../inc/Core/JobRetryPolicy.php' ) ?: '';
 $backpressure_src     = file_get_contents( __DIR__ . '/../inc/Engine/AI/AIConcurrencyBackpressure.php' ) ?: '';
 $schedule_failure_src = file_get_contents( __DIR__ . '/../inc/Engine/AI/AIConcurrencyScheduleFailure.php' ) ?: '';
-$reconciler_src       = file_get_contents( __DIR__ . '/../inc/Core/Database/Jobs/LegacyAIConcurrencyReconciler.php' ) ?: '';
 $fetch_src            = file_get_contents( __DIR__ . '/../inc/Core/Steps/Fetch/FetchStep.php' ) ?: '';
 $upsert_files         = glob( __DIR__ . '/../inc/Core/Steps/Upsert/*.php' ) ?: array();
 $upsert_src           = implode( "\n", array_map( static fn( string $path ): string => file_get_contents( $path ) ?: '', $upsert_files ) );
@@ -369,7 +368,7 @@ assert_ai_backpressure_smoke( 'ordinary contention does not call the failure pat
 echo "Case 7: age-bounded stranded work terminates distinctly\n";
 $stranded = AIConcurrencyBackpressure::nextState( $state, 'ai-1', $now + DAY_IN_SECONDS + 1, DAY_IN_SECONDS );
 assert_ai_backpressure_smoke( 'maximum contention age marks work stranded', 'stranded' === $stranded['state'] );
-assert_ai_backpressure_smoke( 'stranded work is cancelled instead of failed', str_contains( $reconciler_src, 'cancelled - ai_concurrency_stranded' ) && str_contains( $ai_src, 'cancelled - ai_concurrency_stranded' ) );
+assert_ai_backpressure_smoke( 'stranded work is cancelled instead of failed', str_contains( $ai_src, 'cancelled - ai_concurrency_stranded' ) );
 assert_ai_backpressure_smoke( 'maximum contention age is filterable', str_contains( $ai_src, 'datamachine_ai_concurrency_max_defer_age' ) );
 assert_ai_backpressure_smoke( 'backoff remains capped', 120 === AIConcurrencyBackpressure::delaySeconds( 10, 30, 120 ) );
 assert_ai_backpressure_smoke( 'AI step backoff cap defaults to 120 seconds', str_contains( $ai_src, 'AI_CONCURRENCY_MAX_DEFER_DELAY = 120' ) );

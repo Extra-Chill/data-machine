@@ -268,18 +268,15 @@ class RecoverStuckJobsAbility {
 				'next_retry_at' => (string) ( $throttle['next_retry_at'] ?? '' ),
 			);
 			$retry_time    = strtotime( $ownership['next_retry_at'] );
-			$legacy_receipt = empty( $resume ) && 0 === $ownership['generation'];
-			$modern_receipt = 0 < $ownership['generation']
+			$valid_receipt = 0 < $ownership['generation']
 				&& 'scheduled' === (string) ( $resume['status'] ?? '' )
 				&& (int) ( $resume['action_id'] ?? 0 ) === $ownership['action_id']
 				&& (int) ( $resume['generation'] ?? 0 ) === $ownership['generation']
-				&& (string) ( $resume['flow_step_id'] ?? '' ) === $ownership['flow_step_id'];
-			$valid_receipt = $ownership['action_id'] > 0
+				&& (string) ( $resume['flow_step_id'] ?? '' ) === $ownership['flow_step_id']
+				&& $ownership['action_id'] > 0
 				&& '' !== $ownership['flow_step_id']
 				&& false !== $retry_time
-				&& $retry_time < time()
-				&& ( $modern_receipt || $legacy_receipt );
-			$ownership['legacy'] = $legacy_receipt;
+				&& $retry_time < time();
 			$action_evidence = $valid_receipt ? $this->getRecordedActionEvidence( $ownership['action_id'] ) : array(
 				'complete' => true,
 				'exists'   => false,

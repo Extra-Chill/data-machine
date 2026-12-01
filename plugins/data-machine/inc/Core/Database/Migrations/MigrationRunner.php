@@ -32,7 +32,6 @@ class MigrationRunner {
 			new JobsStatusReasonBackfill(),
 			new JobsTaskTypeBackfill(),
 			new JobsHandlerSlugBackfill(),
-			new JobsStatusNormalizationMigration(),
 		);
 
 		/**

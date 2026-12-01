@@ -1,5 +1,5 @@
 <?php
-/** Behavioral smoke test for JobsCommand reconciliation planning. */
+/** Behavioral smoke test for JobsCommand reconcile-status target resolution. */
 
 namespace DataMachine\Cli {
 	class BaseCommand {}
@@ -8,11 +8,9 @@ namespace DataMachine\Cli {
 namespace {
 	define( 'ABSPATH', __DIR__ . '/' );
 
-	require_once __DIR__ . '/../inc/Core/Database/Jobs/LegacyAIConcurrencyReconciler.php';
 	require_once __DIR__ . '/../inc/Cli/Commands/JobsCommand.php';
 
 	use DataMachine\Cli\Commands\JobsCommand;
-	use DataMachine\Core\Database\Jobs\LegacyAIConcurrencyReconciler;
 
 	$failed = 0;
 	$total  = 0;
@@ -29,39 +27,40 @@ namespace {
 	$reflection = new \ReflectionClass( JobsCommand::class );
 	$command    = $reflection->newInstanceWithoutConstructor();
 	$resolver   = $reflection->getMethod( 'resolve_reconciled_job_status' );
-	$planner    = $reflection->getMethod( 'resolve_reconciled_job_plan' );
-
-	$source_rejected = array(
-		'status'      => LegacyAIConcurrencyReconciler::SOURCE_STATUS,
-		'engine_data' => json_encode( array( 'job_status' => 'agent_skipped - source-rejected' ) ),
-	);
-	$runtime_success = array(
-		'status'      => LegacyAIConcurrencyReconciler::SOURCE_STATUS,
-		'engine_data' => json_encode(
-			array(
-				'runtime_provenance'   => array( 'status' => array( 'completed' => true ) ),
-				'tool_execution_summary' => array( array( 'tool_name' => 'wiki_upsert', 'success' => true ) ),
-			)
-		),
-	);
 
 	echo "=== jobs-command-reconciliation-smoke ===\n";
-	foreach ( array( 'source-rejected evidence' => $source_rejected, 'runtime-success evidence' => $runtime_success ) as $label => $row ) {
-		$target = $resolver->invoke( $command, $row );
-		$plan   = $planner->invoke( $command, $row );
-		$assert( "exact legacy status wins over {$label}", LegacyAIConcurrencyReconciler::TARGET_STATUS === $target );
-		$assert( "{$label} cannot select generic complete_job path", 'legacy_ai_concurrency' === $plan['strategy'] );
-	}
 
-	$generic = $planner->invoke(
+	$skipped = $resolver->invoke(
 		$command,
 		array(
-			'status'      => 'failed - handler_failure',
+			'status'      => 'failed',
 			'engine_data' => json_encode( array( 'job_status' => 'agent_skipped - source-rejected' ) ),
 		)
 	);
-	$assert( 'non-legacy evidence retains generic transition strategy', 'terminal_transition' === $generic['strategy'] );
-	$assert( 'non-legacy evidence retains derived target status', 'agent_skipped - source-rejected' === $generic['target_status'] );
+	$assert( 'engine skip status is the reconciled target', 'agent_skipped - source-rejected' === $skipped );
+
+	$runtime_success = $resolver->invoke(
+		$command,
+		array(
+			'status'      => 'failed',
+			'engine_data' => json_encode(
+				array(
+					'runtime_provenance'     => array( 'status' => array( 'completed' => true ) ),
+					'tool_execution_summary' => array( array( 'tool_name' => 'wiki_upsert', 'success' => true ) ),
+				)
+			),
+		)
+	);
+	$assert( 'successful runtime and handler evidence reconciles to completed', 'completed' === $runtime_success );
+
+	$no_evidence = $resolver->invoke(
+		$command,
+		array(
+			'status'      => 'failed',
+			'engine_data' => json_encode( array() ),
+		)
+	);
+	$assert( 'rows without evidence are left alone', '' === $no_evidence );
 
 	echo "\nJobs command reconciliation smoke complete: {$total} assertions, {$failed} failures.\n";
 	exit( $failed > 0 ? 1 : 0 );

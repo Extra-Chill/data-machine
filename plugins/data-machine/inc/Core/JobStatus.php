@@ -71,15 +71,12 @@ class JobStatus {
 	}
 
 	/**
-	 * Create JobStatus from a status string (may be compound).
+	 * Create JobStatus from a status string produced by toString().
 	 *
-	 * Parses strings like "agent_skipped - not a music event" into
-	 * base status and reason components.
+	 * Splits the "base_status - reason" input boundary into base status and
+	 * reason components.
 	 */
 	public static function fromString( string $status ): self {
-		if ( 'pending_runtime_tool' === $status ) {
-			return new self( self::WAITING, 'runtime_tool_request' );
-		}
 		$baseStatus = self::parseBaseStatus( $status );
 		$reason     = self::parseReason( $status );
 
@@ -325,7 +322,7 @@ class JobStatus {
 		usort( $base_statuses, static fn( string $a, string $b ): int => strlen( $b ) <=> strlen( $a ) );
 
 		foreach ( $base_statuses as $base ) {
-			if ( $status === $base || str_starts_with( $status, $base . ' - ' ) || str_starts_with( $status, $base . ':' ) ) {
+			if ( $status === $base || str_starts_with( $status, $base . ' - ' ) ) {
 				return $base;
 			}
 		}
@@ -339,11 +336,6 @@ class JobStatus {
 	private static function parseReason( string $status ): ?string {
 		if ( str_contains( $status, ' - ' ) ) {
 			$parts  = explode( ' - ', $status, 2 );
-			$reason = trim( $parts[1] ?? '' );
-			return '' === $reason ? null : $reason;
-		}
-		if ( str_contains( $status, ':' ) ) {
-			$parts  = explode( ':', $status, 2 );
 			$reason = trim( $parts[1] ?? '' );
 			return '' === $reason ? null : $reason;
 		}
