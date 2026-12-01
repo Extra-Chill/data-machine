@@ -302,6 +302,7 @@ class DATAMACHINE_Events {
 			\DataMachineEvents\Abilities\TicketmasterTest::class,
 			\DataMachineEvents\Abilities\TicketmasterAttractionAbilities::class,
 			\DataMachineEvents\Abilities\DiceFmTest::class,
+			\DataMachineEvents\Abilities\SongkickTest::class,
 			\DataMachineEvents\Abilities\GeocodingAbilities::class,
 			\DataMachineEvents\Abilities\VenueStatsAbilities::class,
 			\DataMachineEvents\Abilities\FilterAbilities::class,
@@ -492,6 +493,11 @@ class DATAMACHINE_Events {
 			new \DataMachineEvents\Abilities\DiceFmTest();
 		}
 
+		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/SongkickTest.php' ) ) {
+			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/SongkickTest.php';
+			new \DataMachineEvents\Abilities\SongkickTest();
+		}
+
 		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/GeocodingAbilities.php' ) ) {
 			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/GeocodingAbilities.php';
 			new \DataMachineEvents\Abilities\GeocodingAbilities();
@@ -612,6 +618,7 @@ class DATAMACHINE_Events {
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Ticketmaster\\Ticketmaster',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\DiceFm\\DiceFm',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\ResidentAdvisor\\ResidentAdvisor',
+			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Songkick\\Songkick',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\WebScraper\\UniversalWebScraper',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\EventFlyer\\EventFlyer',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\SingleRecurring\\SingleRecurring',
