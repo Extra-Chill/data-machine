@@ -21,6 +21,10 @@
  *   - Hosts on the ticketing blocklist (web-fetch-guard.php) never escalate
  *     to proxy/headless — their data comes from structured API handlers.
  *
+ * Hosts on the `proxy_hosts` setting egress through the proxy on every tier
+ * (the separate proxy tier is skipped for them as redundant). Every result
+ * and attempt carries `via_proxy`.
+ *
  * Every result records the winning tier; aggregate counts are kept in the
  * `data_machine_events_fetch_tier_metrics` option and broadcast on the
  * `data_machine_events_fetch_tier_result` action.
@@ -82,7 +86,7 @@ class TieredFetcher {
 	 *     @type int    $timeout HTTP timeout in seconds (default 30).
 	 *     @type string $context Log context label.
 	 * }
-	 * @return array{success: bool, data: string, status_code: int, tier: ?string, attempts: array<int, array{tier: string, outcome: string, status_code: int}>, blocked: bool, challenge: ?string, error: string, backoff_until?: int}
+	 * @return array{success: bool, data: string, status_code: int, tier: ?string, via_proxy: bool, attempts: array<int, array{tier: string, outcome: string, status_code: int, via_proxy: bool}>, blocked: bool, challenge: ?string, error: string, backoff_until?: int}
 	 */
 	public function fetch( string $url, array $options = array() ): array {
 		$host   = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
@@ -91,6 +95,7 @@ class TieredFetcher {
 			'data'        => '',
 			'status_code' => 0,
 			'tier'        => null,
+			'via_proxy'   => false,
 			'attempts'    => array(),
 			'blocked'     => false,
 			'challenge'   => null,
@@ -121,8 +126,10 @@ class TieredFetcher {
 				'tier'        => $tier,
 				'outcome'     => $attempt['outcome'],
 				'status_code' => $attempt['status_code'],
+				'via_proxy'   => $attempt['via_proxy'],
 			);
 
+			$result['via_proxy']   = $attempt['via_proxy'];
 			$result['status_code'] = $attempt['status_code'];
 			$result['error']       = $attempt['error'];
 			$result['data']        = $attempt['data'];
@@ -164,7 +171,8 @@ class TieredFetcher {
 
 		$escalation_allowed = ! ( function_exists( 'DataMachineEvents\\Core\\is_bot_blocked_host' ) && \DataMachineEvents\Core\is_bot_blocked_host( $url ) );
 
-		if ( $escalation_allowed && '' !== $this->proxyUrl() ) {
+		// Proxy-routed hosts already use the proxy on the header tiers.
+		if ( $escalation_allowed && '' !== $this->proxyUrl() && ! $this->routedViaProxy( $url ) ) {
 			$tiers[] = self::TIER_PROXY;
 		}
 
@@ -213,9 +221,12 @@ class TieredFetcher {
 	/**
 	 * Run one tier.
 	 *
-	 * @return array{outcome: string, status_code: int, data: string, error: string, challenge: ?string}
+	 * @return array{outcome: string, status_code: int, data: string, error: string, challenge: ?string, via_proxy: bool}
 	 */
 	private function attempt( string $tier, string $url, string $host, int $timeout, string $context ): array {
+		$via_proxy = '' !== $this->proxyUrl()
+			&& ( self::TIER_PROXY === $tier || self::TIER_HEADLESS === $tier || $this->routedViaProxy( $url ) );
+
 		if ( self::TIER_HEADLESS === $tier ) {
 			$rendered = $this->renderer()->render(
 				$url,
@@ -238,7 +249,7 @@ class TieredFetcher {
 				'browser_mode' => self::TIER_PLAIN !== $tier,
 				'context'      => $context . ' [' . $tier . ']',
 			);
-			if ( self::TIER_PROXY === $tier ) {
+			if ( $via_proxy ) {
 				$args['proxy_url'] = $this->proxyUrl();
 			}
 			$response = \DataMachine\Core\HttpClient::get( $url, $args );
@@ -272,6 +283,7 @@ class TieredFetcher {
 			'data'        => $body,
 			'error'       => $error,
 			'challenge'   => $challenge,
+			'via_proxy'   => $via_proxy,
 		);
 	}
 
@@ -351,6 +363,11 @@ class TieredFetcher {
 		$metrics['counts'][ $bucket ] = (int) ( $metrics['counts'][ $bucket ] ?? 0 ) + 1;
 		$metrics['updated_at']        = time();
 
+		if ( ! empty( $result['via_proxy'] ) ) {
+			$metrics['via_proxy']            = isset( $metrics['via_proxy'] ) && is_array( $metrics['via_proxy'] ) ? $metrics['via_proxy'] : array();
+			$metrics['via_proxy'][ $bucket ] = (int) ( $metrics['via_proxy'][ $bucket ] ?? 0 ) + 1;
+		}
+
 		update_option( self::METRICS_OPTION, $metrics, false );
 
 		/**
@@ -365,7 +382,11 @@ class TieredFetcher {
 	/**
 	 * Aggregate tier metrics: counts per winning tier plus blocked/failed/backoff.
 	 *
-	 * @return array{counts?: array<string, int>, updated_at?: int}
+	 * `via_proxy` holds the same buckets for fetches that went through the
+	 * proxy; `via_proxy_hosts` counts proxy-routed requests per host
+	 * (ProxyRouter, including dedicated handlers).
+	 *
+	 * @return array{counts?: array<string, int>, via_proxy?: array<string, int>, via_proxy_hosts?: array<string, int>, updated_at?: int}
 	 */
 	public static function metrics(): array {
 		$metrics = get_option( self::METRICS_OPTION, array() );
@@ -376,7 +397,16 @@ class TieredFetcher {
 	 * Configured proxy URL.
 	 */
 	private function proxyUrl(): string {
-		return trim( (string) ( $this->settings['proxy_url'] ?? '' ) );
+		return FetchTierSettings::proxyUrl( $this->settings );
+	}
+
+	/**
+	 * Whether a URL's host is on `proxy_hosts` (always egresses via the proxy).
+	 *
+	 * @param string $url URL.
+	 */
+	private function routedViaProxy( string $url ): bool {
+		return FetchTierSettings::routesViaProxy( $url, $this->settings );
 	}
 
 	/**

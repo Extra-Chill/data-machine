@@ -122,7 +122,9 @@ class ChromiumRenderer implements HeadlessRenderer {
 			$command[] = '--user-data-dir=' . $profile;
 		}
 
-		$proxy = self::chromiumProxyServer( (string) ( $options['proxy_url'] ?? '' ) );
+		$proxy = isset( $options['proxy_server'] ) && '' !== (string) $options['proxy_server']
+			? (string) $options['proxy_server']
+			: self::chromiumProxyServer( (string) ( $options['proxy_url'] ?? '' ) );
 		if ( null !== $proxy ) {
 			$command[] = '--proxy-server=' . $proxy;
 		}
@@ -136,7 +138,8 @@ class ChromiumRenderer implements HeadlessRenderer {
 	 * Convert a proxy URL to Chromium's --proxy-server value.
 	 *
 	 * Chromium cannot take proxy credentials on the command line, so
-	 * credentialed proxies return null (the HTTP proxy tier still uses them).
+	 * credentialed proxies return null here; render() relays them through a
+	 * LocalProxyForwarder instead (credentials never reach the command line).
 	 *
 	 * @param string $proxy_url Proxy URL.
 	 */
@@ -190,9 +193,56 @@ class ChromiumRenderer implements HeadlessRenderer {
 			);
 		}
 
-		$timeout = max( 5, (int) ( $options['timeout'] ?? $this->settings['render_timeout'] ?? 60 ) );
-		$command = array_values( $this->buildCommand( $url, $options ) );
+		$timeout   = max( 5, (int) ( $options['timeout'] ?? $this->settings['render_timeout'] ?? 60 ) );
+		$proxy_url = trim( (string) ( $options['proxy_url'] ?? '' ) );
+		$forwarder = null;
 
+		if ( '' !== $proxy_url && null === self::chromiumProxyServer( $proxy_url ) ) {
+			// Authenticated (or socks5h) proxy: relay through a loopback forwarder
+			// that adds the credentials, so they never appear on the command line.
+			$forwarder = $this->forwarderFor( $proxy_url );
+			$address   = null === $forwarder ? null : $forwarder->start();
+			if ( null === $address ) {
+				// Never fall back to direct egress when a proxy was requested.
+				return array(
+					'success' => false,
+					'error'   => 'Headless proxy forwarding unavailable for the configured proxy',
+				);
+			}
+			$options['proxy_server'] = $address;
+		}
+
+		try {
+			return $this->run( array_values( $this->buildCommand( $url, $options ) ), $timeout, $forwarder );
+		} finally {
+			if ( null !== $forwarder ) {
+				$forwarder->close();
+			}
+		}
+	}
+
+	/**
+	 * Build a forwarder for an upstream proxy, or null when unsupported.
+	 *
+	 * @param string $proxy_url Upstream proxy URL.
+	 */
+	private function forwarderFor( string $proxy_url ): ?LocalProxyForwarder {
+		try {
+			return new LocalProxyForwarder( $proxy_url );
+		} catch ( \InvalidArgumentException $e ) {
+			return null;
+		}
+	}
+
+	/**
+	 * Run Chromium and collect the dumped DOM, pumping the forwarder while waiting.
+	 *
+	 * @param string[]                 $command   Argument vector.
+	 * @param int                      $timeout   Wall-clock limit, seconds.
+	 * @param LocalProxyForwarder|null $forwarder Active forwarder, if any.
+	 * @return array{success: bool, data?: string, error?: string}
+	 */
+	private function run( array $command, int $timeout, ?LocalProxyForwarder $forwarder ): array {
 		$pipes   = array();
 		$process = proc_open( // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found, WordPress.PHP.DiscouragedPHPFunctions.system_calls_proc_open -- Headless browser render is an explicit, opt-in tier.
 			$command,
@@ -232,7 +282,11 @@ class ChromiumRenderer implements HeadlessRenderer {
 				proc_terminate( $process, 9 );
 				break;
 			}
-			usleep( 100000 );
+			if ( null !== $forwarder ) {
+				$forwarder->pump( 0.05 );
+			} else {
+				usleep( 100000 );
+			}
 		}
 
 		$stdout .= (string) stream_get_contents( $pipes[1] );
