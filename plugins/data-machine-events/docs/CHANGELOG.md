@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.96.0] - 2026-12-01
+
+### Changed
+- v2-only batch worklists and token-only processed-item claims
+
 ## [0.95.0] - 2026-12-01
 
 ### Added
