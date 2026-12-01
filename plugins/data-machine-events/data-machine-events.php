@@ -619,6 +619,7 @@ class DATAMACHINE_Events {
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\DiceFm\\DiceFm',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\ResidentAdvisor\\ResidentAdvisor',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Songkick\\Songkick',
+			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Axs\\Axs',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\WebScraper\\UniversalWebScraper',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\EventFlyer\\EventFlyer',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\SingleRecurring\\SingleRecurring',
