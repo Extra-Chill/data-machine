@@ -287,14 +287,14 @@ class AgentAbilitiesTest extends WP_UnitTestCase {
 			array(
 				'agent_slug' => 'config-bot',
 				'owner_id'   => $this->admin_id,
-				'config'     => array( 'provider' => 'anthropic' ),
+				'config'     => array( 'default_provider' => 'anthropic' ),
 			)
 		);
 
 		$result = AgentAbilities::updateAgent(
 			array(
 				'agent_id'     => $created['agent_id'],
-				'agent_config' => array( 'provider' => 'openai', 'model' => 'gpt-4o' ),
+				'agent_config' => array( 'default_provider' => 'openai', 'default_model' => 'gpt-4o' ),
 			)
 		);
 
@@ -316,7 +316,7 @@ class AgentAbilitiesTest extends WP_UnitTestCase {
 			array(
 				'agent_id'     => $created['agent_id'],
 				'agent_name'   => 'After',
-				'agent_config' => array( 'provider' => 'anthropic' ),
+				'agent_config' => array( 'default_provider' => 'anthropic' ),
 			)
 		);
 
