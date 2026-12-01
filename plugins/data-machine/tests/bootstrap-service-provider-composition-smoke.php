@@ -54,7 +54,7 @@ $order   = array(
 	'new \\DataMachine\\Core\\Steps\\Publish\\Handlers\\WordPress\\WordPress();',
 	'new \\DataMachine\\Engine\\AI\\Tools\\Global\\AgentDailyMemory();',
 	'new \\DataMachine\\Engine\\AI\\Tools\\Global\\ConsultAgent();',
-	'\\DataMachine\\Api\\Execute::register();',
+	'\\DataMachine\\Api\\WebhookTrigger::register();',
 	'AbilityServiceProvider::register_full_runtime();',
 );
 $offset  = -1;
@@ -86,7 +86,11 @@ foreach ( $controllers as $controller ) {
 $assert( $rest_count > 0, 'REST controller discovery is non-empty' );
 $assert( ! is_file( $root . '/inc/Core/Bootstrap/RestServiceProvider.php' ), 'single-caller REST provider is absent' );
 $assert( ! is_file( $root . '/inc/Engine/AI/Tools/ToolServiceProvider.php' ), 'single-caller tool provider is absent' );
-$assert( ! str_contains( $main, '\\DataMachine\\Api\\Execute::register();' ), 'entrypoint no longer composes concrete REST controllers' );
+$assert( ! str_contains( $main, '\\DataMachine\\Api\\WebhookTrigger::register();' ), 'entrypoint no longer composes concrete REST controllers' );
+foreach ( array( 'Execute', 'Users', 'Analytics' ) as $retired ) {
+	$assert( ! is_file( $root . "/inc/Api/{$retired}.php" ), "retired {$retired} REST controller is absent" );
+	$assert( ! str_contains( $runtime, "\\DataMachine\\Api\\{$retired}::register();" ), "runtime no longer registers {$retired} REST controller" );
+}
 $assert( substr_count( $main, 'register_activation_hook(' ) === 0, 'entrypoint no longer registers lifecycle hooks directly' );
 
 $tool_provider_order = array(

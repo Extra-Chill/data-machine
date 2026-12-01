@@ -7,7 +7,6 @@
 **File Locations**:
 - Tool: `inc/Tools/GoogleSearchConsole.php`
 - Ability: `inc/Abilities/Analytics/GoogleSearchConsoleAbilities.php`
-- REST route: `inc/Api/GoogleSearchConsoleAnalytics.php`
 - WP-CLI command: `inc/Cli/GoogleSearchConsoleCommand.php`
 
 **Registration**: Data Machine Business registers the tool with the core `datamachine_tools` filter (available to pipeline AI steps)
@@ -226,23 +225,18 @@ wp datamachine analytics gsc submit_sitemap --sitemap-url=https://chubes.net/sit
 
 **Flags**: `--start-date`, `--end-date`, `--limit`, `--url-filter`, `--query-filter`, `--search-type`, `--country`, `--device`, `--search-appearance`, `--url`, `--sitemap-url`, `--format` (table|json|csv)
 
-## REST API
+## PHP Usage
 
-```
-POST /wp-json/datamachine/v1/analytics/gsc
-```
+There is no REST route. From PHP, run the ability directly:
 
-**Authentication**: Requires `manage_options` capability.
-
-**Request Body**:
-```json
-{
-    "action": "query_stats",
-    "start_date": "2026-01-01",
-    "end_date": "2026-02-24",
-    "limit": 50,
-    "query_filter": "wordpress"
-}
+```php
+wp_get_ability( 'datamachine/google-search-console' )->execute( array(
+    'action'       => 'query_stats',
+    'start_date'   => '2026-01-01',
+    'end_date'     => '2026-02-24',
+    'limit'        => 50,
+    'query_filter' => 'wordpress',
+) );
 ```
 
 ## Error Handling

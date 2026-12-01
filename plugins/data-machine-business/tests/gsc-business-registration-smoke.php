@@ -59,8 +59,16 @@ assert_business_gsc(
 );
 
 assert_business_gsc(
-	business_gsc_file_contains( 'inc/Api/GoogleSearchConsoleAnalytics.php', "'/analytics/gsc'" ),
-	'business registers the GSC REST route',
+	business_gsc_file_contains( 'inc/Abilities/Analytics/GoogleSearchConsoleAbilities.php', "'datamachine/google-search-console'" ),
+	'business registers the GSC ability',
+	$failures,
+	$passes
+);
+
+assert_business_gsc(
+	! file_exists( $root . '/inc/Api/GoogleSearchConsoleAnalytics.php' )
+		&& ! business_gsc_file_contains( 'inc/Bootstrap/ProviderModules.php', 'analytics/gsc' ),
+	'business no longer registers the GSC REST route',
 	$failures,
 	$passes
 );

@@ -5,7 +5,7 @@
  * Public endpoint for triggering flows via inbound HTTP requests.
  * Authenticated via per-flow Bearer tokens, not WordPress capabilities.
  *
- * Complementary to the existing /execute endpoint (admin-only) and
+ * Complementary to the datamachine/run-flow ability (admin-only) and
  * WebhookGate step (mid-pipeline pause/resume). This endpoint starts
  * new flow executions from external services.
  *

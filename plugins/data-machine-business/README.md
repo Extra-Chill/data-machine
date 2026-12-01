@@ -294,14 +294,7 @@ wp datamachine cloudflare turnstile update-domains 0x4AAAAAAAExampleSiteKey --ad
 
 ## REST
 
-The plugin owns two compatibility REST controllers in addition to ability routes exposed by the WordPress Abilities API:
-
-| Endpoint | Purpose |
-|---|---|
-| `POST /wp-json/datamachine/v1/analytics/pagespeed` | Dispatch PageSpeed actions |
-| `POST /wp-json/datamachine/v1/analytics/gsc` | Dispatch Search Console actions |
-
-Both endpoints require Data Machine's `view_analytics` permission.
+The plugin registers no `datamachine/v1` REST controllers. Analytics integrations (PageSpeed, Search Console, Google Analytics, Bing Webmaster) are abilities consumed by AI tools and the `wp datamachine analytics <provider>` CLI commands; they are not exposed over REST.
 
 ## Agent Context
 

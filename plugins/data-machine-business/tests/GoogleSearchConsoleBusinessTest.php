@@ -17,7 +17,7 @@ class GoogleSearchConsoleBusinessTest extends \PHPUnit\Framework\TestCase {
 	public function test_business_ships_google_search_console_surfaces(): void {
 		$this->assertFileExists( $this->root . '/inc/Abilities/Analytics/GoogleSearchConsoleAbilities.php' );
 		$this->assertFileExists( $this->root . '/inc/Tools/GoogleSearchConsole.php' );
-		$this->assertFileExists( $this->root . '/inc/Api/GoogleSearchConsoleAnalytics.php' );
+		$this->assertFileDoesNotExist( $this->root . '/inc/Api/GoogleSearchConsoleAnalytics.php' );
 		$this->assertFileExists( $this->root . '/inc/Cli/GoogleSearchConsoleCommand.php' );
 	}
 
@@ -37,15 +37,20 @@ class GoogleSearchConsoleBusinessTest extends \PHPUnit\Framework\TestCase {
 		);
 	}
 
-	public function test_business_registers_google_search_console_tool_api_and_cli(): void {
+	public function test_business_registers_google_search_console_tool_ability_and_cli(): void {
 		$this->assertStringContainsString(
 			"registerTool( 'google_search_console'",
 			$this->read_file( 'inc/Tools/GoogleSearchConsole.php' )
 		);
 
 		$this->assertStringContainsString(
-			"'/analytics/gsc'",
-			$this->read_file( 'inc/Api/GoogleSearchConsoleAnalytics.php' )
+			"'datamachine/google-search-console'",
+			$this->read_file( 'inc/Abilities/Analytics/GoogleSearchConsoleAbilities.php' )
+		);
+
+		$this->assertStringNotContainsString(
+			'analytics/gsc',
+			$this->read_file( 'inc/Bootstrap/ProviderModules.php' )
 		);
 
 		$this->assertStringContainsString(

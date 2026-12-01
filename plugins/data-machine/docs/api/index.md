@@ -19,11 +19,11 @@ Complete REST API reference for Data Machine.
 | Agents | Retired in #3456 — agent CRUD and tokens are REST-visible abilities; access grants go through Agents API's `agents/list-agent-users` / `grant-agent-access` / `revoke-agent-access` run through `/wp-abilities/v1/abilities/datamachine/<slug>/run`; `/agents/me` is `datamachine/get-agent` with `me: true` (see [Agents](endpoints/agents.md)). The browser authorization routes (`/agent/authorize`, `/agent/auth/*`) remain on `datamachine/v1`. | Each ability's permission callback (`manage_agents`, `create_own_agent`, or `use_tools` through `PermissionHelper`, plus per-agent access checks on tokens and access management). | `inc/Abilities/AgentAbilities.php`, `inc/Abilities/AgentTokenAbilities.php` | [Agents](endpoints/agents.md) |
 | Agent Ping | `/agent-ping/confirm`, `/agent-ping/callback/{callback_id}` | Bearer-token callback auth using the configured agent-ping callback token. No WordPress capability check. | `inc/Api/AgentPing.php` | [Agent Ping](endpoints/agent-ping.md) |
 | Agent Bundles | Retired in #3456 — bundle list, status, plan, rebase preview, and upgrade are REST-visible `datamachine/*-agent-bundle*` abilities run through `/wp-abilities/v1/abilities/datamachine/<slug>/run`; read-only ones are annotated `readonly` and must be run with GET. | Each ability's permission callback (`PermissionHelper::can_manage()`). | `inc/Abilities/AgentAbilities.php` | [Agent Bundles](../core-system/agent-bundles.md) |
-| Analytics | Extension-provided analytics routes via `datamachine_analytics_ability_map` | `manage_flows` via `PermissionHelper::can( 'manage_flows' )`. | `inc/Api/Analytics.php` | [Analytics](endpoints/analytics.md) |
+| Analytics | Removed in #3456 — analytics integrations (Google Analytics, Search Console, Bing Webmaster, PageSpeed) are Data Machine Business abilities exposed to AI tools and `wp datamachine analytics` CLI commands only; they have no REST surface. | Each ability's permission callback. | `data-machine-business/inc/Abilities/` | — |
 | Auth | Retired in #3456 — handler auth status, config, disconnect, token injection, and refresh are REST-visible abilities run through `/wp-abilities/v1/abilities/datamachine/<slug>/run` (see [Auth](endpoints/auth.md)). OAuth provider callbacks/redirects are transport-specific and unaffected. | Each ability's permission callback (`PermissionHelper::can_manage()`). | `inc/Abilities/AuthAbilities.php` | [Auth](endpoints/auth.md) |
 | Chat | Removed — chat sessions and the chat REST surface are owned by Agents API (`agents/chat`) and host chat runtimes, not Data Machine. | — | — | — |
 | Email | Retired in #3456 — email send/fetch/manage operations are REST-visible abilities run through `/wp-abilities/v1/abilities/datamachine/<slug>/run` (see [Email](endpoints/email.md)). | Each ability's permission callback (email family: `PermissionHelper::can( 'use_tools' )` or `PermissionHelper::can_manage()`, plus agent-token ability scopes). | `inc/Abilities/Email/`, `inc/Abilities/Fetch/FetchEmailAbility.php`, `inc/Abilities/Publish/SendEmailAbility.php` | [Email](endpoints/email.md) |
-| Execute | `/execute` | `manage_flows` through the execute controller. | `inc/Api/Execute.php` | [Execute](endpoints/execute.md) |
+| Execute | Retired in #3456 — run a flow immediately with the REST-visible `datamachine/run-flow` ability at `POST /wp-abilities/v1/abilities/datamachine/run-flow/run` (`{ "input": { "flow_id": 42 } }`). Ephemeral workflows run through `datamachine/execute-workflow` (PHP/CLI). | Ability permission callback (`PermissionHelper::can_manage()`). | `inc/Abilities/Engine/RunFlowAbility.php` | — |
 | Files | `/files` (multipart upload) | Multipart upload is a retained transport route; it requires a logged-in user plus `PermissionHelper::can_manage()`. Flow-file and agent-file listing/reads/writes are REST-visible abilities run through `/wp-abilities/v1/abilities/datamachine/<slug>/run` (see [Files](endpoints/files.md)). | `inc/Api/FlowFiles.php`, `inc/Abilities/File/AgentFileAbilities.php`, `inc/Abilities/DailyMemoryAbilities.php` | [Files](endpoints/files.md) |
 | Flows | Retired in #3456 — flow CRUD, steps, queues, and memory files are REST-visible abilities run through `/wp-abilities/v1/abilities/datamachine/<slug>/run` (see [Flows](endpoints/flows.md)). | Each ability's permission callback (flow family: `PermissionHelper::can_manage()`). | `inc/Abilities/Flow/`, `inc/Abilities/FlowStep/` | [Flows](endpoints/flows.md) |
 | Handlers | Retired in #3456 — handler discovery and detail are REST-visible abilities run through `/wp-abilities/v1/abilities/datamachine/<slug>/run` (see [Handlers](endpoints/handlers.md)). | Each ability's permission callback (`PermissionHelper::can_manage()`); the public wrapper routes are gone. | `inc/Abilities/HandlerAbilities.php`, `inc/Abilities/Handler/HandlerDetailAbility.php` | [Handlers](endpoints/handlers.md) |
@@ -37,14 +37,13 @@ Complete REST API reference for Data Machine.
 | Step Types | Retired in #3456 — step-type discovery is the REST-visible `datamachine/get-step-types` ability (see [Step Types](endpoints/step-types.md)). | Ability permission callback (`PermissionHelper::can_manage()`); the public wrapper routes are gone. | `inc/Abilities/StepTypeAbilities.php` | [Step Types](endpoints/step-types.md) |
 | System | Retired in #3456 — system task listing, manual runs, and prompt overrides are REST-visible abilities run through `/wp-abilities/v1/abilities/datamachine/<slug>/run` (see [System](endpoints/system.md)). | Each ability's permission callback (`manage_settings` for task list/prompts, `PermissionHelper::can_manage()` for `run-task`). | `inc/Abilities/SystemTaskAbilities.php`, `inc/Abilities/SystemAbilities.php` | [System](endpoints/system.md) |
 | Tools | Retired in #3456 — AI tool discovery is the REST-visible `datamachine/list-tools` ability (see [Tools](endpoints/tools.md)). | Ability permission callback (`PermissionHelper::can_manage()`); the public route is gone. | `inc/Abilities/SettingsAbilities.php` | [Tools](endpoints/tools.md) |
-| Users | `/users/{id}`, `/users/me` | User preferences and current-user context. Cross-user access uses `manage_flows`; agent-level access uses `manage_agents`. | `inc/Api/Users.php` | [Users](endpoints/users.md) |
 | Webhook Triggers | `/trigger/{flow_id}` | Public route with per-flow bearer or HMAC verification. The callback is `__return_true` because authorization is performed by `WebhookAuthResolver`/`WebhookVerifier`, then ability execution runs inside a bounded authenticated context. | `inc/Api/WebhookTrigger.php`, `inc/Api/WebhookAuthResolver.php`, `inc/Api/WebhookVerifier.php` | [Webhook Triggers](endpoints/webhook-triggers.md) |
 
 ## Endpoint Categories
 
 ### Workflow Execution
 
-- [Execute](endpoints/execute.md): Trigger flows and ephemeral workflows.
+- `datamachine/run-flow` ability: Run a flow immediately through `/wp-abilities/v1/abilities/datamachine/run-flow/run`.
 - [Webhook Triggers](endpoints/webhook-triggers.md): Trigger a flow through bearer or HMAC webhook authentication.
 - [Agent Ping](endpoints/agent-ping.md): Agent callback confirmation and polling endpoints.
 - [Scheduling Intervals](endpoints/intervals.md): Available scheduling intervals and configuration.
@@ -69,9 +68,8 @@ Complete REST API reference for Data Machine.
 - [Tools](endpoints/tools.md)
 - [Step Types](endpoints/step-types.md)
 
-### Content, Email & Analytics
+### Content & Email
 
-- [Analytics](endpoints/analytics.md)
 - [Email](endpoints/email.md)
 - [Internal Links](endpoints/internal-links.md)
 
@@ -81,7 +79,6 @@ Complete REST API reference for Data Machine.
 - [Authentication](endpoints/authentication.md)
 - [Settings](endpoints/settings.md)
 - [System](endpoints/system.md)
-- [Users](endpoints/users.md)
 - [Logs](endpoints/logs.md)
 - [AI Directives](../core-system/ai-directives.md)
 

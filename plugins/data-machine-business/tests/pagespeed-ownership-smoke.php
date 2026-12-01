@@ -9,7 +9,6 @@ $failures = array();
 $required_files = array(
 	'inc/Abilities/PageSpeed/PageSpeedAbility.php',
 	'inc/Tools/PageSpeedTool.php',
-	'inc/Api/PageSpeedAnalytics.php',
 	'inc/Cli/PageSpeedCommand.php',
 );
 
@@ -22,10 +21,14 @@ foreach ( $required_files as $relative_path ) {
 $providers_file = file_get_contents( $root . '/inc/Bootstrap/ProviderModules.php' );
 $readme         = file_get_contents( $root . '/README.md' );
 
-foreach ( array( 'PageSpeedAbility', 'PageSpeedTool', 'PageSpeedAnalytics' ) as $symbol ) {
+foreach ( array( 'PageSpeedAbility', 'PageSpeedTool' ) as $symbol ) {
 	if ( false === strpos( $providers_file, $symbol ) ) {
 		$failures[] = "PageSpeed provider module does not reference {$symbol}";
 	}
+}
+
+if ( file_exists( $root . '/inc/Api/PageSpeedAnalytics.php' ) || false !== strpos( $providers_file, 'analytics/pagespeed' ) ) {
+	$failures[] = 'PageSpeed REST route is still registered';
 }
 
 foreach ( array( 'datamachine/pagespeed', 'datamachine_pagespeed_config', 'wp datamachine analytics pagespeed' ) as $expected ) {

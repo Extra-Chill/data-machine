@@ -100,7 +100,6 @@ Some routes accept any logged-in user and then scope data by the current user or
 - `datamachine/list-agents` lists agents visible to the current user (owner + explicit grants for non-admins).
 - `datamachine/get-agent` with `me: true` returns the acting agent or user's default agent.
 - Agent-file abilities resolve the acting user from the input context; the retired `/files/agent/*` wrapper routes enforced the same scoping at the route layer.
-- `/users/me` returns current-user preferences.
 
 ## Security Best Practices
 
@@ -141,7 +140,7 @@ curl -u username:app_password \
 
 ## Related Documentation
 
-- [Execute Endpoint](execute.md) - Workflow execution
+- [Flows](flows.md) - Flow management; run a flow now with the `datamachine/run-flow` ability
 - [Auth Endpoints](auth.md) - OAuth account management
 - [Webhook Triggers](webhook-triggers.md) - Bearer/HMAC callback auth
 - [Errors](errors.md) - Authentication error codes

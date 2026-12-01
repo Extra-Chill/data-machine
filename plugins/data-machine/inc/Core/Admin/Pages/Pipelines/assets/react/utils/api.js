@@ -386,7 +386,7 @@ export const duplicateFlow = async ( flowId ) => {
  * @return {Promise<Object>} Execution confirmation
  */
 export const runFlow = async ( flowId ) => {
-	return await client.post( '/execute', { flow_id: flowId } );
+	return await executeAbility( 'run-flow', { flow_id: flowId } );
 };
 
 /**
