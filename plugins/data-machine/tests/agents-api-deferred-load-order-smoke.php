@@ -78,7 +78,7 @@ foreach ( $GLOBALS['__agents_api_smoke_actions']['plugins_loaded'] as $priority 
 datamachine_request_full_runtime( 'load-order smoke' );
 do_action( 'plugins_loaded' );
 
-if ( ! did_action( 'agents_api_loaded' ) || ! function_exists( 'wp_get_agent' ) || '0.18.0' !== AGENTS_API_VERSION
+if ( ! did_action( 'agents_api_loaded' ) || ! function_exists( 'wp_get_agent' ) || get_file_data( dirname( __DIR__ ) . '/vendor/wordpress/agents-api/agents-api.php', array( 'version' => 'Version' ) )['version'] !== AGENTS_API_VERSION
 	|| 'bundled' !== $datamachine_agents_api_load_state['loaded'] || null !== $datamachine_agents_api_load_state['warning']
 	|| ! has_filter( 'rest_request_before_callbacks' )
 	|| ! \DataMachine\Engine\AI\MemoryFileRegistry::is_registered( 'SITE.md' )
