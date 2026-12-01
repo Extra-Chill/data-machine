@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.212.0] - 2026-12-01
+
+### Changed
+- delete agent schema-repair helpers and dead legacy helpers
+
 ## [0.211.0] - 2026-12-01
 
 ### Changed
