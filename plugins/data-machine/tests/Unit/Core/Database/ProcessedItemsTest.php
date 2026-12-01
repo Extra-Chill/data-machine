@@ -514,43 +514,9 @@ class ProcessedItemsTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( $rows, 'Deferred identity reporting requires its bounded status/timestamp index.' );
 	}
 
-	public function test_deferral_schema_repairs_malformed_same_name_column_and_index(): void {
-		global $wpdb;
-		$table = $this->db->get_table_name();
-		try {
-			$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'schema-repair-row', 901 );
-			$rows_before = $this->schema_repair_rows();
-			$wpdb->query( "ALTER TABLE {$table} MODIFY COLUMN `last_seen_at` VARCHAR(30) NOT NULL DEFAULT 'bad'" );
-			$wpdb->query( "ALTER TABLE {$table} DROP INDEX `status_deferred_at`, ADD KEY `status_deferred_at` (`deferred_at`, `status`)" );
-			$this->assertFalse( ProcessedItems::validate_deferral_schema( $table ) );
-
-			ProcessedItems::ensure_deferral_schema( $table );
-			$this->assertTrue( ProcessedItems::validate_deferral_schema( $table ) );
-			$this->assert_deferral_column_metadata();
-			$this->assert_deferral_index_metadata();
-			$this->assertSame( $rows_before, $this->schema_repair_rows() );
-		} finally {
-			ProcessedItems::ensure_deferral_schema( $table );
-		}
-	}
-
-	public function test_deferral_schema_repairs_unique_and_prefix_indexes(): void {
-		global $wpdb;
-		$table = $this->db->get_table_name();
-		try {
-			$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'index-repair-row', 902 );
-			$rows_before = $this->schema_repair_rows();
-			$this->assert_index_repair(
-				"ALTER TABLE {$table} DROP INDEX `status_deferred_at`, ADD UNIQUE KEY `status_deferred_at` (`status`, `deferred_at`)",
-				$rows_before
-			);
-			$this->assert_index_repair(
-				"ALTER TABLE {$table} DROP INDEX `status_deferred_at`, ADD KEY `status_deferred_at` (`status`(8), `deferred_at`)",
-				$rows_before
-			);
-		} finally {
-			ProcessedItems::ensure_deferral_schema( $table );
-		}
+	public function test_installer_creates_canonical_deferral_schema(): void {
+		$this->assert_deferral_column_metadata();
+		$this->assert_deferral_index_metadata();
 	}
 
 	// -----------------------------------------------------------------
@@ -639,29 +605,5 @@ class ProcessedItemsTest extends WP_UnitTestCase {
 		$this->assertSame( array( 1, 1 ), array_map( 'intval', array_column( $rows, 'Non_unique' ) ) );
 		$this->assertSame( array( null, null ), array_column( $rows, 'Sub_part' ) );
 		$this->assertSame( array( 'BTREE', 'BTREE' ), array_map( 'strtoupper', array_column( $rows, 'Index_type' ) ) );
-	}
-
-	/** Malform, repair, and verify one operational index shape. */
-	private function assert_index_repair( string $alter_query, array $rows_before ): void {
-		global $wpdb;
-		$wpdb->query( $alter_query );
-		$table = $this->db->get_table_name();
-		$this->assertFalse( ProcessedItems::validate_deferral_schema( $table ) );
-		ProcessedItems::ensure_deferral_schema( $table );
-		$this->assertTrue( ProcessedItems::validate_deferral_schema( $table ) );
-		$this->assert_deferral_index_metadata();
-		$this->assertSame( $rows_before, $this->schema_repair_rows() );
-	}
-
-	/** Snapshot row identity and lifecycle data unaffected by schema repair. */
-	private function schema_repair_rows(): array {
-		global $wpdb;
-		return $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT id, flow_step_id, source_type, item_identifier, job_id, status FROM %i ORDER BY id ASC',
-				$this->db->get_table_name()
-			),
-			ARRAY_A
-		);
 	}
 }

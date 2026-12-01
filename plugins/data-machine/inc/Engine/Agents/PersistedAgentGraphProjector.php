@@ -68,7 +68,7 @@ final class PersistedAgentGraphProjector {
 					'label'        => (string) ( $row['agent_name'] ?? $slug ),
 					'description'  => (string) ( $config['description'] ?? '' ),
 					'subagents'    => $edges,
-					'model'        => (string) ( $config['model'] ?? $config['default_model'] ?? '' ),
+					'model'        => (string) ( $config['default_model'] ?? '' ),
 					'sources'      => array(
 						'instructions' => $paths,
 						'skills'       => $artifact_paths['skills'],

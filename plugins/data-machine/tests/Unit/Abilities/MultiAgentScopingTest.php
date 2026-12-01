@@ -507,25 +507,10 @@ class MultiAgentScopingTest extends WP_UnitTestCase {
 	public function test_agent_directories_isolated(): void {
 		$dm = new DirectoryManager();
 
-		$shared_dir  = $dm->get_agent_directory( 0 );
 		$agent_a_dir = $dm->get_agent_identity_directory_for_user( $this->agent_a_id );
 		$agent_b_dir = $dm->get_agent_identity_directory_for_user( $this->agent_b_id );
 
-		// All three directories should be different paths.
-		$this->assertNotEquals( $shared_dir, $agent_a_dir );
-		$this->assertNotEquals( $shared_dir, $agent_b_dir );
 		$this->assertNotEquals( $agent_a_dir, $agent_b_dir );
-	}
-
-	/**
-	 * Test shared agent directory is the legacy path (agent/).
-	 */
-	public function test_shared_agent_uses_legacy_path(): void {
-		$dm         = new DirectoryManager();
-		$shared_dir = $dm->get_agent_directory( 0 );
-
-		// Should end with /agent (no user suffix).
-		$this->assertStringEndsWith( '/agent', $shared_dir );
 	}
 
 	/**

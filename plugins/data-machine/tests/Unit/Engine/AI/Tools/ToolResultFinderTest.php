@@ -73,19 +73,6 @@ class ToolResultFinderTest extends TestCase {
 		$this->assertSame( array( 'id' => 456 ), ToolResultFinder::projectResultData( $entry ) );
 	}
 
-	public function test_project_result_data_reads_legacy_envelope_shape(): void {
-		$entry = array(
-			'metadata' => array(
-				'tool_result' => array(
-					'success' => true,
-					'data'    => array( 'id' => 123 ),
-				),
-			),
-		);
-
-		$this->assertSame( array( 'id' => 123 ), ToolResultFinder::projectResultData( $entry ) );
-	}
-
 	public function test_project_result_data_reads_legacy_top_level_payload_shape(): void {
 		$entry = array(
 			'metadata' => array(

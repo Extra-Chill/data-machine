@@ -162,12 +162,13 @@ agents_api_smoke_assert_equals( 'wordpress-com-wiki', $agent ? $agent->get_meta(
 agents_api_smoke_assert_equals( 'wordpress-com', $agent ? $agent->get_meta()['example_extension_wiki_slug'] ?? '' : '', 'extension metadata projector is exposed', $failures, $passes );
 agents_api_smoke_assert_equals( array( 'researcher', 'writer' ), wp_get_agent( 'coordinator' ) ? wp_get_agent( 'coordinator' )->get_subagents() : array(), 'persisted config projects exact normalized subagent edges', $failures, $passes );
 
-echo "\n[1b] persisted agent config normalizes legacy model aliases:\n";
-$legacy_config = AgentConfigFactory::normalize(
+echo "\n[1b] persisted agent config keeps canonical model defaults:\n";
+$canonical_config = AgentConfigFactory::normalize(
 	array(
-		'provider'    => 'openai',
-		'model'       => 'gpt-5.5',
-		'mode_models' => array(
+		'default_provider' => 'openai',
+		'default_model'    => 'gpt-5.5',
+		'provider'         => 'anthropic',
+		'mode_models'      => array(
 			'agent' => array(
 				'provider' => 'openai',
 				'model'    => 'gpt-5.5-agent',
@@ -175,11 +176,10 @@ $legacy_config = AgentConfigFactory::normalize(
 		),
 	)
 );
-agents_api_smoke_assert_equals( 'openai', $legacy_config['default_provider'] ?? '', 'legacy provider becomes default_provider', $failures, $passes );
-agents_api_smoke_assert_equals( 'gpt-5.5', $legacy_config['default_model'] ?? '', 'legacy model becomes default_model', $failures, $passes );
-agents_api_smoke_assert_equals( false, array_key_exists( 'provider', $legacy_config ), 'legacy provider alias is not persisted', $failures, $passes );
-agents_api_smoke_assert_equals( false, array_key_exists( 'model', $legacy_config ), 'legacy model alias is not persisted', $failures, $passes );
-agents_api_smoke_assert_equals( 'gpt-5.5-agent', $legacy_config['mode_models']['agent']['model'] ?? '', 'mode_models remain canonical mode overrides', $failures, $passes );
+agents_api_smoke_assert_equals( 'openai', $canonical_config['default_provider'] ?? '', 'default_provider is preserved', $failures, $passes );
+agents_api_smoke_assert_equals( 'gpt-5.5', $canonical_config['default_model'] ?? '', 'default_model is preserved', $failures, $passes );
+agents_api_smoke_assert_equals( false, array_key_exists( 'default_provider', AgentConfigFactory::normalize( array( 'provider' => 'anthropic' ) ) ), 'scalar provider is not promoted to default_provider', $failures, $passes );
+agents_api_smoke_assert_equals( 'gpt-5.5-agent', $canonical_config['mode_models']['agent']['model'] ?? '', 'mode_models remain canonical mode overrides', $failures, $passes );
 
 echo "\n[2] persisted projection preserves earlier declarative registrations:\n";
 datamachine_persisted_agent_registry_reset();
