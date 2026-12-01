@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.98.0] - 2026-12-01
+
+### Added
+- add See Tickets UK/EU listing import handler
+
 ## [0.97.0] - 2026-12-01
 
 ### Added
