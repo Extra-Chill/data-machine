@@ -28,7 +28,7 @@ Data Machine Events brings full-featured event management to WordPress:
 
 | Category | Handlers |
 |----------|----------|
-| **Ticketing** | Ticketmaster, Eventbrite, AEG/AXS, Prekindle, Freshtix |
+| **Ticketing** | Ticketmaster, See Tickets (UK/EU), Eventbrite, AEG/AXS, Prekindle, Freshtix |
 | **Calendars** | ICS, Google Calendar (Embedded), Timely |
 | **Platforms** | Dice FM, Resident Advisor, Songkick, DoStuff Media, OpenDate, Red Rocks |
 | **Universal** | Web Scraper (auto-detects 10+ site types) |
