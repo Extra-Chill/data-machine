@@ -772,7 +772,14 @@ class StepLifecycleHandler {
 				return false;
 			}
 		}
-		return true;
+		if ( ! empty( $engine_data['batch'] ) ) {
+			return true;
+		}
+
+		// A fetch can fail after claiming an item but before its descriptor
+		// reaches engine data. Release the job's remaining claims by job_id;
+		// reacquisition replaces job_id, so this never touches a newer owner's row.
+		return false !== $processed->release_claims_for_job( $job_id );
 	}
 
 	/**

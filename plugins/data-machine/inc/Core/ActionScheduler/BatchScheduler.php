@@ -365,8 +365,8 @@ class BatchScheduler {
 	 *     cancelled:bool,
 	 *     missing:bool,
 	 *     duplicate:bool,
-	 *     schedule_failed?:bool,
-	 *     item_failed?:bool
+	 *     schedule_failed:bool,
+	 *     item_failed:bool
 	 * } Chunk result. `missing` is true only when the batch_state key
 	 *   has been lost; consumer must fail the parent in that case.
 	 *   `item_failed` is true when an item exhausted its attempt budget.
@@ -376,11 +376,6 @@ class BatchScheduler {
 		// table so stale persistent-cache state cannot hide a committed worklist.
 		$parent_job    = ( new Jobs() )->get_job( $parent_job_id );
 		$parent_engine = is_array( $parent_job['engine_data'] ?? null ) ? $parent_job['engine_data'] : array();
-		return self::processV2Chunk( $parent_job_id, $createItem, $expected_offset, $parent_engine );
-	}
-
-	/** Process a durable v2 worklist chunk. */
-	private static function processV2Chunk( int $parent_job_id, callable $createItem, ?int $expected_offset, array $parent_engine ): array {
 		$state = is_array( $parent_engine['batch_state'] ?? null ) ? $parent_engine['batch_state'] : null;
 		$total = (int) ( $parent_engine['batch_total'] ?? 0 );
 		if ( is_array( $state ) && ! empty( $state['worklist_complete'] ) ) {
@@ -550,7 +545,11 @@ class BatchScheduler {
 		return self::chunkResult( $scheduled, $new_offset, $total, $more, false, false, false, $failed, $item_failed );
 	}
 
-	/** Build a stable chunk result for both consumers. */
+	/**
+	 * Build a stable chunk result for both consumers.
+	 *
+	 * @return array{scheduled:int, offset:int, total:int, more:bool, cancelled:bool, missing:bool, duplicate:bool, schedule_failed:bool, item_failed:bool}
+	 */
 	private static function chunkResult( int $scheduled, int $offset, int $total, bool $more, bool $cancelled = false, bool $missing = false, bool $duplicate = false, bool $schedule_failed = false, bool $item_failed = false ): array {
 		return array(
 			'scheduled'       => $scheduled,
