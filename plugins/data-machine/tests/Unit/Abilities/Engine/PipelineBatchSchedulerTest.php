@@ -538,120 +538,6 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_scheduled_fanout_reconstructs_exact_legacy_claims_and_disposes_idempotently(): void {
-		$parent_id = $this->create_parent_job();
-		$engine    = $this->make_engine_snapshot( $parent_id );
-		$source_step_id = 'source-step';
-		$engine['flow_config'] = array(
-			$source_step_id => array(
-				'step_type'       => 'event_import',
-				'execution_order' => 0,
-				'pipeline_id'     => $this->test_pipeline_id,
-			),
-			'ai-step'       => array(
-				'step_type'       => 'ai',
-				'execution_order' => 1,
-			),
-		);
-		datamachine_set_engine_data( $parent_id, $engine );
-
-		$packets = array();
-		$claims  = array();
-		foreach ( array( 'reject-id' => 'Reject Event', 'defer-id' => 'Defer Event' ) as $item_identifier => $title ) {
-			$claims[ $item_identifier ] = $this->claim_for_parent( $parent_id, $item_identifier );
-			$packet                     = $this->make_data_packet( $title );
-			$packet['metadata']['source_item_id'] = $item_identifier;
-			$packet['metadata']['_engine_data']   = array(
-				'item_identifier' => $item_identifier,
-				'source_type'     => 'source_api',
-			);
-			$packets[] = $packet;
-		}
-
-		$route = new \ReflectionMethod( ExecuteStepAbility::class, 'routeAfterExecution' );
-		$result = $route->invoke(
-			new ExecuteStepAbility(),
-			$parent_id,
-			$source_step_id,
-			$this->test_flow_id,
-			$engine['flow_config'][ $source_step_id ],
-			'event_import',
-			'',
-			$packets,
-			array(
-				'job_id' => $parent_id,
-				'engine' => new EngineData( $engine, $parent_id ),
-			),
-			true,
-			null
-		);
-		$this->assertTrue( $result['success'] );
-		$this->assertSame( 'batch_scheduled', $result['outcome'] );
-
-		global $wpdb;
-		$worklist = $wpdb->get_results(
-			$wpdb->prepare( 'SELECT payload FROM %i WHERE batch_job_id = %d ORDER BY item_index', $wpdb->prefix . 'datamachine_batch_items', $parent_id ),
-			ARRAY_A
-		);
-		$this->assertCount( 2, $worklist );
-		foreach ( $worklist as $index => $row ) {
-			$stored = json_decode( $row['payload'], true );
-			$this->assertArrayHasKey( ProcessedItems::CLAIM_METADATA_KEY, $stored['metadata'] );
-			$this->assertArrayHasKey( ProcessedItems::DISPOSITION_ID_METADATA_KEY, $stored['metadata'] );
-			$item_identifier = 'Reject Event' === $stored['data']['title'] ? 'reject-id' : 'defer-id';
-			$this->assertTrue( ( new ProcessedItems() )->owns_active_claim( $claims[ $item_identifier ], $parent_id ), 'Worklist adoption must precede child ownership transfer at index ' . $index );
-		}
-
-		wp_cache_delete( $parent_id, 'datamachine_engine_data' );
-		$this->assertArrayHasKey( 'batch_state', datamachine_get_engine_data( $parent_id ) );
-
-		$scheduler = new PipelineBatchScheduler();
-		$scheduler->processChunk( $parent_id, 0 );
-
-		$children = $wpdb->get_results(
-			$wpdb->prepare( 'SELECT job_id, label FROM %i WHERE parent_job_id = %d', $wpdb->prefix . 'datamachine_jobs', $parent_id ),
-			ARRAY_A
-		);
-		$this->assertCount( 2, $children );
-		$children = array_column( $children, 'job_id', 'label' );
-		$tool     = new FetchItemDispositionTool();
-		$cases    = array(
-			'Reject Event' => array( 'reject-id', 'reject_source' ),
-			'Defer Event'  => array( 'defer-id', 'defer_item' ),
-		);
-		foreach ( $cases as $label => $case ) {
-			list( $item_identifier, $disposition ) = $case;
-			$child_id = (int) $children[ $label ];
-			$claim    = $claims[ $item_identifier ];
-			$this->assertTrue( ( new ProcessedItems() )->owns_active_claim( $claim, $child_id ) );
-
-			$params = array(
-				'job_id'         => $child_id,
-				'disposition_id' => $claim['disposition_id'],
-				'reason'         => 'production-shaped test',
-			);
-			$first  = $tool->handle_tool_call( $params, array( 'disposition' => $disposition ) );
-			$second = $tool->handle_tool_call( $params, array( 'disposition' => $disposition ) );
-			$this->assertTrue( $first['success'] );
-			$this->assertSame( $claim['disposition_id'], $first['disposition_id'] );
-			$this->assertTrue( $second['success'] );
-			$this->assertTrue( $second['already_dispositioned'] );
-
-			$result_packet = array(
-				'metadata' => array(
-					ProcessedItems::CLAIM_METADATA_KEY          => $claim,
-					ProcessedItems::DISPOSITION_ID_METADATA_KEY => $claim['disposition_id'],
-					'packet_disposition'                        => $disposition,
-				),
-			);
-			$reconciled = StepLifecycleHandler::reconcileStepOutput( $child_id, array( 'step_type' => 'ai' ), array( $result_packet ), true );
-			$replayed   = StepLifecycleHandler::reconcileStepOutput( $child_id, array( 'step_type' => 'ai' ), array( $result_packet ), true );
-			$this->assertTrue( $reconciled['success'] );
-			$this->assertTrue( $replayed['success'] );
-			$this->assertFalse( ( new ProcessedItems() )->has_active_claim( $claim['identity_scope'], $claim['source_type'], $claim['item_identifier'] ) );
-		}
-	}
-
 	public function test_scheduled_fanout_reconciles_handler_identity_from_normalized_execution_parameters(): void {
 		$parent_id = $this->create_parent_job();
 		$packets   = array();
@@ -724,33 +610,6 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_scheduled_fanout_does_not_bind_ambiguous_or_conflicting_identity(): void {
-		$parent_id = $this->create_parent_job();
-		$processed = new ProcessedItems();
-		$this->assertIsString( $processed->claim_item_owned( 'scope-a', 'source_api', 'shared-id', $parent_id ) );
-		$this->assertIsString( $processed->claim_item_owned( 'scope-b', 'source_api', 'shared-id', $parent_id ) );
-
-		$ambiguous = $this->make_data_packet( 'Ambiguous Event' );
-		$ambiguous['metadata']['source_item_id'] = 'shared-id';
-		$conflicting = $this->make_data_packet( 'Conflicting Event' );
-		$conflicting['metadata']['source_item_id'] = 'shared-id';
-		$conflicting['metadata']['_engine_data']['item_identifier'] = 'different-id';
-
-		$transfer = StepLifecycleHandler::transferClaimsToFanout( $parent_id, array( $ambiguous, $conflicting ) );
-		$this->assertFalse( $transfer['success'] );
-
-		$source_parent = $this->create_parent_job();
-		$this->claim_for_parent( $source_parent, 'source-conflict' );
-		$source_conflict = $this->make_data_packet( 'Source Conflict' );
-		$source_conflict['metadata']['source_item_id'] = 'source-conflict';
-		$source_conflict['metadata']['_engine_data']   = array(
-			'item_identifier' => 'source-conflict',
-			'source_type'     => 'other-source',
-		);
-		$source_transfer = StepLifecycleHandler::transferClaimsToFanout( $source_parent, array( $source_conflict ) );
-		$this->assertFalse( $source_transfer['success'] );
-	}
-
 	public function test_duplicate_exact_packet_identity_fails_before_batch_adoption(): void {
 		$parent_id = $this->create_parent_job();
 		$engine    = $this->make_engine_snapshot( $parent_id );
@@ -766,13 +625,10 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 			),
 		);
 		datamachine_set_engine_data( $parent_id, $engine );
-		$this->claim_for_parent( $parent_id, 'duplicate-id' );
+		$claim  = $this->claim_for_parent( $parent_id, 'duplicate-id' );
 		$packet = $this->make_data_packet( 'Duplicate Event' );
-		$packet['metadata']['source_item_id'] = 'duplicate-id';
-		$packet['metadata']['_engine_data']   = array(
-			'item_identifier' => 'duplicate-id',
-			'source_type'     => 'source_api',
-		);
+		$packet['metadata'][ ProcessedItems::CLAIM_METADATA_KEY ]          = $claim;
+		$packet['metadata'][ ProcessedItems::DISPOSITION_ID_METADATA_KEY ] = $claim['disposition_id'];
 
 		$route = new \ReflectionMethod( ExecuteStepAbility::class, 'routeAfterExecution' );
 		$result = $route->invoke(

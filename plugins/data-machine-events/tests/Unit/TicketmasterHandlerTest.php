@@ -617,8 +617,9 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$lowercase = 'tm-case-' . uniqid();
 		$uppercase = strtoupper( $lowercase );
 		$processed = new ProcessedItems();
-		$this->assertTrue( $processed->claim_item( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $lowercase, 1701 ) );
-		$this->assertSame( 1, $processed->complete_claim_for_job( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $lowercase, 1701 ) );
+		$token     = $processed->claim_item_owned( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $lowercase, 1701 );
+		$this->assertIsString( $token );
+		$this->assertTrue( $processed->complete_owned_claim( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $lowercase, $token, 1701 ) );
 
 		$packets = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( array( $this->ticketmasterEvent( $uppercase, 'Case Variant Event' ) ) ) ) ) )
 			->get_fetch_data( 1, $this->handlerConfig( '32.7765,-79.9311', 'case-variant-fetch' ), '1702' );

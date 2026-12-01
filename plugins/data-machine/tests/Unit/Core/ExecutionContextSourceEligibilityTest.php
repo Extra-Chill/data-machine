@@ -38,8 +38,8 @@ class ExecutionContextSourceEligibilityTest extends WP_UnitTestCase {
 
 		$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'processed', 1 );
 		$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'reprocess', 1 );
-		$this->db->claim_item( $this->flow_step_id, $this->source_type, 'active-claim', 2 );
-		$this->db->claim_item( $this->flow_step_id, $this->source_type, 'expired-claim', 3 );
+		$this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'active-claim', 2 );
+		$this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'expired-claim', 3 );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->update(
@@ -124,7 +124,7 @@ class ExecutionContextSourceEligibilityTest extends WP_UnitTestCase {
 
 	public function test_fetch_handler_uses_the_same_classification_decisions(): void {
 		$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'processed', 1 );
-		$this->db->claim_item( $this->flow_step_id, $this->source_type, 'claimed', 2 );
+		$this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'claimed', 2 );
 
 		$items = array(
 			array( 'title' => 'Fresh', 'metadata' => array( 'item_identifier' => 'fresh' ) ),
@@ -162,7 +162,7 @@ class ExecutionContextSourceEligibilityTest extends WP_UnitTestCase {
 		$this->assertIsInt( $job_id );
 
 		$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'processed', 1 );
-		$this->db->claim_item( $this->flow_step_id, $this->source_type, 'claimed', 2 );
+		$this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'claimed', 2 );
 
 		$items = array(
 			array( 'title' => 'Fresh one', 'metadata' => array( 'item_identifier' => 'fresh-1' ) ),
