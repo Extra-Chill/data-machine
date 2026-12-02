@@ -291,7 +291,7 @@ class EventSearchTerms {
 			return array();
 		}
 		sort( $taxonomies, SORT_STRING );
-		$pool_key   = 'fuzzy-pool-' . md5( implode( ',', $taxonomies ) . '|' . wp_cache_get_last_changed( 'terms' ) );
+		$pool_key   = 'fuzzy-pool-v2-' . md5( implode( ',', $taxonomies ) . '|' . wp_cache_get_last_changed( 'terms' ) );
 		$result_key = $pool_key . '-' . md5( $needle );
 		$cached     = wp_cache_get( $result_key, self::CACHE_GROUP );
 		if ( is_array( $cached ) ) {
@@ -316,8 +316,8 @@ class EventSearchTerms {
 	 * Share one bounded pool across misspellings, independent of the needle.
 	 *
 	 * Use the taxonomy index rather than a leading-wildcard scan of all term
-	 * names. Divide the budget across taxonomies so a large taxonomy cannot
-	 * crowd out a small one. Terms beyond a taxonomy's share are strict-only.
+	 * names. Take the most-used terms per taxonomy, dividing the budget evenly
+	 * and passing unused slots from smaller taxonomies to larger ones.
 	 *
 	 * @param string[] $taxonomies Sorted taxonomy names.
 	 * @param string   $cache_key   Pool key including the terms cache generation.
@@ -331,20 +331,37 @@ class EventSearchTerms {
 			return $cached;
 		}
 
-		$rows  = array();
-		$share = intdiv( self::MAX_CANDIDATES, count( $taxonomies ) );
-		$extra = self::MAX_CANDIDATES % count( $taxonomies );
-		foreach ( $taxonomies as $index => $taxonomy ) {
-			$limit = $share + ( $index < $extra ? 1 : 0 );
-			if ( 0 === $limit ) {
+		$placeholders = implode( ',', array_fill( 0, count( $taxonomies ), '%s' ) );
+		// Order by the alias for SQL backends that only support column names in ORDER BY.
+		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Pool is cached by taxonomy set and terms generation.
+		$sizes = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT taxonomy, COUNT(*) AS term_total FROM {$wpdb->term_taxonomy}
+				WHERE taxonomy IN ({$placeholders}) AND count > 0
+				GROUP BY taxonomy ORDER BY term_total ASC, taxonomy ASC",
+				$taxonomies
+			),
+			ARRAY_N
+		);
+		// phpcs:enable
+
+		$rows      = array();
+		$remaining = count( $sizes );
+		foreach ( $sizes as list( $taxonomy, $size ) ) {
+			// Allocate smallest first so any shortfall increases every remaining share.
+			$budget = self::MAX_CANDIDATES - count( $rows );
+			if ( 0 === $budget ) {
 				break;
 			}
+			$limit = min( (int) $size, intdiv( $budget + $remaining - 1, $remaining ) );
+			--$remaining;
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Pool is cached by taxonomy set and terms generation.
 			$candidates = $wpdb->get_results(
 				$wpdb->prepare(
 					"SELECT tt.term_taxonomy_id, t.name, tt.count
 					FROM ( SELECT term_taxonomy_id, term_id, count FROM {$wpdb->term_taxonomy}
-						WHERE taxonomy = %s AND count > 0 ORDER BY term_taxonomy_id ASC LIMIT %d ) tt
+						WHERE taxonomy = %s AND count > 0 ORDER BY count DESC, term_taxonomy_id ASC LIMIT %d ) tt
 					INNER JOIN {$wpdb->terms} t ON t.term_id = tt.term_id",
 					$taxonomy,
 					$limit
