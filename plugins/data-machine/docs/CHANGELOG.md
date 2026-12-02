@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.217.0] - 2026-12-02
+
+### Added
+- GET challenge handshake for flow webhook triggers
+
 ## [0.216.0] - 2026-12-02
 
 ### Added
