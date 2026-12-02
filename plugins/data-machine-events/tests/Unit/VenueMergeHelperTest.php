@@ -15,7 +15,10 @@
 namespace DataMachineEvents\Tests\Unit;
 
 use WP_UnitTestCase;
+use DataMachineEvents\Abilities\VenueAbilities;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\VenueSourceAliases;
+use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\TitleVenuePrefixNormalizer;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Core\DuplicateDetection\VenueMergeHelper;
 use DataMachineEvents\Cli\Check\CheckMergeDuplicateVenuesCommand;
@@ -150,6 +153,81 @@ class VenueMergeHelperTest extends WP_UnitTestCase {
 	// ---------------------------------------------------------------------
 	// Migration command behavior
 	// ---------------------------------------------------------------------
+
+	public function test_merge_as_room_previews_then_moves_events_and_rewrites_flows(): void {
+		$source = $this->make_venue( 'Fixture Annex', array( '_venue_address' => '100 Sample Street' ) );
+		$target = $this->make_venue( 'Fixture Pavilion' );
+		$post   = $this->make_event_with_venue( 'Fixture Show', $source );
+		$other  = $this->make_event_with_venue( 'Other Fixture Show', $source );
+		update_post_meta( $other, '_event_room', 'Existing Room' );
+		$alias        = VenueSourceAliases::fingerprint( 'Fixture Annex', '100 Sample Street' );
+		$original     = wp_json_encode( array(
+'handler_config' => array(
+'venue'                => (string) $source,
+'title_venue_prefixes' => "Annex => {$source}\nGallery => Fixture Annex"
+) ) );
+		$flow         = $this->insert_flow( $original );
+		$prefix_only  = $this->insert_flow( wp_json_encode( array( 'title_venue_prefixes' => 'Special => Fixture Annex' ) ) );
+		$source_alias = VenueSourceAliases::source_identity( 'ticketmaster', 'fixture-annex' );
+		$this->assertNotWPError( VenueSourceAliases::add( $source, $source_alias ) );
+		$ability = new VenueAbilities();
+		$input   = array(
+'source_term_id' => $source,
+'target_term_id' => $target,
+'room'           => 'Fixture Terrace'
+);
+
+		$preview = $ability->executeMergeVenueAsRoom( $input );
+		$this->assertNotWPError( $preview );
+		$this->assertTrue( $preview['dry_run'] );
+		$this->assertSame( 2, $preview['posts_to_reassign'] );
+		$this->assertNotNull( get_term( $source, 'venue' ) );
+		$this->assertSame( array( $source ), wp_get_object_terms( $post, 'venue', array( 'fields' => 'ids' ) ) );
+		$this->assertFalse( metadata_exists( 'post', $post, '_event_room' ) );
+		$this->assertSame( array(), VenueSourceAliases::get( $target ) );
+		$this->assertSame( $original, $this->get_flow_config( $flow ) );
+
+		$result = $ability->executeMergeVenueAsRoom( $input + array( 'dry_run' => false ) );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 2, $result['posts_reassigned'] );
+		$this->assertNull( get_term( $source, 'venue' ) );
+		$this->assertSame( array( $target ), wp_get_object_terms( $post, 'venue', array( 'fields' => 'ids' ) ) );
+		$this->assertSame( array( $target ), wp_get_object_terms( $other, 'venue', array( 'fields' => 'ids' ) ) );
+		$this->assertSame( 'Fixture Terrace', get_post_meta( $post, '_event_room', true ) );
+		$this->assertSame( 'Existing Room', get_post_meta( $other, '_event_room', true ) );
+		$this->assertContains( $alias, VenueSourceAliases::get( $target ) );
+		$this->assertSame( $target, VenueSourceAliases::find_term( array( $source_alias ) )->term_id );
+		$prefix_config = json_decode( $this->get_flow_config( $prefix_only ), true );
+		$event         = TitleVenuePrefixNormalizer::normalize( array( 'title' => 'Special: Fixture Show' ), $prefix_config );
+		$this->assertSame( $target, (int) $prefix_config['venue'] );
+		$this->assertSame( 'Fixture Terrace', $event['room'] );
+
+		$config = json_decode( $this->get_flow_config( $flow ), true )['handler_config'];
+		$this->assertSame( (string) $target, $config['venue'] );
+		$this->assertSame( 'Fixture Terrace', $config['event_room'] );
+		foreach ( array( 'Annex: Fixture Show', 'Gallery: Fixture Show', 'Fixture Show' ) as $title ) {
+			$event_config = $config;
+			$event        = TitleVenuePrefixNormalizer::normalize( array( 'title' => $title ), $event_config );
+			$this->assertSame( 'Fixture Show', $event['title'] );
+			$this->assertSame( 'Fixture Terrace', $event['room'] );
+			$this->assertSame( $target, (int) $event_config['venue'] );
+		}
+	}
+
+	public function test_plain_merge_as_room_does_not_create_room_meta(): void {
+		$source = $this->make_venue( 'Fixture Source' );
+		$target = $this->make_venue( 'Fixture Target' );
+		$post   = $this->make_event_with_venue( 'Fixture Show', $source );
+		$result = ( new VenueAbilities() )->executeMergeVenueAsRoom( array(
+'source_term_id' => $source,
+'target_term_id' => $target,
+'dry_run'        => false
+) );
+		$this->assertNotWPError( $result );
+		$this->assertNull( get_term( $source, 'venue' ) );
+		$this->assertSame( array( $target ), wp_get_object_terms( $post, 'venue', array( 'fields' => 'ids' ) ) );
+		$this->assertFalse( metadata_exists( 'post', $post, '_event_room' ) );
+	}
 
 	public function test_merge_command_dry_run_lists_clusters_without_writes(): void {
 		$meta   = array(

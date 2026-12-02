@@ -680,6 +680,12 @@ class EventUpsert extends UpsertHandler {
 				}
 			}
 
+			// Room lives outside block content, so reconcile it on no-change imports too.
+			$room = sanitize_text_field( (string) ( $engine->get( 'room' ) ?? $parameters['room'] ?? '' ) );
+			if ( '' !== $room && ( ! $fill_only || '' === get_post_meta( $post_id, '_event_room', true ) ) ) {
+				update_post_meta( $post_id, '_event_room', wp_slash( $room ) );
+			}
+
 			// 7. Content idempotency does not imply taxonomy or identity integrity.
 			// Skip image work for unchanged content, but always reconcile indexed state.
 			// Fill-only: a person's featured image and single-valued terms stay;

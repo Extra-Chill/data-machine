@@ -26,7 +26,9 @@
 
 namespace DataMachineEvents\Core\DuplicateDetection;
 
+use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\Venue_Taxonomy;
+use DataMachineEvents\Core\VenueSourceAliases;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -222,10 +224,15 @@ class VenueMergeHelper {
 	/**
 	 * Merge a loser venue term into a winner venue term.
 	 *
-	 * @param int $winner_id Term ID to keep (lower IDs win in callers).
-	 * @param int $loser_id  Term ID to delete after reassignment.
+	 * @param int    $winner_id Term ID to keep.
+	 * @param int    $loser_id Term ID to delete after reassignment.
+	 * @param string $room Room to set on moved events without one.
+	 * @param bool   $dry_run Preview without writing.
+	 * @param bool   $record_aliases Keep supported source aliases on the target.
 	 * @return array{
 	 *     success: bool,
+	 *     dry_run: bool,
+	 *     posts_to_reassign?: int,
 	 *     winner_id: int,
 	 *     loser_id: int,
 	 *     posts_reassigned: int,
@@ -235,9 +242,11 @@ class VenueMergeHelper {
 	 *     error: string|null,
 	 * }
 	 */
-	public static function merge( int $winner_id, int $loser_id ): array {
+	public static function merge( int $winner_id, int $loser_id, string $room = '', bool $dry_run = false, bool $record_aliases = false ): array {
+		$room   = sanitize_text_field( $room );
 		$result = array(
 			'success'          => false,
+			'dry_run'          => $dry_run,
 			'winner_id'        => $winner_id,
 			'loser_id'         => $loser_id,
 			'posts_reassigned' => 0,
@@ -278,14 +287,58 @@ class VenueMergeHelper {
 			return $result;
 		}
 
+		$post_ids = get_objects_in_term( $loser_id, 'venue' );
+		if ( is_wp_error( $post_ids ) ) {
+			$result['error'] = $post_ids->get_error_message();
+			return $result;
+		}
+
+		if ( $record_aliases ) {
+			$aliases     = VenueSourceAliases::get( $loser_id );
+			$fingerprint = VenueSourceAliases::fingerprint( $loser->name, (string) get_term_meta( $loser_id, '_venue_address', true ) );
+			if ( '' !== $fingerprint ) {
+				$aliases[] = $fingerprint;
+			}
+			foreach ( array_unique( $aliases ) as $alias ) {
+				$owner = VenueSourceAliases::find_term( array( $alias ) );
+				if ( $owner && ! in_array( (int) $owner->term_id, array( $winner_id, $loser_id ), true ) ) {
+					$result['error'] = 'A source alias is already owned by a different venue: ' . $alias;
+					return $result;
+				}
+			}
+		}
+
+		if ( $dry_run ) {
+			$result['posts_to_reassign'] = count( $post_ids );
+			$result['success']           = true;
+			return $result;
+		}
+
 		// 1. Smart-merge meta from loser into winner (fill empties only).
 		$result['meta_filled'] = self::fill_empty_meta( $winner_id, $loser_id );
 
 		// 2. Reassign every post tagged with the loser → winner.
-		$result['posts_reassigned'] = self::reassign_post_terms( $winner_id, $loser_id );
+		$result['posts_reassigned'] = self::reassign_post_terms( $winner_id, $loser_id, $post_ids, $room );
+		if ( array() !== get_objects_in_term( $loser_id, 'venue' ) ) {
+			$result['error'] = 'Could not confirm that the source venue is empty.';
+			return $result;
+		}
 
 		// 3. Rewrite flow handler_config references that point at loser.
-		$result['flows_reassigned'] = self::reassign_flow_handler_configs( $winner_id, $loser_id );
+		$flows = self::reassign_flow_handler_configs( $winner, $loser, $room );
+		if ( is_wp_error( $flows ) ) {
+			$result['error'] = $flows->get_error_message();
+			return $result;
+		}
+		$result['flows_reassigned'] = $flows;
+
+		foreach ( array_unique( $aliases ?? array() ) as $alias ) {
+			$added = VenueSourceAliases::add( $winner_id, $alias, $loser_id );
+			if ( is_wp_error( $added ) ) {
+				$result['error'] = $added->get_error_message();
+				return $result;
+			}
+		}
 
 		// 4. Delete the loser term (cascades term meta).
 		$deleted = wp_delete_term( $loser_id, 'venue' );
@@ -359,17 +412,13 @@ class VenueMergeHelper {
 	 * winner term. Uses wp_set_object_terms() (not raw SQL) so the
 	 * taxonomy cache and tt_count stay correct.
 	 *
-	 * @param int $winner_id Winner term ID.
-	 * @param int $loser_id  Loser term ID.
+	 * @param int    $winner_id Winner term ID.
+	 * @param int    $loser_id Loser term ID.
+	 * @param array  $post_ids Source object IDs.
+	 * @param string $room Room to assign, if any.
 	 * @return int Number of posts reassigned.
 	 */
-	private static function reassign_post_terms( int $winner_id, int $loser_id ): int {
-		$post_ids = get_objects_in_term( $loser_id, 'venue' );
-
-		if ( is_wp_error( $post_ids ) || empty( $post_ids ) ) {
-			return 0;
-		}
-
+	private static function reassign_post_terms( int $winner_id, int $loser_id, array $post_ids, string $room ): int {
 		$reassigned = 0;
 
 		foreach ( $post_ids as $post_id ) {
@@ -398,6 +447,12 @@ class VenueMergeHelper {
 
 			$next = array_values( array_unique( $next ) );
 
+			if ( '' !== $room && Event_Post_Type::POST_TYPE === get_post_type( $post_id ) && '' === trim( (string) get_post_meta( $post_id, '_event_room', true ) ) ) {
+				if ( ! update_post_meta( $post_id, '_event_room', wp_slash( $room ) ) ) {
+					continue;
+				}
+			}
+
 			$set = wp_set_object_terms( $post_id, $next, 'venue', false );
 			if ( ! is_wp_error( $set ) ) {
 				++$reassigned;
@@ -418,36 +473,36 @@ class VenueMergeHelper {
 	 * external Ticketmaster venue identifier, NOT a WP term — we leave
 	 * those alone.
 	 *
-	 * @param int $winner_id Winner term ID.
-	 * @param int $loser_id  Loser term ID.
-	 * @return int Number of flow rows updated.
+	 * @param \WP_Term $winner Canonical venue.
+	 * @param \WP_Term $loser Source venue.
+	 * @param string   $room Room to assign, if any.
+	 * @return int|\WP_Error Number of flow rows updated, or an error.
 	 */
-	private static function reassign_flow_handler_configs( int $winner_id, int $loser_id ): int {
+	private static function reassign_flow_handler_configs( \WP_Term $winner, \WP_Term $loser, string $room ): int|\WP_Error {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'datamachine_flows';
 		// Bail quietly if the flows table is not present (e.g. unit-test env
 		// without Data Machine core schema installed).
 		$exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+		if ( '' !== $wpdb->last_error ) {
+			return new \WP_Error( 'flow_read_failed', 'Could not locate the flow configuration table.' );
+		}
 		if ( $exists !== $table ) {
 			return 0;
 		}
 
-		$loser_str  = (string) $loser_id;
-		$winner_str = (string) $winner_id;
-
-		// Two LIKE shapes catch both flat ("venue":"123") and the nested
-		// universal_web_scraper variant — the JSON substring is identical
-		// for both since they both end in `"venue":"123"`.
 		$flows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT flow_id, flow_config FROM {$table}
-				 WHERE flow_config LIKE %s
-				 OR    flow_config LIKE %s",
-				'%"venue":"' . $wpdb->esc_like( $loser_str ) . '"%',
-				'%"venue":' . $wpdb->esc_like( $loser_str ) . '%'
+				'SELECT flow_id, flow_config FROM %i WHERE flow_config LIKE %s OR flow_config LIKE %s',
+				$table,
+				'%"venue"%',
+				'%' . $wpdb->esc_like( '"title_venue_prefixes"' ) . '%'
 			)
 		);
+		if ( '' !== $wpdb->last_error ) {
+			return new \WP_Error( 'flow_read_failed', 'Could not read flow configuration.' );
+		}
 
 		if ( empty( $flows ) ) {
 			return 0;
@@ -462,7 +517,7 @@ class VenueMergeHelper {
 			}
 
 			$changed = false;
-			self::rewrite_venue_refs( $decoded, $loser_str, $winner_str, $changed );
+			self::rewrite_venue_refs( $decoded, $loser, $winner, $room, $changed );
 
 			if ( ! $changed ) {
 				continue;
@@ -470,53 +525,75 @@ class VenueMergeHelper {
 
 			$encoded = wp_json_encode( $decoded );
 			if ( false === $encoded ) {
-				continue;
+				return new \WP_Error( 'flow_encode_failed', 'Could not encode updated flow configuration.' );
 			}
 
 			$result = $wpdb->update(
 				$table,
 				array( 'flow_config' => $encoded ),
-				array( 'flow_id' => (int) $row->flow_id ),
+				array(
+					'flow_id'     => (int) $row->flow_id,
+					'flow_config' => $row->flow_config,
+				),
 				array( '%s' ),
-				array( '%d' )
+				array( '%d', '%s' )
 			);
 
-			if ( false !== $result ) {
-				++$updated;
+			if ( 1 !== $result ) {
+				return new \WP_Error( 'flow_write_failed', 'Could not save updated flow configuration; retry the merge.' );
 			}
+			++$updated;
 		}
 
 		return $updated;
 	}
 
 	/**
-	 * Recursively walk a decoded flow_config structure and rewrite any
-	 * `venue` field whose stringified value matches the loser term ID.
+	 * Recursively retarget venue settings and title mappings in a flow config.
 	 *
-	 * Strings and numerics are both handled — handler_config historically
-	 * stores numeric IDs as strings, but a defensive int compare guards
-	 * against any future shape change.
-	 *
-	 * @param array  $node       Reference to current node.
-	 * @param string $loser_str  Loser term ID as string.
-	 * @param string $winner_str Winner term ID as string.
-	 * @param bool   $changed    Flips true if any rewrite occurred.
+	 * @param array    $node Current config node.
+	 * @param \WP_Term $loser Source venue.
+	 * @param \WP_Term $winner Canonical venue.
+	 * @param string   $room Room to assign, if any.
+	 * @param bool     $changed Whether any reference has changed.
 	 */
-	private static function rewrite_venue_refs( array &$node, string $loser_str, string $winner_str, bool &$changed ): void {
-		foreach ( $node as $key => &$value ) {
+	private static function rewrite_venue_refs( array &$node, \WP_Term $loser, \WP_Term $winner, string $room, bool &$changed ): void {
+		$winner_id = (int) $winner->term_id;
+		$matches   = static fn( $value ): bool => ( is_numeric( $value ) && (string) $value === (string) $loser->term_id )
+			|| ( is_string( $value ) && 0 === strcasecmp( $value, $loser->name ) );
+
+		if ( $matches( $node['venue'] ?? null ) ) {
+			$node['venue'] = is_int( $node['venue'] ) ? $winner_id : (string) $winner_id;
+			if ( array_key_exists( 'venue_name', $node ) ) {
+				$node['venue_name'] = $winner->name;
+			}
+			if ( '' !== $room && '' === trim( (string) ( $node['event_room'] ?? '' ) ) ) {
+				$node['event_room'] = $room;
+			}
+			$changed = true;
+		}
+
+		if ( is_string( $node['title_venue_prefixes'] ?? null ) ) {
+			$lines = preg_split( '/(\R)/', $node['title_venue_prefixes'], -1, PREG_SPLIT_DELIM_CAPTURE );
+			foreach ( $lines as &$line ) {
+				$parts = explode( '=>', $line, 3 );
+				if ( isset( $parts[2] ) && ! str_starts_with( trim( $parts[2] ), 'room:' ) ) {
+					$parts[1] .= '=>' . array_pop( $parts );
+				}
+				if ( ! $matches( trim( $parts[1] ?? '' ) ) ) {
+					continue;
+				}
+				$room_rule = trim( $parts[2] ?? ( '' === $room ? '' : 'room:' . $room ) );
+				$line      = trim( $parts[0] ) . ' => ' . $winner_id . ( '' === $room_rule ? '' : ' => ' . $room_rule );
+				$changed   = true;
+			}
+			unset( $line );
+			$node['title_venue_prefixes'] = implode( '', $lines );
+		}
+
+		foreach ( $node as &$value ) {
 			if ( is_array( $value ) ) {
-				self::rewrite_venue_refs( $value, $loser_str, $winner_str, $changed );
-				continue;
-			}
-
-			if ( 'venue' !== $key ) {
-				continue;
-			}
-
-			$as_string = (string) $value;
-			if ( $as_string === $loser_str ) {
-				$value   = is_int( $value ) ? (int) $winner_str : $winner_str;
-				$changed = true;
+				self::rewrite_venue_refs( $value, $loser, $winner, $room, $changed );
 			}
 		}
 	}

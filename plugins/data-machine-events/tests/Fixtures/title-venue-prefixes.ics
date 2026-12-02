@@ -4,16 +4,16 @@ PRODID:-//Tests//Room Calendar//EN
 BEGIN:VEVENT
 UID:room-mapped@example.com
 DTSTART:20990501T200000Z
-SUMMARY:Burgundy: Good Vibes Band
+SUMMARY:Annex: Fixture Band
 END:VEVENT
 BEGIN:VEVENT
 UID:room-strip@example.com
 DTSTART:20990502T200000Z
-SUMMARY:Pool House: "Karaoke Nite" DJ Wild Bill
+SUMMARY:Courtyard: Fixture Karaoke
 END:VEVENT
 BEGIN:VEVENT
 UID:room-none@example.com
 DTSTART:20990503T200000Z
-SUMMARY:Good Vibes Band
+SUMMARY:Fixture Band
 END:VEVENT
 END:VCALENDAR

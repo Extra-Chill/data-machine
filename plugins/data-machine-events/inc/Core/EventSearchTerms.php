@@ -206,17 +206,18 @@ class EventSearchTerms {
 	}
 
 	/**
-	 * Widen WordPress search SQL so term-matched events also qualify.
+	 * Widen WordPress search SQL so term- and room-matched events also qualify.
 	 *
 	 * @param string $search_sql The WHERE fragment produced by WP_Query::parse_search().
 	 * @param int[]  $tt_ids     Matching term_taxonomy_ids.
 	 * @param string $posts      Posts table name.
 	 * @param string $relations  Term relationships table name.
+	 * @param string $room_search Optional literal room substring to match.
 	 * @return string
 	 */
-	public static function widenSearchSql( string $search_sql, array $tt_ids, string $posts, string $relations ): string {
+	public static function widenSearchSql( string $search_sql, array $tt_ids, string $posts, string $relations, string $room_search = '' ): string {
 		$tt_ids = array_values( array_unique( array_filter( array_map( 'intval', $tt_ids ) ) ) );
-		if ( empty( $tt_ids ) ) {
+		if ( empty( $tt_ids ) && '' === $room_search ) {
 			return $search_sql;
 		}
 
@@ -231,9 +232,22 @@ class EventSearchTerms {
 			return $search_sql . $password;
 		}
 
-		$in = implode( ',', $tt_ids );
+		if ( ! empty( $tt_ids ) ) {
+			$in    = implode( ',', $tt_ids );
+			$text .= " OR {$posts}.ID IN ( SELECT object_id FROM {$relations} WHERE term_taxonomy_id IN ({$in}) )";
+		}
+		if ( '' !== $room_search ) {
+			global $wpdb;
+			$text .= $wpdb->prepare(
+				' OR EXISTS ( SELECT 1 FROM %i AS room_meta WHERE room_meta.post_id = %i.ID AND room_meta.meta_key = %s AND room_meta.meta_value LIKE %s )',
+				$wpdb->postmeta,
+				$posts,
+				'_event_room',
+				'%' . $wpdb->esc_like( $room_search ) . '%'
+			);
+		}
 
-		return " AND ( {$text} OR {$posts}.ID IN ( SELECT object_id FROM {$relations} WHERE term_taxonomy_id IN ({$in}) ) ) {$password}";
+		return " AND ( {$text} ) {$password}";
 	}
 
 	/**

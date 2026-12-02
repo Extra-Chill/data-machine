@@ -288,9 +288,10 @@ class VenueSourceAliases {
 	 *
 	 * @param int    $term_id Venue term ID.
 	 * @param string $alias   Alias.
+	 * @param int    $merging_term_id Optional source term being deleted by a merge.
 	 * @return string|\WP_Error Normalized alias that is now on the venue.
 	 */
-	public static function add( int $term_id, string $alias ): string|\WP_Error {
+	public static function add( int $term_id, string $alias, int $merging_term_id = 0 ): string|\WP_Error {
 		$term = get_term( $term_id, 'venue' );
 		if ( ! $term instanceof \WP_Term ) {
 			return new \WP_Error( 'venue_not_found', 'Venue not found.', array( 'status' => 404 ) );
@@ -306,7 +307,7 @@ class VenueSourceAliases {
 		}
 
 		$owner = self::find_term( array( $alias ) );
-		if ( $owner && (int) $owner->term_id !== $term_id ) {
+		if ( $owner && ! in_array( (int) $owner->term_id, array( $term_id, $merging_term_id ), true ) ) {
 			return new \WP_Error(
 				'venue_alias_conflict',
 				sprintf( 'Alias "%s" already belongs to venue %d (%s).', $alias, (int) $owner->term_id, $owner->name ),
@@ -317,7 +318,7 @@ class VenueSourceAliases {
 			);
 		}
 
-		if ( false === add_term_meta( $term_id, self::META_KEY, $alias ) ) {
+		if ( ! is_int( add_term_meta( $term_id, self::META_KEY, $alias ) ) ) {
 			return new \WP_Error( 'venue_alias_write_failed', 'Could not save the venue source alias.', array( 'status' => 500 ) );
 		}
 

@@ -384,9 +384,7 @@ class EventDateQueryAbilities {
 				// Venue, artist, location (and other event term) names match too.
 				$search_tt_ids = EventSearchTerms::matchingTermTaxonomyIds( (string) $search );
 			}
-			if ( ! empty( $search_tt_ids ) ) {
-				$query_args[ self::SEARCH_TERMS_QUERY_VAR ] = $search_tt_ids;
-			}
+			$query_args[ self::SEARCH_TERMS_QUERY_VAR ] = $search_tt_ids;
 		}
 
 		if ( ! empty( $meta_query ) ) {
@@ -483,7 +481,7 @@ class EventDateQueryAbilities {
 			global $wpdb;
 
 			$tt_ids = $query->get( self::SEARCH_TERMS_QUERY_VAR );
-			if ( empty( $tt_ids ) || ! is_array( $tt_ids ) || ! is_string( $search_sql ) ) {
+			if ( ! is_array( $tt_ids ) || ! is_string( $search_sql ) ) {
 				return $search_sql;
 			}
 
@@ -491,9 +489,9 @@ class EventDateQueryAbilities {
 				return EventSearchTerms::restrictSearchSql( $search_sql, $tt_ids, $wpdb->posts, $wpdb->term_relationships );
 			}
 
-			return EventSearchTerms::widenSearchSql( $search_sql, $tt_ids, $wpdb->posts, $wpdb->term_relationships );
+			return EventSearchTerms::widenSearchSql( $search_sql, $tt_ids, $wpdb->posts, $wpdb->term_relationships, trim( (string) $query->get( 's' ) ) );
 		};
-		if ( ! empty( $search_tt_ids ) ) {
+		if ( ! empty( $search ) ) {
 			add_filter( 'posts_search', $search_filter, 10, 2 );
 		}
 
