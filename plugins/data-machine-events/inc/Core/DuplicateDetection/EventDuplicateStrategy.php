@@ -6,11 +6,12 @@
  * Registered via the `datamachine_duplicate_strategies` filter in DM core.
  * Replaces the 4-method cascade in EventUpsert with date-scoped event queries.
  *
- * Strategy cascade (same order as the old EventUpsert::findExistingEvent):
+ * Main strategy cascade:
  * 1. Ticket URL + date (most reliable — stable platform identifier)
  * 2. Venue + date + fuzzy title (venue-scoped matching)
  * 3. Exact title + date (with venue confirmation)
- * 4. Date + fuzzy title fallback (venue-agnostic last resort)
+ * 4. Date + fuzzy title fallback (with venue confirmation when available)
+ * 5. Performer in title + identical local start + confirmed venue term
  *
  * Candidate discovery uses the event-owned date table and WordPress taxonomy
  * and metadata APIs. Data Machine invokes this strategy through the public
@@ -79,7 +80,7 @@ class EventDuplicateStrategy {
 	 * @param array $input {
 	 *     @type string $title      Event title.
 	 *     @type string $post_type  Post type (data_machine_events).
-	 *     @type array  $context    { venue, startDate, ticketUrl, address, city, state, country }
+	 *     @type array  $context    { venue, venue_term_id, startDate, ticketUrl, address, city, state, country, performer, artist, headliner, room }
 	 * }
 	 * @return array|null Duplicate result or null if clear.
 	 */
@@ -216,7 +217,84 @@ class EventDuplicateStrategy {
 			}
 		}
 
-		return null;
+		return self::findByPerformerAndExactStart( $title, $startDate, $context, $venue_term );
+	}
+
+	/** Match renamed listings by a named performer at the same venue and local start. */
+	private static function findByPerformerAndExactStart( string $title, string $start, array $context, ?\WP_Term $venue ): ?array {
+		// Import identity passes local wall-clock values. Expand omitted seconds
+		// without converting through the server timezone or rounding the time.
+		if ( ! $venue || ! preg_match( '/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?$/D', trim( $start ), $parts ) ) {
+			return null;
+		}
+
+		$local_start = $parts[1] . ' ' . $parts[2] . ':' . ( $parts[3] ?? '00' );
+		$room        = trim( (string) ( $context['room'] ?? $context['_event_room'] ?? '' ) );
+		$performers  = array_filter(
+			array_merge(
+				(array) ( $context['performer'] ?? array() ),
+				(array) ( $context['artist'] ?? array() ),
+				(array) ( $context['headliner'] ?? array() )
+			),
+			static fn( $name ): bool => is_string( $name ) && '' !== trim( $name )
+		);
+		if ( empty( $performers ) ) {
+			$performers = array( self::headlinerKey( $title, array( $venue->name ) ) );
+		}
+		$incoming_title = self::normalizePerformerText( $title );
+		$matched_id     = 0;
+		foreach ( self::candidatePagesByDate( $parts[1], (int) $venue->term_id ) as $candidates ) {
+			foreach ( $candidates as $candidate ) {
+				$post_id = (int) $candidate->ID;
+				$dates   = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
+				if ( ! $dates || $local_start !== $dates->start_datetime || ! has_term( (int) $venue->term_id, 'venue', $post_id ) ) {
+					continue;
+				}
+				if ( str_ends_with( $local_start, ' 00:00:00' ) && $dates->end_datetime === $parts[1] . ' 23:59:59' ) {
+					continue; // A stored all-day event has no confirmed start time.
+				}
+				$other_room = trim( (string) get_post_meta( $post_id, '_event_room', true ) );
+				if ( '' !== $room && '' !== $other_room && $room !== $other_room ) {
+					continue;
+				}
+
+				$other_title = self::normalizePerformerText( $candidate->post_title );
+				if ( ! self::titleMentionsPerformer( $other_title, $performers ) ) {
+					$artists = wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) );
+					if ( is_wp_error( $artists ) || ! self::titleMentionsPerformer( $incoming_title, $artists ) ) {
+						continue;
+					}
+				}
+
+				if ( $matched_id && $matched_id !== $post_id ) {
+					return null;
+				}
+				$matched_id = $post_id;
+			}
+		}
+
+		return $matched_id ? self::duplicateResult( $matched_id, 'exact_start_venue_performer' ) : null;
+	}
+
+	/** Normalize words without removing articles or trimming artist mentions from titles. */
+	private static function normalizePerformerText( string $text ): string {
+		$text = mb_strtolower( remove_accents( html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
+		return trim( (string) preg_replace( '/[^\p{L}\p{N}]+/u', ' ', $text ) );
+	}
+
+	/** Require a complete name phrase with at least two meaningful words. */
+	private static function titleMentionsPerformer( string $title, array $names ): bool {
+		foreach ( $names as $name ) {
+			$name = self::normalizePerformerText( $name );
+			if ( mb_strlen( $name ) < 6 || ! str_contains( ' ' . $title . ' ', ' ' . $name . ' ' ) ) {
+				continue;
+			}
+			$words = array_diff( explode( ' ', $name ), array( 'a', 'an', 'the', 'and', 'of', 'in', 'on', 'at', 'to', 'for', 'with' ) );
+			if ( count( array_filter( $words, static fn( string $word ): bool => mb_strlen( $word ) >= 2 ) ) >= 2 ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Extract conservative festival phrases from canonical and artist titles. */

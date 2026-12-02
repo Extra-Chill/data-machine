@@ -23,6 +23,7 @@ namespace DataMachineEvents\Tests\Unit;
 use DataMachine\Core\EngineData;
 use WP_UnitTestCase;
 use DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy;
+use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
 use DataMachineEvents\Core\DuplicateDetection\PreAIEventDedupGate;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventDatesTable;
@@ -102,6 +103,96 @@ class EventDuplicateStrategyTest extends WP_UnitTestCase {
 		$input['context']['city'] = 'Awendaw';
 		$input['title']           = 'Other show at Sewee Outpost';
 		$this->assertNull( EventDuplicateStrategy::check( $input ) );
+	}
+
+	public function test_performer_rename_reuses_existing_event_through_import_identity(): void {
+		[ $term_id, $post_id ] = $this->seedVenueWithEvent(
+			'Extra Chill Presents - An evening with Jenna Desmond (Babe Club)',
+			'2026-12-02 20:00:00'
+		);
+		$event  = array(
+			'title'     => 'Extra Chill Wednesdays ft. Jenna Desmond from Babe Club',
+			'startDate' => '2026-12-02T20:00',
+		);
+		$engine = new EngineData( array( 'venue_term_id' => $term_id, 'performer' => 'Jenna Desmond' ), null );
+		$result = EventIdentity::resolve( $event, $engine );
+
+		$this->assertNull( $result['error'] );
+		$this->assertSame( $post_id, $result['post_id'] );
+		$this->assertStringContainsString( 'exact_start_venue_performer', $result['reason'] );
+		$this->cleanup( $term_id, $post_id );
+	}
+
+	public function test_performer_rename_matches_candidate_artist_term(): void {
+		$register_artist = ! taxonomy_exists( 'artist' );
+		if ( $register_artist ) {
+			register_taxonomy( 'artist', Event_Post_Type::POST_TYPE );
+		}
+		[ $term_id, $post_id ] = $this->seedVenueWithEvent(
+			'Extra Chill Presents - An evening with Jenna Desmond (Babe Club)',
+			'2026-12-02 20:00:00'
+		);
+		try {
+			$this->assertNotWPError( wp_set_object_terms( $post_id, 'Jenna Desmond', 'artist' ) );
+			$result = EventDuplicateStrategy::check(
+				array(
+					'title'   => 'Extra Chill Wednesdays ft. (Jenna Desmond) from Babe Club',
+					'context' => array( 'venue_term_id' => $term_id, 'startDate' => '2026-12-02 20:00' ),
+				)
+			);
+			$this->assertSame( $post_id, $result['match']['post_id'] ?? 0 );
+			$this->assertStringContainsString( 'exact_start_venue_performer', $result['reason'] );
+		} finally {
+			$this->cleanup( $term_id, $post_id );
+			if ( $register_artist ) {
+				unregister_taxonomy( 'artist' );
+			}
+		}
+	}
+
+	public static function performer_rename_clear_provider(): array {
+		return array(
+			'different performer' => array( 'Molly Nova', '2026-12-02T20:00', '' ),
+			'different date'      => array( 'Jenna Desmond', '2026-12-03T20:00', '' ),
+			'different minute'    => array( 'Jenna Desmond', '2026-12-02T20:01', '' ),
+			'different second'    => array( 'Jenna Desmond', '2026-12-02T20:00:01', '' ),
+			'missing time'        => array( 'Jenna Desmond', '2026-12-02', '' ),
+			'different room'      => array( 'Jenna Desmond', '2026-12-02T20:00', 'Side Room' ),
+			'partial word'        => array( 'Jenna Desmon', '2026-12-02T20:00', '' ),
+			'single word'         => array( 'Desmond', '2026-12-02T20:00', '' ),
+			'short name'          => array( 'Jo Li', '2026-12-02T20:00', '' ),
+			'filler word'         => array( 'with Jenna', '2026-12-02T20:00', '' ),
+		);
+	}
+
+	/** @dataProvider performer_rename_clear_provider */
+	public function test_performer_rename_stays_clear_without_unique_exact_evidence( string $performer, string $start, string $room ): void {
+		[ $term_id, $post_id ] = $this->seedVenueWithEvent( 'Extra Chill Presents - An evening with Jenna Desmond and Jo Li', '2026-12-02 20:00:00' );
+		update_post_meta( $post_id, '_event_room', 'Main Room' );
+		$this->assertNull(
+			EventDuplicateStrategy::check(
+				array(
+					'title'   => 'Wednesday Concert ft. ' . $performer,
+					'context' => array( 'venue_term_id' => $term_id, 'startDate' => $start, 'performer' => $performer, 'room' => $room ),
+				)
+			)
+		);
+		$this->cleanup( $term_id, $post_id );
+	}
+
+	public function test_performer_rename_stays_clear_when_two_candidates_match(): void {
+		[ $term_id, $first ]   = $this->seedVenueWithEvent( 'An evening with Jenna Desmond', '2026-12-02 20:00:00' );
+		[ $other_id, $second ] = $this->seedVenueWithEvent( 'A conversation with Jenna Desmond', '2026-12-02 20:00:00' );
+		$input                 = array(
+			'title'   => 'Wednesday Concert ft. Jenna Desmond',
+			'context' => array( 'venue_term_id' => $term_id, 'startDate' => '2026-12-02T20:00', 'performer' => 'Jenna Desmond' ),
+		);
+
+		$this->assertSame( $first, EventDuplicateStrategy::check( $input )['match']['post_id'] ?? 0 );
+		wp_set_object_terms( $second, array( $term_id ), 'venue' );
+		$this->assertNull( EventDuplicateStrategy::check( $input ) );
+		$this->cleanup( $term_id, $first );
+		$this->cleanup( $other_id, $second );
 	}
 
 	public function test_barn_jam_address_and_geo_reuse_existing_venue(): void {
