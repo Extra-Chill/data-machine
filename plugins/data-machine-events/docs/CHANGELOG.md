@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.104.0] - 2026-12-02
+
+### Added
+- rank exact artist/venue matches first in calendar search
+
 ## [0.103.5] - 2026-12-02
 
 ### Fixed
