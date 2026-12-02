@@ -24,15 +24,6 @@ class AIConcurrencyBackpressure {
 	 */
 	public const RESUME_GROUP = 'data-machine-ai-resume';
 
-	/**
-	 * Slug prefix of the retired per-job/generation resume groups.
-	 *
-	 * Pending actions scheduled before #3943 still live in these groups and
-	 * keep running (the hook consumes args, not the group). Retention purges
-	 * the group rows once no action references them.
-	 */
-	public const LEGACY_RESUME_GROUP_PREFIX = 'data-machine-ai-resume-';
-
 	private const OWNERSHIP_KEY     = 'ai_concurrency_resume_ownership';
 	private const SCHEDULE_ATTEMPTS = 3;
 
@@ -99,7 +90,7 @@ class AIConcurrencyBackpressure {
 			return self::scheduleFailure( 0, 'Action Scheduler is unavailable.' );
 		}
 
-		$group         = self::continuationGroup( $args );
+		$group         = self::continuationGroup();
 		$error_message = '';
 		for ( $attempt = 1; $attempt <= self::SCHEDULE_ATTEMPTS; ++$attempt ) {
 			$active = self::activeContinuation( $args );
@@ -155,11 +146,10 @@ class AIConcurrencyBackpressure {
 	/**
 	 * Resolve the Action Scheduler group for a resume continuation.
 	 *
-	 * Always the single stable RESUME_GROUP; the args parameter is retained
-	 * for call-site compatibility. Identity is carried by the args.
+	 * Always the single stable RESUME_GROUP. Identity is carried by the
+	 * action args.
 	 */
-	public static function continuationGroup( array $args = array() ): string {
-		unset( $args );
+	public static function continuationGroup(): string {
 		return self::RESUME_GROUP;
 	}
 
@@ -392,7 +382,7 @@ class AIConcurrencyBackpressure {
 				$now,
 				self::RESUME_HOOK,
 				$args,
-				self::continuationGroup( $args ),
+				self::continuationGroup(),
 				false
 			);
 			if ( $next_action_id <= 0 ) {
