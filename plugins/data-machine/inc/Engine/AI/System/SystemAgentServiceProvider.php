@@ -167,13 +167,13 @@ class SystemAgentServiceProvider {
 		// Per-site: every site runs its own jobs table, so every site reaps
 		// its own rows. The mode (dry_run | apply | off) is the
 		// `job_reaper_mode` setting, read by the task at run time; there is
-		// deliberately no boolean enabled_setting so the default is dry-run,
-		// not disabled.
+		// deliberately no boolean enabled_setting: by default, the task replays
+		// terminal accounting and previews stuck-job recovery.
 		$schedules[ JobReaperTask::TASK_TYPE ] = array(
 			'task_type'          => JobReaperTask::TASK_TYPE,
 			'interval'           => 'every_15_minutes',
 			'default_enabled'    => true,
-			'label'              => 'Every 15 minutes — recovers jobs no live scheduler path can advance (dry-run by default)',
+			'label'              => 'Every 15 minutes — replays terminal accounting and checks for stuck jobs (preview by default)',
 			'first_run_callback' => 'strtotime',
 			'first_run_arg'      => '+15 minutes',
 		);
