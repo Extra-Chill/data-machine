@@ -102,6 +102,9 @@ function datamachine_socials_bootstrap() {
 
 	\DataMachineSocials\Operations\DelegatedCrossPostAction::register();
 
+	// Meta webhook auth preset for flow triggers (Instagram messaging, etc.).
+	\DataMachineSocials\Webhooks\MetaWebhookAuthPreset::register();
+
 	// Register image generation templates
 	add_filter( 'datamachine/image_generation/templates', function ( array $templates ): array {
 		$templates['quote_card'] = \DataMachineSocials\ImageGeneration\Templates\QuoteCard::class;
