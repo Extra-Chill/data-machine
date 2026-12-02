@@ -12,6 +12,7 @@
  * A term matches when the normalized search starts at a word boundary of the
  * normalized name ("lofi" matches "Lo-Fi Brewing" and "Hest Lofi", but not
  * "Pablo Fierro", where the letters only line up across a word break).
+ * Venue name matches can also include events on co-located venue terms.
  *
  * @package DataMachineEvents\Core
  */
@@ -30,6 +31,9 @@ class EventSearchTerms {
 
 	/** Matched terms applied to one search, most-used first. */
 	public const MAX_MATCHES = 200;
+
+	/** Maximum extra venue terms added by location, within MAX_MATCHES. */
+	private const MAX_COLOCATED_VENUES = 25;
 
 	private const CACHE_GROUP = 'data_machine_events_search_terms';
 
@@ -125,7 +129,7 @@ class EventSearchTerms {
 	 * Resolve a search string to matching term_taxonomy_ids.
 	 *
 	 * @param string $search Raw search string.
-	 * @return int[] term_taxonomy_ids, most-used first.
+	 * @return int[] Direct term_taxonomy_ids first, then co-located venues.
 	 */
 	public static function matchingTermTaxonomyIds( string $search ): array {
 		global $wpdb;
@@ -140,7 +144,7 @@ class EventSearchTerms {
 			return array();
 		}
 
-		$cache_key = md5( $needle . '|' . implode( ',', $taxonomies ) . '|' . wp_cache_get_last_changed( 'terms' ) );
+		$cache_key = md5( 'v2|' . $needle . '|' . implode( ',', $taxonomies ) . '|' . wp_cache_get_last_changed( 'terms' ) );
 		$cached    = wp_cache_get( $cache_key, self::CACHE_GROUP );
 		if ( is_array( $cached ) ) {
 			return $cached;
@@ -168,18 +172,32 @@ class EventSearchTerms {
 			$term_placeholders = implode( ',', array_fill( 0, count( $term_ids ), '%d' ) );
 			$tax_placeholders  = implode( ',', array_fill( 0, count( $taxonomies ), '%s' ) );
 			// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$ids = array_map(
-				'intval',
-				(array) $wpdb->get_col(
-					$wpdb->prepare(
-						"SELECT term_taxonomy_id FROM {$wpdb->term_taxonomy}
-						WHERE term_id IN ({$term_placeholders}) AND taxonomy IN ({$tax_placeholders}) AND count > 0
-						ORDER BY count DESC LIMIT %d",
-						array_merge( $term_ids, $taxonomies, array( self::MAX_MATCHES ) )
-					)
+			$matches = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT term_taxonomy_id, term_id, taxonomy, count FROM {$wpdb->term_taxonomy}
+					WHERE term_id IN ({$term_placeholders}) AND taxonomy IN ({$tax_placeholders})
+					AND ( count > 0 OR taxonomy = 'venue' )
+					ORDER BY count DESC, term_taxonomy_id ASC LIMIT %d",
+					array_merge( $term_ids, $taxonomies, array( self::MAX_MATCHES ) )
 				)
 			);
 			// phpcs:enable
+
+			$venue_ids = array();
+			foreach ( (array) $matches as $match ) {
+				if ( (int) $match->count > 0 ) {
+					$ids[] = (int) $match->term_taxonomy_id;
+				}
+				// An empty venue can still point to rooms with events.
+				if ( 'venue' === $match->taxonomy ) {
+					$venue_ids[] = (int) $match->term_id;
+				}
+			}
+
+			$limit = min( self::MAX_COLOCATED_VENUES, self::MAX_MATCHES - count( $ids ) );
+			if ( $venue_ids && $limit > 0 ) {
+				$ids = array_merge( $ids, Venue_Taxonomy::colocated_venue_taxonomy_ids( $venue_ids, $limit ) );
+			}
 		}
 
 		wp_cache_set( $cache_key, $ids, self::CACHE_GROUP, 10 * MINUTE_IN_SECONDS );
