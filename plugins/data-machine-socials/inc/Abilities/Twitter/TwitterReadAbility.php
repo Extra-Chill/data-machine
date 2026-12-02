@@ -20,8 +20,6 @@ defined( 'ABSPATH' ) || exit;
 
 class TwitterReadAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const TWEET_FIELDS = 'id,text,created_at,public_metrics,source,lang,conversation_id';
 
 	const USER_FIELDS = 'id,name,username,profile_image_url,public_metrics,description';

@@ -21,8 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class ThreadsReadAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const API_URL = 'https://graph.threads.net/v1.0';
 
 	const LIST_FIELDS = 'id,text,timestamp,media_type,media_url,permalink,like_count,is_quote_post';

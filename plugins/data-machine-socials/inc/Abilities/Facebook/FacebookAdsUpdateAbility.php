@@ -27,8 +27,6 @@ defined( 'ABSPATH' ) || exit;
 
 class FacebookAdsUpdateAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	/** Approval window for an edit. */
 	private const APPROVAL_TTL = 2 * DAY_IN_SECONDS;
 

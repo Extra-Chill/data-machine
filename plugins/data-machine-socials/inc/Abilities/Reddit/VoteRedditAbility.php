@@ -20,8 +20,6 @@ defined( 'ABSPATH' ) || exit;
 
 class VoteRedditAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	/**
 	 * Reddit OAuth API base URL.
 	 */

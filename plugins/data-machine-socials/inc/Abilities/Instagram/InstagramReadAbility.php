@@ -22,8 +22,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramReadAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	/**
 	 * Uses Facebook Graph API because our OAuth flow issues FB-flavored tokens.
 	 * graph.instagram.com rejects these with "Cannot parse access token" (code 190).

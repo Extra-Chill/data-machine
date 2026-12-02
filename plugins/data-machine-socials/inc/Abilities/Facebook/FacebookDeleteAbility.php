@@ -20,8 +20,6 @@ defined( 'ABSPATH' ) || exit;
 
 class FacebookDeleteAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const GRAPH_API_URL = FacebookAuth::GRAPH_API_URL;
 
 	public function __construct() {

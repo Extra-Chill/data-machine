@@ -31,13 +31,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 class InstagramPublishAbility extends AbstractSocialAbility {
 
 	/**
-	 * Whether the ability has been registered.
-	 *
-	 * @var bool
-	 */
-	protected static bool $registered = false;
-
-	/**
 	 * Instagram Graph API base URL.
 	 *
 	 * Uses Facebook Graph API because our OAuth flow issues FB-flavored tokens

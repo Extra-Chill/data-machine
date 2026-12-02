@@ -30,13 +30,6 @@ defined( 'ABSPATH' ) || exit;
  */
 class TikTokReadAbility extends AbstractSocialAbility {
 
-	/**
-	 * Whether the ability has been registered.
-	 *
-	 * @var bool
-	 */
-	protected static bool $registered = false;
-
 	const VIDEO_LIST_ENDPOINT = TikTokAuth::API_BASE . '/v2/video/list/';
 	const USER_INFO_ENDPOINT  = TikTokAuth::API_BASE . '/v2/user/info/';
 

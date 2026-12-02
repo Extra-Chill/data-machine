@@ -28,13 +28,6 @@ defined( 'ABSPATH' ) || exit;
  */
 class YouTubeSearchAbility extends AbstractSocialAbility {
 
-	/**
-	 * Whether the ability has been registered.
-	 *
-	 * @var bool
-	 */
-	protected static bool $registered = false;
-
 	const API_BASE = 'https://www.googleapis.com/youtube/v3';
 
 	public function __construct() {

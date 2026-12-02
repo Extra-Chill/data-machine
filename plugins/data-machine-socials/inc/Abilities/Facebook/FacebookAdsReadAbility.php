@@ -25,8 +25,6 @@ defined( 'ABSPATH' ) || exit;
 
 class FacebookAdsReadAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	private const INSIGHT_FIELDS = 'spend,reach,impressions,inline_link_clicks,cpc,actions';
 
 	public function __construct() {

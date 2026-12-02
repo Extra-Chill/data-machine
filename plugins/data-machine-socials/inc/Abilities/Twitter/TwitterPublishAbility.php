@@ -26,13 +26,6 @@ class TwitterPublishAbility extends AbstractSocialAbility {
 	private const MAX_REMOTE_MEDIA_BYTES = 15 * MB_IN_BYTES;
 
 	/**
-	 * Whether the ability has been registered.
-	 *
-	 * @var bool
-	 */
-	protected static bool $registered = false;
-
-	/**
 	 * Constructor.
 	 */
 	public function __construct() {

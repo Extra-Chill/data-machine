@@ -42,13 +42,6 @@ defined( 'ABSPATH' ) || exit;
  */
 class TikTokPublishAbility extends AbstractSocialAbility {
 
-	/**
-	 * Whether the ability has been registered.
-	 *
-	 * @var bool
-	 */
-	protected static bool $registered = false;
-
 	const API_BASE         = TikTokAuth::API_BASE;
 	const INIT_ENDPOINT    = self::API_BASE . '/v2/post/publish/video/init/';
 	const CREATOR_ENDPOINT = self::API_BASE . '/v2/post/publish/creator_info/query/';

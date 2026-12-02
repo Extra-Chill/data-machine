@@ -20,8 +20,6 @@ defined( 'ABSPATH' ) || exit;
 
 class PinterestDeleteAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const API_URL = 'https://api.pinterest.com/v5';
 
 	public function __construct() {
