@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.103.0] - 2026-12-02
+
+### Changed
+- delete PostIdentityIndex and drop the datamachine_post_identity table
+
 ## [0.102.0] - 2026-12-02
 
 ### Added
