@@ -31,7 +31,7 @@
     padding: 0.875rem 1.25rem;
     padding-right: 3rem;
     border: none;
-    border-radius: var(--data-machine-border-radius);
+    border-radius: var(--data-machine-search-radius, var(--data-machine-border-radius));
     font-size: 0.95rem;
     font-weight: 400;
     background: var(--data-machine-background-light);
@@ -58,7 +58,7 @@
     color: var(--data-machine-text-muted);
     cursor: pointer;
     padding: 0.625rem;
-    border-radius: var(--data-machine-border-radius);
+    border-radius: var(--data-machine-search-radius, var(--data-machine-border-radius));
     transition: all 0.2s ease;
     display: flex;
     align-items: center;
