@@ -215,7 +215,7 @@ CREATE TABLE wp_datamachine_tracked_items (
 
 ### Retired: `datamachine_chat_sessions`
 
-Data Machine no longer owns chat. The legacy `datamachine_chat_sessions` table (network and per-site variants) is dropped on upgrade by `datamachine_drop_legacy_chat_sessions()` in `inc/setup/schema.php`, and `uninstall.php` still drops it for installs that never upgraded. Chat sessions are owned by Agents API (`agents/chat`) and host chat runtimes; pipeline transcripts go to the Agents API conversation store registered through the `wp_agent_conversation_store` filter.
+Data Machine no longer owns chat. The legacy `datamachine_chat_sessions` table (network and per-site variants) is no longer created or migrated; `uninstall.php` still drops it if one is left over. Chat sessions are owned by Agents API (`agents/chat`) and host chat runtimes; pipeline transcripts go to the Agents API conversation store registered through the `wp_agent_conversation_store` filter.
 
 ### `wp_datamachine_agents`
 

@@ -438,7 +438,7 @@ $GLOBALS['datamachine_ai_backpressure_actions'][] = new DataMachineAIBackpressur
 		'action_id' => 905,
 		'hook'      => AIConcurrencyBackpressure::RESUME_HOOK,
 		'args'      => $running_args,
-		'group'     => AIConcurrencyBackpressure::continuationGroup( $running_args ),
+		'group'     => AIConcurrencyBackpressure::continuationGroup(),
 		'status'    => 'in-progress',
 	)
 );
@@ -468,7 +468,7 @@ $GLOBALS['datamachine_ai_backpressure_actions'] = array(
 			'action_id' => 901,
 			'hook'      => AIConcurrencyBackpressure::RESUME_HOOK,
 			'args'      => $generation_one_args,
-			'group'     => AIConcurrencyBackpressure::continuationGroup( $generation_one_args ),
+			'group'     => AIConcurrencyBackpressure::continuationGroup(),
 			'status'    => 'in-progress',
 		)
 	),

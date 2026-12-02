@@ -284,9 +284,9 @@ namespace {
 
 	echo "Case 1: wake-up selects the earliest future-scheduled waiter and only one\n";
 	wake_reset_actions();
-	wake_add_action( 11, $resume_args2, $now + 600, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup( $resume_args2 ) );
-	wake_add_action( 12, $resume_args1, $now + 300, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup( $resume_args1 ) );
-	wake_add_action( 13, $resume_args3, $now - 5, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup( $resume_args3 ) );
+	wake_add_action( 11, $resume_args2, $now + 600, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
+	wake_add_action( 12, $resume_args1, $now + 300, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
+	wake_add_action( 13, $resume_args3, $now - 5, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
 
 	$wake = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
 	assert_wake_smoke( 'wake targets the earliest future-scheduled waiter', $wake['woke'] && 12 === $wake['previous_action_id'], (string) wp_json_encode( $wake ) );
@@ -295,9 +295,9 @@ namespace {
 	$replacement = wake_find_action( $wake['action_id'] );
 	assert_wake_smoke( 'replacement runs immediately instead of on backoff', null !== $replacement && $now === (int) $replacement['timestamp'] );
 	assert_wake_smoke( 'predecessor is canceled after replacement exists', array( 12 ) === $GLOBALS['wake_canceled'] );
-	assert_wake_smoke( 'replacement reuses the same continuation group', AIConcurrencyBackpressure::continuationGroup( $resume_args1 ) === (string) ( $replacement['group'] ?? '' ) );
+	assert_wake_smoke( 'replacement reuses the same continuation group', AIConcurrencyBackpressure::continuationGroup() === (string) ( $replacement['group'] ?? '' ) );
 	assert_wake_smoke( 'exactly one pending continuation remains for the woken generation', 1 === count( wake_filter_actions( array( 'hook' => AIConcurrencyBackpressure::RESUME_HOOK, 'args' => $resume_args1, 'status' => 'pending' ) ) ) );
-	assert_wake_smoke( 'all waiters share the single stable resume group', 'data-machine-ai-resume' === AIConcurrencyBackpressure::continuationGroup( $resume_args1 ) && AIConcurrencyBackpressure::continuationGroup( $resume_args1 ) === AIConcurrencyBackpressure::continuationGroup( $resume_args2 ) );
+	assert_wake_smoke( 'all waiters share the single stable resume group', 'data-machine-ai-resume' === AIConcurrencyBackpressure::continuationGroup() && AIConcurrencyBackpressure::continuationGroup() === AIConcurrencyBackpressure::continuationGroup() );
 
 	echo "Case 1b: legacy per-generation group waiter is woken into the stable group\n";
 	wake_reset_actions();
@@ -317,14 +317,14 @@ namespace {
 	assert_wake_smoke( 'no waiter means no wake', ! $empty_wake['woke'] && 'no_deferred_waiter' === $empty_wake['reason'] );
 	assert_wake_smoke( 'no-op wake schedules nothing', 0 === $GLOBALS['wake_schedule_calls'] );
 
-	wake_add_action( 14, $resume_args3, $now - 30, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup( $resume_args3 ) );
+	wake_add_action( 14, $resume_args3, $now - 30, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
 	$due_only = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
 	assert_wake_smoke( 'only due-now pending actions is also a no-op', ! $due_only['woke'] && 0 === $GLOBALS['wake_schedule_calls'] );
 
 	echo "Case 3: wake-up honors generation ownership\n";
 	wake_reset_actions();
 	EngineData::$engines = array();
-	wake_add_action( 21, $resume_args2, $now + 120, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup( $resume_args2 ) );
+	wake_add_action( 21, $resume_args2, $now + 120, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
 	EngineData::$engines[502] = array(
 		'ai_concurrency_resume_ownership' => array(
 			'flow_step_id'      => 'ai-2',
@@ -348,7 +348,7 @@ namespace {
 
 	wake_reset_actions();
 	EngineData::$engines = array();
-	wake_add_action( 31, $resume_args1, $now + 60, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup( $resume_args1 ) );
+	wake_add_action( 31, $resume_args1, $now + 60, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
 	$mismatched_wake = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
 	assert_wake_smoke( 'wake without recorded ownership still wakes the waiter', $mismatched_wake['woke'] && 31 === $mismatched_wake['previous_action_id'] );
 
@@ -356,14 +356,14 @@ namespace {
 	wake_reset_actions();
 	$GLOBALS['wake_schedule_error'] = true;
 	$GLOBALS['wake_schedule_calls'] = 0;
-	wake_add_action( 41, $resume_args2, $now + 90, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup( $resume_args2 ) );
+	wake_add_action( 41, $resume_args2, $now + 90, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
 	$schedule_fail_wake             = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
 	$GLOBALS['wake_schedule_error'] = false;
 	assert_wake_smoke( 'reschedule failure reports without waking', ! $schedule_fail_wake['woke'] && 'reschedule_failed' === $schedule_fail_wake['reason'] );
 	assert_wake_smoke( 'failed wake leaves the waiter untouched', null !== wake_find_action( 41 ) && 'pending' === wake_find_action( 41 )['status'] && array() === $GLOBALS['wake_canceled'] );
 
 	wake_reset_actions();
-	wake_add_action( 42, $resume_args2, $now + 90, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup( $resume_args2 ) );
+	wake_add_action( 42, $resume_args2, $now + 90, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
 	$GLOBALS['wake_fail_cancel'] = true;
 	$cancel_fail_wake            = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
 	$GLOBALS['wake_fail_cancel'] = false;
