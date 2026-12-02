@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.101.0] - 2026-12-02
+
+### Added
+- instagram-post-image ability returns viewable post images
+
 ## [0.100.0] - 2026-12-02
 
 ### Added
