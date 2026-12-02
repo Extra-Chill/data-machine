@@ -227,7 +227,7 @@ class EventSearchTerms {
 			return array();
 		}
 		sort( $taxonomies, SORT_STRING );
-		$pool_key   = 'fuzzy-pool-' . md5( implode( ',', $taxonomies ) . '|' . wp_cache_get_last_changed( 'terms' ) );
+		$pool_key   = 'fuzzy-pool-v2-' . md5( implode( ',', $taxonomies ) . '|' . wp_cache_get_last_changed( 'terms' ) );
 		$result_key = $pool_key . '-' . md5( $needle );
 		$cached     = wp_cache_get( $result_key, self::CACHE_GROUP );
 		if ( is_array( $cached ) ) {
@@ -268,13 +268,14 @@ class EventSearchTerms {
 		}
 
 		$placeholders = implode( ',', array_fill( 0, count( $taxonomies ), '%s' ) );
+		// Order by the alias for SQL backends that only support column names in ORDER BY.
 		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Pool is cached by taxonomy set and terms generation.
 		$sizes = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT taxonomy, COUNT(*) FROM {$wpdb->term_taxonomy}
+				"SELECT taxonomy, COUNT(*) AS term_total FROM {$wpdb->term_taxonomy}
 				WHERE taxonomy IN ({$placeholders}) AND count > 0
-				GROUP BY taxonomy ORDER BY COUNT(*) ASC, taxonomy ASC",
+				GROUP BY taxonomy ORDER BY term_total ASC, taxonomy ASC",
 				$taxonomies
 			),
 			ARRAY_N
