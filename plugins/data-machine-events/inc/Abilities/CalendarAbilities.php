@@ -175,7 +175,6 @@ class CalendarAbilities {
 	 */
 	public function executeGetCalendarPage( array $input ): array {
 		$current_page = max( 1, (int) ( $input['paged'] ?? 1 ) );
-		$show_past    = ! empty( $input['past'] );
 		$include_html = $input['include_html'] ?? true;
 		$include_gaps = $input['include_gaps'] ?? true;
 
@@ -194,10 +193,6 @@ class CalendarAbilities {
 			$month_input = self::normalize_month_input( $input['month'] );
 		}
 		$month_bounds = '' !== $month_input ? self::month_to_date_bounds( $month_input ) : null;
-		if ( $month_bounds ) {
-			$show_past    = true;
-			$current_page = 1;
-		}
 
 		$scope          = $input['scope'] ?? '';
 		$scope_resolved = $scope ? ScopeResolver::resolve( $scope ) : null;
@@ -221,6 +216,11 @@ class CalendarAbilities {
 			? ( $scope_resolved['time_end'] ?? '' )
 			: '';
 
+		// A bounded view includes completed events without becoming a past-events view.
+		$user_date_range    = '' !== $user_date_start || '' !== $user_date_end;
+		$past_view          = ! $user_date_range && ! empty( $input['past'] );
+		$include_past_dates = $user_date_range || $past_view;
+
 		$archive_taxonomy = sanitize_key( $input['archive_taxonomy'] ?? '' );
 		$archive_term_id  = absint( $input['archive_term_id'] ?? 0 );
 
@@ -236,7 +236,7 @@ class CalendarAbilities {
 		}
 
 		$base_params = array(
-			'show_past'          => $show_past,
+			'show_past'          => $past_view,
 			'search_query'       => $search_query,
 			'date_start'         => $user_date_start,
 			'date_end'           => $user_date_end,
@@ -248,7 +248,7 @@ class CalendarAbilities {
 			'archive_taxonomy'   => $archive_taxonomy,
 			'archive_term_id'    => $archive_term_id,
 			'source'             => 'ability',
-			'user_date_range'    => ! empty( $user_date_start ) || ! empty( $user_date_end ),
+			'user_date_range'    => $user_date_range,
 			'geo_lat'            => $input['geo_lat'] ?? '',
 			'geo_lng'            => $input['geo_lng'] ?? '',
 			'geo_radius'         => $input['geo_radius'] ?? 25,
@@ -322,8 +322,6 @@ class CalendarAbilities {
 		$total_event_count = $date_data['total_events'];
 		$events_per_date   = $date_data['events_per_date'];
 
-		$user_date_range = ! empty( $base_params['user_date_range'] );
-
 		$query_params   = $base_params;
 		$range_start    = '';
 		$range_end      = '';
@@ -391,15 +389,15 @@ class CalendarAbilities {
 			$current_page = max( 1, min( $current_page, max( 1, $max_pages ) ) );
 
 			if ( ! empty( $date_boundaries['start_date'] ) && ! empty( $date_boundaries['end_date'] ) ) {
-				$range_start = $show_past ? $date_boundaries['end_date'] : $date_boundaries['start_date'];
-				$range_end   = $show_past ? $date_boundaries['start_date'] : $date_boundaries['end_date'];
+				$range_start = $past_view ? $date_boundaries['end_date'] : $date_boundaries['start_date'];
+				$range_end   = $past_view ? $date_boundaries['start_date'] : $date_boundaries['end_date'];
 
 				$grouping_range_start = $range_start;
 				$grouping_range_end   = $range_end;
 
 				$query_params = array_merge(
 					$query_params,
-					self::query_bounds_for_display_range( $range_start, $range_end, $show_past )
+					self::query_bounds_for_display_range( $range_start, $range_end, $include_past_dates )
 				);
 			}
 
@@ -429,7 +427,7 @@ class CalendarAbilities {
 				if ( $page_event_total >= EventRenderer::PROGRESSIVE_THRESHOLD && count( $page_dates ) > 1 ) {
 					// Query only the first day.
 					$first_date     = $page_dates[0];
-					$query_params   = array_merge( $query_params, self::query_bounds_for_display_range( $first_date, $first_date, $show_past ) );
+					$query_params   = array_merge( $query_params, self::query_bounds_for_display_range( $first_date, $first_date, $include_past_dates ) );
 					$deferred_dates = array_slice( $page_dates, 1 );
 
 					// Group over the queried range only (#834). The rows in
@@ -458,9 +456,10 @@ class CalendarAbilities {
 		$paged_events      = self::build_paged_events_from_posts( $query_result['posts'] );
 		$paged_date_groups = DateGrouper::group_events_by_date(
 			$paged_events,
-			$show_past,
+			$past_view,
 			$grouping_range_start,
-			$grouping_range_end
+			$grouping_range_end,
+			$include_past_dates
 		);
 
 		$gaps_detected = array();
@@ -540,7 +539,7 @@ class CalendarAbilities {
 				$include_gaps,
 				$current_page,
 				$max_pages,
-				$show_past,
+				$past_view,
 				$date_boundaries,
 				$query_result['post_count'],
 				$total_event_count,
@@ -777,8 +776,8 @@ class CalendarAbilities {
 	private static function compute_unique_event_dates( array $params ): array {
 		global $wpdb;
 
-		$show_past_param    = $params['show_past'] ?? false;
-		$include_past_dates = $show_past_param || ! empty( $params['user_date_range'] );
+		$past_view          = ! empty( $params['show_past'] );
+		$include_past_dates = $past_view || ! empty( $params['user_date_range'] );
 		$current_date       = current_time( 'Y-m-d' );
 		$current_time       = current_time( 'mysql' );
 		$ed_table           = EventDatesTable::table_name();
@@ -798,7 +797,7 @@ class CalendarAbilities {
 					: $params['date_end'] . ' 23:59:59';
 				$temporal_where_clauses[] = $wpdb->prepare( 'ed.start_datetime <= %s', $end_dt );
 			}
-		} elseif ( $show_past_param ) {
+		} elseif ( $past_view ) {
 			$temporal_where_clauses[] = UpcomingFilter::past_where( $current_time );
 		} else {
 			$temporal_where_clauses[] = UpcomingFilter::upcoming_where( $current_time );
@@ -821,13 +820,13 @@ class CalendarAbilities {
 				'DATE(ed.end_datetime)'
 			);
 			if ( '' === $sql ) {
-				return self::expand_date_buckets( array(), $show_past_param, $include_past_dates, $current_date );
+				return self::expand_date_buckets( array(), $past_view, $include_past_dates, $current_date );
 			}
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
 			$rows = $wpdb->get_results( $sql );
 
-			return self::expand_date_buckets( $rows, $show_past_param, $include_past_dates, $current_date );
+			return self::expand_date_buckets( $rows, $past_view, $include_past_dates, $current_date );
 		}
 
 		// Fast path: no taxonomy constraint → skip posts/term joins entirely.
@@ -845,10 +844,10 @@ class CalendarAbilities {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$rows = $wpdb->get_results( $sql );
 
-			return self::expand_date_buckets( $rows, $show_past_param, $include_past_dates, $current_date );
+			return self::expand_date_buckets( $rows, $past_view, $include_past_dates, $current_date );
 		}
 
-		return self::expand_date_buckets( array(), $show_past_param, $include_past_dates, $current_date );
+		return self::expand_date_buckets( array(), $past_view, $include_past_dates, $current_date );
 	}
 
 	/**
@@ -858,12 +857,13 @@ class CalendarAbilities {
 	 * @return array EventDateQueryAbilities input.
 	 */
 	private static function build_event_query_input( array $params ): array {
+		$past_view     = ! empty( $params['show_past'] );
 		$ability_input = array(
-			'scope'       => ! empty( $params['show_past'] ) ? 'past' : 'upcoming',
+			'scope'       => ! empty( $params['user_date_range'] ) ? 'all' : ( $past_view ? 'past' : 'upcoming' ),
 			'tax_filters' => is_array( $params['tax_filters'] ?? null ) ? $params['tax_filters'] : array(),
 			'venue_tier'  => $params['venue_tier'] ?? '',
 			'search'      => $params['search_query'] ?? '',
-			'order'       => ! empty( $params['show_past'] ) ? 'DESC' : 'ASC',
+			'order'       => $past_view ? 'DESC' : 'ASC',
 			'scope_token' => $params['scope_token'] ?? '',
 		);
 
@@ -876,10 +876,6 @@ class CalendarAbilities {
 			$ability_input['date_end']   = $params['date_end'] ?? '';
 			$ability_input['time_start'] = $params['time_start'] ?? '';
 			$ability_input['time_end']   = $params['time_end'] ?? '';
-
-			if ( ! empty( $params['user_date_range'] ) ) {
-				$ability_input['scope'] = 'all';
-			}
 		}
 
 		if ( ! empty( $params['archive_taxonomy'] ) && ! empty( $params['archive_term_id'] ) ) {
@@ -969,13 +965,13 @@ class CalendarAbilities {
 	 * (start_date, end_date) pair. Multi-day events contribute to every
 	 * spanned date after their start.
 	 *
-	 * @param array  $rows              Rows with start_date, end_date, bucket_count.
-	 * @param bool   $show_past_param   Whether to sort result descending.
+	 * @param array  $rows               Rows with start_date, end_date, bucket_count.
+	 * @param bool   $sort_descending    Whether to sort result descending.
 	 * @param bool   $include_past_dates Whether an explicit or past scope retains dates before today.
 	 * @param string $current_date      Today (Y-m-d) for past-date filtering.
 	 * @return array { dates, total_events, events_per_date }
 	 */
-	private static function expand_date_buckets( array $rows, bool $show_past_param, bool $include_past_dates, string $current_date ): array {
+	private static function expand_date_buckets( array $rows, bool $sort_descending, bool $include_past_dates, string $current_date ): array {
 		$total_events    = 0;
 		$events_per_date = array();
 
@@ -1012,7 +1008,7 @@ class CalendarAbilities {
 			}
 		}
 
-		if ( $show_past_param ) {
+		if ( $sort_descending ) {
 			krsort( $events_per_date );
 		} else {
 			ksort( $events_per_date );
@@ -1026,9 +1022,9 @@ class CalendarAbilities {
 	}
 
 	/** Convert display dates to raw bounds while retaining currently ongoing events. */
-	private static function query_bounds_for_display_range( string $start_date, string $end_date, bool $show_past ): array {
+	private static function query_bounds_for_display_range( string $start_date, string $end_date, bool $include_past_dates ): array {
 		$bounds = LateNightCutoff::query_bounds_for_display_range( $start_date, $end_date );
-		if ( ! $show_past && current_time( 'Y-m-d' ) === $start_date ) {
+		if ( ! $include_past_dates && current_time( 'Y-m-d' ) === $start_date ) {
 			$now                  = current_datetime();
 			$bounds['date_start'] = $now->format( 'Y-m-d' );
 			$bounds['time_start'] = $now->format( 'H:i:s' );

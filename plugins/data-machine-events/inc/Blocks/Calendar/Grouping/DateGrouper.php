@@ -75,14 +75,16 @@ class DateGrouper {
 	/**
 	 * Group events by date, expanding multi-day events across their date range.
 	 *
-	 * @param array  $paged_events Array of event items.
-	 * @param bool   $show_past    Whether showing past events (affects sort order).
-	 * @param string $date_start   Optional start date boundary (Y-m-d).
-	 * @param string $date_end     Optional end date boundary (Y-m-d).
+	 * @param array     $paged_events       Array of event items.
+	 * @param bool      $show_past          Whether to sort date groups and events newest first.
+	 * @param string    $date_start         Optional start date boundary (Y-m-d).
+	 * @param string    $date_end           Optional end date boundary (Y-m-d).
+	 * @param bool|null $include_past_dates Whether to retain past occurrence dates. Defaults to $show_past.
 	 * @return array Date-grouped events.
 	 */
-	public static function group_events_by_date( array $paged_events, bool $show_past = false, string $date_start = '', string $date_end = '' ): array {
-		$date_groups = array();
+	public static function group_events_by_date( array $paged_events, bool $show_past = false, string $date_start = '', string $date_end = '', ?bool $include_past_dates = null ): array {
+		$date_groups        = array();
+		$include_past_dates = $include_past_dates ?? $show_past;
 
 		foreach ( $paged_events as $event_item ) {
 			$event_data = $event_item['event_data'];
@@ -139,8 +141,8 @@ class DateGrouper {
 				$event_dates          = array( $effective_start_date );
 			}
 
-			// Filter out past dates when show_past is false.
-			if ( ! $show_past && ( $has_occurrence_dates || $is_multi_day ) ) {
+			// Upcoming views omit past occurrences of ongoing events.
+			if ( ! $include_past_dates && ( $has_occurrence_dates || $is_multi_day ) ) {
 				$current_date = current_time( 'Y-m-d' );
 				$event_dates  = array_filter(
 					$event_dates,
@@ -214,7 +216,7 @@ class DateGrouper {
 		foreach ( $date_groups as $date_key => &$date_group ) {
 			usort(
 				$date_group['events'],
-				function ( $a, $b ) {
+				function ( $a, $b ) use ( $show_past ) {
 					$a_continuation = ! empty( $a['display_context']['is_continuation'] );
 					$b_continuation = ! empty( $b['display_context']['is_continuation'] );
 
@@ -227,7 +229,7 @@ class DateGrouper {
 					$b_time = $b['datetime'] ?? null;
 
 					if ( $a_time && $b_time ) {
-						return $a_time <=> $b_time;
+						return $show_past ? $b_time <=> $a_time : $a_time <=> $b_time;
 					}
 
 					return 0;
