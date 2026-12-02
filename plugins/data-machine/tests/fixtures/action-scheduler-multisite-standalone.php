@@ -140,15 +140,25 @@ namespace {
 		}
 	}
 
-	function apply_filters( string $hook, $value ) {
+	function apply_filters( string $hook, $value, ...$args ) {
 		$priorities = $GLOBALS['datamachine_test_hooks'][ $hook ] ?? array();
 		ksort( $priorities );
 		foreach ( $priorities as $callbacks ) {
-			foreach ( $callbacks as list( $callback ) ) {
-				$value = $callback( $value );
+			foreach ( $callbacks as list( $callback, $accepted_args ) ) {
+				$value = $callback( ...array_slice( array_merge( array( $value ), $args ), 0, $accepted_args ) );
 			}
 		}
 		return $value;
+	}
+
+	function has_action( string $hook, $callback ) {
+		$id = datamachine_test_callback_id( $callback );
+		foreach ( $GLOBALS['datamachine_test_hooks'][ $hook ] ?? array() as $priority => $callbacks ) {
+			if ( isset( $callbacks[ $id ] ) ) {
+				return $priority;
+			}
+		}
+		return false;
 	}
 
 	function datamachine_test_hook_count( string $hook ): int {
@@ -338,6 +348,28 @@ namespace DataMachine\Engine\AI {
 	class ComposableFileGenerator extends \DataMachineTestRepository {}
 }
 
+namespace AgentsAPI\AI\Workflows {
+	final class WP_Agent_Workflow_Action_Scheduler_Branch_Executor {
+		public const MAX_BRANCH_CONCURRENCY = 8;
+
+		public static function branch_inflight_count(): int {
+			return 0;
+		}
+
+		public static function resume_inflight_count(): int {
+			return 0;
+		}
+
+		public static function reconcile_inflight_count(): int {
+			return 0;
+		}
+
+		public static function aggregate_inflight_count(): int {
+			return 0;
+		}
+	}
+}
+
 namespace {
 	$root = dirname( __DIR__, 2 );
 	require_once $root . '/vendor/woocommerce/action-scheduler/classes/abstracts/ActionScheduler_Abstract_Schema.php';
@@ -356,9 +388,15 @@ namespace {
 	}
 	datamachine_test_seed_current_schema();
 
-	class DataMachineTestQueueRunner {
+	class ActionScheduler_QueueRunner {
+		private static ?ActionScheduler_QueueRunner $instance = null;
 		public int $dispatches = 0;
 		public int $runs = 0;
+
+		public static function instance(): ActionScheduler_QueueRunner {
+			self::$instance ??= new self();
+			return self::$instance;
+		}
 
 		public function hook_queue_runner(): void {
 			add_action( 'action_scheduler_run_queue', array( $this, 'run' ) );
@@ -381,28 +419,9 @@ namespace {
 		}
 	}
 
-	class DataMachineTestActionSchedulerLock {
-		public function is_locked( string $key ): bool {
-			unset( $key );
-			return false;
-		}
-
-		public function set( string $key ): bool {
-			unset( $key );
-			return true;
-		}
-	}
-
 	class ActionScheduler {
-		private static ?DataMachineTestQueueRunner $runner = null;
-
-		public static function runner(): DataMachineTestQueueRunner {
-			self::$runner ??= new DataMachineTestQueueRunner();
-			return self::$runner;
-		}
-
-		public static function lock(): DataMachineTestActionSchedulerLock {
-			return new DataMachineTestActionSchedulerLock();
+		public static function runner(): ActionScheduler_QueueRunner {
+			return ActionScheduler_QueueRunner::instance();
 		}
 	}
 
@@ -469,61 +488,69 @@ namespace {
 	datamachine_assert_blog_setup( 1, 'repeated existing site' );
 	datamachine_assert_blog_setup( 2, 'repeated new site' );
 
-	// A first initialization with missing schema leaves no queue runner or dispatcher callbacks.
-	$runner = ActionScheduler::runner();
+	// Bundled Agents API runner policy owns every queue filter and runner feature.
+	$agents_api_workflows = $root . '/vendor/wordpress/agents-api/src/Workflows';
+	require_once $agents_api_workflows . '/class-wp-agent-action-scheduler-runner-policy.php';
+	require_once $agents_api_workflows . '/class-wp-agent-action-scheduler-runner-features.php';
+	require_once $agents_api_workflows . '/register-action-scheduler-runner-policy.php';
+	require_once $root . '/inc/Core/ActionScheduler/QueueTuning.php';
+
+	$retry_runner  = array( AgentsAPI\AI\Workflows\WP_Agent_Action_Scheduler_Runner_Features::class, 'run_queue_with_retry' );
+	$aa_dispatcher = array( AgentsAPI\AI\Workflows\WP_Agent_Action_Scheduler_Runner_Features::class, 'dispatch_on_shutdown' );
+	$runner        = ActionScheduler::runner();
 	$missing_table = 'wp_' . ActionScheduler_StoreSchema::ACTIONS_TABLE;
+
+	function datamachine_assert_runner_features( bool $expected, string $context ): void {
+		$policy = AgentsAPI\AI\Workflows\WP_Agent_Action_Scheduler_Runner_Policy::base_policy();
+		datamachine_action_scheduler_assert( $expected === $policy['async_dispatch_outside_admin'], "{$context}: async_dispatch_outside_admin resolves " . var_export( $expected, true ) );
+		datamachine_action_scheduler_assert( $expected === $policy['retry_transient_claim_deadlocks'], "{$context}: retry_transient_claim_deadlocks resolves " . var_export( $expected, true ) );
+	}
+
+	function datamachine_assert_queue_tuning( array $expected, string $context ): void {
+		datamachine_action_scheduler_assert( $expected['concurrent_batches'] === apply_filters( 'action_scheduler_queue_runner_concurrent_batches', 1 ), "{$context}: concurrent_batches matches saved settings" );
+		datamachine_action_scheduler_assert( $expected['batch_size'] === apply_filters( 'action_scheduler_queue_runner_batch_size', 25 ), "{$context}: batch_size matches saved settings" );
+		datamachine_action_scheduler_assert( $expected['time_limit'] === apply_filters( 'action_scheduler_queue_runner_time_limit', 30 ), "{$context}: time_limit matches saved settings" );
+	}
+
+	// A first initialization with missing schema leaves no queue runner or dispatcher callbacks.
 	unset( $GLOBALS['wpdb']->existing_tables[ $missing_table ] );
 	$runner->hook_queue_runner();
 	$runner->hook_dispatch_async_request();
-	require_once $root . '/inc/Core/ActionScheduler/QueueTuning.php';
 	do_action( 'action_scheduler_init' );
 	datamachine_action_scheduler_assert( 0 === datamachine_test_hook_count( 'action_scheduler_run_queue' ), 'first missing-schema initialization removes all queue runner callbacks' );
 	datamachine_action_scheduler_assert( 0 === datamachine_test_hook_count( 'shutdown' ), 'first missing-schema initialization removes all dispatchers' );
+	datamachine_assert_runner_features( false, 'missing schema' );
 
-	// A healthy re-initialization restores exactly one runner, dispatcher, and each filter.
+	// A healthy re-initialization lets Agents API install its retry runner and dispatcher.
 	$GLOBALS['wpdb']->existing_tables[ $missing_table ] = true;
 	$runner->hook_queue_runner();
-	$runner->hook_dispatch_async_request();
 	do_action( 'action_scheduler_init' );
-	datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( 'action_scheduler_run_queue' ), 'healthy initialization installs one Data Machine queue runner' );
-	datamachine_action_scheduler_assert( datamachine_test_has_callback( 'action_scheduler_run_queue', 'DataMachine\\Core\\ActionScheduler\\datamachine_run_queue_with_deadlock_retries' ), 'healthy initialization installs the retry queue runner' );
-	datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( 'shutdown' ), 'healthy initialization installs one Data Machine dispatcher' );
-	datamachine_action_scheduler_assert( datamachine_test_has_callback( 'shutdown', 'DataMachine\\Core\\ActionScheduler\\datamachine_dispatch_async_request' ), 'healthy initialization installs the Data Machine dispatcher' );
-	foreach ( array( 'action_scheduler_queue_runner_concurrent_batches', 'action_scheduler_queue_runner_batch_size', 'action_scheduler_queue_runner_time_limit' ) as $filter ) {
-		datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( $filter ), "healthy initialization installs one {$filter} callback" );
-	}
+	datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( 'action_scheduler_run_queue' ), 'healthy initialization installs one queue runner' );
+	datamachine_action_scheduler_assert( datamachine_test_has_callback( 'action_scheduler_run_queue', $retry_runner ), 'healthy initialization installs the Agents API retry runner' );
+	datamachine_action_scheduler_assert( datamachine_test_has_callback( 'shutdown', $aa_dispatcher ), 'healthy initialization installs the Agents API dispatcher' );
+	datamachine_assert_runner_features( true, 'healthy schema' );
+	datamachine_assert_queue_tuning( array( 'concurrent_batches' => 3, 'batch_size' => 25, 'time_limit' => 60 ), 'defaults' );
 
-	$runner->hook_queue_runner();
-	$runner->hook_dispatch_async_request();
 	do_action( 'action_scheduler_init' );
-	datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( 'action_scheduler_run_queue' ), 'healthy to healthy keeps one Data Machine queue runner' );
-	datamachine_action_scheduler_assert( datamachine_test_has_callback( 'action_scheduler_run_queue', 'DataMachine\\Core\\ActionScheduler\\datamachine_run_queue_with_deadlock_retries' ), 'healthy to healthy keeps the retry queue runner' );
-	datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( 'shutdown' ), 'healthy to healthy keeps one Data Machine dispatcher' );
-	datamachine_action_scheduler_assert( datamachine_test_has_callback( 'shutdown', 'DataMachine\\Core\\ActionScheduler\\datamachine_dispatch_async_request' ), 'healthy to healthy keeps the Data Machine dispatcher' );
-	foreach ( array( 'action_scheduler_queue_runner_concurrent_batches', 'action_scheduler_queue_runner_batch_size', 'action_scheduler_queue_runner_time_limit' ) as $filter ) {
-		datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( $filter ), "healthy to healthy keeps one {$filter} callback" );
-	}
+	datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( 'action_scheduler_run_queue' ), 'healthy to healthy keeps one queue runner' );
+	datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( 'shutdown' ), 'healthy to healthy keeps one dispatcher' );
 
-	// Tuning remains scoped to the active blog while callbacks remain process-global.
+	// Tuning is resolved per call for the active blog.
 	$GLOBALS['datamachine_test_queue_tuning'][1] = array( 'concurrent_batches' => 4, 'batch_size' => 30, 'time_limit' => 70 );
-	do_action( 'action_scheduler_init' );
-	switch_to_blog( 2 );
 	$GLOBALS['datamachine_test_queue_tuning'][2] = array( 'concurrent_batches' => 2, 'batch_size' => 15, 'time_limit' => 45 );
-	do_action( 'action_scheduler_init' );
-	datamachine_action_scheduler_assert( 2 === apply_filters( 'action_scheduler_queue_runner_concurrent_batches', 1 ), 'blog 2 uses its own queue tuning' );
+	switch_to_blog( 2 );
+	datamachine_assert_queue_tuning( $GLOBALS['datamachine_test_queue_tuning'][2], 'blog 2' );
 	restore_current_blog();
-	datamachine_action_scheduler_assert( 4 === apply_filters( 'action_scheduler_queue_runner_concurrent_batches', 1 ), 'restored blog uses its own queue tuning' );
+	datamachine_assert_queue_tuning( $GLOBALS['datamachine_test_queue_tuning'][1], 'restored blog 1' );
 
-	// A later missing schema removes both AS and Data Machine dispatchers and all tuning filters.
+	// A later missing schema removes every runner and dispatcher.
 	unset( $GLOBALS['wpdb']->existing_tables[ $missing_table ] );
 	$runner->hook_queue_runner();
 	$runner->hook_dispatch_async_request();
 	do_action( 'action_scheduler_init' );
 	datamachine_action_scheduler_assert( 0 === datamachine_test_hook_count( 'action_scheduler_run_queue' ), 'healthy to missing removes all queue runner callbacks' );
-	datamachine_action_scheduler_assert( 0 === datamachine_test_hook_count( 'shutdown' ), 'missing schema unhooks the default shutdown dispatcher' );
-	foreach ( array( 'action_scheduler_queue_runner_concurrent_batches', 'action_scheduler_queue_runner_batch_size', 'action_scheduler_queue_runner_time_limit' ) as $filter ) {
-		datamachine_action_scheduler_assert( 0 === datamachine_test_hook_count( $filter ), "healthy to missing removes {$filter} callbacks" );
-	}
+	datamachine_action_scheduler_assert( 0 === datamachine_test_hook_count( 'shutdown' ), 'healthy to missing removes all dispatchers' );
+	datamachine_assert_runner_features( false, 'healthy to missing' );
 	do_action( 'shutdown' );
 	datamachine_action_scheduler_assert( 0 === $runner->dispatches, 'missing schema does not dispatch an async request' );
 

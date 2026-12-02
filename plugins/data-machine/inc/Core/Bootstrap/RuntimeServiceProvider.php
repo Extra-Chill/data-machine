@@ -28,13 +28,6 @@ final class RuntimeServiceProvider {
 		}
 		$runtime_loaded = true;
 
-		add_filter(
-			'action_scheduler_timeout_period',
-			static function (): int {
-				return 600;
-			}
-		);
-
 		\DataMachine\Engine\AI\Tools\ToolManager::init();
 
 		add_action(
