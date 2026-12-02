@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.99.2] - 2026-12-02
+
+### Fixed
+- stack Also showing under date, hide own start date, drop empty price cell
+
 ## [0.99.1] - 2026-12-02
 
 ### Fixed
