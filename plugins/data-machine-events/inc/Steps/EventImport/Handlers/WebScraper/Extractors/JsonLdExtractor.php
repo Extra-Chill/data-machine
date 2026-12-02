@@ -335,11 +335,11 @@ class JsonLdExtractor extends BaseExtractor {
 
 		if ( ! empty( $location['address'] ) && is_array( $location['address'] ) ) {
 			$address               = $location['address'];
-			$event['venueAddress'] = $address['streetAddress'] ?? '';
-			$event['venueCity']    = $address['addressLocality'] ?? '';
-			$event['venueState']   = $address['addressRegion'] ?? '';
-			$event['venueZip']     = $address['postalCode'] ?? '';
-			$event['venueCountry'] = $address['addressCountry'] ?? '';
+			$event['venueAddress'] = self::schemaText( $address['streetAddress'] ?? '' );
+			$event['venueCity']    = self::schemaText( $address['addressLocality'] ?? '' );
+			$event['venueState']   = self::schemaText( $address['addressRegion'] ?? '' );
+			$event['venueZip']     = self::schemaText( $address['postalCode'] ?? '' );
+			$event['venueCountry'] = self::schemaText( $address['addressCountry'] ?? '' );
 		}
 
 		if ( ! empty( $event['venueAddress'] ) && is_string( $event['venueAddress'] ) ) {

@@ -464,11 +464,11 @@ class EventbriteExtractor extends BaseExtractor {
 
 		if ( ! empty( $location['address'] ) ) {
 			$address               = $location['address'];
-			$event['venueAddress'] = html_entity_decode( (string) ( $address['streetAddress'] ?? '' ) );
-			$event['venueCity']    = html_entity_decode( (string) ( $address['addressLocality'] ?? '' ) );
-			$event['venueState']   = html_entity_decode( (string) ( $address['addressRegion'] ?? '' ) );
-			$event['venueZip']     = $address['postalCode'] ?? '';
-			$event['venueCountry'] = $address['addressCountry'] ?? '';
+			$event['venueAddress'] = html_entity_decode( self::schemaText( $address['streetAddress'] ?? '' ) );
+			$event['venueCity']    = html_entity_decode( self::schemaText( $address['addressLocality'] ?? '' ) );
+			$event['venueState']   = html_entity_decode( self::schemaText( $address['addressRegion'] ?? '' ) );
+			$event['venueZip']     = self::schemaText( $address['postalCode'] ?? '' );
+			$event['venueCountry'] = self::schemaText( $address['addressCountry'] ?? '' );
 		}
 
 		$event['venuePhone'] = $location['telephone'] ?? '';

@@ -140,6 +140,23 @@ abstract class BaseExtractor implements ExtractorInterface {
 	}
 
 	/**
+	 * Reduce a schema.org Text-or-Thing value to its text.
+	 *
+	 * Fields such as `addressCountry` and `addressRegion` may be plain text or
+	 * a Thing (`{"@type":"Country","name":"US"}`); a Thing yields its `name`.
+	 *
+	 * @param mixed $value schema.org property value.
+	 * @return string Text value, or '' when none.
+	 */
+	public static function schemaText( $value ): string {
+		if ( is_array( $value ) ) {
+			$value = $value['name'] ?? '';
+		}
+
+		return is_scalar( $value ) ? trim( (string) $value ) : '';
+	}
+
+	/**
 	 * Clean HTML content for descriptions.
 	 *
 	 * @param string $html HTML content
