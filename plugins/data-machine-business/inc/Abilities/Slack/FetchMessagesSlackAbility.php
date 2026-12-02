@@ -33,10 +33,10 @@ class FetchMessagesSlackAbility {
 			wp_register_ability(
 				'datamachine/fetch-messages-slack',
 				array(
-					'label'            => __( 'Fetch Slack Messages', 'data-machine-business' ),
-					'description'      => __( 'Fetch recent messages from a Slack channel', 'data-machine-business' ),
-					'category'         => 'datamachine-fetch',
-					'input_schema'     => array(
+					'label'               => __( 'Fetch Slack Messages', 'data-machine-business' ),
+					'description'         => __( 'Fetch recent messages from a Slack channel', 'data-machine-business' ),
+					'category'            => 'datamachine-fetch',
+					'input_schema'        => array(
 						'type'       => 'object',
 						'required'   => array( 'channel' ),
 						'properties' => array(
@@ -44,33 +44,33 @@ class FetchMessagesSlackAbility {
 								'type'        => 'string',
 								'description' => __( 'Channel ID (e.g. C12345678)', 'data-machine-business' ),
 							),
-							'limit'  => array(
+							'limit'   => array(
 								'type'        => 'integer',
 								'default'     => 20,
 								'description' => __( 'Maximum number of messages to fetch (1-1000)', 'data-machine-business' ),
 							),
-							'oldest' => array(
+							'oldest'  => array(
 								'type'        => 'string',
 								'description' => __( 'Only messages after this Unix timestamp', 'data-machine-business' ),
 							),
-							'latest' => array(
+							'latest'  => array(
 								'type'        => 'string',
 								'description' => __( 'Only messages before this Unix timestamp', 'data-machine-business' ),
 							),
 						),
 					),
-					'output_schema'    => array(
+					'output_schema'       => array(
 						'type'       => 'object',
 						'properties' => array(
-							'success'  => array( 'type' => 'boolean' ),
-							'data'     => array( 'type' => 'object' ),
-							'error'    => array( 'type' => 'string' ),
-							'logs'     => array( 'type' => 'array' ),
+							'success' => array( 'type' => 'boolean' ),
+							'data'    => array( 'type' => 'object' ),
+							'error'   => array( 'type' => 'string' ),
+							'logs'    => array( 'type' => 'array' ),
 						),
 					),
-					'execute_callback' => array( $this, 'execute' ),
+					'execute_callback'    => array( $this, 'execute' ),
 					'permission_callback' => array( $this, 'checkPermission' ),
-					'meta'             => array( 'show_in_rest' => true ),
+					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
 		};
@@ -87,7 +87,10 @@ class FetchMessagesSlackAbility {
 		$channel = $input['channel'] ?? '';
 
 		if ( empty( $channel ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Channel ID is required.' );
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Channel ID is required.',
+			);
 			return new \WP_Error(
 				'channel_required',
 				'Channel ID is required',
@@ -100,7 +103,10 @@ class FetchMessagesSlackAbility {
 
 		$auth_provider = $this->get_auth_provider();
 		if ( ! $auth_provider ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Slack authentication not configured.' );
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Slack authentication not configured.',
+			);
 			return new \WP_Error(
 				'slack_not_configured',
 				'Slack authentication not configured',
@@ -136,7 +142,10 @@ class FetchMessagesSlackAbility {
 		$response = $auth_provider->api_request( 'conversations.history', $params, 'GET' );
 
 		if ( is_wp_error( $response ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => $response->get_error_message() );
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => $response->get_error_message(),
+			);
 			return new \WP_Error(
 				'message_required',
 				$response->get_error_message(),
@@ -147,8 +156,8 @@ class FetchMessagesSlackAbility {
 			);
 		}
 
-		$messages  = $response['messages'] ?? array();
-		$has_more  = $response['has_more'] ?? false;
+		$messages = $response['messages'] ?? array();
+		$has_more = $response['has_more'] ?? false;
 
 		// Strip bot messages' bot_id and subtype for cleaner output, keep essential fields
 		$clean_messages = array_map( function ( $msg ) {

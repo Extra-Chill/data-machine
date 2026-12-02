@@ -113,9 +113,9 @@ class GoogleSheetsPublish extends PublishHandler {
 		$max_index   = 0;
 		$col_indices = array();
 		foreach ( array_keys( $column_mapping ) as $col_letter ) {
-			$index                       = $this->column_to_index( $col_letter );
-			$col_indices[ $col_letter ]  = $index;
-			$max_index                   = max( $max_index, $index );
+			$index                      = $this->column_to_index( $col_letter );
+			$col_indices[ $col_letter ] = $index;
+			$max_index                  = max( $max_index, $index );
 		}
 
 		// Build the row with empty strings for unmapped columns

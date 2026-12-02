@@ -50,7 +50,7 @@ class GoogleSheetsFetch extends FetchHandler {
 	 * the raw data according to the configured processing mode.
 	 */
 	protected function executeFetch( array $config, ExecutionContext $context ): array {
-		$spreadsheet_id  = trim( $config['spreadsheet_id'] ?? '' );
+		$spreadsheet_id = trim( $config['spreadsheet_id'] ?? '' );
 		if ( empty( $spreadsheet_id ) ) {
 			$context->log( 'error', 'GoogleSheets: Spreadsheet ID is required.' );
 			return array();
@@ -153,8 +153,9 @@ class GoogleSheetsFetch extends FetchHandler {
 
 		$context->markItemProcessed( $sheet_identifier );
 
-		$all_data = array();
-		for ( $i = $data_start_index; $i < count( $rows ); $i++ ) {
+		$all_data  = array();
+		$row_count = count( $rows );
+		for ( $i = $data_start_index; $i < $row_count; $i++ ) {
 			$row = $rows[ $i ];
 			if ( ! self::row_has_content( $row ) ) {
 				continue;
@@ -164,7 +165,7 @@ class GoogleSheetsFetch extends FetchHandler {
 			foreach ( $row as $col_index => $cell_value ) {
 				$cell_value = trim( $cell_value );
 				if ( ! empty( $cell_value ) ) {
-					$column_key            = $headers[ $col_index ] ?? 'Column_' . chr( 65 + $col_index );
+					$column_key              = $headers[ $col_index ] ?? 'Column_' . chr( 65 + $col_index );
 					$row_data[ $column_key ] = $cell_value;
 				}
 			}
@@ -205,7 +206,8 @@ class GoogleSheetsFetch extends FetchHandler {
 	 * Process spreadsheet rows individually with deduplication.
 	 */
 	private function process_by_row( $rows, $headers, $data_start_index, $spreadsheet_id, $worksheet_name, ExecutionContext $context ) {
-		for ( $i = $data_start_index; $i < count( $rows ); $i++ ) {
+		$row_count = count( $rows );
+		for ( $i = $data_start_index; $i < $row_count; $i++ ) {
 			$row = $rows[ $i ];
 
 			if ( ! self::row_has_content( $row ) ) {
@@ -224,7 +226,7 @@ class GoogleSheetsFetch extends FetchHandler {
 			foreach ( $row as $col_index => $cell_value ) {
 				$cell_value = trim( $cell_value );
 				if ( ! empty( $cell_value ) ) {
-					$column_key            = $headers[ $col_index ] ?? 'Column_' . chr( 65 + $col_index );
+					$column_key              = $headers[ $col_index ] ?? 'Column_' . chr( 65 + $col_index );
 					$row_data[ $column_key ] = $cell_value;
 				}
 			}
@@ -288,7 +290,8 @@ class GoogleSheetsFetch extends FetchHandler {
 			$column_data   = array();
 			$column_header = $headers[ $col_index ] ?? 'Column_' . $column_letter;
 
-			for ( $i = $data_start_index; $i < count( $rows ); $i++ ) {
+			$row_count = count( $rows );
+			for ( $i = $data_start_index; $i < $row_count; $i++ ) {
 				$cell_value = trim( $rows[ $i ][ $col_index ] ?? '' );
 				if ( ! empty( $cell_value ) ) {
 					$column_data[] = $cell_value;

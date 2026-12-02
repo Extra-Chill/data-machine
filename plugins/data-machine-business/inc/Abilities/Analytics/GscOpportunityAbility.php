@@ -285,9 +285,9 @@ class GscOpportunityAbility {
 			$dimension = 'both';
 		}
 
-		$days            = ! empty( $input['days'] ) ? max( 1, (int) $input['days'] ) : self::DEFAULT_DAYS;
-		$end_date        = ! empty( $input['end_date'] ) ? sanitize_text_field( $input['end_date'] ) : gmdate( 'Y-m-d', strtotime( '-3 days' ) );
-		$start_ts        = strtotime( $end_date . ' -' . ( $days - 1 ) . ' days' );
+		$days     = ! empty( $input['days'] ) ? max( 1, (int) $input['days'] ) : self::DEFAULT_DAYS;
+		$end_date = ! empty( $input['end_date'] ) ? sanitize_text_field( $input['end_date'] ) : gmdate( 'Y-m-d', strtotime( '-3 days' ) );
+		$start_ts = strtotime( $end_date . ' -' . ( $days - 1 ) . ' days' );
 		if ( false === $start_ts ) {
 			$start_ts = time() - ( $days - 1 ) * DAY_IN_SECONDS;
 		}

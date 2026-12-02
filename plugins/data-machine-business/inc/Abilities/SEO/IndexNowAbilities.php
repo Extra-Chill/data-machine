@@ -104,8 +104,8 @@ class IndexNowAbilities {
 			);
 		}
 
-		$urls   = array_slice( array_values( array_unique( array_filter( $urls ) ) ), 0, self::MAX_BATCH_SIZE );
-		$host   = wp_parse_url( $urls[0], PHP_URL_HOST );
+		$urls = array_slice( array_values( array_unique( array_filter( $urls ) ) ), 0, self::MAX_BATCH_SIZE );
+		$host = wp_parse_url( $urls[0], PHP_URL_HOST );
 		if ( ! $host ) {
 			$host = wp_parse_url( home_url(), PHP_URL_HOST );
 		}

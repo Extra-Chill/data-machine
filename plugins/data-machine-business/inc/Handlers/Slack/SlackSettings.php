@@ -21,14 +21,14 @@ class SlackSettings extends PublishHandlerSettings {
 		return array_merge(
 			parent::get_common_fields(),
 			array(
-				'slack_channel' => array(
+				'slack_channel'      => array(
 					'type'        => 'text',
 					'label'       => __( 'Channel ID', 'data-machine-business' ),
 					'description' => __( 'Slack channel ID (e.g., C12345678) or channel name (e.g., #general). The bot must be a member of the channel.', 'data-machine-business' ),
 					'placeholder' => 'C12345678',
 					'required'    => true,
 				),
-				'slack_thread_ts' => array(
+				'slack_thread_ts'    => array(
 					'type'        => 'text',
 					'label'       => __( 'Thread Parent (optional)', 'data-machine-business' ),
 					'description' => __( 'Timestamp of a parent message to reply in a thread. Leave empty to post as a new message.', 'data-machine-business' ),

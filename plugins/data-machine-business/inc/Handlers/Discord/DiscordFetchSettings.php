@@ -27,7 +27,7 @@ class DiscordFetchSettings extends SettingsHandler {
 				'placeholder' => '123456789012345678',
 				'required'    => true,
 			),
-			'discord_fetch_limit' => array(
+			'discord_fetch_limit'      => array(
 				'type'        => 'number',
 				'label'       => __( 'Message Limit', 'data-machine-business' ),
 				'description' => __( 'Maximum number of messages to fetch per run (1-100).', 'data-machine-business' ),
@@ -35,13 +35,13 @@ class DiscordFetchSettings extends SettingsHandler {
 				'min'         => 1,
 				'max'         => 100,
 			),
-			'discord_fetch_before' => array(
+			'discord_fetch_before'     => array(
 				'type'        => 'text',
 				'label'       => __( 'Before Message ID (optional)', 'data-machine-business' ),
 				'description' => __( 'Only fetch messages before this message ID (for pagination).', 'data-machine-business' ),
 				'placeholder' => '123456789012345678',
 			),
-			'discord_fetch_after' => array(
+			'discord_fetch_after'      => array(
 				'type'        => 'text',
 				'label'       => __( 'After Message ID (optional)', 'data-machine-business' ),
 				'description' => __( 'Only fetch messages after this message ID (for pagination).', 'data-machine-business' ),

@@ -56,7 +56,7 @@ class ReadGoogleDriveDocAbility {
 						'type'       => 'object',
 						'required'   => array( 'file' ),
 						'properties' => array(
-							'file' => array(
+							'file'   => array(
 								'type'        => 'string',
 								'description' => __( 'Google Drive file ID or full Drive URL (e.g. https://docs.google.com/document/d/1abc...xyz/edit, https://docs.google.com/spreadsheets/d/..., https://drive.google.com/file/d/...). Accepts either form; the URL is parsed server-side.', 'data-machine-business' ),
 							),
@@ -77,9 +77,18 @@ class ReadGoogleDriveDocAbility {
 								'properties' => array(
 									'id'            => array( 'type' => 'string' ),
 									'name'          => array( 'type' => 'string' ),
-									'mime_type'     => array( 'type' => 'string', 'description' => __( 'Source MIME type of the Drive file (e.g. application/vnd.google-apps.document).', 'data-machine-business' ) ),
-									'export_mime'   => array( 'type' => 'string', 'description' => __( 'The MIME type the body was exported as (e.g. text/markdown, text/csv, text/plain).', 'data-machine-business' ) ),
-									'text'          => array( 'type' => 'string', 'description' => __( 'Exported text content of the document.', 'data-machine-business' ) ),
+									'mime_type'     => array(
+										'type'        => 'string',
+										'description' => __( 'Source MIME type of the Drive file (e.g. application/vnd.google-apps.document).', 'data-machine-business' ),
+									),
+									'export_mime'   => array(
+										'type'        => 'string',
+										'description' => __( 'The MIME type the body was exported as (e.g. text/markdown, text/csv, text/plain).', 'data-machine-business' ),
+									),
+									'text'          => array(
+										'type'        => 'string',
+										'description' => __( 'Exported text content of the document.', 'data-machine-business' ),
+									),
 									'modified_time' => array( 'type' => 'string' ),
 									'web_view_link' => array( 'type' => 'string' ),
 								),
@@ -141,12 +150,15 @@ class ReadGoogleDriveDocAbility {
 			$logs[] = array(
 				'level'   => 'error',
 				'message' => 'GoogleDrive: read-doc called on a non-native file.',
-				'data'    => array( 'file_id' => $file_id, 'mime_type' => $mime ),
+				'data'    => array(
+					'file_id'   => $file_id,
+					'mime_type' => $mime,
+				),
 			);
 			return array(
-				'success' => false,
-				'error'   => sprintf( 'File "%s" is not a Google Doc / Sheet / Slides (mime: %s). Use datamachine/download-googledrive to fetch binary files.', $name, $mime ),
-				'data'    => array(
+				'success'    => false,
+				'error'      => sprintf( 'File "%s" is not a Google Doc / Sheet / Slides (mime: %s). Use datamachine/download-googledrive to fetch binary files.', $name, $mime ),
+				'data'       => array(
 					'id'        => $file_id,
 					'name'      => $name,
 					'mime_type' => $mime,
@@ -159,9 +171,9 @@ class ReadGoogleDriveDocAbility {
 		$candidates = $this->candidates_for_format( $mime, $format );
 		if ( empty( $candidates ) ) {
 			return array(
-				'success' => false,
-				'error'   => sprintf( 'Native Google file "%s" (mime: %s) is not exportable as text.', $name, $mime ),
-				'data'    => array(
+				'success'    => false,
+				'error'      => sprintf( 'Native Google file "%s" (mime: %s) is not exportable as text.', $name, $mime ),
+				'data'       => array(
 					'id'        => $file_id,
 					'name'      => $name,
 					'mime_type' => $mime,
@@ -252,7 +264,10 @@ class ReadGoogleDriveDocAbility {
 	}
 
 	private function fail( string $message, array $logs ): array {
-		$logs[] = array( 'level' => 'error', 'message' => $message );
+		$logs[] = array(
+			'level'   => 'error',
+			'message' => $message,
+		);
 		return array(
 			'success' => false,
 			'error'   => $message,

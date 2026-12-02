@@ -165,9 +165,9 @@ class ImageOptimizationTask extends SystemTask {
 
 		if ( is_wp_error( $editor ) ) {
 			return array(
-				'success' => false,
+				'success'  => false,
 				'new_size' => 0,
-				'error'   => 'Image editor not available: ' . $editor->get_error_message(),
+				'error'    => 'Image editor not available: ' . $editor->get_error_message(),
 			);
 		}
 
@@ -176,9 +176,9 @@ class ImageOptimizationTask extends SystemTask {
 
 		if ( is_wp_error( $saved ) ) {
 			return array(
-				'success' => false,
+				'success'  => false,
 				'new_size' => 0,
-				'error'   => 'Compression failed: ' . $saved->get_error_message(),
+				'error'    => 'Compression failed: ' . $saved->get_error_message(),
 			);
 		}
 
@@ -211,10 +211,10 @@ class ImageOptimizationTask extends SystemTask {
 		$editor = wp_get_image_editor( $file_path );
 		if ( is_wp_error( $editor ) ) {
 			return array(
-				'success' => false,
+				'success'   => false,
 				'webp_path' => '',
 				'webp_size' => 0,
-				'error'   => 'Image editor not available: ' . $editor->get_error_message(),
+				'error'     => 'Image editor not available: ' . $editor->get_error_message(),
 			);
 		}
 
@@ -223,10 +223,10 @@ class ImageOptimizationTask extends SystemTask {
 
 		if ( is_wp_error( $saved ) ) {
 			return array(
-				'success' => false,
+				'success'   => false,
 				'webp_path' => '',
 				'webp_size' => 0,
-				'error'   => 'WebP generation failed: ' . $saved->get_error_message(),
+				'error'     => 'WebP generation failed: ' . $saved->get_error_message(),
 			);
 		}
 

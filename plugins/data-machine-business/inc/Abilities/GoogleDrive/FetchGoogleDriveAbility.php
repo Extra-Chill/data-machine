@@ -219,7 +219,10 @@ class FetchGoogleDriveAbility {
 			$logs[] = array(
 				'level'   => 'warning',
 				'message' => 'GoogleDrive: All export candidates failed for native file.',
-				'data'    => array( 'file_id' => $file_id, 'error' => $reason ),
+				'data'    => array(
+					'file_id' => $file_id,
+					'error'   => $reason,
+				),
 			);
 			return array(
 				'skipped' => true,
@@ -232,7 +235,10 @@ class FetchGoogleDriveAbility {
 			$logs[] = array(
 				'level'   => 'debug',
 				'message' => 'GoogleDrive: No download target provided, listing binary file without downloading.',
-				'data'    => array( 'file_id' => $file_id, 'name' => $name ),
+				'data'    => array(
+					'file_id' => $file_id,
+					'name'    => $name,
+				),
 			);
 			return array(
 				'binary_only' => true,
@@ -257,7 +263,7 @@ class FetchGoogleDriveAbility {
 			);
 		}
 
-		$safe_name   = sanitize_file_name( $name ?: ( 'drive-' . $file_id ) );
+		$safe_name   = sanitize_file_name( '' !== (string) $name ? $name : 'drive-' . $file_id );
 		$destination = trailingslashit( $directory ) . wp_unique_filename( $directory, $safe_name );
 
 		$saved = $client->download_binary( $file_id, $destination, $logs );
@@ -265,7 +271,10 @@ class FetchGoogleDriveAbility {
 			$logs[] = array(
 				'level'   => 'error',
 				'message' => 'GoogleDrive: Binary download failed.',
-				'data'    => array( 'file_id' => $file_id, 'error' => $saved->get_error_message() ),
+				'data'    => array(
+					'file_id' => $file_id,
+					'error'   => $saved->get_error_message(),
+				),
 			);
 			return array(
 				'skipped' => true,
@@ -281,7 +290,10 @@ class FetchGoogleDriveAbility {
 	}
 
 	private function fail( string $message, array $logs ): array {
-		$logs[] = array( 'level' => 'error', 'message' => $message );
+		$logs[] = array(
+			'level'   => 'error',
+			'message' => $message,
+		);
 		return array(
 			'success' => false,
 			'error'   => $message,

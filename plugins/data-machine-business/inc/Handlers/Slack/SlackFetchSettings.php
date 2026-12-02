@@ -27,7 +27,7 @@ class SlackFetchSettings extends SettingsHandler {
 				'placeholder' => 'C12345678',
 				'required'    => true,
 			),
-			'slack_fetch_limit' => array(
+			'slack_fetch_limit'   => array(
 				'type'        => 'number',
 				'label'       => __( 'Message Limit', 'data-machine-business' ),
 				'description' => __( 'Maximum number of messages to fetch per run (1-1000).', 'data-machine-business' ),
@@ -35,13 +35,13 @@ class SlackFetchSettings extends SettingsHandler {
 				'min'         => 1,
 				'max'         => 1000,
 			),
-			'slack_fetch_oldest' => array(
+			'slack_fetch_oldest'  => array(
 				'type'        => 'text',
 				'label'       => __( 'Oldest Message (optional)', 'data-machine-business' ),
 				'description' => __( 'Only fetch messages after this Unix timestamp.', 'data-machine-business' ),
 				'placeholder' => '1234567890.123456',
 			),
-			'slack_fetch_latest' => array(
+			'slack_fetch_latest'  => array(
 				'type'        => 'text',
 				'label'       => __( 'Latest Message (optional)', 'data-machine-business' ),
 				'description' => __( 'Only fetch messages before this Unix timestamp.', 'data-machine-business' ),

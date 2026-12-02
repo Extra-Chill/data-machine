@@ -104,8 +104,8 @@ class MediaHygieneCommand extends BaseCommand {
 			$input['apply'] = true;
 		}
 
-		$format     = $assoc_args['format'] ?? 'table';
-		$all_sites  = ! empty( $assoc_args['all-sites'] );
+		$format    = $assoc_args['format'] ?? 'table';
+		$all_sites = ! empty( $assoc_args['all-sites'] );
 
 		if ( $all_sites && is_multisite() ) {
 			$this->run_across_network( $input, $format );
