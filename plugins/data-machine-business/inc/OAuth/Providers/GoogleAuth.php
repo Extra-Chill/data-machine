@@ -129,16 +129,16 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 */
 	public function get_config_fields(): array {
 		return array(
-			'client_id' => array(
-				'label' => __( 'Client ID', 'data-machine-business' ),
-				'type' => 'text',
-				'required' => true,
+			'client_id'     => array(
+				'label'       => __( 'Client ID', 'data-machine-business' ),
+				'type'        => 'text',
+				'required'    => true,
 				'description' => __( 'Your Google application Client ID from console.cloud.google.com', 'data-machine-business' ),
 			),
 			'client_secret' => array(
-				'label' => __( 'Client Secret', 'data-machine-business' ),
-				'type' => 'text',
-				'required' => true,
+				'label'       => __( 'Client Secret', 'data-machine-business' ),
+				'type'        => 'text',
+				'required'    => true,
 				'description' => __( 'Your Google application Client Secret from console.cloud.google.com', 'data-machine-business' ),
 			),
 		);
@@ -168,7 +168,7 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 			return new \WP_Error( 'google_missing_credentials', __( 'Google credentials not found. Please authenticate.', 'data-machine-business' ) );
 		}
 
-		$access_token = $credentials['access_token'];
+		$access_token  = $credentials['access_token'];
 		$refresh_token = $credentials['refresh_token'];
 
 		// Check if access token needs refreshing.
@@ -195,8 +195,8 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 * @return string|\WP_Error New access token or error
 	 */
 	private function refresh_access_token( string $refresh_token ) {
-		$config = $this->get_config();
-		$client_id = $config['client_id'] ?? '';
+		$config        = $this->get_config();
+		$client_id     = $config['client_id'] ?? '';
 		$client_secret = $config['client_secret'] ?? '';
 
 		if ( empty( $client_id ) || empty( $client_secret ) ) {
@@ -207,11 +207,11 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 		$result = HttpClient::post(
 			'https://oauth2.googleapis.com/token',
 			array(
-				'body' => array(
-					'client_id' => $client_id,
+				'body'    => array(
+					'client_id'     => $client_id,
 					'client_secret' => $client_secret,
 					'refresh_token' => $refresh_token,
-					'grant_type' => 'refresh_token',
+					'grant_type'    => 'refresh_token',
 				),
 				'context' => 'Google OAuth',
 			)
@@ -300,7 +300,7 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 * @return string Authorization URL
 	 */
 	public function get_authorization_url(): string {
-		$config = $this->get_config();
+		$config    = $this->get_config();
 		$client_id = $config['client_id'] ?? '';
 
 		if ( empty( $client_id ) ) {
@@ -309,7 +309,7 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 				'error',
 				'Google OAuth Error: Client ID not configured.',
 				array(
-					'provider' => 'google',
+					'provider'  => 'google',
 					'operation' => 'get_authorization_url',
 				)
 			);
@@ -321,13 +321,13 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 
 		// Build authorization URL with Google-specific parameters
 		$params = array(
-			'client_id' => $client_id,
-			'redirect_uri' => $this->get_callback_url(),
-			'scope' => $this->get_scopes(),
+			'client_id'     => $client_id,
+			'redirect_uri'  => $this->get_callback_url(),
+			'scope'         => $this->get_scopes(),
 			'response_type' => 'code',
-			'access_type' => 'offline', // Google-specific: request refresh token
-			'prompt' => 'consent', // Google-specific: force consent to ensure refresh token
-			'state' => $state,
+			'access_type'   => 'offline', // Google-specific: request refresh token
+			'prompt'        => 'consent', // Google-specific: force consent to ensure refresh token
+			'state'         => $state,
 		);
 
 		return $this->oauth2->get_authorization_url( 'https://accounts.google.com/o/oauth2/v2/auth', $params );
@@ -341,8 +341,8 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 		$code = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : '';
 
 		// Get configuration
-		$config = $this->get_config();
-		$client_id = $config['client_id'] ?? '';
+		$config        = $this->get_config();
+		$client_id     = $config['client_id'] ?? '';
 		$client_secret = $config['client_secret'] ?? '';
 
 		if ( empty( $client_id ) || empty( $client_secret ) ) {
@@ -350,9 +350,9 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 			wp_safe_redirect(
 				add_query_arg(
 					array(
-						'page' => 'datamachine-settings',
+						'page'       => 'datamachine-settings',
 						'auth_error' => 'missing_config',
-						'provider' => 'google',
+						'provider'   => 'google',
 					),
 					admin_url( 'admin.php' )
 				)
@@ -362,11 +362,11 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 
 		// Prepare token exchange parameters (Google-specific)
 		$token_params = array(
-			'client_id' => $client_id,
+			'client_id'     => $client_id,
 			'client_secret' => $client_secret,
-			'code' => $code,
-			'grant_type' => 'authorization_code',
-			'redirect_uri' => $this->get_callback_url(),
+			'code'          => $code,
+			'grant_type'    => 'authorization_code',
+			'redirect_uri'  => $this->get_callback_url(),
 		);
 
 		// Use OAuth2Handler for token exchange and callback handling
@@ -376,10 +376,10 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 			$token_params,
 			function ( $token_data ) {
 				return array(
-					'access_token' => $token_data['access_token'],
-					'refresh_token' => $token_data['refresh_token'] ?? null,
-					'expires_at' => time() + ( $token_data['expires_in'] ?? 3600 ),
-					'scope' => $token_data['scope'] ?? $this->get_scopes(),
+					'access_token'     => $token_data['access_token'],
+					'refresh_token'    => $token_data['refresh_token'] ?? null,
+					'expires_at'       => time() + ( $token_data['expires_in'] ?? 3600 ),
+					'scope'            => $token_data['scope'] ?? $this->get_scopes(),
 					'last_verified_at' => time(),
 				);
 			},

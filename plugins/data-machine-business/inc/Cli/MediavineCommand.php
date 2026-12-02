@@ -67,7 +67,12 @@ class MediavineCommand extends BaseCommand {
 	 */
 	public function __invoke( array $args, array $assoc_args ): void {
 		$input = array( 'action' => $args[0] ?? '' );
-		foreach ( array( 'site-id' => 'site_id', 'start-date' => 'start_date', 'end-date' => 'end_date', 'period' => 'period' ) as $flag => $key ) {
+		foreach ( array(
+			'site-id'    => 'site_id',
+			'start-date' => 'start_date',
+			'end-date'   => 'end_date',
+			'period'     => 'period',
+		) as $flag => $key ) {
 			if ( isset( $assoc_args[ $flag ] ) ) {
 				$input[ $key ] = $assoc_args[ $flag ];
 			}

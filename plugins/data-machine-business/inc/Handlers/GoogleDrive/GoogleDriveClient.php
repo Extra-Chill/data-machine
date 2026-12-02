@@ -268,7 +268,10 @@ class GoogleDriveClient {
 		$logs[] = array(
 			'level'   => 'debug',
 			'message' => 'GoogleDrive: Binary file downloaded.',
-			'data'    => array( 'file_id' => $file_id, 'destination' => $destination_path ),
+			'data'    => array(
+				'file_id'     => $file_id,
+				'destination' => $destination_path,
+			),
 		);
 
 		return array(
@@ -363,7 +366,10 @@ class GoogleDriveClient {
 			$logs[] = array(
 				'level'   => 'warning',
 				'message' => 'GoogleDrive: Max recursion depth reached, skipping deeper folders.',
-				'data'    => array( 'folder_id' => $folder_id, 'depth' => $depth ),
+				'data'    => array(
+					'folder_id' => $folder_id,
+					'depth'     => $depth,
+				),
 			);
 			return array();
 		}
@@ -555,12 +561,12 @@ class GoogleDriveClient {
 			}
 			return new \WP_Error(
 				'googledrive_forbidden',
-				$message ?: 'Google Drive denied access to this resource. The authenticated user may not have permission to view the folder.'
+				( '' !== $message ? $message : 'Google Drive denied access to this resource. The authenticated user may not have permission to view the folder.' )
 			);
 		}
 
 		if ( 404 === $status_code ) {
-			return new \WP_Error( 'googledrive_not_found', $message ?: 'Drive resource not found.' );
+			return new \WP_Error( 'googledrive_not_found', ( '' !== $message ? $message : 'Drive resource not found.' ) );
 		}
 
 		if ( 429 === $status_code ) {
@@ -578,7 +584,7 @@ class GoogleDriveClient {
 
 		return new \WP_Error(
 			'googledrive_http_error',
-			sprintf( 'Google Drive API returned HTTP %d: %s', $status_code, $message ?: 'Unknown error' )
+			sprintf( 'Google Drive API returned HTTP %d: %s', $status_code, ( '' !== $message ? $message : 'Unknown error' ) )
 		);
 	}
 

@@ -33,10 +33,10 @@ class FetchMessagesDiscordAbility {
 			wp_register_ability(
 				'datamachine/fetch-messages-discord',
 				array(
-					'label'            => __( 'Fetch Discord Messages', 'data-machine-business' ),
-					'description'      => __( 'Fetch recent messages from a Discord channel', 'data-machine-business' ),
-					'category'         => 'datamachine-fetch',
-					'input_schema'     => array(
+					'label'               => __( 'Fetch Discord Messages', 'data-machine-business' ),
+					'description'         => __( 'Fetch recent messages from a Discord channel', 'data-machine-business' ),
+					'category'            => 'datamachine-fetch',
+					'input_schema'        => array(
 						'type'       => 'object',
 						'required'   => array( 'channel_id' ),
 						'properties' => array(
@@ -59,18 +59,18 @@ class FetchMessagesDiscordAbility {
 							),
 						),
 					),
-					'output_schema'    => array(
+					'output_schema'       => array(
 						'type'       => 'object',
 						'properties' => array(
-							'success'  => array( 'type' => 'boolean' ),
-							'data'     => array( 'type' => 'object' ),
-							'error'    => array( 'type' => 'string' ),
-							'logs'     => array( 'type' => 'array' ),
+							'success' => array( 'type' => 'boolean' ),
+							'data'    => array( 'type' => 'object' ),
+							'error'   => array( 'type' => 'string' ),
+							'logs'    => array( 'type' => 'array' ),
 						),
 					),
-					'execute_callback' => array( $this, 'execute' ),
+					'execute_callback'    => array( $this, 'execute' ),
 					'permission_callback' => array( $this, 'checkPermission' ),
-					'meta'             => array( 'show_in_rest' => true ),
+					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
 		};
@@ -87,7 +87,10 @@ class FetchMessagesDiscordAbility {
 		$channel_id = $input['channel_id'] ?? '';
 
 		if ( empty( $channel_id ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Channel ID is required.' );
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Channel ID is required.',
+			);
 			return new \WP_Error(
 				'channel_required',
 				'Channel ID is required',
@@ -100,7 +103,10 @@ class FetchMessagesDiscordAbility {
 
 		$auth_provider = $this->get_auth_provider();
 		if ( ! $auth_provider ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Discord authentication not configured.' );
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Discord authentication not configured.',
+			);
 			return new \WP_Error(
 				'discord_not_configured',
 				'Discord authentication not configured',
@@ -136,7 +142,10 @@ class FetchMessagesDiscordAbility {
 		$response = $auth_provider->api_request( $endpoint, $params, 'GET' );
 
 		if ( is_wp_error( $response ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => $response->get_error_message() );
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => $response->get_error_message(),
+			);
 			return new \WP_Error(
 				'message_required',
 				$response->get_error_message(),
@@ -153,15 +162,15 @@ class FetchMessagesDiscordAbility {
 		// Strip to essential fields for cleaner output
 		$clean_messages = array_map( function ( $msg ) {
 			return array(
-				'id'        => $msg['id'] ?? '',
+				'id'         => $msg['id'] ?? '',
 				'channel_id' => $msg['channel_id'] ?? '',
-				'author'    => array(
+				'author'     => array(
 					'id'       => $msg['author']['id'] ?? '',
 					'username' => $msg['author']['username'] ?? '',
 				),
-				'content'   => $msg['content'] ?? '',
-				'timestamp' => $msg['timestamp'] ?? '',
-				'type'      => $msg['type'] ?? 0,
+				'content'    => $msg['content'] ?? '',
+				'timestamp'  => $msg['timestamp'] ?? '',
+				'type'       => $msg['type'] ?? 0,
 			);
 		}, $messages );
 

@@ -286,8 +286,8 @@ class ImageOptimizationAbilities {
 			$attachment_ids[] = $attachment_id;
 			$scanned_count    = 1;
 		} else {
-			$offset        = 0;
-			$scan_complete = false;
+			$offset         = 0;
+			$scan_complete  = false;
 			$eligible_count = 0;
 
 			while ( $eligible_count < $limit ) {

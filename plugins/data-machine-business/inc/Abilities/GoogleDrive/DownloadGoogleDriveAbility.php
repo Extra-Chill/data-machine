@@ -50,7 +50,7 @@ class DownloadGoogleDriveAbility {
 						'type'       => 'object',
 						'required'   => array( 'file' ),
 						'properties' => array(
-							'file' => array(
+							'file'        => array(
 								'type'        => 'string',
 								'description' => __( 'Google Drive file ID or full Drive URL (e.g. https://drive.google.com/file/d/1abc...xyz/view). Accepts either form; the URL is parsed server-side.', 'data-machine-business' ),
 							),
@@ -58,7 +58,7 @@ class DownloadGoogleDriveAbility {
 								'type'        => 'string',
 								'description' => __( 'Optional destination. Accepts an absolute server path (resolves to a directory the downloaded file is placed inside) OR a subdirectory relative to the WordPress uploads root. When omitted, the file lands in <wp-uploads>/drive-imports/<YYYY>/<MM>/.', 'data-machine-business' ),
 							),
-							'overwrite' => array(
+							'overwrite'   => array(
 								'type'        => 'boolean',
 								'default'     => false,
 								'description' => __( 'When false (default), the ability refuses to overwrite an existing file at the resolved destination and returns googledrive_file_exists. When true, the existing file is replaced.', 'data-machine-business' ),
@@ -76,7 +76,10 @@ class DownloadGoogleDriveAbility {
 									'name'          => array( 'type' => 'string' ),
 									'mime_type'     => array( 'type' => 'string' ),
 									'size'          => array( 'type' => array( 'integer', 'null' ) ),
-									'local_path'    => array( 'type' => 'string', 'description' => __( 'Absolute server path where the file was written. A follow-up ability (e.g. media-library import) can pick the file up by this path.', 'data-machine-business' ) ),
+									'local_path'    => array(
+										'type'        => 'string',
+										'description' => __( 'Absolute server path where the file was written. A follow-up ability (e.g. media-library import) can pick the file up by this path.', 'data-machine-business' ),
+									),
 									'web_view_link' => array( 'type' => 'string' ),
 								),
 							),
@@ -135,12 +138,15 @@ class DownloadGoogleDriveAbility {
 			$logs[] = array(
 				'level'   => 'error',
 				'message' => 'GoogleDrive: download called on a native Google type.',
-				'data'    => array( 'file_id' => $file_id, 'mime_type' => $mime ),
+				'data'    => array(
+					'file_id'   => $file_id,
+					'mime_type' => $mime,
+				),
 			);
 			return array(
-				'success' => false,
-				'error'   => sprintf( 'File "%s" is a native Google type (mime: %s). Use datamachine/read-googledrive-doc to export its text content.', $name, $mime ),
-				'data'    => array(
+				'success'    => false,
+				'error'      => sprintf( 'File "%s" is a native Google type (mime: %s). Use datamachine/read-googledrive-doc to export its text content.', $name, $mime ),
+				'data'       => array(
 					'id'        => $file_id,
 					'name'      => $name,
 					'mime_type' => $mime,
@@ -156,7 +162,7 @@ class DownloadGoogleDriveAbility {
 		}
 		$directory = $directory_result;
 
-		$safe_name        = sanitize_file_name( $name ?: ( 'drive-' . $file_id ) );
+		$safe_name = sanitize_file_name( '' !== (string) $name ? $name : 'drive-' . $file_id );
 		if ( '' === $safe_name ) {
 			$safe_name = 'drive-' . $file_id;
 		}
@@ -169,9 +175,9 @@ class DownloadGoogleDriveAbility {
 				'data'    => array( 'destination' => $destination_path ),
 			);
 			return array(
-				'success' => false,
-				'error'   => sprintf( 'File already exists at %s. Pass overwrite=true to replace it.', $destination_path ),
-				'data'    => array(
+				'success'    => false,
+				'error'      => sprintf( 'File already exists at %s. Pass overwrite=true to replace it.', $destination_path ),
+				'data'       => array(
 					'id'         => $file_id,
 					'name'       => $name,
 					'mime_type'  => $mime,
@@ -277,7 +283,10 @@ class DownloadGoogleDriveAbility {
 	}
 
 	private function fail( string $message, array $logs ): array {
-		$logs[] = array( 'level' => 'error', 'message' => $message );
+		$logs[] = array(
+			'level'   => 'error',
+			'message' => $message,
+		);
 		return array(
 			'success' => false,
 			'error'   => $message,

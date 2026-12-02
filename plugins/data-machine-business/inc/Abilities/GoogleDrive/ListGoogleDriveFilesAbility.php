@@ -49,16 +49,16 @@ class ListGoogleDriveFilesAbility {
 						'type'       => 'object',
 						'required'   => array( 'folder' ),
 						'properties' => array(
-							'folder' => array(
+							'folder'         => array(
 								'type'        => 'string',
 								'description' => __( 'Google Drive folder ID or full folder URL (e.g. https://drive.google.com/drive/folders/1abc...xyz). Accepts either form; the URL is parsed server-side.', 'data-machine-business' ),
 							),
-							'recursive' => array(
+							'recursive'      => array(
 								'type'        => 'boolean',
 								'default'     => false,
 								'description' => __( 'When true, recurse into subfolders and return files from every level. When false (default), only return immediate children of the folder.', 'data-machine-business' ),
 							),
-							'mime_filter' => array(
+							'mime_filter'    => array(
 								'type'        => 'string',
 								'description' => __( 'Optional comma-separated list of MIME types to include (e.g. "application/pdf,audio/mpeg"). Filter is applied after pagination so subfolders are not excluded during recursion. Leave empty to include every MIME type.', 'data-machine-business' ),
 							),
@@ -79,23 +79,26 @@ class ListGoogleDriveFilesAbility {
 										'type'        => 'string',
 										'description' => __( 'The Drive folder ID that was listed (parsed from input).', 'data-machine-business' ),
 									),
-									'count' => array(
+									'count'     => array(
 										'type'        => 'integer',
 										'description' => __( 'Number of file records returned.', 'data-machine-business' ),
 									),
-									'files' => array(
+									'files'     => array(
 										'type'        => 'array',
 										'description' => __( 'Array of Drive file records. Each entry includes id, name, mime_type, modified_time, web_view_link, size, parents.', 'data-machine-business' ),
 										'items'       => array(
 											'type'       => 'object',
 											'properties' => array(
-												'id'             => array( 'type' => 'string' ),
-												'name'           => array( 'type' => 'string' ),
-												'mime_type'      => array( 'type' => 'string' ),
-												'modified_time'  => array( 'type' => 'string' ),
-												'web_view_link'  => array( 'type' => 'string' ),
-												'size'           => array( 'type' => array( 'integer', 'null' ) ),
-												'parents'        => array( 'type' => 'array', 'items' => array( 'type' => 'string' ) ),
+												'id'      => array( 'type' => 'string' ),
+												'name'    => array( 'type' => 'string' ),
+												'mime_type' => array( 'type' => 'string' ),
+												'modified_time' => array( 'type' => 'string' ),
+												'web_view_link' => array( 'type' => 'string' ),
+												'size'    => array( 'type' => array( 'integer', 'null' ) ),
+												'parents' => array(
+													'type' => 'array',
+													'items' => array( 'type' => 'string' ),
+												),
 											),
 										),
 									),
@@ -211,7 +214,10 @@ class ListGoogleDriveFilesAbility {
 	}
 
 	private function fail( string $message, array $logs ): array {
-		$logs[] = array( 'level' => 'error', 'message' => $message );
+		$logs[] = array(
+			'level'   => 'error',
+			'message' => $message,
+		);
 		return array(
 			'success' => false,
 			'error'   => $message,

@@ -297,8 +297,8 @@ class CloudflareTurnstileAbilities {
 			);
 		}
 
-		$add    = $add_normalized['hostnames'];
-		$remove = $remove_normalized['hostnames'];
+		$add    = $add_normalized['hostnames'] ?? array();
+		$remove = $remove_normalized['hostnames'] ?? array();
 
 		if ( empty( $add ) && empty( $remove ) ) {
 			return array(
@@ -326,8 +326,8 @@ class CloudflareTurnstileAbilities {
 				array_filter( is_array( $widget['domains'] ?? null ) ? $widget['domains'] : array(), 'is_string' )
 			)
 		);
-		$name = (string) ( $widget['name'] ?? '' );
-		$mode = (string) ( $widget['mode'] ?? '' );
+		$name             = (string) ( $widget['name'] ?? '' );
+		$mode             = (string) ( $widget['mode'] ?? '' );
 
 		$final_domains = $existing_domains;
 		$added         = array();

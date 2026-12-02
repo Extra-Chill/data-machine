@@ -105,15 +105,16 @@ class SlackAuth extends BaseAuthProvider {
 
 		if ( empty( $body['ok'] ) ) {
 			$error = $body['error'] ?? 'unknown_error';
+			/* translators: %s: error message returned by Slack. */
 			return new \WP_Error( 'slack_auth_failed', sprintf( __( 'Slack authentication failed: %s', 'data-machine-business' ), $error ) );
 		}
 
 		$account_data = array(
-			'bot_id'     => $body['user_id'] ?? '',
-			'bot_name'   => $body['user'] ?? '',
-			'team_id'    => $body['team_id'] ?? '',
-			'team_name'  => $body['team'] ?? '',
-			'url'        => $body['url'] ?? '',
+			'bot_id'      => $body['user_id'] ?? '',
+			'bot_name'    => $body['user'] ?? '',
+			'team_id'     => $body['team_id'] ?? '',
+			'team_name'   => $body['team'] ?? '',
+			'url'         => $body['url'] ?? '',
 			'verified_at' => time(),
 		);
 
@@ -147,19 +148,19 @@ class SlackAuth extends BaseAuthProvider {
 			return new \WP_Error( 'slack_missing_token', __( 'Slack bot token is not configured.', 'data-machine-business' ) );
 		}
 
-		$url      = 'https://slack.com/api/' . $method;
-		$headers  = array(
+		$url     = 'https://slack.com/api/' . $method;
+		$headers = array(
 			'Authorization' => 'Bearer ' . $token,
 		);
-		$args     = array(
+		$args    = array(
 			'timeout' => 30,
-			'headers' => $http_method === 'POST'
+			'headers' => 'POST' === $http_method
 				? array_merge( $headers, array( 'Content-Type' => 'application/json; charset=utf-8' ) )
 				: $headers,
 			'context' => 'Slack API: ' . $method,
 		);
 
-		if ( $http_method === 'POST' ) {
+		if ( 'POST' === $http_method ) {
 			$args['body'] = wp_json_encode( $params );
 			$result       = HttpClient::post( $url, $args );
 		} else {
@@ -170,6 +171,7 @@ class SlackAuth extends BaseAuthProvider {
 		}
 
 		if ( ! $result['success'] ) {
+			/* translators: %s: error message returned by Slack. */
 			return new \WP_Error( 'slack_api_error', sprintf( __( 'Slack API request failed: %s', 'data-machine-business' ), $result['error'] ?? 'Unknown error' ) );
 		}
 
@@ -180,7 +182,7 @@ class SlackAuth extends BaseAuthProvider {
 		}
 
 		if ( empty( $body['ok'] ) ) {
-			$error        = $body['error'] ?? 'unknown_error';
+			$error         = $body['error'] ?? 'unknown_error';
 			$error_message = $body['error'] ?? 'Unknown error';
 
 			// ratelimited includes a retry-after header

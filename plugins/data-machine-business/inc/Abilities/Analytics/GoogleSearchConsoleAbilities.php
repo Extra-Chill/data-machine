@@ -94,53 +94,53 @@ class GoogleSearchConsoleAbilities {
 						'type'       => 'object',
 						'required'   => array( 'action' ),
 						'properties' => array(
-							'action'       => array(
+							'action'            => array(
 								'type'        => 'string',
 								'description' => 'Action to perform: query_stats, page_stats, query_page_stats, date_stats, inspect_url, list_sitemaps, get_sitemap, submit_sitemap.',
 							),
-							'url'          => array(
+							'url'               => array(
 								'type'        => 'string',
 								'description' => 'Full URL to inspect (required for inspect_url action).',
 							),
-							'sitemap_url'  => array(
+							'sitemap_url'       => array(
 								'type'        => 'string',
 								'description' => 'Sitemap URL (required for get_sitemap and submit_sitemap actions).',
 							),
-							'site_url'     => array(
+							'site_url'          => array(
 								'type'        => 'string',
 								'description' => 'Site URL (sc-domain: or https://). Defaults to configured site URL.',
 							),
-							'start_date'   => array(
+							'start_date'        => array(
 								'type'        => 'string',
 								'description' => 'Start date in YYYY-MM-DD format (defaults to 28 days ago).',
 							),
-							'end_date'     => array(
+							'end_date'          => array(
 								'type'        => 'string',
 								'description' => 'End date in YYYY-MM-DD format (defaults to 3 days ago for final data).',
 							),
-							'limit'        => array(
+							'limit'             => array(
 								'type'        => 'integer',
 								'description' => 'Row limit (default: 25, max: 25000).',
 							),
-							'url_filter'   => array(
+							'url_filter'        => array(
 								'type'        => 'string',
 								'description' => 'Filter results to URLs containing this string.',
 							),
-							'query_filter' => array(
+							'query_filter'      => array(
 								'type'        => 'string',
 								'description' => 'Filter results to queries containing this string.',
 							),
-							'search_type'  => array(
+							'search_type'       => array(
 								'type'        => 'string',
 								'enum'        => self::SEARCH_TYPES,
 								'description' => 'Search result type: web, image, video, news, discover, or googleNews. Defaults to web.',
 							),
-							'country'      => array(
+							'country'           => array(
 								'type'        => 'string',
 								'pattern'     => '^[A-Za-z]{3}$',
 								'description' => 'Filter by ISO 3166-1 alpha-3 country code, such as USA or GBR.',
 							),
-							'device'       => array(
+							'device'            => array(
 								'type'        => 'string',
 								'enum'        => self::DEVICES,
 								'description' => 'Filter by device: DESKTOP, MOBILE, or TABLET.',
@@ -339,7 +339,7 @@ class GoogleSearchConsoleAbilities {
 			'dataState'  => 'final',
 			'type'       => $search_type,
 		);
-		$filters = array();
+		$filters      = array();
 
 		if ( ! empty( $input['url_filter'] ) ) {
 			$filters[] = array(
