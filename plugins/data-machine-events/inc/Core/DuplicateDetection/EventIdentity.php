@@ -151,6 +151,10 @@ class EventIdentity {
 				'venue_term_id' => $result['venue_term_id'],
 				'source'        => (string) ( $event['source'] ?? '' ),
 				'festival'      => $engine->get( 'festival' ) ?? $event['festival'] ?? '',
+				'performer'     => $engine->get( 'performer' ) ?? $event['performer'] ?? '',
+				'artist'        => $event['artist'] ?? $engine->get( 'artist' ) ?? '',
+				'headliner'     => $engine->get( 'headliner' ) ?? $event['headliner'] ?? '',
+				'room'          => $engine->get( 'room' ) ?? $event['room'] ?? $event['_event_room'] ?? '',
 			)
 		);
 		if ( is_wp_error( $duplicate ) ) {
