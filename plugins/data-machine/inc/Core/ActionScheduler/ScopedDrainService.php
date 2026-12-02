@@ -92,8 +92,8 @@ class ScopedDrainService {
 				$batches       += (int) $stats['batches'];
 				$warnings      += (int) $stats['warnings'];
 				$processed     += (int) $stats['actions_processed'];
-				$stop_reason    = (string) $stats['stop_reason'];
-				$terminal_state = (string) $stats['terminal_state'];
+				$stop_reason    = is_string( $stats['stop_reason'] ?? null ) ? $stats['stop_reason'] : 'empty';
+				$terminal_state = is_string( $stats['terminal_state'] ?? null ) ? $stats['terminal_state'] : '';
 				$this->reportWarnings( $stats, $warning_callback );
 			} while ( null === $hooks && 'empty' === $stop_reason && (int) $stats['actions_processed'] > 0 && ( 0 === $limit || $processed < $limit ) );
 		} finally {
@@ -124,7 +124,7 @@ class ScopedDrainService {
 			$warning_callback( sprintf( '%d Action Scheduler action(s) failed during drain.', (int) $stats['warnings'] ) );
 		}
 
-		if ( 'no_progress' === (string) $stats['stop_reason'] ) {
+		if ( 'no_progress' === ( $stats['stop_reason'] ?? '' ) ) {
 			$warning_callback( 'Drain stopped because Action Scheduler made no observable progress.' );
 		}
 	}
