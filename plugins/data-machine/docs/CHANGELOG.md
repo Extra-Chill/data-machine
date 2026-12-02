@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.219.4] - 2026-12-02
+
+### Changed
+- retire job status repair and remove deprecated CLI spellings
+
 ## [0.219.3] - 2026-12-02
 
 ### Fixed
