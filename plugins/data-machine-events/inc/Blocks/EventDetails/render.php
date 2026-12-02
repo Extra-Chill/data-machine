@@ -22,6 +22,7 @@ use DataMachineEvents\Blocks\Calendar\Display\DisplayVars;
 use DataMachineEvents\Blocks\Calendar\Grouping\MultiDayResolver;
 use function DataMachineEvents\Core\data_machine_events_is_gated_ticket_url;
 use DataMachineEvents\Blocks\EventDetails\ProseSections;
+use DataMachineEvents\Blocks\EventDetails\OccurrenceDisplay;
 
 $decode_unicode = function ( $str ) {
 	return html_entity_decode( preg_replace( '/\\\\u([0-9a-fA-F]{4})/', '&#x$1;', $str ), ENT_NOQUOTES, 'UTF-8' );
@@ -123,25 +124,21 @@ if ( $end_date && MultiDayResolver::is_multi_day( $attributes ) ) {
 		: date_i18n( get_option( 'date_format' ), strtotime( $end_datetime ) );
 }
 
-// Filter and limit occurrence dates for display.
+// Filter and limit occurrence dates for display (issue #4175): the event's
+// own start date and past dates are excluded, and "+ more dates" is derived
+// from that same filtered set.
 $upcoming_occurrences = array();
-if ( ! empty( $occurrence_dates ) ) {
-	$current_date = current_time( 'Y-m-d' );
-	$max_display  = apply_filters( 'data_machine_events_max_occurrence_display', 5 );
-
-	// Filter to future dates only and limit count.
-	$upcoming_occurrences = array_slice(
-		array_filter(
-			$occurrence_dates,
-			function ( $date ) use ( $current_date ) {
-				return $date >= $current_date;
-			}
-		),
-		0,
-		$max_display
+$has_more_occurrences = false;
+if ( count( $occurrence_dates ) > 0 ) {
+	$occurrence_display   = OccurrenceDisplay::filter(
+		$occurrence_dates,
+		(string) $start_date,
+		current_time( 'Y-m-d' ),
+		(int) apply_filters( 'data_machine_events_max_occurrence_display', 5 )
 	);
+	$upcoming_occurrences = $occurrence_display['dates'];
+	$has_more_occurrences = $occurrence_display['has_more'];
 }
-$has_more_occurrences = count( $occurrence_dates ) > count( $upcoming_occurrences );
 
 $block_classes = array( 'data-machine-event-details' );
 if ( ! empty( $attributes['align'] ) ) {
@@ -223,20 +220,21 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 					<?php if ( $multi_day_ends ) : ?>
 						<br><small><?php printf( __( 'through %s', 'data-machine-events' ), esc_html( $multi_day_ends ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped,WordPress.WP.I18n.MissingTranslatorsComment -- The value is escaped and the placeholder meaning is evident from the label. ?></small>
 					<?php endif; ?>
+					<?php if ( ! empty( $upcoming_occurrences ) ) : ?>
+						<?php // Nested in .text (phrasing content, so spans not ul/li) so it stacks under the date/time instead of becoming a flex column (#4175). ?>
+						<span class="occurrence-dates">
+							<span class="occurrence-dates-label"><?php esc_html_e( 'Also showing:', 'data-machine-events' ); ?></span>
+							<span class="occurrence-dates-list">
+								<?php foreach ( $upcoming_occurrences as $occ_date ) : ?>
+									<span class="occurrence-date"><?php echo esc_html( date_i18n( get_option( 'date_format' ), strtotime( $occ_date ) ) ); ?></span>
+								<?php endforeach; ?>
+							</span>
+							<?php if ( $has_more_occurrences ) : ?>
+								<span class="more-dates"><?php esc_html_e( '+ more dates', 'data-machine-events' ); ?></span>
+							<?php endif; ?>
+						</span>
+					<?php endif; ?>
 				</span>
-				<?php if ( ! empty( $upcoming_occurrences ) ) : ?>
-					<div class="occurrence-dates">
-						<small><?php esc_html_e( 'Also showing:', 'data-machine-events' ); ?></small>
-						<ul>
-							<?php foreach ( $upcoming_occurrences as $occ_date ) : ?>
-								<li><?php echo esc_html( date_i18n( get_option( 'date_format' ), strtotime( $occ_date ) ) ); ?></li>
-							<?php endforeach; ?>
-						</ul>
-						<?php if ( $has_more_occurrences ) : ?>
-							<small class="more-dates"><?php esc_html_e( '+ more dates', 'data-machine-events' ); ?></small>
-						<?php endif; ?>
-					</div>
-				<?php endif; ?>
 			</div>
 		<?php endif; ?>
 
@@ -258,7 +256,12 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 			</div>
 		<?php endif; ?>
 
-		<div class="event-price">
+		<?php
+		// Buffer the price slot so the wrapper is only emitted when it has
+		// content; a whitespace-only wrapper defeats :empty and steals a grid
+		// column from date/venue (#4175).
+		ob_start();
+		?>
 			<?php if ( $price ) : ?>
 				<span class="icon">💰</span>
 				<span class="text"><?php echo esc_html( $price ); ?></span>
@@ -277,8 +280,11 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 			 *                        params keep working (extra args are ignored).
 			 */
 			do_action( 'data_machine_events_after_price_display', $post_id, $price, $event_timing );
-			?>
-		</div>
+		$price_markup = trim( (string) ob_get_clean() );
+		?>
+		<?php if ( '' !== $price_markup ) : ?>
+			<div class="event-price"><?php echo $price_markup; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Price text is escaped above; hook output is trusted renderer output. ?></div>
+		<?php endif; ?>
 	</div>
 
 	<div class="event-action-buttons">
