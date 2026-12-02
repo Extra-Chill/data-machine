@@ -33,7 +33,9 @@ namespace {
 	define( 'DAY_IN_SECONDS', 86400 );
 
 	class WP_Error {
-		public function __construct( private string $code, private string $message ) {}
+		public function __construct( private string $code, private string $message, private array $data = array() ) {}
+		public function get_error_code(): string { return $this->code; }
+		public function get_error_data(): array { return $this->data; }
 		public function get_error_message(): string { return $this->message; }
 	}
 
@@ -77,17 +79,17 @@ namespace {
 	$mismatched_fixture['reports'][0]['totals'] = array();
 	HttpClient::$response['data'] = json_encode( $mismatched_fixture );
 	$mismatch = $method->invoke( null, $input, 'secret-token', '123456789' );
-	$assert( empty( $mismatch['success'] ) && 'Google Analytics returned a malformed aggregate report (dimension_metric_mismatch).' === $mismatch['error'], 'rejects response headers that do not match selected fields, naming the failing condition' );
+	$assert( is_wp_error( $mismatch ) && 'invalid_ga_aggregate_response' === $mismatch->get_error_code() && 502 === $mismatch->get_error_data()['status'] && 'Google Analytics returned a malformed aggregate report (dimension_metric_mismatch).' === $mismatch->get_error_message(), 'rejects response headers that do not match selected fields, naming the failing condition' );
 	$invalid_batch_kind = $fixture;
 	$invalid_batch_kind['kind'] = 'analyticsData#runReport';
 	HttpClient::$response['data'] = json_encode( $invalid_batch_kind );
 	$invalid_batch = $method->invoke( null, $input, 'secret-token', '123456789' );
-	$assert( empty( $invalid_batch['success'] ) && 'Google Analytics returned an unexpected aggregate report response.' === $invalid_batch['error'], 'rejects an incorrect batch response kind' );
+	$assert( is_wp_error( $invalid_batch ) && 'ga_aggregate_response_invalid' === $invalid_batch->get_error_code() && 'Google Analytics returned an unexpected aggregate report response.' === $invalid_batch->get_error_message(), 'rejects an incorrect batch response kind' );
 	$invalid_report_kind = $fixture;
 	$invalid_report_kind['reports'][0]['kind'] = 'analyticsData#batchRunReports';
 	HttpClient::$response['data'] = json_encode( $invalid_report_kind );
 	$invalid_report = $method->invoke( null, $input, 'secret-token', '123456789' );
-	$assert( empty( $invalid_report['success'] ) && 'Google Analytics returned a malformed aggregate report (kind_mismatch).' === $invalid_report['error'], 'rejects an incorrect report response kind, naming the failing condition' );
+	$assert( is_wp_error( $invalid_report ) && 'invalid_ga_aggregate_response' === $invalid_report->get_error_code() && 'Google Analytics returned a malformed aggregate report (kind_mismatch).' === $invalid_report->get_error_message(), 'rejects an incorrect report response kind, naming the failing condition' );
 	HttpClient::$response = array(
 		'success' => false,
 		'status_code' => 403,
@@ -95,10 +97,10 @@ namespace {
 		'data' => json_encode( array( 'error' => array( 'code' => 403, 'status' => 'PERMISSION_DENIED', 'message' => 'Filter value filter-value-secret is not allowed.' ) ) ),
 	);
 	$permission_denied = $method->invoke( null, $input, 'secret-token', '123456789' );
-	$assert( 'GA4 API error (403 PERMISSION_DENIED): Permission denied.' === $permission_denied['error'] && false === str_contains( $permission_denied['error'], 'filter-value-secret' ), 'canonicalizes PERMISSION_DENIED without provider message leakage' );
+	$assert( is_wp_error( $permission_denied ) && 'ga_aggregate_request_failed' === $permission_denied->get_error_code() && 403 === $permission_denied->get_error_data()['status'] && 'GA4 API error (403 PERMISSION_DENIED): Permission denied.' === $permission_denied->get_error_message() && false === str_contains( $permission_denied->get_error_message(), 'filter-value-secret' ), 'canonicalizes PERMISSION_DENIED without provider message leakage' );
 	HttpClient::$response = array( 'success' => false, 'status_code' => 502, 'error' => 'upstream raw-body-secret', 'data' => '<html>raw-body-secret</html>' );
 	$malformed_error = $method->invoke( null, $input, 'secret-token', '123456789' );
-	$assert( 'GA4 request failed with HTTP 502.' === $malformed_error['error'] && false === str_contains( $malformed_error['error'], 'raw-body-secret' ), 'uses a status-aware fallback without raw body leakage' );
+	$assert( is_wp_error( $malformed_error ) && 'GA4 request failed with HTTP 502.' === $malformed_error->get_error_message() && false === str_contains( $malformed_error->get_error_message(), 'raw-body-secret' ), 'uses a status-aware fallback without raw body leakage' );
 
 	if ( ! empty( $failures ) ) {
 		fwrite( STDERR, implode( "\n", $failures ) . "\n" );

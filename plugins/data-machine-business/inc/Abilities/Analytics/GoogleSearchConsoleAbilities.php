@@ -177,9 +177,9 @@ class GoogleSearchConsoleAbilities {
 	 * Fetch stats from Google Search Console API.
 	 *
 	 * @param array $input Ability input.
-	 * @return array Ability response.
+	 * @return array|\WP_Error Ability response.
 	 */
-	public static function fetchStats( array $input ): array {
+	public static function fetchStats( array $input ): array|\WP_Error {
 		$action = sanitize_text_field( $input['action'] ?? '' );
 
 		$valid_actions = array_merge(
@@ -187,29 +187,20 @@ class GoogleSearchConsoleAbilities {
 			array( 'inspect_url', 'list_sitemaps', 'get_sitemap', 'submit_sitemap' )
 		);
 		if ( empty( $action ) || ! in_array( $action, $valid_actions, true ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid action. Must be one of: ' . implode( ', ', $valid_actions ),
-			);
+			return new \WP_Error( 'gsc_invalid_action', 'Invalid action. Must be one of: ' . implode( ', ', $valid_actions ), array( 'status' => 400 ) );
 		}
 
 		$access_token = ( new GoogleServiceAccountAuth( self::CONFIG_OPTION ) )->get_access_token( self::SCOPE );
 
 		if ( is_wp_error( $access_token ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to authenticate: ' . $access_token->get_error_message(),
-			);
+			return new \WP_Error( 'gsc_authentication_failed', 'Failed to authenticate: ' . $access_token->get_error_message(), array( 'status' => 401 ) );
 		}
 
 		$config   = self::get_config();
 		$site_url = self::resolve_site_url( $input, $config );
 
 		if ( is_wp_error( $site_url ) ) {
-			return array(
-				'success' => false,
-				'error'   => $site_url->get_error_message(),
-			);
+			return new \WP_Error( $site_url->get_error_code(), $site_url->get_error_message(), array( 'status' => 400 ) );
 		}
 
 		// Auto-scope analytics queries to the current subsite when running on a
@@ -242,19 +233,13 @@ class GoogleSearchConsoleAbilities {
 		$dimensions = self::ACTION_DIMENSIONS[ $action ];
 
 		if ( empty( $site_url ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No site URL configured or provided.',
-			);
+			return new \WP_Error( 'gsc_site_url_required', 'No site URL configured or provided.', array( 'status' => 400 ) );
 		}
 
 		$request_body = self::buildSearchAnalyticsRequest( $input, $start_date, $end_date, $dimensions, $limit );
 
 		if ( is_wp_error( $request_body ) ) {
-			return array(
-				'success' => false,
-				'error'   => $request_body->get_error_message(),
-			);
+			return new \WP_Error( $request_body->get_error_code(), $request_body->get_error_message(), array( 'status' => 400 ) );
 		}
 
 		$encoded_site_url = rawurlencode( $site_url );
@@ -274,27 +259,24 @@ class GoogleSearchConsoleAbilities {
 		);
 
 		if ( ! $result['success'] ) {
-			return array(
-				'success' => false,
-				'error'   => self::describe_request_error( $result['error'] ?? 'Unknown error', $site_url ),
-			);
+			$upstream_status = (int) ( $result['status_code'] ?? 0 );
+			$status          = match ( $upstream_status ) {
+				401, 403, 404 => $upstream_status,
+				429, 503 => 503,
+				default => 502,
+			};
+			return new \WP_Error( 'gsc_report_request_failed', self::describe_request_error( $result['error'] ?? 'Unknown error', $site_url ), array( 'status' => $status ) );
 		}
 
 		$data = json_decode( $result['data'], true );
 
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to parse Google Search Console API response.',
-			);
+			return new \WP_Error( 'gsc_report_response_invalid', 'Failed to parse Google Search Console API response.', array( 'status' => 502 ) );
 		}
 
 		if ( ! empty( $data['error'] ) ) {
 			$error_message = $data['error']['message'] ?? 'Unknown API error';
-			return array(
-				'success' => false,
-				'error'   => 'GSC API error: ' . $error_message,
-			);
+			return new \WP_Error( 'gsc_report_api_error', 'GSC API error: ' . $error_message, array( 'status' => 502 ) );
 		}
 
 		$rows = $data['rows'] ?? array();
@@ -508,15 +490,12 @@ class GoogleSearchConsoleAbilities {
 	 * @param array  $input        Ability input containing 'url'.
 	 * @param string $access_token OAuth2 access token.
 	 * @param string $site_url     GSC property URL.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function inspectUrl( array $input, string $access_token, string $site_url ): array {
+	private static function inspectUrl( array $input, string $access_token, string $site_url ): array|\WP_Error {
 		$url = sanitize_text_field( $input['url'] ?? '' );
 		if ( empty( $url ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'URL is required for inspect_url action.',
-			);
+			return new \WP_Error( 'gsc_inspection_url_required', 'URL is required for inspect_url action.', array( 'status' => 400 ) );
 		}
 
 		$api_url = 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect';
@@ -539,25 +518,16 @@ class GoogleSearchConsoleAbilities {
 		);
 
 		if ( ! $result['success'] ) {
-			return array(
-				'success' => false,
-				'error'   => 'URL Inspection API failed: ' . ( $result['error'] ?? 'Unknown error' ),
-			);
+			return new \WP_Error( 'gsc_inspection_request_failed', 'URL Inspection API failed: ' . ( $result['error'] ?? 'Unknown error' ), array( 'status' => 502 ) );
 		}
 
 		$data = json_decode( $result['data'], true );
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to parse URL Inspection response.',
-			);
+			return new \WP_Error( 'gsc_inspection_response_invalid', 'Failed to parse URL Inspection response.', array( 'status' => 502 ) );
 		}
 
 		if ( ! empty( $data['error'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'GSC API error: ' . ( $data['error']['message'] ?? 'Unknown' ),
-			);
+			return new \WP_Error( 'gsc_inspection_api_error', 'GSC API error: ' . ( $data['error']['message'] ?? 'Unknown' ), array( 'status' => 502 ) );
 		}
 
 		$inspection   = $data['inspectionResult'] ?? array();
@@ -598,9 +568,9 @@ class GoogleSearchConsoleAbilities {
 	 *
 	 * @param string $access_token OAuth2 access token.
 	 * @param string $site_url     GSC property URL.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function listSitemaps( string $access_token, string $site_url ): array {
+	private static function listSitemaps( string $access_token, string $site_url ): array|\WP_Error {
 		$encoded = rawurlencode( $site_url );
 		$api_url = "https://www.googleapis.com/webmasters/v3/sites/{$encoded}/sitemaps";
 
@@ -614,25 +584,16 @@ class GoogleSearchConsoleAbilities {
 		);
 
 		if ( ! $result['success'] ) {
-			return array(
-				'success' => false,
-				'error'   => 'Sitemaps API failed: ' . ( $result['error'] ?? 'Unknown error' ),
-			);
+			return new \WP_Error( 'gsc_sitemaps_request_failed', 'Sitemaps API failed: ' . ( $result['error'] ?? 'Unknown error' ), array( 'status' => 502 ) );
 		}
 
 		$data = json_decode( $result['data'], true );
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to parse Sitemaps response.',
-			);
+			return new \WP_Error( 'gsc_sitemaps_response_invalid', 'Failed to parse Sitemaps response.', array( 'status' => 502 ) );
 		}
 
 		if ( ! empty( $data['error'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'GSC API error: ' . ( $data['error']['message'] ?? 'Unknown' ),
-			);
+			return new \WP_Error( 'gsc_sitemaps_api_error', 'GSC API error: ' . ( $data['error']['message'] ?? 'Unknown' ), array( 'status' => 502 ) );
 		}
 
 		$sitemaps = array();
@@ -662,15 +623,12 @@ class GoogleSearchConsoleAbilities {
 	 * @param array  $input        Ability input containing 'sitemap_url'.
 	 * @param string $access_token OAuth2 access token.
 	 * @param string $site_url     GSC property URL.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function getSitemap( array $input, string $access_token, string $site_url ): array {
+	private static function getSitemap( array $input, string $access_token, string $site_url ): array|\WP_Error {
 		$sitemap_url = sanitize_text_field( $input['sitemap_url'] ?? '' );
 		if ( empty( $sitemap_url ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'sitemap_url is required for get_sitemap action.',
-			);
+			return new \WP_Error( 'gsc_sitemap_url_required', 'sitemap_url is required for get_sitemap action.', array( 'status' => 400 ) );
 		}
 
 		$encoded_site    = rawurlencode( $site_url );
@@ -687,25 +645,16 @@ class GoogleSearchConsoleAbilities {
 		);
 
 		if ( ! $result['success'] ) {
-			return array(
-				'success' => false,
-				'error'   => 'Sitemap API failed: ' . ( $result['error'] ?? 'Unknown error' ),
-			);
+			return new \WP_Error( 'gsc_sitemap_request_failed', 'Sitemap API failed: ' . ( $result['error'] ?? 'Unknown error' ), array( 'status' => 502 ) );
 		}
 
 		$data = json_decode( $result['data'], true );
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to parse Sitemap response.',
-			);
+			return new \WP_Error( 'gsc_sitemap_response_invalid', 'Failed to parse Sitemap response.', array( 'status' => 502 ) );
 		}
 
 		if ( ! empty( $data['error'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'GSC API error: ' . ( $data['error']['message'] ?? 'Unknown' ),
-			);
+			return new \WP_Error( 'gsc_sitemap_api_error', 'GSC API error: ' . ( $data['error']['message'] ?? 'Unknown' ), array( 'status' => 502 ) );
 		}
 
 		return array(
@@ -727,15 +676,12 @@ class GoogleSearchConsoleAbilities {
 	 * @param array  $input        Ability input containing 'sitemap_url'.
 	 * @param string $access_token OAuth2 access token.
 	 * @param string $site_url     GSC property URL.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function submitSitemap( array $input, string $access_token, string $site_url ): array {
+	private static function submitSitemap( array $input, string $access_token, string $site_url ): array|\WP_Error {
 		$sitemap_url = sanitize_text_field( $input['sitemap_url'] ?? '' );
 		if ( empty( $sitemap_url ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'sitemap_url is required for submit_sitemap action.',
-			);
+			return new \WP_Error( 'gsc_sitemap_url_required', 'sitemap_url is required for submit_sitemap action.', array( 'status' => 400 ) );
 		}
 
 		$encoded_site    = rawurlencode( $site_url );
@@ -758,19 +704,13 @@ class GoogleSearchConsoleAbilities {
 		);
 
 		if ( is_wp_error( $response ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Sitemap submit failed: ' . $response->get_error_message(),
-			);
+			return new \WP_Error( 'gsc_sitemap_submit_request_failed', 'Sitemap submit failed: ' . $response->get_error_message(), array( 'status' => 502 ) );
 		}
 
 		$code = wp_remote_retrieve_response_code( $response );
 		if ( $code >= 400 ) {
 			$body = json_decode( wp_remote_retrieve_body( $response ), true );
-			return array(
-				'success' => false,
-				'error'   => 'Sitemap submit returned HTTP ' . $code . ': ' . ( $body['error']['message'] ?? '' ),
-			);
+			return new \WP_Error( 'gsc_sitemap_submit_api_error', 'Sitemap submit returned HTTP ' . $code . ': ' . ( $body['error']['message'] ?? '' ), array( 'status' => 502 ) );
 		}
 
 		return array(

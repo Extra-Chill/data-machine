@@ -107,19 +107,19 @@ class FetchGoogleDriveAbility {
 	 * @param array $input Input parameters (see input_schema).
 	 * @return array Result with success, data, error, logs.
 	 */
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$logs = array();
 
 		$folder_id = isset( $input['folder_id'] ) ? trim( (string) $input['folder_id'] ) : '';
 		if ( '' === $folder_id ) {
-			return $this->fail( 'folder_id is required.', $logs );
+			return DriveFailure::create( 'googledrive_folder_required', 'folder_id is required.', 400, $logs );
 		}
 
 		$download_target = isset( $input['download_target'] ) && is_array( $input['download_target'] ) ? $input['download_target'] : array();
 
 		$access_token = AuthHelper::get_access_token();
 		if ( is_wp_error( $access_token ) ) {
-			return $this->fail( $access_token->get_error_message(), $logs );
+			return DriveFailure::from_error( $access_token, 401, $logs );
 		}
 
 		$client = new GoogleDriveClient( $access_token );
@@ -137,7 +137,7 @@ class FetchGoogleDriveAbility {
 		);
 
 		if ( is_wp_error( $list_result ) ) {
-			return $this->fail( $list_result->get_error_message(), $logs );
+			return DriveFailure::from_error( $list_result, 502, $logs );
 		}
 
 		$files = array();
@@ -286,18 +286,6 @@ class FetchGoogleDriveAbility {
 			'local_path' => $saved['local_path'],
 			'filename'   => basename( $saved['local_path'] ),
 			'size'       => $saved['size'],
-		);
-	}
-
-	private function fail( string $message, array $logs ): array {
-		$logs[] = array(
-			'level'   => 'error',
-			'message' => $message,
-		);
-		return array(
-			'success' => false,
-			'error'   => $message,
-			'logs'    => $logs,
 		);
 	}
 }

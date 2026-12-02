@@ -731,45 +731,39 @@ class GoogleAnalyticsAbilities {
 		return $property_id;
 	}
 
-	private static function fetchAggregateReport( array $input, string $access_token, string $property_id ): array {
+	private static function fetchAggregateReport( array $input, string $access_token, string $property_id ): array|\WP_Error {
 		$batch = self::buildAggregateBatchRequest( $input, $property_id, $access_token );
 		if ( is_wp_error( $batch ) ) {
-			return array(
-				'success' => false,
-				'error'   => $batch->get_error_message(),
-			); }
+			return new \WP_Error( $batch->get_error_code(), $batch->get_error_message(), array( 'status' => 400 ) );
+		}
 		$result = HttpClient::post( $batch['url'], $batch['options'] );
 		if ( ! $result['success'] ) {
-			return array(
-				'success' => false,
-				'error'   => self::formatAggregateHttpError( $result ),
-			); }
+			$status = match ( (int) ( $result['status_code'] ?? 0 ) ) {
+				401 => 401,
+				403 => 403,
+				404 => 404,
+				429, 503 => 503,
+				default => 502,
+			};
+			return new \WP_Error( 'ga_aggregate_request_failed', self::formatAggregateHttpError( $result ), array( 'status' => $status ) );
+		}
 		$data = json_decode( $result['data'], true );
 		if ( json_last_error() !== JSON_ERROR_NONE || ! is_array( $data ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Google Analytics returned an unexpected aggregate report response.',
-			); }
+			return new \WP_Error( 'ga_aggregate_response_invalid', 'Google Analytics returned an unexpected aggregate report response.', array( 'status' => 502 ) );
+		}
 		if ( array_key_exists( 'error', $data ) ) {
 			$error = self::formatAggregateApiError( $data['error'] );
-			return array(
-				'success' => false,
-				'error'   => $error ?? 'Google Analytics returned an unexpected aggregate report response.',
-			);
+			return new \WP_Error( 'ga_aggregate_api_error', $error ?? 'Google Analytics returned an unexpected aggregate report response.', array( 'status' => 502 ) );
 		}
 		if ( array_diff( array_keys( $data ), array( 'reports', 'kind' ) ) || ! isset( $data['kind'] ) || self::AGGREGATE_BATCH_RESPONSE_KIND !== $data['kind'] || ! isset( $data['reports'] ) || ! is_array( $data['reports'] ) || ! array_is_list( $data['reports'] ) || count( $data['reports'] ) !== count( $batch['ranges'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Google Analytics returned an unexpected aggregate report response.',
-			); }
+			return new \WP_Error( 'ga_aggregate_response_invalid', 'Google Analytics returned an unexpected aggregate report response.', array( 'status' => 502 ) );
+		}
 		$reports = array();
 		foreach ( $data['reports'] as $index => $report ) {
 			$normalized = self::normalizeAggregateReport( $report, $batch['ranges'][ $index ], $input['dimensions'] ?? array(), $input['metrics'] );
 			if ( is_wp_error( $normalized ) ) {
-				return array(
-					'success' => false,
-					'error'   => $normalized->get_error_message(),
-				); }
+				return new \WP_Error( $normalized->get_error_code(), $normalized->get_error_message(), array( 'status' => 502 ) );
+			}
 			$normalized['label'] = 0 === $index ? 'primary' : 'comparison';
 			$reports[]           = $normalized;
 		}
@@ -996,9 +990,9 @@ class GoogleAnalyticsAbilities {
 	 * Fetch stats from Google Analytics Data API.
 	 *
 	 * @param array $input Ability input.
-	 * @return array Ability response.
+	 * @return array|\WP_Error Ability response.
 	 */
-	public static function fetchStats( array $input ): array {
+	public static function fetchStats( array $input ): array|\WP_Error {
 		$action = sanitize_text_field( $input['action'] ?? '' );
 
 		// Fixed actions use preset dimensions and support no filtering. The
@@ -1012,33 +1006,24 @@ class GoogleAnalyticsAbilities {
 		}
 		if ( ! empty( $aggregate_only ) ) {
 			$single = 1 === count( $aggregate_only );
-			return array(
-				'success' => false,
-				'error'   => sprintf(
+			return new \WP_Error( 'ga_aggregate_parameters_not_supported', sprintf(
 					'%s only %s to action aggregate_report; "%s" uses fixed dimensions and would ignore %s. Use action aggregate_report with date_range, dimensions, metrics, and filters.',
 					implode( ', ', $aggregate_only ),
 					$single ? 'applies' : 'apply',
 					$action,
 					$single ? 'it' : 'them'
-				),
-			);
+				), array( 'status' => 400 ) );
 		}
 
 		$valid_actions = array_merge( array_keys( self::ACTION_REPORTS ), array( 'realtime', 'path_sequence', 'aggregate_report' ) );
 		if ( empty( $action ) || ! in_array( $action, $valid_actions, true ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid action. Must be one of: ' . implode( ', ', $valid_actions ),
-			);
+			return new \WP_Error( 'ga_invalid_action', 'Invalid action. Must be one of: ' . implode( ', ', $valid_actions ), array( 'status' => 400 ) );
 		}
 
 		$access_token = ( new GoogleServiceAccountAuth() )->get_access_token( self::SCOPE );
 
 		if ( is_wp_error( $access_token ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to authenticate: ' . $access_token->get_error_message(),
-			);
+			return new \WP_Error( 'ga_authentication_failed', 'Failed to authenticate: ' . $access_token->get_error_message(), array( 'status' => 401 ) );
 		}
 
 		$config      = self::get_config();
@@ -1046,18 +1031,12 @@ class GoogleAnalyticsAbilities {
 		$input       = self::applyDefaultCountryCohort( $input, $config );
 
 		if ( empty( $property_id ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No GA4 property ID configured or provided.',
-			);
+			return new \WP_Error( 'ga_property_required', 'No GA4 property ID configured or provided.', array( 'status' => 400 ) );
 		}
 		if ( 'aggregate_report' === $action ) {
 			$aggregate_property_id = self::resolveAggregatePropertyId( $input, $config );
 			if ( is_wp_error( $aggregate_property_id ) ) {
-				return array(
-					'success' => false,
-					'error'   => $aggregate_property_id->get_error_message(),
-				);
+				return new \WP_Error( $aggregate_property_id->get_error_code(), $aggregate_property_id->get_error_message(), array( 'status' => 400 ) );
 			}
 			return self::fetchAggregateReport( $input, $access_token, $aggregate_property_id );
 		}
@@ -1303,9 +1282,9 @@ class GoogleAnalyticsAbilities {
 	 * @param string $action       Report action.
 	 * @param string $access_token OAuth2 access token.
 	 * @param string $property_id  GA4 property ID.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function fetchReport( array $input, string $action, string $access_token, string $property_id ): array {
+	private static function fetchReport( array $input, string $action, string $access_token, string $property_id ): array|\WP_Error {
 		$request_body = self::buildReportRequestBody( $input, $action );
 
 		// Pull values needed for response shaping back out of the request body
@@ -1331,27 +1310,18 @@ class GoogleAnalyticsAbilities {
 		);
 
 		if ( ! $result['success'] ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to connect to Google Analytics API: ' . ( $result['error'] ?? 'Unknown error' ),
-			);
+			return new \WP_Error( 'ga_report_request_failed', 'Failed to connect to Google Analytics API: ' . ( $result['error'] ?? 'Unknown error' ), array( 'status' => 502 ) );
 		}
 
 		$data = json_decode( $result['data'], true );
 
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to parse Google Analytics API response.',
-			);
+			return new \WP_Error( 'ga_report_response_invalid', 'Failed to parse Google Analytics API response.', array( 'status' => 502 ) );
 		}
 
 		if ( ! empty( $data['error'] ) ) {
 			$error_message = $data['error']['message'] ?? 'Unknown API error';
-			return array(
-				'success' => false,
-				'error'   => 'GA4 API error: ' . $error_message,
-			);
+			return new \WP_Error( 'ga_report_api_error', 'GA4 API error: ' . $error_message, array( 'status' => 502 ) );
 		}
 
 		$limit = ! empty( $input['limit'] ) ? max( 1, min( (int) $input['limit'], self::MAX_LIMIT ) ) : self::DEFAULT_LIMIT;
@@ -1552,9 +1522,9 @@ class GoogleAnalyticsAbilities {
 	 *
 	 * @param string $access_token OAuth2 access token.
 	 * @param string $property_id  GA4 property ID.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function fetchRealtime( string $access_token, string $property_id ): array {
+	private static function fetchRealtime( string $access_token, string $property_id ): array|\WP_Error {
 		$request_body = array(
 			'dimensions' => array(
 				array( 'name' => 'unifiedScreenName' ),
@@ -1582,26 +1552,17 @@ class GoogleAnalyticsAbilities {
 		);
 
 		if ( ! $result['success'] ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to connect to Google Analytics Realtime API: ' . ( $result['error'] ?? 'Unknown error' ),
-			);
+			return new \WP_Error( 'ga_realtime_request_failed', 'Failed to connect to Google Analytics Realtime API: ' . ( $result['error'] ?? 'Unknown error' ), array( 'status' => 502 ) );
 		}
 
 		$data = json_decode( $result['data'], true );
 
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to parse Google Analytics Realtime response.',
-			);
+			return new \WP_Error( 'ga_realtime_response_invalid', 'Failed to parse Google Analytics Realtime response.', array( 'status' => 502 ) );
 		}
 
 		if ( ! empty( $data['error'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'GA4 Realtime API error: ' . ( $data['error']['message'] ?? 'Unknown' ),
-			);
+			return new \WP_Error( 'ga_realtime_api_error', 'GA4 Realtime API error: ' . ( $data['error']['message'] ?? 'Unknown' ), array( 'status' => 502 ) );
 		}
 
 		$dimension_headers = wp_list_pluck( $data['dimensionHeaders'] ?? array(), 'name' );
@@ -1694,9 +1655,9 @@ class GoogleAnalyticsAbilities {
 	 * @param array  $input        Ability input.
 	 * @param string $access_token OAuth2 access token.
 	 * @param string $property_id  GA4 property ID.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function fetchPathSequence( array $input, string $access_token, string $property_id ): array {
+	private static function fetchPathSequence( array $input, string $access_token, string $property_id ): array|\WP_Error {
 		$start_date = ! empty( $input['start_date'] ) ? sanitize_text_field( $input['start_date'] ) : gmdate( 'Y-m-d', strtotime( '-28 days' ) );
 		$end_date   = ! empty( $input['end_date'] ) ? sanitize_text_field( $input['end_date'] ) : gmdate( 'Y-m-d', strtotime( '-1 day' ) );
 
@@ -1709,10 +1670,7 @@ class GoogleAnalyticsAbilities {
 		$hosts = self::discoverHosts( $access_token, $property_id, $start_date, $end_date, $max_hosts );
 
 		if ( is_wp_error( $hosts ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to discover hosts for path sequence: ' . $hosts->get_error_message(),
-			);
+			return new \WP_Error( 'ga_path_hosts_failed', 'Failed to discover hosts for path sequence: ' . $hosts->get_error_message(), array( 'status' => 502 ) );
 		}
 
 		$base_response = array(
@@ -1752,10 +1710,7 @@ class GoogleAnalyticsAbilities {
 		);
 
 		if ( is_wp_error( $results ) ) {
-			return array(
-				'success' => false,
-				'error'   => $results->get_error_message(),
-			);
+			return new \WP_Error( $results->get_error_code(), $results->get_error_message(), array( 'status' => 502 ) );
 		}
 
 		return array_merge(

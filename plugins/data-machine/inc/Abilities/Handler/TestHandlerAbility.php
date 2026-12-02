@@ -270,8 +270,8 @@ class TestHandlerAbility {
 		if ( $flow_id ) {
 			$resolved = $this->resolveFromFlow( $flow_id );
 
-			if ( ! $resolved['success'] ) {
-				return new \WP_Error( 'handler_flow_invalid', $resolved['error'] ?? 'Unable to resolve handler from flow.', array( 'status' => 422 ) );
+			if ( is_wp_error( $resolved ) ) {
+				return $resolved;
 			}
 
 			$handler_slug = $resolved['handler_slug'];
@@ -409,26 +409,20 @@ class TestHandlerAbility {
 	 * Resolve handler slug and config from an existing flow.
 	 *
 	 * @param int $flow_id Flow ID.
-	 * @return array Result with handler_slug and config, or error.
+	 * @return array|\WP_Error Result with handler_slug and config, or error.
 	 */
-	private function resolveFromFlow( int $flow_id ): array {
+	private function resolveFromFlow( int $flow_id ): array|\WP_Error {
 		$db_flows = new Flows();
 		$flow     = $db_flows->get_flow( $flow_id );
 
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d not found.', $flow_id ),
-			);
+			return new \WP_Error( 'handler_flow_not_found', sprintf( 'Flow %d not found.', $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$flow_config = $flow['flow_config'] ?? array();
 
 		if ( empty( $flow_config ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d has no steps configured.', $flow_id ),
-			);
+			return new \WP_Error( 'handler_flow_steps_missing', sprintf( 'Flow %d has no steps configured.', $flow_id ), array( 'status' => 400 ) );
 		}
 
 		foreach ( $flow_config as $step ) {
@@ -453,10 +447,7 @@ class TestHandlerAbility {
 			);
 		}
 
-		return array(
-			'success' => false,
-			'error'   => sprintf( 'Flow %d has no source step with a handler.', $flow_id ),
-		);
+		return new \WP_Error( 'handler_flow_source_missing', sprintf( 'Flow %d has no source step with a handler.', $flow_id ), array( 'status' => 400 ) );
 	}
 
 	/**

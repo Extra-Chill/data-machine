@@ -808,12 +808,9 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 * @return array HttpClient result.
 	 */
 	private function graphGetWithRetry( string $url ): array {
-		$result = array(
-			'success' => false,
-			'error'   => 'not attempted',
-		);
-
-		for ( $attempt = 1; $attempt <= self::MESSAGING_MAX_ATTEMPTS; ++$attempt ) {
+		$attempt = 0;
+		do {
+			++$attempt;
 			$result = HttpClient::get(
 				$url,
 				array(
@@ -829,7 +826,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			if ( $attempt < self::MESSAGING_MAX_ATTEMPTS ) {
 				sleep( $attempt );
 			}
-		}
+		} while ( $attempt < self::MESSAGING_MAX_ATTEMPTS );
 
 		return $result;
 	}

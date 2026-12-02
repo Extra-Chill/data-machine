@@ -113,8 +113,8 @@ class DeleteJobsAbility {
 
 		$result = $this->deleteJobs( $criteria, $cleanup_processed );
 
-		if ( ! $result['success'] ) {
-			return new \WP_Error( 'delete_failed', 'Failed to delete jobs', array( 'status' => 500 ) );
+		if ( is_wp_error( $result ) ) {
+			return $result;
 		}
 
 		$message_parts = array();

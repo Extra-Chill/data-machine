@@ -245,7 +245,7 @@ class MergeTermMetaAbility {
 	 * @param array  $field_map   Map of data_key => meta_key. Determines what is considered.
 	 * @param string $strategy    'fill_empty' (default) or 'overwrite'.
 	 * @param string|null $description Optional term description. Honours the strategy.
-	 * @return array Result with success/updated/skipped/description_updated/error.
+	 * @return array|\WP_Error Result with success/updated/skipped/description_updated/error.
 	 */
 	public static function merge(
 		int $term_id,
@@ -254,7 +254,7 @@ class MergeTermMetaAbility {
 		array $field_map,
 		string $strategy = self::STRATEGY_FILL_EMPTY,
 		?string $description = null
-	): array {
+	): array|\WP_Error {
 		$input = array(
 			'term_id'   => $term_id,
 			'taxonomy'  => $taxonomy,
@@ -268,12 +268,6 @@ class MergeTermMetaAbility {
 		}
 
 		$result = ( new self() )->execute( $input );
-		if ( is_wp_error( $result ) ) {
-			return array(
-				'success' => false,
-				'error'   => $result->get_error_message(),
-			);
-		}
 
 		return $result;
 	}

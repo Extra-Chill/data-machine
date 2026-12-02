@@ -66,12 +66,12 @@ class TaxonomyAbilityWpErrorTest extends WP_UnitTestCase {
 		$this->assertSame( 404, $result->get_error_data()['status'] ?? null );
 	}
 
-	public function test_resolve_term_static_helper_preserves_legacy_failure_array(): void {
+	public function test_resolve_term_static_helper_returns_wp_error(): void {
 		$result = ResolveTermAbility::resolve( 'Missing Term', self::TEST_TAXONOMY );
 
-		$this->assertIsArray( $result );
-		$this->assertFalse( $result['success'] );
-		$this->assertStringContainsString( 'Missing Term', $result['error'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'term_not_found', $result->get_error_code() );
+		$this->assertSame( 404, $result->get_error_data()['status'] );
 	}
 
 	public function test_registered_delete_taxonomy_term_accepts_null_reassignment(): void {
@@ -125,7 +125,7 @@ class TaxonomyAbilityWpErrorTest extends WP_UnitTestCase {
 		$this->assertSame( 400, $result->get_error_data()['status'] ?? null );
 	}
 
-	public function test_merge_term_meta_static_helper_preserves_legacy_failure_array(): void {
+	public function test_merge_term_meta_static_helper_returns_wp_error(): void {
 		$result = MergeTermMetaAbility::merge(
 			0,
 			self::TEST_TAXONOMY,
@@ -133,8 +133,8 @@ class TaxonomyAbilityWpErrorTest extends WP_UnitTestCase {
 			array( 'name' => 'datamachine_name' )
 		);
 
-		$this->assertIsArray( $result );
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'term_id is required', $result['error'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'term_id_required', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 }

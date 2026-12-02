@@ -105,15 +105,15 @@ class DownloadGoogleDriveAbility {
 	 * Execute the ability.
 	 *
 	 * @param array $input Input parameters.
-	 * @return array Result envelope.
+	 * @return array|\WP_Error Result envelope.
 	 */
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$logs = array();
 
 		$file_raw = isset( $input['file'] ) ? (string) $input['file'] : '';
 		$file_id  = GoogleDriveClient::extract_file_id( $file_raw );
 		if ( '' === $file_id ) {
-			return $this->fail( 'file is required (Drive file ID or URL).', $logs );
+			return DriveFailure::create( 'googledrive_file_required', 'file is required (Drive file ID or URL).', 400, $logs );
 		}
 
 		$overwrite       = ! empty( $input['overwrite'] );
@@ -121,14 +121,14 @@ class DownloadGoogleDriveAbility {
 
 		$access_token = AuthHelper::get_access_token();
 		if ( is_wp_error( $access_token ) ) {
-			return $this->fail( $access_token->get_error_message(), $logs );
+			return DriveFailure::from_error( $access_token, 401, $logs );
 		}
 
 		$client = new GoogleDriveClient( $access_token );
 
 		$metadata = $client->get_file_metadata( $file_id, $logs );
 		if ( is_wp_error( $metadata ) ) {
-			return $this->fail( $metadata->get_error_message(), $logs );
+			return DriveFailure::from_error( $metadata, 502, $logs );
 		}
 
 		$mime = (string) ( $metadata['mimeType'] ?? '' );
@@ -143,22 +143,24 @@ class DownloadGoogleDriveAbility {
 					'mime_type' => $mime,
 				),
 			);
-			return array(
-				'success'    => false,
-				'error'      => sprintf( 'File "%s" is a native Google type (mime: %s). Use datamachine/read-googledrive-doc to export its text content.', $name, $mime ),
-				'data'       => array(
-					'id'        => $file_id,
-					'name'      => $name,
-					'mime_type' => $mime,
-				),
-				'error_code' => 'googledrive_not_a_binary',
-				'logs'       => $logs,
+			return new \WP_Error(
+				'googledrive_not_a_binary',
+				sprintf( 'File "%s" is a native Google type (mime: %s). Use datamachine/read-googledrive-doc to export its text content.', $name, $mime ),
+				array(
+					'status' => 400,
+					'data'   => array(
+						'id'        => $file_id,
+						'name'      => $name,
+						'mime_type' => $mime,
+					),
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		$directory_result = $this->resolve_destination_directory( $destination_raw );
 		if ( is_wp_error( $directory_result ) ) {
-			return $this->fail( $directory_result->get_error_message(), $logs );
+			return DriveFailure::from_error( $directory_result, 500, $logs );
 		}
 		$directory = $directory_result;
 
@@ -174,17 +176,19 @@ class DownloadGoogleDriveAbility {
 				'message' => 'GoogleDrive: Destination file exists and overwrite=false.',
 				'data'    => array( 'destination' => $destination_path ),
 			);
-			return array(
-				'success'    => false,
-				'error'      => sprintf( 'File already exists at %s. Pass overwrite=true to replace it.', $destination_path ),
-				'data'       => array(
-					'id'         => $file_id,
-					'name'       => $name,
-					'mime_type'  => $mime,
-					'local_path' => $destination_path,
-				),
-				'error_code' => 'googledrive_file_exists',
-				'logs'       => $logs,
+			return new \WP_Error(
+				'googledrive_file_exists',
+				sprintf( 'File already exists at %s. Pass overwrite=true to replace it.', $destination_path ),
+				array(
+					'status' => 400,
+					'data'   => array(
+						'id'         => $file_id,
+						'name'       => $name,
+						'mime_type'  => $mime,
+						'local_path' => $destination_path,
+					),
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -197,7 +201,7 @@ class DownloadGoogleDriveAbility {
 
 		$saved = $client->download_binary( $file_id, $destination_path, $logs );
 		if ( is_wp_error( $saved ) ) {
-			return $this->fail( $saved->get_error_message(), $logs );
+			return DriveFailure::from_error( $saved, 502, $logs );
 		}
 
 		return array(
@@ -280,17 +284,5 @@ class DownloadGoogleDriveAbility {
 			return true;
 		}
 		return false;
-	}
-
-	private function fail( string $message, array $logs ): array {
-		$logs[] = array(
-			'level'   => 'error',
-			'message' => $message,
-		);
-		return array(
-			'success' => false,
-			'error'   => $message,
-			'logs'    => $logs,
-		);
 	}
 }

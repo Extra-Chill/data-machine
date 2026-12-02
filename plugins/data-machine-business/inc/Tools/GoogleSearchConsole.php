@@ -49,13 +49,6 @@ class GoogleSearchConsole extends BaseTool {
 			);
 		}
 
-		if ( ! empty( $result['error'] ) ) {
-			return $this->buildErrorResponse(
-				$result['error'],
-				'google_search_console'
-			);
-		}
-
 		$result['tool_name'] = 'google_search_console';
 		return $result;
 	}

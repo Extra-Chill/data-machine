@@ -144,11 +144,6 @@ class GoogleSearchConsoleCommand extends BaseCommand {
 			return;
 		}
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error.' );
-			return;
-		}
-
 		$format = $assoc_args['format'] ?? 'table';
 		if ( 'json' === $format ) {
 			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );

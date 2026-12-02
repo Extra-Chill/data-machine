@@ -580,9 +580,8 @@ class EventUpdateAbilities {
 
 			if ( $venue_changed ) {
 				$venue_result = $this->updateVenue( $post_id, $requested_venue_id );
-				if ( ! $venue_result['success'] ) {
-					$error            = $venue_result['error'] ?? new \WP_Error( 'event_venue_assignment_failed', (string) ( $venue_result['warning'] ?? 'Failed to assign venue.' ) );
-					$lifecycle_result = $this->updateErrorResult( $post, $error );
+				if ( is_wp_error( $venue_result ) ) {
+					$lifecycle_result = $this->updateErrorResult( $post, $venue_result );
 					return $this->rollbackSourceResult( $post_id, $lifecycle_result );
 				}
 				$updated_fields[] = 'venue';
@@ -784,43 +783,30 @@ class EventUpdateAbilities {
 	 *
 	 * @param int $post_id Event post ID
 	 * @param int $venue_id Venue term ID
-	 * @return array Result with 'success' and optionally 'warning'
+	 * @return array|\WP_Error Venue assignment result or failure.
 	 */
-	private function updateVenue( int $post_id, int $venue_id ): array {
+	private function updateVenue( int $post_id, int $venue_id ): array|\WP_Error {
 		$term = get_term( $venue_id, 'venue' );
 
 		if ( ! $term || is_wp_error( $term ) ) {
-			$error = new \WP_Error(
+			return new \WP_Error(
 				'event_venue_assignment_failed',
 				"Venue ID {$venue_id} was not found.",
 				array(
-					'status'    => 400,
+					'status'    => 404,
 					'retryable' => false,
 				)
-			);
-			return array(
-				'success' => false,
-				'warning' => $error->get_error_message(),
-				'error'   => $error,
 			);
 		}
 
 		$result = wp_set_post_terms( $post_id, array( $venue_id ), 'venue' );
 
 		if ( is_wp_error( $result ) ) {
-			return array(
-				'success' => false,
-				'warning' => 'Failed to assign venue: ' . $result->get_error_message(),
-				'error'   => $result,
-			);
+			return new \WP_Error( $result->get_error_code(), $result->get_error_message(), array( 'status' => 500 ) );
 		}
 
 		if ( false === $result ) {
-			return array(
-				'success' => false,
-				'warning' => 'Failed to assign venue: wp_set_post_terms returned false.',
-				'error'   => new \WP_Error( 'event_venue_assignment_failed', 'wp_set_post_terms returned false.' ),
-			);
+			return new \WP_Error( 'event_venue_assignment_failed', 'wp_set_post_terms returned false.', array( 'status' => 500 ) );
 		}
 
 		return array( 'success' => true );

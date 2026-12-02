@@ -73,7 +73,7 @@ final class DelegatedOperationAbilities {
 					'additionalProperties' => false,
 				),
 				'output_schema'       => $output,
-				'execute_callback'    => array( $this->service, 'submit' ),
+				'execute_callback'    => fn( array $input ) => $this->operationResult( $this->service->submit( $input ) ),
 				'permission_callback' => array( $this, 'checkPermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
@@ -98,12 +98,30 @@ final class DelegatedOperationAbilities {
 						'additionalProperties' => false,
 					),
 					'output_schema'       => $output,
-					'execute_callback'    => array( $this->service, $method ),
+					'execute_callback'    => fn( array $input ) => $this->operationResult( $this->service->$method( $input ) ),
 					'permission_callback' => array( $this, 'checkPermission' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
 		}
+	}
+
+	/** Translate service failures at the ability boundary. */
+	private function operationResult( array $result ): array|\WP_Error {
+		if ( ! empty( $result['success'] ) ) {
+			return $result;
+		}
+
+		$code   = $result['error_code'] ?? 'delegated_operation_failed';
+		$status = match ( $code ) {
+			'delegated_actor_required' => 401,
+			'delegated_operation_not_found' => 404,
+			'delegated_action_unavailable' => 503,
+			'delegated_input_invalid', 'delegated_operation_id_invalid', 'delegated_operation_ref_invalid', 'delegated_operation_conflict', 'delegated_operation_not_cancellable', 'delegated_operation_not_retryable' => 400,
+			default => str_ends_with( $code, '_forbidden' ) ? 403 : 500,
+		};
+
+		return new \WP_Error( $code, $result['error'] ?? 'Delegated operation failed.', array( 'status' => $status, 'retryable' => ! empty( $result['retryable'] ) ) );
 	}
 
 	/** Require identity only; the action owner supplies all downstream authority. */

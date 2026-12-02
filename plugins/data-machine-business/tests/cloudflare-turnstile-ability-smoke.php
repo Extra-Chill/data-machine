@@ -50,6 +50,15 @@ namespace DataMachine\Core {
 }
 
 namespace {
+	class WP_Error {
+		public function __construct( private string $code, private string $message, private array $data ) {}
+		public function get_error_code(): string { return $this->code; }
+		public function get_error_message(): string { return $this->message; }
+		public function get_error_data(): array { return $this->data; }
+	}
+
+	function is_wp_error( $value ): bool { return $value instanceof WP_Error; }
+
 	use DataMachineBusiness\Abilities\Cloudflare\CloudflareTurnstileAbilities;
 	use DataMachine\Core\HttpClient;
 
@@ -101,7 +110,7 @@ namespace {
 	// --- Missing config names the option and never touches HTTP -----------
 	$GLOBALS['options_store'] = array();
 	$result = CloudflareTurnstileAbilities::list_widgets();
-	$assert( false === $result['success'] && str_contains( $result['error'], 'datamachine_cloudflare_config' ), 'missing config names the option in the error message' );
+	$assert( is_wp_error( $result ) && 'cloudflare_not_configured' === $result->get_error_code() && str_contains( $result->get_error_message(), 'datamachine_cloudflare_config' ), 'missing config names the option in the error message' );
 	$assert( empty( HttpClient::$calls ), 'missing config never calls the HTTP layer' );
 
 	// Configure for every remaining scenario.
@@ -147,13 +156,13 @@ namespace {
 	// --- invalid hostnames are rejected before any HTTP call ----------------
 	HttpClient::$calls = array();
 	$invalid_scheme = CloudflareTurnstileAbilities::update_widget_domains( 'sk_a', array( 'https://bad.example.com' ), array(), false );
-	$assert( false === $invalid_scheme['success'] && str_contains( $invalid_scheme['error'], 'Invalid hostname' ), 'rejects a hostname with a scheme' );
+	$assert( is_wp_error( $invalid_scheme ) && 'cloudflare_invalid_hostname' === $invalid_scheme->get_error_code() && str_contains( $invalid_scheme->get_error_message(), 'Invalid hostname' ), 'rejects a hostname with a scheme' );
 
 	$invalid_path = CloudflareTurnstileAbilities::update_widget_domains( 'sk_a', array( 'bad.example.com/path' ), array(), false );
-	$assert( false === $invalid_path['success'] && str_contains( $invalid_path['error'], 'Invalid hostname' ), 'rejects a hostname with a path' );
+	$assert( is_wp_error( $invalid_path ) && 'cloudflare_invalid_hostname' === $invalid_path->get_error_code() && str_contains( $invalid_path->get_error_message(), 'Invalid hostname' ), 'rejects a hostname with a path' );
 
 	$invalid_wildcard = CloudflareTurnstileAbilities::update_widget_domains( 'sk_a', array( '*.example.com' ), array(), false );
-	$assert( false === $invalid_wildcard['success'] && str_contains( $invalid_wildcard['error'], 'Invalid hostname' ), 'rejects a wildcard hostname' );
+	$assert( is_wp_error( $invalid_wildcard ) && 'cloudflare_invalid_hostname' === $invalid_wildcard->get_error_code() && str_contains( $invalid_wildcard->get_error_message(), 'Invalid hostname' ), 'rejects a wildcard hostname' );
 	$assert( empty( HttpClient::$calls ), 'invalid hostnames never reach the HTTP layer' );
 
 	// --- dry run (apply=false) never issues a PUT and preserves name/mode --
@@ -228,7 +237,7 @@ namespace {
 		),
 	);
 	$cf_inband_error = CloudflareTurnstileAbilities::get_widget( 'bad-sitekey' );
-	$assert( false === $cf_inband_error['success'] && 'Invalid sitekey (code 1003)' === $cf_inband_error['error'], 'surfaces an in-band Cloudflare errors[] message with its code' );
+	$assert( is_wp_error( $cf_inband_error ) && 'cloudflare_api_error' === $cf_inband_error->get_error_code() && 'Invalid sitekey (code 1003)' === $cf_inband_error->get_error_message(), 'surfaces an in-band Cloudflare errors[] message with its code' );
 
 	// --- Cloudflare HTTP-level error (403) surfaces errors[] + status code -
 	HttpClient::$calls     = array();
@@ -243,7 +252,7 @@ namespace {
 		),
 	);
 	$auth_error = CloudflareTurnstileAbilities::list_widgets();
-	$assert( false === $auth_error['success'] && 'Authentication error (code 10000)' === $auth_error['error'] && 403 === $auth_error['status_code'], 'surfaces the HTTP-level Cloudflare error body and status code' );
+	$assert( is_wp_error( $auth_error ) && 'cloudflare_request_failed' === $auth_error->get_error_code() && 'Authentication error (code 10000)' === $auth_error->get_error_message() && 403 === $auth_error->get_error_data()['status'], 'surfaces the HTTP-level Cloudflare error body and status code' );
 
 	if ( ! empty( $failures ) ) {
 		fwrite( STDERR, "FAILED: " . count( $failures ) . " Cloudflare Turnstile smoke assertion(s) failed.\n" );

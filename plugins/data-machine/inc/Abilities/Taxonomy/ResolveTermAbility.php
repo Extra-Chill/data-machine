@@ -369,9 +369,9 @@ class ResolveTermAbility {
 	 * @param array  $args       Optional wp_insert_term() args, forwarded only on the create path.
 	 *                           Whitelisted keys: description, parent, slug, alias_of.
 	 * @param bool   $fuzzy      Also match by normalized name before creating. Default false.
-	 * @return array Result with success, term data, or error.
+	 * @return array|\WP_Error Result with success, term data, or error.
 	 */
-	public static function resolve( string $identifier, string $taxonomy, bool $create = false, array $args = array(), bool $fuzzy = false ): array {
+	public static function resolve( string $identifier, string $taxonomy, bool $create = false, array $args = array(), bool $fuzzy = false ): array|\WP_Error {
 		$instance = new self( false );
 		$result   = $instance->execute(
 			array(
@@ -383,12 +383,6 @@ class ResolveTermAbility {
 			)
 		);
 
-		if ( is_wp_error( $result ) ) {
-			return array(
-				'success' => false,
-				'error'   => $result->get_error_message(),
-			);
-		}
 
 		return $result;
 	}
