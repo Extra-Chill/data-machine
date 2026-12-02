@@ -56,8 +56,9 @@ class Calendar {
 	 * links — the client uses `event.id` as the gated ref instead).
 	 * v7 (#3859): data is the only envelope, with structured badges and no empty-state markup.
 	 * v8 (#4073): original listing attribution in `event.source`.
+	 * v9 (#4190): `search` block with zero-result `fallback`, `notice`, and `prelude`.
 	 */
-	const DATA_SCHEMA_VERSION = 8;
+	const DATA_SCHEMA_VERSION = 9;
 
 	/**
 	 * Calendar endpoint implementation
@@ -219,6 +220,11 @@ class Calendar {
 				'future_count' => (int) ( $result['event_counts']['future'] ?? 0 ),
 				'has_past'     => (int) ( $result['event_counts']['past'] ?? 0 ) > 0,
 				'has_future'   => (int) ( $result['event_counts']['future'] ?? 0 ) > 0,
+			),
+			'search'     => array(
+				'fallback' => (bool) ( $result['fallback'] ?? false ),
+				'notice'   => (string) ( $result['search_notice'] ?? '' ),
+				'prelude'  => (string) ( $result['search_prelude'] ?? '' ),
 			),
 		);
 	}

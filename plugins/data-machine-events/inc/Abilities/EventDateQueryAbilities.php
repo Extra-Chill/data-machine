@@ -33,6 +33,7 @@ class EventDateQueryAbilities {
 	private const CAPTURE_COUNT_QUERY_VAR     = '_data_machine_events_capture_count_sql';
 	private const CAPTURE_AGGREGATE_QUERY_VAR = '_data_machine_events_capture_aggregate_sql';
 	private const SEARCH_TERMS_QUERY_VAR      = '_data_machine_events_search_terms';
+	private const SEARCH_TERMS_ONLY_VAR       = '_data_machine_events_search_terms_only';
 	private const MAX_PUBLIC_RESULTS          = 100;
 	private const DEFAULT_PUBLIC_RESULTS      = 50;
 	private const TAXONOMY_CANDIDATE_BATCH    = 100;
@@ -368,12 +369,21 @@ class EventDateQueryAbilities {
 			$query_args['post__not_in'] = $exclude;
 		}
 
-		$search_tt_ids = array();
+		$search_tt_ids      = array();
+		$fallback_search_tt = is_array( $input['search_term_taxonomy_ids'] ?? null )
+			? array_values( array_unique( array_filter( array_map( 'absint', $input['search_term_taxonomy_ids'] ) ) ) )
+			: array();
 		if ( ! empty( $search ) ) {
 			$query_args['s'] = $search;
 
-			// Venue, artist, location (and other event term) names match too.
-			$search_tt_ids = EventSearchTerms::matchingTermTaxonomyIds( (string) $search );
+			if ( ! empty( $fallback_search_tt ) ) {
+				// Zero-result search fallback: match these terms instead of the text.
+				$search_tt_ids                             = $fallback_search_tt;
+				$query_args[ self::SEARCH_TERMS_ONLY_VAR ] = true;
+			} else {
+				// Venue, artist, location (and other event term) names match too.
+				$search_tt_ids = EventSearchTerms::matchingTermTaxonomyIds( (string) $search );
+			}
 			if ( ! empty( $search_tt_ids ) ) {
 				$query_args[ self::SEARCH_TERMS_QUERY_VAR ] = $search_tt_ids;
 			}
@@ -475,6 +485,10 @@ class EventDateQueryAbilities {
 			$tt_ids = $query->get( self::SEARCH_TERMS_QUERY_VAR );
 			if ( empty( $tt_ids ) || ! is_array( $tt_ids ) || ! is_string( $search_sql ) ) {
 				return $search_sql;
+			}
+
+			if ( $query->get( self::SEARCH_TERMS_ONLY_VAR ) ) {
+				return EventSearchTerms::restrictSearchSql( $search_sql, $tt_ids, $wpdb->posts, $wpdb->term_relationships );
 			}
 
 			return EventSearchTerms::widenSearchSql( $search_sql, $tt_ids, $wpdb->posts, $wpdb->term_relationships );

@@ -134,6 +134,18 @@ class CalendarAbilities {
 									'future' => array( 'type' => 'integer' ),
 								),
 							),
+							'fallback'          => array(
+								'type'        => 'boolean',
+								'description' => 'True when a zero-result search was answered by the data_machine_events_search_fallback_term_ids filter.',
+							),
+							'search_notice'     => array(
+								'type'        => 'string',
+								'description' => 'Plain-text notice shown above fallback results (empty unless fallback).',
+							),
+							'search_prelude'    => array(
+								'type'        => 'string',
+								'description' => 'Sanitized HTML from the data_machine_events_search_prelude filter (empty without a search).',
+							),
 							'html'              => array(
 								'type'       => 'object',
 								'properties' => array(
@@ -167,7 +179,7 @@ class CalendarAbilities {
 		$include_html = $input['include_html'] ?? true;
 		$include_gaps = $input['include_gaps'] ?? true;
 
-		$search_query    = $input['event_search'] ?? '';
+		$search_query    = is_scalar( $input['event_search'] ?? '' ) ? trim( (string) ( $input['event_search'] ?? '' ) ) : '';
 		$user_date_start = $input['date_start'] ?? '';
 		$user_date_end   = $input['date_end'] ?? '';
 		$tax_filters     = is_array( $input['tax_filter'] ?? null ) ? $input['tax_filter'] : array();
@@ -244,7 +256,68 @@ class CalendarAbilities {
 			'scope_token'        => sanitize_text_field( $input['scope_token'] ?? '' ),
 		);
 
-		$date_data         = self::get_unique_event_dates( $base_params );
+		$date_data = self::get_unique_event_dates( $base_params );
+
+		// Zero-result search fallback: a consumer may resolve the search to
+		// terms (e.g. a misspelled artist or venue name). The fallback slice
+		// keeps every other constraint and replaces only the free-text match.
+		$search_context = array();
+		$fallback       = false;
+		if ( '' !== $search_query ) {
+			$search_context = array(
+				'scope'            => is_string( $scope ) ? $scope : '',
+				'past'             => $show_past,
+				'date_start'       => (string) $user_date_start,
+				'date_end'         => (string) $user_date_end,
+				'month'            => $month_input,
+				'tax_filters'      => $tax_filters,
+				'venue_tier'       => $venue_tier,
+				'archive_taxonomy' => $archive_taxonomy,
+				'archive_term_id'  => $archive_term_id,
+				'geo'              => ( ! empty( $base_params['geo_lat'] ) && ! empty( $base_params['geo_lng'] ) )
+					? array(
+						'lat'    => (float) $base_params['geo_lat'],
+						'lng'    => (float) $base_params['geo_lng'],
+						'radius' => (float) $base_params['geo_radius'],
+						'unit'   => (string) $base_params['geo_radius_unit'],
+					)
+					: array(),
+				'scope_token'      => $base_params['scope_token'],
+			);
+
+			if ( 0 === (int) $date_data['total_events'] ) {
+				/**
+				 * Resolve a zero-result calendar search to fallback terms.
+				 *
+				 * Fires once per calendar request, only when the search is
+				 * non-empty and matched no events. Returned term_taxonomy_ids
+				 * replace the free-text match; all other filters still apply.
+				 * Return values must be deterministic for a given search and
+				 * context because calendar responses are cached.
+				 *
+				 * @param int[]  $tt_ids  term_taxonomy_ids to match. Default empty (no fallback).
+				 * @param string $search  The search string.
+				 * @param array  $context Other active query args: scope, past, date_start,
+				 *                        date_end, month, tax_filters, venue_tier,
+				 *                        archive_taxonomy, archive_term_id, geo, scope_token.
+				 */
+				$fallback_tt_ids = (array) apply_filters( 'data_machine_events_search_fallback_term_ids', array(), $search_query, $search_context );
+				$fallback_tt_ids = array_values( array_unique( array_filter( array_map( 'absint', $fallback_tt_ids ) ) ) );
+				sort( $fallback_tt_ids, SORT_NUMERIC );
+
+				if ( ! empty( $fallback_tt_ids ) ) {
+					$fallback_params                             = $base_params;
+					$fallback_params['search_term_taxonomy_ids'] = $fallback_tt_ids;
+					$fallback_data                               = self::get_unique_event_dates( $fallback_params );
+					if ( $fallback_data['total_events'] > 0 ) {
+						$base_params = $fallback_params;
+						$date_data   = $fallback_data;
+						$fallback    = true;
+					}
+				}
+			}
+		}
+
 		$unique_dates      = $date_data['dates'];
 		$total_event_count = $date_data['total_events'];
 		$events_per_date   = $date_data['events_per_date'];
@@ -395,6 +468,41 @@ class CalendarAbilities {
 			$gaps_detected = DateGrouper::detect_time_gaps( $paged_date_groups );
 		}
 
+		$search_notice  = '';
+		$search_prelude = '';
+		if ( '' !== $search_query ) {
+			$search_context['total']    = (int) $total_event_count;
+			$search_context['fallback'] = $fallback;
+
+			if ( $fallback ) {
+				/**
+				 * Filter the plain-text notice shown above fallback search results.
+				 *
+				 * @param string $notice  Notice text. Escaped on output.
+				 * @param string $search  The search string.
+				 * @param array  $context Search context, including total and fallback.
+				 */
+				$search_notice = (string) apply_filters(
+					'data_machine_events_search_fallback_notice',
+					__( 'No exact matches, showing close results.', 'data-machine-events' ),
+					$search_query,
+					$search_context
+				);
+			}
+
+			/**
+			 * Filter HTML rendered with every non-empty calendar search.
+			 *
+			 * Output appears above the results, or inside the empty state
+			 * when nothing matched, and is sanitized with wp_kses_post().
+			 *
+			 * @param string $html    Prelude HTML. Default empty.
+			 * @param string $search  The search string.
+			 * @param array  $context Search context plus total (int) and fallback (bool).
+			 */
+			$search_prelude = wp_kses_post( (string) apply_filters( 'data_machine_events_search_prelude', '', $search_query, $search_context ) );
+		}
+
 		$result = array(
 			'paged_date_groups' => $this->serializeDateGroups( $paged_date_groups ),
 			// #318: raw (un-serialized) date groups exposed for in-process
@@ -419,6 +527,9 @@ class CalendarAbilities {
 				'future' => $event_counts['future'],
 			),
 			'deferred_dates'    => $deferred_dates,
+			'fallback'          => $fallback,
+			'search_notice'     => $search_notice,
+			'search_prelude'    => $search_prelude,
 		);
 
 		if ( $include_html ) {
@@ -435,7 +546,9 @@ class CalendarAbilities {
 				$total_event_count,
 				$event_counts,
 				$deferred_dates,
-				$events_per_date
+				$events_per_date,
+				$search_notice,
+				$search_prelude
 			);
 		}
 
@@ -553,7 +666,9 @@ class CalendarAbilities {
 	 * @param int   $total_event_count Total events across all pages
 	 * @param array $event_counts Past/future counts
 	 * @param array $deferred_dates Dates to render as deferred shells
-	 * @param array $events_per_date Event counts per date for deferred shells
+	 * @param array  $events_per_date Event counts per date for deferred shells
+	 * @param string $search_notice   Plain-text fallback notice (empty when none)
+	 * @param string $search_prelude  Sanitized search prelude HTML (empty when none)
 	 * @return array HTML strings for each component
 	 */
 	private function renderHtml(
@@ -568,9 +683,19 @@ class CalendarAbilities {
 		int $total_event_count,
 		array $event_counts,
 		array $deferred_dates = array(),
-		array $events_per_date = array()
+		array $events_per_date = array(),
+		string $search_notice = '',
+		string $search_prelude = ''
 	): array {
-		$events_html = EventRenderer::render_date_groups( $paged_date_groups, $gaps_detected, $include_gaps, $deferred_dates, $events_per_date );
+		$events_html = EventRenderer::render_date_groups(
+			$paged_date_groups,
+			$gaps_detected,
+			$include_gaps,
+			$deferred_dates,
+			$events_per_date,
+			$search_notice,
+			$search_prelude
+		);
 
 		$pagination_html = PaginationRenderer::render_pagination( $current_page, $max_pages, $show_past );
 
@@ -741,6 +866,10 @@ class CalendarAbilities {
 			'order'       => ! empty( $params['show_past'] ) ? 'DESC' : 'ASC',
 			'scope_token' => $params['scope_token'] ?? '',
 		);
+
+		if ( ! empty( $params['search_term_taxonomy_ids'] ) ) {
+			$ability_input['search_term_taxonomy_ids'] = $params['search_term_taxonomy_ids'];
+		}
 
 		if ( ! empty( $params['date_start'] ) || ! empty( $params['date_end'] ) ) {
 			$ability_input['date_start'] = $params['date_start'] ?? '';

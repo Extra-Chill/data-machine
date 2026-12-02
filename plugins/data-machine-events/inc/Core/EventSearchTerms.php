@@ -217,4 +217,33 @@ class EventSearchTerms {
 
 		return " AND ( {$text} OR {$posts}.ID IN ( SELECT object_id FROM {$relations} WHERE term_taxonomy_id IN ({$in}) ) ) {$password}";
 	}
+
+	/**
+	 * Replace WordPress search SQL with a term-membership match.
+	 *
+	 * Used by the zero-result search fallback: events qualify by belonging to
+	 * one of the given terms instead of matching the free text. The anonymous
+	 * post-password guard WordPress appends to search SQL is preserved.
+	 *
+	 * @param string $search_sql The WHERE fragment produced by WP_Query::parse_search().
+	 * @param int[]  $tt_ids     term_taxonomy_ids events must belong to.
+	 * @param string $posts      Posts table name.
+	 * @param string $relations  Term relationships table name.
+	 * @return string
+	 */
+	public static function restrictSearchSql( string $search_sql, array $tt_ids, string $posts, string $relations ): string {
+		$tt_ids = array_values( array_unique( array_filter( array_map( 'intval', $tt_ids ) ) ) );
+		if ( empty( $tt_ids ) ) {
+			return $search_sql;
+		}
+
+		$password = '';
+		if ( preg_match( '/\s+AND\s+\(' . preg_quote( $posts, '/' ) . "\.post_password = ''\)\s*$/", $search_sql, $m ) ) {
+			$password = $m[0];
+		}
+
+		$in = implode( ',', $tt_ids );
+
+		return " AND {$posts}.ID IN ( SELECT object_id FROM {$relations} WHERE term_taxonomy_id IN ({$in}) ) {$password}";
+	}
 }

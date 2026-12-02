@@ -299,6 +299,16 @@ export interface CalendarDataNavigation {
 	has_future: boolean;
 }
 
+/** Search fallback state and consumer prelude for the current query. */
+export interface CalendarDataSearch {
+	/** True when a zero-result search was answered by fallback terms. */
+	fallback: boolean;
+	/** Plain-text notice shown above fallback results; empty otherwise. */
+	notice: string;
+	/** Server-sanitized (wp_kses_post) prelude HTML; empty without a search. */
+	prelude: string;
+}
+
 /** Full data-only response envelope. */
 export interface CalendarDataResponse {
 	success: boolean;
@@ -308,6 +318,7 @@ export interface CalendarDataResponse {
 	pagination: CalendarDataPagination;
 	counter: CalendarDataCounter;
 	navigation: CalendarDataNavigation;
+	search?: CalendarDataSearch;
 }
 
 export interface FilterResponse {
