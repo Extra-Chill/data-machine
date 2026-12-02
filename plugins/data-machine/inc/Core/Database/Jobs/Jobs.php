@@ -1584,42 +1584,6 @@ class Jobs extends BaseRepository {
 	}
 
 	/**
-	 * Get all jobs for pipeline deletion impact analysis.
-	 */
-	public function get_jobs_for_pipeline( int $pipeline_id ): array {
-		if ( $pipeline_id <= 0 ) {
-			return array();
-		}
-
-		$db_flows = new \DataMachine\Core\Database\Flows\Flows();
-
-		$flows = $db_flows->get_flows_for_pipeline( $pipeline_id );
-		if ( empty( $flows ) ) {
-			return array();
-		}
-
-		$all_jobs = array();
-		foreach ( $flows as $flow ) {
-			$flow_id   = $flow['flow_id'];
-			$flow_jobs = $this->get_jobs_for_flow( $flow_id );
-			$all_jobs  = array_merge( $all_jobs, $flow_jobs );
-		}
-
-		if ( ! empty( $all_jobs ) ) {
-			usort(
-				$all_jobs,
-				function ( $a, $b ) {
-					$time_a = is_array( $a ) ? $a['created_at'] : $a->created_at;
-					$time_b = is_array( $b ) ? $b['created_at'] : $b->created_at;
-					return strcmp( $time_b, $time_a ); // DESC order
-				}
-			);
-		}
-
-		return $all_jobs;
-	}
-
-	/**
 	 * Get all jobs for a flow.
 	 *
 	 * @param int|string $flow_id Flow ID or 'direct'

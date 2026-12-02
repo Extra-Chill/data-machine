@@ -62,7 +62,6 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\FlowStep\GetFlowStepsAbility();
 		new \DataMachine\Abilities\FlowStep\UpdateFlowStepAbility();
 		new \DataMachine\Abilities\FlowStep\ConfigureFlowStepsAbility();
-		new \DataMachine\Abilities\FlowStep\ValidateFlowStepsConfigAbility();
 		new \DataMachine\Abilities\Job\GetJobsAbility();
 		new \DataMachine\Abilities\Job\GetRunArtifactsAbility();
 		new \DataMachine\Abilities\Job\HydrateJobArtifactAbility();
@@ -86,7 +85,6 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\Pipeline\DeletePipelineAbility();
 		new \DataMachine\Abilities\Pipeline\DuplicatePipelineAbility();
 		new \DataMachine\Abilities\Pipeline\ImportExportAbility();
-		new \DataMachine\Abilities\Pipeline\PipelineConfigurationAbilities();
 		new \DataMachine\Abilities\Pipeline\PipelineMemoryFilesAbility();
 		new \DataMachine\Abilities\PipelineStepAbilities();
 		new \DataMachine\Abilities\DuplicateCheck\DuplicateCheckAbility();
@@ -106,9 +104,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\Media\MediaAbilities();
 		new \DataMachine\Abilities\SEO\MetaDescriptionAbilities();
 		new \DataMachine\Abilities\Media\ImageTemplateAbilities();
-		new \DataMachine\Abilities\AgentCallAbilities();
-		new \DataMachine\Abilities\AgentRemoteCallAbilities();
-		new \DataMachine\Abilities\Runtime\RuntimeTaskAbility();
+		new \DataMachine\Abilities\AgentCall\AgentCallAbility();
 		new \DataMachine\Abilities\Taxonomy\ResolveTermAbility();
 		new \DataMachine\Abilities\Taxonomy\MergeTermMetaAbility();
 		new \DataMachine\Abilities\Taxonomy\GetTaxonomyTermsAbility();

@@ -372,23 +372,6 @@ class OptionLeaseStore {
 	}
 
 	/**
-	 * Delete a stale lease when present.
-	 */
-	public static function cleanupStale(
-		string $option_name,
-		int $ttl,
-		?int $now = null,
-		?callable $is_stale = null
-	): bool {
-		$snapshot = self::snapshot( $option_name, $ttl, $now, $is_stale );
-		if ( 'stale' !== $snapshot['status'] ) {
-			return false;
-		}
-
-		return delete_option( $option_name );
-	}
-
-	/**
 	 * Build the option name for a numbered scope slot.
 	 */
 	public static function slotOptionName( string $prefix, string $scope, int $slot ): string {

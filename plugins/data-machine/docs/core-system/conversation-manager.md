@@ -43,49 +43,6 @@ $message = ConversationManager::buildConversationMessage('user', 'Create a pipel
 
 ---
 
-### Tool Call Formatting
-
-#### formatToolCallMessage()
-
-Format tool call as conversation message with turn tracking.
-
-**Signature**:
-```php
-public static function formatToolCallMessage(
-    string $tool_name,
-    array $tool_parameters,
-    int $turn_count
-): array
-```
-
-**Parameters**:
-- `$tool_name` (string) - Tool identifier (e.g., `local_search`, `wordpress_publish`)
-- `$tool_parameters` (array) - Tool call parameters
-- `$turn_count` (int) - Current conversation turn (0 = no turn display)
-
-**Returns**: Formatted assistant message with tool call details
-
-**Message Format**:
-```
-AI ACTION (Turn {$turn_count}): Executing {Tool Display Name} with parameters: key: value, key2: value2
-```
-
-**Parameter Truncation**: String values over 50 characters are truncated to `50...`
-
-**Example**:
-```php
-$message = ConversationManager::formatToolCallMessage(
-    'local_search',
-    ['query' => 'WordPress best practices', 'num_results' => 5],
-    1
-);
-// Returns: ['role' => 'assistant', 'content' => 'AI ACTION (Turn 1): Executing Local Search with parameters: query: WordPress best practices, num_results: 5']
-```
-
-**Integration**: Used by AIConversationLoop during multi-turn conversation execution
-
----
-
 ### Tool Result Formatting
 
 #### formatToolResultMessage()
@@ -213,37 +170,6 @@ add_filter('datamachine_tool_success_message', function($message, $tool_name, $r
 
 ---
 
-#### generateFailureMessage()
-
-Generate standardized failure message.
-
-**Signature**:
-```php
-public static function generateFailureMessage(string $tool_name, string $error_message): string
-```
-
-**Parameters**:
-- `$tool_name` (string) - Tool identifier
-- `$error_message` (string) - Error details
-
-**Returns**: Formatted failure message with guidance
-
-**Format**:
-```
-TOOL FAILED: {Tool Display Name} execution failed - {error_message}. Please review the error and adjust your approach if needed.
-```
-
-**Example**:
-```php
-$message = ConversationManager::generateFailureMessage(
-    'local_search',
-    'Search index unavailable'
-);
-// Returns: "TOOL FAILED: Local Search execution failed - Search index unavailable. Please review the error and adjust your approach if needed."
-```
-
----
-
 ### Duplicate Tool Call Detection
 
 #### validateToolCall()
@@ -299,85 +225,40 @@ $validation2 = ConversationManager::validateToolCall(
 
 ---
 
-#### extractToolCallFromMessage()
+#### duplicateToolCallError()
 
-Extract tool call details from a conversation message.
-
-**Signature**:
-```php
-public static function extractToolCallFromMessage(array $message): ?array
-```
-
-**Parameters**:
-- `$message` (array) - Conversation message to parse
-
-**Returns**: Array with `tool_name` and `parameters` keys, or null if not a tool call message
-
-**Recognition Pattern**: Messages matching `AI ACTION (Turn N): Executing {Tool} with parameters: ...`
-
-**Parameter Parsing**:
-- Splits on `, ` delimiter
-- Parses `key: value` pairs
-- JSON-decodes values where possible
-- Handles truncated values (appends `_truncated_{timestamp}` to prevent false duplicates)
-
-**Example**:
-```php
-$message = [
-    'role' => 'assistant',
-    'content' => 'AI ACTION (Turn 1): Executing Local Search with parameters: query: WordPress, num_results: 5'
-];
-
-$extracted = ConversationManager::extractToolCallFromMessage($message);
-// Returns: [
-//     'tool_name' => 'local_search',
-//     'parameters' => ['query' => 'WordPress', 'num_results' => 5]
-// ]
-```
-
-**Usage**: Internal utility for duplicate detection
-
----
-
-#### generateDuplicateToolCallMessage()
-
-Generate a tool-result message for duplicate tool call prevention. The
-correction message is **mode-aware** so the AI receives continuation guidance
-appropriate to the current execution mode.
+Return the correction text sent to the AI when a duplicate tool call is
+rejected. The text is **mode-aware** so the AI receives continuation guidance
+appropriate to the current execution mode. The conversation loop places it in
+the `error` field of the rejected tool result.
 
 **Signature**:
 ```php
-public static function generateDuplicateToolCallMessage(
+public static function duplicateToolCallError(
     string $tool_name,
-    int $turn_count = 0,
     string $mode = 'system'
-): array
+): string
 ```
 
 **Parameters**:
 - `$tool_name` (string) - Tool name that was duplicated
-- `$turn_count` (int) - Current conversation turn (0 = no turn display)
 - `$mode` (string) - Execution mode (`'system'`, `'pipeline'`, `'bridge'`, ...). Defaults to `'system'`.
 
-**Returns**: Formatted tool-result envelope (`success: false`, `error: <mode-shaped guidance>`)
+**Returns**: Mode-shaped correction text
 
 **Mode behavior**:
 - `'system'` (default) — instructs the AI to **end the conversation**. The tool's success IS the answer.
-- `'pipeline'` — instructs the AI to **call the publish handler tool now** to complete the step. Pipeline conversations have downstream work after the duplicated tool call.
+- `'pipeline'` — instructs the AI to **move on to the next required pipeline action**. Pipeline conversations have downstream work after the duplicated tool call.
 - `'bridge'` — instructs the AI to **continue its response to the user** using the result it already has.
 - Unknown modes fall back to system semantics.
 
 **Example**:
 ```php
 // System: AI is told the task is done.
-$msg = ConversationManager::generateDuplicateToolCallMessage('local_search');
+$error = ConversationManager::duplicateToolCallError('local_search');
 
-// Pipeline: AI is told to move on to the publish handler.
-$msg = ConversationManager::generateDuplicateToolCallMessage(
-    'local_search',
-    $turn_count,
-    'pipeline'
-);
+// Pipeline: AI is told to move on to the next pipeline action.
+$error = ConversationManager::duplicateToolCallError('local_search', 'pipeline');
 ```
 
 **Background**: see [data-machine #1441](https://github.com/Extra-Chill/data-machine/issues/1441) — end-the-conversation guidance was previously emitted for every mode, which caused pipeline AI steps to silently end mid-conversation after a duplicate tool call instead of finishing the publish step.
@@ -389,24 +270,19 @@ $msg = ConversationManager::generateDuplicateToolCallMessage(
 ### AIConversationLoop Integration
 
 AIConversationLoop uses ConversationManager for:
-- **Tool Call Messages**: Format each tool call with turn tracking
 - **Tool Result Messages**: Format tool execution results with success/failure details
 - **Duplicate Detection**: Validate tool calls before execution to prevent infinite loops
 
 **Conversation Flow**:
 ```php
-// 1. Format tool call message
-$tool_call_msg = ConversationManager::formatToolCallMessage($tool_name, $params, $turn_count);
-$conversation[] = $tool_call_msg;
-
-// 2. Execute tool via ToolExecutor
+// 1. Execute tool via ToolExecutor
 $result = ToolExecutor::executeTool(...);
 
-// 3. Format tool result message
+// 2. Format tool result message
 $result_msg = ConversationManager::formatToolResultMessage($tool_name, $result, $params, $is_handler_tool, $turn_count);
 $conversation[] = $result_msg;
 
-// 4. Validate next tool call for duplicates
+// 3. Validate next tool call for duplicates
 $validation = ConversationManager::validateToolCall($next_tool, $next_params, $conversation);
 if ($validation['is_duplicate']) {
     $conversation[] = ConversationManager::buildConversationMessage('user', $validation['message']);
@@ -486,17 +362,10 @@ $directive = ConversationManager::buildConversationMessage('system', 'You are a 
 ### Tool Call Workflow
 
 ```php
-// 1. Format tool call
-$tool_call = ConversationManager::formatToolCallMessage(
-    'wordpress_publish',
-    ['title' => 'My Post', 'content' => 'Post content'],
-    1
-);
-
-// 2. Execute tool (via ToolExecutor)
+// 1. Execute tool (via ToolExecutor)
 $result = ToolExecutor::executeTool(...);
 
-// 3. Format result
+// 2. Format result
 $result_msg = ConversationManager::formatToolResultMessage(
     'wordpress_publish',
     $result,

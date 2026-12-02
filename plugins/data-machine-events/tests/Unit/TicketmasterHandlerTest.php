@@ -510,7 +510,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 				}
 			}
 			$this->assertNotNull( $packet, 'Target packet must be present alongside the decoy claim.' );
-			$this->assertTrue( StepLifecycleHandler::handleInlineContinuation( $job_id, array( 'step_type' => 'event_import' ), $packet_arrays ) );
+			$this->assertTrue( StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'event_import' ), $packet_arrays, true )['success'] );
 			$disposition_id = $packet['metadata'][ ProcessedItems::DISPOSITION_ID_METADATA_KEY ];
 			$tool           = new FetchItemDispositionTool();
 			$wrong          = $tool->handle_tool_call(
@@ -558,7 +558,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 			$packets = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( array( $this->ticketmasterEvent( $item_id, 'Failed Event' ) ) ) ) ) )
 				->get_fetch_data( 1, $this->handlerConfig( '32.7765,-79.9311', $step_type . '-failure-fetch' ), (string) $job_id );
 			$packet  = $packets[0]->addTo( array() )[0];
-			$this->assertTrue( StepLifecycleHandler::handleInlineContinuation( $job_id, array( 'step_type' => 'event_import' ), array( $packet ) ) );
+			$this->assertTrue( StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'event_import' ), array( $packet ), true )['success'] );
 			$this->assertTrue( StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => $step_type ), array(), false )['success'] );
 			$this->assertFalse( ( new ProcessedItems() )->has_active_claim( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $item_id ) );
 			$this->assertNull( ( new TrackedItems() )->get( TicketmasterSourceIdentity::TRACK_NAMESPACE, $item_id ) );

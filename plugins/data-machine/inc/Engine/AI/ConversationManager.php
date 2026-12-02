@@ -54,98 +54,6 @@ class ConversationManager {
 	}
 
 	/**
-	 * Build multi-modal content blocks from text and attachments.
-	 *
-	 * Takes a text message and an array of attachment metadata, and produces
-	 * the content block array format expected by AI providers.
-	 *
-	 * @since 0.53.0
-	 *
-	 * @param string $text        The text portion of the message.
-	 * @param array  $attachments Array of attachment metadata, each with:
-	 *                            - url (string)        Required. Public URL of the media.
-	 *                            - file_path (string)   Optional. Local filesystem path (preferred for Anthropic file uploads).
-	 *                            - mime_type (string)   Optional. MIME type (auto-detected from URL if omitted).
-	 *                            - type (string)        Optional. 'image', 'video', or 'file'. Auto-detected from mime_type.
-	 *                            - media_id (int)       Optional. WordPress attachment ID.
-	 *                            - filename (string)    Optional. Original filename.
-	 * @return array Content blocks array suitable for buildConversationMessage().
-	 */
-	public static function buildMultiModalContent( string $text, array $attachments ): array {
-		$content_blocks = array();
-
-		// Text block first.
-		if ( '' !== $text ) {
-			$content_blocks[] = array(
-				'type' => 'text',
-				'text' => $text,
-			);
-		}
-
-		foreach ( $attachments as $attachment ) {
-			$url       = $attachment['url'] ?? '';
-			$file_path = $attachment['file_path'] ?? '';
-			$mime_type = $attachment['mime_type'] ?? '';
-
-			// Skip empty attachments.
-			if ( empty( $url ) && empty( $file_path ) ) {
-				continue;
-			}
-
-			// Auto-detect MIME type from file path if available.
-			if ( empty( $mime_type ) && ! empty( $file_path ) && file_exists( $file_path ) ) {
-				$mime_type = mime_content_type( $file_path );
-			}
-
-			// Prefer local file path for providers that support direct file upload (Anthropic).
-			if ( ! empty( $file_path ) && file_exists( $file_path ) ) {
-				$content_blocks[] = array(
-					'type'      => 'file',
-					'file_path' => $file_path,
-					'mime_type' => $mime_type,
-				);
-			} elseif ( ! empty( $url ) ) {
-				// Fall back to URL-based image reference.
-				$content_blocks[] = array(
-					'type'      => 'image_url',
-					'image_url' => array( 'url' => $url ),
-				);
-			}
-		}
-
-		return $content_blocks;
-	}
-
-	/**
-	 * Format tool call as conversation message with turn tracking.
-	 *
-	 * @param string $tool_name Tool identifier
-	 * @param array  $tool_parameters Tool call parameters
-	 * @param int    $turn_count Current conversation turn (0 = no turn display)
-	 * @return array Formatted assistant message
-	 */
-	public static function formatToolCallMessage( string $tool_name, array $tool_parameters, int $turn_count ): array {
-		$tool_display = ucwords( str_replace( '_', ' ', $tool_name ) );
-		$message      = "AI ACTION (Turn {$turn_count}): Executing {$tool_display}";
-
-		if ( ! empty( $tool_parameters ) ) {
-			$params_str = array();
-			foreach ( $tool_parameters as $key => $value ) {
-				$params_str[] = "{$key}: " . ( is_string( $value ) ? $value : wp_json_encode( $value ) );
-			}
-			$message .= ' with parameters: ' . implode( ', ', $params_str );
-		}
-
-		return WP_Agent_Message::toolCall(
-			$message,
-			$tool_name,
-			$tool_parameters,
-			$turn_count,
-			array( 'timestamp' => gmdate( 'c' ) )
-		);
-	}
-
-	/**
 	 * Format tool execution result as conversation message.
 	 *
 	 * @param string $tool_name Tool identifier
@@ -401,18 +309,6 @@ class ConversationManager {
 	}
 
 	/**
-	 * Generate standardized failure message.
-	 *
-	 * @param string $tool_name Tool identifier
-	 * @param string $error_message Error details
-	 * @return string Formatted failure message
-	 */
-	public static function generateFailureMessage( string $tool_name, string $error_message ): string {
-		$tool_display = ucwords( str_replace( '_', ' ', $tool_name ) );
-		return "TOOL FAILED: {$tool_display} execution failed - {$error_message}. Please review the error and adjust your approach if needed.";
-	}
-
-	/**
 	 * Validate if a tool call is a duplicate of any previous tool call in the conversation.
 	 *
 	 * Scans the ENTIRE conversation history (not just the most recent tool call)
@@ -515,96 +411,6 @@ class ConversationManager {
 	}
 
 	/**
-	 * Extract tool call details from a conversation message.
-	 *
-	 * Prefer metadata when available.
-	 *
-	 * @param array $message Conversation message
-	 * @return array|null Tool call details or null if not a tool call message
-	 */
-	public static function extractToolCallFromMessage( array $message ): ?array {
-		$envelope = WP_Agent_Message::normalize( $message );
-
-		if ( WP_Agent_Message::TYPE_TOOL_CALL === $envelope['type'] ) {
-			$tool_name  = $envelope['payload']['tool_name'] ?? null;
-			$parameters = $envelope['payload']['parameters'] ?? null;
-
-			if ( is_string( $tool_name ) && is_array( $parameters ) ) {
-				return array(
-					'tool_name'  => $tool_name,
-					'parameters' => $parameters,
-				);
-			}
-		}
-
-		if ( 'assistant' !== $envelope['role'] || ! isset( $envelope['content'] ) ) {
-			return null;
-		}
-
-		$content = $envelope['content'];
-
-		if ( ! preg_match( '/AI ACTION \(Turn \d+\): Executing (.+?)(?: with parameters: (.+))?$/', $content, $matches ) ) {
-			return null;
-		}
-
-		$tool_display_name = trim( $matches[1] );
-		$tool_name         = strtolower( str_replace( ' ', '_', $tool_display_name ) );
-
-		$parameters = array();
-		if ( isset( $matches[2] ) && ! empty( $matches[2] ) ) {
-			$params_string = $matches[2];
-
-			$param_pairs = explode( ', ', $params_string );
-			foreach ( $param_pairs as $pair ) {
-				if ( strpos( $pair, ': ' ) !== false ) {
-					list($key, $value) = explode( ': ', $pair, 2 );
-					$key               = trim( $key );
-					$value             = trim( $value );
-
-					$decoded = json_decode( $value, true );
-					if ( json_last_error() === JSON_ERROR_NONE ) {
-						$parameters[ $key ] = $decoded;
-					} else {
-						$parameters[ $key ] = $value;
-					}
-				}
-			}
-		}
-
-		return array(
-			'tool_name'  => $tool_name,
-			'parameters' => $parameters,
-		);
-	}
-
-	/**
-	 * Generate a tool result message for duplicate tool call prevention.
-	 *
-	 * The correction message is mode-aware. System-mode (and unknown-mode)
-	 * conversations end after a duplicate (the tool's result IS the answer),
-	 * but pipeline-mode conversations still have downstream work — typically a
-	 * publish handler tool — so the AI must be told to keep going. Bridge mode
-	 * continues the response since the conversation is with a remote user.
-	 *
-	 * @param string $tool_name  Tool name that was duplicated
-	 * @param int    $turn_count Current conversation turn
-	 * @param string $mode       Execution mode ('system', 'pipeline', 'bridge', ...). Defaults to 'system'.
-	 * @return array Formatted tool result message
-	 */
-	public static function generateDuplicateToolCallMessage(
-		string $tool_name,
-		int $turn_count = 0,
-		string $mode = 'system'
-	): array {
-		$tool_result = array(
-			'success' => false,
-			'error'   => self::buildDuplicateToolCallError( $tool_name, $mode ),
-		);
-
-		return self::formatToolResultMessage( $tool_name, $tool_result, array(), false, $turn_count );
-	}
-
-	/**
 	 * Return the mode-appropriate duplicate tool-call correction text.
 	 *
 	 * @param string $tool_name Tool name that was duplicated.
@@ -632,46 +438,5 @@ class ConversationManager {
 			default:
 				return "DUPLICATE REJECTED: You already called {$tool_name} with these exact parameters earlier in this conversation and it succeeded. Do NOT call it again. Do NOT call skip_item about this. The task is done — end the conversation.";
 		}
-	}
-
-	/**
-	 * Build a standard media entry for tool results.
-	 *
-	 * Tools that produce media (images, videos) should include a 'media'
-	 * array in their result using this format. The frontend detects media
-	 * entries in tool result metadata and renders them inline.
-	 *
-	 * Usage in a tool:
-	 *
-	 *     return [
-	 *         'success' => true,
-	 *         'media'   => [
-	 *             ConversationManager::buildMediaEntry( 'image', $url, $alt_text ),
-	 *         ],
-	 *     ];
-	 *
-	 * @since 0.53.0
-	 *
-	 * @param string $type     Media type: 'image', 'video', or 'file'.
-	 * @param string $url      Public URL of the media.
-	 * @param string $alt      Alt text or description.
-	 * @param int    $media_id Optional WordPress attachment ID.
-	 * @return array Standard media entry.
-	 */
-	public static function buildMediaEntry( string $type, string $url, string $alt = '', int $media_id = 0 ): array {
-		$entry = array(
-			'type' => $type,
-			'url'  => $url,
-		);
-
-		if ( '' !== $alt ) {
-			$entry['alt'] = $alt;
-		}
-
-		if ( $media_id > 0 ) {
-			$entry['media_id'] = $media_id;
-		}
-
-		return $entry;
 	}
 }

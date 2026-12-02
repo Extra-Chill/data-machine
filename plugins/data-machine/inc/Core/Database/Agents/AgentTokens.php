@@ -313,16 +313,6 @@ class AgentTokens extends BaseRepository implements \WP_Agent_Token_Store {
 	}
 
 	/**
-	 * Count tokens for an agent.
-	 *
-	 * @param int $agent_id Agent ID.
-	 * @return int Token count.
-	 */
-	public function count_tokens( int $agent_id ): int {
-		return $this->count_rows( 'agent_id = %d', array( $agent_id ) );
-	}
-
-	/**
 	 * Convert a persisted token row into the Agents API token contract.
 	 *
 	 * @param array<string,mixed> $row Database row.

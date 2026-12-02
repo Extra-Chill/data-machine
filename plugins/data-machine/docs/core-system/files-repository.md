@@ -59,7 +59,6 @@ $stored_path = $storage->store_file($source_path, $filename, $context);
 - `get_all_files($context)`: List files for a flow
 - `delete_file($filename, $context)`: Delete a stored file
 - `store_data_packet($data, $job_id, $context)`: Persist step data for a job
-- `retrieve_data_packet($reference)`: Read a persisted data packet
 
 ### FileCleanup
 

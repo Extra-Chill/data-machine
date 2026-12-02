@@ -88,7 +88,6 @@ abstract protected function executeFetch(array $config, ExecutionContext $contex
 - `$context->getJobId()` - Returns `?string`
 - `$context->isItemProcessed($id)` - Check deduplication (always false in direct mode)
 - `$context->isItemClaimed($id)` - Check whether another in-flight run already claimed the item (always false in direct/standalone modes)
-- `$context->claimItemForProcessing($id)` - Atomically claim an item for this job (successful no-op in direct/standalone modes)
 - `$context->markItemProcessed($id)` - Mark item processed (no-op in direct/standalone modes)
 - `$context->log($level, $message, $extra)` - Contextual logging
 - `$context->storeEngineData($data)` - Store data for downstream steps

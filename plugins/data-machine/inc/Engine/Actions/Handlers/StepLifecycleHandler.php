@@ -27,29 +27,6 @@ class StepLifecycleHandler {
 	private static array $pending_processed_metrics = array();
 
 	/**
-	 * Seed lifecycle context before an inline continuation.
-	 *
-	 * @param int   $job_id           Job ID.
-	 * @param array $flow_step_config Current flow step configuration.
-	 * @param array $routed_packets   Packets routed to the next step.
-	 */
-	public static function handleInlineContinuation( int $job_id, array $flow_step_config, array $routed_packets ): bool {
-		if ( self::isSourceIngestionStep( (string) ( $flow_step_config['step_type'] ?? '' ) ) ) {
-			$existing = ProcessedItems::disposition_claims( \datamachine_get_engine_data( $job_id ) );
-			$routed   = array();
-			foreach ( $routed_packets as $packet ) {
-				$metadata = is_array( $packet['metadata'] ?? null ) ? $packet['metadata'] : array();
-				$routed   = array_replace( $routed, ProcessedItems::disposition_claims( $metadata ) );
-			}
-			if ( array_keys( $existing ) === array_keys( $routed ) ) {
-				return true;
-			}
-			return self::reconcileStepOutput( $job_id, $flow_step_config, $routed_packets, true )['success'];
-		}
-		return true;
-	}
-
-	/**
 	 * Reconcile engine-owned claims against exact packet dispositions.
 	 *
 	 * @return array{success:bool,handled:bool,retained:int,completed:int,released:int,omitted:int,explicit:int,routing:array}

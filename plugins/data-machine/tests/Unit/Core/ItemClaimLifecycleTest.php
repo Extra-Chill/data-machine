@@ -576,40 +576,6 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$this->assertNull( $this->tracked->get( self::NAMESPACE, 'cancel-mixed-owned' ) );
 	}
 
-	public function test_gated_inline_continuation_completes_every_claim(): void {
-		$job_id = $this->createJobWithClaim( array(), true );
-		$first  = $this->claim( 'inline-success-a', $job_id, 'revision-a' );
-		$second = $this->claim( 'inline-success-b', $job_id, 'revision-b' );
-
-		StepLifecycleHandler::handleInlineContinuation(
-			$job_id,
-			array( 'step_type' => 'fetch' ),
-			array( $this->packet( $first ), $this->packet( $second ) )
-		);
-		$engine = datamachine_get_engine_data( $job_id );
-		$this->assertCount( 2, $engine[ ProcessedItems::CLAIMS_METADATA_KEY ] );
-
-		StepLifecycleHandler::handleCompleted( $job_id, $engine );
-		$this->assertSame( 'revision-a', $this->tracked->get( self::NAMESPACE, 'inline-success-a' )['source_revision'] );
-		$this->assertSame( 'revision-b', $this->tracked->get( self::NAMESPACE, 'inline-success-b' )['source_revision'] );
-	}
-
-	public function test_gated_inline_continuation_failure_releases_every_claim(): void {
-		$job_id = $this->createJobWithClaim( array(), true );
-		$first  = $this->claim( 'inline-failure-a', $job_id, 'revision-a' );
-		$second = $this->claim( 'inline-failure-b', $job_id, 'revision-b' );
-
-		StepLifecycleHandler::handleInlineContinuation(
-			$job_id,
-			array( 'step_type' => 'fetch' ),
-			array( $this->packet( $first ), $this->packet( $second ) )
-		);
-		StepLifecycleHandler::handleFailed( $job_id );
-
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'inline-failure-a' ) );
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'inline-failure-b' ) );
-	}
-
 	public function test_successful_terminal_completion_persists_tracked_revision(): void {
 		$job_id = $this->createJobWithClaim( array(), true );
 		$claim  = $this->claim( 'success-id', $job_id, 'success-revision' );

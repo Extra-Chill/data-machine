@@ -14,7 +14,7 @@ This audit records which gated abilities have proven frontend-lite consumers. On
 | AI diagnostics | `datamachine/inspect-ai-request` | Diagnostic/admin surface. No frontend-lite consumer found. | Keep gated. |
 | Files | Agent, flow, and scaffold file abilities | Agent/runtime file management. No frontend-lite consumer found. | Keep gated. |
 | Flow | `datamachine/get-flows`, `datamachine/create-flow`, `datamachine/update-flow`, `datamachine/delete-flow`, `datamachine/duplicate-flow`, `datamachine/pause-flow`, `datamachine/resume-flow`, queue/config/webhook flow abilities | Local Data Machine consumers are REST/CLI/tests. Issue #2303 noted Extra Chill Events references to `create-flow`, but those are REST-shaped ability classes rather than page-render helpers. | Keep gated. |
-| Flow steps | `datamachine/get-flow-steps`, `datamachine/update-flow-step`, `datamachine/configure-flow-steps`, `datamachine/validate-flow-steps-config` | Flow-builder/API surface. No frontend-lite consumer found. | Keep gated. |
+| Flow steps | `datamachine/get-flow-steps`, `datamachine/update-flow-step`, `datamachine/configure-flow-steps` | Flow-builder/API surface. No frontend-lite consumer found. | Keep gated. |
 | Jobs | `datamachine/get-jobs`, `datamachine/delete-jobs`, `datamachine/execute-workflow`, `datamachine/flow-health`, `datamachine/problem-flows`, `datamachine/recover-stuck-jobs`, `datamachine/jobs-summary`, `datamachine/run-metrics`, `datamachine/fail-job`, `datamachine/retry-job` | Local Data Machine consumers are CLI, REST, cron, admin, or tests. Issue #2303 noted Extra Chill Events references to `execute-workflow`, but those are REST-shaped ability classes rather than page-render helpers. | Keep gated. |
 | Logs | `datamachine/write-to-log`, `datamachine/clear-logs`, `datamachine/read-logs`, `datamachine/get-log-metadata`, `datamachine/read-debug-log` | Runtime diagnostics/admin surface. No frontend-lite consumer found. | Keep gated. |
 | Post queries | `datamachine/query-posts`, `datamachine/list-posts` | Admin/runtime query surface. No frontend-lite consumer found. | Keep gated. |
@@ -31,7 +31,7 @@ This audit records which gated abilities have proven frontend-lite consumers. On
 | Media | `datamachine/generate-alt-text`, `datamachine/diagnose-alt-text`, image generation, media upload/validation/video metadata | Admin/pipeline media surface. No frontend-lite consumer found. | Keep gated. |
 | Image templates | `datamachine/render-image-template`, `datamachine/list-image-templates` | Proven frontend-lite consumers: Extra Chill OG-card and event-roundup generation. | Already hoisted by #2291. |
 | SEO | Meta-description abilities | Pipeline/admin SEO surface. No frontend-lite consumer found. | Keep gated. |
-| Agent calls | `datamachine/agent-call`, `datamachine/agent-remote-call` | Agent/runtime surface. No frontend-lite consumer found. | Keep gated. |
+| Agent calls | `datamachine/agent-call` | Agent/runtime surface. No frontend-lite consumer found. | Keep gated. |
 | Taxonomy | Resolve, merge meta, get/create/update/delete term abilities | Admin/pipeline taxonomy surface. No frontend-lite consumer found. | Keep gated. |
 | Agent identity and tokens | Agent CRUD/import/export/access/token abilities | Admin/agent management surface. No frontend-lite consumer found. | Keep gated. |
 | Agent memory and daily memory | Agent memory and daily memory read/write/list/search/delete abilities | Agent runtime surface. No frontend-lite consumer found. | Keep gated. |

@@ -103,22 +103,6 @@ class SectionRegistry {
 	}
 
 	/**
-	 * Deregister a section from a composable file.
-	 *
-	 * @since 0.66.0
-	 *
-	 * @param string $filename Target composable filename.
-	 * @param string $slug     Section identifier to remove.
-	 * @return void
-	 */
-	public static function deregister( string $filename, string $slug ): void {
-		$filename = sanitize_file_name( $filename );
-		$slug     = sanitize_key( $slug );
-
-		WP_Agent_Context_Section_Registry::unregister( MemoryFileRegistry::context_slug_for_filename( $filename ), $slug );
-	}
-
-	/**
 	 * Get all sections for a composable file, sorted by priority.
 	 *
 	 * @since 0.66.0
@@ -258,29 +242,6 @@ class SectionRegistry {
 		}
 
 		return ! empty( WP_Agent_Context_Section_Registry::get_sections( MemoryFileRegistry::context_slug_for_filename( $filename ) ) );
-	}
-
-	/**
-	 * Get all filenames that have registered sections.
-	 *
-	 * @since 0.66.0
-	 *
-	 * @return string[]
-	 */
-	public static function get_filenames(): array {
-		self::ensure_action_fired();
-
-		$context_slugs = WP_Agent_Context_Section_Registry::get_context_slugs();
-		if ( empty( $context_slugs ) ) {
-			return array();
-		}
-
-		return array_values( array_filter(
-			MemoryFileRegistry::get_filenames(),
-			static function ( string $filename ) use ( $context_slugs ): bool {
-				return in_array( MemoryFileRegistry::context_slug_for_filename( $filename ), $context_slugs, true );
-			}
-		) );
 	}
 
 	/**

@@ -110,7 +110,6 @@ foreach ( array(
 	'FlowStep\\GetFlowStepsAbility',
 	'FlowStep\\UpdateFlowStepAbility',
 	'FlowStep\\ConfigureFlowStepsAbility',
-	'FlowStep\\ValidateFlowStepsConfigAbility',
 	'Job\\GetJobsAbility',
 	'Job\\GetRunArtifactsAbility',
 	'Job\\HydrateJobArtifactAbility',

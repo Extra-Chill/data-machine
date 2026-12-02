@@ -221,15 +221,6 @@ class TaxonomyHandler {
 		return $parameters;
 	}
 
-	/**
-	 * Get system taxonomies excluded from Data Machine processing.
-	 *
-	 * @return array System taxonomy names
-	 */
-	public static function getSystemTaxonomies(): array {
-		return self::SYSTEM_TAXONOMIES;
-	}
-
 	public static function shouldSkipTaxonomy( string $taxonomy_name ): bool {
 		return in_array( $taxonomy_name, self::SYSTEM_TAXONOMIES, true );
 	}

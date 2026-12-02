@@ -61,7 +61,6 @@ $daily = new DailyMemory(user_id: 0, agent_id: 42);
 | Method | Description |
 |--------|-------------|
 | `list_all()` | List all daily files grouped by month. Returns `{months: {'2026/03': ['01', '16'], '2026/02': ['15', '24', '25']}}` (newest first). |
-| `list_months()` | List just the month keys (e.g. `['2026/03', '2026/02']`). |
 | `search(string $query, ?string $from, ?string $to, int $context_lines)` | Case-insensitive substring search across all daily files. Returns up to 50 matches with surrounding context lines. Optional date range filtering. |
 
 ### Path Helpers
@@ -70,7 +69,6 @@ $daily = new DailyMemory(user_id: 0, agent_id: 42);
 |--------|-------------|
 | `get_base_path()` | Base directory for daily files (e.g. `agents/{slug}/daily`). |
 | `get_file_path(string $year, string $month, string $day)` | Full file path for a specific date. |
-| `get_today_path()` | Full file path for today (UTC). |
 | `parse_date(string $date)` | Static. Parse `YYYY-MM-DD` into `{year, month, day}` components. Returns null if invalid. |
 
 ## DailyMemoryTask

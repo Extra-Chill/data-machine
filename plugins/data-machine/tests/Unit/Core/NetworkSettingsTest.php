@@ -63,13 +63,13 @@ class NetworkSettingsTest extends WP_UnitTestCase {
 	public function test_update_ignores_non_network_keys(): void {
 		NetworkSettings::update( array(
 			'default_provider'  => 'openai',
-			'site_context_enabled' => true, // not a network key
+			'daily_memory_enabled' => true, // not a network key
 		) );
 
 		NetworkSettings::clearCache();
 
 		$this->assertSame( 'openai', NetworkSettings::get( 'default_provider' ) );
-		$this->assertNull( NetworkSettings::get( 'site_context_enabled' ) );
+		$this->assertNull( NetworkSettings::get( 'daily_memory_enabled' ) );
 	}
 
 	public function test_update_merges_with_existing(): void {
@@ -93,7 +93,7 @@ class NetworkSettingsTest extends WP_UnitTestCase {
 		$this->assertTrue( NetworkSettings::isNetworkKey( 'default_model' ) );
 		$this->assertTrue( NetworkSettings::isNetworkKey( 'mode_models' ) );
 		$this->assertFalse( NetworkSettings::isNetworkKey( 'disabled_tools' ) );
-		$this->assertFalse( NetworkSettings::isNetworkKey( 'site_context_enabled' ) );
+		$this->assertFalse( NetworkSettings::isNetworkKey( 'daily_memory_enabled' ) );
 	}
 
 	public function test_data_stored_via_site_option(): void {

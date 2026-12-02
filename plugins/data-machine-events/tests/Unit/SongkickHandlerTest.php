@@ -345,8 +345,18 @@ class SongkickHandlerTest extends EventUpsertTestCase {
 	}
 
 	private function releaseClaims( array $ids ): void {
+		global $wpdb;
 		foreach ( $ids as $id ) {
-			( new ProcessedItems() )->release_claim( $this->flow_step_id, Songkick::HANDLER, $id );
+			$wpdb->delete(
+				$wpdb->prefix . ProcessedItems::TABLE_NAME,
+				array(
+					'flow_step_id'    => $this->flow_step_id,
+					'source_type'     => Songkick::HANDLER,
+					'item_identifier' => $id,
+					'status'          => ProcessedItems::STATUS_CLAIMED,
+				),
+				array( '%s', '%s', '%s', '%s' )
+			);
 		}
 	}
 

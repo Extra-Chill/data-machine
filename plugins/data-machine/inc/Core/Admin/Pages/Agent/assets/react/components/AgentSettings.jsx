@@ -25,7 +25,6 @@ const EMPTY_FORM = {
 	default_provider: '',
 	default_model: '',
 	mode_models: {},
-	site_context_enabled: false,
 	max_turns: 0,
 };
 
@@ -52,8 +51,6 @@ const AgentSettings = () => {
 				default_provider: data.settings.default_provider || '',
 				default_model: data.settings.default_model || '',
 				mode_models: data.settings.mode_models || {},
-				site_context_enabled:
-					data.settings.site_context_enabled ?? false,
 				max_turns: data.settings.max_turns ?? maxTurnsDefault,
 			} );
 			setHasChanges( false );
@@ -222,36 +219,6 @@ const AgentSettings = () => {
 							</td>
 						</tr>
 					) }
-
-					<tr>
-						<th scope="row">Provide site context to AI modes</th>
-						<td>
-							<fieldset>
-								<label htmlFor="site_context_enabled">
-									<input
-										type="checkbox"
-										id="site_context_enabled"
-										checked={
-											form.data.site_context_enabled
-										}
-										onChange={ ( e ) =>
-											updateField(
-												'site_context_enabled',
-												e.target.checked
-											)
-										}
-									/>
-									Include WordPress site context in AI
-									requests
-								</label>
-								<p className="description">
-									Automatically provides site information
-									(post types, taxonomies, user stats) to AI
-									requests for better context awareness.
-								</p>
-							</fieldset>
-						</td>
-					</tr>
 
 					<tr>
 						<th scope="row">

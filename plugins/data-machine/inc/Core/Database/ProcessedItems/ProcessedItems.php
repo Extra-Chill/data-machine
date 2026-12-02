@@ -246,7 +246,6 @@ class ProcessedItems extends BaseRepository {
 		return count( $persisted ) === count( self::disposition_claims( $container ) );
 	}
 
-
 	/**
 	 * Checks if a specific item has already been processed for a given flow step and source type.
 	 *
@@ -994,26 +993,6 @@ class ProcessedItems extends BaseRepository {
 			array_slice( $where_format, 0, -1 )
 		);
 		return false === $redeferred ? false : (int) $redeferred + (int) $deleted;
-	}
-
-	/**
-	 * Release an in-flight claim so failed downstream work can retry later.
-	 *
-	 * @param string $flow_step_id    Flow step ID.
-	 * @param string $source_type     Source type.
-	 * @param string $item_identifier Unique item identifier.
-	 * @return int|false Number of rows released, or false on error.
-	 */
-	public function release_claim( string $flow_step_id, string $source_type, string $item_identifier ): int|false {
-		return $this->release_claimed_rows(
-			array(
-				'flow_step_id'    => $flow_step_id,
-				'source_type'     => $source_type,
-				'item_identifier' => $item_identifier,
-				'status'          => self::STATUS_CLAIMED,
-			),
-			array( '%s', '%s', '%s', '%s' )
-		);
 	}
 
 	/**

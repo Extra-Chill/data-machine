@@ -105,18 +105,6 @@ class SelectionMode {
 	}
 
 	/**
-	 * Get default mode options with translatable labels.
-	 *
-	 * @return array Mode options with 'skip' and 'ai_decides'.
-	 */
-	public static function getDefaultModeOptions(): array {
-		return array(
-			self::SKIP       => esc_html__( 'Skip', 'data-machine' ),
-			self::AI_DECIDES => esc_html__( 'AI Decides', 'data-machine' ),
-		);
-	}
-
-	/**
 	 * Sanitize a selection value.
 	 *
 	 * If the value is a reserved mode (skip/ai_decides), returns it directly.
@@ -144,42 +132,5 @@ class SelectionMode {
 		$validated = $validate_callback( $value );
 
 		return null !== $validated ? $validated : $default_value;
-	}
-
-	/**
-	 * Process a list of selectable fields using the three-mode pattern.
-	 *
-	 * Iterates through fields, detects each mode, and calls the appropriate
-	 * handler callback. Skips fields in SKIP mode automatically.
-	 *
-	 * @param array    $fields          Array of field_key => raw_selection_value.
-	 * @param callable $ai_callback     Called for AI_DECIDES fields: fn(string $field_key) → mixed|null.
-	 * @param callable $preset_callback Called for PRE_SELECTED fields: fn(string $field_key, mixed $value) → mixed|null.
-	 * @return array Results keyed by field_key (only non-null results included).
-	 */
-	public static function processFields( array $fields, callable $ai_callback, callable $preset_callback ): array {
-		$results = array();
-
-		foreach ( $fields as $field_key => $value ) {
-			$mode = self::detect( $value );
-
-			if ( self::SKIP === $mode ) {
-				continue;
-			}
-
-			$result = null;
-
-			if ( self::AI_DECIDES === $mode ) {
-				$result = $ai_callback( $field_key );
-			} elseif ( self::PRE_SELECTED === $mode ) {
-				$result = $preset_callback( $field_key, $value );
-			}
-
-			if ( null !== $result ) {
-				$results[ $field_key ] = $result;
-			}
-		}
-
-		return $results;
 	}
 }

@@ -76,20 +76,6 @@ function datamachine_register_handler_filters() {
 		10,
 		3
 	);
-
-	/**
-	 * Base implementation for handler settings display with smart label defaults.
-	 * Priority 5 allows handlers to override at higher priorities.
-	 */
-	add_filter(
-		'datamachine_get_handler_settings_display',
-		function ( $default_value, $flow_step_id, $step_type ) {
-			$service = new \DataMachine\Core\Steps\Settings\SettingsDisplayService();
-			return $service->getDisplaySettings( $flow_step_id, $step_type );
-		},
-		5,
-		3
-	);
 }
 
 datamachine_register_handler_filters();
