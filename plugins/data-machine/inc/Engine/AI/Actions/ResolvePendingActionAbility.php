@@ -195,19 +195,6 @@ class ResolvePendingActionAbility {
 			);
 		}
 
-		$scope_input = $input;
-		if ( ! empty( $input['context']['operator_wide'] ) ) {
-			$scope_input['operator_wide'] = true;
-		}
-		// Operator intent never grants permission by itself; scope checks can_manage().
-		if ( ! PendingActionScope::can_access_payload( $payload, $scope_input ) ) {
-			return array(
-				'success'   => false,
-				'error'     => 'You do not have permission to resolve this pending action.',
-				'action_id' => $action_id,
-			);
-		}
-
 		$kind             = (string) ( $payload['kind'] ?? '' );
 		$user_id          = $actor->acting_user_id;
 		$apply_input      = isset( $payload['apply_input'] ) && is_array( $payload['apply_input'] ) ? $payload['apply_input'] : array();
@@ -223,7 +210,23 @@ class ResolvePendingActionAbility {
 		} elseif ( WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI === $actor->request_context ) {
 			$resolver_context['resolution_transport'] = 'cli';
 		}
-		$pending_action = PendingActionStore::get_action( $action_id );
+
+		$resolver_type = self::resolverType( $actor );
+		$grant         = self::canResolveWithGrant( $payload, $decision, $resolver_type, $resolver, $resolver_payload, $resolver_context );
+
+		$scope_input = $input;
+		if ( ! empty( $resolver_context['operator_wide'] ) ) {
+			$scope_input['operator_wide'] = true;
+		}
+		// A matching machine grant delegates ownership, not workspace, session, or operator-wide access.
+		$delegated = '' !== $kind && true === $grant && in_array( $resolver_type, array( 'agent', 'system_task' ), true );
+		if ( ! PendingActionScope::can_access_payload( $payload, $scope_input, $delegated ) ) {
+			return array(
+				'success'   => false,
+				'error'     => 'You do not have permission to resolve this pending action.',
+				'action_id' => $action_id,
+			);
+		}
 
 		if ( '' === $kind ) {
 			PendingActionStore::delete( $action_id );
@@ -234,9 +237,6 @@ class ResolvePendingActionAbility {
 			);
 		}
 
-		$handlers = self::getKindHandlers();
-		$handler  = $handlers[ $kind ] ?? null;
-		$grant    = self::canResolveWithGrant( $payload, $decision, $actor, $resolver, $resolver_payload, $resolver_context );
 		if ( is_wp_error( $grant ) ) {
 			return array(
 				'success'   => false,
@@ -255,6 +255,8 @@ class ResolvePendingActionAbility {
 			);
 		}
 
+		$handlers = self::getKindHandlers();
+		$handler  = $handlers[ $kind ] ?? null;
 		if ( ! is_array( $handler ) || empty( $handler['apply'] ) || ! self::isApplyHandler( $handler['apply'] ) ) {
 			// No handler registered — can't apply, but reject is still safe.
 			if ( $decision->is_rejected() ) {
@@ -280,6 +282,7 @@ class ResolvePendingActionAbility {
 		}
 
 		// Optional permission hook per kind.
+		$pending_action   = PendingActionStore::get_action( $action_id );
 		$contract_allowed = self::canResolveWithHandlerContract( $handler, $pending_action, $decision, $resolver_payload, $resolver_context );
 		if ( is_wp_error( $contract_allowed ) ) {
 			return array(
@@ -551,8 +554,7 @@ class ResolvePendingActionAbility {
 	 *
 	 * @return bool|\WP_Error True when allowed, false when denied.
 	 */
-	private static function canResolveWithGrant( array $payload, WP_Agent_Approval_Decision $decision, WP_Agent_Resolution_Actor $actor, string $resolver, array $resolver_payload, array $resolver_context ) {
-		$resolver_type = self::resolverType( $actor );
+	private static function canResolveWithGrant( array $payload, WP_Agent_Approval_Decision $decision, string $resolver_type, string $resolver, array $resolver_payload, array $resolver_context ) {
 		if ( in_array( $resolver_type, array( 'user', 'signed_url' ), true ) ) {
 			return true;
 		}

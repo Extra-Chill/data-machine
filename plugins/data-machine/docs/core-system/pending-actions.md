@@ -96,11 +96,13 @@ Sources:
 
 ### Resolver grants
 
-Grants are an additional gate, not a substitute for scope checks or
-`can_resolve`. In `ResolvePendingActionAbility::canResolveWithGrant()`, human
-`user:` resolvers and verified signed-URL resolution pass the grant gate by
-default. Agent and system resolutions require a matching **stored grant**;
-an agent cannot approve its own staged request merely because it staged it.
+A matching stored grant lets agent and system resolvers act outside the
+creator and staging-agent scope, including for guest-created actions. It does
+not waive workspace or session scope, operator-wide permission checks, or
+`can_resolve`, and does not change inspection access. Human `user:` resolvers
+and verified signed-URL resolutions pass the grant gate by default but still
+need scope access. An agent cannot approve its own staged request merely
+because it staged it.
 
 Resolver classification comes from the authenticated actor, not ability input.
 Agent tokens use the `agent` grant type (their audit ID is normally `token:<id>`),
