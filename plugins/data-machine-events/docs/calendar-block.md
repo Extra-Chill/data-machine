@@ -15,6 +15,15 @@ The Calendar block renders a Carousel List of events with progressive enhancemen
 - `inc/Blocks/Calendar/Taxonomy_Helper.php` builds hierarchical term data and counts for each template, while `Taxonomy_Badges` renders badge markup that respects `data_machine_events_badge_wrapper_classes`, `data_machine_events_badge_classes`, and `data_machine_events_more_info_button_classes` filters.
 - The filter modal uses taxonomy helpers to surface dynamic dependencies, counts, and active state indicators before handing control to the filter modal module.
 
+## Search Fallback & Prelude
+
+Calendar search exposes two generic extension points, applied once in `CalendarAbilities::executeGetCalendarPage()` so the initial server render and the REST response behave the same:
+
+- `data_machine_events_search_fallback_term_ids` resolves a search that matched zero events to `term_taxonomy_id`s. The query re-runs once matching events in those terms instead of the free text (other filters unchanged). When that finds events, the result is marked `fallback` and `data-machine-events-search-notice` renders above the results with "No exact matches, showing close results." (override with `data_machine_events_search_fallback_notice`).
+- `data_machine_events_search_prelude` adds sanitized HTML for every non-empty search, rendered as `data-machine-events-search-prelude` above the results, or inside `data-machine-events-no-events` below "No events found." when nothing matched.
+
+See the [integration API](integration-api.md#calendar-block-filters) for signatures and `$context` keys.
+
 ## REST API Support
 
 - `GET /wp-json/datamachine/v1/events/calendar`: Returns [structured calendar data](calendar-data-schema.md) for frontend rendering. It accepts `event_search`, `date_start`, `date_end`, `tax_filter` (object), `archive_taxonomy`, `archive_term_id`, `paged`, `past`, and `month`.

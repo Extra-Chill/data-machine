@@ -28,6 +28,7 @@ export function renderCalendarResponse(
 		return;
 	}
 	const fragment = document.createDocumentFragment();
+	const prelude = renderSearchPrelude( data.search?.prelude ?? '' );
 	const events = new Map(
 		data.events.map( ( event ) => [ event.id, event ] )
 	);
@@ -56,8 +57,20 @@ export function renderCalendarResponse(
 			'data-machine-events'
 		);
 		action.append( today );
-		empty.append( message, action );
+		empty.append( message );
+		if ( prelude ) {
+			empty.append( prelude );
+		}
+		empty.append( action );
 		fragment.append( empty );
+	} else {
+		if ( prelude ) {
+			fragment.prepend( prelude );
+		}
+		const notice = renderSearchNotice( data.search?.notice ?? '' );
+		if ( notice ) {
+			fragment.prepend( notice );
+		}
 	}
 
 	// Tear down initial-render observers once. REST cards are complete nodes,
@@ -100,6 +113,30 @@ export function renderCalendarResponse(
 		}
 		initLoadMore( calendar, data.pagination );
 	}
+}
+
+function renderSearchNotice( notice: string ): HTMLElement | null {
+	if ( ! notice ) {
+		return null;
+	}
+	const node = document.createElement( 'div' );
+	node.className = 'data-machine-events-search-notice';
+	node.setAttribute( 'role', 'status' );
+	const text = document.createElement( 'p' );
+	text.textContent = notice;
+	node.append( text );
+	return node;
+}
+
+function renderSearchPrelude( prelude: string ): HTMLElement | null {
+	if ( ! prelude ) {
+		return null;
+	}
+	// Sanitized server-side with wp_kses_post(), matching the PHP render path.
+	const node = document.createElement( 'div' );
+	node.className = 'data-machine-events-search-prelude';
+	node.innerHTML = prelude;
+	return node;
 }
 
 function replaceRegion(

@@ -117,6 +117,11 @@ class CalendarCache {
 			'next_transition' => $live_upcoming ? self::next_upcoming_transition() : '',
 		);
 
+		// Zero-result search fallback slices match terms, not the search text.
+		if ( ! empty( $params['search_term_taxonomy_ids'] ) ) {
+			$key_data['search_term_taxonomy_ids'] = array_values( array_map( 'intval', (array) $params['search_term_taxonomy_ids'] ) );
+		}
+
 		$cache_prefix = ! empty( $params['show_past'] ) ? self::PAST_PREFIX : self::PREFIX;
 		if ( self::PAST_PREFIX === $cache_prefix ) {
 			$key_data['past_bucket'] = self::past_time_bucket();
