@@ -862,9 +862,9 @@ class WakeBriefingTask extends SystemTask {
 	 *
 	 * Two distinct conditions, each at most one terse line:
 	 *
-	 * 1. Undecryptable stored credentials: values carrying the encryption
-	 *    envelope that fail to decrypt under the current key — i.e. the key
-	 *    protecting them changed and they are unrecoverable as stored. One
+	 * 1. Undecryptable stored credentials: envelopes encrypted under another
+	 *    key or missing the key fingerprint, and secret fields stored without
+	 *    encryption. Reads withhold all of them. One
 	 *    grouped line naming providers and counts ONLY; no secret material,
 	 *    ciphertext, or credential value ever appears in the output.
 	 * 2. AUTH_KEY/AUTH_SALT not defined in wp-config.php: core then keys
@@ -873,7 +873,7 @@ class WakeBriefingTask extends SystemTask {
 	 *    shortly after first detection so a permanent condition does not
 	 *    become permanent noise.
 	 *
-	 * Cheap — one option read plus one bounded decrypt probe per stored
+	 * Cheap — one option read and a fingerprint comparison per stored
 	 * envelope — and makes no outbound requests. Fail-soft: no lines when the
 	 * audit cannot run.
 	 *
@@ -896,7 +896,7 @@ class WakeBriefingTask extends SystemTask {
 			}
 
 			$signals[] = sprintf(
-				'⚠ **Credentials** — %d stored credential(s) cannot be decrypted (%s); encryption key changed. Re-authenticate.',
+				'⚠ **Credentials** — %d stored credential(s) cannot be decrypted (%s); encryption key changed or value not encrypted. Re-authenticate.',
 				array_sum( $failures ),
 				implode( ', ', $parts )
 			);

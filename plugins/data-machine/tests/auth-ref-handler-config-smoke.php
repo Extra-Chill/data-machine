@@ -97,6 +97,12 @@ if ( ! function_exists( 'update_site_option' ) ) {
 	}
 }
 
+if ( ! function_exists( 'wp_salt' ) ) {
+	function wp_salt( string $scheme = 'auth' ): string {
+		return 'auth-ref-smoke-' . $scheme;
+	}
+}
+
 require_once __DIR__ . '/smoke-bootstrap.php';
 
 use DataMachine\Abilities\AuthAbilities;
@@ -146,16 +152,15 @@ HandlerAbilities::clearCache();
 AuthAbilities::clearCache();
 AuthRefHandlerConfig::register();
 
-$GLOBALS['auth_ref_smoke_options']['datamachine_auth_data'] = array(
-	'email_imap' => array(
-		'config' => array(
-			'imap_host'       => 'imap.example.test',
-			'imap_port'       => 993,
-			'imap_encryption' => 'ssl',
-			'imap_user'       => 'reader@example.test',
-			'imap_password'   => 'super-secret-app-password',
-		),
-	),
+$GLOBALS['auth_ref_smoke_options']['datamachine_auth_data'] = array();
+( new EmailAuth() )->save_config(
+	array(
+		'imap_host'       => 'imap.example.test',
+		'imap_port'       => 993,
+		'imap_encryption' => 'ssl',
+		'imap_user'       => 'reader@example.test',
+		'imap_password'   => 'super-secret-app-password',
+	)
 );
 
 echo "\n[1] Export rewrite strips secrets and inserts auth_ref\n";

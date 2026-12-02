@@ -179,12 +179,12 @@ $raw = get_site_option( 'datamachine_auth_data', array() );
 smoke_assert( 'agent account stored under agent principal', isset( $raw['example']['principals']['agent:303']['account'] ) );
 
 echo "\n[3] policy context explicitly opts into site fallback\n";
-$GLOBALS['datamachine_auth_scope_options']['datamachine_auth_data']['legacy']['account'] = array( 'access_token' => 'legacy-token' );
 $legacy = new class() extends DataMachine\Core\OAuth\BaseAuthProvider {
 	public function __construct() { parent::__construct( 'legacy' ); }
 	public function get_config_fields(): array { return array(); }
 	public function is_authenticated(): bool { return ! empty( $this->get_account()['access_token'] ); }
 };
+$legacy->save_site_account( array( 'access_token' => 'legacy-token' ) );
 smoke_assert( 'named user lookup does not fall back to legacy account', null === $legacy->get_account_for_user( 404 ) );
 smoke_assert( 'policy context lookup falls back to legacy account', 'legacy-token' === $legacy->get_account_for_policy_context( array( 'user_id' => 404 ) )['access_token'] );
 
