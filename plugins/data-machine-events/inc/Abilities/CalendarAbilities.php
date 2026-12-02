@@ -266,7 +266,7 @@ class CalendarAbilities {
 		if ( '' !== $search_query ) {
 			$search_context = array(
 				'scope'            => is_string( $scope ) ? $scope : '',
-				'past'             => $show_past,
+				'past'             => $past_view,
 				'date_start'       => (string) $user_date_start,
 				'date_end'         => (string) $user_date_end,
 				'month'            => $month_input,
