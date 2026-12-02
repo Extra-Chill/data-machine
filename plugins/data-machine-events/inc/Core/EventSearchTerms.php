@@ -26,7 +26,11 @@ class EventSearchTerms {
 	/** Shortest normalized search that may match term names. */
 	public const MIN_NEEDLE_LENGTH = 3;
 
-	/** Candidate rows read from the term table per search. */
+	/** Typo matching is limited to normalized needles of 5–64 characters. */
+	private const MIN_FUZZY_LENGTH = 5;
+	private const MAX_FUZZY_LENGTH = 64;
+
+	/** Candidate row cap for strict search and for the shared fuzzy pool. */
 	public const MAX_CANDIDATES = 5000;
 
 	/** Matched terms applied to one search, most-used first. */
@@ -203,6 +207,149 @@ class EventSearchTerms {
 		wp_cache_set( $cache_key, $ids, self::CACHE_GROUP, 10 * MINUTE_IN_SECONDS );
 
 		return $ids;
+	}
+
+	/**
+	 * Resolve a zero-result search to close event term names, best matches first.
+	 *
+	 * @param string $search Raw search string.
+	 * @return int[] term_taxonomy_ids.
+	 */
+	public static function fuzzyTermTaxonomyIds( string $search ): array {
+		$needle = self::needle( $search );
+		$length = strlen( $needle );
+		if ( $length < self::MIN_FUZZY_LENGTH || $length > self::MAX_FUZZY_LENGTH ) {
+			return array();
+		}
+
+		$taxonomies = array_values( array_unique( self::taxonomies() ) );
+		if ( empty( $taxonomies ) ) {
+			return array();
+		}
+		sort( $taxonomies, SORT_STRING );
+		$pool_key   = 'fuzzy-pool-' . md5( implode( ',', $taxonomies ) . '|' . wp_cache_get_last_changed( 'terms' ) );
+		$result_key = $pool_key . '-' . md5( $needle );
+		$cached     = wp_cache_get( $result_key, self::CACHE_GROUP );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$matches = array();
+		foreach ( self::fuzzyCandidates( $taxonomies, $pool_key ) as list( $id, $name, $count ) ) {
+			$distance = self::typoDistance( $name, $needle );
+			if ( null !== $distance ) {
+				$matches[] = array( $distance, -1 * (int) $count, (int) $id );
+			}
+		}
+		sort( $matches ); // Distance, then usage (descending), then ID for stable ties.
+		$ids = array_column( array_slice( $matches, 0, self::MAX_MATCHES ), 2 );
+		wp_cache_set( $result_key, $ids, self::CACHE_GROUP, 10 * MINUTE_IN_SECONDS );
+
+		return $ids;
+	}
+
+	/**
+	 * Share one bounded pool across misspellings, independent of the needle.
+	 *
+	 * Use the taxonomy index rather than a leading-wildcard scan of all term
+	 * names. Divide the budget across taxonomies so a large taxonomy cannot
+	 * crowd out a small one. Terms beyond a taxonomy's share are strict-only.
+	 *
+	 * @param string[] $taxonomies Sorted taxonomy names.
+	 * @param string   $cache_key   Pool key including the terms cache generation.
+	 * @return array Candidate rows: term taxonomy ID, name, and usage count.
+	 */
+	private static function fuzzyCandidates( array $taxonomies, string $cache_key ): array {
+		global $wpdb;
+
+		$cached = wp_cache_get( $cache_key, self::CACHE_GROUP );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$rows  = array();
+		$share = intdiv( self::MAX_CANDIDATES, count( $taxonomies ) );
+		$extra = self::MAX_CANDIDATES % count( $taxonomies );
+		foreach ( $taxonomies as $index => $taxonomy ) {
+			$limit = $share + ( $index < $extra ? 1 : 0 );
+			if ( 0 === $limit ) {
+				break;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Pool is cached by taxonomy set and terms generation.
+			$candidates = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT tt.term_taxonomy_id, t.name, tt.count
+					FROM ( SELECT term_taxonomy_id, term_id, count FROM {$wpdb->term_taxonomy}
+						WHERE taxonomy = %s AND count > 0 ORDER BY term_taxonomy_id ASC LIMIT %d ) tt
+					INNER JOIN {$wpdb->terms} t ON t.term_id = tt.term_id",
+					$taxonomy,
+					$limit
+				),
+				ARRAY_N
+			);
+			$rows       = array_merge( $rows, (array) $candidates );
+		}
+
+		wp_cache_set( $cache_key, $rows, self::CACHE_GROUP, 10 * MINUTE_IN_SECONDS );
+
+		return $rows;
+	}
+
+	/**
+	 * Score complete, contiguous word windows; do not fuzz arbitrary substrings.
+	 *
+	 * @param string $name   Term name.
+	 * @param string $needle Normalized search (within fuzzy length bounds).
+	 * @return int|null Distance within the budget, or null if no close match.
+	 */
+	private static function typoDistance( string $name, string $needle ): ?int {
+		$words     = self::words( $name );
+		$length    = strlen( $needle );
+		$budget    = $length >= 8 ? 2 : 1;
+		$best      = $budget + 1;
+		$phonetic  = str_replace( 'ight', 'ite', $needle );
+		$num_words = count( $words );
+		for ( $start = 0; $start < $num_words; ++$start ) {
+			$window = '';
+			for ( $end = $start; $end < $num_words; ++$end ) {
+				$window .= $words[ $end ];
+				$delta   = strlen( $window ) - $length;
+				if ( $delta > $budget ) {
+					break;
+				}
+				if ( $delta < -$budget ) {
+					continue;
+				}
+				$distance = levenshtein( $needle, $window );
+				if ( 0 === $distance ) {
+					return 0;
+				}
+				if ( str_replace( 'ight', 'ite', $window ) === $phonetic || ( 2 === $distance && 0 === $delta && self::isAdjacentSwap( $needle, $window ) ) ) {
+					$distance = 1;
+				}
+				$best = min( $best, $distance );
+			}
+		}
+
+		return $best <= $budget ? $best : null;
+	}
+
+	/**
+	 * Test whether swapping the first mismatching byte with its neighbor fixes the word.
+	 *
+	 * @param string $needle Normalized search.
+	 * @param string $window Different candidate of the same length.
+	 * @return bool
+	 */
+	private static function isAdjacentSwap( string $needle, string $window ): bool {
+		$length = strlen( $needle );
+		for ( $i = 0; $i < $length - 1; ++$i ) {
+			if ( $needle[ $i ] !== $window[ $i ] ) {
+				return substr_replace( $window, $window[ $i + 1 ] . $window[ $i ], $i, 2 ) === $needle;
+			}
+		}
+
+		return false;
 	}
 
 	/**
