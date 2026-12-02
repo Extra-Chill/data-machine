@@ -643,6 +643,7 @@ class EventUpsert extends UpsertHandler {
 				);
 
 			if ( is_wp_error( $result ) ) {
+				$lifecycle_result = $result;
 				return $this->lifecycleErrorResponse( $result, $title );
 			}
 

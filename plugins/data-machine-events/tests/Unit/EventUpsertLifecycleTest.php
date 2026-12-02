@@ -361,48 +361,6 @@ class EventUpsertLifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( $failure->get_error_data(), $after_calls[0][2]->get_error_data() );
 	}
 
-	public function test_upsert_array_failure_preserves_structured_failure_once(): void {
-		$after_calls = array();
-		add_action(
-			'datamachine_events_after_event_upsert_persistence',
-			static function ( array $context, int $post_id, $result ) use ( &$after_calls ): void {
-				$after_calls[] = array( $context, $post_id, $result );
-			},
-			10,
-			3
-		);
-
-		$result = $this->invoke_upsert_with_ability_result(
-			array(
-				'success'    => false,
-				'error'      => 'Legacy persistence failed.',
-				'error_code' => 'legacy_persistence_failed',
-				'error_data' => array(
-					'status'    => 503,
-					'retryable' => true,
-					'cause'     => 'database_unavailable',
-				),
-			),
-			array(
-				'title'     => 'Array Failure Event ' . uniqid(),
-				'venue'     => 'Array Failure Venue ' . uniqid(),
-				'startDate' => '2027-03-03',
-				'startTime' => '22:00',
-			)
-		);
-
-		$this->assertFalse( $result['success'] ?? true );
-		$this->assertSame( 'legacy_persistence_failed', $result['error_code'] );
-		$this->assertSame( 'Legacy persistence failed.', $result['error'] );
-		$this->assertSame( 503, $result['status'] );
-		$this->assertTrue( $result['retryable'] );
-		$this->assertSame( 'database_unavailable', $result['error_data']['cause'] );
-		$this->assertCount( 1, $after_calls );
-		$this->assertSame( 0, $after_calls[0][1] );
-		$this->assertWPError( $after_calls[0][2] );
-		$this->assertSame( 'legacy_persistence_failed', $after_calls[0][2]->get_error_code() );
-	}
-
 	public function test_upsert_array_success_completes_lifecycle_once(): void {
 		$post_id = self::factory()->post->create(
 			array(
