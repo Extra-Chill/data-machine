@@ -697,8 +697,8 @@ class MemoryCommand extends BaseCommand {
 	public function injectable_files( array $args, array $assoc_args ): void {
 		$result = AbilityRunner::execute( 'datamachine/list-injectable-memory-files', $this->resolveMemoryScoping( $assoc_args ) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? $result['message'] ?? 'Failed to list injectable memory files.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 		}
 
 		$files  = $result['files'] ?? array();

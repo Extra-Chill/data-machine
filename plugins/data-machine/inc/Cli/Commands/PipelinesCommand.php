@@ -16,7 +16,6 @@ use WP_CLI;
 use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\AgentResolver;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Steps\FlowStepConfig;
 use DataMachine\Engine\Debug\SyncRunner;
 
@@ -155,8 +154,8 @@ class PipelinesCommand extends BaseCommand {
 				)
 			);
 
-			if ( empty( $result['pipelines'] ) ) {
-				WP_CLI::error( $result['error'] ?? 'Pipeline not found' );
+			if ( is_wp_error( $result ) || empty( $result['pipelines'] ) ) {
+				WP_CLI::error( is_wp_error( $result ) ? $result->get_error_message() : 'Pipeline not found' );
 				return;
 			}
 
@@ -187,8 +186,8 @@ class PipelinesCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/get-pipelines', $ability_input );
 
-		if ( false === ( $result['success'] ?? true ) && isset( $result['error'] ) ) {
-			WP_CLI::error( $result['error'] );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -271,8 +270,8 @@ class PipelinesCommand extends BaseCommand {
 			)
 		);
 
-		if ( empty( $result['pipelines'][0] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Pipeline not found' );
+		if ( is_wp_error( $result ) || empty( $result['pipelines'][0] ) ) {
+			WP_CLI::error( is_wp_error( $result ) ? $result->get_error_message() : 'Pipeline not found' );
 			return;
 		}
 
@@ -517,8 +516,8 @@ class PipelinesCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/create-pipeline', $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to create pipeline' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -629,8 +628,8 @@ class PipelinesCommand extends BaseCommand {
 				)
 			);
 
-			if ( ! $agent_result['success'] ) {
-				WP_CLI::error( $agent_result['error'] ?? 'Failed to update pipeline agent_id.' );
+			if ( is_wp_error( $agent_result ) ) {
+				WP_CLI::error( $agent_result->get_error_message() );
 				return;
 			}
 
@@ -658,8 +657,8 @@ class PipelinesCommand extends BaseCommand {
 				)
 			);
 
-			if ( ! $result['success'] ) {
-				WP_CLI::error( $result['error'] ?? 'Failed to update pipeline name' );
+			if ( is_wp_error( $result ) ) {
+				WP_CLI::error( $result->get_error_message() );
 				return;
 			}
 
@@ -714,11 +713,11 @@ class PipelinesCommand extends BaseCommand {
 					continue;
 				}
 
-				$step_result = AbilityResult::normalize( $step_ability->executeUpdatePipelineStep( $step_input ) );
+				$step_result = $step_ability->executeUpdatePipelineStep( $step_input );
 
 				$step_results[ $step_id ] = $step_result;
-				if ( ! $step_result['success'] ) {
-					WP_CLI::warning( "Failed to update step {$step_id}: " . ( $step_result['error'] ?? 'Unknown error' ) );
+				if ( is_wp_error( $step_result ) ) {
+					WP_CLI::warning( "Failed to update step {$step_id}: " . ( $step_result->get_error_message() ) );
 				} else {
 					WP_CLI::log( sprintf( 'Updated step %s: %s', $step_id, implode( ', ', $step_result['updated_fields'] ?? array() ) ) );
 				}
@@ -740,17 +739,17 @@ class PipelinesCommand extends BaseCommand {
 			}
 
 			$step_ability  = new \DataMachine\Abilities\PipelineStepAbilities();
-			$prompt_result = AbilityResult::normalize( $step_ability->executeUpdatePipelineStep(
+			$prompt_result = $step_ability->executeUpdatePipelineStep(
 				array(
 					'pipeline_id'      => $pipeline_id,
 					'pipeline_step_id' => $step_id,
 					'system_prompt'    => $system_prompt,
 				)
-			) );
+			);
 
 			$step_results[ $step_id ] = $prompt_result;
-			if ( ! $prompt_result['success'] ) {
-				WP_CLI::warning( 'Failed to update system prompt: ' . ( $prompt_result['error'] ?? 'Unknown error' ) );
+			if ( is_wp_error( $prompt_result ) ) {
+				WP_CLI::warning( 'Failed to update system prompt: ' . ( $prompt_result->get_error_message() ) );
 			} else {
 				WP_CLI::log( sprintf( 'System prompt updated for step: %s', $step_id ) );
 			}
@@ -758,7 +757,7 @@ class PipelinesCommand extends BaseCommand {
 
 		// Determine if any updates succeeded.
 		$any_success = $has_agent || null !== $result ||
-			array_filter( $step_results, fn( $r ) => $r['success'] ?? false );
+			array_filter( $step_results, fn( $r ) => ! is_wp_error( $r ) );
 
 		if ( ! $any_success ) {
 			WP_CLI::warning( 'No changes were made' );
@@ -874,8 +873,8 @@ class PipelinesCommand extends BaseCommand {
 		$rm_file  = $assoc_args['remove'] ?? null;
 
 		$current = AbilityRunner::execute( 'datamachine/get-pipeline-memory-files', array( 'pipeline_id' => $pipeline_id ) );
-		if ( empty( $current['success'] ) ) {
-			WP_CLI::error( 'pipeline_not_found' === ( $current['wp_error_code'] ?? '' ) ? "Pipeline {$pipeline_id} not found" : ( $current['error'] ?? 'Failed to get memory files' ) );
+		if ( is_wp_error( $current ) ) {
+			WP_CLI::error( 'pipeline_not_found' === $current->get_error_code() ? "Pipeline {$pipeline_id} not found" : ( $current->get_error_message() ) );
 			return;
 		}
 
@@ -940,7 +939,7 @@ class PipelinesCommand extends BaseCommand {
 	 */
 	private function saveMemoryFiles( int $pipeline_id, array $memory_files ): void {
 		$result = AbilityRunner::execute( 'datamachine/update-pipeline-memory-files', compact( 'pipeline_id', 'memory_files' ) );
-		if ( empty( $result['success'] ) ) {
+		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( 'Failed to update memory files' );
 		}
 	}
@@ -981,8 +980,8 @@ class PipelinesCommand extends BaseCommand {
 		// First, get pipeline info for confirmation.
 		$info = AbilityRunner::execute( 'datamachine/get-pipelines', array( 'pipeline_id' => $pipeline_id ) );
 
-		if ( empty( $info['pipelines'] ) ) {
-			WP_CLI::error( $info['error'] ?? 'Pipeline not found' );
+		if ( is_wp_error( $info ) || empty( $info['pipelines'] ) ) {
+			WP_CLI::error( is_wp_error( $info ) ? $info->get_error_message() : 'Pipeline not found' );
 			return;
 		}
 
@@ -1002,8 +1001,8 @@ class PipelinesCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/delete-pipeline', array( 'pipeline_id' => $pipeline_id ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to delete pipeline' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 

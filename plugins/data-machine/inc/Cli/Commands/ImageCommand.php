@@ -49,8 +49,8 @@ class ImageCommand extends BaseCommand {
 			'datamachine/repair-flow-file-attachments',
 			array( 'apply' => (bool) ( $assoc_args['apply'] ?? false ) )
 		);
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Attachment repair failed.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -166,8 +166,8 @@ class ImageCommand extends BaseCommand {
 		WP_CLI::log( 'Starting image generation...' );
 
 		$result = AbilityRunner::execute( 'datamachine/generate-image', $input );
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to start image generation.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -529,8 +529,8 @@ class ImageCommand extends BaseCommand {
 				'limit'          => $limit,
 			)
 		);
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Image diagnostics are not available.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -662,8 +662,8 @@ class ImageCommand extends BaseCommand {
 			return;
 		}
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Optimization failed.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -776,8 +776,8 @@ class ImageCommand extends BaseCommand {
 			)
 		);
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to scan broken image references.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 

@@ -41,7 +41,7 @@ trait FetchHttpGetTrait {
 				'fetch_http_status',
 				sprintf( 'HTTP request returned status %d.', $status_code ),
 				array(
-					'status'      => $status_code ? $status_code : 502,
+					'status'      => $status_code >= 400 && $status_code <= 599 ? $status_code : 502,
 					'url'         => $url,
 					'status_code' => $status_code,
 					'body'        => $body,

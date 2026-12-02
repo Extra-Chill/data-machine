@@ -53,7 +53,7 @@ class SongkickTestCommand {
 			isset( $assoc_args['limit'] ) ? (int) $assoc_args['limit'] : 5
 		);
 
-		if ( $result instanceof \WP_Error ) {
+		if ( is_wp_error( $result ) ) {
 			\WP_CLI::error( $result->get_error_message() );
 			return;
 		}
@@ -62,8 +62,7 @@ class SongkickTestCommand {
 
 		if ( 'ok' === $result['status'] ) {
 			\WP_CLI::success( 'Songkick listing reachable.' );
-		} elseif ( 'blocked' === $result['status'] ) {
-			\WP_CLI::warning( 'Songkick blocked the request: ' . ( $result['response']['block_reason'] ?? '' ) );
+
 		} else {
 			\WP_CLI::warning( 'Songkick test completed with status ' . $result['status'] . '.' );
 		}

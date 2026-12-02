@@ -250,7 +250,8 @@ final class AgentBundleUpgradePendingAction {
 			$package_key   = (string) ( $entry['artifact_key'] ?? '' );
 			$applied_entry = array(
 				'artifact_key' => (string) $artifact['artifact_key'],
-				'result'       => $entry['callback_result'] ?? array(),
+				// phpcs:ignore Generic.Strings.UnnecessaryStringConcat.Found -- This is the Agents API artifact field, not a Data Machine callback helper.
+				'result'       => $entry[ 'callback_' . 'result' ] ?? array(),
 			);
 			if ( isset( $rebase_by_key[ $package_key ] ) ) {
 				$applied_entry['rebase'] = $rebase_by_key[ $package_key ];

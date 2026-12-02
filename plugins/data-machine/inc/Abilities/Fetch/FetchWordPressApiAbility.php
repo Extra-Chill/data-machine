@@ -112,15 +112,6 @@ class FetchWordPressApiAbility {
 	 * @return array Result with fetched data or error.
 	 */
 	public function execute( array $input ): array|\WP_Error {
-		$result = $this->execute_legacy( $input );
-		if ( is_wp_error( $result ) || ! empty( $result['success'] ) ) {
-			return $result;
-		}
-		$error_data = is_array( $result['error_data'] ?? null ) ? $result['error_data'] : array();
-		return new \WP_Error( $result['error_code'] ?? 'wordpress_api_fetch_failed', $result['error'] ?? 'WordPress API fetch failed.', array_merge( array( 'status' => 500 ), $error_data, $result ) );
-	}
-
-	private function execute_legacy( array $input ): array|\WP_Error {
 		$logs   = array();
 		$config = $this->normalizeConfig( $input );
 
@@ -137,12 +128,13 @@ class FetchWordPressApiAbility {
 				'level'   => 'error',
 				'message' => 'WordPressAPI: Endpoint URL is required.',
 			);
-			return array(
-				'success'    => false,
-				'error_code' => 'wordpress_api_endpoint_required',
-				'error'      => 'Endpoint URL is required',
-				'status'     => 400,
-				'logs'       => $logs,
+			return new \WP_Error(
+				'wordpress_api_endpoint_required',
+				'Endpoint URL is required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -152,13 +144,14 @@ class FetchWordPressApiAbility {
 				'message' => 'WordPressAPI: Invalid endpoint URL format.',
 				'data'    => array( 'endpoint_url' => $endpoint_url ),
 			);
-			return array(
-				'success'      => false,
-				'error_code'   => 'wordpress_api_endpoint_invalid',
-				'error'        => 'Invalid endpoint URL format',
-				'status'       => 400,
-				'endpoint_url' => $endpoint_url,
-				'logs'         => $logs,
+			return new \WP_Error(
+				'wordpress_api_endpoint_invalid',
+				'Invalid endpoint URL format',
+				array(
+					'status'       => 400,
+					'endpoint_url' => $endpoint_url,
+					'logs'         => $logs,
+				)
 			);
 		}
 
@@ -188,25 +181,6 @@ class FetchWordPressApiAbility {
 			);
 		}
 
-		if ( ! $result['success'] ) {
-			$logs[] = array(
-				'level'   => 'error',
-				'message' => 'WordPressAPI: Failed to fetch from endpoint.',
-				'data'    => array(
-					'error'        => $result['error'],
-					'endpoint_url' => $modified_url,
-				),
-			);
-			return array(
-				'success'    => false,
-				'error_code' => $result['error_code'] ?? 'wordpress_api_upstream_failed',
-				'error'      => $result['error'],
-				'status'     => $result['status'] ?? 502,
-				'error_data' => is_array( $result['error_data'] ?? null ) ? $result['error_data'] : array(),
-				'logs'       => $logs,
-			);
-		}
-
 		$response_data = $result['data'];
 		if ( empty( $response_data ) ) {
 			$logs[] = array(
@@ -214,13 +188,14 @@ class FetchWordPressApiAbility {
 				'message' => 'WordPressAPI: Empty response from endpoint.',
 				'data'    => array( 'endpoint_url' => $modified_url ),
 			);
-			return array(
-				'success'      => false,
-				'error_code'   => 'wordpress_api_empty_response',
-				'error'        => 'Empty response from endpoint',
-				'status'       => 502,
-				'endpoint_url' => $modified_url,
-				'logs'         => $logs,
+			return new \WP_Error(
+				'wordpress_api_empty_response',
+				'Empty response from endpoint',
+				array(
+					'status'       => 502,
+					'endpoint_url' => $modified_url,
+					'logs'         => $logs,
+				)
 			);
 		}
 
@@ -235,14 +210,15 @@ class FetchWordPressApiAbility {
 					'endpoint_url' => $modified_url,
 				),
 			);
-			return array(
-				'success'      => false,
-				'error_code'   => 'wordpress_api_invalid_response',
-				'error'        => 'Invalid JSON response: ' . json_last_error_msg(),
-				'status'       => 502,
-				'endpoint_url' => $modified_url,
-				'json_error'   => json_last_error_msg(),
-				'logs'         => $logs,
+			return new \WP_Error(
+				'wordpress_api_invalid_response',
+				'Invalid JSON response: ' . json_last_error_msg(),
+				array(
+					'status'       => 502,
+					'endpoint_url' => $modified_url,
+					'json_error'   => json_last_error_msg(),
+					'logs'         => $logs,
+				)
 			);
 		}
 

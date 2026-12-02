@@ -95,9 +95,9 @@ class CycleCommand extends BaseCommand {
 
 			foreach ( $rows as &$row ) {
 				$result = AbilityRunner::execute( 'datamachine/run-flow', array( 'flow_id' => (int) $row['flow_id'] ) );
-				if ( ! ( $result['success'] ?? false ) ) {
+				if ( is_wp_error( $result ) ) {
 					$row['status'] = 'failed_to_start';
-					$row['error']  = (string) ( $result['error'] ?? 'Failed to run flow' );
+					$row['error']  = (string) ( $result->get_error_message() );
 					continue;
 				}
 

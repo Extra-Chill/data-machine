@@ -51,8 +51,8 @@ class StepTypesCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/get-step-types' );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get step types.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -117,8 +117,8 @@ class StepTypesCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/get-step-types', array( 'step_type_slug' => $slug ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get step type.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -168,10 +168,15 @@ class StepTypesCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/validate-step-type', array( 'step_type' => $slug ) );
 
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+
 		if ( ! empty( $result['valid'] ) ) {
 			WP_CLI::success( sprintf( 'Step type "%s" is valid.', $slug ) );
 		} else {
-			WP_CLI::error( $result['error'] ?? sprintf( 'Step type "%s" is not valid.', $slug ) );
+			WP_CLI::error( $result['error'] ?? 'Validation failed.' );
 		}
 	}
 }

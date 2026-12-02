@@ -66,7 +66,7 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 			'auth_mode' => 'hmac',
 		) );
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'webhook_enable_failed', $result->get_error_code() );
+		$this->assertSame( 'webhook_template_required', $result->get_error_code() );
 		$this->assertStringContainsString( 'preset', $result->get_error_message() );
 	}
 
@@ -76,7 +76,7 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 			'preset'  => 'does-not-exist',
 		) );
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'webhook_enable_failed', $result->get_error_code() );
+		$this->assertSame( 'invalid_webhook_preset', $result->get_error_code() );
 		$this->assertStringContainsString( 'Unknown preset', $result->get_error_message() );
 	}
 
@@ -162,7 +162,7 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 			'generate' => true,
 		) );
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'webhook_set_secret_failed', $result->get_error_code() );
+		$this->assertSame( 'webhook_template_required', $result->get_error_code() );
 		$this->assertStringContainsString( 'template', $result->get_error_message() );
 	}
 
@@ -578,7 +578,9 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 			'challenge_token'       => 'x',
 			'clear_challenge_token' => true,
 		) );
-		$this->assertInstanceOf( \WP_Error::class, $both );
+		$this->assertWPError( $both );
+		$this->assertSame( 'invalid_webhook_challenge', $both->get_error_code() );
+		$this->assertSame( 400, $both->get_error_data()['status'] );
 	}
 
 	public function test_disable_removes_challenge_token(): void {

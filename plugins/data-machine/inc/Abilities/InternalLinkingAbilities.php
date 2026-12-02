@@ -503,7 +503,7 @@ class InternalLinkingAbilities {
 	 * @param array $input Ability input.
 	 * @return array Ability response.
 	 */
-	public static function queueInternalLinking( array $input ): array {
+	public static function queueInternalLinking( array $input ): array|\WP_Error {
 		$post_ids       = array_map( 'absint', $input['post_ids'] ?? array() );
 		$category       = sanitize_text_field( $input['category'] ?? '' );
 		$links_per_post = absint( $input['links_per_post'] ?? 3 );
@@ -519,12 +519,15 @@ class InternalLinkingAbilities {
 		$model              = $system_defaults['model'];
 
 		if ( empty( $provider ) || empty( $model ) ) {
-			return array(
-				'success'      => false,
-				'queued_count' => 0,
-				'post_ids'     => array(),
-				'message'      => 'No default AI provider/model configured.',
-				'error'        => 'Configure default_provider and default_model in Data Machine settings.',
+			return new \WP_Error(
+				'internal_linking_model_required',
+				'Configure default_provider and default_model in Data Machine settings.',
+				array(
+					'status'       => 400,
+					'queued_count' => 0,
+					'post_ids'     => array(),
+					'message'      => 'No default AI provider/model configured.',
+				)
 			);
 		}
 
@@ -532,12 +535,15 @@ class InternalLinkingAbilities {
 		if ( ! empty( $category ) ) {
 			$term = get_term_by( 'slug', $category, 'category' );
 			if ( ! $term ) {
-				return array(
-					'success'      => false,
-					'queued_count' => 0,
-					'post_ids'     => array(),
-					'message'      => "Category '{$category}' not found.",
-					'error'        => 'Invalid category slug',
+				return new \WP_Error(
+					'category_not_found',
+					'Invalid category slug',
+					array(
+						'status'       => 404,
+						'queued_count' => 0,
+						'post_ids'     => array(),
+						'message'      => "Category '{$category}' not found.",
+					)
 				);
 			}
 
@@ -557,12 +563,15 @@ class InternalLinkingAbilities {
 		$post_ids = array_values( array_unique( array_filter( $post_ids ) ) );
 
 		if ( empty( $post_ids ) ) {
-			return array(
-				'success'      => false,
-				'queued_count' => 0,
-				'post_ids'     => array(),
-				'message'      => 'No post IDs provided or resolved.',
-				'error'        => 'Missing required parameter: post_ids or category',
+			return new \WP_Error(
+				'internal_linking_scope_required',
+				'Missing required parameter: post_ids or category',
+				array(
+					'status'       => 400,
+					'queued_count' => 0,
+					'post_ids'     => array(),
+					'message'      => 'No post IDs provided or resolved.',
+				)
 			);
 		}
 
@@ -615,12 +624,15 @@ class InternalLinkingAbilities {
 		);
 
 		if ( false === $batch ) {
-			return array(
-				'success'      => false,
-				'queued_count' => 0,
-				'post_ids'     => array(),
-				'message'      => 'Failed to schedule batch.',
-				'error'        => 'Task batch scheduling failed.',
+			return new \WP_Error(
+				'internal_linking_schedule_failed',
+				'Task batch scheduling failed.',
+				array(
+					'status'       => 500,
+					'queued_count' => 0,
+					'post_ids'     => array(),
+					'message'      => 'Failed to schedule batch.',
+				)
 			);
 		}
 
@@ -785,7 +797,7 @@ class InternalLinkingAbilities {
 	 * @param array $input Ability input.
 	 * @return array Ability response with link graph data.
 	 */
-	public static function auditInternalLinks( array $input = array() ): array {
+	public static function auditInternalLinks( array $input = array() ): array|\WP_Error {
 		$post_type    = sanitize_text_field( $input['post_type'] ?? 'post' );
 		$category     = sanitize_text_field( $input['category'] ?? '' );
 		$specific_ids = array_map( 'absint', $input['post_ids'] ?? array() );
@@ -805,7 +817,7 @@ class InternalLinkingAbilities {
 
 		$graph = self::buildLinkGraph( $post_type, $category, $specific_ids );
 
-		if ( isset( $graph['error'] ) ) {
+		if ( is_wp_error( $graph ) ) {
 			return $graph;
 		}
 
@@ -876,7 +888,7 @@ class InternalLinkingAbilities {
 	 * @param array $input Ability input.
 	 * @return array Ability response.
 	 */
-	public static function getOrphanedPosts( array $input = array() ): array {
+	public static function getOrphanedPosts( array $input = array() ): array|\WP_Error {
 		$post_type  = sanitize_text_field( $input['post_type'] ?? 'post' );
 		$limit      = absint( $input['limit'] ?? 50 );
 		$types      = self::normalizeTypesInput( $input['types'] ?? null );
@@ -886,7 +898,7 @@ class InternalLinkingAbilities {
 		if ( false === $graph || ! is_array( $graph ) || ( $graph['post_type'] ?? '' ) !== $post_type ) {
 			// No cache — run audit.
 			$graph = self::buildLinkGraph( $post_type, '', array() );
-			if ( isset( $graph['error'] ) ) {
+			if ( is_wp_error( $graph ) ) {
 				return $graph;
 			}
 			set_transient( self::GRAPH_TRANSIENT_KEY, $graph, self::GRAPH_CACHE_TTL );
@@ -921,7 +933,7 @@ class InternalLinkingAbilities {
 	 * @param array $input Ability input with required 'post_id'.
 	 * @return array Ability response.
 	 */
-	public static function getBacklinks( array $input = array() ): array {
+	public static function getBacklinks( array $input = array() ): array|\WP_Error {
 		$post_id    = absint( $input['post_id'] ?? 0 );
 		$post_type  = sanitize_text_field( $input['post_type'] ?? 'post' );
 		$types      = self::normalizeTypesInput( $input['types'] ?? null );
@@ -929,10 +941,7 @@ class InternalLinkingAbilities {
 		$from_cache = true;
 
 		if ( 0 === $post_id ) {
-			return array(
-				'success' => false,
-				'error'   => 'post_id is required.',
-			);
+			return new \WP_Error( 'post_id_required', 'post_id is required.', array( 'status' => 400 ) );
 		}
 
 		$graph = get_transient( self::GRAPH_TRANSIENT_KEY );
@@ -1134,7 +1143,7 @@ class InternalLinkingAbilities {
 	 * @param array $input Ability input.
 	 * @return array Ability response.
 	 */
-	public static function checkBrokenLinks( array $input = array() ): array {
+	public static function checkBrokenLinks( array $input = array() ): array|\WP_Error {
 		$post_type  = sanitize_text_field( $input['post_type'] ?? 'post' );
 		$limit      = absint( $input['limit'] ?? 200 );
 		$timeout    = absint( $input['timeout'] ?? 5 );
@@ -1149,7 +1158,7 @@ class InternalLinkingAbilities {
 		$graph = get_transient( self::GRAPH_TRANSIENT_KEY );
 		if ( false === $graph || ! is_array( $graph ) || ( $graph['post_type'] ?? '' ) !== $post_type ) {
 			$graph = self::buildLinkGraph( $post_type, '', array() );
-			if ( isset( $graph['error'] ) ) {
+			if ( is_wp_error( $graph ) ) {
 				return $graph;
 			}
 			set_transient( self::GRAPH_TRANSIENT_KEY, $graph, self::GRAPH_CACHE_TTL );
@@ -1346,8 +1355,8 @@ class InternalLinkingAbilities {
 		$graph = get_transient( self::GRAPH_TRANSIENT_KEY );
 		if ( false === $graph || ! is_array( $graph ) ) {
 			$graph = self::buildLinkGraph( 'post', '', array() );
-			if ( isset( $graph['error'] ) ) {
-				return new \WP_Error( 'link_graph_failed', 'Failed to build link graph: ' . $graph['error'], array( 'status' => 500 ) );
+			if ( is_wp_error( $graph ) ) {
+				return $graph;
 			}
 			set_transient( self::GRAPH_TRANSIENT_KEY, $graph, self::GRAPH_CACHE_TTL );
 		}
@@ -1864,7 +1873,7 @@ class InternalLinkingAbilities {
 	 * @param array  $specific_ids Specific post IDs to scan.
 	 * @return array Graph data structure.
 	 */
-	private static function buildLinkGraph( string $post_type, string $category, array $specific_ids ): array {
+	private static function buildLinkGraph( string $post_type, string $category, array $specific_ids ): array|\WP_Error {
 		$home_url  = home_url();
 		$home_host = wp_parse_url( $home_url, PHP_URL_HOST );
 		$home_host = is_string( $home_host ) ? $home_host : '';
@@ -1876,10 +1885,7 @@ class InternalLinkingAbilities {
 		// (e.g. an unknown category), or an empty array when nothing matches.
 		$scope = self::resolveScanScope( $post_type, $category, $specific_ids );
 		if ( null === $scope ) {
-			return array(
-				'success' => false,
-				'error'   => "Category '{$category}' not found.",
-			);
+			return new \WP_Error( 'category_not_found', "Category '{$category}' not found.", array( 'status' => 404 ) );
 		}
 
 		if ( empty( $scope ) ) {

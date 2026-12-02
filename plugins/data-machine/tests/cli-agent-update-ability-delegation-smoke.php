@@ -185,12 +185,12 @@ namespace {
 	assert_cli_agent_update( 'partial cascade preserves warning', array( 'Failed to cascade agent_id to child flows.' ) === $GLOBALS['cli_warnings'] );
 	assert_cli_agent_update( 'partial cascade remains a successful CLI update', array( 'Pipeline 9 updated.' ) === $GLOBALS['cli_success'] );
 
-	foreach ( array( new WP_Error( 'Pipeline ability WP error' ), array( 'success' => false, 'error' => 'Pipeline legacy failure' ) ) as $failure ) {
+	foreach ( array( new WP_Error( 'Pipeline ability WP error' ) ) as $failure ) {
 		reset_cli_agent_update();
 		$GLOBALS['ability_result'] = $failure;
 		run_cli_agent_update( PipelinesCommand::class, 'update', 9, array( 'agent' => '17', 'cascade-flows' => true ) );
 		assert_cli_agent_update( 'pipeline ability failure prevents cascade', array() === $GLOBALS['cascade_calls'] );
-		$expected = $failure instanceof WP_Error ? 'Pipeline ability WP error' : 'Pipeline legacy failure';
+		$expected = $failure->get_error_message();
 		assert_cli_agent_update( 'pipeline ability failure preserves CLI error message', $expected === $GLOBALS['cli_error'] );
 	}
 
@@ -213,11 +213,11 @@ namespace {
 	);
 	assert_cli_agent_update( 'flow preserves success output', array( 'Flow 12 agent set to agent_id=17.' ) === $GLOBALS['cli_success'] );
 
-	foreach ( array( new WP_Error( 'Flow ability WP error' ), array( 'success' => false, 'error' => 'Flow legacy failure' ) ) as $failure ) {
+	foreach ( array( new WP_Error( 'Flow ability WP error' ) ) as $failure ) {
 		reset_cli_agent_update();
 		$GLOBALS['ability_result'] = $failure;
 		run_cli_agent_update( FlowsCommand::class, 'update', 12, array( 'agent' => '17' ) );
-		$expected = $failure instanceof WP_Error ? 'Flow ability WP error' : 'Flow legacy failure';
+		$expected = $failure->get_error_message();
 		assert_cli_agent_update( 'flow ability failure preserves CLI error message', $expected === $GLOBALS['cli_error'] );
 		assert_cli_agent_update( 'flow ability failure prints no success', array() === $GLOBALS['cli_success'] );
 	}

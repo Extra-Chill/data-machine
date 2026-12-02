@@ -185,8 +185,8 @@ class FlowsCommand extends BaseCommand {
 			)
 		);
 
-		if ( false === ( $result['success'] ?? true ) && isset( $result['error'] ) ) {
-			WP_CLI::error( $result['error'] );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -268,17 +268,23 @@ class FlowsCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/reconcile-flow-schedules', array( 'apply' => isset( $assoc_args['apply'] ) ) );
 
-		if ( 'json' === $format ) {
-			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
-			if ( empty( $result['success'] ) ) {
+		$failed = is_wp_error( $result );
+		if ( $failed ) {
+			$data = $result->get_error_data();
+			if ( 'json' === $format ) {
+				$failure = array(
+					'code'    => $result->get_error_code(),
+					'message' => $result->get_error_message(),
+					'data'    => $data,
+				);
+				WP_CLI::line( (string) wp_json_encode( $failure, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 				WP_CLI::halt( 1 );
 			}
+			WP_CLI::error( $result->get_error_message(), false );
+			$result = $data['report'] ?? array();
+		} elseif ( 'json' === $format ) {
+			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
-		}
-
-		if ( empty( $result['success'] ) && isset( $result['error'] ) ) {
-			WP_CLI::error( (string) $result['error'], false );
-			WP_CLI::halt( 1 );
 		}
 
 		if ( ! empty( $result['skipped'] ) ) {
@@ -315,7 +321,7 @@ class FlowsCommand extends BaseCommand {
 			}
 		}
 
-		if ( empty( $result['success'] ) ) {
+		if ( $failed ) {
 			WP_CLI::halt( 1 );
 		}
 	}
@@ -892,8 +898,8 @@ class FlowsCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/create-flow', $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to create flow' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1002,8 +1008,8 @@ class FlowsCommand extends BaseCommand {
 				)
 			);
 
-			if ( ! ( $result['success'] ?? false ) ) {
-				WP_CLI::error( $result['error'] ?? 'Failed to schedule flow' );
+			if ( is_wp_error( $result ) ) {
+				WP_CLI::error( $result->get_error_message() );
 				return;
 			}
 
@@ -1017,12 +1023,12 @@ class FlowsCommand extends BaseCommand {
 		for ( $i = 0; $i < $count; $i++ ) {
 			$result = AbilityRunner::execute( 'datamachine/run-flow', array( 'flow_id' => $flow_id ) );
 
-			if ( ! ( $result['success'] ?? false ) ) {
+			if ( is_wp_error( $result ) ) {
 				if ( empty( $job_ids ) ) {
-					WP_CLI::error( $result['error'] ?? 'Failed to run flow' );
+					WP_CLI::error( $result->get_error_message() );
 					return;
 				}
-				WP_CLI::warning( sprintf( 'Run %d/%d failed: %s', $i + 1, $count, $result['error'] ?? 'unknown' ) );
+				WP_CLI::warning( sprintf( 'Run %d/%d failed: %s', $i + 1, $count, $result->get_error_message() ) );
 				break;
 			}
 
@@ -1092,8 +1098,8 @@ class FlowsCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/delete-flow', array( 'flow_id' => $flow_id ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to delete flow' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1227,8 +1233,8 @@ class FlowsCommand extends BaseCommand {
 					)
 				);
 
-				if ( ! $agent_result['success'] ) {
-					WP_CLI::error( $agent_result['error'] ?? 'Failed to update flow agent_id.' );
+				if ( is_wp_error( $agent_result ) ) {
+					WP_CLI::error( $agent_result->get_error_message() );
 					return;
 				}
 
@@ -1283,8 +1289,8 @@ class FlowsCommand extends BaseCommand {
 			} else {
 				$result = AbilityRunner::execute( 'datamachine/update-flow', $input );
 
-				if ( ! $result['success'] ) {
-					WP_CLI::error( $result['error'] ?? 'Failed to update flow' );
+				if ( is_wp_error( $result ) ) {
+					WP_CLI::error( $result->get_error_message() );
 					return;
 				}
 
@@ -1313,8 +1319,8 @@ class FlowsCommand extends BaseCommand {
 					)
 				);
 
-				if ( ! $step_result['success'] ) {
-					WP_CLI::error( $step_result['error'] ?? 'Failed to update user_message' );
+				if ( is_wp_error( $step_result ) ) {
+					WP_CLI::error( $step_result->get_error_message() );
 					return;
 				}
 
@@ -1366,8 +1372,8 @@ class FlowsCommand extends BaseCommand {
 
 			$step_result = AbilityRunner::execute( 'datamachine/update-flow-step', $step_input );
 
-			if ( ! $step_result['success'] ) {
-				WP_CLI::error( $step_result['error'] ?? 'Failed to update handler config' );
+			if ( is_wp_error( $step_result ) ) {
+				WP_CLI::error( $step_result->get_error_message() );
 				return;
 			}
 
@@ -1846,8 +1852,8 @@ class FlowsCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/update-flow-step', $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to add handler' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1901,8 +1907,8 @@ class FlowsCommand extends BaseCommand {
 			)
 		);
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to remove handler' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -2107,8 +2113,8 @@ class FlowsCommand extends BaseCommand {
 		$rm_file  = $assoc_args['remove'] ?? null;
 
 		$current = AbilityRunner::execute( 'datamachine/get-flow-memory-files', array( 'flow_id' => $flow_id ) );
-		if ( empty( $current['success'] ) ) {
-			WP_CLI::error( 'flow_not_found' === ( $current['wp_error_code'] ?? '' ) ? "Flow {$flow_id} not found" : ( $current['error'] ?? 'Failed to read memory files' ) );
+		if ( is_wp_error( $current ) ) {
+			WP_CLI::error( 'flow_not_found' === $current->get_error_code() ? "Flow {$flow_id} not found" : ( $current->get_error_message() ) );
 			return;
 		}
 
@@ -2136,7 +2142,7 @@ class FlowsCommand extends BaseCommand {
 				)
 			);
 
-			if ( empty( $result['success'] ) ) {
+			if ( is_wp_error( $result ) ) {
 				WP_CLI::error( 'Failed to update memory files' );
 				return;
 			}
@@ -2250,8 +2256,8 @@ class FlowsCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( "datamachine/{$verb}-flow", $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? "Failed to {$verb} flows" );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 

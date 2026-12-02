@@ -385,24 +385,14 @@ class WebhookTriggerAbility {
 	 * @return array
 	 */
 	public function executeEnable( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeEnableOperation( $input ), 'webhook_enable_failed' );
-	}
-
-	private function executeEnableOperation( array $input ): array {
 		$flow_id = (int) ( $input['flow_id'] ?? 0 );
 		if ( $flow_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_id must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_flow_id', 'flow_id must be a positive integer', array( 'status' => 400 ) );
 		}
 
 		$flow = $this->db_flows->get_flow( $flow_id );
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d not found', $flow_id ),
-			);
+			return new \WP_Error( 'flow_not_found', sprintf( 'Flow %d not found', $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$scheduling_config = $flow['scheduling_config'] ?? array();
@@ -421,10 +411,7 @@ class WebhookTriggerAbility {
 			}
 		}
 		if ( ! in_array( $requested_mode, array( 'bearer', 'hmac' ), true ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Unknown auth_mode "%s". Expected bearer or hmac.', $requested_mode ),
-			);
+			return new \WP_Error( 'invalid_webhook_auth_mode', sprintf( 'Unknown auth_mode "%s". Expected bearer or hmac.', $requested_mode ), array( 'status' => 400 ) );
 		}
 
 		$has_new_secret   = isset( $input['secret'] ) || ! empty( $input['generate_secret'] );
@@ -435,10 +422,7 @@ class WebhookTriggerAbility {
 		$challenge_token = isset( $input['challenge_token'] ) ? trim( (string) $input['challenge_token'] ) : '';
 		$clear_challenge = ! empty( $input['clear_challenge_token'] );
 		if ( '' !== $challenge_token && $clear_challenge ) {
-			return array(
-				'success' => false,
-				'error'   => 'Pass either challenge_token or clear_challenge_token, not both.',
-			);
+			return new \WP_Error( 'invalid_webhook_challenge', 'Pass either challenge_token or clear_challenge_token, not both.', array( 'status' => 400 ) );
 		}
 		$has_challenge_change = '' !== $challenge_token || $clear_challenge;
 
@@ -507,12 +491,15 @@ class WebhookTriggerAbility {
 			if ( '' !== $preset_name ) {
 				$presets = \DataMachine\Api\WebhookAuthResolver::get_presets();
 				if ( ! isset( $presets[ $preset_name ] ) ) {
-					return array(
-						'success' => false,
-						'error'   => sprintf(
-							'Unknown preset "%s". Register presets via the datamachine_webhook_auth_presets filter.',
-							$preset_name
-						),
+					return new \WP_Error(
+						'invalid_webhook_preset',
+						sprintf(
+						'Unknown preset "%s". Register presets via the datamachine_webhook_auth_presets filter.',
+						$preset_name
+					),
+						array(
+							'status' => 400,
+						)
 					);
 				}
 				$template = $presets[ $preset_name ];
@@ -521,10 +508,7 @@ class WebhookTriggerAbility {
 			} elseif ( ! empty( $scheduling_config['webhook_auth'] ) ) {
 				$template = $scheduling_config['webhook_auth'];
 			} else {
-				return array(
-					'success' => false,
-					'error'   => 'HMAC mode requires a preset (--preset=<name>) or an explicit template (--template=...).',
-				);
+				return new \WP_Error( 'webhook_template_required', 'HMAC mode requires a preset (--preset=<name>) or an explicit template (--template=...).', array( 'status' => 400 ) );
 			}
 			if ( ! empty( $overrides ) ) {
 				$template = \DataMachine\Api\WebhookAuthResolver::deep_merge( $template, $overrides );
@@ -562,10 +546,7 @@ class WebhookTriggerAbility {
 			}
 
 			if ( empty( $scheduling_config['webhook_secrets'] ) ) {
-				return array(
-					'success' => false,
-					'error'   => 'HMAC mode requires a secret. Pass --generate-secret or --secret=<value>.',
-				);
+				return new \WP_Error( 'webhook_secret_required', 'HMAC mode requires a secret. Pass --generate-secret or --secret=<value>.', array( 'status' => 400 ) );
 			}
 
 			$scheduling_config['webhook_auth'] = $template;
@@ -580,10 +561,7 @@ class WebhookTriggerAbility {
 
 		$updated = $this->db_flows->update_flow( $flow_id, array( 'scheduling_config' => $scheduling_config ) );
 		if ( ! $updated ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update flow scheduling config',
-			);
+			return new \WP_Error( 'webhook_update_failed', 'Failed to update flow scheduling config', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -627,44 +605,34 @@ class WebhookTriggerAbility {
 	 * @return array
 	 */
 	public function executeSetSecret( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeSetSecretOperation( $input ), 'webhook_set_secret_failed' );
-	}
-
-	private function executeSetSecretOperation( array $input ): array {
 		$flow_id = (int) ( $input['flow_id'] ?? 0 );
 		if ( $flow_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_id must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_flow_id', 'flow_id must be a positive integer', array( 'status' => 400 ) );
 		}
 
 		$explicit = isset( $input['secret'] ) ? (string) $input['secret'] : '';
 		$generate = ! empty( $input['generate'] );
 		if ( '' === $explicit && ! $generate ) {
-			return array(
-				'success' => false,
-				'error'   => 'Provide either secret=<value> or generate=true.',
-			);
+			return new \WP_Error( 'webhook_secret_required', 'Provide either secret=<value> or generate=true.', array( 'status' => 400 ) );
 		}
 
 		$flow = $this->db_flows->get_flow( $flow_id );
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d not found', $flow_id ),
-			);
+			return new \WP_Error( 'flow_not_found', sprintf( 'Flow %d not found', $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$scheduling_config = $flow['scheduling_config'] ?? array();
 
 		if ( empty( $scheduling_config['webhook_auth'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf(
-					'Flow %d has no HMAC template yet. Run `enable --preset=<name>` or `enable --template=...` first.',
-					$flow_id
-				),
+			return new \WP_Error(
+				'webhook_template_required',
+				sprintf(
+				'Flow %d has no HMAC template yet. Run `enable --preset=<name>` or `enable --template=...` first.',
+				$flow_id
+			),
+				array(
+					'status' => 400,
+				)
 			);
 		}
 
@@ -686,10 +654,7 @@ class WebhookTriggerAbility {
 
 		$updated = $this->db_flows->update_flow( $flow_id, array( 'scheduling_config' => $scheduling_config ) );
 		if ( ! $updated ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update flow scheduling config',
-			);
+			return new \WP_Error( 'webhook_update_failed', 'Failed to update flow scheduling config', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -721,25 +686,15 @@ class WebhookTriggerAbility {
 	 * @return array Result with success status.
 	 */
 	public function executeDisable( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeDisableOperation( $input ), 'webhook_disable_failed' );
-	}
-
-	private function executeDisableOperation( array $input ): array {
 		$flow_id = (int) ( $input['flow_id'] ?? 0 );
 
 		if ( $flow_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_id must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_flow_id', 'flow_id must be a positive integer', array( 'status' => 400 ) );
 		}
 
 		$flow = $this->db_flows->get_flow( $flow_id );
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d not found', $flow_id ),
-			);
+			return new \WP_Error( 'flow_not_found', sprintf( 'Flow %d not found', $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$scheduling_config = $flow['scheduling_config'] ?? array();
@@ -757,10 +712,7 @@ class WebhookTriggerAbility {
 		$updated = $this->db_flows->update_flow( $flow_id, array( 'scheduling_config' => $scheduling_config ) );
 
 		if ( ! $updated ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update flow scheduling config',
-			);
+			return new \WP_Error( 'webhook_update_failed', 'Failed to update flow scheduling config', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -786,45 +738,35 @@ class WebhookTriggerAbility {
 	 * @return array Result with new token and webhook URL.
 	 */
 	public function executeRegenerate( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeRegenerateOperation( $input ), 'webhook_regenerate_failed' );
-	}
-
-	private function executeRegenerateOperation( array $input ): array {
 		$flow_id = (int) ( $input['flow_id'] ?? 0 );
 
 		if ( $flow_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_id must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_flow_id', 'flow_id must be a positive integer', array( 'status' => 400 ) );
 		}
 
 		$flow = $this->db_flows->get_flow( $flow_id );
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d not found', $flow_id ),
-			);
+			return new \WP_Error( 'flow_not_found', sprintf( 'Flow %d not found', $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$scheduling_config = $flow['scheduling_config'] ?? array();
 
 		if ( empty( $scheduling_config['webhook_enabled'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Webhook trigger is not enabled for flow %d. Enable it first.', $flow_id ),
-			);
+			return new \WP_Error( 'webhook_not_enabled', sprintf( 'Webhook trigger is not enabled for flow %d. Enable it first.', $flow_id ), array( 'status' => 400 ) );
 		}
 
 		$auth_mode = $scheduling_config['webhook_auth_mode'] ?? 'bearer';
 		if ( 'bearer' !== $auth_mode ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf(
-					'regenerate only applies to bearer flows (flow %d is %s). Use rotate / set-secret for HMAC flows.',
-					$flow_id,
-					$auth_mode
-				),
+			return new \WP_Error(
+				'invalid_webhook_auth_mode',
+				sprintf(
+				'regenerate only applies to bearer flows (flow %d is %s). Use rotate / set-secret for HMAC flows.',
+				$flow_id,
+				$auth_mode
+			),
+				array(
+					'status' => 400,
+				)
 			);
 		}
 
@@ -837,10 +779,7 @@ class WebhookTriggerAbility {
 		$updated = $this->db_flows->update_flow( $flow_id, array( 'scheduling_config' => $scheduling_config ) );
 
 		if ( ! $updated ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update flow scheduling config',
-			);
+			return new \WP_Error( 'webhook_update_failed', 'Failed to update flow scheduling config', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -866,34 +805,21 @@ class WebhookTriggerAbility {
 	 * @return array Result with updated rate limit config.
 	 */
 	public function executeSetRateLimit( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeSetRateLimitOperation( $input ), 'webhook_rate_limit_failed' );
-	}
-
-	private function executeSetRateLimitOperation( array $input ): array {
 		$flow_id = (int) ( $input['flow_id'] ?? 0 );
 
 		if ( $flow_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_id must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_flow_id', 'flow_id must be a positive integer', array( 'status' => 400 ) );
 		}
 
 		$flow = $this->db_flows->get_flow( $flow_id );
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d not found', $flow_id ),
-			);
+			return new \WP_Error( 'flow_not_found', sprintf( 'Flow %d not found', $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$scheduling_config = $flow['scheduling_config'] ?? array();
 
 		if ( empty( $scheduling_config['webhook_enabled'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Webhook trigger is not enabled for flow %d. Enable it first.', $flow_id ),
-			);
+			return new \WP_Error( 'webhook_not_enabled', sprintf( 'Webhook trigger is not enabled for flow %d. Enable it first.', $flow_id ), array( 'status' => 400 ) );
 		}
 
 		$rate_config = $scheduling_config['webhook_rate_limit'] ?? array();
@@ -901,10 +827,7 @@ class WebhookTriggerAbility {
 		if ( isset( $input['max'] ) ) {
 			$max = (int) $input['max'];
 			if ( $max < 0 ) {
-				return array(
-					'success' => false,
-					'error'   => 'max must be a non-negative integer (0 to disable)',
-				);
+				return new \WP_Error( 'invalid_webhook_rate_limit', 'max must be a non-negative integer (0 to disable)', array( 'status' => 400 ) );
 			}
 			$rate_config['max'] = $max;
 		}
@@ -912,10 +835,7 @@ class WebhookTriggerAbility {
 		if ( isset( $input['window'] ) ) {
 			$window = (int) $input['window'];
 			if ( $window < 1 ) {
-				return array(
-					'success' => false,
-					'error'   => 'window must be a positive integer (seconds)',
-				);
+				return new \WP_Error( 'invalid_webhook_rate_limit', 'window must be a positive integer (seconds)', array( 'status' => 400 ) );
 			}
 			$rate_config['window'] = $window;
 		}
@@ -925,10 +845,7 @@ class WebhookTriggerAbility {
 		$updated = $this->db_flows->update_flow( $flow_id, array( 'scheduling_config' => $scheduling_config ) );
 
 		if ( ! $updated ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update flow scheduling config',
-			);
+			return new \WP_Error( 'webhook_update_failed', 'Failed to update flow scheduling config', array( 'status' => 500 ) );
 		}
 
 		// Clear any existing rate limit counter so new config takes effect immediately.
@@ -972,25 +889,15 @@ class WebhookTriggerAbility {
 	 * @return array Result with webhook status including rate limit config.
 	 */
 	public function executeStatus( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeStatusOperation( $input ), 'webhook_status_failed' );
-	}
-
-	private function executeStatusOperation( array $input ): array {
 		$flow_id = (int) ( $input['flow_id'] ?? 0 );
 
 		if ( $flow_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_id must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_flow_id', 'flow_id must be a positive integer', array( 'status' => 400 ) );
 		}
 
 		$flow = $this->db_flows->get_flow( $flow_id );
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d not found', $flow_id ),
-			);
+			return new \WP_Error( 'flow_not_found', sprintf( 'Flow %d not found', $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$scheduling_config = $flow['scheduling_config'] ?? array();
@@ -1028,35 +935,6 @@ class WebhookTriggerAbility {
 		}
 
 		return $result;
-	}
-
-	/**
-	 * Present a webhook operation at the registered ability boundary.
-	 *
-	 * @param mixed  $result Operation result.
-	 * @param string $default_code Stable fallback error code.
-	 * @return array|\WP_Error
-	 */
-	private function toAbilityResult( $result, string $default_code ): array|\WP_Error {
-		$message = is_array( $result ) ? (string) ( $result['error'] ?? '' ) : '';
-		$code    = $default_code;
-		if ( str_contains( $message, 'flow_id' ) ) {
-			$code = 'invalid_flow_id';
-		} elseif ( str_contains( $message, 'not found' ) ) {
-			$code = 'flow_not_found';
-		} elseif ( str_contains( $message, 'not enabled' ) ) {
-			$code = 'webhook_not_enabled';
-		} elseif ( str_starts_with( $message, 'Failed to update' ) ) {
-			$code = 'webhook_update_failed';
-		}
-		if ( ! is_array( $result ) || ! isset( $result['success'] ) || $result['success'] ) {
-			return $result;
-		}
-
-		$data = is_array( $result ) ? $result : array();
-		unset( $data['success'] );
-		$data['status'] = ( 'flow_not_found' === $code || ( isset( $result['error_type'] ) && 'not_found' === $result['error_type'] ) ) ? 404 : ( 'webhook_update_failed' === $code ? 500 : 400 );
-		return new \WP_Error( $code, '' !== $message ? $message : 'Webhook operation failed.', $data );
 	}
 
 	/**
@@ -1098,45 +976,35 @@ class WebhookTriggerAbility {
 	 * @return array
 	 */
 	public function executeRotateSecret( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeRotateSecretOperation( $input ), 'webhook_rotate_secret_failed' );
-	}
-
-	private function executeRotateSecretOperation( array $input ): array {
 		$flow_id = (int) ( $input['flow_id'] ?? 0 );
 		if ( $flow_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_id must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_flow_id', 'flow_id must be a positive integer', array( 'status' => 400 ) );
 		}
 
 		$flow = $this->db_flows->get_flow( $flow_id );
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d not found', $flow_id ),
-			);
+			return new \WP_Error( 'flow_not_found', sprintf( 'Flow %d not found', $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$scheduling_config = $flow['scheduling_config'] ?? array();
 
 		if ( empty( $scheduling_config['webhook_auth'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf(
-					'Flow %d has no HMAC template yet. Run `enable --preset=<name>` first.',
-					$flow_id
-				),
+			return new \WP_Error(
+				'webhook_template_required',
+				sprintf(
+				'Flow %d has no HMAC template yet. Run `enable --preset=<name>` first.',
+				$flow_id
+			),
+				array(
+					'status' => 400,
+				)
 			);
 		}
 
 		$explicit = isset( $input['secret'] ) ? (string) $input['secret'] : '';
 		$generate = ! empty( $input['generate'] );
 		if ( '' === $explicit && ! $generate ) {
-			return array(
-				'success' => false,
-				'error'   => 'Provide either secret=<value> or generate=true.',
-			);
+			return new \WP_Error( 'webhook_secret_required', 'Provide either secret=<value> or generate=true.', array( 'status' => 400 ) );
 		}
 
 		$ttl = isset( $input['previous_ttl_seconds'] ) ? (int) $input['previous_ttl_seconds'] : WEEK_IN_SECONDS;
@@ -1177,10 +1045,7 @@ class WebhookTriggerAbility {
 
 		$updated = $this->db_flows->update_flow( $flow_id, array( 'scheduling_config' => $scheduling_config ) );
 		if ( ! $updated ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update flow scheduling config',
-			);
+			return new \WP_Error( 'webhook_update_failed', 'Failed to update flow scheduling config', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -1214,32 +1079,19 @@ class WebhookTriggerAbility {
 	 * @return array
 	 */
 	public function executeForgetSecret( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeForgetSecretOperation( $input ), 'webhook_forget_secret_failed' );
-	}
-
-	private function executeForgetSecretOperation( array $input ): array {
 		$flow_id   = (int) ( $input['flow_id'] ?? 0 );
 		$secret_id = isset( $input['secret_id'] ) ? (string) $input['secret_id'] : '';
 
 		if ( $flow_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_id must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_flow_id', 'flow_id must be a positive integer', array( 'status' => 400 ) );
 		}
 		if ( '' === $secret_id ) {
-			return array(
-				'success' => false,
-				'error'   => 'secret_id is required',
-			);
+			return new \WP_Error( 'webhook_secret_id_required', 'secret_id is required', array( 'status' => 400 ) );
 		}
 
 		$flow = $this->db_flows->get_flow( $flow_id );
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow %d not found', $flow_id ),
-			);
+			return new \WP_Error( 'flow_not_found', sprintf( 'Flow %d not found', $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$scheduling_config = $flow['scheduling_config'] ?? array();
@@ -1260,20 +1112,14 @@ class WebhookTriggerAbility {
 		}
 
 		if ( ! $found ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'No secret with id "%s" on flow %d.', $secret_id, $flow_id ),
-			);
+			return new \WP_Error( 'webhook_secret_not_found', sprintf( 'No secret with id "%s" on flow %d.', $secret_id, $flow_id ), array( 'status' => 404 ) );
 		}
 
 		$scheduling_config['webhook_secrets'] = $filtered;
 
 		$updated = $this->db_flows->update_flow( $flow_id, array( 'scheduling_config' => $scheduling_config ) );
 		if ( ! $updated ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update flow scheduling config',
-			);
+			return new \WP_Error( 'webhook_update_failed', 'Failed to update flow scheduling config', array( 'status' => 500 ) );
 		}
 
 		do_action(

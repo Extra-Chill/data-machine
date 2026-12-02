@@ -141,13 +141,10 @@ class EmailCommand extends BaseCommand {
 	private function runAbility( string $name, array $input ): array {
 		$ability = 'datamachine/' . $name;
 		$result  = AbilityRunner::execute( $ability, $input );
-		$missing = array(
-			'success' => false,
-			'error'   => sprintf( 'Ability not registered: %s', $ability ),
-		);
 
-		if ( isset( $result['wp_error_code'] ) || $missing === $result ) {
-			WP_CLI::error( $result['error'] );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return array();
 		}
 
 		return $result;

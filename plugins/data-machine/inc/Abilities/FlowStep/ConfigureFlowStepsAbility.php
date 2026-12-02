@@ -142,10 +142,6 @@ class ConfigureFlowStepsAbility {
 	 * @return array Result with configuration status.
 	 */
 	public function execute( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeOperation( $input ) );
-	}
-
-	private function executeOperation( array $input ): array {
 		// Check for cross-pipeline mode
 		if ( ! empty( $input['updates'] ) && is_array( $input['updates'] ) ) {
 			return $this->executeCrossPipeline( $input );
@@ -169,19 +165,13 @@ class ConfigureFlowStepsAbility {
 		$validate_only       = ! empty( $input['validate_only'] );
 
 		if ( ! is_numeric( $pipeline_id ) || (int) $pipeline_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'pipeline_id is required and must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_pipeline_id', 'pipeline_id is required and must be a positive integer', array( 'status' => 400 ) );
 		}
 
 		$pipeline_id = (int) $pipeline_id;
 
 		if ( ! empty( $target_handler_slug ) && ! $this->handler_abilities->handlerExists( $target_handler_slug ) ) {
-			return array(
-				'success' => false,
-				'error'   => "Target handler '{$target_handler_slug}' not found",
-			);
+			return new \WP_Error( 'handler_not_found', "Target handler '{$target_handler_slug}' not found", array( 'status' => 404 ) );
 		}
 
 		if ( empty( $handler_config ) && ! empty( $handler_configs ) ) {
@@ -197,39 +187,45 @@ class ConfigureFlowStepsAbility {
 			$pipeline = $this->db_pipelines->get_pipeline( $pipeline_id );
 
 			if ( ! $pipeline ) {
-				return array(
-					'success'     => false,
-					'error'       => 'Pipeline not found',
-					'error_type'  => 'not_found',
-					'diagnostic'  => array(
-						'pipeline_id' => $pipeline_id,
-					),
-					'remediation' => array(
-						'action'    => 'verify_pipeline_id',
-						'message'   => 'Pipeline does not exist. Use list_pipelines to find valid pipeline IDs.',
-						'tool_hint' => 'api_query',
-					),
+				return new \WP_Error(
+					'pipeline_not_found',
+					'Pipeline not found',
+					array(
+						'status'      => 404,
+						'error_type'  => 'not_found',
+						'diagnostic'  => array(
+							'pipeline_id' => $pipeline_id,
+						),
+						'remediation' => array(
+							'action'    => 'verify_pipeline_id',
+							'message'   => 'Pipeline does not exist. Use list_pipelines to find valid pipeline IDs.',
+							'tool_hint' => 'api_query',
+						),
+					)
 				);
 			}
 
 			$pipeline_config = $pipeline['pipeline_config'] ?? array();
 			$step_count      = count( $pipeline_config );
 
-			return array(
-				'success'     => false,
-				'error'       => 'Pipeline has no flows yet',
-				'error_type'  => 'prerequisite_missing',
-				'diagnostic'  => array(
-					'pipeline_id'   => $pipeline_id,
-					'pipeline_name' => $pipeline['pipeline_name'] ?? '',
-					'step_count'    => $step_count,
-					'has_steps'     => $step_count > 0,
-				),
-				'remediation' => array(
-					'action'    => 'create_flow',
-					'message'   => 'Create a flow for this pipeline first using create_flow tool.',
-					'tool_hint' => 'create_flow',
-				),
+			return new \WP_Error(
+				'pipeline_flows_missing',
+				'Pipeline has no flows yet',
+				array(
+					'status'      => 400,
+					'error_type'  => 'prerequisite_missing',
+					'diagnostic'  => array(
+						'pipeline_id'   => $pipeline_id,
+						'pipeline_name' => $pipeline['pipeline_name'] ?? '',
+						'step_count'    => $step_count,
+						'has_steps'     => $step_count > 0,
+					),
+					'remediation' => array(
+						'action'    => 'create_flow',
+						'message'   => 'Create a flow for this pipeline first using create_flow tool.',
+						'tool_hint' => 'create_flow',
+					),
+				)
 			);
 		}
 
@@ -370,19 +366,25 @@ class ConfigureFlowStepsAbility {
 		}
 
 		if ( ! empty( $errors ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Validation failed for ' . count( $errors ) . ' step(s).',
-				'errors'  => $errors,
-				'skipped' => $skipped,
+			return new \WP_Error(
+				'flow_step_validation_failed',
+				'Validation failed for ' . count( $errors ) . ' step(s).',
+				array(
+					'status'  => 400,
+					'errors'  => $errors,
+					'skipped' => $skipped,
+				)
 			);
 		}
 
 		if ( empty( $operations ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No matching steps found for the specified criteria',
-				'skipped' => $skipped,
+			return new \WP_Error(
+				'flow_steps_not_found',
+				'No matching steps found for the specified criteria',
+				array(
+					'status'  => 404,
+					'skipped' => $skipped,
+				)
 			);
 		}
 
@@ -440,11 +442,14 @@ class ConfigureFlowStepsAbility {
 		$steps_modified = count( $updated_details );
 
 		if ( 0 === $steps_modified && ! empty( $errors ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No steps were updated. ' . count( $errors ) . ' error(s) occurred.',
-				'errors'  => $errors,
-				'skipped' => $skipped,
+			return new \WP_Error(
+				'configure_flow_steps_failed',
+				'No steps were updated. ' . count( $errors ) . ' error(s) occurred.',
+				array(
+					'status'  => 500,
+					'errors'  => $errors,
+					'skipped' => $skipped,
+				)
 			);
 		}
 
@@ -486,33 +491,6 @@ class ConfigureFlowStepsAbility {
 	}
 
 	/**
-	 * Present a configure operation at the registered ability boundary.
-	 *
-	 * @param mixed $result Operation result.
-	 * @return array|\WP_Error
-	 */
-	private function toAbilityResult( $result ): array|\WP_Error {
-		$message = is_array( $result ) ? (string) ( $result['error'] ?? '' ) : '';
-		$code    = 'configure_flow_steps_failed';
-		if ( str_contains( $message, 'pipeline_id' ) ) {
-			$code = 'invalid_pipeline_id';
-		} elseif ( str_contains( $message, 'Pipeline not found' ) ) {
-			$code = 'pipeline_not_found';
-		} elseif ( str_contains( $message, 'handler' ) && str_contains( $message, 'not found' ) ) {
-			$code = 'handler_not_found';
-		}
-		if ( ! is_array( $result ) || ! isset( $result['success'] ) || $result['success'] ) {
-			return $result;
-		}
-
-		$data = is_array( $result ) ? $result : array();
-		unset( $data['success'] );
-		$operational_failure = str_starts_with( $message, 'No steps were updated' ) || str_starts_with( $message, 'Failed to' );
-		$data['status']      = ( 'pipeline_not_found' === $code || 'handler_not_found' === $code || 'not_found' === ( $result['error_type'] ?? '' ) ) ? 404 : ( $operational_failure ? 500 : 400 );
-		return new \WP_Error( $code, '' !== $message ? $message : 'Flow step configuration failed.', $data );
-	}
-
-	/**
 	 * Execute cross-pipeline flow step configuration.
 	 *
 	 * Configures multiple flows across different pipelines with different settings per flow.
@@ -520,7 +498,7 @@ class ConfigureFlowStepsAbility {
 	 * @param array $input Input parameters including updates array and optional shared_config.
 	 * @return array Result with configuration status.
 	 */
-	private function executeCrossPipeline( array $input ): array {
+	private function executeCrossPipeline( array $input ): array|\WP_Error {
 		$updates       = $input['updates'];
 		$shared_config = $input['shared_config'] ?? array();
 		$validate_only = ! empty( $input['validate_only'] );
@@ -570,10 +548,13 @@ class ConfigureFlowStepsAbility {
 		}
 
 		if ( ! empty( $validation_errors ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Validation failed for ' . count( $validation_errors ) . ' update(s)',
-				'errors'  => $validation_errors,
+			return new \WP_Error(
+				'flow_step_validation_failed',
+				'Validation failed for ' . count( $validation_errors ) . ' update(s)',
+				array(
+					'status' => 400,
+					'errors' => $validation_errors,
+				)
 			);
 		}
 
@@ -715,18 +696,18 @@ class ConfigureFlowStepsAbility {
 		}
 
 		if ( 0 === $steps_modified && ! empty( $errors ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No steps were updated. ' . count( $errors ) . ' error(s) occurred.',
-				'errors'  => $errors,
+			return new \WP_Error(
+				'configure_flow_steps_failed',
+				'No steps were updated. ' . count( $errors ) . ' error(s) occurred.',
+				array(
+					'status' => 500,
+					'errors' => $errors,
+				)
 			);
 		}
 
 		if ( 0 === $steps_modified ) {
-			return array(
-				'success' => false,
-				'error'   => 'No steps were updated. Check that step_configs keys match flow step types.',
-			);
+			return new \WP_Error( 'flow_steps_not_found', 'No steps were updated. Check that step_configs keys match flow step types.', array( 'status' => 404 ) );
 		}
 
 		do_action(
@@ -768,7 +749,7 @@ class ConfigureFlowStepsAbility {
 	 * @param array $input Input parameters including handler_slug and global_scope.
 	 * @return array Result with configuration status.
 	 */
-	private function executeGlobalHandler( array $input ): array {
+	private function executeGlobalHandler( array $input ): array|\WP_Error {
 		$handler_slug        = $input['handler_slug'];
 		$step_type           = $input['step_type'] ?? null;
 		$target_handler_slug = $input['target_handler_slug'] ?? null;
@@ -778,26 +759,17 @@ class ConfigureFlowStepsAbility {
 		$validate_only       = ! empty( $input['validate_only'] );
 
 		if ( ! $this->handler_abilities->handlerExists( $handler_slug ) ) {
-			return array(
-				'success' => false,
-				'error'   => "Handler '{$handler_slug}' not found",
-			);
+			return new \WP_Error( 'handler_not_found', "Handler '{$handler_slug}' not found", array( 'status' => 404 ) );
 		}
 
 		if ( ! empty( $target_handler_slug ) && ! $this->handler_abilities->handlerExists( $target_handler_slug ) ) {
-			return array(
-				'success' => false,
-				'error'   => "Target handler '{$target_handler_slug}' not found",
-			);
+			return new \WP_Error( 'handler_not_found', "Target handler '{$target_handler_slug}' not found", array( 'status' => 404 ) );
 		}
 
 		$all_flows = $this->db_flows->get_all_flows();
 
 		if ( empty( $all_flows ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No flows found in the system',
-			);
+			return new \WP_Error( 'flows_not_found', 'No flows found in the system', array( 'status' => 404 ) );
 		}
 
 		$matching_flows = array();
@@ -824,10 +796,7 @@ class ConfigureFlowStepsAbility {
 		}
 
 		if ( empty( $matching_flows ) ) {
-			return array(
-				'success' => false,
-				'error'   => "No flows found using handler '{$handler_slug}'",
-			);
+			return new \WP_Error( 'handler_not_found', "No flows found using handler '{$handler_slug}'", array( 'status' => 404 ) );
 		}
 
 		$operations = array();
@@ -889,18 +858,18 @@ class ConfigureFlowStepsAbility {
 		}
 
 		if ( ! empty( $errors ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Validation failed for ' . count( $errors ) . ' step(s).',
-				'errors'  => $errors,
+			return new \WP_Error(
+				'flow_step_validation_failed',
+				'Validation failed for ' . count( $errors ) . ' step(s).',
+				array(
+					'status' => 400,
+					'errors' => $errors,
+				)
 			);
 		}
 
 		if ( empty( $operations ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No matching steps found for the specified criteria',
-			);
+			return new \WP_Error( 'flow_steps_not_found', 'No matching steps found for the specified criteria', array( 'status' => 404 ) );
 		}
 
 		$would_update   = array_column( $operations, 'detail' );
@@ -950,10 +919,13 @@ class ConfigureFlowStepsAbility {
 		$steps_modified = count( $updated_details );
 
 		if ( 0 === $steps_modified && ! empty( $errors ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No steps were updated. ' . count( $errors ) . ' error(s) occurred.',
-				'errors'  => $errors,
+			return new \WP_Error(
+				'configure_flow_steps_failed',
+				'No steps were updated. ' . count( $errors ) . ' error(s) occurred.',
+				array(
+					'status' => 500,
+					'errors' => $errors,
+				)
 			);
 		}
 

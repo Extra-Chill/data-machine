@@ -93,15 +93,6 @@ class GetWordPressPostAbility {
 	 * @return array Result with post data or error.
 	 */
 	public function execute( array $input ): array|\WP_Error {
-		$result = $this->execute_legacy( $input );
-		if ( is_wp_error( $result ) || ! empty( $result['success'] ) ) {
-			return $result;
-		}
-		$error_data = is_array( $result['error_data'] ?? null ) ? $result['error_data'] : array();
-		return new \WP_Error( $result['error_code'] ?? 'wordpress_post_fetch_failed', $result['error'] ?? 'WordPress post fetch failed.', array_merge( array( 'status' => 500 ), $error_data, $result ) );
-	}
-
-	private function execute_legacy( array $input ): array {
 		$logs   = array();
 		$config = $this->normalizeConfig( $input );
 
@@ -119,13 +110,14 @@ class GetWordPressPostAbility {
 					'message' => 'Could not extract valid WordPress post ID from URL',
 					'data'    => array( 'source_url' => $source_url ),
 				);
-				return array(
-					'success'    => false,
-					'error_code' => 'wordpress_post_source_url_invalid',
-					'error'      => sprintf( 'Could not extract valid WordPress post ID from URL: %s', $source_url ),
-					'status'     => 400,
-					'source_url' => $source_url,
-					'logs'       => $logs,
+				return new \WP_Error(
+					'wordpress_post_source_url_invalid',
+					sprintf( 'Could not extract valid WordPress post ID from URL: %s', $source_url ),
+					array(
+						'status'     => 400,
+						'source_url' => $source_url,
+						'logs'       => $logs,
+					)
 				);
 			}
 		}
@@ -135,12 +127,13 @@ class GetWordPressPostAbility {
 				'level'   => 'error',
 				'message' => 'Either post_id or source_url is required',
 			);
-			return array(
-				'success'    => false,
-				'error_code' => 'wordpress_post_identifier_required',
-				'error'      => 'Either post_id or source_url is required',
-				'status'     => 400,
-				'logs'       => $logs,
+			return new \WP_Error(
+				'wordpress_post_identifier_required',
+				'Either post_id or source_url is required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -152,23 +145,19 @@ class GetWordPressPostAbility {
 				'message' => 'Post not found or trashed',
 				'data'    => array( 'post_id' => $post_id ),
 			);
-			return array(
-				'success'    => false,
-				'error_code' => 'wordpress_post_not_found',
-				'error'      => sprintf( 'Post (ID: %d) not found or is trashed', $post_id ),
-				'status'     => 404,
-				'post_id'    => $post_id,
-				'logs'       => $logs,
+			return new \WP_Error(
+				'wordpress_post_not_found',
+				sprintf( 'Post (ID: %d) not found or is trashed', $post_id ),
+				array(
+					'status'  => 404,
+					'post_id' => $post_id,
+					'logs'    => $logs,
+				)
 			);
 		}
 
 		if ( ! PermissionHelper::can_read_post( $post ) ) {
-			return array(
-				'success'    => false,
-				'error_code' => 'wordpress_post_forbidden',
-				'error'      => 'You cannot read this post.',
-				'status'     => 403,
-			);
+			return new \WP_Error( 'wordpress_post_forbidden', 'You cannot read this post.', array( 'status' => 403 ) );
 		}
 
 		$title        = ! empty( $post->post_title ) ? $post->post_title : 'N/A';

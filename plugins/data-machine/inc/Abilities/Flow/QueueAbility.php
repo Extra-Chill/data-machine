@@ -754,24 +754,17 @@ class QueueAbility {
 	 * @return array Result.
 	 */
 	public function executeQueueAdd( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeQueueAddOperation( $input ), 'queue_add_failed' );
-	}
-
-	private function executeQueueAddOperation( array $input ): array {
 		$flow_id      = $input['flow_id'] ?? null;
 		$flow_step_id = $input['flow_step_id'] ?? null;
 		$prompt       = $input['prompt'] ?? null;
 
 		$validation = $this->validateFlowStepIds( $flow_id, $flow_step_id );
-		if ( ! $validation['success'] ) {
+		if ( is_wp_error( $validation ) ) {
 			return $validation;
 		}
 
 		if ( empty( $prompt ) || ! is_string( $prompt ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'prompt is required and must be a non-empty string',
-			);
+			return new \WP_Error( 'invalid_queue_prompt', 'prompt is required and must be a non-empty string', array( 'status' => 400 ) );
 		}
 
 		$flow_id      = $validation['flow_id'];
@@ -779,7 +772,7 @@ class QueueAbility {
 		$prompt       = sanitize_textarea_field( wp_unslash( $prompt ) );
 
 		$flow_lookup = $this->loadFlowAndStepConfig( $flow_id, $flow_step_id, self::SLOT_PROMPT_QUEUE );
-		if ( ! $flow_lookup['success'] ) {
+		if ( is_wp_error( $flow_lookup ) ) {
 			return $flow_lookup;
 		}
 
@@ -806,15 +799,17 @@ class QueueAbility {
 			) );
 
 			if ( 'duplicate' === $result['verdict'] ) {
-				return array(
-					'success'  => false,
-					'error'    => 'duplicate_rejected',
-					'reason'   => $result['reason'] ?? '',
-					'match'    => $result['match'] ?? array(),
-					'source'   => $result['source'] ?? 'unknown',
-					'strategy' => $result['strategy'] ?? '',
-					'flow_id'  => $flow_id,
-					'message'  => sprintf( 'Rejected: "%s" is a duplicate. %s', $prompt, $result['reason'] ?? '' ),
+				return new \WP_Error(
+					'duplicate_rejected',
+					sprintf( 'Rejected: "%s" is a duplicate. %s', $prompt, $result['reason'] ?? '' ),
+					array(
+						'status'   => 409,
+						'reason'   => $result['reason'] ?? '',
+						'match'    => $result['match'] ?? array(),
+						'source'   => $result['source'] ?? 'unknown',
+						'strategy' => $result['strategy'] ?? '',
+						'flow_id'  => $flow_id,
+					)
 				);
 			}
 		}
@@ -832,10 +827,7 @@ class QueueAbility {
 		);
 
 		if ( ! $success ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update flow queue',
-			);
+			return new \WP_Error( 'queue_add_failed', 'Failed to update flow queue', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -864,7 +856,7 @@ class QueueAbility {
 	 * @return array Result.
 	 */
 	public function executeQueueList( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->listQueueSlot( $input, self::SLOT_PROMPT_QUEUE ), 'queue_list_failed' );
+		return $this->listQueueSlot( $input, self::SLOT_PROMPT_QUEUE );
 	}
 
 	/**
@@ -874,7 +866,7 @@ class QueueAbility {
 	 * @return array Result.
 	 */
 	public function executeQueueClear( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->clearQueueSlot( $input, self::SLOT_PROMPT_QUEUE ), 'queue_clear_failed' );
+		return $this->clearQueueSlot( $input, self::SLOT_PROMPT_QUEUE );
 	}
 
 	/**
@@ -884,7 +876,7 @@ class QueueAbility {
 	 * @return array Result.
 	 */
 	public function executeQueueRemove( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->removeQueueSlot( $input, self::SLOT_PROMPT_QUEUE, self::FIELD_PROMPT ), 'queue_remove_failed' );
+		return $this->removeQueueSlot( $input, self::SLOT_PROMPT_QUEUE, self::FIELD_PROMPT );
 	}
 
 	/**
@@ -896,16 +888,9 @@ class QueueAbility {
 	 * @return array Result.
 	 */
 	public function executeQueueUpdate( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeQueueUpdateOperation( $input ), 'queue_update_failed' );
-	}
-
-	private function executeQueueUpdateOperation( array $input ): array {
 		$value = $input['prompt'] ?? null;
 		if ( ! is_string( $value ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'prompt is required and must be a string',
-			);
+			return new \WP_Error( 'invalid_queue_prompt', 'prompt is required and must be a string', array( 'status' => 400 ) );
 		}
 		$value = sanitize_textarea_field( wp_unslash( $value ) );
 
@@ -919,7 +904,7 @@ class QueueAbility {
 	 * @return array Result.
 	 */
 	public function executeQueueMove( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->moveQueueSlot( $input, self::SLOT_PROMPT_QUEUE ), 'queue_move_failed' );
+		return $this->moveQueueSlot( $input, self::SLOT_PROMPT_QUEUE );
 	}
 
 	/**
@@ -929,38 +914,28 @@ class QueueAbility {
 	 * @return array Result.
 	 */
 	public function executeConfigPatchAdd( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeConfigPatchAddOperation( $input ), 'config_patch_add_failed' );
-	}
-
-	private function executeConfigPatchAddOperation( array $input ): array {
 		$flow_id      = $input['flow_id'] ?? null;
 		$flow_step_id = $input['flow_step_id'] ?? null;
 		$patch        = $input['patch'] ?? null;
 
 		$validation = $this->validateFlowStepIds( $flow_id, $flow_step_id );
-		if ( ! $validation['success'] ) {
+		if ( is_wp_error( $validation ) ) {
 			return $validation;
 		}
 
 		if ( ! is_array( $patch ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'patch is required and must be an object',
-			);
+			return new \WP_Error( 'invalid_config_patch', 'patch is required and must be an object', array( 'status' => 400 ) );
 		}
 
 		if ( empty( $patch ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'patch must be a non-empty object',
-			);
+			return new \WP_Error( 'invalid_config_patch', 'patch must be a non-empty object', array( 'status' => 400 ) );
 		}
 
 		$flow_id      = $validation['flow_id'];
 		$flow_step_id = $validation['flow_step_id'];
 
 		$flow_lookup = $this->loadFlowAndStepConfig( $flow_id, $flow_step_id, self::SLOT_CONFIG_PATCH_QUEUE );
-		if ( ! $flow_lookup['success'] ) {
+		if ( is_wp_error( $flow_lookup ) ) {
 			return $flow_lookup;
 		}
 
@@ -981,10 +956,7 @@ class QueueAbility {
 		);
 
 		if ( ! $success ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update flow config patch queue',
-			);
+			return new \WP_Error( 'invalid_config_patch', 'Failed to update flow config patch queue', array( 'status' => 400 ) );
 		}
 
 		do_action(
@@ -1011,43 +983,33 @@ class QueueAbility {
 	 * List all config patches in the fetch queue.
 	 */
 	public function executeConfigPatchList( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->listQueueSlot( $input, self::SLOT_CONFIG_PATCH_QUEUE ), 'config_patch_list_failed' );
+		return $this->listQueueSlot( $input, self::SLOT_CONFIG_PATCH_QUEUE );
 	}
 
 	/**
 	 * Clear all config patches from the fetch queue.
 	 */
 	public function executeConfigPatchClear( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->clearQueueSlot( $input, self::SLOT_CONFIG_PATCH_QUEUE ), 'config_patch_clear_failed' );
+		return $this->clearQueueSlot( $input, self::SLOT_CONFIG_PATCH_QUEUE );
 	}
 
 	/**
 	 * Remove a specific config patch from the queue by index.
 	 */
 	public function executeConfigPatchRemove( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->removeQueueSlot( $input, self::SLOT_CONFIG_PATCH_QUEUE, self::FIELD_PATCH ), 'config_patch_remove_failed' );
+		return $this->removeQueueSlot( $input, self::SLOT_CONFIG_PATCH_QUEUE, self::FIELD_PATCH );
 	}
 
 	/**
 	 * Update a config patch at a specific index in the queue.
 	 */
 	public function executeConfigPatchUpdate( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeConfigPatchUpdateOperation( $input ), 'config_patch_update_failed' );
-	}
-
-	private function executeConfigPatchUpdateOperation( array $input ): array {
 		$value = $input['patch'] ?? null;
 		if ( ! is_array( $value ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'patch is required and must be an object',
-			);
+			return new \WP_Error( 'invalid_config_patch', 'patch is required and must be an object', array( 'status' => 400 ) );
 		}
 		if ( empty( $value ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'patch must be a non-empty object',
-			);
+			return new \WP_Error( 'invalid_config_patch', 'patch must be a non-empty object', array( 'status' => 400 ) );
 		}
 
 		return $this->updateQueueSlot( $input, self::SLOT_CONFIG_PATCH_QUEUE, self::FIELD_PATCH, $value );
@@ -1057,7 +1019,7 @@ class QueueAbility {
 	 * Move a config patch from one position to another in the queue.
 	 */
 	public function executeConfigPatchMove( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->moveQueueSlot( $input, self::SLOT_CONFIG_PATCH_QUEUE ), 'config_patch_move_failed' );
+		return $this->moveQueueSlot( $input, self::SLOT_CONFIG_PATCH_QUEUE );
 	}
 
 	/**
@@ -1072,24 +1034,17 @@ class QueueAbility {
 	 * @return array Result.
 	 */
 	public function executeQueueMode( array $input ): array|\WP_Error {
-		return $this->toAbilityResult( $this->executeQueueModeOperation( $input ), 'queue_mode_failed' );
-	}
-
-	private function executeQueueModeOperation( array $input ): array {
 		$flow_id      = $input['flow_id'] ?? null;
 		$flow_step_id = $input['flow_step_id'] ?? null;
 		$mode         = $input['mode'] ?? null;
 
 		$validation = $this->validateFlowStepIds( $flow_id, $flow_step_id );
-		if ( ! $validation['success'] ) {
+		if ( is_wp_error( $validation ) ) {
 			return $validation;
 		}
 
 		if ( ! is_string( $mode ) || ! in_array( $mode, array( 'drain', 'loop', 'static' ), true ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'mode must be one of: drain, loop, static',
-			);
+			return new \WP_Error( 'invalid_queue_mode', 'mode must be one of: drain, loop, static', array( 'status' => 400 ) );
 		}
 
 		$flow_id      = $validation['flow_id'];
@@ -1100,7 +1055,7 @@ class QueueAbility {
 		// here. Use SLOT_PROMPT_QUEUE for the existence check; the
 		// step_config defaulting just ensures the row exists.
 		$flow_lookup = $this->loadFlowAndStepConfig( $flow_id, $flow_step_id, self::SLOT_PROMPT_QUEUE );
-		if ( ! $flow_lookup['success'] ) {
+		if ( is_wp_error( $flow_lookup ) ) {
 			return $flow_lookup;
 		}
 
@@ -1113,10 +1068,7 @@ class QueueAbility {
 		);
 
 		if ( ! $success ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update queue mode',
-			);
+			return new \WP_Error( 'queue_mode_failed', 'Failed to update queue mode', array( 'status' => 500 ) );
 		}
 
 		return array(
@@ -1137,12 +1089,12 @@ class QueueAbility {
 	 * @param string $slot  One of self::SLOT_PROMPT_QUEUE | self::SLOT_CONFIG_PATCH_QUEUE.
 	 * @return array Result with queue items.
 	 */
-	private function listQueueSlot( array $input, string $slot ): array {
+	private function listQueueSlot( array $input, string $slot ): array|\WP_Error {
 		$flow_id      = $input['flow_id'] ?? null;
 		$flow_step_id = $input['flow_step_id'] ?? null;
 
 		$validation = $this->validateFlowStepIds( $flow_id, $flow_step_id );
-		if ( ! $validation['success'] ) {
+		if ( is_wp_error( $validation ) ) {
 			return $validation;
 		}
 
@@ -1150,7 +1102,7 @@ class QueueAbility {
 		$flow_step_id = $validation['flow_step_id'];
 
 		$flow_lookup = $this->loadFlowAndStepConfig( $flow_id, $flow_step_id, $slot );
-		if ( ! $flow_lookup['success'] ) {
+		if ( is_wp_error( $flow_lookup ) ) {
 			return $flow_lookup;
 		}
 
@@ -1174,12 +1126,12 @@ class QueueAbility {
 	 * @param string $slot  Slot name.
 	 * @return array Result.
 	 */
-	private function clearQueueSlot( array $input, string $slot ): array {
+	private function clearQueueSlot( array $input, string $slot ): array|\WP_Error {
 		$flow_id      = $input['flow_id'] ?? null;
 		$flow_step_id = $input['flow_step_id'] ?? null;
 
 		$validation = $this->validateFlowStepIds( $flow_id, $flow_step_id );
-		if ( ! $validation['success'] ) {
+		if ( is_wp_error( $validation ) ) {
 			return $validation;
 		}
 
@@ -1187,7 +1139,7 @@ class QueueAbility {
 		$flow_step_id = $validation['flow_step_id'];
 
 		$flow_lookup = $this->loadFlowAndStepConfig( $flow_id, $flow_step_id, $slot );
-		if ( ! $flow_lookup['success'] ) {
+		if ( is_wp_error( $flow_lookup ) ) {
 			return $flow_lookup;
 		}
 
@@ -1203,10 +1155,7 @@ class QueueAbility {
 		);
 
 		if ( ! $success ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to clear queue',
-			);
+			return new \WP_Error( 'queue_clear_failed', 'Failed to clear queue', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -1240,21 +1189,18 @@ class QueueAbility {
 	 * @param string $field_name  Per-entry payload field (`prompt` or `patch`).
 	 * @return array Result.
 	 */
-	private function removeQueueSlot( array $input, string $slot, string $field_name ): array {
+	private function removeQueueSlot( array $input, string $slot, string $field_name ): array|\WP_Error {
 		$flow_id      = $input['flow_id'] ?? null;
 		$flow_step_id = $input['flow_step_id'] ?? null;
 		$index        = $input['index'] ?? null;
 
 		$validation = $this->validateFlowStepIds( $flow_id, $flow_step_id );
-		if ( ! $validation['success'] ) {
+		if ( is_wp_error( $validation ) ) {
 			return $validation;
 		}
 
 		if ( ! is_numeric( $index ) || (int) $index < 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'index is required and must be a non-negative integer',
-			);
+			return new \WP_Error( 'invalid_queue_index', 'index is required and must be a non-negative integer', array( 'status' => 400 ) );
 		}
 
 		$flow_id      = $validation['flow_id'];
@@ -1262,7 +1208,7 @@ class QueueAbility {
 		$index        = (int) $index;
 
 		$flow_lookup = $this->loadFlowAndStepConfig( $flow_id, $flow_step_id, $slot );
-		if ( ! $flow_lookup['success'] ) {
+		if ( is_wp_error( $flow_lookup ) ) {
 			return $flow_lookup;
 		}
 
@@ -1271,10 +1217,7 @@ class QueueAbility {
 		$queue       = $step_config[ $slot ];
 
 		if ( $index >= count( $queue ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Index %d is out of range. Queue has %d item(s).', $index, count( $queue ) ),
-			);
+			return new \WP_Error( 'queue_index_out_of_range', sprintf( 'Index %d is out of range. Queue has %d item(s).', $index, count( $queue ) ), array( 'status' => 400 ) );
 		}
 
 		$removed_item    = $queue[ $index ];
@@ -1290,10 +1233,7 @@ class QueueAbility {
 		);
 
 		if ( ! $success ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to remove item from queue',
-			);
+			return new \WP_Error( 'queue_remove_failed', 'Failed to remove item from queue', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -1337,21 +1277,18 @@ class QueueAbility {
 	 * @param mixed  $value      New payload value (already validated/sanitized by caller).
 	 * @return array Result.
 	 */
-	private function updateQueueSlot( array $input, string $slot, string $field_name, $value ): array {
+	private function updateQueueSlot( array $input, string $slot, string $field_name, $value ): array|\WP_Error {
 		$flow_id      = $input['flow_id'] ?? null;
 		$flow_step_id = $input['flow_step_id'] ?? null;
 		$index        = $input['index'] ?? null;
 
 		$validation = $this->validateFlowStepIds( $flow_id, $flow_step_id );
-		if ( ! $validation['success'] ) {
+		if ( is_wp_error( $validation ) ) {
 			return $validation;
 		}
 
 		if ( ! is_numeric( $index ) || (int) $index < 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'index is required and must be a non-negative integer',
-			);
+			return new \WP_Error( 'invalid_queue_index', 'index is required and must be a non-negative integer', array( 'status' => 400 ) );
 		}
 
 		$flow_id      = $validation['flow_id'];
@@ -1359,7 +1296,7 @@ class QueueAbility {
 		$index        = (int) $index;
 
 		$flow_lookup = $this->loadFlowAndStepConfig( $flow_id, $flow_step_id, $slot );
-		if ( ! $flow_lookup['success'] ) {
+		if ( is_wp_error( $flow_lookup ) ) {
 			return $flow_lookup;
 		}
 
@@ -1389,10 +1326,7 @@ class QueueAbility {
 				'added_at'  => gmdate( 'c' ),
 			);
 		} elseif ( $index >= count( $queue ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Index %d is out of range. Queue has %d item(s).', $index, count( $queue ) ),
-			);
+			return new \WP_Error( 'queue_index_out_of_range', sprintf( 'Index %d is out of range. Queue has %d item(s).', $index, count( $queue ) ), array( 'status' => 400 ) );
 		} else {
 			// Update existing item, preserving added_at.
 			$queue[ $index ][ $field_name ] = $value;
@@ -1406,10 +1340,7 @@ class QueueAbility {
 		);
 
 		if ( ! $success ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to update queue',
-			);
+			return new \WP_Error( 'queue_update_failed', 'Failed to update queue', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -1441,29 +1372,23 @@ class QueueAbility {
 	 * @param string $slot  Slot name.
 	 * @return array Result.
 	 */
-	private function moveQueueSlot( array $input, string $slot ): array {
+	private function moveQueueSlot( array $input, string $slot ): array|\WP_Error {
 		$flow_id      = $input['flow_id'] ?? null;
 		$flow_step_id = $input['flow_step_id'] ?? null;
 		$from_index   = $input['from_index'] ?? null;
 		$to_index     = $input['to_index'] ?? null;
 
 		$validation = $this->validateFlowStepIds( $flow_id, $flow_step_id );
-		if ( ! $validation['success'] ) {
+		if ( is_wp_error( $validation ) ) {
 			return $validation;
 		}
 
 		if ( ! is_numeric( $from_index ) || (int) $from_index < 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'from_index is required and must be a non-negative integer',
-			);
+			return new \WP_Error( 'invalid_queue_index', 'from_index is required and must be a non-negative integer', array( 'status' => 400 ) );
 		}
 
 		if ( ! is_numeric( $to_index ) || (int) $to_index < 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'to_index is required and must be a non-negative integer',
-			);
+			return new \WP_Error( 'invalid_queue_index', 'to_index is required and must be a non-negative integer', array( 'status' => 400 ) );
 		}
 
 		$flow_id      = $validation['flow_id'];
@@ -1472,7 +1397,7 @@ class QueueAbility {
 		$to_index     = (int) $to_index;
 
 		$flow_lookup = $this->loadFlowAndStepConfig( $flow_id, $flow_step_id, $slot );
-		if ( ! $flow_lookup['success'] ) {
+		if ( is_wp_error( $flow_lookup ) ) {
 			return $flow_lookup;
 		}
 
@@ -1482,17 +1407,11 @@ class QueueAbility {
 		$queue_length = count( $queue );
 
 		if ( $from_index >= $queue_length ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'from_index %d is out of range. Queue has %d item(s).', $from_index, $queue_length ),
-			);
+			return new \WP_Error( 'queue_index_out_of_range', sprintf( 'from_index %d is out of range. Queue has %d item(s).', $from_index, $queue_length ), array( 'status' => 400 ) );
 		}
 
 		if ( $to_index >= $queue_length ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'to_index %d is out of range. Queue has %d item(s).', $to_index, $queue_length ),
-			);
+			return new \WP_Error( 'queue_index_out_of_range', sprintf( 'to_index %d is out of range. Queue has %d item(s).', $to_index, $queue_length ), array( 'status' => 400 ) );
 		}
 
 		if ( $from_index === $to_index ) {
@@ -1520,10 +1439,7 @@ class QueueAbility {
 		);
 
 		if ( ! $success ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to move queue item',
-			);
+			return new \WP_Error( 'queue_move_failed', 'Failed to move queue item', array( 'status' => 500 ) );
 		}
 
 		do_action(
@@ -1549,36 +1465,6 @@ class QueueAbility {
 			'queue_length' => $queue_length,
 			'message'      => sprintf( 'Moved item from index %d to %d.', $from_index, $to_index ),
 		);
-	}
-
-	/**
-	 * Present a queue operation at the registered ability boundary.
-	 *
-	 * Queue storage and consumption helpers intentionally continue to use their
-	 * domain arrays; only registered ability executors expose WP_Error.
-	 *
-	 * @param mixed  $result Result from a queue helper.
-	 * @param string $default_code Stable fallback error code.
-	 * @return array|\WP_Error
-	 */
-	private function toAbilityResult( $result, string $default_code ): array|\WP_Error {
-		$message = is_array( $result ) ? (string) ( $result['error'] ?? '' ) : '';
-		$code    = $default_code;
-		if ( str_contains( $message, 'flow_id' ) ) {
-			$code = 'invalid_flow_id';
-		} elseif ( str_contains( $message, 'not found' ) ) {
-			$code = str_contains( $message, 'Flow step' ) ? 'flow_step_not_found' : 'flow_not_found';
-		} elseif ( str_contains( $message, 'Flow step' ) || str_contains( $message, 'flow_step_id' ) ) {
-			$code = 'invalid_flow_step_id';
-		}
-		if ( ! is_array( $result ) || ! isset( $result['success'] ) || $result['success'] ) {
-			return $result;
-		}
-
-		$data = is_array( $result ) ? $result : array();
-		unset( $data['success'] );
-		$data['status'] = ( in_array( $code, array( 'flow_not_found', 'flow_step_not_found' ), true ) || ( isset( $result['error_type'] ) && 'not_found' === $result['error_type'] ) ) ? 404 : ( str_ends_with( $code, '_failed' ) ? 500 : 400 );
-		return new \WP_Error( $code, '' !== $message ? $message : 'Queue operation failed.', $data );
 	}
 
 	/**
@@ -1985,25 +1871,18 @@ class QueueAbility {
 	 *
 	 * @param mixed $flow_id      Raw flow_id input.
 	 * @param mixed $flow_step_id Raw flow_step_id input.
-	 * @return array{success: bool, error?: string, flow_id?: int, flow_step_id?: string}
+	 * @return array{flow_id: int, flow_step_id: string}|\WP_Error
 	 */
-	private function validateFlowStepIds( $flow_id, $flow_step_id ): array {
+	private function validateFlowStepIds( $flow_id, $flow_step_id ): array|\WP_Error {
 		if ( ! is_numeric( $flow_id ) || (int) $flow_id <= 0 ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_id is required and must be a positive integer',
-			);
+			return new \WP_Error( 'invalid_flow_id', 'flow_id is required and must be a positive integer', array( 'status' => 400 ) );
 		}
 
 		if ( empty( $flow_step_id ) || ! is_string( $flow_step_id ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_step_id is required and must be a string',
-			);
+			return new \WP_Error( 'invalid_flow_step_id', 'flow_step_id is required and must be a string', array( 'status' => 400 ) );
 		}
 
 		return array(
-			'success'      => true,
 			'flow_id'      => (int) $flow_id,
 			'flow_step_id' => sanitize_text_field( $flow_step_id ),
 		);
@@ -2021,37 +1900,25 @@ class QueueAbility {
 	 * @param int    $flow_id      Flow ID (already validated).
 	 * @param string $flow_step_id Flow step ID (already validated).
 	 * @param string $slot         Queue slot to default.
-	 * @return array{success: bool, error?: string, flow_config?: array, step_config?: array}
+	 * @return array{flow_config: array, step_config: array}|\WP_Error
 	 */
-	private function loadFlowAndStepConfig( int $flow_id, string $flow_step_id, string $slot ): array {
+	private function loadFlowAndStepConfig( int $flow_id, string $flow_step_id, string $slot ): array|\WP_Error {
 		$flow = $this->db_flows->get_flow( $flow_id );
 		if ( ! $flow ) {
-			return array(
-				'success' => false,
-				'error'   => 'Flow not found',
-			);
+			return new \WP_Error( 'flow_not_found', 'Flow not found', array( 'status' => 404 ) );
 		}
 
 		$parts = apply_filters( 'datamachine_split_flow_step_id', null, $flow_step_id );
 		if ( ! $parts || empty( $parts['flow_id'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid flow_step_id format',
-			);
+			return new \WP_Error( 'invalid_flow_step_id', 'Invalid flow_step_id format', array( 'status' => 400 ) );
 		}
 		if ( (int) $parts['flow_id'] !== $flow_id ) {
-			return array(
-				'success' => false,
-				'error'   => 'flow_step_id does not belong to this flow',
-			);
+			return new \WP_Error( 'invalid_flow_step_id', 'flow_step_id does not belong to this flow', array( 'status' => 400 ) );
 		}
 
 		$flow_config = $flow['flow_config'] ?? array();
 		if ( ! isset( $flow_config[ $flow_step_id ] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Flow step not found in flow config',
-			);
+			return new \WP_Error( 'flow_step_not_found', 'Flow step not found in flow config', array( 'status' => 404 ) );
 		}
 
 		$step_config = $flow_config[ $flow_step_id ];
@@ -2066,7 +1933,6 @@ class QueueAbility {
 		$flow_config[ $flow_step_id ] = $step_config;
 
 		return array(
-			'success'     => true,
 			'flow_config' => $flow_config,
 			'step_config' => $step_config,
 		);

@@ -16,7 +16,6 @@ use WP_CLI;
 use DataMachine\Cli\JsonInput;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Abilities\FlowStep\ConfigureFlowStepsAbility;
-use DataMachine\Core\AbilityResult;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -227,10 +226,36 @@ class BulkConfigCommand extends BaseCommand {
 		}
 
 		$ability = new ConfigureFlowStepsAbility();
-		$result  = AbilityResult::normalize( $ability->execute( $input ) );
+		$result  = $ability->execute( $input );
+
+		if ( is_wp_error( $result ) ) {
+			$error_data = $result->get_error_data();
+			$error_msg  = $result->get_error_message();
+			if ( 'json' === $format ) {
+				$failure = array(
+					'code'    => $result->get_error_code(),
+					'message' => $error_msg,
+					'data'    => $error_data,
+				);
+				WP_CLI::line( (string) wp_json_encode( $failure, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+				WP_CLI::halt( 1 );
+			}
+
+			if ( empty( $error_data['errors'] ) ) {
+				WP_CLI::error( $error_msg );
+				return;
+			}
+			WP_CLI::warning( $error_msg );
+			foreach ( $error_data['errors'] as $err ) {
+				$detail = $err['error'] ?? 'Unknown';
+				$ctx    = isset( $err['flow_id'] ) ? " (flow {$err['flow_id']})" : '';
+				WP_CLI::log( "  - {$detail}{$ctx}" );
+			}
+			return;
+		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -238,23 +263,6 @@ class BulkConfigCommand extends BaseCommand {
 		if ( $dry_run && ! empty( $result['would_update'] ) ) {
 			$this->outputDryRunPreview( $result['would_update'] );
 			WP_CLI::success( $result['message'] ?? 'Dry run complete.' );
-			return;
-		}
-
-		if ( empty( $result['success'] ) ) {
-			$error_msg = $result['error'] ?? 'Unknown error';
-
-			if ( ! empty( $result['errors'] ) ) {
-				WP_CLI::warning( $error_msg );
-				foreach ( $result['errors'] as $err ) {
-					$detail = $err['error'] ?? 'Unknown';
-					$ctx    = isset( $err['flow_id'] ) ? " (flow {$err['flow_id']})" : '';
-					WP_CLI::log( "  - {$detail}{$ctx}" );
-				}
-				return;
-			}
-
-			WP_CLI::error( $error_msg );
 			return;
 		}
 

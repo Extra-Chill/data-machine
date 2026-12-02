@@ -149,8 +149,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-enable', $input );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to enable webhook trigger' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -298,8 +298,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-set-secret', $input );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to set webhook secret' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -336,8 +336,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-disable', array( 'flow_id' => $flow_id ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to disable webhook trigger' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -371,8 +371,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-regenerate', array( 'flow_id' => $flow_id ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to regenerate webhook token' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -417,8 +417,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-status', array( 'flow_id' => $flow_id ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get webhook status' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -556,8 +556,8 @@ class WebhookCommand extends BaseCommand {
 		if ( ! isset( $assoc_args['max'] ) && ! isset( $assoc_args['window'] ) ) {
 			$result = AbilityRunner::execute( 'datamachine/webhook-trigger-status', array( 'flow_id' => $flow_id ) );
 
-			if ( ! $result['success'] ) {
-				WP_CLI::error( $result['error'] ?? 'Failed to get webhook status' );
+			if ( is_wp_error( $result ) ) {
+				WP_CLI::error( $result->get_error_message() );
 				return;
 			}
 
@@ -589,8 +589,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-rate-limit', $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to set rate limit' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -655,8 +655,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-rotate-secret', $input );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to rotate secret' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -715,8 +715,8 @@ class WebhookCommand extends BaseCommand {
 			)
 		);
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to forget secret' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
