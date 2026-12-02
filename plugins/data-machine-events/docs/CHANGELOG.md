@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.99.1] - 2026-12-02
+
+### Fixed
+- reduce schema.org Thing address values to text in scrapers
+
 ## [0.99.0] - 2026-12-01
 
 ### Added
