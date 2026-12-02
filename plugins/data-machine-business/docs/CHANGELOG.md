@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.35.0] - 2026-12-02
+
+### Changed
+- abilities return a payload or WP_Error
+
 ## [0.34.0] - 2026-12-02
 
 ### Changed
