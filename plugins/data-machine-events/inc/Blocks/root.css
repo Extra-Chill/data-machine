@@ -50,6 +50,8 @@
    * ==================================== */
   --data-machine-border-width: 1px; /* Reduced from 2px */
   --data-machine-border-radius: 8px;
+  /* Search input + button radius. Hosts can override (e.g. a pill) without touching every other radius. */
+  --data-machine-search-radius: var(--data-machine-border-radius);
   --data-machine-border-opacity: 0.3; /* Reduced from 0.8 */
 
   /* ====================================
