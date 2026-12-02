@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.100.0] - 2026-12-02
+
+### Added
+- host-overridable calendar search radius
+
 ## [0.99.3] - 2026-12-02
 
 ### Fixed
