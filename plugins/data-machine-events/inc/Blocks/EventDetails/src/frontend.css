@@ -53,6 +53,29 @@
     font-size: 0.85rem;
 }
 
+/* "Also showing" occurrence dates, stacked under the date/time text. */
+.event-info-grid .occurrence-dates {
+    display: block;
+    margin: 0.35rem 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--data-machine-text-secondary);
+    font-size: 0.85rem;
+}
+
+.event-info-grid .occurrence-dates-list {
+    display: block;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.event-info-grid .occurrence-dates-label,
+.event-info-grid .occurrence-date,
+.event-info-grid .occurrence-dates .more-dates {
+    display: block;
+}
+
 /* Ticket Button
  *
  * Token-first with fallbacks so the button never renders with an
