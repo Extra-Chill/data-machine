@@ -24,6 +24,7 @@ use DataMachineEvents\Blocks\Calendar\Pagination\PageBoundary;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Template_Loader;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventSearchTerms;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -258,9 +259,8 @@ class CalendarAbilities {
 
 		$date_data = self::get_unique_event_dates( $base_params );
 
-		// Zero-result search fallback: a consumer may resolve the search to
-		// terms (e.g. a misspelled artist or venue name). The fallback slice
-		// keeps every other constraint and replaces only the free-text match.
+		// Only look for close term names after strict search returns no events.
+		// The fallback keeps every other constraint, replacing the free-text match.
 		$search_context = array();
 		$fallback       = false;
 		if ( '' !== $search_query ) {
@@ -295,13 +295,13 @@ class CalendarAbilities {
 				 * Return values must be deterministic for a given search and
 				 * context because calendar responses are cached.
 				 *
-				 * @param int[]  $tt_ids  term_taxonomy_ids to match. Default empty (no fallback).
+				 * @param int[]  $tt_ids  Default close term_taxonomy_ids. Return an empty array to disable fallback.
 				 * @param string $search  The search string.
 				 * @param array  $context Other active query args: scope, past, date_start,
 				 *                        date_end, month, tax_filters, venue_tier,
 				 *                        archive_taxonomy, archive_term_id, geo, scope_token.
 				 */
-				$fallback_tt_ids = (array) apply_filters( 'data_machine_events_search_fallback_term_ids', array(), $search_query, $search_context );
+				$fallback_tt_ids = (array) apply_filters( 'data_machine_events_search_fallback_term_ids', EventSearchTerms::fuzzyTermTaxonomyIds( $search_query ), $search_query, $search_context );
 				$fallback_tt_ids = array_values( array_unique( array_filter( array_map( 'absint', $fallback_tt_ids ) ) ) );
 				sort( $fallback_tt_ids, SORT_NUMERIC );
 

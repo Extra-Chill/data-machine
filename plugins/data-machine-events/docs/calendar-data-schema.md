@@ -13,7 +13,7 @@
 | `pagination` | `current_page`, `total_pages`, `total_items`, and `page_items`. |
 | `counter` | `showing_count`, `total_count`, `page_start_date`, and `page_end_date`. |
 | `navigation` | `show_past`, `past_count`, `future_count`, `has_past`, and `has_future`. |
-| `search` | `fallback` (boolean), `notice` (plain text), and `prelude` (HTML sanitized with `wp_kses_post()`). `fallback` is `true` when a zero-result search was answered by the `data_machine_events_search_fallback_term_ids` filter; `notice` is then the fallback notice, otherwise empty. `prelude` is the `data_machine_events_search_prelude` output for a non-empty search. |
+| `search` | `fallback` (boolean), `notice` (plain text), and `prelude` (HTML sanitized with `wp_kses_post()`). `fallback` is `true` when a zero-result search found events through the close-term fallback; `notice` is then the fallback notice, otherwise empty. `prelude` is the `data_machine_events_search_prelude` output for a non-empty search. |
 
 An empty result contains no events or ordered dates; the frontend renders the empty state and decides whether to offer Today recovery based on the current view. The frontend renders `search.notice` above the results and `search.prelude` above the results, or inside the empty state below "No events found." when nothing matched. Each date occurrence has its own display values, so multi-day events can share one event record and still show different time labels on different days.
 
