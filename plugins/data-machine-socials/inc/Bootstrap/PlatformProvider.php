@@ -158,6 +158,5 @@ final class PlatformProvider {
 		$this->availability['state']                    = 'failed';
 		$this->availability['reason']                   = $component . '_registration_failed';
 		$this->availability['components'][ $component ] = 'failed';
-
 	}
 }

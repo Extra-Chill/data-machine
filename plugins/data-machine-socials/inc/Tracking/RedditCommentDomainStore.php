@@ -313,11 +313,11 @@ class RedditCommentDomainStore {
 	}
 
 	private static function retentionDays(): int {
-		return max( 1, min( 365, (int) 90 ) );
+		return 90;
 	}
 
 	private static function maxRecords(): int {
-		return max( 100, min( 10000, (int) 5000 ) );
+		return 5000;
 	}
 
 	private static function timestamp( string $date, bool $end_of_day ): int {

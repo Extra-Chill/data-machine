@@ -55,8 +55,7 @@ class MergedBillResolverFlow {
 	/**
 	 * Ensure the recurring detector run is scheduled.
 	 *
-	 * Defaults to once per day. Operators can override the cadence via the
-	 * `datamachine_events_merged_bill_scan_interval` filter (seconds).
+	 * Runs once per day.
 	 *
 	 * If Action Scheduler is unavailable we silently no-op — the CLI
 	 * surface (`wp data-machine-events check merged-bills`) is still
@@ -67,20 +66,7 @@ class MergedBillResolverFlow {
 			return;
 		}
 
-		/**
-		 * Filter the detector scan cadence in seconds.
-		 *
-		 * Default: 86400 (1 day). Set to 0 to disable auto-scheduling.
-		 *
-		 * @since 0.34.0
-		 *
-		 * @param int $interval Seconds between scans.
-		 */
-		$interval = (int) DAY_IN_SECONDS;
-
-		if ( $interval <= 0 ) {
-			return;
-		}
+		$interval = DAY_IN_SECONDS;
 
 		// Cheap path: the schedule was confirmed recently. The transient lives
 		// in the persistent object cache, so steady-state requests skip the
