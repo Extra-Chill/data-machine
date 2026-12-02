@@ -222,10 +222,9 @@ function datamachine_migrate_legacy_mode_models_config( array $config ): ?array 
  * Chat moved to Agents API (Extra-Chill/data-machine#3973). Data Machine no
  * longer reads or writes `datamachine_chat_sessions`, so the version-bump
  * pass removes the canonical network table, any legacy per-site table from
- * before the network convergence, the convergence marker, and the retired
- * chat retention schedules. Every step is idempotent: `DROP TABLE IF EXISTS`
- * and unscheduling absent actions are no-ops, so re-running on later version
- * bumps or on other subsites is safe.
+ * before the network convergence, and the convergence marker. Every step is
+ * idempotent: `DROP TABLE IF EXISTS` and deleting absent options are no-ops,
+ * so re-running on later version bumps or on other subsites is safe.
  *
  * @return void
  */
@@ -248,11 +247,6 @@ function datamachine_drop_legacy_chat_sessions(): void {
 		delete_site_option( 'datamachine_chat_sessions_network_migrated' );
 	}
 	delete_option( 'datamachine_pipeline_transcript_retention_days' );
-
-	if ( function_exists( 'as_unschedule_all_actions' ) ) {
-		as_unschedule_all_actions( 'datamachine_recurring_retention_chat_sessions' );
-		as_unschedule_all_actions( 'datamachine_cleanup_chat_sessions' );
-	}
 }
 
 // Ensure schema early in plugins_loaded (priority 5) so that

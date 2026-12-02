@@ -20,11 +20,9 @@ function update_option( $key, $value, $autoload = null ) { $GLOBALS['setup_optio
 function add_action( $hook, $callback, $priority = 10 ) { $GLOBALS['setup_actions'][] = compact( 'hook', 'callback', 'priority' ); }
 function wp_installing() { return false; }
 function delete_site_option( $key ) { $GLOBALS['setup_deleted_site_options'][] = $key; return true; }
-function as_unschedule_all_actions( $hook, $args = array(), $group = '' ) { $GLOBALS['setup_unscheduled'][] = $hook; return null; }
 
 $GLOBALS['setup_dropped_tables']       = array();
 $GLOBALS['setup_deleted_site_options'] = array();
-$GLOBALS['setup_unscheduled']          = array();
 
 $GLOBALS['wpdb'] = new class() {
 	public string $prefix      = 'wp_2_';
@@ -92,7 +90,6 @@ $assert( array( 'schema', 'capabilities', 'defaults' ) === $GLOBALS['setup_calls
 
 $assert( array( 'wp_datamachine_chat_sessions', 'wp_2_datamachine_chat_sessions' ) === $GLOBALS['setup_dropped_tables'], 'version-bump setup drops the retired network and per-site chat-session tables' );
 $assert( in_array( 'datamachine_chat_sessions_network_migrated', $GLOBALS['setup_deleted_site_options'], true ), 'version-bump setup clears the retired chat convergence marker' );
-$assert( in_array( 'datamachine_recurring_retention_chat_sessions', $GLOBALS['setup_unscheduled'], true ), 'version-bump setup unschedules the retired chat retention task' );
 
 $GLOBALS['setup_calls']                           = array();
 $GLOBALS['setup_dropped_tables']                  = array();

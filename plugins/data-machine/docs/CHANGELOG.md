@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.215.1] - 2026-12-02
+
+### Fixed
+- drop dead chat-retention unschedule from the version-bump pass
+
 ## [0.215.0] - 2026-12-02
 
 ### Changed
