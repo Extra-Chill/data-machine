@@ -276,16 +276,8 @@ class InsertContentAbility {
 
 			case 'after_paragraph':
 				$result = self::insert_after_paragraph( $current_content, $block_content, $target_paragraph_text );
-				if ( ! $result['success'] ) {
-					return new \WP_Error(
-						'insert_target_not_found',
-						$result['error'] ?? 'Target paragraph not found.',
-						array(
-							'status'               => 404,
-							'available_paragraphs' => $result['available_paragraphs'] ?? array(),
-							'suggestion'           => $result['suggestion'] ?? '',
-						)
-					);
+				if ( is_wp_error( $result ) ) {
+					return $result;
 				}
 				$new_content     = $result['content'];
 				$insertion_point = $result['insertion_point'];
@@ -421,9 +413,9 @@ class InsertContentAbility {
 	 * @param string $content             Current post content.
 	 * @param string $block_content       Block-wrapped content to insert.
 	 * @param string $target_text         Text phrase to locate the target paragraph.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function insert_after_paragraph( string $content, string $block_content, string $target_text ): array {
+	private static function insert_after_paragraph( string $content, string $block_content, string $target_text ): array|\WP_Error {
 		$separator  = '<!-- /wp:paragraph -->';
 		$paragraphs = explode( $separator, $content );
 
@@ -446,11 +438,14 @@ class InsertContentAbility {
 				}
 			}
 
-			return array(
-				'success'              => false,
-				'error'                => sprintf( 'Could not find paragraph containing "%s".', $target_text ),
-				'suggestion'           => 'Try a shorter, more specific phrase from the target paragraph.',
-				'available_paragraphs' => $previews,
+			return new \WP_Error(
+				'insert_target_not_found',
+				sprintf( 'Could not find paragraph containing "%s".', $target_text ),
+				array(
+					'status'               => 404,
+					'available_paragraphs' => $previews,
+					'suggestion'           => 'Try a shorter, more specific phrase from the target paragraph.',
+				)
 			);
 		}
 

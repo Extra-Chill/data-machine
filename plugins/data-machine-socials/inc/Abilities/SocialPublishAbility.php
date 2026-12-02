@@ -90,7 +90,7 @@ class SocialPublishAbility extends AbstractSocialAbility {
 	}
 
 	/** Submit canonical content through Data Machine's public delegated operation ability. */
-	public function enqueue( array $input ): array {
+	public function enqueue( array $input ): array|\WP_Error {
 		$content    = is_array( $input['content_ref'] ?? null ) ? $input['content_ref'] : array();
 		$policy     = is_array( $input['target_policy'] ?? null ) ? $input['target_policy'] : array();
 		$targets    = is_array( $policy['channels'] ?? null ) ? $policy['channels'] : array();
@@ -98,7 +98,7 @@ class SocialPublishAbility extends AbstractSocialAbility {
 
 		$contract_validation = PublishComposerContract::validate_cross_post( $targets, $media_kind );
 		if ( is_wp_error( $contract_validation ) ) {
-			return $this->failure( $contract_validation->get_error_code(), $contract_validation->get_error_message() );
+			return $this->failure( (string) $contract_validation->get_error_code(), $contract_validation->get_error_message() );
 		}
 
 		$unavailable = array();
@@ -141,7 +141,7 @@ class SocialPublishAbility extends AbstractSocialAbility {
 	}
 
 	/** Read durable delivery state by opaque Socials receipt. */
-	public function getState( array $input ): array {
+	public function getState( array $input ): array|\WP_Error {
 		return $this->normalizeResult(
 			$this->invokeDelegated(
 				'get',
@@ -154,7 +154,7 @@ class SocialPublishAbility extends AbstractSocialAbility {
 	}
 
 	/** Explicitly retry a failed delivery after owner authorization and reconciliation. */
-	public function retry( array $input ): array {
+	public function retry( array $input ): array|\WP_Error {
 		return $this->normalizeResult(
 			$this->invokeDelegated(
 				'retry',
@@ -187,39 +187,23 @@ class SocialPublishAbility extends AbstractSocialAbility {
 	}
 
 	/** Invoke only Data Machine's bounded public delegated-operation abilities. */
-	protected function invokeDelegated( string $verb, array $input ): array {
+	protected function invokeDelegated( string $verb, array $input ): array|\WP_Error {
 		$ability = wp_get_ability( 'datamachine/' . $verb . '-delegated-operation' );
 		if ( ! $ability ) {
-			return array(
-				'success'    => false,
-				'error_code' => 'delegated_ability_unavailable',
-				'error'      => __( 'The durable operation service is unavailable.', 'data-machine-socials' ),
-				'retryable'  => true,
-			);
+			return new \WP_Error( 'delegated_ability_unavailable', __( 'The durable operation service is unavailable.', 'data-machine-socials' ), array( 'status' => 503 ) );
 		}
 
 		$result = $ability->execute( $input );
-		if ( is_wp_error( $result ) ) {
-			return array(
-				'success'    => false,
-				'error_code' => $result->get_error_code(),
-				'error'      => $result->get_error_message(),
-			);
-		}
-
-		return is_array( $result ) ? $result : array(
-			'success'    => false,
-			'error_code' => 'delegated_response_invalid',
-			'error'      => __( 'The durable operation service returned an invalid response.', 'data-machine-socials' ),
-			'retryable'  => true,
-		);
+		return is_wp_error( $result ) || is_array( $result )
+			? $result
+			: new \WP_Error( 'delegated_response_invalid', __( 'The durable operation service returned an invalid response.', 'data-machine-socials' ), array( 'status' => 500 ) );
 	}
 
 	/** Project generic durable operation state into a stable Socials delivery schema. */
-	private function normalizeResult( array $result ): array {
-		if ( empty( $result['success'] ) ) {
-			$code      = (string) ( $result['error_code'] ?? 'delegated_response_invalid' );
-			$retryable = ! empty( $result['retryable'] );
+	private function normalizeResult( array|\WP_Error $result ): array|\WP_Error {
+		if ( is_wp_error( $result ) ) {
+			$code = $result->get_error_code();
+			$data = $result->get_error_data();
 			if ( 'delegated_operation_conflict' === $code ) {
 				return $this->failure( 'social_publish_idempotency_conflict', __( 'The idempotency key is already bound to different content or policy.', 'data-machine-socials' ) );
 			}
@@ -233,7 +217,7 @@ class SocialPublishAbility extends AbstractSocialAbility {
 				return $this->failure( 'social_publish_terminal_failure', __( 'This social delivery cannot be retried safely.', 'data-machine-socials' ) );
 			}
 
-			return $this->failure( sanitize_key( $code ), (string) ( $result['error'] ?? __( 'The social delivery request failed.', 'data-machine-socials' ) ), $retryable );
+			return $this->failure( sanitize_key( (string) $code ), $result->get_error_message(), ! empty( $data['retryable'] ), array(), (int) ( $data['status'] ?? 500 ) );
 		}
 
 		$projection = is_array( $result['projection'] ?? null ) ? $result['projection'] : array();
@@ -280,20 +264,22 @@ class SocialPublishAbility extends AbstractSocialAbility {
 		)[ $status ] ?? 'unknown';
 	}
 
-	private function failure( string $code, string $message, bool $retryable = false, array $details = array() ): array {
-		$error = array(
-			'code'      => $code,
-			'message'   => $message,
+	private function failure( string $code, string $message, bool $retryable = false, array $details = array(), int $status = 400 ): \WP_Error {
+		$status = match ( $code ) {
+			'social_publish_forbidden' => 403,
+			'social_publish_provider_unavailable', 'social_publish_scheduler_unavailable' => 503,
+			'social_publish_idempotency_conflict', 'social_publish_terminal_failure' => 400,
+			default => $status,
+		};
+		$data = array(
+			'status'    => $status,
 			'retryable' => $retryable,
 		);
 		if ( $details ) {
-			$error['details'] = $details;
+			$data['details'] = $details;
 		}
 
-		return array(
-			'success' => false,
-			'error'   => $error,
-		);
+		return new \WP_Error( $code, $message, $data );
 	}
 
 	private function enqueueSchema(): array {

@@ -59,17 +59,18 @@ class IndexNowAbilities {
 		}
 
 		$result = self::submit_urls( array( $url ) );
+		$failed = is_wp_error( $result );
 		do_action(
 			'datamachine_log',
-			$result['success'] ? 'debug' : 'warning',
-			$result['success'] ? 'IndexNow: Submitted URL on publish' : 'IndexNow: Failed to submit URL on publish',
+			! $failed ? 'debug' : 'warning',
+			! $failed ? 'IndexNow: Submitted URL on publish' : 'IndexNow: Failed to submit URL on publish',
 			array(
 				'url'         => $url,
 				'post_id'     => $post_id,
 				'post_type'   => $post->post_type,
 				'old_status'  => $post_before ? $post_before->post_status : 'new',
-				'response'    => $result['message'] ?? $result['error'] ?? '',
-				'status_code' => $result['status_code'] ?? '',
+				'response'    => $failed ? $result->get_error_message() : $result['message'],
+				'status_code' => $failed ? ( $result->get_error_data()['status_code'] ?? 0 ) : $result['status_code'],
 			)
 		);
 	}
@@ -88,20 +89,14 @@ class IndexNowAbilities {
 		exit;
 	}
 
-	public static function submit_urls( array $urls ): array {
+	public static function submit_urls( array $urls ): array|\WP_Error {
 		if ( empty( $urls ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No URLs provided',
-			);
+			return new \WP_Error( 'indexnow_urls_required', 'No URLs provided', array( 'status' => 400 ) );
 		}
 
 		$key = self::get_or_generate_key();
 		if ( empty( $key ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Could not generate IndexNow API key',
-			);
+			return new \WP_Error( 'indexnow_key_generation_failed', 'Could not generate IndexNow API key', array( 'status' => 500 ) );
 		}
 
 		$urls = array_slice( array_values( array_unique( array_filter( $urls ) ) ), 0, self::MAX_BATCH_SIZE );
@@ -127,10 +122,13 @@ class IndexNowAbilities {
 		);
 
 		if ( ! $result['success'] ) {
-			return array(
-				'success'     => false,
-				'error'       => $result['error'] ?? 'HTTP request failed',
-				'status_code' => $result['status_code'] ?? 0,
+			return new \WP_Error(
+				'indexnow_request_failed',
+				$result['error'] ?? 'HTTP request failed',
+				array(
+					'status'      => in_array( (int) ( $result['status_code'] ?? 0 ), array( 400, 403 ), true ) ? (int) ( $result['status_code'] ?? 0 ) : ( 429 === (int) ( $result['status_code'] ?? 0 ) ? 503 : 502 ),
+					'status_code' => $result['status_code'] ?? 0,
+				)
 			);
 		}
 
@@ -151,10 +149,13 @@ class IndexNowAbilities {
 			429 => 'Too many requests — rate limited',
 		);
 
-		return array(
-			'success'     => false,
-			'error'       => $messages[ $status_code ] ?? 'Unexpected response code: ' . $status_code,
-			'status_code' => $status_code,
+		return new \WP_Error(
+			'indexnow_api_error',
+			$messages[ $status_code ] ?? 'Unexpected response code: ' . $status_code,
+			array(
+				'status'      => in_array( $status_code, array( 400, 403 ), true ) ? $status_code : ( 429 === $status_code ? 503 : 502 ),
+				'status_code' => $status_code,
+			)
 		);
 	}
 
@@ -177,13 +178,10 @@ class IndexNowAbilities {
 		return $key;
 	}
 
-	public static function verify_key_file(): array {
+	public static function verify_key_file(): array|\WP_Error {
 		$key = self::get_api_key();
 		if ( empty( $key ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No API key configured. Generate one first.',
-			);
+			return new \WP_Error( 'indexnow_key_not_configured', 'No API key configured. Generate one first.', array( 'status' => 404 ) );
 		}
 
 		$url    = home_url( '/' . $key . '.txt' );
@@ -192,19 +190,11 @@ class IndexNowAbilities {
 			'context' => 'IndexNow Key Verification',
 		) );
 		if ( ! $result['success'] ) {
-			return array(
-				'success' => false,
-				'url'     => $url,
-				'error'   => 'Key file not accessible: ' . ( $result['error'] ?? 'unknown error' ),
-			);
+			return new \WP_Error( 'indexnow_key_file_unavailable', 'Key file not accessible: ' . ( $result['error'] ?? 'unknown error' ), array( 'status' => in_array( (int) ( $result['status_code'] ?? 0 ), array( 401, 403, 404 ), true ) ? (int) ( $result['status_code'] ?? 0 ) : 502 ) );
 		}
 
 		if ( trim( $result['data'] ?? '' ) !== $key ) {
-			return array(
-				'success' => false,
-				'url'     => $url,
-				'error'   => 'Key file content does not match API key',
-			);
+			return new \WP_Error( 'indexnow_key_file_mismatch', 'Key file content does not match API key', array( 'status' => 502 ) );
 		}
 
 		return array(
@@ -354,20 +344,14 @@ class IndexNowAbilities {
 		);
 	}
 
-	public function execute_submit( array $input ): array {
+	public function execute_submit( array $input ): array|\WP_Error {
 		$urls = $input['urls'] ?? array();
 		if ( empty( $urls ) || ! is_array( $urls ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'urls parameter is required and must be a non-empty array',
-			);
+			return new \WP_Error( 'indexnow_urls_required', 'urls parameter is required and must be a non-empty array', array( 'status' => 400 ) );
 		}
 
 		$urls = array_filter( array_map( 'esc_url_raw', $urls ) );
-		return empty( $urls ) ? array(
-			'success' => false,
-			'error'   => 'No valid URLs after sanitization',
-		) : self::submit_urls( $urls );
+		return empty( $urls ) ? new \WP_Error( 'indexnow_urls_invalid', 'No valid URLs after sanitization', array( 'status' => 400 ) ) : self::submit_urls( $urls );
 	}
 
 	public function execute_status( array $input ): array {
@@ -388,7 +372,7 @@ class IndexNowAbilities {
 		);
 	}
 
-	public function execute_verify_key( array $input ): array {
+	public function execute_verify_key( array $input ): array|\WP_Error {
 		unset( $input );
 		return self::verify_key_file();
 	}

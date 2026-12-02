@@ -37,9 +37,11 @@ class GoogleAnalyticsInputGuardsTest extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertFalse( $result['success'] );
-		$this->assertStringContainsString( 'filters only applies to action aggregate_report', $result['error'] );
-		$this->assertStringContainsString( '"landing_page_acquisition"', $result['error'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'ga_aggregate_parameters_not_supported', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+		$this->assertStringContainsString( 'filters only applies to action aggregate_report', $result->get_error_message() );
+		$this->assertStringContainsString( '"landing_page_acquisition"', $result->get_error_message() );
 
 		$multiple = GoogleAnalyticsAbilities::fetchStats(
 			array(
@@ -48,7 +50,8 @@ class GoogleAnalyticsInputGuardsTest extends WP_UnitTestCase {
 				'metrics'    => array( 'sessions' ),
 			)
 		);
-		$this->assertStringContainsString( 'dimensions, metrics only apply to action aggregate_report', $multiple['error'] );
+		$this->assertWPError( $multiple );
+		$this->assertStringContainsString( 'dimensions, metrics only apply to action aggregate_report', $multiple->get_error_message() );
 
 		// An unknown action fails at action validation, before auth or HTTP, so
 		// this proves empty aggregate keys and consumer context keys pass the
@@ -60,7 +63,9 @@ class GoogleAnalyticsInputGuardsTest extends WP_UnitTestCase {
 				'consumer_context' => 'preserved',
 			)
 		);
-		$this->assertStringStartsWith( 'Invalid action.', $empty['error'], 'Empty aggregate keys and consumer context keys must not trip the guard.' );
+		$this->assertWPError( $empty );
+		$this->assertSame( 'ga_invalid_action', $empty->get_error_code() );
+		$this->assertStringStartsWith( 'Invalid action.', $empty->get_error_message(), 'Empty aggregate keys and consumer context keys must not trip the guard.' );
 	}
 
 	/**

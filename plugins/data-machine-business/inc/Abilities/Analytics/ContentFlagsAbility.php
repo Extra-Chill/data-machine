@@ -226,16 +226,13 @@ class ContentFlagsAbility {
 	 * Structure never flags a post on its own.
 	 *
 	 * @param array $input Ability input.
-	 * @return array Ability response.
+	 * @return array|\WP_Error Ability response.
 	 */
-	public static function screen( array $input ): array {
+	public static function screen( array $input ): array|\WP_Error {
 		$category = sanitize_title( $input['category'] ?? '' );
 
 		if ( '' === $category ) {
-			return array(
-				'success' => false,
-				'error'   => 'A category slug is required.',
-			);
+			return new \WP_Error( 'content_flags_category_required', 'A category slug is required.', array( 'status' => 400 ) );
 		}
 
 		// Reuse the content-performance join + GA engagement + median + totals,
@@ -256,11 +253,8 @@ class ContentFlagsAbility {
 			)
 		);
 
-		if ( empty( $performance['success'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => $performance['error'] ?? 'Content-performance join failed.',
-			);
+		if ( is_wp_error( $performance ) ) {
+			return $performance;
 		}
 
 		$comparable      = (array) ( $performance['posts'] ?? array() );

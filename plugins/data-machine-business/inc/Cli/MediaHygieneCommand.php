@@ -174,10 +174,6 @@ class MediaHygieneCommand extends BaseCommand {
 			WP_CLI::error( $result->get_error_message() );
 		}
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error.' );
-		}
-
 		return $result;
 	}
 

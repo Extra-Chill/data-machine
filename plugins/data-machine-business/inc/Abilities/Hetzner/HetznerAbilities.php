@@ -269,21 +269,21 @@ class HetznerAbilities {
 	// Ability callbacks.
 	// ------------------------------------------------------------------
 
-	public static function execute_list_servers( array $input ): array {
+	public static function execute_list_servers( array $input ): array|\WP_Error {
 		return self::list_servers( (int) ( $input['server_id'] ?? 0 ) );
 	}
 
-	public static function execute_backup_status( array $input ): array {
+	public static function execute_backup_status( array $input ): array|\WP_Error {
 		$stale_hours = isset( $input['stale_hours'] ) && is_numeric( $input['stale_hours'] ) ? (float) $input['stale_hours'] : null;
 		return self::backup_status( (int) ( $input['server_id'] ?? 0 ), $stale_hours );
 	}
 
-	public static function execute_list_volumes( array $input ): array {
+	public static function execute_list_volumes( array $input ): array|\WP_Error {
 		unset( $input );
 		return self::list_volumes();
 	}
 
-	public static function execute_server_metrics( array $input ): array {
+	public static function execute_server_metrics( array $input ): array|\WP_Error {
 		return self::server_metrics(
 			(int) ( $input['server_id'] ?? 0 ),
 			(string) ( $input['type'] ?? '' ),
@@ -302,11 +302,11 @@ class HetznerAbilities {
 	 * List servers, or fetch one when $server_id is set.
 	 *
 	 * @param int $server_id Optional server ID.
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	public static function list_servers( int $server_id = 0 ): array {
+	public static function list_servers( int $server_id = 0 ): array|\WP_Error {
 		$raw = self::fetch_servers( $server_id );
-		if ( ! $raw['success'] ) {
+		if ( is_wp_error( $raw ) ) {
 			return $raw;
 		}
 
@@ -324,13 +324,13 @@ class HetznerAbilities {
 	 *
 	 * @param int        $server_id   Optional server ID.
 	 * @param float|null $stale_hours Optional threshold override.
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	public static function backup_status( int $server_id = 0, ?float $stale_hours = null ): array {
+	public static function backup_status( int $server_id = 0, ?float $stale_hours = null ): array|\WP_Error {
 		$threshold = self::stale_threshold( $stale_hours );
 
 		$raw = self::fetch_servers( $server_id );
-		if ( ! $raw['success'] ) {
+		if ( is_wp_error( $raw ) ) {
 			return $raw;
 		}
 
@@ -346,7 +346,7 @@ class HetznerAbilities {
 				),
 				'images'
 			);
-			if ( ! $images['success'] ) {
+			if ( is_wp_error( $images ) ) {
 				return $images;
 			}
 
@@ -359,11 +359,11 @@ class HetznerAbilities {
 	/**
 	 * List every volume in the project.
 	 *
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	public static function list_volumes(): array {
+	public static function list_volumes(): array|\WP_Error {
 		$raw = self::api_get_all( '/volumes', array(), 'volumes' );
-		if ( ! $raw['success'] ) {
+		if ( is_wp_error( $raw ) ) {
 			return $raw;
 		}
 
@@ -390,9 +390,9 @@ class HetznerAbilities {
 	 * @param string $start     ISO 8601 window start.
 	 * @param string $end       ISO 8601 window end (empty = now).
 	 * @param int    $step      Optional resolution in seconds.
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	public static function server_metrics( int $server_id, string $types = '', float $hours = 1.0, string $start = '', string $end = '', int $step = 0 ): array {
+	public static function server_metrics( int $server_id, string $types = '', float $hours = 1.0, string $start = '', string $end = '', int $step = 0 ): array|\WP_Error {
 		if ( $server_id <= 0 ) {
 			return self::error( 'server_id is required.', 'invalid_input' );
 		}
@@ -432,7 +432,7 @@ class HetznerAbilities {
 		}
 
 		$response = self::api_get( '/servers/' . $server_id . '/metrics', $query );
-		if ( ! $response['success'] ) {
+		if ( is_wp_error( $response ) ) {
 			return $response;
 		}
 
@@ -700,12 +700,12 @@ class HetznerAbilities {
 	 * Fetch raw server objects (one by ID, or all with pagination).
 	 *
 	 * @param int $server_id Optional server ID.
-	 * @return array<string,mixed> {success:bool, servers?:array, error?:string}
+	 * @return array<string,mixed>|\WP_Error {success:bool, servers?:array, error?:string}
 	 */
-	private static function fetch_servers( int $server_id ): array {
+	private static function fetch_servers( int $server_id ): array|\WP_Error {
 		if ( $server_id > 0 ) {
 			$response = self::api_get( '/servers/' . $server_id );
-			if ( ! $response['success'] ) {
+			if ( is_wp_error( $response ) ) {
 				return $response;
 			}
 
@@ -717,7 +717,7 @@ class HetznerAbilities {
 		}
 
 		$all = self::api_get_all( '/servers', array(), 'servers' );
-		if ( ! $all['success'] ) {
+		if ( is_wp_error( $all ) ) {
 			return $all;
 		}
 
@@ -733,9 +733,9 @@ class HetznerAbilities {
 	 * @param string               $path           API path.
 	 * @param array<string,mixed> $query          Query args.
 	 * @param string               $collection_key Response key holding the items (e.g. "servers").
-	 * @return array<string,mixed> {success:bool, items?:array, pages?:int, error?:string}
+	 * @return array<string,mixed>|\WP_Error {success:bool, items?:array, pages?:int, error?:string}
 	 */
-	private static function api_get_all( string $path, array $query, string $collection_key ): array {
+	private static function api_get_all( string $path, array $query, string $collection_key ): array|\WP_Error {
 		$items = array();
 		$page  = 1;
 		$pages = 0;
@@ -751,7 +751,7 @@ class HetznerAbilities {
 					)
 				)
 			);
-			if ( ! $response['success'] ) {
+			if ( is_wp_error( $response ) ) {
 				return $response;
 			}
 
@@ -785,9 +785,9 @@ class HetznerAbilities {
 	 *
 	 * @param string               $path  API path (leading slash).
 	 * @param array<string,mixed> $query Query args.
-	 * @return array<string,mixed> {success:bool, body?:array, status_code?:int, error?:string, error_code?:string}
+	 * @return array<string,mixed>|\WP_Error {success:bool, body?:array, status_code?:int, error?:string, error_code?:string}
 	 */
-	private static function api_get( string $path, array $query = array() ): array {
+	private static function api_get( string $path, array $query = array() ): array|\WP_Error {
 		$config = self::get_config();
 		$token  = is_string( $config['api_token'] ?? null ) ? trim( $config['api_token'] ) : '';
 
@@ -826,11 +826,10 @@ class HetznerAbilities {
 		$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 
 		if ( $status < 200 || $status >= 300 ) {
-			$reset_header    = wp_remote_retrieve_header( $response, 'ratelimit-reset' );
-			$reset_header    = is_array( $reset_header ) ? (string) reset( $reset_header ) : (string) $reset_header;
-			$mapped          = self::map_api_error( $status, is_array( $decoded ) ? $decoded : null, $reset_header );
-			$mapped['error'] = self::redact( (string) $mapped['error'], $token );
-			return $mapped;
+			$reset_header = wp_remote_retrieve_header( $response, 'ratelimit-reset' );
+			$reset_header = is_array( $reset_header ) ? (string) reset( $reset_header ) : (string) $reset_header;
+			$mapped       = self::map_api_error( $status, is_array( $decoded ) ? $decoded : null, $reset_header );
+			return new \WP_Error( $mapped->get_error_code(), self::redact( $mapped->get_error_message(), $token ), $mapped->get_error_data() );
 		}
 
 		if ( ! is_array( $decoded ) ) {
@@ -852,9 +851,9 @@ class HetznerAbilities {
 	 * @param int                      $status          HTTP status.
 	 * @param array<string,mixed>|null $decoded         Decoded body.
 	 * @param string                   $ratelimit_reset RateLimit-Reset header (Unix timestamp) when present.
-	 * @return array<string,mixed> {success:false, error:string, error_code:string, status_code:int}
+	 * @return \WP_Error
 	 */
-	public static function map_api_error( int $status, ?array $decoded, string $ratelimit_reset = '' ): array {
+	public static function map_api_error( int $status, ?array $decoded, string $ratelimit_reset = '' ): \WP_Error {
 		$api_code    = is_string( $decoded['error']['code'] ?? null ) ? $decoded['error']['code'] : '';
 		$api_message = is_string( $decoded['error']['message'] ?? null ) ? $decoded['error']['message'] : '';
 		$detail      = '' !== $api_message ? ': ' . $api_message : '';
@@ -887,18 +886,22 @@ class HetznerAbilities {
 	/**
 	 * Build a normalized error result.
 	 *
-	 * @return array<string,mixed> {success:false, error:string, error_code:string, status_code?:int}
+	 * @return \WP_Error
 	 */
-	private static function error( string $message, string $code, int $status = 0 ): array {
-		$error = array(
-			'success'    => false,
-			'error'      => $message,
-			'error_code' => $code,
-		);
-		if ( $status > 0 ) {
-			$error['status_code'] = $status;
-		}
-		return $error;
+	private static function error( string $message, string $code, int $status = 0 ): \WP_Error {
+		$http_status = match ( $code ) {
+			'invalid_input' => 400,
+			'not_configured' => 503,
+			default => match ( $status ) {
+				401, 403, 404 => $status,
+				429, 503 => 503,
+				default => 502,
+			},
+		};
+		return new \WP_Error( $code, $message, array(
+			'status'      => $http_status,
+			'status_code' => $status,
+		) );
 	}
 
 	/**

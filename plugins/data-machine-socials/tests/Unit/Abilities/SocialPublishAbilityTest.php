@@ -73,19 +73,15 @@ final class SocialPublishAbilityTest extends WP_UnitTestCase {
 	public function test_conflicting_idempotency_reuse_has_a_stable_error(): void {
 		$ability = $this->ability(
 			array(
-				'submit' => array(
-					'success'    => false,
-					'error_code' => 'delegated_operation_conflict',
-					'error'      => 'Private core conflict text.',
-				),
+				'submit' => new \WP_Error( 'delegated_operation_conflict', 'Private core conflict text.', array( 'status' => 500, 'retryable' => false ) ),
 			)
 		);
 
 		$result = $ability->enqueue( $this->enqueueInput() );
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'social_publish_idempotency_conflict', $result['error']['code'] );
-		$this->assertFalse( $result['error']['retryable'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'social_publish_idempotency_conflict', $result->get_error_code() );
+		$this->assertFalse( $result->get_error_data()['retryable'] );
 	}
 
 	public function test_provider_unavailable_fails_before_scheduling(): void {
@@ -93,9 +89,9 @@ final class SocialPublishAbilityTest extends WP_UnitTestCase {
 
 		$result = $ability->enqueue( $this->enqueueInput() );
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'social_publish_provider_unavailable', $result['error']['code'] );
-		$this->assertSame( 'provider_not_configured', $result['error']['details']['providers'][0]['status'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'social_publish_provider_unavailable', $result->get_error_code() );
+		$this->assertSame( 'provider_not_configured', $result->get_error_data()['details']['providers'][0]['status'] );
 		$this->assertArrayNotHasKey( 'submit', $ability->requests );
 	}
 
@@ -168,20 +164,15 @@ final class SocialPublishAbilityTest extends WP_UnitTestCase {
 	public function test_scheduler_failure_is_retryable_and_stable(): void {
 		$ability = $this->ability(
 			array(
-				'submit' => array(
-					'success'    => false,
-					'error_code' => 'delegated_enqueue_failed',
-					'error'      => 'Internal scheduler failure.',
-					'retryable'  => true,
-				),
+				'submit' => new \WP_Error( 'delegated_enqueue_failed', 'Internal scheduler failure.', array( 'status' => 500, 'retryable' => true ) ),
 			)
 		);
 
 		$result = $ability->enqueue( $this->enqueueInput() );
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'social_publish_scheduler_unavailable', $result['error']['code'] );
-		$this->assertTrue( $result['error']['retryable'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'social_publish_scheduler_unavailable', $result->get_error_code() );
+		$this->assertTrue( $result->get_error_data()['retryable'] );
 	}
 
 	public function test_transient_delivery_failure_is_explicitly_retryable(): void {
@@ -221,18 +212,14 @@ final class SocialPublishAbilityTest extends WP_UnitTestCase {
 	public function test_unauthorized_retry_has_a_stable_error(): void {
 		$ability = $this->ability(
 			array(
-				'retry' => array(
-					'success'    => false,
-					'error_code' => 'social_cross_post_forbidden',
-					'error'      => 'Owner denied actor.',
-				),
+				'retry' => new \WP_Error( 'social_cross_post_forbidden', 'Owner denied actor.', array( 'status' => 500, 'retryable' => false ) ),
 			)
 		);
 
 		$result = $ability->retry( array( 'delivery_ref' => $this->deliveryRef() ) );
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'social_publish_forbidden', $result['error']['code'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'social_publish_forbidden', $result->get_error_code() );
 	}
 
 	public function test_terminal_failure_is_not_retryable(): void {
@@ -351,12 +338,8 @@ final class TestableSocialPublishAbility extends SocialPublishAbility {
 		return $this->providers[ $channel ] ?? 'ready';
 	}
 
-	protected function invokeDelegated( string $verb, array $input ): array {
+	protected function invokeDelegated( string $verb, array $input ): array|\WP_Error {
 		$this->requests[ $verb ] = $input;
-		return $this->responses[ $verb ] ?? array(
-			'success'    => false,
-			'error_code' => 'unexpected_test_call',
-			'error'      => 'Unexpected delegated operation call.',
-		);
+		return $this->responses[ $verb ] ?? new \WP_Error( 'unexpected_test_call', 'Unexpected delegated operation call.', array( 'status' => 500, 'retryable' => false ) );
 	}
 }

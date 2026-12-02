@@ -157,9 +157,9 @@ class ContentPerformanceAbility {
 	 * Run the within-category content-performance audit.
 	 *
 	 * @param array $input Ability input.
-	 * @return array Ability response.
+	 * @return array|\WP_Error Ability response.
 	 */
-	public static function audit( array $input ): array {
+	public static function audit( array $input ): array|\WP_Error {
 		$category     = sanitize_title( $input['category'] ?? '' );
 		$days         = ! empty( $input['days'] ) ? max( 1, (int) $input['days'] ) : self::DEFAULT_DAYS;
 		$min_sessions = isset( $input['min_sessions'] ) ? max( 1, (int) $input['min_sessions'] ) : self::DEFAULT_MIN_SESSIONS;
@@ -167,25 +167,16 @@ class ContentPerformanceAbility {
 		$sort_by      = ( 'rate' === ( $input['sort_by'] ?? '' ) ) ? 'rate' : 'duration';
 
 		if ( '' === $category ) {
-			return array(
-				'success' => false,
-				'error'   => 'A category slug is required.',
-			);
+			return new \WP_Error( 'content_performance_category_required', 'A category slug is required.', array( 'status' => 400 ) );
 		}
 
 		if ( '' === $hostname ) {
-			return array(
-				'success' => false,
-				'error'   => 'A hostname is required. Pass the "hostname" input or register a default via the datamachine_analytics_default_hostname filter.',
-			);
+			return new \WP_Error( 'content_performance_hostname_required', 'A hostname is required. Pass the "hostname" input or register a default via the datamachine_analytics_default_hostname filter.', array( 'status' => 400 ) );
 		}
 
 		$term = get_term_by( 'slug', $category, 'category' );
 		if ( ! $term ) {
-			return array(
-				'success' => false,
-				'error'   => "Category '{$category}' not found.",
-			);
+			return new \WP_Error( 'content_performance_category_not_found', "Category '{$category}' not found.", array( 'status' => 404 ) );
 		}
 
 		// 1. The category's published posts, keyed by ID for an O(1) join filter.
@@ -215,10 +206,7 @@ class ContentPerformanceAbility {
 		// 2. Per-page GA4 engagement, scoped to the host that maps to this blog.
 		$ga = wp_get_ability( 'datamachine/google-analytics' );
 		if ( ! $ga ) {
-			return array(
-				'success' => false,
-				'error'   => 'Google Analytics ability not available. Ensure Data Machine Business is active and GA is configured.',
-			);
+			return new \WP_Error( 'content_performance_ga_unavailable', 'Google Analytics ability not available. Ensure Data Machine Business is active and GA is configured.', array( 'status' => 503 ) );
 		}
 
 		$start_date = gmdate( 'Y-m-d', time() - ( $days * DAY_IN_SECONDS ) );
@@ -234,11 +222,8 @@ class ContentPerformanceAbility {
 			)
 		);
 
-		if ( empty( $ga_result['success'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to fetch GA engagement data: ' . ( $ga_result['error'] ?? 'Unknown error' ),
-			);
+		if ( is_wp_error( $ga_result ) ) {
+			return $ga_result;
 		}
 
 		// 3. Join GA rows (keyed by pagePath) to category posts via url_to_postid().

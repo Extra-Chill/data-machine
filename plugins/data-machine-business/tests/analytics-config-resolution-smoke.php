@@ -222,7 +222,7 @@ namespace {
 		'end_date'   => '2026-01-31',
 	) );
 	smoke_assert(
-		empty( $result['success'] ) && 'No GA4 property ID configured or provided.' === ( $result['error'] ?? '' ),
+		is_wp_error( $result ) && 'ga_property_required' === $result->get_error_code(),
 		'GA still errors with the canonical message when no property is configured or provided'
 	);
 
@@ -269,7 +269,7 @@ namespace {
 		'site_url' => 'https://studio.extrachill.com/',
 	) );
 	smoke_assert(
-		empty( $result['success'] ) && false !== strpos( (string) ( $result['error'] ?? '' ), 'studio.extrachill.com' ),
+		is_wp_error( $result ) && 'gsc_property_not_verified' === $result->get_error_code() && str_contains( $result->get_error_message(), 'studio.extrachill.com' ),
 		'GSC configured site_url still guards against mismatched input properties'
 	);
 

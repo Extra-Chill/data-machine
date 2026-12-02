@@ -356,9 +356,9 @@ trait JobHelpers {
 	 *
 	 * @param array $criteria Deletion criteria ('all' => true or 'failed' => true).
 	 * @param bool  $cleanup_processed Whether to cleanup associated processed items.
-	 * @return array Result with deleted count and cleanup info.
+	 * @return array|\WP_Error Result with deleted count and cleanup info, or failure.
 	 */
-	protected function deleteJobs( array $criteria, bool $cleanup_processed = false ): array {
+	protected function deleteJobs( array $criteria, bool $cleanup_processed = false ): array|\WP_Error {
 		$job_ids_to_delete = array();
 
 		if ( $cleanup_processed ) {
@@ -378,11 +378,7 @@ trait JobHelpers {
 		$deleted_count = $this->db_jobs->delete_jobs( $criteria );
 
 		if ( false === $deleted_count ) {
-			return array(
-				'success'                 => false,
-				'jobs_deleted'            => 0,
-				'processed_items_cleaned' => 0,
-			);
+			return new \WP_Error( 'delete_failed', 'Failed to delete jobs', array( 'status' => 500 ) );
 		}
 
 		if ( $cleanup_processed && ! empty( $job_ids_to_delete ) ) {

@@ -631,10 +631,11 @@ class EmailAbilities {
 		}
 
 		// Try One-Click POST first (RFC 8058).
+		$result = null;
 		if ( $parsed['has_one_click'] && ! empty( $parsed['urls'] ) ) {
 			$url    = $parsed['urls'][0];
 			$result = $this->executeOneClickUnsubscribe( $url );
-			if ( $result['success'] ) {
+			if ( ! is_wp_error( $result ) ) {
 				return $result;
 			}
 			// Fall through to other methods if POST failed.
@@ -644,7 +645,7 @@ class EmailAbilities {
 		if ( ! empty( $parsed['urls'] ) ) {
 			foreach ( $parsed['urls'] as $url ) {
 				$result = $this->executeUrlUnsubscribe( $url );
-				if ( $result['success'] ) {
+				if ( ! is_wp_error( $result ) ) {
 					return $result;
 				}
 			}
@@ -653,12 +654,12 @@ class EmailAbilities {
 		// Try mailto.
 		if ( ! empty( $parsed['mailto'] ) ) {
 			$result = $this->executeMailtoUnsubscribe( $parsed['mailto'] );
-			if ( $result['success'] ) {
+			if ( ! is_wp_error( $result ) ) {
 				return $result;
 			}
 		}
 
-		return new \WP_Error( 'email_unsubscribe_failed', 'All unsubscribe methods failed', array( 'status' => 400 ) );
+		return $result ?? new \WP_Error( 'email_unsubscribe_no_method', 'No usable unsubscribe method was found', array( 'status' => 400 ) );
 	}
 
 	/**
@@ -742,10 +743,12 @@ class EmailAbilities {
 		foreach ( $to_process as $item ) {
 			$parsed = $item['parsed'];
 
-			if ( empty( $parsed['urls'] ) && empty( $parsed['mailto'] ) ) {
+			// Per-sender outcomes remain part of the batch success payload.
+			$has_method = ! empty( $parsed['urls'] ) || ! empty( $parsed['mailto'] );
+			if ( ! $has_method ) {
 				$results[] = array(
 					'sender'  => $item['sender'],
-					'success' => false,
+					'success' => $has_method,
 					'reason'  => 'no List-Unsubscribe header',
 				);
 				++$no_header;
@@ -760,16 +763,16 @@ class EmailAbilities {
 			}
 
 			// Fall back to URL.
-			if ( ( ! $result || ! $result['success'] ) && ! empty( $parsed['urls'] ) ) {
+			if ( ( ! $result || is_wp_error( $result ) ) && ! empty( $parsed['urls'] ) ) {
 				$result = $this->executeUrlUnsubscribe( $parsed['urls'][0] );
 			}
 
 			// Fall back to mailto.
-			if ( ( ! $result || ! $result['success'] ) && ! empty( $parsed['mailto'] ) ) {
+			if ( ( ! $result || is_wp_error( $result ) ) && ! empty( $parsed['mailto'] ) ) {
 				$result = $this->executeMailtoUnsubscribe( $parsed['mailto'] );
 			}
 
-			if ( $result && $result['success'] ) {
+			if ( $result && ! is_wp_error( $result ) ) {
 				$results[] = array(
 					'sender'  => $item['sender'],
 					'success' => true,
@@ -779,8 +782,8 @@ class EmailAbilities {
 			} else {
 				$results[] = array(
 					'sender'  => $item['sender'],
-					'success' => false,
-					'reason'  => $result['error'] ?? 'all methods failed',
+					'success' => null !== $result && ! is_wp_error( $result ),
+					'reason'  => is_wp_error( $result ) ? $result->get_error_message() : 'all methods failed',
 				);
 				++$failed;
 			}
@@ -868,7 +871,7 @@ class EmailAbilities {
 	/**
 	 * RFC 8058 One-Click unsubscribe via HTTP POST.
 	 */
-	private function executeOneClickUnsubscribe( string $url ): array {
+	private function executeOneClickUnsubscribe( string $url ): array|\WP_Error {
 		$response = wp_remote_post( $url, array(
 			'body'    => 'List-Unsubscribe=One-Click',
 			'headers' => array( 'Content-Type' => 'application/x-www-form-urlencoded' ),
@@ -876,10 +879,7 @@ class EmailAbilities {
 		) );
 
 		if ( is_wp_error( $response ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'POST failed: ' . $response->get_error_message(),
-			);
+			return new \WP_Error( 'email_unsubscribe_post_failed', 'POST failed: ' . $response->get_error_message(), array( 'status' => 502 ) );
 		}
 
 		$code = wp_remote_retrieve_response_code( $response );
@@ -893,26 +893,20 @@ class EmailAbilities {
 			);
 		}
 
-		return array(
-			'success' => false,
-			'error'   => 'One-Click POST returned HTTP ' . $code,
-		);
+		return new \WP_Error( 'email_unsubscribe_post_http_error', 'One-Click POST returned HTTP ' . $code, array( 'status' => 502 ) );
 	}
 
 	/**
 	 * Unsubscribe via URL (GET request).
 	 */
-	private function executeUrlUnsubscribe( string $url ): array {
+	private function executeUrlUnsubscribe( string $url ): array|\WP_Error {
 		$response = wp_remote_get( $url, array(
 			'timeout'   => 15,
 			'sslverify' => true,
 		) );
 
 		if ( is_wp_error( $response ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'GET failed: ' . $response->get_error_message(),
-			);
+			return new \WP_Error( 'email_unsubscribe_get_failed', 'GET failed: ' . $response->get_error_message(), array( 'status' => 502 ) );
 		}
 
 		$code = wp_remote_retrieve_response_code( $response );
@@ -925,25 +919,19 @@ class EmailAbilities {
 			);
 		}
 
-		return array(
-			'success' => false,
-			'error'   => 'URL request returned HTTP ' . $code,
-		);
+		return new \WP_Error( 'email_unsubscribe_get_http_error', 'URL request returned HTTP ' . $code, array( 'status' => 502 ) );
 	}
 
 	/**
 	 * Unsubscribe via mailto: — send an email.
 	 */
-	private function executeMailtoUnsubscribe( string $mailto_uri ): array {
+	private function executeMailtoUnsubscribe( string $mailto_uri ): array|\WP_Error {
 		// Parse mailto:address?subject=...
 		$parts   = wp_parse_url( $mailto_uri );
 		$address = str_replace( 'mailto:', '', $parts['path'] ?? '' );
 
 		if ( empty( $address ) || ! is_email( $address ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid mailto address: ' . $mailto_uri,
-			);
+			return new \WP_Error( 'email_unsubscribe_invalid_mailto', 'Invalid mailto address: ' . $mailto_uri, array( 'status' => 400 ) );
 		}
 
 		$subject = '';
@@ -972,10 +960,7 @@ class EmailAbilities {
 			);
 		}
 
-		return array(
-			'success' => false,
-			'error'   => 'Failed to send unsubscribe email',
-		);
+		return new \WP_Error( 'email_unsubscribe_mail_failed', 'Failed to send unsubscribe email', array( 'status' => 500 ) );
 	}
 
 	/**

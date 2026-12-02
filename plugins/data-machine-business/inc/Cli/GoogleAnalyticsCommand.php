@@ -356,11 +356,6 @@ class GoogleAnalyticsCommand extends BaseCommand {
 			return;
 		}
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error.' );
-			return;
-		}
-
 		$coverage_warning = self::coverageWarning( $result );
 		if ( null !== $coverage_warning ) {
 			WP_CLI::warning( $coverage_warning );

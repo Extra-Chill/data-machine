@@ -84,8 +84,8 @@ class GoogleDriveFetch extends FetchHandler {
 			)
 		);
 
-		if ( empty( $result['success'] ) ) {
-			$context->log( 'error', 'GoogleDrive: ' . ( $result['error'] ?? 'Unknown error' ) );
+		if ( is_wp_error( $result ) ) {
+			$context->log( 'error', 'GoogleDrive: ' . $result->get_error_message() );
 			return array();
 		}
 

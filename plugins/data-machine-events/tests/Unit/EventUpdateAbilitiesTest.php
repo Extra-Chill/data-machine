@@ -167,6 +167,7 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 		$result = $this->ability->executeUpdateSourceEvent( $this->sourceInput( $event_id, array( 'venue' => PHP_INT_MAX ) ) );
 		$this->assertWPError( $result );
 		$this->assertSame( 'event_venue_assignment_failed', $result->get_error_code() );
+		$this->assertSame( 404, $result->get_error_data()['status'] );
 		$this->assertSame( array(), wp_get_object_terms( $event_id, 'venue', array( 'fields' => 'ids' ) ) );
 
 		$result = $this->ability->executeUpdateSourceEvent( $this->sourceInput( $event_id, array( 'startDate' => '2027-99-99' ) ) );

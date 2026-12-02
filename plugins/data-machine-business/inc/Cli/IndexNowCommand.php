@@ -76,14 +76,15 @@ class IndexNowCommand extends BaseCommand {
 		$count = count( $urls );
 		WP_CLI::log( "Submitting {$count} URL(s) to IndexNow..." );
 		$result = IndexNowAbilities::submit_urls( $urls );
-		if ( $result['success'] ) {
+		if ( ! is_wp_error( $result ) ) {
 			WP_CLI::success( $result['message'] . " ({$count} URL" . ( $count > 1 ? 's' : '' ) . ')' );
 			return;
 		}
 
-		$message = $result['error'] ?? 'Unknown error';
-		if ( ! empty( $result['status_code'] ) ) {
-			$message .= ' (HTTP ' . $result['status_code'] . ')';
+		$message     = $result->get_error_message();
+		$status_code = $result->get_error_data()['status_code'] ?? 0;
+		if ( $status_code ) {
+			$message .= ' (HTTP ' . $status_code . ')';
 		}
 		WP_CLI::error( $message );
 	}
@@ -135,11 +136,11 @@ class IndexNowCommand extends BaseCommand {
 			case 'verify':
 				WP_CLI::log( 'Verifying key file accessibility...' );
 				$result = IndexNowAbilities::verify_key_file();
-				if ( $result['success'] ) {
+				if ( ! is_wp_error( $result ) ) {
 					WP_CLI::success( $result['message'] );
 					WP_CLI::log( 'URL: ' . $result['url'] );
 				} else {
-					WP_CLI::error( $result['error'] . ( isset( $result['url'] ) ? "\nURL: " . $result['url'] : '' ) );
+					WP_CLI::error( $result->get_error_message() );
 				}
 				break;
 			case 'show':

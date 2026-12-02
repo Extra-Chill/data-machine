@@ -36,7 +36,7 @@ final class HetznerHealth {
 	 *
 	 * @var array<string,mixed>|null
 	 */
-	private static ?array $memo = null;
+	private static array|\WP_Error|null $memo = null;
 
 	public static function register(): void {
 		if ( self::$registered ) {
@@ -70,9 +70,9 @@ final class HetznerHealth {
 	 * Health check callback.
 	 *
 	 * @param mixed $options Per-check options (supports stale_hours, server_id).
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	public static function run_health_check( $options = array() ): array {
+	public static function run_health_check( $options = array() ): array|\WP_Error {
 		$options     = is_array( $options ) ? $options : array();
 		$server_id   = (int) ( $options['server_id'] ?? 0 );
 		$stale_hours = isset( $options['stale_hours'] ) && is_numeric( $options['stale_hours'] ) ? (float) $options['stale_hours'] : null;
@@ -107,12 +107,12 @@ final class HetznerHealth {
 	/**
 	 * Render briefing lines from a backup-status result.
 	 *
-	 * @param array<string,mixed> $status Output of HetznerAbilities::backup_status().
+	 * @param array<string,mixed>|\WP_Error $status Output of HetznerAbilities::backup_status().
 	 * @return string[]
 	 */
-	public static function briefing_lines( array $status ): array {
-		if ( empty( $status['success'] ) ) {
-			return array( '⚠ **Hetzner backups** — status unavailable: ' . (string) ( $status['error'] ?? 'unknown error' ) );
+	public static function briefing_lines( array|\WP_Error $status ): array {
+		if ( is_wp_error( $status ) ) {
+			return array( '⚠ **Hetzner backups** — status unavailable: ' . $status->get_error_message() );
 		}
 
 		$lines = array();
@@ -133,9 +133,9 @@ final class HetznerHealth {
 	/**
 	 * Default (all servers, default threshold) status, memoized per request.
 	 *
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	private static function default_status(): array {
+	private static function default_status(): array|\WP_Error {
 		if ( null === self::$memo ) {
 			self::$memo = HetznerAbilities::backup_status();
 		}

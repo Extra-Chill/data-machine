@@ -125,44 +125,26 @@ class EmailCommand extends BaseCommand {
 	}
 
 	private function mailboxAbility( string $name, array $input ): void {
-		WP_CLI::log( (string) wp_json_encode( $this->runAbility( $name, $input ), JSON_UNESCAPED_SLASHES ) );
-	}
-
-	/**
-	 * Execute a datamachine/* email ability through AbilityRunner.
-	 *
-	 * Exits with the error message when the ability is not registered or
-	 * returns a WP_Error; otherwise returns the ability's result array.
-	 *
-	 * @param string $name  Ability name without the datamachine/ prefix.
-	 * @param array  $input Ability input.
-	 * @return array Ability result.
-	 */
-	private function runAbility( string $name, array $input ): array {
-		$ability = 'datamachine/' . $name;
-		$result  = AbilityRunner::execute( $ability, $input );
-
+		$result = $this->runAbility( $name, $input );
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-			return array();
+			return;
 		}
-
-		return $result;
+		WP_CLI::log( (string) wp_json_encode( $result, JSON_UNESCAPED_SLASHES ) );
 	}
 
-	/**
-	 * Report a success/failure ability result with fallback messages.
-	 *
-	 * @param array  $result  Ability result.
-	 * @param string $ok      Success message when the result has none.
-	 * @param string $failure Error message when the result has none.
-	 */
-	private function report( array $result, string $ok, string $failure ): void {
-		if ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? $ok );
-		} else {
-			WP_CLI::error( $result['error'] ?? $failure );
+	/** Execute a datamachine email ability without reshaping its result. */
+	private function runAbility( string $name, array $input ): array|\WP_Error {
+		return AbilityRunner::execute( 'datamachine/' . $name, $input );
+	}
+
+	/** Report an ability result using the default success message when needed. */
+	private function report( array|\WP_Error $result, string $ok ): void {
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
 		}
+		WP_CLI::success( $result['message'] ?? $ok );
 	}
 
 	/**
@@ -244,12 +226,12 @@ class EmailCommand extends BaseCommand {
 
 		$result = $this->runAbility( 'send-email', $input );
 
-		if ( ! empty( $result['staged'] ) ) {
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+		} elseif ( ! empty( $result['staged'] ) ) {
 			WP_CLI::success( sprintf( 'Email staged for approval (action_id=%s)', $result['action_id'] ) );
-		} elseif ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Email sent.' );
 		} else {
-			WP_CLI::error( $result['error'] ?? 'Email send failed.' );
+			WP_CLI::success( $result['message'] ?? 'Email sent.' );
 		}
 	}
 
@@ -360,8 +342,9 @@ class EmailCommand extends BaseCommand {
 
 		$result = $this->runAbility( 'send-email-queued', $input );
 
-		if ( ! ( $result['success'] ?? false ) ) {
-			WP_CLI::error( $result['error'] ?? 'Email queue failed.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
 		}
 
 		$action_id     = (int) ( $result['action_id'] ?? 0 );
@@ -455,8 +438,9 @@ class EmailCommand extends BaseCommand {
 
 		$result = $this->runAbility( 'fetch-email', $input );
 
-		if ( ! ( $result['success'] ?? false ) ) {
-			WP_CLI::error( $result['error'] ?? 'Fetch failed.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
 		}
 
 		$data  = $result['data'] ?? array();
@@ -557,8 +541,9 @@ class EmailCommand extends BaseCommand {
 			'uid'      => $uid,
 		) );
 
-		if ( ! ( $result['success'] ?? false ) ) {
-			WP_CLI::error( $result['error'] ?? 'Message not found.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
 		}
 
 		$item = $result['data']['items'][0] ?? null;
@@ -645,7 +630,7 @@ class EmailCommand extends BaseCommand {
 			'content_type' => $assoc_args['content-type'] ?? 'text/html',
 		);
 
-		$this->report( $this->runAbility( 'email-reply', $input ), 'Reply sent.', 'Reply failed.' );
+		$this->report( $this->runAbility( 'email-reply', $input ), 'Reply sent.' );
 	}
 
 	/**
@@ -694,7 +679,7 @@ class EmailCommand extends BaseCommand {
 			'folder'   => $assoc_args['folder'] ?? 'INBOX',
 		) );
 
-		$this->report( $result, 'Message deleted.', 'Delete failed.' );
+		$this->report( $result, 'Message deleted.' );
 	}
 
 	/**
@@ -742,7 +727,7 @@ class EmailCommand extends BaseCommand {
 			'folder'      => $assoc_args['folder'] ?? 'INBOX',
 		) );
 
-		$this->report( $result, 'Message moved.', 'Move failed.' );
+		$this->report( $result, 'Message moved.' );
 	}
 
 	/**
@@ -800,7 +785,7 @@ class EmailCommand extends BaseCommand {
 			'folder'   => $assoc_args['folder'] ?? 'INBOX',
 		) );
 
-		$this->report( $result, 'Flag updated.', 'Flag operation failed.' );
+		$this->report( $result, 'Flag updated.' );
 	}
 
 	/**
@@ -863,7 +848,7 @@ class EmailCommand extends BaseCommand {
 			'max'         => (int) ( $assoc_args['max'] ?? 500 ),
 		) );
 
-		$this->report( $result, 'Batch move complete.', 'Batch move failed.' );
+		$this->report( $result, 'Batch move complete.' );
 	}
 
 	/**
@@ -937,7 +922,7 @@ class EmailCommand extends BaseCommand {
 			'max'      => (int) ( $assoc_args['max'] ?? 500 ),
 		) );
 
-		$this->report( $result, 'Batch flag complete.', 'Batch flag failed.' );
+		$this->report( $result, 'Batch flag complete.' );
 	}
 
 	/**
@@ -993,7 +978,7 @@ class EmailCommand extends BaseCommand {
 			'max'      => (int) ( $assoc_args['max'] ?? 100 ),
 		) );
 
-		$this->report( $result, 'Batch delete complete.', 'Batch delete failed.' );
+		$this->report( $result, 'Batch delete complete.' );
 	}
 
 	/**
@@ -1037,7 +1022,7 @@ class EmailCommand extends BaseCommand {
 			'folder'   => $assoc_args['folder'] ?? 'INBOX',
 		) );
 
-		$this->report( $result, 'Unsubscribed.', 'Unsubscribe failed.' );
+		$this->report( $result, 'Unsubscribed.' );
 	}
 
 	/**
@@ -1097,8 +1082,9 @@ class EmailCommand extends BaseCommand {
 			'max'      => (int) ( $assoc_args['max'] ?? 20 ),
 		) );
 
-		if ( ! ( $result['success'] ?? false ) ) {
-			WP_CLI::error( $result['error'] ?? 'Batch unsubscribe failed.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
 		}
 
 		// Show results per sender.
@@ -1136,7 +1122,7 @@ class EmailCommand extends BaseCommand {
 	public function test_connection( array $args, array $assoc_args ): void {
 		$result = $this->runAbility( 'email-test-connection', array( 'auth_ref' => $this->mailboxRef( $assoc_args ) ) );
 
-		if ( $result['success'] ?? false ) {
+		if ( ! is_wp_error( $result ) ) {
 			WP_CLI::success( $result['message'] ?? 'Connection OK.' );
 
 			$info = $result['mailbox_info'] ?? array();
@@ -1148,7 +1134,7 @@ class EmailCommand extends BaseCommand {
 				}
 			}
 		} else {
-			WP_CLI::error( $result['error'] ?? 'Connection failed.' );
+			WP_CLI::error( $result->get_error_message() );
 		}
 	}
 

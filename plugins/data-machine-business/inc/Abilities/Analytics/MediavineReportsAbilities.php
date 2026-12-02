@@ -429,60 +429,42 @@ class MediavineReportsAbilities {
 	 * Ability entry point — route to the requested action.
 	 *
 	 * @param array $input Ability input.
-	 * @return array Ability response.
+	 * @return array|\WP_Error Ability response.
 	 */
-	public static function fetch( array $input ): array {
+	public static function fetch( array $input ): array|\WP_Error {
 		$action = sanitize_text_field( $input['action'] ?? '' );
 
 		$valid_actions = array( 'pages', 'summary', 'backfill', 'devices', 'countries', 'sources', 'ad_units' );
 		if ( empty( $action ) || ! in_array( $action, $valid_actions, true ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid action. Must be one of: ' . implode( ', ', $valid_actions ),
-			);
+			return new \WP_Error( 'mediavine_invalid_action', 'Invalid action. Must be one of: ' . implode( ', ', $valid_actions ), array( 'status' => 400 ) );
 		}
 
 		$store = ! empty( $input['store'] );
 		if ( $store && ! in_array( $action, self::STORE_ACTIONS, true ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'store is supported for: ' . implode( ', ', self::STORE_ACTIONS ) . '.',
-			);
+			return new \WP_Error( 'mediavine_invalid_store_action', 'store is supported for: ' . implode( ', ', self::STORE_ACTIONS ) . '.', array( 'status' => 400 ) );
 		}
 
 		$config = self::get_config();
 
 		if ( empty( $config['email'] ) || empty( $config['password'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Mediavine not configured. Set {email, password} in the datamachine_mediavine_config option.',
-			);
+			return new \WP_Error( 'mediavine_not_configured', 'Mediavine not configured. Set {email, password} in the datamachine_mediavine_config option.', array( 'status' => 503 ) );
 		}
 
 		$access_token = self::get_access_token( $config );
 
 		if ( is_wp_error( $access_token ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to authenticate with Mediavine: ' . $access_token->get_error_message(),
-			);
+			return new \WP_Error( 'mediavine_authentication_failed', 'Failed to authenticate with Mediavine: ' . $access_token->get_error_message(), array( 'status' => 401 ) );
 		}
 
 		$requested_site_id = self::resolve_site_id( $input, $config );
 
 		if ( '' === $requested_site_id ) {
-			return array(
-				'success' => false,
-				'error'   => 'A Mediavine site id is required. Pass the "site_id" input, set site_id in the datamachine_mediavine_config option, or register a default via the datamachine_mediavine_default_site_id filter.',
-			);
+			return new \WP_Error( 'mediavine_site_id_required', 'A Mediavine site id is required. Pass the "site_id" input, set site_id in the datamachine_mediavine_config option, or register a default via the datamachine_mediavine_default_site_id filter.', array( 'status' => 400 ) );
 		}
 
 		$site_id = self::normalizeReportSiteId( $requested_site_id );
 		if ( is_wp_error( $site_id ) ) {
-			return array(
-				'success' => false,
-				'error'   => $site_id->get_error_message(),
-			);
+			return new \WP_Error( $site_id->get_error_code(), $site_id->get_error_message(), array( 'status' => 400 ) );
 		}
 
 		if ( 'summary' === $action ) {
@@ -511,7 +493,7 @@ class MediavineReportsAbilities {
 						: $ingested;
 				}
 			);
-			if ( ! empty( $result['success'] ) ) {
+			if ( ! is_wp_error( $result ) ) {
 				$result['ledger'] = array( 'periods' => $ledger_periods );
 			}
 			return $result;
@@ -522,16 +504,13 @@ class MediavineReportsAbilities {
 		}
 
 		$result = self::fetchPages( $input, $access_token, $requested_site_id, $site_id );
-		if ( ! $store || empty( $result['success'] ) ) {
+		if ( ! $store || is_wp_error( $result ) ) {
 			return $result;
 		}
 
 		$ingested = self::storePages( $site_id, $result['date_range']['start_date'], $result['date_range']['end_date'], $result['results'], $config, ! empty( $input['dry_run'] ) );
 		if ( is_wp_error( $ingested ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Mediavine rows fetched but not stored: ' . $ingested->get_error_message(),
-			);
+			return new \WP_Error( 'mediavine_store_failed', 'Mediavine rows fetched but not stored: ' . $ingested->get_error_message(), array( 'status' => 500 ) );
 		}
 		$result['ledger'] = $ingested;
 		return $result;
@@ -599,9 +578,9 @@ class MediavineReportsAbilities {
 	 * @param string $access_token Bearer token.
 	 * @param string $requested_site_id Original site id supplied by the caller or configuration.
 	 * @param string $site_id      Normalized Relay global Mediavine site id.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function fetchPages( array $input, string $access_token, string $requested_site_id, string $site_id ): array {
+	private static function fetchPages( array $input, string $access_token, string $requested_site_id, string $site_id ): array|\WP_Error {
 		$start_date = self::resolveDate( $input['start_date'] ?? '', '-28 days' );
 		$end_date   = self::resolveDate( $input['end_date'] ?? '', '-1 day' );
 		$period     = sanitize_text_field( $input['period'] ?? '' );
@@ -609,10 +588,7 @@ class MediavineReportsAbilities {
 		$parsed = self::fetchPagesRows( $access_token, $site_id, $start_date, $end_date, $period );
 
 		if ( is_wp_error( $parsed ) ) {
-			return array(
-				'success' => false,
-				'error'   => $parsed->get_error_message(),
-			);
+			return new \WP_Error( $parsed->get_error_code(), $parsed->get_error_message(), array( 'status' => 502 ) );
 		}
 
 		return self::buildPagesResult( $requested_site_id, $site_id, $start_date, $end_date, $period, $parsed );
@@ -664,16 +640,13 @@ class MediavineReportsAbilities {
 	 * @param string $requested_site_id Original site id supplied by the caller or configuration.
 	 * @param string $site_id      Normalized Relay global Mediavine site id.
 	 * @param callable|null $on_period Optional callback( start_date, end_date, rows ) for each fetched period (ledger store path).
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function fetchBackfill( array $input, string $access_token, string $requested_site_id, string $site_id, ?callable $on_period = null ): array {
+	private static function fetchBackfill( array $input, string $access_token, string $requested_site_id, string $site_id, ?callable $on_period = null ): array|\WP_Error {
 		$periods = $input['periods'] ?? array();
 
 		if ( ! is_array( $periods ) || empty( $periods ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'backfill requires a non-empty "periods" list of {period, start_date, end_date} objects.',
-			);
+			return new \WP_Error( 'mediavine_periods_required', 'backfill requires a non-empty "periods" list of {period, start_date, end_date} objects.', array( 'status' => 400 ) );
 		}
 
 		$all_rows         = array();
@@ -1129,9 +1102,9 @@ class MediavineReportsAbilities {
 	 * @param string $access_token      Bearer token.
 	 * @param string $requested_site_id Original site id supplied by the caller or configuration.
 	 * @param string $site_id           Normalized Relay global Mediavine site id.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function fetchDimensionalReport( string $action, array $input, string $access_token, string $requested_site_id, string $site_id ): array {
+	private static function fetchDimensionalReport( string $action, array $input, string $access_token, string $requested_site_id, string $site_id ): array|\WP_Error {
 		$start_date = self::resolveDate( $input['start_date'] ?? '', '-28 days' );
 		$end_date   = self::resolveDate( $input['end_date'] ?? '', '-1 day' );
 		$period     = sanitize_text_field( $input['period'] ?? '' );
@@ -1151,34 +1124,22 @@ class MediavineReportsAbilities {
 		);
 
 		if ( empty( $result['success'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Mediavine %s report transport or authorization failure: %s', $action, $result['error'] ?? 'Unknown error' ),
-			);
+			return new \WP_Error( 'mediavine_dimensional_request_failed', sprintf( 'Mediavine %s report transport or authorization failure: %s', $action, $result['error'] ?? 'Unknown error' ), array( 'status' => 502 ) );
 		}
 
 		$data = json_decode( (string) ( $result['data'] ?? '' ), true );
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Mediavine %s report returned invalid JSON.', $action ),
-			);
+			return new \WP_Error( 'mediavine_dimensional_response_invalid', sprintf( 'Mediavine %s report returned invalid JSON.', $action ), array( 'status' => 502 ) );
 		}
 
 		$error = self::graphqlError( $data );
 		if ( null !== $error ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Mediavine %s report schema or authorization error: %s', $action, $error ),
-			);
+			return new \WP_Error( 'mediavine_dimensional_api_error', sprintf( 'Mediavine %s report schema or authorization error: %s', $action, $error ), array( 'status' => 502 ) );
 		}
 
 		$parsed = self::parseDimensionalPayload( $action, $data, $period );
 		if ( is_wp_error( $parsed ) ) {
-			return array(
-				'success' => false,
-				'error'   => $parsed->get_error_message(),
-			);
+			return new \WP_Error( $parsed->get_error_code(), $parsed->get_error_message(), array( 'status' => 502 ) );
 		}
 
 		return self::buildDimensionalResult( $action, $requested_site_id, $site_id, $start_date, $end_date, $period, $parsed );
@@ -1547,9 +1508,9 @@ class MediavineReportsAbilities {
 	 * @param string $access_token Bearer token.
 	 * @param string $requested_site_id Original site id supplied by the caller or configuration.
 	 * @param string $site_id      Normalized Relay global Mediavine site id.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function fetchSummary( array $input, string $access_token, string $requested_site_id, string $site_id ): array {
+	private static function fetchSummary( array $input, string $access_token, string $requested_site_id, string $site_id ): array|\WP_Error {
 		$start_date = self::resolveDate( $input['start_date'] ?? '', '-28 days' );
 		$end_date   = self::resolveDate( $input['end_date'] ?? '', '-1 day' );
 
@@ -1581,36 +1542,24 @@ class MediavineReportsAbilities {
 		);
 
 		if ( empty( $result['success'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to fetch Mediavine summary: ' . ( $result['error'] ?? 'Unknown error' ),
-			);
+			return new \WP_Error( 'mediavine_summary_request_failed', 'Failed to fetch Mediavine summary: ' . ( $result['error'] ?? 'Unknown error' ), array( 'status' => 502 ) );
 		}
 
 		$data = json_decode( $result['data'], true );
 
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to parse Mediavine summary response.',
-			);
+			return new \WP_Error( 'mediavine_summary_response_invalid', 'Failed to parse Mediavine summary response.', array( 'status' => 502 ) );
 		}
 
 		$error = self::graphqlError( $data );
 		if ( null !== $error ) {
-			return array(
-				'success' => false,
-				'error'   => 'Mediavine summary API error: ' . $error,
-			);
+			return new \WP_Error( 'mediavine_summary_api_error', 'Mediavine summary API error: ' . $error, array( 'status' => 502 ) );
 		}
 
 		$payload = $data['data']['metricsSummary'] ?? array();
 		$summary = $payload['summary'] ?? array();
 		if ( empty( $summary ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Mediavine summary report returned no summary data for the requested date range.',
-			);
+			return new \WP_Error( 'mediavine_summary_not_found', 'Mediavine summary report returned no summary data for the requested date range.', array( 'status' => 404 ) );
 		}
 
 		$row = array(

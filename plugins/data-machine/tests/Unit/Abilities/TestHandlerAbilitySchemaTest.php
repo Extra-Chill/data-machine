@@ -12,6 +12,14 @@ use WP_UnitTestCase;
 
 class TestHandlerAbilitySchemaTest extends WP_UnitTestCase {
 
+	public function test_missing_flow_returns_not_found_error(): void {
+		$result = ( new TestHandlerAbility() )->execute( array( 'flow_id' => PHP_INT_MAX ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'handler_flow_not_found', $result->get_error_code() );
+		$this->assertSame( 404, $result->get_error_data()['status'] );
+	}
+
 	public function test_compact_and_raw_outputs_validate_against_runtime_schema(): void {
 		$schema = TestHandlerAbility::getOutputSchema();
 
