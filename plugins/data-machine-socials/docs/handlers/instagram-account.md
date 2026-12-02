@@ -45,3 +45,9 @@ With `max_items: 1` and no `days_back`/`search` filters, this makes a single Gra
 ## AI guidance
 
 The handler ships item-shape guidance in `meta['ai_guidance']`, which Data Machine injects into AI steps reading its packets: one post per item, recent posts as context only (never their own items), read the image carefully, resolve relative dates such as "TONIGHT" against the post timestamp, and use the permalink as the source link. Domain rules, such as what counts as an event, how to title it, and what to reject, belong in the consuming flow's prompt.
+
+## Viewing a post's image
+
+`datamachine-socials/instagram-post-image` returns a public Business/Creator post's image as viewable image content, so agents without a shell can read flyers, lineups, and tour dates. Input is `url` (a post/reel URL or shortcode), plus optional `username` (the owner handle) and `slide` (0-based carousel index). The owner comes from `username`, the URL path, or the public post page's metadata. The post is found by paging the owner's Business Discovery media, up to 200 recent posts, and matching permalink shortcodes. A video or reel returns its thumbnail.
+
+The image is downloaded server-side from the Instagram/Facebook CDN only, downscaled to a 2000px max edge, and returned as `{ type: "image", image_base64, mimeType, url, final_url, width, height }` together with `slide`, `slide_count`, `media_type`, `permalink`, `caption`, and `username`. MCP gateways turn that shape into image content. The permission gate is the same as `fetch-instagram-account`.

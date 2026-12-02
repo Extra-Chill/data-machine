@@ -240,7 +240,7 @@ class FetchInstagramAccountAbility extends AbstractSocialAbility {
 		);
 	}
 
-	private function graphError( array $error ): \WP_Error {
+	public static function graphError( array $error ): \WP_Error {
 		$code = (int) ( $error['code'] ?? 0 );
 		if ( in_array( $code, array( 4, 17, 32, 613 ), true ) ) {
 			return new \WP_Error( 'instagram_rate_limit', 'Instagram Graph API rate limit reached. Retry later.', array(
