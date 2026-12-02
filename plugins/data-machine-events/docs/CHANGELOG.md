@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.103.5] - 2026-12-02
+
+### Fixed
+- recover calendar searches from term-name typos
+
 ## [0.103.4] - 2026-12-02
 
 ### Fixed
