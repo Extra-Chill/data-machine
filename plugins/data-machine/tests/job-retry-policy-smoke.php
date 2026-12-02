@@ -96,7 +96,7 @@ assert_retry_policy_smoke( 'quota exhaustion is not retryable', false === $is_re
 assert_retry_policy_smoke( 'structured quota code is classified', 'provider_quota_exhausted' === $classify_failure->invoke( null, 'ai_processing_failed', array( 'error_code' => 'insufficient_quota' ) ) );
 assert_retry_policy_smoke( 'repeated quota failures stay non-retryable', false === $is_retryable->invoke( null, 'ai_processing_failed', array( 'ai_error' => $quota_message, 'ai_provider' => 'openai' ) ) );
 assert_retry_policy_smoke( 'plain 429 rate limit remains retryable', true === $is_retryable->invoke( null, 'ai_processing_failed', array( 'ai_error' => 'Too Many Requests (429)' ) ) );
-assert_retry_policy_smoke( 'quota hook is debounced by provider', 1 === count( $GLOBALS['retry_policy_actions']['datamachine_provider_quota_exhausted'] ?? array() ) );
+assert_retry_policy_smoke( 'quota diagnostic is debounced by provider', 1 === count( array_filter( $GLOBALS['retry_policy_actions']['datamachine_log'] ?? array(), static fn( $args ) => 'provider_quota_exhausted' === ( $args[2]['condition'] ?? '' ) ) ) );
 assert_retry_policy_smoke( 'cURL 28 connect timeout text implies retryable', true === $is_retryable->invoke( null, 'ai_processing_failed', array( 'ai_error' => 'cURL error 28: Connection timed out after 15000 milliseconds' ) ) );
 assert_retry_policy_smoke( 'cURL 52 empty reply text implies retryable', true === $is_retryable->invoke( null, 'ai_processing_failed', array( 'ai_error' => 'Network error occurred while sending request: cURL error 52: Empty reply from server' ) ) );
 assert_retry_policy_smoke( 'validation-style failures are not retryable by default', false === $is_retryable->invoke( null, 'missing_flow_id_in_step_config', array() ) );

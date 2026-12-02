@@ -177,7 +177,7 @@ wp datamachine jobs undo <job_id> --dry-run --allow-root
 - **Flow schedules** support manual runs, one-time execution, and recurring intervals (from 5 minutes to weekly). See [Scheduling Intervals](api/endpoints/intervals.md) for available options.
 - **System task scheduling**: DailyMemoryTask and other system tasks run on cron schedules via Action Scheduler.
 - **Batch execution**: Jobs support parent-child relationships via `parent_job_id` for processing multiple items in coordinated batches.
-- Job abilities and repositories update statuses, emit extensibility actions (`datamachine_update_job_status`), and link jobs to logs and processed items for auditing.
+- Job abilities and repositories update statuses, and link jobs to logs and processed items for auditing.
 
 ## Admin Interface
 

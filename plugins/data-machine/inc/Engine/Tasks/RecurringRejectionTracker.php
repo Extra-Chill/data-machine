@@ -67,10 +67,7 @@ class RecurringRejectionTracker {
 	 * @return int Threshold (minimum 1).
 	 */
 	public static function threshold(): int {
-		$threshold = (int) apply_filters(
-			'datamachine_recurring_rejection_threshold',
-			self::DEFAULT_THRESHOLD
-		);
+		$threshold = (int) self::DEFAULT_THRESHOLD;
 
 		return max( 1, $threshold );
 	}

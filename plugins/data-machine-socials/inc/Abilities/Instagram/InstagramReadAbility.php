@@ -311,7 +311,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 		}
 
 		$age_days  = (int) floor( ( time() - $posted_at ) / DAY_IN_SECONDS );
-		$threshold = (int) apply_filters( 'datamachine_socials_instagram_stale_threshold_days', self::DEFAULT_STALE_THRESHOLD_DAYS );
+		$threshold = self::DEFAULT_STALE_THRESHOLD_DAYS;
 		$stale     = $age_days > $threshold;
 
 		$note = null;

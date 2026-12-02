@@ -59,7 +59,7 @@ if ( ! function_exists( 'datamachine_merge_engine_data' ) ) {
 // do_action stub above is never defined, so bridge the hooks this test
 // observes into the same capture buffer via real add_action.
 if ( defined( 'WPINC' ) ) {
-	foreach ( array( 'datamachine_log', 'datamachine_ai_completion_nudge_added' ) as $runtime_policy_captured_hook ) {
+	foreach ( array( 'datamachine_log' ) as $runtime_policy_captured_hook ) {
 		add_action(
 			$runtime_policy_captured_hook,
 			static function ( ...$args ) use ( $runtime_policy_captured_hook ): void {
@@ -346,7 +346,6 @@ assert_runtime_policy( 1 === $natural_dispatch_count, 'default no-tool response 
 assert_runtime_policy( ! empty( $natural_metadata['completed'] ), 'default natural completion result is completed' );
 
 $satisfied_dispatch_count = 0;
-$satisfied_nudge_actions  = runtime_policy_action_count( 'datamachine_ai_completion_nudge_added' );
 WpAiClientTestDouble::reset();
 WpAiClientTestDouble::set_response_callback(
 	function () use ( &$satisfied_dispatch_count ) {
@@ -383,7 +382,6 @@ $satisfied_metadata = datamachine_conversation_metadata( $satisfied_result );
 assert_runtime_policy( 1 === $satisfied_dispatch_count, 'satisfied natural assertion completes without nudge' );
 assert_runtime_policy( ! empty( $satisfied_metadata['completed'] ), 'satisfied natural assertion result is completed' );
 assert_runtime_policy( ! isset( $satisfied_metadata['completion_nudge_count'] ), 'satisfied natural assertion has no nudge diagnostics' );
-assert_runtime_policy( $satisfied_nudge_actions === runtime_policy_action_count( 'datamachine_ai_completion_nudge_added' ), 'satisfied natural assertion emits no nudge action' );
 
 $nudge_dispatch_count = 0;
 $nudge_second_request = null;

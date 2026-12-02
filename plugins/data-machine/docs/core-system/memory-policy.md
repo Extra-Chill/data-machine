@@ -170,9 +170,9 @@ The `datamachine/agent-memory-self-write` ability is narrower than general file 
 Policy gates in `SelfMemoryWritePolicy` are applied before `AgentMemory` writes:
 
 - An active acting-agent context is required.
-- The target defaults to the current agent; cross-agent writes require `datamachine_self_memory_allow_cross_agent_write` delegation.
+- The target must be the current agent.
 - Durable fact section types (`fact`, `domain_fact`, `wiki_fact`, `knowledge`) are rejected. Those belong in wiki or graph tools.
-- Allowed operational section types default to `operating_note`, `source_quirk`, `run_lesson`, and `task_note`, filterable through `datamachine_self_memory_allowed_section_types`.
+- Allowed operational section types are `operating_note`, `source_quirk`, `run_lesson`, and `task_note`.
 - Bundle-owned memory sections are staged as PendingActions instead of overwritten directly.
 - Sensitive section types or explicit `requires_approval` requests are also staged as PendingActions.
 

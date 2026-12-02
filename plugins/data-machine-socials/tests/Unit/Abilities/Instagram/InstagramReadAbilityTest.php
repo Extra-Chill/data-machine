@@ -317,29 +317,6 @@ class InstagramReadAbilityTest extends WP_UnitTestCase {
 		$this->assertNull( $result['data']['newest_post_age_days'] );
 	}
 
-	public function test_list_stale_threshold_is_filterable(): void {
-		$this->authenticate();
-
-		add_filter( 'datamachine_socials_instagram_stale_threshold_days', function () {
-			return 3;
-		} );
-
-		$timestamp = gmdate( 'Y-m-d\TH:i:sO', time() - ( 5 * DAY_IN_SECONDS ) );
-
-		$this->mock_api_response( 200, array(
-			'data'   => array( array( 'id' => '111', 'timestamp' => $timestamp ) ),
-			'paging' => array(),
-		) );
-
-		$result = $this->ability->execute( array( 'action' => 'list' ) );
-
-		remove_all_filters( 'datamachine_socials_instagram_stale_threshold_days' );
-
-		$this->assertTrue( $result['success'] );
-		$this->assertTrue( $result['data']['stale'] );
-		$this->assertStringContainsString( 'threshold: 3', $result['data']['note'] );
-	}
-
 	/*
 	 * -------------------------------------------------------------------------
 	 * Action: get

@@ -91,7 +91,7 @@ class MultisiteSectionAggregator {
 			return '';
 		}
 
-		return SectionRegistry::filter_content( self::merge_snapshots( $snapshots ), $filename, $context );
+		return self::merge_snapshots( $snapshots );
 	}
 
 	/**

@@ -430,7 +430,6 @@ abstract class BaseOAuth2Provider extends BaseAuthProvider {
 		 * @param string $provider_slug The provider that failed (e.g. 'reddit', 'pinterest').
 		 * @param array  $account       The account data at the time of failure.
 		 */
-		do_action( 'datamachine_oauth_refresh_failed', $this->provider_slug, $account );
 	}
 
 	/**
@@ -500,7 +499,6 @@ abstract class BaseOAuth2Provider extends BaseAuthProvider {
 		);
 
 		/** This action is documented in handle_cron_refresh(). */
-		do_action( 'datamachine_oauth_refresh_failed', $this->provider_slug, $account );
 
 		return null;
 	}

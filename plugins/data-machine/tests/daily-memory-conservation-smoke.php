@@ -13,9 +13,9 @@
  * persistent_size + archived_size ≈ original_size before writing.
  *
  * The lower-bound check is filterable via
- * `datamachine_daily_memory_conservation_threshold` (default 0.85). The
+ * 0.85. The
  * upper-bound expansion check is filterable via
- * `datamachine_daily_memory_max_combined_ratio` (default 1.15).
+ * 1.15.
  *
  * The guard now delegates to Agents API conservation metadata while keeping
  * Data Machine-owned raw MEMORY.md byte accounting. This smoke exercises the
@@ -73,24 +73,8 @@ require_once __DIR__ . '/../inc/Engine/AI/System/Tasks/DailyMemoryTask.php';
 function evaluate_conservation(
 	int $original_size,
 	int $persistent_size,
-	int $archived_size,
-	float $threshold = 0.85,
-	float $max_combined_ratio = 1.15
+	int $archived_size
 ): array {
-	add_filter(
-		'datamachine_daily_memory_conservation_threshold',
-		static function () use ( $threshold ): float {
-			return $threshold;
-		}
-	);
-
-	add_filter(
-		'datamachine_daily_memory_max_combined_ratio',
-		static function () use ( $max_combined_ratio ): float {
-			return $max_combined_ratio;
-		}
-	);
-
 	$task   = new DataMachine\Engine\AI\System\Tasks\DailyMemoryTask();
 	$method = new ReflectionMethod( $task, 'planMemoryCompaction' );
 	$plan   = $method->invoke(
@@ -126,13 +110,6 @@ function evaluate_completion_policy(
 	int $persistent_size,
 	int $archived_size
 ): array {
-	add_filter(
-		'datamachine_daily_memory_max_combined_ratio',
-		static function (): float {
-			return 1.15;
-		}
-	);
-
 	$task   = new DataMachine\Engine\AI\System\Tasks\DailyMemoryTask();
 	$method = new ReflectionMethod( $task, 'buildCleanupCompletionPolicy' );
 	$policy = $method->invoke(
@@ -213,19 +190,6 @@ echo "\n[4] just below 85% threshold:\n";
 $result = evaluate_conservation( 1000, 849, 0 );
 assert_committed( false, $result, '849/1000 with threshold 0.85 rejects', $failures, $passes );
 
-// Test 5: filter override to disable check.
-echo "\n[5] threshold = 0 disables the check (existing behaviour):\n";
-$result = evaluate_conservation( 55 * 1024, 20 * 1024, 335, 0.0 );
-assert_committed( true, $result, 'threshold 0 lets old behaviour through', $failures, $passes );
-
-// Test 6: filter override to a stricter threshold.
-echo "\n[6] strict threshold (0.95) tightens the gate:\n";
-$result = evaluate_conservation( 1000, 850, 100, 0.95 );
-assert_committed( true, $result, '950/1000 ≥ 95% commits', $failures, $passes );
-
-$result = evaluate_conservation( 1000, 850, 50, 0.95 );
-assert_committed( false, $result, '900/1000 < 95% rejects under strict threshold', $failures, $passes );
-
 // Test 7: zero archived (compaction with no archive). Persistent must
 // stand on its own at >= threshold of original.
 echo "\n[7] no archive section, persistent ≥ threshold:\n";
@@ -256,12 +220,6 @@ assert_committed( true, $result, '7.5% expansion commits', $failures, $passes );
 
 $result = evaluate_conservation( 9233, 4091, 6178 );
 assert_committed( true, $result, 'live compact archive shape within 15% expansion commits', $failures, $passes );
-
-// Test 11: the expansion guard can be disabled independently for installs
-// that intentionally tolerate larger rewritten output.
-echo "\n[11] max combined ratio = 0 disables expansion check:\n";
-$result = evaluate_conservation( 1000, 800, 600, 0.85, 0.0 );
-assert_committed( true, $result, 'disabled expansion check lets duplicate split through', $failures, $passes );
 
 // Test 12: system task conversation completion policy rejects a cleanup that
 // remains over MEMORY.md's target size. This covers the live follow-up shape:

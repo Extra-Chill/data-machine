@@ -43,7 +43,6 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 
 	public function tear_down(): void {
 		remove_filter( 'pre_http_request', array( $this, 'intercept' ), 10 );
-		remove_all_filters( 'datamachine_hetzner_backup_stale_hours' );
 		delete_site_option( HetznerAbilities::CONFIG_OPTION );
 		HetznerHealth::reset();
 		parent::tear_down();
@@ -194,12 +193,10 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '31h old', $summary['issues'][0] );
 	}
 
-	public function test_stale_threshold_is_filterable_and_overridable(): void {
+	public function test_stale_threshold_accepts_explicit_input(): void {
 		$this->assertSame( 26.0, HetznerAbilities::stale_threshold() );
 
-		add_filter( 'datamachine_hetzner_backup_stale_hours', static fn() => 48 );
-		$this->assertSame( 48.0, HetznerAbilities::stale_threshold() );
-		$this->assertSame( 12.0, HetznerAbilities::stale_threshold( 12.0 ), 'explicit input beats the filter' );
+		$this->assertSame( 12.0, HetznerAbilities::stale_threshold( 12.0 ), 'explicit input beats the default' );
 	}
 
 	public function test_null_backup_window_flags_backups_disabled(): void {

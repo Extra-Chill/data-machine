@@ -279,7 +279,7 @@ class CalendarCache {
 
 	/** Hourly site-time bucket bounds newly-ended event staleness to one hour. */
 	public static function past_time_bucket(): string {
-		return (string) apply_filters( 'datamachine_calendar_past_time_bucket', current_time( 'Y-m-d H' ) );
+		return (string) current_time( 'Y-m-d H' );
 	}
 
 	/** Rotate only the past-scope generation. */

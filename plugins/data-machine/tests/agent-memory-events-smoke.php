@@ -326,39 +326,23 @@ $GLOBALS['datamachine_agent_memory_events_actions'] = array();
 $write = $memory->replace_all( "# Memory\n" );
 datamachine_agent_memory_events_assert( true === $write['success'], 'replace_all succeeds through the fake store' );
 
-$updates = datamachine_agent_memory_events_matching( 'datamachine_agent_memory_updated' );
-datamachine_agent_memory_events_assert( 1 === count( $updates ), 'successful write emits one memory update event' );
-datamachine_agent_memory_events_assert( $updates[0]['args'][0] instanceof WP_Agent_Memory_Scope, 'update event includes WP_Agent_Memory_Scope argument' );
-datamachine_agent_memory_events_assert( "# Memory\n" === $updates[0]['args'][1], 'update event includes persisted full content' );
-
-$metadata = $updates[0]['args'][2];
-datamachine_agent_memory_events_assert( 'agent' === $metadata['layer'], 'update metadata includes layer' );
-datamachine_agent_memory_events_assert( 7 === $metadata['user_id'], 'update metadata includes user id' );
-datamachine_agent_memory_events_assert( 42 === $metadata['agent_id'], 'update metadata includes agent id' );
-datamachine_agent_memory_events_assert( 'MEMORY.md' === $metadata['filename'], 'update metadata includes filename' );
-datamachine_agent_memory_events_assert( 'agent:site:1:7:42:MEMORY.md' === $metadata['key'], 'update metadata includes stable scope key' );
-datamachine_agent_memory_events_assert( sha1( "# Memory\n" ) === $metadata['hash'], 'update metadata includes content hash' );
-datamachine_agent_memory_events_assert( strlen( "# Memory\n" ) === $metadata['bytes'], 'update metadata includes byte count' );
+datamachine_agent_memory_events_assert( "# Memory\n" === $memory->read()->content, 'write persists the full memory content' );
+datamachine_agent_memory_events_assert( 'agent:site:1:7:42:MEMORY.md' === $memory->get_scope()->key(), 'scope identifies the stored memory' );
 
 $GLOBALS['datamachine_agent_memory_events_actions'] = array();
 $store->fail_next_write                             = true;
 $failed_write                                       = $memory->replace_all( 'ignored' );
 datamachine_agent_memory_events_assert( false === $failed_write['success'], 'failed write reports failure' );
-datamachine_agent_memory_events_assert( array() === datamachine_agent_memory_events_matching( 'datamachine_agent_memory_updated' ), 'failed write does not emit update event' );
 
 $GLOBALS['datamachine_agent_memory_events_actions'] = array();
 $delete = $memory->delete();
 datamachine_agent_memory_events_assert( true === $delete['success'], 'delete succeeds through the fake store' );
-$deletes = datamachine_agent_memory_events_matching( 'datamachine_agent_memory_deleted' );
-datamachine_agent_memory_events_assert( 1 === count( $deletes ), 'successful delete emits one memory delete event' );
-datamachine_agent_memory_events_assert( $deletes[0]['args'][0] instanceof WP_Agent_Memory_Scope, 'delete event includes WP_Agent_Memory_Scope argument' );
-datamachine_agent_memory_events_assert( 'agent:site:1:7:42:MEMORY.md' === $deletes[0]['args'][0]->key(), 'delete event scope identifies deleted memory' );
+datamachine_agent_memory_events_assert( ! $memory->exists(), 'deleted memory is absent from storage' );
 
 $GLOBALS['datamachine_agent_memory_events_actions'] = array();
 $store->fail_next_delete                            = true;
 $failed_delete                                      = $memory->delete();
 datamachine_agent_memory_events_assert( false === $failed_delete['success'], 'failed delete reports failure' );
-datamachine_agent_memory_events_assert( array() === datamachine_agent_memory_events_matching( 'datamachine_agent_memory_deleted' ), 'failed delete does not emit delete event' );
 
 $GLOBALS['datamachine_agent_memory_events_post_types'] = array( GuidelineAgentMemoryStore::POST_TYPE );
 $GLOBALS['datamachine_agent_memory_events_taxonomies'] = array( GuidelineAgentMemoryStore::TAXONOMY );
@@ -369,16 +353,11 @@ $guideline_scope = new WP_Agent_Memory_Scope( 'agent', 'site', 'https://example.
 $guideline_write = $guideline_store->write( $guideline_scope, 'Guideline content' );
 datamachine_agent_memory_events_assert( true === $guideline_write->success, 'guideline-backed write succeeds when substrate exists' );
 
-$guideline_updates = datamachine_agent_memory_events_matching( 'datamachine_guideline_updated' );
-datamachine_agent_memory_events_assert( 1 === count( $guideline_updates ), 'successful guideline-backed write emits guideline update event' );
-datamachine_agent_memory_events_assert( 100 === $guideline_updates[0]['args'][0], 'guideline event includes post id' );
-datamachine_agent_memory_events_assert( GuidelineAgentMemoryStore::TERM_MEMORY === $guideline_updates[0]['args'][1], 'guideline event includes memory type' );
 
 $GLOBALS['datamachine_agent_memory_events_post_types'] = array();
 $GLOBALS['datamachine_agent_memory_events_taxonomies'] = array();
 $GLOBALS['datamachine_agent_memory_events_actions']    = array();
 $capability_write                                      = $guideline_store->write( new WP_Agent_Memory_Scope( 'agent', 'site', 'https://example.test', 7, 42, 'UNAVAILABLE.md' ), 'No substrate' );
 datamachine_agent_memory_events_assert( false === $capability_write->success, 'guideline-backed write fails cleanly without substrate' );
-datamachine_agent_memory_events_assert( array() === datamachine_agent_memory_events_matching( 'datamachine_guideline_updated' ), 'unavailable guideline substrate does not emit guideline event' );
 
 echo "Agent memory event smoke passed.\n";

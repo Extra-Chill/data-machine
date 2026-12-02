@@ -201,7 +201,7 @@ class AgentCallAbility {
 	 * @return array Webhook result.
 	 */
 	private function sendWebhook( string $url, string $task, array $context, string $reply_to, string $auth_header_name, string $auth_token, int $timeout ): array {
-		$payload = $this->buildWebhookPayload( $url, $task, $context, $reply_to );
+		$payload = $this->buildWebhookPayload( $task, $context, $reply_to );
 		$headers = array( 'Content-Type' => 'application/json' );
 		if ( '' !== $auth_header_name && '' !== $auth_token ) {
 			$headers[ $auth_header_name ] = $auth_token;
@@ -272,20 +272,14 @@ class AgentCallAbility {
 	/**
 	 * Build the webhook payload.
 	 *
-	 * Core always builds the canonical {task, messages, context, timestamp}
-	 * envelope. Vendor-specific payload shaping does not live in core: the
-	 * `datamachine_agent_call_payload` filter lets an extension reshape the
-	 * envelope for a given target URL (e.g. a messaging-platform webhook). The
-	 * filter receives the canonical payload plus the target URL and the raw
-	 * task/context, and must return an array to send as the JSON body.
+	 * The canonical envelope includes task, messages, context, and timestamp.
 	 *
-	 * @param string $url      Target webhook URL.
 	 * @param string $task     Task string.
 	 * @param array  $context  Call context.
 	 * @param string $reply_to Optional reply-to identifier.
 	 * @return array Payload to encode as the webhook JSON body.
 	 */
-	private function buildWebhookPayload( string $url, string $task, array $context, string $reply_to ): array {
+	private function buildWebhookPayload( string $task, array $context, string $reply_to ): array {
 		$engine_data = is_array( $context['engine_data'] ?? null ) ? $context['engine_data'] : array();
 		$payload     = array(
 			'task'      => $task,
@@ -307,22 +301,7 @@ class AgentCallAbility {
 			$payload['reply_to'] = $reply_to;
 		}
 
-		/**
-		 * Filter the agent-call webhook payload before delivery.
-		 *
-		 * Extensions can register vendor-specific payload formatters keyed off
-		 * the target URL. Core does not know the shape of any specific vendor's
-		 * API; it only emits the canonical envelope.
-		 *
-		 * @param array  $payload  Canonical {task, messages, context, timestamp} envelope.
-		 * @param string $url      Target webhook URL.
-		 * @param string $task     Task string.
-		 * @param array  $context  Call context.
-		 * @param string $reply_to Optional reply-to identifier.
-		 */
-		$shaped = apply_filters( 'datamachine_agent_call_payload', $payload, $url, $task, $context, $reply_to );
-
-		return is_array( $shaped ) ? $shaped : $payload;
+		return $payload;
 	}
 
 	/**

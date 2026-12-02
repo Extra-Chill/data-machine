@@ -90,8 +90,7 @@ class PendingActionHelper {
 			$action_id = PendingActionStore::generate_id();
 		}
 
-		$grants = apply_filters( 'datamachine_pending_action_resolver_grants', $grants, $args );
-		$grants = is_array( $grants ) ? array_values( array_filter( $grants, 'is_array' ) ) : array();
+		$grants = array_values( array_filter( $grants, 'is_array' ) );
 
 		$datamachine_metadata                     = isset( $metadata['datamachine'] ) && is_array( $metadata['datamachine'] ) ? $metadata['datamachine'] : array();
 		$metadata['datamachine']                  = array_merge(

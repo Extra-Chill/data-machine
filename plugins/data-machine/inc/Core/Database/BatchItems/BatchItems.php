@@ -34,7 +34,7 @@ class BatchItems extends BaseRepository {
 		 * @param int    $max     Maximum attempts, default 3.
 		 * @param string $context Consumer context ('pipeline', 'task', or custom).
 		 */
-		return max( 1, (int) apply_filters( 'datamachine_batch_item_max_attempts', self::DEFAULT_MAX_ATTEMPTS, $context ) );
+		return max( 1, (int) self::DEFAULT_MAX_ATTEMPTS );
 	}
 
 	/**

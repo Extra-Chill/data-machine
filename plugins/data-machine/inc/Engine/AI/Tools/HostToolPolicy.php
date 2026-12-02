@@ -48,10 +48,6 @@ final class HostToolPolicy {
 			$policy = self::policyFromEnvironment();
 		}
 
-		if ( function_exists( 'apply_filters' ) ) {
-			$policy = apply_filters( 'datamachine_host_tool_policy', $policy, $context );
-		}
-
 		$policy = self::normalizePolicy( $policy );
 		return null !== $policy ? new self( $policy ) : null;
 	}
@@ -205,26 +201,7 @@ final class HostToolPolicy {
 	 * @return array<int,string>
 	 */
 	private static function transportPolicySchemas(): array {
-		$schemas = array(
-			self::SCHEMA_RUNTIME_TOOL_POLICY,
-		);
-
-		if ( function_exists( 'apply_filters' ) ) {
-			$schemas = apply_filters( 'datamachine_host_tool_policy_transport_schemas', $schemas );
-		}
-
-		if ( ! is_array( $schemas ) ) {
-			return array();
-		}
-
-		$normalized = array();
-		foreach ( $schemas as $schema ) {
-			if ( is_string( $schema ) && '' !== trim( $schema ) ) {
-				$normalized[] = trim( $schema );
-			}
-		}
-
-		return array_values( array_unique( $normalized ) );
+		return array( self::SCHEMA_RUNTIME_TOOL_POLICY );
 	}
 
 	/**

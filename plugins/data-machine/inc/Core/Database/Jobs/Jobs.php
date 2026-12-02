@@ -723,8 +723,6 @@ class Jobs extends BaseRepository {
 			'log_throttle_seconds' => self::INSERT_FAILURE_LOG_TTL,
 		);
 
-		do_action( 'datamachine_idempotent_job_insert_failed', $context );
-
 		$throttle_key = 'insert_failure_' . hash( 'sha256', $error_type . '|' . $prepared['pipeline_id'] . '|' . $prepared['flow_id'] . '|' . $idempotency_key );
 		if ( wp_cache_add( $throttle_key, 1, 'datamachine_job_insert_failures', self::INSERT_FAILURE_LOG_TTL ) ) {
 			do_action( 'datamachine_log', 'error', 'Failed to insert idempotent job', $context );
@@ -1898,7 +1896,6 @@ class Jobs extends BaseRepository {
 		}
 
 		wp_cache_set( $job_id, $data, 'datamachine_engine_data' );
-		( new RunMetadata() )->replace_for_engine_data( $job_id, $data );
 
 		do_action(
 			'datamachine_log',
@@ -1946,7 +1943,7 @@ class Jobs extends BaseRepository {
 			return false;
 		}
 
-		return ( new RunMetadata() )->replace_for_engine_data( $job_id, $data );
+		return true;
 	}
 
 	/** Invalidate cache after commit so an older writer cannot publish over a newer snapshot. */
@@ -2071,7 +2068,6 @@ class Jobs extends BaseRepository {
 		}
 
 		wp_cache_set( $job_id, $new_data, 'datamachine_engine_data' );
-		( new RunMetadata() )->replace_for_engine_data( $job_id, $new_data );
 
 		return array(
 			'updated'  => true,
@@ -2153,7 +2149,7 @@ class Jobs extends BaseRepository {
 
 		$max_allowed_packet             = (int) $this->wpdb->get_var( 'SELECT @@SESSION.max_allowed_packet' );
 		$budget                         = 0 < $max_allowed_packet ? (int) floor( $max_allowed_packet * 0.8 ) : PHP_INT_MAX;
-		$this->engine_data_query_budget = max( 0, (int) apply_filters( 'datamachine_engine_data_query_budget', $budget, $max_allowed_packet ) );
+		$this->engine_data_query_budget = $budget;
 		return $this->engine_data_query_budget;
 	}
 
@@ -3239,13 +3235,11 @@ class Jobs extends BaseRepository {
 				return $this->terminal_accounting_result( false, $job_id, $status, $current, $stage, true );
 			}
 
-			$this->maybe_interrupt_terminal_accounting( $job_id, $status, 'before', $stage );
 			$errors = $this->execute_terminal_accounting_stage( $stage, $job );
 			if ( ! empty( $errors ) ) {
 				$this->release_terminal_accounting_stage( $job_id, $state, $token );
 				return $this->terminal_accounting_result( false, $job_id, $status, $state, $stage, false, $errors );
 			}
-			$this->maybe_interrupt_terminal_accounting( $job_id, $status, 'after_operation', $stage );
 
 			if ( ! $this->complete_terminal_accounting_stage( $job_id, $state, $token ) ) {
 				$current = $this->get_terminal_accounting_state( $job_id );
@@ -3254,7 +3248,6 @@ class Jobs extends BaseRepository {
 				}
 			}
 			++$state;
-			$this->maybe_interrupt_terminal_accounting( $job_id, $status, 'after_commit', $stage );
 		}
 
 		if ( self::TERMINAL_ACCOUNTING_NOTIFY === $state ) {
@@ -3267,7 +3260,6 @@ class Jobs extends BaseRepository {
 					: $this->terminal_accounting_result( false, $job_id, $status, $current, $stage, true );
 			}
 
-			$this->maybe_interrupt_terminal_accounting( $job_id, $status, 'before', $stage );
 			if ( ! $this->complete_terminal_accounting_stage( $job_id, $state, $token ) ) {
 				return $this->terminal_accounting_result( false, $job_id, $status, $this->get_terminal_accounting_state( $job_id ), $stage, true );
 			}
@@ -3281,7 +3273,6 @@ class Jobs extends BaseRepository {
 					$errors[] = $this->terminal_accounting_error( $stage, 'extension_notification_failed', $exception->getMessage(), $hook );
 				}
 			}
-			$this->maybe_interrupt_terminal_accounting( $job_id, $status, 'after_notification', $stage );
 			return $this->terminal_accounting_result( true, $job_id, $status, self::TERMINAL_ACCOUNTING_COMPLETE, null, false, $errors );
 		}
 
@@ -3336,7 +3327,7 @@ class Jobs extends BaseRepository {
 
 	/** Claim the current ordered stage, reclaiming an expired owner lease. */
 	private function claim_terminal_accounting_stage( int $job_id, int $state ): ?string {
-		$lease_seconds = max( 1, (int) apply_filters( 'datamachine_job_terminal_accounting_lease_seconds', 30, $job_id, $state ) );
+		$lease_seconds = 30;
 		$claimed_at    = current_time( 'mysql', true );
 		$lease_cutoff  = gmdate( 'Y-m-d H:i:s', time() - $lease_seconds );
 		$token         = bin2hex( random_bytes( 16 ) );
@@ -3394,15 +3385,6 @@ class Jobs extends BaseRepository {
 		// phpcs:enable WordPress.DB.PreparedSQL
 
 		return null === $state ? null : (int) $state;
-	}
-
-	/** Deterministic interruption seam for post-commit boundary tests. */
-	private function maybe_interrupt_terminal_accounting( int $job_id, string $status, string $phase, string $stage ): void {
-		$interrupt = apply_filters( 'datamachine_job_terminal_accounting_interrupt', false, $phase . ':' . $stage, $job_id, $status );
-		if ( $interrupt ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal fixed stage names are diagnostic data, not rendered output.
-			throw new \RuntimeException( sprintf( 'Terminal accounting interrupted at %s:%s', $phase, $stage ) );
-		}
 	}
 
 	private function terminal_accounting_stage_name( int $state ): ?string {

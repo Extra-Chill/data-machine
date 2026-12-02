@@ -223,7 +223,7 @@ class YouTubeSearchAbility extends AbstractSocialAbility {
 		if ( '' === $api_key && defined( 'DATAMACHINE_YOUTUBE_API_KEY' ) ) {
 			$api_key = (string) constant( 'DATAMACHINE_YOUTUBE_API_KEY' );
 		}
-		$api_key = trim( (string) apply_filters( 'datamachine_youtube_api_key', $api_key ) );
+		$api_key = trim( (string) $api_key );
 
 		if ( '' !== $api_key ) {
 			return array(

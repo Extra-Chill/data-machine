@@ -269,8 +269,7 @@ class RetentionCleanup {
 	 * @return int Maximum iterations (always >= 1).
 	 */
 	public static function actionSchedulerMaxIterations(): int {
-		$iterations = (int) apply_filters( 'datamachine_retention_max_iterations', 200 );
-		return $iterations > 0 ? $iterations : 200;
+		return 200;
 	}
 
 	/**
@@ -282,8 +281,7 @@ class RetentionCleanup {
 	 * @return int Maximum seconds (always >= 1).
 	 */
 	public static function actionSchedulerMaxRuntimeSeconds(): int {
-		$seconds = (int) apply_filters( 'datamachine_retention_max_runtime_seconds', 60 );
-		return $seconds > 0 ? $seconds : 60;
+		return 60;
 	}
 
 	/**
@@ -756,8 +754,7 @@ class RetentionCleanup {
 	}
 
 	public static function staleClaimMaxAgeSeconds(): int {
-		$seconds = absint( apply_filters( 'datamachine_stale_claim_max_age', DAY_IN_SECONDS ) );
-		return $seconds > 0 ? $seconds : DAY_IN_SECONDS;
+		return DAY_IN_SECONDS;
 	}
 
 	public static function fileRetentionDays(): int {
@@ -2330,8 +2327,7 @@ class RetentionCleanup {
 	 * Maximum wall-clock seconds a single job artifact cleanup run may spend.
 	 */
 	public static function jobArtifactsCleanupMaxRuntimeSeconds(): int {
-		$seconds = (int) apply_filters( 'datamachine_job_artifacts_cleanup_max_runtime_seconds', 60 );
-		return $seconds > 0 ? $seconds : 60;
+		return 60;
 	}
 
 	private static function positiveDays( mixed $value, int $fallback ): int {
