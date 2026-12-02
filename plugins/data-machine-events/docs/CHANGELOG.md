@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.108.0] - 2026-12-02
+
+### Added
+- event rooms and merge-venue-as-room
+
 ## [0.107.0] - 2026-12-02
 
 ### Changed

@@ -1,7 +1,7 @@
 {
     "apiVersion": 2,
     "name": "data-machine-events/event-details",
-    "version": "0.107.0",
+    "version": "0.108.0",
     "title": "Event Details",
     "category": "data-machine-events",
     "icon": "calendar-alt",
