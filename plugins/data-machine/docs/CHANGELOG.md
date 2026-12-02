@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.219.3] - 2026-12-02
+
+### Fixed
+- let resolver grants bypass creator scope
+
 ## [0.219.2] - 2026-12-02
 
 ### Fixed
