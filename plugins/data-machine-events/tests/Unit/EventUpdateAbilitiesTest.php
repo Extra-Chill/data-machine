@@ -26,8 +26,6 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 
 	public function tearDown(): void {
 		remove_all_filters( 'datamachine_events_update_source_event_permission' );
-		remove_all_filters( 'datamachine_events_before_event_venue_mutation' );
-		remove_all_actions( 'datamachine_events_after_event_venue_mutation' );
 		remove_all_filters( 'datamachine_events_before_event_update_persistence' );
 		remove_all_actions( 'datamachine_events_after_event_update_persistence' );
 		remove_all_filters( 'wp_insert_post_empty_content' );
@@ -383,19 +381,9 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_venue_mutation_success_assigns_term_and_returns_taxonomy_result(): void {
+	public function test_venue_update_assigns_term(): void {
 		$event_id = $this->makeEvent();
 		$venue    = $this->makeVenue( 'Success Venue' );
-		$payload  = null;
-
-		add_action(
-			'datamachine_events_after_event_venue_mutation',
-			static function ( int $post_id, array $next_ids, array $previous_ids, string $context, $mutation_result ) use ( &$payload ): void {
-				$payload = array( $post_id, $next_ids, $previous_ids, $context, $mutation_result );
-			},
-			10,
-			5
-		);
 
 		$response = $this->ability->executeUpdateEvent(
 			array(
@@ -406,200 +394,6 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 
 		$this->assertSame( 'updated', $response['results'][0]['status'] );
 		$this->assertSame( array( $venue ), wp_get_object_terms( $event_id, 'venue', array( 'fields' => 'ids' ) ) );
-		$this->assertSame(
-			array( $event_id, array( $venue ), array(), 'event_update_ability', array( (int) get_term( $venue, 'venue' )->term_taxonomy_id ) ),
-			$payload
-		);
-	}
-
-	public function test_venue_mutation_hooks_receive_exact_payload_in_order(): void {
-		$event_id      = $this->makeEvent();
-		$previous      = $this->makeVenue( 'Previous Venue' );
-		$next          = $this->makeVenue( 'Next Venue' );
-		$observed      = array();
-		$before_result = null;
-		wp_set_post_terms( $event_id, array( $previous ), 'venue' );
-
-		add_filter(
-			'datamachine_events_before_event_venue_mutation',
-			static function ( $allowed, int $post_id, array $next_ids, array $previous_ids, string $context ) use ( &$observed, &$before_result ) {
-				$before_result = $allowed;
-				$observed[]    = array( 'before', $post_id, $next_ids, $previous_ids, $context );
-				return $allowed;
-			},
-			10,
-			5
-		);
-		add_action(
-			'datamachine_events_after_event_venue_mutation',
-			static function ( int $post_id, array $next_ids, array $previous_ids, string $context, $result ) use ( &$observed ): void {
-				$observed[] = array( 'after', $post_id, $next_ids, $previous_ids, $context, $result );
-			},
-			10,
-			5
-		);
-
-		$this->ability->executeUpdateEvent( array( 'event' => $event_id, 'venue' => $next ) );
-
-		$this->assertTrue( $before_result );
-		$this->assertSame(
-			array(
-				array( 'before', $event_id, array( $next ), array( $previous ), 'event_update_ability' ),
-				array( 'after', $event_id, array( $next ), array( $previous ), 'event_update_ability', array( (int) get_term( $next, 'venue' )->term_taxonomy_id ) ),
-			),
-			$observed
-		);
-	}
-
-	public function test_venue_mutation_hooks_normalize_string_and_invalid_previous_ids(): void {
-		$event_id = $this->makeEvent();
-		$previous = $this->makeVenue( 'String Previous Venue' );
-		$next     = $this->makeVenue( 'Integer Next Venue' );
-		$observed = array();
-		wp_set_post_terms( $event_id, array( $previous ), 'venue' );
-
-		$stringify_ids = static function ( array $terms, array $object_ids, array $taxonomies, array $args ) use ( $previous ): array {
-			if ( array( 'venue' ) === $taxonomies && 'ids' === $args['fields'] ) {
-				return array( (string) $previous, '0', 'invalid', (string) $previous );
-			}
-
-			return $terms;
-		};
-		add_filter( 'get_object_terms', $stringify_ids, 10, 4 );
-		add_filter(
-			'datamachine_events_before_event_venue_mutation',
-			static function ( $allowed, int $post_id, array $next_ids, array $previous_ids ) use ( &$observed ) {
-				$observed[] = array( 'before', $post_id, $next_ids, $previous_ids );
-				return $allowed;
-			},
-			10,
-			4
-		);
-		add_action(
-			'datamachine_events_after_event_venue_mutation',
-			static function ( int $post_id, array $next_ids, array $previous_ids, string $context, $result ) use ( &$observed ): void {
-				$observed[] = array( 'after', $post_id, $next_ids, $previous_ids, $result );
-			},
-			10,
-			5
-		);
-
-		try {
-			$this->ability->executeUpdateEvent( array( 'event' => $event_id, 'venue' => $next ) );
-		} finally {
-			remove_filter( 'get_object_terms', $stringify_ids, 10 );
-		}
-
-		$this->assertSame(
-			array(
-				array( 'before', $event_id, array( $next ), array( $previous ) ),
-				array( 'after', $event_id, array( $next ), array( $previous ), array( (int) get_term( $next, 'venue' )->term_taxonomy_id ) ),
-			),
-			$observed
-		);
-	}
-
-	public function test_venue_mutation_preflight_error_is_surfaced(): void {
-		$event_id = $this->makeEvent();
-		$venue    = $this->makeVenue( 'Denied Venue' );
-		$denial   = new WP_Error( 'venue_mutation_denied', 'Venue mutation denied.' );
-
-		add_filter(
-			'datamachine_events_before_event_venue_mutation',
-			static fn() => $denial
-		);
-
-		$response = $this->ability->executeUpdateEvent( array( 'event' => $event_id, 'venue' => $venue ) );
-
-		$this->assertSame( 'failed', $response['results'][0]['status'] );
-		$this->assertSame( 'venue_mutation_denied', $response['results'][0]['error_code'] );
-		$this->assertSame( 'Venue mutation denied.', $response['results'][0]['error'] );
-	}
-
-	public function test_false_venue_mutation_preflight_denies_without_assignment(): void {
-		$event_id = $this->makeEvent();
-		$previous = $this->makeVenue( 'False Denial Previous Venue' );
-		$next     = $this->makeVenue( 'False Denial Next Venue' );
-		$after    = array();
-		wp_set_post_terms( $event_id, array( $previous ), 'venue' );
-		add_filter( 'datamachine_events_before_event_venue_mutation', '__return_false' );
-		add_action( 'datamachine_events_after_event_venue_mutation', static function ( int $post_id, array $next_ids, array $previous_ids, string $context, $result ) use ( &$after ): void { $after[] = $result; }, 10, 5 );
-
-		$response = $this->ability->executeUpdateEvent( array( 'event' => $event_id, 'venue' => $next ) );
-
-		$this->assertSame( 'failed', $response['results'][0]['status'] );
-		$this->assertSame( 'event_venue_mutation_denied', $response['results'][0]['error_code'] );
-		$this->assertSame( 403, $response['results'][0]['error_status'] );
-		$this->assertSame( array( $previous ), wp_get_object_terms( $event_id, 'venue', array( 'fields' => 'ids' ) ) );
-		$this->assertCount( 1, $after );
-		$this->assertWPError( $after[0] );
-	}
-
-	public function test_venue_mutation_denial_does_not_persist_and_after_fires_once(): void {
-		$event_id = $this->makeEvent();
-		$previous = $this->makeVenue( 'Retained Venue' );
-		$next     = $this->makeVenue( 'Rejected Venue' );
-		$denial   = new WP_Error( 'venue_mutation_denied', 'Venue mutation denied.' );
-		$results  = array();
-		wp_set_post_terms( $event_id, array( $previous ), 'venue' );
-
-		add_filter( 'datamachine_events_before_event_venue_mutation', static fn() => $denial );
-		add_action(
-			'datamachine_events_after_event_venue_mutation',
-			static function ( int $post_id, array $next_ids, array $previous_ids, string $context, $result ) use ( &$results ): void {
-				$results[] = $result;
-			},
-			10,
-			5
-		);
-
-		$this->ability->executeUpdateEvent( array( 'event' => $event_id, 'venue' => $next ) );
-
-		$this->assertSame( array( $previous ), wp_get_object_terms( $event_id, 'venue', array( 'fields' => 'ids' ) ) );
-		$this->assertCount( 1, $results );
-		$this->assertSame( $denial, $results[0] );
-	}
-
-	public function test_venue_assignment_error_is_surfaced_and_after_fires_once(): void {
-		$event_id = $this->makeEvent();
-		$venue    = $this->makeVenue( 'Assignment Failure Venue' );
-		$results  = array();
-		$update_completions = 0;
-
-		add_filter(
-			'datamachine_events_before_event_venue_mutation',
-			static function ( $allowed ) {
-				unregister_taxonomy( 'venue' );
-				return $allowed;
-			}
-		);
-		add_action(
-			'datamachine_events_after_event_venue_mutation',
-			static function ( int $post_id, array $next_ids, array $previous_ids, string $context, $result ) use ( &$results ): void {
-				$results[] = $result;
-			},
-			10,
-			5
-		);
-		add_action(
-			'datamachine_events_after_event_update_persistence',
-			static function () use ( &$update_completions ): void {
-				++$update_completions;
-			}
-		);
-
-		try {
-			$response = $this->ability->executeUpdateEvent( array( 'event' => $event_id, 'venue' => $venue ) );
-		} finally {
-			$this->registerEventObjects();
-		}
-
-		$this->assertSame( 'failed', $response['results'][0]['status'] );
-		$this->assertStringContainsString( 'Invalid taxonomy', $response['results'][0]['error'] );
-		$this->assertCount( 1, $results );
-		$this->assertWPError( $results[0] );
-		$this->assertSame( 'invalid_taxonomy', $results[0]->get_error_code() );
-		$this->assertSame( 1, $update_completions );
 	}
 
 	public function test_update_lifecycle_completes_once_on_success(): void {

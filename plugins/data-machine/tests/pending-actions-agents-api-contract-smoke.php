@@ -105,7 +105,6 @@ datamachine_pending_actions_assert( str_contains( $resolver_adapter, 'resolve_wi
 datamachine_pending_actions_assert( str_contains( $action_policy, 'use AgentsAPI\\AI\\Tools\\WP_Agent_Action_Policy;' ) && str_contains( $action_policy, 'WP_Agent_Action_Policy::normalize' ), 'ActionPolicyResolver consumes Agents API WP_Agent_Action_Policy vocabulary', $failures, $passes );
 datamachine_pending_actions_assert( str_contains( $resolver_adapter, 'WP_Agent_Approval_Decision' ), 'resolver adapter consumes Agents API WP_Agent_Approval_Decision vocabulary', $failures, $passes );
 datamachine_pending_actions_assert( str_contains( $observers_source, 'WP_Agent_Pending_Action_Observer' ), 'observer registry consumes Agents API WP_Agent_Pending_Action_Observer contract', $failures, $passes );
-datamachine_pending_actions_assert( str_contains( $wp_observer_source, 'datamachine_pending_action_stored' ) && str_contains( $wp_observer_source, 'datamachine_pending_action_resolved' ) && str_contains( $wp_observer_source, 'datamachine_pending_action_expired' ), 'WordPress observer adapter exposes stored/resolved/expired actions', $failures, $passes );
 datamachine_pending_actions_assert( str_contains( $wp_observer_source, 'do_action(' . PHP_EOL . "\t\t\t'datamachine_pending_action_resolved'," . PHP_EOL . "\t\t\t\$action," . PHP_EOL . "\t\t\t\$decision," . PHP_EOL . "\t\t\t\$resolver" ), 'resolved WordPress hook emits canonical Agents API action, decision, and resolver arguments', $failures, $passes );
 datamachine_pending_actions_assert( ! str_contains( $wp_observer_source, 'legacy_payload' ) && ! str_contains( $wp_observer_source, 'preview_data' ), 'resolved WordPress hook no longer builds legacy Data Machine payloads', $failures, $passes );
 
@@ -348,7 +347,6 @@ $action    = \AgentsAPI\AI\Approvals\WP_Agent_Pending_Action::from_array(
 datamachine_pending_actions_assert( $store instanceof \AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Store, 'PendingActionStore adapter is an Agents API store', $failures, $passes );
 datamachine_pending_actions_assert( str_starts_with( $action_id, 'act_' ), 'legacy generate_id returns namespaced action IDs', $failures, $passes );
 datamachine_pending_actions_assert( $store->store( $action ), 'contract store writes WP_Agent_Pending_Action through transient fallback', $failures, $passes );
-datamachine_pending_actions_assert( 'datamachine_pending_action_stored' === ( $GLOBALS['datamachine_pending_action_observer_events'][0]['hook'] ?? null ), 'stored observer action fires after contract store write', $failures, $passes );
 
 $stored = $store->get( $action_id );
 datamachine_pending_actions_assert( $stored instanceof \AgentsAPI\AI\Approvals\WP_Agent_Pending_Action && 'contract_smoke' === $stored->get_kind(), 'contract get reads the stored WP_Agent_Pending_Action', $failures, $passes );

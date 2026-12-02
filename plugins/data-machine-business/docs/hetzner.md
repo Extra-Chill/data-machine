@@ -87,7 +87,7 @@ For each server, the ability calls `GET /images?type=backup&bound_to=<server_id>
 
 The top level also includes `healthy`, `issues[]` (one human-readable line per problem), `message`, and the `stale_hours` threshold that was applied.
 
-The stale threshold defaults to **26 hours**: Hetzner takes one backup per day, and the extra two hours absorb window jitter. To change it globally, use the `datamachine_hetzner_backup_stale_hours` filter. To change it for one call, pass `stale_hours` (CLI: `--stale-hours`).
+The stale threshold defaults to **26 hours**: Hetzner takes one backup per day, and the extra two hours absorb window jitter. To change it for one call, pass `stale_hours` (CLI: `--stale-hours`).
 
 ## WP-CLI
 

@@ -138,10 +138,9 @@ namespace {
 		$reflection->setAccessible( true );
 		return $reflection->invokeArgs( $target, $args );
 	};
-	$select    = static function ( array $config, int $offset, int $max ) use ( $ability ): array {
+	$select    = static function ( array $config, int $offset, int $max, array $uids = array( 106, 105, 104, 103, 102, 101 ) ) use ( $ability ): array {
 		$GLOBALS['imap_log'] = array();
 		$logs                = array();
-		$uids                = array( 106, 105, 104, 103, 102, 101 );
 		$reflection          = new ReflectionMethod( $ability, 'selectUids' );
 		$reflection->setAccessible( true );
 		$result         = $reflection->invokeArgs( $ability, array( null, $uids, $config, $offset, $max, &$logs ) );
@@ -201,15 +200,16 @@ namespace {
 	$assert( array( 104 ) === $page_two['uids'], 'offset skips earlier matches, not earlier messages' );
 
 	// Scan limit is bounded and logged.
-	add_filter( 'datamachine_email_keyword_scan_limit', static fn() => 2 );
+	for ( $uid = 1000; $uid <= 1500; ++$uid ) {
+		$GLOBALS['mailbox'][ $uid ] = array( 'Unrelated subject', 'Unrelated body', 'sender@example.test' );
+	}
 	$limited = $select( array(
-		'search'           => 'Rooster',
+		'search'           => 'no such message',
 		'exclude_keywords' => '',
-	), 0, 5 );
+	), 0, 5, range( 1000, 1500 ) );
 	$assert( array() === $limited['uids'] && true === $limited['has_more'], 'scan limit stops early and reports has_more' );
-	$assert( 2 === $count_ops( 'headers' ), 'scan limit caps candidates read' );
+	$assert( 500 === $count_ops( 'headers' ), 'scan limit caps candidates read' );
 	$assert( 1 === count( $limited['logs'] ) && 'warning' === $limited['logs'][0]['level'], 'hitting the scan limit logs a warning' );
-	unset( $GLOBALS['filters']['datamachine_email_keyword_scan_limit'] );
 
 	// Multiple criteria: merged, deduped, newest first.
 	$GLOBALS['search_results'] = array(

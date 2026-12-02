@@ -159,6 +159,5 @@ final class PlatformProvider {
 		$this->availability['reason']                   = $component . '_registration_failed';
 		$this->availability['components'][ $component ] = 'failed';
 
-		do_action( 'datamachine_socials_platform_bootstrap_failed', $this->id, $component, $throwable );
 	}
 }

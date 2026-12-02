@@ -145,7 +145,6 @@ class ComposableFileGenerator {
 			 * @param string $filepath Full path where the file was written.
 			 * @param array  $context  Generation context.
 			 */
-			do_action( 'datamachine_composable_regenerated', $filename, $filepath, $context );
 
 			return array(
 				'success'  => true,

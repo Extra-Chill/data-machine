@@ -153,11 +153,6 @@ namespace {
 		str_contains( $cleanup, 'enforceActionSchedulerRowCeilings' )
 	);
 	assert_batching(
-		'iteration + runtime safety caps exist',
-		str_contains( $cleanup, "apply_filters( 'datamachine_retention_max_iterations'" )
-			&& str_contains( $cleanup, "apply_filters( 'datamachine_retention_max_runtime_seconds'" )
-	);
-	assert_batching(
 		'OPTIMIZE TABLE is opt-in via filter',
 		str_contains( $cleanup, "apply_filters( 'datamachine_retention_optimize_tables', false )" )
 	);
@@ -180,6 +175,8 @@ namespace {
 	require_once __DIR__ . '/fixtures/scheduler-evidence-bootstrap.php';
 	require_once $root . '/inc/Core/JobStatus.php';
 	require_once $root . '/inc/Engine/AI/System/Tasks/Retention/RetentionCleanup.php';
+	assert_batching( 'iteration cap is 200', 200 === RetentionCleanup::actionSchedulerMaxIterations() );
+	assert_batching( 'runtime cap is 60 seconds', 60 === RetentionCleanup::actionSchedulerMaxRuntimeSeconds() );
 
 	$fake_wpdb = new class() {
 		public string $prefix = 'wp_';

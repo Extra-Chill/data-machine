@@ -614,26 +614,6 @@ class BaseOAuth2ProviderTest extends WP_UnitTestCase {
 		$this->assertSame( 'refreshed_tok_999', $account['access_token'] );
 	}
 
-	public function test_cron_refresh_fires_failure_hook_on_expired_refresh_failure(): void {
-		$this->provider->refresh_behavior = 'error';
-		$this->provider->save_account( array(
-			'access_token'    => 'tok_dead',
-			'token_expires_at' => time() - 3600,
-		) );
-
-		$hook_fired   = false;
-		$hook_provider = '';
-		add_action( 'datamachine_oauth_refresh_failed', function ( $provider_slug ) use ( &$hook_fired, &$hook_provider ) {
-			$hook_fired    = true;
-			$hook_provider = $provider_slug;
-		}, 10, 2 );
-
-		$this->provider->handle_cron_refresh();
-
-		$this->assertTrue( $hook_fired );
-		$this->assertSame( 'test_oauth2', $hook_provider );
-	}
-
 	// -------------------------------------------------------------------------
 	// is_configured() default
 	// -------------------------------------------------------------------------

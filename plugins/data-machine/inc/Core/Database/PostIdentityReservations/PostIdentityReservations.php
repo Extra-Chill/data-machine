@@ -484,8 +484,6 @@ class PostIdentityReservations extends BaseRepository {
 			return new \WP_Error( 'identity_integrity_conflict', 'Post identity reservation component mismatch.' );
 		}
 
-		do_action( 'datamachine_post_identity_before_allocation', $identity['identity_hash'] );
-
 		return $this->resolve_locked( $identity, $explicit_post_id, $slug_fallback_id, $shell );
 	}
 

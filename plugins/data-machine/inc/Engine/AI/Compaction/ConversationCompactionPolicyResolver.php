@@ -77,20 +77,9 @@ class ConversationCompactionPolicyResolver {
 			$policy = array_merge( $policy, $overrides );
 		}
 
-		/**
-		 * Filter the resolved conversation compaction policy.
-		 *
-		 * Lets eval/training runners or product code force-enable, force-disable,
-		 * or retune compaction for a given request without editing agent config.
-		 *
-		 * @param array<string,mixed> $policy Resolved (pre-normalization) policy.
-		 * @param array               $args   Resolution arguments.
-		 */
-		$policy = apply_filters( 'datamachine_resolved_conversation_compaction_policy', $policy, $args );
-
 		// Normalize through the substrate contract so the loop always receives a
 		// well-formed policy with safe defaults applied.
-		$normalized = WP_Agent_Conversation_Compaction::normalize_policy( is_array( $policy ) ? $policy : array() );
+		$normalized = WP_Agent_Conversation_Compaction::normalize_policy( $policy );
 
 		unset( $modes ); // Reserved for future mode-scoped resolution; kept for filter parity.
 

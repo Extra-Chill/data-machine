@@ -106,7 +106,7 @@ if ($next_flow_step_id) {
     do_action('datamachine_schedule_next_step', $job_id, $next_flow_step_id, $data);
 } else {
     // Pipeline complete
-    do_action('datamachine_update_job_status', $job_id, 'completed');
+    (new \DataMachine\Core\Database\Jobs\Jobs())->complete_job( $job_id, 'completed' );
 }
 ```
 

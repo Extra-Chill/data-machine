@@ -26,7 +26,7 @@ This token is separate from agent runtime bearer tokens created under `/agents/{
 
 | Method | Route | Purpose |
 |---|---|---|
-| POST | `/agent-ping/confirm` | Store the completion status for a callback ID and fire `datamachine_agent_ping_confirmed`. |
+| POST | `/agent-ping/confirm` | Store the completion status for a callback ID. |
 | GET | `/agent-ping/callback/{callback_id}` | Poll the stored callback status. |
 
 ## Core Parameters

@@ -108,11 +108,6 @@ class RequestBuilder {
 			)
 		);
 
-		$adapter_result = apply_filters( 'datamachine_ai_request_result', null, $provider_request, $provider, $model, $request, $request_metadata );
-		if ( null !== $adapter_result ) {
-			return self::normalizeAdapterResult( $adapter_result, $provider, $model );
-		}
-
 		// 4. Dispatch the request through Data Machine's default wp-ai-client adapter.
 		$unavailable_reason = self::wpAiClientUnavailableReason( $provider );
 		if ( null !== $unavailable_reason ) {
@@ -839,9 +834,7 @@ class RequestBuilder {
 			'provider_to_logical' => $provider_to_logical,
 		);
 
-		return function_exists( 'apply_filters' )
-			? apply_filters( 'datamachine_provider_tool_name_aliases', $aliases, $tools )
-			: $aliases;
+		return $aliases;
 	}
 
 	/**
@@ -852,13 +845,6 @@ class RequestBuilder {
 	 * @return string Provider-safe tool name.
 	 */
 	private static function providerToolName( string $logical_name, array $tool_config ): string {
-		$filtered_name = function_exists( 'apply_filters' )
-			? apply_filters( 'datamachine_provider_tool_name', null, $logical_name, $tool_config )
-			: null;
-		if ( is_string( $filtered_name ) && self::isProviderSafeToolName( $filtered_name ) ) {
-			return $filtered_name;
-		}
-
 		$runtime_tool_id = is_string( $tool_config['runtime_tool_id'] ?? null ) ? trim( (string) $tool_config['runtime_tool_id'] ) : '';
 		if ( self::isProviderSafeToolName( $runtime_tool_id ) ) {
 			return $runtime_tool_id;

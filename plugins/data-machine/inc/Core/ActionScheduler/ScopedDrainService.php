@@ -67,38 +67,32 @@ class ScopedDrainService {
 		$processed      = 0;
 		$stop_reason    = 'empty';
 		$terminal_state = '';
-		$memory_ratio   = static fn( $ratio ) => apply_filters( 'datamachine_cli_drain_memory_soft_limit_ratio', $ratio );
 
 		GroupRegistrar::ensureDataMachineGroup();
-		add_filter( 'agents_workflow_scoped_drain_memory_soft_limit_ratio', $memory_ratio );
-		try {
-			// A group-wide drain re-reads the due hooks after each pass so hooks first
-			// scheduled by drained actions are drained too.
-			do {
-				$scope_hooks = $hooks ?? $this->dueHooks( $job_ids );
-				if ( empty( $scope_hooks ) ) {
-					break;
-				}
+		// A group-wide drain re-reads the due hooks after each pass so hooks first
+		// scheduled by drained actions are drained too.
+		do {
+			$scope_hooks = $hooks ?? $this->dueHooks( $job_ids );
+			if ( empty( $scope_hooks ) ) {
+				break;
+			}
 
-				$elapsed_ms = (int) round( ( microtime( true ) - $started_at ) * 1000 );
-				$stats      = ( new WP_Agent_Workflow_Scoped_Drain() )->drain(
-					array(
-						'hooks'         => $scope_hooks,
-						'limit'         => $limit > 0 ? $limit - $processed : 0,
-						'time_limit_ms' => $time_limit_ms > 0 ? max( 1, $time_limit_ms - $elapsed_ms ) : 0,
-					) + $drain_options
-				);
+			$elapsed_ms = (int) round( ( microtime( true ) - $started_at ) * 1000 );
+			$stats      = ( new WP_Agent_Workflow_Scoped_Drain() )->drain(
+				array(
+					'hooks'         => $scope_hooks,
+					'limit'         => $limit > 0 ? $limit - $processed : 0,
+					'time_limit_ms' => $time_limit_ms > 0 ? max( 1, $time_limit_ms - $elapsed_ms ) : 0,
+				) + $drain_options
+			);
 
-				$batches       += (int) $stats['batches'];
-				$warnings      += (int) $stats['warnings'];
-				$processed     += (int) $stats['actions_processed'];
-				$stop_reason    = is_string( $stats['stop_reason'] ?? null ) ? $stats['stop_reason'] : 'empty';
-				$terminal_state = is_string( $stats['terminal_state'] ?? null ) ? $stats['terminal_state'] : '';
-				$this->reportWarnings( $stats, $warning_callback );
-			} while ( null === $hooks && 'empty' === $stop_reason && (int) $stats['actions_processed'] > 0 && ( 0 === $limit || $processed < $limit ) );
-		} finally {
-			remove_filter( 'agents_workflow_scoped_drain_memory_soft_limit_ratio', $memory_ratio );
-		}
+			$batches       += (int) $stats['batches'];
+			$warnings      += (int) $stats['warnings'];
+			$processed     += (int) $stats['actions_processed'];
+			$stop_reason    = is_string( $stats['stop_reason'] ?? null ) ? $stats['stop_reason'] : 'empty';
+			$terminal_state = is_string( $stats['terminal_state'] ?? null ) ? $stats['terminal_state'] : '';
+			$this->reportWarnings( $stats, $warning_callback );
+		} while ( null === $hooks && 'empty' === $stop_reason && (int) $stats['actions_processed'] > 0 && ( 0 === $limit || $processed < $limit ) );
 
 		if ( 'no_progress' === $stop_reason ) {
 			++$warnings;

@@ -662,29 +662,20 @@ class PipelineBatchScheduler {
 		// Persist batch_results through compare-and-swap so a snapshot read
 		// before a concurrent mutation cannot clobber it (and re-poison the
 		// object cache with pre-completion state).
-		$persist_parent = apply_filters(
-			'datamachine_pipeline_batch_parent_engine_persister',
-			static function ( int $persist_job_id, array $persist_engine ) use ( $completed, $failed, $skipped, $total_children ): bool {
-				unset( $persist_engine );
-				$mutation = EngineData::mutate(
-					$persist_job_id,
-					static function ( array $current ) use ( $completed, $failed, $skipped, $total_children ): array {
-						$current['batch_results'] = array(
-							'completed' => $completed,
-							'failed'    => $failed,
-							'skipped'   => $skipped,
-							'total'     => $total_children,
-						);
-						return $current;
-					},
-					'pipeline_batch_results'
-				);
-				return ! empty( $mutation['success'] );
-			},
+		$mutation = EngineData::mutate(
 			$parent_job_id,
-			$parent_engine
+			static function ( array $current ) use ( $completed, $failed, $skipped, $total_children ): array {
+				$current['batch_results'] = array(
+					'completed' => $completed,
+					'failed'    => $failed,
+					'skipped'   => $skipped,
+					'total'     => $total_children,
+				);
+				return $current;
+			},
+			'pipeline_batch_results'
 		);
-		if ( ! is_callable( $persist_parent ) || false === call_user_func( $persist_parent, $parent_job_id, $parent_engine ) ) {
+		if ( empty( $mutation['success'] ) ) {
 			self::scheduleCompletionRecheck( $parent_engine, $parent_job_id );
 			return array(
 				'outcome'       => 'error',
@@ -692,15 +683,7 @@ class PipelineBatchScheduler {
 			);
 		}
 
-		$complete_parent = apply_filters(
-			'datamachine_pipeline_batch_parent_completer',
-			static function () use ( $jobs_db, $parent_job_id, $parent_status ): bool {
-				return $jobs_db->complete_job( (int) $parent_job_id, $parent_status );
-			},
-			$parent_job_id,
-			$parent_status
-		);
-		if ( ! is_callable( $complete_parent ) || false === call_user_func( $complete_parent, $parent_job_id, $parent_status ) ) {
+		if ( ! $jobs_db->complete_job( $parent_job_id, $parent_status ) ) {
 			self::scheduleCompletionRecheck( $parent_engine, $parent_job_id );
 			return array(
 				'outcome'       => 'error',

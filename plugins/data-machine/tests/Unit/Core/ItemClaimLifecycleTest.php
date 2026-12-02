@@ -77,10 +77,10 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 			remove_filter( 'datamachine_item_claim_completion_handlers', $this->tracked_handler_filter );
 		}
 		if ( null !== $this->reconciliation_claim_filter ) {
-			remove_filter( 'datamachine_packet_reconciliation_claim_mutation', $this->reconciliation_claim_filter );
+			remove_filter( 'query', $this->reconciliation_claim_filter );
 		}
 		if ( null !== $this->reconciliation_persist_filter ) {
-			remove_filter( 'datamachine_packet_reconciliation_engine_persist', $this->reconciliation_persist_filter );
+			remove_filter( 'query', $this->reconciliation_persist_filter );
 		}
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
 			as_unschedule_all_actions( 'test_batch_hook' );
@@ -532,17 +532,20 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 	public function test_process_death_after_commit_replays_persisted_processed_claim_count(): void {
 		global $wpdb;
 		$job_id    = $this->createProcessingJobWithTrackedClaim( 'commit-crash-id', 'committed-revision' );
-		$interrupt = static function ( bool $should_interrupt, string $boundary, int $filtered_job_id ) use ( $job_id ): bool {
-			return $should_interrupt || ( $job_id === $filtered_job_id && 'before:run_metrics' === $boundary );
+		$interrupt = static function ( string $query ) use ( $job_id ): string {
+			if ( str_contains( $query, 'SET terminal_accounting_owner =' ) && str_contains( $query, 'job_id = ' . $job_id ) ) {
+				throw new \RuntimeException( 'Interrupted before receipt acquisition' );
+			}
+			return $query;
 		};
-		add_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 20, 3 );
+		add_filter( 'query', $interrupt );
 		try {
-			$this->jobs->transition_job_status_result( $job_id, JobStatus::COMPLETED, true );
-			$this->fail( 'Expected the post-commit interruption.' );
+			$this->jobs->complete_job( $job_id, JobStatus::COMPLETED );
+			$this->fail( 'Expected interruption after commit.' );
 		} catch ( \RuntimeException $exception ) {
-			$this->assertSame( 'Terminal accounting interrupted at before:run_metrics', $exception->getMessage() );
+			$this->assertSame( 'Interrupted before receipt acquisition', $exception->getMessage() );
 		} finally {
-			remove_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 20 );
+			remove_filter( 'query', $interrupt );
 		}
 
 		$committed = $this->jobs->get_job( $job_id );
@@ -929,8 +932,8 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$first  = $this->claim( 'mid-batch-first', $job_id, 'first-revision' );
 		$second = $this->claim( 'mid-batch-second', $job_id, 'second-revision' );
 		datamachine_set_engine_data( $job_id, array( ProcessedItems::CLAIMS_METADATA_KEY => array( $first, $second ) ) );
-		$this->reconciliation_claim_filter = static fn( bool $allowed, int $index ): bool => $allowed && 1 !== $index;
-		add_filter( 'datamachine_packet_reconciliation_claim_mutation', $this->reconciliation_claim_filter, 10, 2 );
+		$this->reconciliation_claim_filter = static fn( string $query ): string => str_starts_with( $query, 'DELETE FROM' ) && str_contains( $query, 'mid-batch-second' ) ? '' : $query;
+		add_filter( 'query', $this->reconciliation_claim_filter );
 
 		$result = StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'ai' ), array(), false );
 
@@ -945,14 +948,14 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$first  = $this->claim( 'persist-failure-first', $job_id, 'first-revision' );
 		$second = $this->claim( 'persist-failure-second', $job_id, 'second-revision' );
 		datamachine_set_engine_data( $job_id, array( ProcessedItems::CLAIMS_METADATA_KEY => array( $first, $second ) ) );
-		$this->reconciliation_persist_filter = static fn(): bool => false;
-		add_filter( 'datamachine_packet_reconciliation_engine_persist', $this->reconciliation_persist_filter );
+		$this->reconciliation_persist_filter = static fn( string $query ): string => str_starts_with( $query, 'UPDATE' ) && str_contains( $query, 'engine_data' ) ? '' : $query;
+		add_filter( 'query', $this->reconciliation_persist_filter );
 
 		$failed = StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'ai' ), array( $this->dispositionPacket( $second, 'succeeded' ) ), true );
 		$this->assertFalse( $failed['success'] );
 		$this->assertTrue( $this->processed->owns_active_claim( $first, $job_id ) );
 		$this->assertTrue( $this->processed->owns_active_claim( $second, $job_id ) );
-		remove_filter( 'datamachine_packet_reconciliation_engine_persist', $this->reconciliation_persist_filter );
+		remove_filter( 'query', $this->reconciliation_persist_filter );
 		$this->reconciliation_persist_filter = null;
 
 		$retried = StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'ai' ), array( $this->dispositionPacket( $second, 'succeeded' ) ), true );

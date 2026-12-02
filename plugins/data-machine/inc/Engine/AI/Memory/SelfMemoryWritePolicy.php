@@ -53,8 +53,8 @@ final class SelfMemoryWritePolicy {
 		}
 
 		$target_agent_id = absint( $input['agent_id'] ?? $current_agent_id );
-		if ( $target_agent_id !== $current_agent_id && ! self::delegated_cross_agent_write_allowed( $current_agent_id, $target_agent_id, $input ) ) {
-			return self::deny( 'Self-memory writes cannot target another agent without explicit delegation.', 'cross_agent_denied' );
+		if ( $target_agent_id !== $current_agent_id ) {
+			return self::deny( 'Self-memory writes cannot target another agent.', 'cross_agent_denied' );
 		}
 
 		$section_type = sanitize_key( (string) ( $input['section_type'] ?? 'operating_note' ) );
@@ -62,9 +62,7 @@ final class SelfMemoryWritePolicy {
 			return self::deny( 'Durable domain facts belong in wiki/graph tools, not operational memory.', 'durable_fact_denied' );
 		}
 
-		$allowed = apply_filters( 'datamachine_self_memory_allowed_section_types', self::DEFAULT_ALLOWED_SECTION_TYPES, $current_agent_id, $input );
-		$allowed = is_array( $allowed ) ? array_map( 'sanitize_key', $allowed ) : self::DEFAULT_ALLOWED_SECTION_TYPES;
-		if ( ! in_array( $section_type, $allowed, true ) ) {
+		if ( ! in_array( $section_type, self::DEFAULT_ALLOWED_SECTION_TYPES, true ) ) {
 			return self::deny( sprintf( 'Section type "%s" is not allowed for self-memory writes.', $section_type ), 'section_type_denied' );
 		}
 
@@ -92,9 +90,7 @@ final class SelfMemoryWritePolicy {
 			return MemorySectionPendingAction::stage( self::stage_args( $input, $target_agent_id, $file, $section, $section_type, $content, $mode, 'bundle_upgrade' ) );
 		}
 
-		$sensitive_types = apply_filters( 'datamachine_self_memory_sensitive_section_types', array(), $current_agent_id, $input );
-		$sensitive_types = is_array( $sensitive_types ) ? array_map( 'sanitize_key', $sensitive_types ) : array();
-		if ( ! empty( $input['requires_approval'] ) || in_array( $section_type, $sensitive_types, true ) ) {
+		if ( ! empty( $input['requires_approval'] ) ) {
 			return MemorySectionPendingAction::stage( self::stage_args( $input, $target_agent_id, $file, $section, $section_type, $content, $mode, 'runtime_agent' ) );
 		}
 
@@ -131,10 +127,6 @@ final class SelfMemoryWritePolicy {
 		}
 
 		return is_array( $artifact ) ? MemorySectionArtifact::from_array( $artifact ) : null;
-	}
-
-	private static function delegated_cross_agent_write_allowed( int $current_agent_id, int $target_agent_id, array $input ): bool {
-		return true === apply_filters( 'datamachine_self_memory_allow_cross_agent_write', false, $current_agent_id, $target_agent_id, $input );
 	}
 
 	private static function stage_args( array $input, int $agent_id, string $file, string $section, string $section_type, string $content, string $mode, string $source ): array {

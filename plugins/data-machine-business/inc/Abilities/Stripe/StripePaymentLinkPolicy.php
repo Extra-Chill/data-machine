@@ -41,15 +41,8 @@ final class StripePaymentLinkPolicy {
 	public static function limits(): array {
 		$stored     = get_option( self::LIMITS_OPTION, array() );
 		$stored     = is_array( $stored ) ? $stored : array();
-		$limits     = apply_filters(
-			'datamachine_stripe_payment_link_limits',
-			array(
-				'max_amount' => isset( $stored['max_amount'] ) && is_numeric( $stored['max_amount'] ) ? (float) $stored['max_amount'] : 500.0,
-				'currencies' => isset( $stored['currencies'] ) && is_array( $stored['currencies'] ) ? $stored['currencies'] : array( 'usd' ),
-			)
-		);
-		$max        = is_array( $limits ) && isset( $limits['max_amount'] ) && is_numeric( $limits['max_amount'] ) ? (float) $limits['max_amount'] : 0.0;
-		$currencies = is_array( $limits ) && isset( $limits['currencies'] ) && is_array( $limits['currencies'] ) ? $limits['currencies'] : array();
+		$max        = isset( $stored['max_amount'] ) && is_numeric( $stored['max_amount'] ) ? (float) $stored['max_amount'] : 500.0;
+		$currencies = isset( $stored['currencies'] ) && is_array( $stored['currencies'] ) ? $stored['currencies'] : array( 'usd' );
 		$currencies = array_values( array_filter( array_map( static fn( $c ) => is_string( $c ) ? strtolower( $c ) : '', $currencies ), static fn( $c ) => (bool) preg_match( '/^[a-z]{3}$/', $c ) ) );
 		return array(
 			'max_amount' => is_finite( $max ) && $max > 0 ? $max : 0.0,

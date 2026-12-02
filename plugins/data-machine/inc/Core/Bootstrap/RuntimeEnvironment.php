@@ -29,14 +29,8 @@ class RuntimeEnvironment {
 	 * @return void
 	 */
 	public static function request_full_runtime( string $reason = '' ): void {
+		unset( $reason );
 		self::$full_runtime_requested = true;
-
-		/**
-		 * Fires when a host requests the full Data Machine runtime for the request.
-		 *
-		 * @param string $reason Caller-readable activation reason.
-		 */
-		do_action( 'datamachine_full_runtime_requested', $reason );
 	}
 
 	/**

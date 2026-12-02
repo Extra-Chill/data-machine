@@ -171,15 +171,7 @@ class DailyMemoryTask extends SystemTask {
 			$model,
 			$ai_payload,
 			$this->buildCleanupCompletionPolicy( $memory_content, $date, $jobId, $provider, $model ),
-			(int) apply_filters(
-				'datamachine_daily_memory_max_turns',
-				3,
-				array(
-					'job_id'        => $jobId,
-					'date'          => $date,
-					'original_size' => $original_size,
-				)
-			)
+			(int) 3
 		);
 
 		$datamachine_metadata = is_array( $response['metadata']['datamachine'] ?? null ) ? $response['metadata']['datamachine'] : array();
@@ -360,29 +352,8 @@ class DailyMemoryTask extends SystemTask {
 		$parts = explode( '-', $date );
 
 		if ( $archived_size > 0 ) {
-			$archive_context = array(
-				'persistent'    => $parsed['persistent'],
-				'original_size' => $original_size,
-				'new_size'      => $new_size,
-				'archived_size' => $archived_size,
-				'job_id'        => $jobId,
-			);
-
-			/** This filter is documented in DailyMemoryTask.php */
-			$handled = apply_filters(
-				'datamachine_daily_memory_pre_archive',
-				false,
-				$archived_text,
-				$date,
-				$archive_context
-			);
-
-			if ( ! $handled ) {
-				$archive_header = "\n### Archived from MEMORY.md\n\n";
-				$archive_body   = $archive_header . $archived_text . "\n";
-
-				$daily->append( $parts[0], $parts[1], $parts[2], $archive_body );
-			}
+			$archive_body = "\n### Archived from MEMORY.md\n\n" . $archived_text . "\n";
+			$daily->append( $parts[0], $parts[1], $parts[2], $archive_body );
 		}
 
 		do_action(
@@ -519,17 +490,7 @@ class DailyMemoryTask extends SystemTask {
 		 * @param float $threshold Default 0.85.
 		 * @param array $context   date, original_size, new_size, archived_size, job_id.
 		 */
-		$conservation_threshold = (float) apply_filters(
-			'datamachine_daily_memory_conservation_threshold',
-			0.85,
-			array(
-				'date'          => $date,
-				'original_size' => $original_size,
-				'new_size'      => $new_size,
-				'archived_size' => $archived_size,
-				'job_id'        => $jobId,
-			)
-		);
+		$conservation_threshold = (float) 0.85;
 
 		/**
 		 * Filter the maximum combined size ratio for daily memory compaction.
@@ -544,20 +505,10 @@ class DailyMemoryTask extends SystemTask {
 		 * @param float $threshold Default 1.15. Set to 0 to disable.
 		 * @param array $context   date, original_size, new_size, archived_size, job_id.
 		 */
-		$max_combined_ratio = (float) apply_filters(
-			'datamachine_daily_memory_max_combined_ratio',
-			1.15,
-			array(
-				'date'          => $date,
-				'original_size' => $original_size,
-				'new_size'      => $new_size,
-				'archived_size' => $archived_size,
-				'job_id'        => $jobId,
-			)
-		);
+		$max_combined_ratio = (float) 1.15;
 
 		$policy = array(
-			'conservation_enabled'         => $conservation_threshold > 0,
+			'conservation_enabled'         => true,
 			'minimum_conserved_byte_ratio' => $conservation_threshold,
 			'fail_on_conservation_failure' => true,
 			'summary_provider'             => $provider,
@@ -634,46 +585,44 @@ class DailyMemoryTask extends SystemTask {
 			);
 		}
 
-		if ( $conservation_threshold > 0 && $max_combined_ratio > 0 ) {
-			$max_combined_size = (int) ceil( $original_size * $max_combined_ratio );
-			if ( $combined_size > $max_combined_size ) {
-				do_action(
-					'datamachine_log',
-					'warning',
-					sprintf(
-						'Daily memory aborted -- compaction expanded content: persistent (%s) + archived (%s) = %s, allowed at most %s of %s original. AI likely duplicated archived content instead of moving it.',
-						size_format( $new_size ),
-						size_format( $archived_size ),
-						size_format( $combined_size ),
-						size_format( $max_combined_size ),
-						size_format( $original_size )
-					),
-					array(
-						'date'              => $date,
-						'original_size'     => $original_size,
-						'new_size'          => $new_size,
-						'archived_size'     => $archived_size,
-						'combined_size'     => $combined_size,
-						'max_combined_size' => $max_combined_size,
-						'max_ratio'         => $max_combined_ratio,
-						'compaction'        => $metadata,
-					)
-				);
+		$max_combined_size = (int) ceil( $original_size * $max_combined_ratio );
+		if ( $combined_size > $max_combined_size ) {
+			do_action(
+				'datamachine_log',
+				'warning',
+				sprintf(
+					'Daily memory aborted -- compaction expanded content: persistent (%s) + archived (%s) = %s, allowed at most %s of %s original. AI likely duplicated archived content instead of moving it.',
+					size_format( $new_size ),
+					size_format( $archived_size ),
+					size_format( $combined_size ),
+					size_format( $max_combined_size ),
+					size_format( $original_size )
+				),
+				array(
+					'date'              => $date,
+					'original_size'     => $original_size,
+					'new_size'          => $new_size,
+					'archived_size'     => $archived_size,
+					'combined_size'     => $combined_size,
+					'max_combined_size' => $max_combined_size,
+					'max_ratio'         => $max_combined_ratio,
+					'compaction'        => $metadata,
+				)
+			);
 
-				$metadata['status'] = 'failed';
-				return array(
-					'success'  => false,
-					'parsed'   => $parsed,
-					'metadata' => $metadata,
-					'events'   => array(
-						array(
-							'type'     => 'compaction_failed',
-							'metadata' => $metadata,
-						),
+			$metadata['status'] = 'failed';
+			return array(
+				'success'  => false,
+				'parsed'   => $parsed,
+				'metadata' => $metadata,
+				'events'   => array(
+					array(
+						'type'     => 'compaction_failed',
+						'metadata' => $metadata,
 					),
-					'message'  => 'Compaction expanded content -- AI likely duplicated archived content. MEMORY.md unchanged.',
-				);
-			}
+				),
+				'message'  => 'Compaction expanded content -- AI likely duplicated archived content. MEMORY.md unchanged.',
+			);
 		}
 
 		return array(
@@ -721,8 +670,8 @@ class DailyMemoryTask extends SystemTask {
 				$persistent_size    = strlen( (string) $parsed['persistent'] );
 				$archived_size      = strlen( (string) $parsed['archived'] );
 				$combined_size      = $persistent_size + $archived_size;
-				$max_combined_ratio = (float) apply_filters( 'datamachine_daily_memory_max_combined_ratio', 1.15 );
-				$max_combined_size  = $max_combined_ratio > 0 ? (int) ceil( strlen( $original_content ) * $max_combined_ratio ) : 0;
+				$max_combined_ratio = (float) 1.15;
+				$max_combined_size  = (int) ceil( strlen( $original_content ) * $max_combined_ratio );
 				$continuation       = 'The split failed the conservation checks. Return a corrected full split that preserves every fact exactly once: persistent facts in `===PERSISTENT===`, archived/session-specific detail in `===ARCHIVED===`, with no duplicated archived content.';
 
 				if ( $max_combined_size > 0 && $combined_size > $max_combined_size ) {
@@ -784,18 +733,7 @@ class DailyMemoryTask extends SystemTask {
 				// per-run progress while remaining reachable for a far-over
 				// file. Floored at MAX_FILE_SIZE so the target never relaxes
 				// below budget.
-				$progress_ratio      = (float) apply_filters(
-					'datamachine_daily_memory_overflow_progress_ratio',
-					0.75,
-					array(
-						'date'            => $date,
-						'job_id'          => $jobId,
-						'original_size'   => $original_size,
-						'persistent_size' => $persistent_size,
-						'oversize_factor' => $oversize_factor,
-						'max_size'        => $max_size,
-					)
-				);
+				$progress_ratio      = (float) 0.75;
 				$progress_ratio      = min( 1.0, max( 0.0, $progress_ratio ) );
 				$acceptable_max_size = max( $max_size, (int) floor( $original_size * $progress_ratio ) );
 			}
@@ -871,29 +809,13 @@ class DailyMemoryTask extends SystemTask {
 	 * @return array|null Result array when handled, null when normal AI compaction should proceed.
 	 */
 	private function maybeHandleDeterministicOverflow( int $jobId, AgentMemory $memory, DailyMemory $daily, string $memory_content, int $original_size, string $date ): ?array {
-		$threshold = (int) apply_filters(
-			'datamachine_daily_memory_overflow_threshold',
-			AgentMemory::MAX_FILE_SIZE * 4,
-			array(
-				'job_id'        => $jobId,
-				'date'          => $date,
-				'original_size' => $original_size,
-			)
-		);
+		$threshold = (int) AgentMemory::MAX_FILE_SIZE * 4;
 
-		if ( $threshold <= 0 || $original_size <= $threshold ) {
+		if ( $original_size <= $threshold ) {
 			return null;
 		}
 
-		$target_size = (int) apply_filters(
-			'datamachine_daily_memory_overflow_target_size',
-			AgentMemory::MAX_FILE_SIZE,
-			array(
-				'job_id'        => $jobId,
-				'date'          => $date,
-				'original_size' => $original_size,
-			)
-		);
+		$target_size = (int) AgentMemory::MAX_FILE_SIZE;
 		$target_size = max( 1024, $target_size );
 
 		$split = self::planMemoryOverflowArchive( $memory_content, $target_size, $date );

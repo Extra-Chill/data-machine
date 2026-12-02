@@ -156,28 +156,12 @@ class ChatIdentityLinks {
 			}
 
 			$removed = delete_user_meta( $user_id, $key, $actor_id );
-			$actors  = array( $actor_id );
 		} else {
 			if ( array() === $current ) {
 				return false;
 			}
 
 			$removed = delete_user_meta( $user_id, $key );
-			$actors  = array_unique( $current );
-		}
-
-		if ( $removed ) {
-			foreach ( $actors as $removed_actor ) {
-				/**
-				 * Fires once per identity after successful removal, including bulk unlink.
-				 *
-				 * @param int    $user_id       WordPress user ID.
-				 * @param string $platform      Normalized platform slug.
-				 * @param string $removed_actor Removed external actor ID.
-				 * @param array  $context       Additional context (currently empty).
-				 */
-				do_action( 'datamachine_chat_identity_unlinked', $user_id, $platform, $removed_actor, array() );
-			}
 		}
 
 		return $removed;

@@ -318,15 +318,9 @@ class JobRetryPolicy {
 			return 'generic';
 		}
 
-		$quota_needles = apply_filters(
-			'datamachine_provider_quota_exhausted_needles',
-			array( 'insufficient_quota', 'no credits', 'credits remaining', 'quota exceeded', 'exceeded your current quota', 'billing' ),
-			$reason,
-			$context_data
-		);
-		foreach ( is_array( $quota_needles ) ? $quota_needles : array() as $needle ) {
-			$needle = strtolower( trim( (string) $needle ) );
-			if ( '' !== $needle && str_contains( $message, $needle ) ) {
+		$quota_needles = array( 'insufficient_quota', 'no credits', 'credits remaining', 'quota exceeded', 'exceeded your current quota', 'billing' );
+		foreach ( $quota_needles as $needle ) {
+			if ( str_contains( $message, $needle ) ) {
 				return 'provider_quota_exhausted';
 			}
 		}
@@ -370,7 +364,7 @@ class JobRetryPolicy {
 			return;
 		}
 
-		set_transient( $key, 1, (int) apply_filters( 'datamachine_provider_quota_exhausted_debounce', 15 * MINUTE_IN_SECONDS, $provider ) );
+		set_transient( $key, 1, (int) 15 * MINUTE_IN_SECONDS );
 		$signal = array_filter(
 			array(
 				'condition'  => 'provider_quota_exhausted',
@@ -380,7 +374,6 @@ class JobRetryPolicy {
 			),
 			static fn( $value ) => null !== $value && '' !== $value
 		);
-		do_action( 'datamachine_provider_quota_exhausted', $signal );
 		do_action( 'datamachine_log', 'error', 'AI provider quota exhausted; operator action required', $signal );
 	}
 
@@ -420,20 +413,6 @@ class JobRetryPolicy {
 		if ( null !== $retry_after ) {
 			$delay = max( $delay, $retry_after );
 		}
-
-		/**
-		 * Filter per-provider/source throttle delay for retries.
-		 *
-		 * Return a delay in seconds. Data Machine uses the maximum of the backoff,
-		 * Retry-After, and throttle delay so independent policies compose safely.
-		 *
-		 * @param int   $delay        Current delay in seconds.
-		 * @param array $policy       Retry policy.
-		 * @param int   $attempt      Attempt number being scheduled.
-		 * @param array $context_data Failure context.
-		 */
-		$throttle_delay = apply_filters( 'datamachine_job_retry_throttle_delay', $delay, $policy, $attempt, $context_data );
-		$delay          = max( $delay, self::normalizeDelay( $throttle_delay ) ?? 0 );
 
 		$jitter = max( 0, (int) ( $policy['jitter'] ?? 0 ) );
 		if ( $jitter > 0 ) {

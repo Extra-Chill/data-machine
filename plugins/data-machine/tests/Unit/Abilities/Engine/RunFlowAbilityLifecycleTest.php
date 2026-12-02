@@ -112,8 +112,7 @@ class RunFlowAbilityLifecycleTest extends WP_UnitTestCase {
 
 		// Force the ceiling below the current in-flight count so the next
 		// scheduler-triggered run must defer.
-		$cap = static fn() => 1;
-		add_filter( 'datamachine_max_active_jobs', $cap );
+		\DataMachine\Core\PluginSettings::update( array( 'queue_tuning' => array( 'max_active_jobs' => 1 ) ) );
 
 		$result = ( new RunFlowAbility() )->execute(
 			array(
@@ -122,7 +121,7 @@ class RunFlowAbilityLifecycleTest extends WP_UnitTestCase {
 			)
 		);
 
-		remove_filter( 'datamachine_max_active_jobs', $cap );
+		\DataMachine\Core\PluginSettings::update( array( 'queue_tuning' => array() ) );
 
 		$this->assertTrue( $result['success'] ?? false );
 		$this->assertTrue( $result['skipped'] ?? false );
@@ -145,14 +144,13 @@ class RunFlowAbilityLifecycleTest extends WP_UnitTestCase {
 
 		$flow_id = $this->create_backpressure_flow( 'Backpressure Tick Flow' );
 
-		$cap              = static fn() => 1;
 		$run_scheduler_fn = static fn () => ( new RunFlowAbility() )->execute(
 			array(
 				'flow_id'        => $flow_id,
 				'respect_paused' => true,
 			)
 		);
-		add_filter( 'datamachine_max_active_jobs', $cap );
+		\DataMachine\Core\PluginSettings::update( array( 'queue_tuning' => array( 'max_active_jobs' => 1 ) ) );
 
 		// First saturated run defers and schedules a wake-up tick.
 		$first = $run_scheduler_fn();
@@ -170,7 +168,7 @@ class RunFlowAbilityLifecycleTest extends WP_UnitTestCase {
 		// pending tick must exist afterwards — the run must not be dropped.
 		$second = $run_scheduler_fn();
 
-		remove_filter( 'datamachine_max_active_jobs', $cap );
+		\DataMachine\Core\PluginSettings::update( array( 'queue_tuning' => array() ) );
 
 		$this->assertTrue( $second['skipped'] ?? false );
 
@@ -206,7 +204,6 @@ class RunFlowAbilityLifecycleTest extends WP_UnitTestCase {
 		};
 		add_action( 'datamachine_log', $logger, 10, 3 );
 
-		$cap      = static fn() => 1;
 		$run_flow = static fn () => ( new RunFlowAbility() )->execute(
 			array(
 				'flow_id'        => $flow_id,
@@ -214,12 +211,12 @@ class RunFlowAbilityLifecycleTest extends WP_UnitTestCase {
 			)
 		);
 
-		add_filter( 'datamachine_max_active_jobs', $cap );
+		\DataMachine\Core\PluginSettings::update( array( 'queue_tuning' => array( 'max_active_jobs' => 1 ) ) );
 		for ( $i = 1; $i <= 5; ++$i ) {
 			$result = $run_flow();
 			$this->assertTrue( $result['skipped'] ?? false );
 		}
-		remove_filter( 'datamachine_max_active_jobs', $cap );
+		\DataMachine\Core\PluginSettings::update( array( 'queue_tuning' => array() ) );
 		remove_action( 'datamachine_log', $logger, 10 );
 
 		$this->assertCount( 5, $deferral_logs );
@@ -311,8 +308,7 @@ class RunFlowAbilityLifecycleTest extends WP_UnitTestCase {
 		// 0 disables admission throttling — the run proceeds and admits a job
 		// (it will fail later on no_first_step, but a job_id is created, proving
 		// admission was not deferred).
-		$cap = static fn() => 0;
-		add_filter( 'datamachine_max_active_jobs', $cap );
+		\DataMachine\Core\PluginSettings::update( array( 'queue_tuning' => array( 'max_active_jobs' => 0 ) ) );
 
 		$result = ( new RunFlowAbility() )->execute(
 			array(
@@ -321,7 +317,7 @@ class RunFlowAbilityLifecycleTest extends WP_UnitTestCase {
 			)
 		);
 
-		remove_filter( 'datamachine_max_active_jobs', $cap );
+		\DataMachine\Core\PluginSettings::update( array( 'queue_tuning' => array() ) );
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'no_first_step', $result->get_error_code() );

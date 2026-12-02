@@ -18,7 +18,6 @@ class AgentAccessActionsTest extends WP_UnitTestCase {
 	private int $agent_id;
 	private int $user_id;
 	private array $granted = array();
-	private array $revoked = array();
 
 	public function set_up(): void {
 		parent::set_up();
@@ -26,15 +25,10 @@ class AgentAccessActionsTest extends WP_UnitTestCase {
 		$this->user_id = self::factory()->user->create();
 		$this->agent_id = ( new Agents() )->create_if_missing( 'access-actions', 'Access actions', self::factory()->user->create() );
 		add_action( 'datamachine_agent_access_granted', array( $this, 'record_grant' ), 10, 6 );
-		add_action( 'datamachine_agent_access_revoked', array( $this, 'record_revoke' ), 10, 4 );
 	}
 
 	public function record_grant( ...$args ): void {
 		$this->granted[] = $args;
-	}
-
-	public function record_revoke( ...$args ): void {
-		$this->revoked[] = $args;
 	}
 
 	private function grant( string $role = 'viewer' ): void {
@@ -51,7 +45,7 @@ class AgentAccessActionsTest extends WP_UnitTestCase {
 		$this->assertSame( 'operator', $this->repo->get_access( (string) $this->agent_id, $this->user_id )->role );
 		$this->assertTrue( $this->repo->revoke_access( (string) $this->agent_id, $this->user_id ) );
 		$this->assertFalse( $this->repo->revoke_access( (string) $this->agent_id, $this->user_id ) );
-		$this->assertSame( array( array( $this->agent_id, 'user', (string) $this->user_id, array( 'agent_slug' => 'access-actions' ) ) ), $this->revoked );
+		$this->assertNull( $this->repo->get_access( (string) $this->agent_id, $this->user_id ) );
 	}
 
 	public function test_audience_grants_share_actions_and_normalized_identifiers(): void {
@@ -64,8 +58,7 @@ class AgentAccessActionsTest extends WP_UnitTestCase {
 		$this->assertSame( 'viewer', $this->granted[1][4] );
 		$this->assertTrue( $this->repo->revoke_principal_access( $id, 'Audience', 'New Members' ) );
 		$this->assertFalse( $this->repo->revoke_principal_access( $id, 'audience', 'new-members' ) );
-		$this->assertCount( 1, $this->revoked );
-		$this->assertSame( 'new-members', $this->revoked[0][2] );
+		$this->assertNull( $this->repo->get_principal_access( $id, 'audience', 'new-members' ) );
 	}
 
 	public function test_failed_writes_do_not_announce_changes(): void {
@@ -102,7 +95,6 @@ class AgentAccessActionsTest extends WP_UnitTestCase {
 			$wpdb->suppress_errors( $previous );
 		}
 		$this->assertSame( array(), $this->granted );
-		$this->assertSame( array(), $this->revoked );
 	}
 
 	public function test_cli_grant_uses_the_same_storage_action_once(): void {

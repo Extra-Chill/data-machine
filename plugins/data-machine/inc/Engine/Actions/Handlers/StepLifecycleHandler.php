@@ -258,7 +258,6 @@ class StepLifecycleHandler {
 		$released    = array();
 		$exhausted   = array();
 		$omitted     = array();
-		$index       = 0;
 		$is_transfer = in_array( 'transferred', $resolved, true );
 		foreach ( $current as $disposition_id => $claim ) {
 			$default = ( empty( $resolved ) && ! empty( $source_claims ) ) || $is_transfer ? 'succeeded' : '';
@@ -280,15 +279,6 @@ class StepLifecycleHandler {
 				$released[] = $disposition_id;
 				continue;
 			}
-			$allowed = apply_filters( 'datamachine_packet_reconciliation_claim_mutation', true, $index, $disposition_id, $disposition, $job_id );
-			if ( ! $allowed ) {
-				self::rollbackTransaction( $scope );
-				wp_cache_delete( $job_id, 'datamachine_engine_data' );
-				$result['success']    = false;
-				$result['_retryable'] = false;
-				return $result;
-			}
-			++$index;
 			if ( 'reject_source' === $disposition ) {
 				if ( ! self::completeClaim( $claim, $job_id, true ) ) {
 					return self::rollbackReconciliationFailure( $scope, $jobs, $job_id, $result );
@@ -328,9 +318,8 @@ class StepLifecycleHandler {
 		$history[]                             = $evidence;
 		$engine['packet_disposition_evidence'] = array_slice( $history, -20 );
 		$engine                                = self::compactPacketRuntimeState( $engine, array_keys( $retained ) );
-		$persist                               = apply_filters( 'datamachine_packet_reconciliation_engine_persist', true, $job_id, $engine );
-		if ( ! $persist || ! $jobs->store_engine_data_in_transaction( $job_id, $engine ) ) {
-			$retryable = $persist && $jobs->has_retryable_transaction_error();
+		if ( ! $jobs->store_engine_data_in_transaction( $job_id, $engine ) ) {
+			$retryable = $jobs->has_retryable_transaction_error();
 			return self::rollbackReconciliationFailure( $scope, $jobs, $job_id, $result, $retryable );
 		}
 		if ( ! self::commitTransaction( $scope ) ) {

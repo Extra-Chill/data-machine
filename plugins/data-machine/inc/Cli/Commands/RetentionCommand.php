@@ -456,8 +456,8 @@ class RetentionCommand extends BaseCommand {
 				'filter'    => 'datamachine_as_actions_max_age_days',
 			),
 			'Stale claims'         => array(
-				'retention' => round( apply_filters( 'datamachine_stale_claim_max_age', DAY_IN_SECONDS ) / 3600 ) . ' hours',
-				'filter'    => 'datamachine_stale_claim_max_age',
+				'retention' => round( DAY_IN_SECONDS / 3600 ) . ' hours',
+				'filter'    => '—',
 			),
 			'File cleanup'         => array(
 				'retention' => \DataMachine\Core\PluginSettings::get( 'file_retention_days', 7 ) . ' days',

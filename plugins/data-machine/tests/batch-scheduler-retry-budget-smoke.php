@@ -13,7 +13,7 @@ namespace DataMachine\Core\Database\BatchItems {
 		public static array $worklists     = array();
 
 		public static function maxAttempts( string $context = '' ): int {
-			return max( 1, (int) apply_filters( 'datamachine_batch_item_max_attempts', self::DEFAULT_MAX_ATTEMPTS, $context ) );
+			return self::DEFAULT_MAX_ATTEMPTS;
 		}
 
 		public function insert_batch( int $job_id, array $items, array $cleanup ): array {

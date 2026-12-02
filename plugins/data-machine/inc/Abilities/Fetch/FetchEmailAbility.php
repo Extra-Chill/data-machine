@@ -371,7 +371,7 @@ class FetchEmailAbility {
 		}
 
 		$needed  = $offset + max( 1, $max );
-		$limit   = (int) apply_filters( 'datamachine_email_keyword_scan_limit', self::KEYWORD_SCAN_LIMIT );
+		$limit   = (int) self::KEYWORD_SCAN_LIMIT;
 		$scanned = 0;
 		$matched = array();
 

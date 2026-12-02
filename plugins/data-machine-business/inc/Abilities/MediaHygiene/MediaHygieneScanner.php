@@ -76,7 +76,7 @@ class MediaHygieneScanner {
 	 * @return string[]
 	 */
 	public static function extensions(): array {
-		$exts = apply_filters( 'datamachine_media_hygiene_extensions', self::DEFAULT_EXTENSIONS );
+		$exts = self::DEFAULT_EXTENSIONS;
 		return array_values( array_unique( array_map( 'strtolower', (array) $exts ) ) );
 	}
 
@@ -86,7 +86,7 @@ class MediaHygieneScanner {
 	 * @return string[]
 	 */
 	public static function ignored_dirs(): array {
-		$dirs = apply_filters( 'datamachine_media_hygiene_ignored_dirs', self::DEFAULT_IGNORED_DIRS );
+		$dirs = self::DEFAULT_IGNORED_DIRS;
 		return array_values( array_unique( array_map( 'strtolower', (array) $dirs ) ) );
 	}
 
@@ -99,7 +99,7 @@ class MediaHygieneScanner {
 	 * @return string[]
 	 */
 	public static function appended_output_formats(): array {
-		$formats = apply_filters( 'datamachine_media_hygiene_appended_output_formats', array( 'webp', 'avif' ) );
+		$formats = array( 'webp', 'avif' );
 		$formats = array_map(
 			static fn( $format ): string => strtolower( ltrim( (string) $format, '.' ) ),
 			(array) $formats

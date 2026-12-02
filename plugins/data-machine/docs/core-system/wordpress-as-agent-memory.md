@@ -46,7 +46,7 @@ Data Machine ships with core memory files across layers:
 
 **USER.md** — Information about the human. Timezone, preferences, communication style, background. Lives in the user layer.
 
-The **CoreMemoryFilesDirective** loads all files from the **MemoryFileRegistry**, resolving each to its layer directory. Core and custom files use the same registration API — the `datamachine_memory_files` action hook provides the extension point for third parties.
+The **CoreMemoryFilesDirective** loads all files from the **MemoryFileRegistry**, resolving each to its layer directory. Core and custom files use the same registration API.
 
 **Additional files** serve workflow-specific purposes — editorial strategies, project briefs, content plans. Each pipeline can select which additional files it needs, so a social media workflow doesn't carry the weight of a full content strategy. These are injected at Priority 40 (per-pipeline) or Priority 45 (per-flow).
 
@@ -355,7 +355,7 @@ MemoryFileRegistry::register( 'USER.md',   25, [ 'layer' => 'user',   'protected
 MemoryFileRegistry::register( 'MEMORY.md', 30, [ 'layer' => 'agent',  'protected' => true ] );
 ```
 
-The priority number determines **load order**. Missing files are silently skipped. Empty files are silently skipped. Third parties register additional files through the same `register()` API or the `datamachine_memory_files` action hook.
+The priority number determines **load order**. Missing files are silently skipped. Empty files are silently skipped. Third parties register additional files through the same `register()` API.
 
 Plugins and themes can register their own memory files through the same API:
 
@@ -734,21 +734,6 @@ MemoryFileRegistry::register( 'compliance.md', 12, [
 | `description` | string | `''` | Purpose description shown in the admin UI |
 
 Files are resolved to their layer directory at runtime. Missing files are silently skipped.
-
-### Extension Hook
-
-Third parties can register files via the `datamachine_memory_files` action, which fires once per request when the registry is first consumed:
-
-```php
-add_action( 'datamachine_memory_files', function( $current_files ) {
-    // Inspect existing registrations if needed.
-    // Register additional files via the standard API.
-    MemoryFileRegistry::register( 'my-plugin-context.md', 60, [
-        'layer' => MemoryFileRegistry::LAYER_AGENT,
-        'label' => 'My Plugin Context',
-    ] );
-} );
-```
 
 ### Custom Directives
 

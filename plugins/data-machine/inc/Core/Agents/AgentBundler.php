@@ -738,11 +738,6 @@ class AgentBundler {
 		}
 
 		try {
-			// Test fault-injection seam. Production code path is a no-op. Tests load the
-			// `DataMachine\Tests\Support\AgentBundlerImportFaultInjector` and trigger a typed failure to
-			// exercise rollback semantics without waiting for a live SQLite race.
-			do_action( 'datamachine_bundle_import_post_claim_started', $bundle_metadata, $slug );
-
 			// 1. Create or update the agent record.
 			$incoming_config = $agent_data['agent_config'] ?? array();
 
@@ -1312,9 +1307,6 @@ class AgentBundler {
 			if ( $select_first_agent ) {
 				$selected_active_agent = $this->select_active_agent( $owner_id, $slug );
 			}
-			// Test fault-injection seam — fires after every mutation but before commit so a test handler
-			// can throw and exercise the rollback path without waiting for a SQLite race.
-			do_action( 'datamachine_bundle_import_pre_commit', $bundle_metadata, $slug, $agent_id );
 			$this->commit_transaction( $transaction_started );
 			if ( $root_import ) {
 				$this->filesystem_journal = array();
@@ -1826,9 +1818,6 @@ class AgentBundler {
 	 * to `BEGIN`. Imports fail closed when an atomic transaction cannot be opened.
 	 */
 	private function begin_transaction(): bool {
-		if ( ! apply_filters( 'datamachine_bundle_import_transaction_available', true ) ) {
-			return false;
-		}
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		$result = $wpdb->query( 'START TRANSACTION' );

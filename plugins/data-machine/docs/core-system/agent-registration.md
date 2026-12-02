@@ -91,12 +91,6 @@ Seeds apply to any filename registered via `MemoryFileRegistry::register()`. `SO
 ]
 ```
 
-The `datamachine_registered_agent_reconciled` action fires for each newly-materialized agent:
-
-```php
-do_action( 'datamachine_registered_agent_reconciled', int $agent_id, string $slug, array $definition );
-```
-
 ## DM core dogfood
 
 Data Machine registers its default site administrator agent through the same hook:
@@ -186,6 +180,6 @@ Registry-level overrides are the right tool for declaring defaults; content-leve
 ## Related
 
 - `docs/core-system/multi-agent-architecture.md` — agents table schema, access control, filesystem layout
-- `docs/core-filters.md` — the `wp_agents_api_init` action, `datamachine_registered_agent_reconciled` action, `datamachine_scaffold_content` filter
+- `docs/core-filters.md` — the `wp_agents_api_init` action, `datamachine_scaffold_content` filter
 - `inc/Abilities/File/ScaffoldAbilities.php` — scaffold ability that honors registered `memory_seeds` content
 - `inc/setup/scaffolding.php` — default `datamachine_scaffold_content` generators

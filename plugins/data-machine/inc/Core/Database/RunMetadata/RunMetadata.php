@@ -83,36 +83,15 @@ final class RunMetadata extends BaseRepository {
 	}
 
 	/**
-	 * Index configured metadata paths from an engine snapshot.
+	 * Engine snapshots have no implicit metadata paths; use replace_for_job() to index explicit metadata.
 	 *
 	 * @param int                 $job_id      Job ID.
 	 * @param array<string,mixed> $engine_data Engine data snapshot.
 	 * @return bool
 	 */
 	public function replace_for_engine_data( int $job_id, array $engine_data ): bool {
-		$paths = apply_filters( 'datamachine_run_metadata_index_paths', array(), $job_id, $engine_data );
-		if ( ! is_array( $paths ) ) {
-			$paths = array();
-		}
-		$paths = array_values( array_filter( array_map( 'strval', $paths ) ) );
-		if ( empty( $paths ) ) {
-			return true;
-		}
-
-		$metadata = array();
-		foreach ( $paths as $path ) {
-			$path = sanitize_text_field( (string) $path );
-			if ( '' === $path ) {
-				continue;
-			}
-
-			$value = ExecutionQuery::get_path_value( $engine_data, $path );
-			if ( null !== $value && is_scalar( $value ) ) {
-				$metadata[ $path ] = $value;
-			}
-		}
-
-		return $this->replace_for_job( $job_id, $metadata );
+		unset( $job_id, $engine_data );
+		return true;
 	}
 
 	/**

@@ -150,7 +150,7 @@ class WakeBriefingTask extends SystemTask {
 		 * @param int   $window_hours Default 24.
 		 * @param array $params       Task params.
 		 */
-		$window_hours = (int) apply_filters( 'datamachine_wake_briefing_window_hours', $window_hours, $params );
+		$window_hours = (int) $window_hours;
 		$since        = gmdate( 'Y-m-d H:i:s', time() - ( $window_hours * HOUR_IN_SECONDS ) );
 
 		$agent_id = (int) ( $params['agent_id'] ?? 0 );
@@ -809,7 +809,7 @@ class WakeBriefingTask extends SystemTask {
 		 *
 		 * @param int $bytes Default 2,000,000,000 (2 GB).
 		 */
-		$max_bytes = (int) apply_filters( 'datamachine_wake_briefing_as_max_bytes', self::AS_MAX_BYTES );
+		$max_bytes = (int) self::AS_MAX_BYTES;
 
 		$tables = array(
 			$wpdb->prefix . 'actionscheduler_actions',
@@ -1048,7 +1048,7 @@ class WakeBriefingTask extends SystemTask {
 			return $content;
 		}
 
-		$window_hours = (int) apply_filters( 'datamachine_wake_briefing_window_hours', self::DEFAULT_WINDOW_HOURS, array() );
+		$window_hours = (int) self::DEFAULT_WINDOW_HOURS;
 		$age          = time() - $updated_at;
 		$max_age      = $window_hours * HOUR_IN_SECONDS;
 

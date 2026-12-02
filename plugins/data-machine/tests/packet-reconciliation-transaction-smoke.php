@@ -7,6 +7,9 @@ namespace DataMachine\Core\Database\Jobs {
 		public function get_table_name(): string { return 'wp_' . self::TABLE_NAME; }
 		public function store_engine_data_in_transaction( int $job_id, array $engine ): bool {
 			unset( $job_id );
+			if ( ! $GLOBALS['transaction_smoke_persist'] ) {
+				return false;
+			}
 			$GLOBALS['transaction_smoke_events'][] = 'store';
 			$GLOBALS['wpdb']->engine = $engine;
 			return true;
@@ -112,8 +115,13 @@ namespace {
 			unset( $row );
 			return 0;
 		}
+		public ?string $fail_delete_for = null;
+
 		public function delete( string $table, array $where, array $formats ): int|false {
 			unset( $table, $formats );
+			if ( null !== $this->fail_delete_for && $this->fail_delete_for === ( $where['item_identifier'] ?? null ) ) {
+				return false;
+			}
 			foreach ( $this->rows as $index => $row ) {
 				if ( empty( array_diff_assoc( $where, $row ) ) ) { unset( $this->rows[ $index ] ); return 1; }
 			}
@@ -122,16 +130,10 @@ namespace {
 	}
 
 	$GLOBALS['wpdb'] = new PacketReconciliationFakeWpdb();
-	$GLOBALS['transaction_smoke_claim_filter'] = null;
+
 	$GLOBALS['transaction_smoke_persist'] = true;
 	$GLOBALS['transaction_smoke_events'] = array();
-	function apply_filters( string $hook, mixed $value, ...$args ): mixed {
-		if ( 'datamachine_packet_reconciliation_claim_mutation' === $hook && is_callable( $GLOBALS['transaction_smoke_claim_filter'] ) ) {
-			return ( $GLOBALS['transaction_smoke_claim_filter'] )( $value, ...$args );
-		}
-		if ( 'datamachine_packet_reconciliation_engine_persist' === $hook ) { return $GLOBALS['transaction_smoke_persist']; }
-		return $value;
-	}
+	function apply_filters( string $hook, mixed $value, ...$args ): mixed { return $value; }
 	function do_action( string $hook, mixed ...$args ): void { unset( $hook, $args ); }
 	function wp_cache_delete( mixed ...$args ): void { unset( $args ); }
 	function wp_cache_set( mixed ...$args ): void { unset( $args ); }
@@ -155,6 +157,7 @@ namespace {
 	};
 	$packet = static fn( array $claim ): array => array( 'metadata' => array( ProcessedItems::CLAIM_METADATA_KEY => $claim, ProcessedItems::DISPOSITION_ID_METADATA_KEY => $claim['disposition_id'], 'disposition_id' => $claim['disposition_id'], 'packet_disposition' => 'succeeded' ) );
 	$reset = static function () use ( $claim ): array {
+		$GLOBALS['wpdb']->fail_delete_for = null;
 		$claims = array( $claim( 'first' ), $claim( 'second' ), $claim( 'third' ) );
 		$GLOBALS['wpdb']->engine = array( ProcessedItems::CLAIMS_METADATA_KEY => $claims );
 		$GLOBALS['wpdb']->rows = array_map(
@@ -168,12 +171,12 @@ namespace {
 	$assert = static function ( bool $condition, string $label ) use ( &$failures, &$passes ): void { if ( $condition ) { ++$passes; echo "  [PASS] {$label}\n"; } else { ++$failures; echo "  [FAIL] {$label}\n"; } };
 
 	$claims = $reset();
-	$GLOBALS['transaction_smoke_claim_filter'] = static fn( bool $allowed, int $index ): bool => $allowed && 1 !== $index;
+	$GLOBALS['wpdb']->fail_delete_for = 'second';
 	$result = StepLifecycleHandler::reconcileStepOutput( 9, array( 'step_type' => 'ai' ), array(), false );
 	$assert( ! $result['success'] && 3 === count( $GLOBALS['wpdb']->rows ) && 3 === count( $GLOBALS['wpdb']->engine[ ProcessedItems::CLAIMS_METADATA_KEY ] ), 'mid-batch mutation failure rolls back rows and engine' );
 
 	$claims = $reset();
-	$GLOBALS['transaction_smoke_claim_filter'] = null;
+
 	$GLOBALS['transaction_smoke_persist'] = false;
 	$result = StepLifecycleHandler::reconcileStepOutput( 9, array( 'step_type' => 'ai' ), array( $packet( $claims[1] ) ), true );
 	$assert( ! $result['success'] && 3 === count( $GLOBALS['wpdb']->rows ) && 3 === count( $GLOBALS['wpdb']->engine[ ProcessedItems::CLAIMS_METADATA_KEY ] ), 'final engine persistence failure rolls back prior claim releases' );

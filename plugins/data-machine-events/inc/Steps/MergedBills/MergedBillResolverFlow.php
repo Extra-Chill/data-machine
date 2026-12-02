@@ -76,7 +76,7 @@ class MergedBillResolverFlow {
 		 *
 		 * @param int $interval Seconds between scans.
 		 */
-		$interval = (int) apply_filters( 'datamachine_events_merged_bill_scan_interval', DAY_IN_SECONDS );
+		$interval = (int) DAY_IN_SECONDS;
 
 		if ( $interval <= 0 ) {
 			return;
@@ -113,24 +113,10 @@ class MergedBillResolverFlow {
 	 * each new pair_id and dispatch an agent to inspect+decide.
 	 */
 	public static function runDetector(): void {
-		/**
-		 * Filter the detector parameters for the scheduled scan.
-		 *
-		 * @since 0.34.0
-		 *
-		 * @param array $params {
-		 *     @type int $days_ahead Default 90.
-		 *     @type int $threshold  Default 5.
-		 *     @type int $limit      Default 50.
-		 * }
-		 */
-		$params = (array) apply_filters(
-			'datamachine_events_merged_bill_scan_params',
-			array(
-				'days_ahead' => MergedBillDetectAbilities::DEFAULT_DAYS_AHEAD,
-				'threshold'  => MergedBillDetectAbilities::DEFAULT_THRESHOLD,
-				'limit'      => MergedBillDetectAbilities::DEFAULT_LIMIT,
-			)
+		$params = array(
+			'days_ahead' => MergedBillDetectAbilities::DEFAULT_DAYS_AHEAD,
+			'threshold'  => MergedBillDetectAbilities::DEFAULT_THRESHOLD,
+			'limit'      => MergedBillDetectAbilities::DEFAULT_LIMIT,
 		);
 
 		$ability = new MergedBillDetectAbilities();
@@ -173,7 +159,6 @@ class MergedBillResolverFlow {
 			 *     @type array  $signals
 			 * }
 			 */
-			do_action( 'datamachine_events_merged_bill_pair_queued', $pair );
 		}
 	}
 }

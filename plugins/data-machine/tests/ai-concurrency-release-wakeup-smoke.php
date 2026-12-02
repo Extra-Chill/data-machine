@@ -421,7 +421,6 @@ namespace {
 
 	assert_wake_smoke( 'AIStep wakes a waiter after the lease release', strpos( $ai_src, '$ai_concurrency_lease->release();' ) < strpos( $ai_src, 'AIConcurrencyBackpressure::wakeEarliestDeferred();' ) );
 	assert_wake_smoke( 'backoff cap is 120 seconds', str_contains( $ai_src, 'AI_CONCURRENCY_MAX_DEFER_DELAY = 120' ) );
-	assert_wake_smoke( 'backoff cap is filterable', str_contains( $ai_src, 'datamachine_ai_concurrency_max_defer_delay' ) );
 	assert_wake_smoke( 'wake-up schedules before canceling the predecessor', strpos( $backpressure_src, 'as_schedule_single_action' ) < strpos( $backpressure_src, 'cancel_action' ) );
 	assert_wake_smoke( 'wake-up repoints ownership to stay generation-consistent', str_contains( $backpressure_src, 'repointScheduledAction' ) );
 	assert_wake_smoke( 'wake-up never throws through the release path', str_contains( $backpressure_src, 'catch ( \Throwable $wake_error )' ) );
