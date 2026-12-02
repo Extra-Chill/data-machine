@@ -319,6 +319,12 @@ export interface CalendarDataResponse {
 	counter: CalendarDataCounter;
 	navigation: CalendarDataNavigation;
 	search?: CalendarDataSearch;
+	matched_terms?: {
+		taxonomy: string;
+		term_id: number;
+		name: string;
+		slug: string;
+	}[];
 }
 
 export interface FilterResponse {

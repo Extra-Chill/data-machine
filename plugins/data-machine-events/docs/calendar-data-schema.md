@@ -2,7 +2,7 @@
 
 `GET /wp-json/datamachine/v1/events/calendar` returns structured JSON. No `format` parameter is needed; the old HTML envelope is no longer available. The PHP templates still render the initial block and its fallback links.
 
-## Response (version 9)
+## Response (version 10)
 
 | Field | Contract |
 | --- | --- |
@@ -13,6 +13,7 @@
 | `pagination` | `current_page`, `total_pages`, `total_items`, and `page_items`. |
 | `counter` | `showing_count`, `total_count`, `page_start_date`, and `page_end_date`. |
 | `navigation` | `show_past`, `past_count`, `future_count`, `has_past`, and `has_future`. |
+| `matched_terms` | Exact artist/venue names matching the trimmed search, ignoring case. Each entry has `taxonomy`, `term_id`, `name`, and `slug`; an empty array means no exact term matched. Use `tax_filter` with a term's taxonomy and ID to narrow a request. |
 | `search` | `fallback` (boolean), `notice` (plain text), and `prelude` (HTML sanitized with `wp_kses_post()`). `fallback` is `true` when a zero-result search found events through the close-term fallback; `notice` is then the fallback notice, otherwise empty. `prelude` is the `data_machine_events_search_prelude` output for a non-empty search. |
 
 An empty result contains no events or ordered dates; the frontend renders the empty state and decides whether to offer Today recovery based on the current view. The frontend renders `search.notice` above the results and `search.prelude` above the results, or inside the empty state below "No events found." when nothing matched. Each date occurrence has its own display values, so multi-day events can share one event record and still show different time labels on different days.
@@ -24,6 +25,8 @@ An empty result contains no events or ordered dates; the frontend renders the em
 ## Requests and caching
 
 The same schema is used for list updates, date-range and taxonomy changes, Load More, deferred-day loading and month navigation. Pass `month=YYYY-MM` to scope to an entire month instead of using day-based pagination. Pass `date_start` and `date_end` with the same value to request one day's events. The block keeps shareable calendar URLs separate from the REST request URL.
+
+For an exact artist or venue search, the flat `events` list puts term-tagged events first, then other search hits. Both groups sort by event start (newest first for past views), with post ID breaking ties. Ranked pagination uses 20 unique events per page instead of date windows. The `grouping` index remains chronological. Pass `rank_exact_search=false` to keep chronological date-window pagination; the calendar block does this so Load More agrees with the server-rendered page. Month-grid requests always retain chronological grouping and a single page. `matched_terms` is available in either mode.
 
 The full-response cache is keyed by query scope and schema version. Version 7 replaces the legacy envelope and removes the `empty_html` and `badges_html` fields from the earlier data format. Version 9 adds the `search` block. TypeScript response types live in `inc/Blocks/Calendar/src/types.ts`.
 
