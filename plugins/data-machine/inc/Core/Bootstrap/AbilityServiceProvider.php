@@ -73,6 +73,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\Job\FlowHealthAbility();
 		new \DataMachine\Abilities\Job\ProblemFlowsAbility();
 		new \DataMachine\Abilities\Job\RecoverStuckJobsAbility();
+		new \DataMachine\Abilities\Job\ReconcileTerminalAccountingAbility();
 		new \DataMachine\Abilities\Job\JobsSummaryAbility();
 		new \DataMachine\Abilities\Job\RunMetricsAbility();
 		new \DataMachine\Abilities\Job\FailJobAbility();

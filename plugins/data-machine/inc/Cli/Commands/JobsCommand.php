@@ -19,6 +19,7 @@ use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\AgentResolver;
 use DataMachine\Cli\UserResolver;
 use DataMachine\Abilities\Engine\PipelineBatchScheduler;
+use DataMachine\Abilities\Job\ReconcileTerminalAccountingAbility;
 use DataMachine\Core\AbilityResult;
 use DataMachine\Core\ExecutionQuery;
 use DataMachine\Core\JobArtifacts;
@@ -578,10 +579,11 @@ class JobsCommand extends BaseCommand {
 	 * Show recent job reaper runs and the false-positive signal.
 	 *
 	 * The reaper is a recurring system task that runs recover-stuck over pending
-	 * and processing jobs. It is controlled by the `job_reaper_mode` setting:
-	 * dry_run (default: records verdict counts, never mutates), apply
-	 * (terminalizes / resumes like recover-stuck --recover-pending-orphans,
-	 * bounded per run), or off.
+	 * and processing jobs. The `job_reaper_mode` setting controls that sweep:
+	 * dry_run (default: records verdict counts), apply (terminalizes / resumes
+	 * like recover-stuck --recover-pending-orphans, bounded per run), or off.
+	 * The task also repairs already-terminal accounting unless the mode is off.
+	 * These repairs are not included in the stuck-job verdict counts.
 	 *
 	 * Columns: would_act is what the pass found; acted is what it mutated (0 in
 	 * dry_run). rechecked / false_positives / still_flagged describe the re-check
@@ -812,87 +814,27 @@ class JobsCommand extends BaseCommand {
 	 * @subcommand reconcile-terminal-accounting
 	 */
 	public function reconcile_terminal_accounting( array $args, array $assoc_args ): void {
-		$dry_run = isset( $assoc_args['dry-run'] );
-		$limit   = isset( $assoc_args['limit'] ) ? max( 1, min( 5000, (int) $assoc_args['limit'] ) ) : 100;
-		$format  = $assoc_args['format'] ?? 'table';
-		$jobs_db = new Jobs();
-		$rows    = $jobs_db->get_incomplete_terminal_accounting( $limit );
-		$items   = array();
-		$summary = array(
-			'incomplete'  => $jobs_db->count_incomplete_terminal_accounting(),
-			'inspected'   => count( $rows ),
-			'reconciled'  => 0,
-			'in_progress' => 0,
-			'failed'      => 0,
+		$output = AbilityRunner::execute(
+			ReconcileTerminalAccountingAbility::NAME,
+			array(
+				'dry_run' => isset( $assoc_args['dry-run'] ),
+				'limit'   => (int) ( $assoc_args['limit'] ?? ReconcileTerminalAccountingAbility::DEFAULT_LIMIT ),
+			)
 		);
-
-		foreach ( $rows as $row ) {
-			$before = (int) $row['terminal_accounting_state'];
-			try {
-				$result = $dry_run
-					? array(
-						'success'     => true,
-						'state'       => $before,
-						'complete'    => false,
-						'in_progress' => false,
-						'errors'      => array(),
-					)
-					: $jobs_db->reconcile_terminal_accounting( (int) $row['job_id'] );
-			} catch ( \Throwable $exception ) {
-				$result = array(
-					'success'     => false,
-					'state'       => $before,
-					'complete'    => false,
-					'in_progress' => false,
-					'stage'       => 'reconcile',
-					'errors'      => array(
-						array(
-							'stage'   => 'reconcile',
-							'code'    => 'reconciliation_exception',
-							'message' => $exception->getMessage(),
-						),
-					),
-				);
-			}
-
-			if ( ! $dry_run ) {
-				if ( ! empty( $result['complete'] ) ) {
-					++$summary['reconciled'];
-				} elseif ( ! empty( $result['in_progress'] ) ) {
-					++$summary['in_progress'];
-				} else {
-					++$summary['failed'];
-				}
-			}
-			$errors      = is_array( $result['errors'] ?? null ) ? $result['errors'] : array();
-			$error_codes = implode( ',', array_filter( array_column( $errors, 'code' ), 'is_string' ) );
-			$action      = $dry_run ? 'would_reconcile' : ( ! empty( $result['complete'] ) ? 'reconciled' : ( ! empty( $result['in_progress'] ) ? 'in_progress' : 'failed' ) );
-
-			$items[] = array(
-				'job_id'       => (int) $row['job_id'],
-				'status'       => (string) $row['status'],
-				'before_state' => $before,
-				'after_state'  => (int) ( $result['state'] ?? $before ),
-				'stage'        => (string) ( $result['stage'] ?? '' ),
-				'action'       => $action,
-				'error_codes'  => $error_codes,
-				'errors'       => $errors,
-			);
-		}
-
-		$output = array(
-			'success'        => 0 === $summary['failed'],
-			'dry_run'        => $dry_run,
-			'complete_state' => Jobs::TERMINAL_ACCOUNTING_COMPLETE,
-			'summary'        => $summary,
-			'jobs'           => $items,
-		);
+		$format = $assoc_args['format'] ?? 'table';
 
 		if ( 'table' !== $format ) {
 			WP_CLI::print_value( $output, array( 'format' => $format ) );
 			return;
 		}
 
+		if ( isset( $output['error'] ) ) {
+			WP_CLI::error( $output['error'] );
+			return;
+		}
+
+		$items   = $output['jobs'];
+		$summary = $output['summary'];
 		if ( empty( $items ) ) {
 			WP_CLI::success( 'No terminal jobs have incomplete accounting.' );
 			return;

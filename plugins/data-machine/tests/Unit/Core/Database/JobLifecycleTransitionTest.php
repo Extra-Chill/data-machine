@@ -8,7 +8,9 @@
 namespace DataMachine\Tests\Unit\Core\Database;
 
 use DataMachine\Core\Database\Jobs\Jobs;
+use DataMachine\Core\Jobs\JobReaper;
 use DataMachine\Core\JobStatus;
+use DataMachine\Engine\AI\System\Tasks\JobReaperTask;
 use DataMachine\Core\RecoveryExecutionFence;
 use DataMachine\Core\ChildJobRecoveryPolicy;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
@@ -616,6 +618,51 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 			remove_action( 'datamachine_job_terminal_committed', $committed, 10 );
 			remove_action( 'datamachine_job_complete', $complete, 10 );
 		}
+	}
+
+	public function test_reaper_finishes_interrupted_terminal_accounting_in_default_mode(): void {
+		$job_id = $this->db_jobs->create_job( array( 'label' => 'Interrupted terminal accounting' ) );
+		$this->assertIsInt( $job_id );
+		$this->assertTrue( $this->db_jobs->start_job( $job_id ) );
+
+		$interrupt = static function ( bool $interrupt, string $boundary, int $filtered_job_id ) use ( $job_id ): bool {
+			return $interrupt || ( $job_id === $filtered_job_id && 'before:run_metrics' === $boundary );
+		};
+		add_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10, 3 );
+		try {
+			$this->db_jobs->complete_job( $job_id, JobStatus::COMPLETED );
+			$this->fail( 'Expected terminal accounting interruption.' );
+		} catch ( \RuntimeException $exception ) {
+			$this->assertSame( 'Terminal accounting interrupted at before:run_metrics', $exception->getMessage() );
+		} finally {
+			remove_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10 );
+		}
+
+		$incomplete = $this->db_jobs->get_job( $job_id );
+		$this->assertSame( JobStatus::COMPLETED, $incomplete['status'] );
+		$this->assertSame( 0, (int) $incomplete['terminal_accounting_state'] );
+		$owner = $incomplete['terminal_accounting_owner'];
+		$this->assertNotEmpty( $owner );
+
+		$task_job_id = $this->db_jobs->create_job( array( 'label' => 'Job reaper' ) );
+		$this->assertIsInt( $task_job_id );
+		$task = new JobReaperTask();
+		$this->assertSame( JobReaper::MODE_DRY_RUN, JobReaper::resolveMode() );
+		$task->executeTask( $task_job_id, array() );
+		$this->assertSame( 1, $this->db_jobs->get_job( $task_job_id )['engine_data']['job_reaper']['terminal_accounting']['in_progress'] );
+		$this->assertSame( $owner, $this->db_jobs->get_job( $job_id )['terminal_accounting_owner'] );
+
+		$this->expireTerminalAccountingLease( $job_id );
+		$next_task_job_id = $this->db_jobs->create_job( array( 'label' => 'Next job reaper pass' ) );
+		$this->assertIsInt( $next_task_job_id );
+		$task->executeTask( $next_task_job_id, array() );
+		$this->assertSame( 1, $this->db_jobs->get_job( $next_task_job_id )['engine_data']['job_reaper']['terminal_accounting']['reconciled'] );
+
+		$completed = $this->db_jobs->get_job( $job_id );
+		$this->assertSame( JobStatus::COMPLETED, $completed['status'] );
+		$this->assertSame( Jobs::TERMINAL_ACCOUNTING_COMPLETE, (int) $completed['terminal_accounting_state'] );
+		$this->assertNull( $completed['terminal_accounting_owner'] );
+		$this->assertSame( $incomplete['completed_at'], $completed['engine_data']['run_lifecycle']['completed_at'] );
 	}
 
 	/** @return array<string,array{string}> */
