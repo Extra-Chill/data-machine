@@ -15,7 +15,11 @@ The Calendar block renders a Carousel List of events with progressive enhancemen
 - `inc/Blocks/Calendar/Taxonomy_Helper.php` builds hierarchical term data and counts for each template, while `Taxonomy_Badges` renders badge markup that respects `data_machine_events_badge_wrapper_classes`, `data_machine_events_badge_classes`, and `data_machine_events_more_info_button_classes` filters.
 - The filter modal uses taxonomy helpers to surface dynamic dependencies, counts, and active state indicators before handing control to the filter modal module.
 
-## Search Fallback & Prelude
+## Search
+
+Alongside post text and taxonomy names, a venue name match can find events listed under other venue terms at the same location. The venues must share a normalized address and city or have valid coordinates within 25 meters. This widens search results without changing venue assignments or bypassing calendar filters.
+
+### Search Fallback & Prelude
 
 Calendar search exposes two generic extension points, applied once in `CalendarAbilities::executeGetCalendarPage()` so the initial server render and the REST response behave the same:
 
