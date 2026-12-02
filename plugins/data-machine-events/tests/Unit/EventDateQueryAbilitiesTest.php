@@ -637,10 +637,10 @@ class EventDateQueryAbilitiesTest extends WP_UnitTestCase {
 
 		$result = ( new EventDateQueryAbilities() )->executeQueryEvents(
 			array(
-'scope'  => 'upcoming',
-'search' => 'Fixture Terrace',
-'fields' => 'ids'
-)
+				'scope'  => 'upcoming',
+				'search' => 'Fixture Terrace',
+				'fields' => 'ids',
+			)
 		);
 		$this->assertSame( array( $match ), array_map( 'intval', $result['posts'] ) );
 	}

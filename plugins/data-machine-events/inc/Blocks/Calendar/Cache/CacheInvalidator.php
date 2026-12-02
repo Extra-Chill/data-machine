@@ -246,7 +246,12 @@ class CacheInvalidator {
 
 	/** Missing dates are uncertain, so invalidate conservatively. */
 	private static function may_be_past( ?object $dates ): bool {
-		return null === $dates || ( $dates->end_datetime ?: $dates->start_datetime ) < current_time( 'mysql' );
+		if ( null === $dates ) {
+			return true;
+		}
+
+		$end = $dates->end_datetime;
+		return ( $end ? $end : $dates->start_datetime ) < current_time( 'mysql' );
 	}
 
 	/**
