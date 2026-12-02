@@ -127,7 +127,7 @@ class AuthCommand extends BaseCommand {
 			// Provider not registered — check if handler exists but doesn't require auth.
 			$result = AbilityRunner::execute( 'datamachine/get-auth-status', array( 'handler_slug' => $handler_slug ) );
 
-			if ( ! empty( $result['success'] ) && ( $result['requires_auth'] ?? true ) === false ) {
+			if ( ! is_wp_error( $result ) && ( $result['requires_auth'] ?? true ) === false ) {
 				WP_CLI::success( sprintf( '%s does not require authentication.', ucfirst( $handler_slug ) ) );
 				return;
 			}
@@ -239,7 +239,7 @@ class AuthCommand extends BaseCommand {
 			$message = sprintf( '%s site-wide credentials revoked.', ucfirst( $handler_slug ) );
 		}
 
-		if ( ! empty( $result['success'] ) ) {
+		if ( ! is_wp_error( $result ) ) {
 			$message = $result['message'] ?? $message;
 			if ( $user_id > 0 && array_key_exists( 'upstream_revoked', $result ) ) {
 				$message .= $result['upstream_revoked']
@@ -248,7 +248,7 @@ class AuthCommand extends BaseCommand {
 			}
 			WP_CLI::success( $message );
 		} else {
-			WP_CLI::error( $result['error'] ?? ( $user_id > 0 ? 'Failed to revoke per-user credentials.' : 'Failed to revoke.' ) );
+			WP_CLI::error( $result->get_error_message() );
 		}
 	}
 
@@ -430,7 +430,7 @@ class AuthCommand extends BaseCommand {
 			)
 		);
 
-		if ( ! empty( $result['success'] ) ) {
+		if ( ! is_wp_error( $result ) ) {
 			WP_CLI::success( $result['message'] ?? sprintf( '%s token set.', ucfirst( $handler_slug ) ) );
 
 			$keys = array_keys( $account_data );
@@ -442,7 +442,7 @@ class AuthCommand extends BaseCommand {
 				WP_CLI::log( sprintf( 'Token expires: %s (%d days)', $expires, $days ) );
 			}
 		} else {
-			WP_CLI::error( $result['error'] ?? 'Failed to set token.' );
+			WP_CLI::error( $result->get_error_message() );
 		}
 	}
 
@@ -481,14 +481,14 @@ class AuthCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/refresh-auth', array( 'handler_slug' => $handler_slug ) );
 
-		if ( ! empty( $result['success'] ) ) {
+		if ( ! is_wp_error( $result ) ) {
 			WP_CLI::success( $result['message'] ?? sprintf( '%s token refreshed.', ucfirst( $handler_slug ) ) );
 
 			if ( ! empty( $result['expires_at'] ) ) {
 				WP_CLI::log( sprintf( 'New expiry: %s', $result['expires_at'] ) );
 			}
 		} else {
-			WP_CLI::error( $result['error'] ?? 'Token refresh failed.' );
+			WP_CLI::error( $result->get_error_message() );
 		}
 	}
 
@@ -532,12 +532,12 @@ class AuthCommand extends BaseCommand {
 
 			$result = AbilityRunner::execute( 'datamachine/refresh-auth', array( 'handler_slug' => $key ) );
 
-			if ( ! empty( $result['success'] ) ) {
+			if ( ! is_wp_error( $result ) ) {
 				$expiry_info = ! empty( $result['expires_at'] ) ? " (expires: {$result['expires_at']})" : '';
 				WP_CLI::log( sprintf( '  %s: refreshed%s', $key, $expiry_info ) );
 				++$refreshed;
 			} else {
-				WP_CLI::log( sprintf( '  %s: FAILED — %s', $key, $result['error'] ?? 'unknown error' ) );
+				WP_CLI::log( sprintf( '  %s: FAILED — %s', $key, $result->get_error_message() ) );
 				++$failed;
 			}
 		}
@@ -900,10 +900,10 @@ class AuthCommand extends BaseCommand {
 			)
 		);
 
-		if ( ! empty( $result['success'] ) ) {
+		if ( ! is_wp_error( $result ) ) {
 			WP_CLI::success( $result['message'] ?? sprintf( '%s credentials saved.', ucfirst( $handler_slug ) ) );
 		} else {
-			WP_CLI::error( $result['error'] ?? 'Failed to save credentials.' );
+			WP_CLI::error( $result->get_error_message() );
 		}
 	}
 
@@ -984,10 +984,10 @@ class AuthCommand extends BaseCommand {
 			)
 		);
 
-		if ( ! empty( $result['success'] ) ) {
+		if ( ! is_wp_error( $result ) ) {
 			WP_CLI::success( $result['message'] ?? sprintf( '%s configuration saved.', ucfirst( $handler_slug ) ) );
 		} else {
-			WP_CLI::error( $result['error'] ?? 'Failed to save configuration.' );
+			WP_CLI::error( $result->get_error_message() );
 		}
 	}
 

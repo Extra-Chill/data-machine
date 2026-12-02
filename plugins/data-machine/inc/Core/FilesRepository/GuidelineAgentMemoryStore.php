@@ -228,7 +228,6 @@ class GuidelineAgentMemoryStore implements WP_Agent_Memory_Store {
 	 * @param int $post_id Guideline post ID.
 	 */
 	private function emit_guideline_updated_event( int $post_id ): void {
-		do_action( 'datamachine_guideline_updated', $post_id, self::TERM_MEMORY );
 	}
 
 	/**

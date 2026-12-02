@@ -84,8 +84,8 @@ class DiscordFetch extends FetchHandler {
 		$ability = new FetchMessagesDiscordAbility();
 		$result  = $ability->execute( $ability_input );
 
-		if ( empty( $result['success'] ) ) {
-			$context->log( 'error', 'Discord: ' . ( $result['error'] ?? 'Unknown error' ) );
+		if ( is_wp_error( $result ) ) {
+			$context->log( 'error', 'Discord: ' . $result->get_error_message() );
 			return array();
 		}
 

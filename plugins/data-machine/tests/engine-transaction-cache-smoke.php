@@ -33,7 +33,7 @@ if ( ! function_exists( 'sanitize_key' ) ) {
 if ( ! function_exists( 'apply_filters' ) ) {
 	function apply_filters( string $hook, mixed $value, mixed ...$args ): mixed {
 		unset( $args );
-		return 'datamachine_run_metadata_index_paths' === $hook ? array() : $value;
+		return $value;
 	}
 }
 if ( ! function_exists( 'do_action' ) ) {

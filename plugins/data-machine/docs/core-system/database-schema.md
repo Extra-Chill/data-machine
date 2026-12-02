@@ -409,7 +409,7 @@ $ability = wp_get_ability( 'datamachine/fail-job' );
 $ability->execute( [ 'job_id' => $job_id, 'reason' => 'Processing failed: timeout exceeded' ] );
 
 // Action Hook (for extensibility)
-do_action('datamachine_update_job_status', $job_id, 'failed', 'Processing failed: timeout exceeded');
+(new \DataMachine\Core\Database\Jobs\Jobs())->complete_job( $job_id, 'failed - timeout exceeded' );
 ```
 
 ### Processed Items

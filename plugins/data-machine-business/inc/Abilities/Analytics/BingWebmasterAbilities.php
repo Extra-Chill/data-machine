@@ -123,23 +123,17 @@ class BingWebmasterAbilities {
 	 * @param array $input Ability input.
 	 * @return array<string,mixed> Ability response.
 	 */
-	public static function fetch_stats( array $input ): array {
+	public static function fetch_stats( array $input ): array|\WP_Error {
 		$action = sanitize_text_field( $input['action'] ?? '' );
 
 		if ( empty( $action ) || ! isset( self::ACTION_ENDPOINTS[ $action ] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid action. Must be one of: ' . implode( ', ', array_keys( self::ACTION_ENDPOINTS ) ),
-			);
+			return new \WP_Error( 'bing_webmaster_invalid_action', 'Invalid action. Must be one of: ' . implode( ', ', array_keys( self::ACTION_ENDPOINTS ) ), array( 'status' => 400 ) );
 		}
 
 		$config = self::get_config();
 
 		if ( empty( $config['api_key'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Bing Webmaster Tools not configured. Add an API key in Settings.',
-			);
+			return new \WP_Error( 'bing_webmaster_not_configured', 'Bing Webmaster Tools not configured. Add an API key in Settings.', array( 'status' => 503 ) );
 		}
 
 		$site_url = ! empty( $input['site_url'] ) ? sanitize_text_field( $input['site_url'] ) : ( $config['site_url'] ?? get_site_url() );
@@ -167,19 +161,13 @@ class BingWebmasterAbilities {
 		);
 
 		if ( ! $result['success'] ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to connect to Bing Webmaster API: ' . ( $result['error'] ?? 'Unknown error' ),
-			);
+			return new \WP_Error( 'bing_webmaster_request_failed', 'Failed to connect to Bing Webmaster API: ' . ( $result['error'] ?? 'Unknown error' ), array( 'status' => 502 ) );
 		}
 
 		$data = json_decode( $result['data'], true );
 
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to parse Bing Webmaster API response.',
-			);
+			return new \WP_Error( 'bing_webmaster_invalid_response', 'Failed to parse Bing Webmaster API response.', array( 'status' => 502 ) );
 		}
 
 		$results = $data['d'] ?? array();

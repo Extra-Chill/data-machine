@@ -33,8 +33,6 @@ class RedditCommentDomainMonitorAbilityTest extends WP_UnitTestCase {
 
 	public function tear_down(): void {
 		remove_all_filters( 'pre_http_request' );
-		remove_all_filters( 'datamachine_socials_reddit_comment_retention_days' );
-		remove_all_filters( 'datamachine_socials_reddit_comment_max_records' );
 		delete_option( RedditCommentDomainStore::STATE_OPTION );
 		delete_option( 'datamachine_socials_reddit_comment_monitor_lock' );
 		global $wpdb;
@@ -264,20 +262,17 @@ class RedditCommentDomainMonitorAbilityTest extends WP_UnitTestCase {
 	}
 
 	public function test_writes_remove_old_observations_and_enforce_cap(): void {
-		add_filter( 'datamachine_socials_reddit_comment_retention_days', static fn(): int => 7 );
-		add_filter( 'datamachine_socials_reddit_comment_max_records', static fn(): int => 100 );
 		$records = array();
-		for ( $index = 0; $index < 101; ++$index ) {
+		for ( $index = 0; $index < 5001; ++$index ) {
 			$records[] = $this->storedRecord( 'recent-' . $index, time() - $index );
 		}
-		$records[] = $this->storedRecord( 'old', time() - ( 8 * DAY_IN_SECONDS ) );
+		$records[] = $this->storedRecord( 'old', time() - ( 91 * DAY_IN_SECONDS ) );
 		RedditCommentDomainStore::upsert( $records );
 
 		$result = RedditCommentDomainStore::cleanup();
 
 		$this->assertSame( 0, $result['deleted'] );
-		$this->assertSame( 100, $result['retained'] );
-		$this->assertCount( 100, RedditCommentDomainStore::report( array( 'limit' => 500 ) ) );
+		$this->assertSame( 5000, $result['retained'] );
 	}
 
 	/** @param array<int,array<string,mixed>> $responses */

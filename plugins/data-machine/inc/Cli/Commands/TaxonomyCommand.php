@@ -116,8 +116,8 @@ class TaxonomyCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/get-taxonomy-terms', $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get taxonomy terms.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -219,8 +219,8 @@ class TaxonomyCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( CreateTaxonomyTermAbility::ABILITY_NAME, $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to create term.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -295,8 +295,8 @@ class TaxonomyCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/update-taxonomy-term', $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to update term.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -348,8 +348,8 @@ class TaxonomyCommand extends BaseCommand {
 			'taxonomy' => $taxonomy,
 		) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to delete term.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -409,8 +409,8 @@ class TaxonomyCommand extends BaseCommand {
 			'create'     => $create,
 		) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Term not found.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 

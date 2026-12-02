@@ -49,7 +49,7 @@ class ImageAttachmentPreparer {
 	 * @param string $sniffed_mime  Real MIME type from wp_get_image_mime() (magic-byte sniffed, not extension-derived).
 	 * @return array{file_path:string,mime_type:string}|null Prepared attachment, or null if it must be dropped.
 	 */
-	public static function prepare( string $file_path, string $sniffed_mime ): ?array {
+	public static function prepare( string $file_path, string $sniffed_mime, int $max_bytes = self::DEFAULT_MAX_BYTES ): ?array {
 		$working_path   = $file_path;
 		$mime_type      = $sniffed_mime;
 		$owns_temp_file = false;
@@ -66,8 +66,7 @@ class ImageAttachmentPreparer {
 			$owns_temp_file = true;
 		}
 
-		$max_bytes = self::maxBytes();
-		$size      = @filesize( $working_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- filesize() warns on races/permission issues; treat as unknown size, not a fatal error.
+		$size = @filesize( $working_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- filesize() warns on races/permission issues; treat as unknown size, not a fatal error.
 
 		if ( false !== $size && $size > $max_bytes ) {
 			$downscaled = self::reencodeAsJpeg( $working_path, $mime_type, true );
@@ -172,23 +171,6 @@ class ImageAttachmentPreparer {
 		}
 
 		return (string) $saved['path'];
-	}
-
-	/**
-	 * Resolve the effective per-image byte budget.
-	 *
-	 * @return int Maximum bytes for a prepared image attachment.
-	 */
-	private static function maxBytes(): int {
-		/**
-		 * Filters the per-image byte budget used when preparing an image for
-		 * an AI provider request. Defaults to the tightest known provider limit.
-		 *
-		 * @since 0.177.6
-		 *
-		 * @param int $max_bytes Maximum bytes for a single prepared image attachment.
-		 */
-		return (int) apply_filters( 'datamachine_ai_image_attachment_max_bytes', self::DEFAULT_MAX_BYTES );
 	}
 
 	/**

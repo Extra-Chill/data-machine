@@ -18,35 +18,6 @@ defined( 'ABSPATH' ) || exit;
 class AbilityResult {
 
 	/**
-	 * Convert a WP_Ability::execute() result into the CLI result shape.
-	 *
-	 * Core returns WP_Error for validation, permission, and callback failures. This
-	 * array conversion is reserved for presentation by CLI and external runners.
-	 *
-	 * @param mixed $result Ability execution result.
-	 * @return array Normalized result array.
-	 */
-	public static function normalize( $result ): array {
-		if ( is_wp_error( $result ) ) {
-			return array(
-				'success'       => false,
-				'error'         => $result->get_error_message(),
-				'wp_error_code' => $result->get_error_code(),
-				'wp_error_data' => self::wp_error_data( $result ),
-			);
-		}
-
-		if ( is_array( $result ) ) {
-			return $result;
-		}
-
-		return array(
-			'success' => true,
-			'data'    => $result,
-		);
-	}
-
-	/**
 	 * Put Data Machine handler output into the Agents API result envelope.
 	 *
 	 * @param array  $result    Raw handler result.
@@ -54,7 +25,7 @@ class AbilityResult {
 	 * @param array  $metadata  Additional metadata.
 	 * @return array Tool execution result.
 	 */
-	public static function normalize_tool_envelope( array $result, string $tool_name, array $metadata = array() ): array {
+	public static function tool_envelope( array $result, string $tool_name, array $metadata = array() ): array {
 		$result['tool_name'] = is_string( $result['tool_name'] ?? null ) && '' !== $result['tool_name'] ? $result['tool_name'] : $tool_name;
 		if ( ! isset( $result['success'] ) ) {
 			$result['success'] = true;
@@ -119,17 +90,5 @@ class AbilityResult {
 		}
 
 		return $envelope;
-	}
-
-	/**
-	 * Return WP_Error data as an array for presentation payloads.
-	 *
-	 * @param \WP_Error $error Error object.
-	 * @return array
-	 */
-	private static function wp_error_data( \WP_Error $error ): array {
-		$data = $error->get_error_data();
-
-		return is_array( $data ) ? $data : array();
 	}
 }

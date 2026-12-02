@@ -156,8 +156,6 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		delete_user_meta( $this->owner_id, 'datamachine_active_agent_slug' );
 
-		remove_all_actions( 'datamachine_bundle_import_pre_commit' );
-		remove_all_actions( 'datamachine_bundle_import_post_claim_started' );
 		if ( null !== $this->memory_store_filter ) {
 			remove_filter( 'wp_agent_memory_store', $this->memory_store_filter, 10 );
 			$this->memory_store_filter = null;
@@ -167,7 +165,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 			$this->agent_config_projection_filter = null;
 		}
 		if ( null !== $this->transaction_available_filter ) {
-			remove_filter( 'datamachine_bundle_import_transaction_available', $this->transaction_available_filter, 10 );
+			remove_filter( 'query', $this->transaction_available_filter, 10 );
 			$this->transaction_available_filter = null;
 		}
 		PermissionHelper::clear_agent_context();
@@ -963,17 +961,20 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$flow_ids_before = array_map( 'intval', $wpdb->get_col( "SELECT flow_id FROM {$wpdb->prefix}datamachine_flows ORDER BY flow_id" ) );
 
 		$fault_count = 0;
-		add_action(
-			'datamachine_bundle_import_pre_commit',
-			static function () use ( &$fault_count ): void {
-				++$fault_count;
+		$fail_commit = static function ( string $query ) use ( &$fault_count ): string {
+			if ( 'COMMIT' === $query && 0 === $fault_count++ ) {
 				throw new \RuntimeException( 'simulated SQLite drop on commit' );
 			}
-		);
+			return $query;
+		};
+		add_filter( 'query', $fail_commit );
+		try {
+			$result = $this->bundler->import( $bundle, null, $this->owner_id );
+		} finally {
+			remove_filter( 'query', $fail_commit );
+		}
 
-		$result = $this->bundler->import( $bundle, null, $this->owner_id );
-
-		$this->assertSame( 1, $fault_count, 'Pre-commit hook fired once.' );
+		$this->assertSame( 1, $fault_count, 'The transaction attempted to commit once.' );
 		$this->assertFalse( $result['success'], 'Import surfaces failure instead of silent partial success.' );
 		$this->assertSame( 'install_post_claim_failure', $result['error_code'] ?? null );
 		$this->assertStringContainsString( 'simulated SQLite drop on commit', (string) ( $result['error'] ?? '' ) );
@@ -1012,8 +1013,8 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 	}
 
 	public function test_transaction_unavailable_fails_before_normal_import_mutates(): void {
-		$this->transaction_available_filter = static fn(): bool => false;
-		add_filter( 'datamachine_bundle_import_transaction_available', $this->transaction_available_filter, 10 );
+		$this->transaction_available_filter = static fn( string $query ): string => 'START TRANSACTION' === $query ? '' : $query;
+		add_filter( 'query', $this->transaction_available_filter, 10 );
 
 		$result = $this->bundler->import( $this->fixture_bundle( 'transaction-unavailable-agent' ), null, $this->owner_id );
 

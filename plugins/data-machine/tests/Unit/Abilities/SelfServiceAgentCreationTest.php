@@ -10,7 +10,6 @@
  *   for themselves (owner_id is force-rewritten to the acting user).
  * - Per-user limit via `datamachine_max_agents_per_user` filter (default 1).
  * - Owner access is bootstrapped on the access table.
- * - `datamachine_agent_created` action fires with the expected payload.
  *
  * @package DataMachine\Tests\Unit\Abilities
  * @since 0.70.x
@@ -51,7 +50,6 @@ class SelfServiceAgentCreationTest extends WP_UnitTestCase {
 		// Remove any filters a test may have added.
 		remove_all_filters( 'datamachine_max_agents_per_user' );
 		remove_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
-		remove_all_actions( 'datamachine_agent_created' );
 
 		parent::tear_down();
 	}
@@ -210,57 +208,6 @@ class SelfServiceAgentCreationTest extends WP_UnitTestCase {
 	// ---------------------------------------------------------------
 	// Action hook contract
 	// ---------------------------------------------------------------
-
-	/**
-	 * Phase 2 of #919 (artist platform agent provisioning) depends on this
-	 * hook firing with `$agent_id, $slug, $name`. Changing the signature is
-	 * a breaking change for every downstream listener.
-	 */
-	public function test_datamachine_agent_created_hook_fires_with_expected_args(): void {
-		$captured = array();
-
-		add_action(
-			'datamachine_agent_created',
-			function ( $agent_id, $slug, $name ) use ( &$captured ) {
-				$captured = array(
-					'agent_id' => $agent_id,
-					'slug'     => $slug,
-					'name'     => $name,
-				);
-			},
-			10,
-			3
-		);
-
-		wp_set_current_user( $this->subscriber_id );
-		$result = AgentAbilities::createAgent(
-			array(
-				'agent_slug' => 'hooked-bot',
-				'agent_name' => 'Hooked Bot',
-			)
-		);
-
-		$this->assertTrue( $result['success'] );
-		$this->assertSame( (int) $result['agent_id'], $captured['agent_id'] );
-		$this->assertSame( 'hooked-bot', $captured['slug'] );
-		$this->assertSame( 'Hooked Bot', $captured['name'] );
-	}
-
-	public function test_hook_does_not_fire_on_failed_creation(): void {
-		$fired = 0;
-		add_action( 'datamachine_agent_created', function () use ( &$fired ) {
-			$fired++;
-		} );
-
-		wp_set_current_user( $this->subscriber_id );
-
-		// Missing slug → failure path.
-		$result = AgentAbilities::createAgent( array( 'agent_slug' => '' ) );
-
-		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 400, $result->get_error_data()['status'] );
-		$this->assertSame( 0, $fired, 'Hook must not fire when creation fails' );
-	}
 
 	// ---------------------------------------------------------------
 	// Author role (has create_own_agent) — sanity check

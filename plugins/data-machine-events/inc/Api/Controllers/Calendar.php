@@ -57,8 +57,9 @@ class Calendar {
 	 * v7 (#3859): data is the only envelope, with structured badges and no empty-state markup.
 	 * v8 (#4073): original listing attribution in `event.source`.
 	 * v9 (#4190): `search` block with zero-result `fallback`, `notice`, and `prelude`.
+	 * v10 (#4188): exact matched terms and ranking for the flat event list.
 	 */
-	const DATA_SCHEMA_VERSION = 9;
+	const DATA_SCHEMA_VERSION = 10;
 
 	/**
 	 * Calendar endpoint implementation
@@ -84,6 +85,7 @@ class Calendar {
 
 		$envelope['include_html']        = false;
 		$envelope['progressive']         = false;
+		$envelope['rank_exact_search']   = $request->get_param( 'rank_exact_search' ) ?? true;
 		$envelope['data_schema_version'] = self::DATA_SCHEMA_VERSION;
 
 		// Editors with `manage_options` always bypass the cache so they
@@ -181,11 +183,19 @@ class Calendar {
 			}
 		}
 
+		if ( isset( $result['ranked_events'] ) ) {
+			$ranked_events = array();
+			foreach ( $result['ranked_events'] as $entry ) {
+				$ranked_events[] = $events_by_id[ $entry['post_id'] ] ?? $this->serialize_occurrence( $entry )['event'];
+			}
+			$events_by_id = $ranked_events;
+		}
+
 		$show_past = $req->past();
 
 		return array(
-			'success'    => true,
-			'schema'     => array(
+			'success'       => true,
+			'schema'        => array(
 				'name'    => 'calendar-data',
 				// v2 (#381): each `grouping.by_date` occurrence now carries a
 				// server-computed `display` block (DisplayVars::build()) so the
@@ -196,32 +206,33 @@ class Calendar {
 				'phase'   => 1,
 				'issue'   => 298,
 			),
-			'events'     => array_values( $events_by_id ),
-			'grouping'   => array(
+			'events'        => array_values( $events_by_id ),
+			'grouping'      => array(
 				'ordered_dates' => $ordered_dates,
 				'by_date'       => $grouping,
 				'gaps'          => $gaps_detected,
 			),
-			'pagination' => array(
+			'pagination'    => array(
 				'current_page' => (int) ( $result['current_page'] ?? 1 ),
 				'total_pages'  => (int) ( $result['max_pages'] ?? 1 ),
 				'total_items'  => (int) ( $result['total_event_count'] ?? 0 ),
 				'page_items'   => (int) ( $result['event_count'] ?? 0 ),
 			),
-			'counter'    => array(
+			'counter'       => array(
 				'showing_count'   => (int) ( $result['event_count'] ?? 0 ),
 				'total_count'     => (int) ( $result['total_event_count'] ?? 0 ),
 				'page_start_date' => (string) ( $result['date_boundaries']['start_date'] ?? '' ),
 				'page_end_date'   => (string) ( $result['date_boundaries']['end_date'] ?? '' ),
 			),
-			'navigation' => array(
+			'navigation'    => array(
 				'show_past'    => $show_past,
 				'past_count'   => (int) ( $result['event_counts']['past'] ?? 0 ),
 				'future_count' => (int) ( $result['event_counts']['future'] ?? 0 ),
 				'has_past'     => (int) ( $result['event_counts']['past'] ?? 0 ) > 0,
 				'has_future'   => (int) ( $result['event_counts']['future'] ?? 0 ) > 0,
 			),
-			'search'     => array(
+			'matched_terms' => $result['matched_terms'] ?? array(),
+			'search'        => array(
 				'fallback' => (bool) ( $result['fallback'] ?? false ),
 				'notice'   => (string) ( $result['search_notice'] ?? '' ),
 				'prelude'  => (string) ( $result['search_prelude'] ?? '' ),

@@ -161,21 +161,24 @@ class VenueMergeHelperTest extends WP_UnitTestCase {
 		$other  = $this->make_event_with_venue( 'Other Fixture Show', $source );
 		update_post_meta( $other, '_event_room', 'Existing Room' );
 		$alias        = VenueSourceAliases::fingerprint( 'Fixture Annex', '100 Sample Street' );
-		$original     = wp_json_encode( array(
-'handler_config' => array(
-'venue'                => (string) $source,
-'title_venue_prefixes' => "Annex => {$source}\nGallery => Fixture Annex"
-) ) );
+		$original     = wp_json_encode(
+			array(
+				'handler_config' => array(
+					'venue'                => (string) $source,
+					'title_venue_prefixes' => "Annex => {$source}\nGallery => Fixture Annex",
+				),
+			)
+		);
 		$flow         = $this->insert_flow( $original );
 		$prefix_only  = $this->insert_flow( wp_json_encode( array( 'title_venue_prefixes' => 'Special => Fixture Annex' ) ) );
 		$source_alias = VenueSourceAliases::source_identity( 'ticketmaster', 'fixture-annex' );
 		$this->assertNotWPError( VenueSourceAliases::add( $source, $source_alias ) );
 		$ability = new VenueAbilities();
 		$input   = array(
-'source_term_id' => $source,
-'target_term_id' => $target,
-'room'           => 'Fixture Terrace'
-);
+			'source_term_id' => $source,
+			'target_term_id' => $target,
+			'room'           => 'Fixture Terrace',
+		);
 
 		$preview = $ability->executeMergeVenueAsRoom( $input );
 		$this->assertNotWPError( $preview );
@@ -218,11 +221,13 @@ class VenueMergeHelperTest extends WP_UnitTestCase {
 		$source = $this->make_venue( 'Fixture Source' );
 		$target = $this->make_venue( 'Fixture Target' );
 		$post   = $this->make_event_with_venue( 'Fixture Show', $source );
-		$result = ( new VenueAbilities() )->executeMergeVenueAsRoom( array(
-'source_term_id' => $source,
-'target_term_id' => $target,
-'dry_run'        => false
-) );
+		$result = ( new VenueAbilities() )->executeMergeVenueAsRoom(
+			array(
+				'source_term_id' => $source,
+				'target_term_id' => $target,
+				'dry_run'        => false,
+			)
+		);
 		$this->assertNotWPError( $result );
 		$this->assertNull( get_term( $source, 'venue' ) );
 		$this->assertSame( array( $target ), wp_get_object_terms( $post, 'venue', array( 'fields' => 'ids' ) ) );

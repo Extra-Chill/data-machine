@@ -60,9 +60,10 @@ class FailJobAbilityTest extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertFalse( $result['success'] ?? true );
-		$this->assertSame( JobStatus::FAILED, $result['terminal_state'] ?? '' );
-		$this->assertStringContainsString( 'terminal status', $result['error'] ?? '' );
+		$this->assertWPError( $result );
+		$this->assertSame( 'job_terminal', $result->get_error_code() );
+		$this->assertSame( JobStatus::FAILED, $result->get_error_data()['terminal_state'] );
+		$this->assertStringContainsString( 'terminal status', $result->get_error_message() );
 		$job = $jobs_db->get_job( $job_id );
 		$this->assertSame( JobStatus::FAILED, $job['status'] ?? '' );
 		$this->assertSame( 'manual cancellation', $job['engine_data']['job_status_reason'] ?? '' );

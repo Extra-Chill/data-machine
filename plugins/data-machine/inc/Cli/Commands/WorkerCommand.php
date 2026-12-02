@@ -14,7 +14,6 @@ use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\WorkerHealth;
 use DataMachine\Cli\WorkerLock;
 use DataMachine\Cli\WorkerProcessDeadline;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Jobs\SchedulerEvidence;
 use DataMachine\Engine\AI\AIConcurrencyBackpressure;
@@ -295,7 +294,7 @@ class WorkerCommand extends BaseCommand {
 
 				if ( $recover_stuck && ! $recovery_ran ) {
 					$recovery_ran = true;
-					$recovery = AbilityResult::normalize( ( new RecoverStuckJobsAbility() )->execute(
+					$recovery = ( new RecoverStuckJobsAbility() )->execute(
 						array(
 							'dry_run'       => false,
 							'timeout_hours' => $stuck_timeout,
@@ -303,9 +302,9 @@ class WorkerCommand extends BaseCommand {
 							'limit'         => 5,
 							'recover_pathless_children' => false,
 						)
-					) );
+					);
 
-					if ( empty( $recovery['success'] ) ) {
+					if ( is_wp_error( $recovery ) ) {
 						++$warnings;
 					} else {
 						$recoveries += (int) ( $recovery['recovered'] ?? 0 );
@@ -457,7 +456,7 @@ class WorkerCommand extends BaseCommand {
 
 			if ( $recover_stuck && ! $recovery_ran ) {
 				$recovery_ran = true;
-				$recovery = AbilityResult::normalize( ( new RecoverStuckJobsAbility() )->execute(
+				$recovery = ( new RecoverStuckJobsAbility() )->execute(
 					array(
 						'dry_run'       => false,
 						'timeout_hours' => $stuck_timeout,
@@ -465,9 +464,9 @@ class WorkerCommand extends BaseCommand {
 						'limit'         => 5,
 						'recover_pathless_children' => false,
 					)
-				) );
+				);
 
-				if ( empty( $recovery['success'] ) ) {
+				if ( is_wp_error( $recovery ) ) {
 					++$warnings;
 				} else {
 					$recoveries += (int) ( $recovery['recovered'] ?? 0 );
@@ -511,19 +510,25 @@ class WorkerCommand extends BaseCommand {
 			++$job_claims;
 			try {
 				$remaining_seconds = $time_limit > 0 ? max( 1, $time_limit - $stop_before_timeout - ( time() - $started_at ) ) : $drain_time_limit;
-				$result            = AbilityResult::normalize( $drain_job->execute(
+				$result            = $drain_job->execute(
 					array(
 						'job_id'         => $claim['job_id'],
 						'step_budget'    => $job_step_budget,
 						'time_budget_ms' => min( $drain_time_limit, $remaining_seconds ) * 1000,
 					)
-				) );
+				);
 
-				$actions += (int) ( $result['actions_drained'] ?? 0 );
-				if ( ! empty( $result['success'] ) ) {
-					++$completed;
-				} elseif ( ! empty( $result['error'] ) ) {
-					++$failures;
+				if ( is_wp_error( $result ) ) {
+					if ( in_array( $result->get_error_code(), array( 'job_drain_budget_exhausted', 'job_drain_incomplete' ), true ) ) {
+						$actions += (int) ( $result->get_error_data()['actions_drained'] ?? 0 );
+					} else {
+						++$failures;
+					}
+				} else {
+					$actions += (int) ( $result['actions_drained'] ?? 0 );
+					if ( ! empty( $result['terminal_state'] ) ) {
+						++$completed;
+					}
 				}
 			} catch ( \Throwable $throwable ) {
 				unset( $throwable );

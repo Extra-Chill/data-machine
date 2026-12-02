@@ -25,7 +25,6 @@ defined( 'ABSPATH' ) || exit;
  * approval-gating ambiguous artifacts unless an explicit non-conservative
  * policy was supplied.
  *
- * Policies are pluggable via the `datamachine_bundle_rebase_policies` filter.
  * Each policy is a callable accepting an associative array shape:
  *   array(
  *     'artifact_key'  => string,
@@ -125,21 +124,10 @@ final class AgentBundleArtifactRebase {
 	 * @return array<string,callable>
 	 */
 	public static function policies(): array {
-		$builtin = array(
+		return array(
 			self::POLICY_CONSERVATIVE => array( self::class, 'policy_conservative' ),
 			self::POLICY_BURN_IN_SAFE => array( self::class, 'policy_burn_in_safe' ),
 		);
-
-		/**
-		 * Register additional bundle artifact rebase policies.
-		 *
-		 * @param array<string,callable> $policies Policy name => callable map.
-		 */
-		$policies = function_exists( 'apply_filters' )
-			? apply_filters( 'datamachine_bundle_rebase_policies', $builtin )
-			: $builtin;
-
-		return is_array( $policies ) ? $policies : $builtin;
 	}
 
 	/**

@@ -185,8 +185,6 @@ class AgentIdentityStoreAdapter implements WP_Agent_Identity_Store {
 				throw new \RuntimeException( 'Failed to provision materialized agent scaffold.' );
 			}
 		}
-
-		do_action( 'datamachine_registered_agent_reconciled', $agent_id, $scope->agent_slug, $meta['datamachine_definition'] ?? $meta, $scope );
 	}
 
 	/** @param array<string,mixed> $row */

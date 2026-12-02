@@ -140,11 +140,7 @@ class PersistedAgentProjector {
 			}
 		}
 
-		if ( function_exists( 'apply_filters' ) ) {
-			$meta = apply_filters( 'datamachine_persisted_agent_projection_meta', $meta, $row, $config );
-		}
-
-		return is_array( $meta ) ? $meta : array();
+		return $meta;
 	}
 
 	/**

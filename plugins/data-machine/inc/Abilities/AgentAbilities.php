@@ -2371,7 +2371,6 @@ class AgentAbilities {
 		 * @param string $slug     Agent slug.
 		 * @param string $name     Agent display name.
 		 */
-		do_action( 'datamachine_agent_created', $agent_id, $slug, $name );
 
 		return array(
 			'success'    => true,
@@ -2682,7 +2681,6 @@ class AgentAbilities {
 		 *
 		 * @param int $agent_id Agent ID.
 		 */
-		do_action( 'datamachine_agent_updated', $agent_id );
 
 		// Return the updated agent.
 		return self::getAgent( array( 'agent_id' => $agent_id ) );

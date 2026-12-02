@@ -74,9 +74,6 @@ namespace {
 
 	if ( ! function_exists( 'apply_filters' ) ) {
 		function apply_filters( string $hook, $value, ...$args ) {
-			if ( 'datamachine_job_terminal_accounting_interrupt' === $hook ) {
-				return $value || ( $GLOBALS['dm_accounting_interrupt_job'] ?? null ) === $args[1];
-			}
 			return $value;
 		}
 	}
@@ -176,6 +173,8 @@ namespace {
 			return array( $query, $args );
 		}
 
+		public bool $interrupt_accounting = false;
+
 		public function query( $query ) {
 			if ( is_array( $query ) ) {
 				list( $sql, $args ) = $query;
@@ -187,6 +186,9 @@ namespace {
 					}
 					$this->rows[ $job_id ]['terminal_accounting_owner']      = $owner;
 					$this->rows[ $job_id ]['terminal_accounting_claimed_at'] = $claimed_at;
+					if ( $this->interrupt_accounting ) {
+						throw new \RuntimeException( 'Interrupted after accounting lease acquisition' );
+					}
 				} elseif ( str_contains( $sql, 'SET terminal_accounting_state = %d' ) ) {
 					list( , $next_state, $job_id, $state, $owner ) = $args;
 					$row = $this->rows[ $job_id ];
@@ -312,14 +314,14 @@ namespace {
 	$jobs   = new Jobs();
 	$job_id = $jobs->create_job( array( 'label' => 'Interrupted accounting' ) );
 
-	$GLOBALS['dm_accounting_interrupt_job'] = $job_id;
+	$wpdb->interrupt_accounting = true;
 	try {
 		$jobs->complete_job( $job_id, 'completed' );
-		$assert( false, 'the interruption seam fires after the terminal commit' );
+		$assert( false, 'the database operation is interrupted after the terminal commit' );
 	} catch ( RuntimeException $exception ) {
-		$assert( 'Terminal accounting interrupted at before:run_metrics' === $exception->getMessage(), 'the interruption seam fires after the terminal commit' );
+		$assert( 'Interrupted after accounting lease acquisition' === $exception->getMessage(), 'the database operation is interrupted after the terminal commit' );
 	} finally {
-		unset( $GLOBALS['dm_accounting_interrupt_job'] );
+		$wpdb->interrupt_accounting = false;
 	}
 	$incomplete = $jobs->get_job( $job_id );
 	$assert( 'completed' === $incomplete['status'] && 0 === $incomplete['terminal_accounting_state'], 'job is completed but accounting is incomplete' );

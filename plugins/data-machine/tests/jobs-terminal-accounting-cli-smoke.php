@@ -51,8 +51,26 @@ namespace DataMachine\Cli {
 namespace {
 	define( 'ABSPATH', __DIR__ . '/' );
 
+	class WP_Error {
+		public function __construct( private string $code, private string $message, private array $data ) {}
+
+		public function get_error_code(): string {
+			return $this->code;
+		}
+
+		public function get_error_message(): string {
+			return $this->message;
+		}
+
+		public function get_error_data(): array {
+			return $this->data;
+		}
+	}
+
 	class WP_CLI {
 		public static array $printed = array();
+
+		public static function error( string $message ): void {}
 
 		public static function print_value( mixed $value, array $args = array() ): void {
 			self::$printed[] = $value;
@@ -81,7 +99,8 @@ namespace {
 
 	$command = new \DataMachine\Cli\Commands\JobsCommand();
 	$command->reconcile_terminal_accounting( array(), array( 'format' => 'json' ) );
-	$output = WP_CLI::$printed[0] ?? null;
+	$failure = WP_CLI::$printed[0] ?? array();
+	$output  = $failure['data'] ?? array();
 	$command->reconcile_terminal_accounting( array(), array(
 		'format'  => 'json',
 		'dry-run' => true,
@@ -90,6 +109,8 @@ namespace {
 	$preview_output = WP_CLI::$printed[1] ?? null;
 
 	$assertions = array(
+		'failure has a code and HTTP status'  => 'terminal_accounting_reconciliation_failed' === ( $failure['code'] ?? null )
+			&& 500 === ( $output['status'] ?? null ),
 		'preview honors limit without replay' => 1 === ( $preview_output['summary']['inspected'] ?? null )
 			&& 'would_reconcile' === ( $preview_output['jobs'][0]['action'] ?? null )
 			&& 1 === ( $preview_output['jobs'][0]['after_state'] ?? null ),

@@ -107,16 +107,9 @@ class BatchScheduler {
 	 * @return int Delay in seconds, clamped to >= 0.
 	 */
 	public static function chunkDelay( string $context = '' ): int {
+		unset( $context );
 		$tuning = PluginSettings::get( 'queue_tuning', array() );
-		$delay  = isset( $tuning['chunk_delay'] ) ? absint( $tuning['chunk_delay'] ) : self::DEFAULT_CHUNK_DELAY;
-
-		/**
-		 * Filter the chunk delay (seconds) for batch fan-out.
-		 *
-		 * @param int    $delay   The resolved delay in seconds.
-		 * @param string $context Consumer context ('pipeline', 'task', or custom).
-		 */
-		return (int) apply_filters( 'datamachine_batch_chunk_delay', $delay, $context );
+		return isset( $tuning['chunk_delay'] ) ? absint( $tuning['chunk_delay'] ) : self::DEFAULT_CHUNK_DELAY;
 	}
 
 	/**
@@ -425,7 +418,7 @@ class BatchScheduler {
 
 		$offset      = null === $expected_offset ? (int) ( $state['offset'] ?? 0 ) : $expected_offset;
 		$chunk_size  = max( 1, (int) ( $parent_engine['batch_chunk_size'] ?? self::chunkSize( $context ) ) );
-		$lease       = (int) apply_filters( 'datamachine_batch_item_lease_seconds', BatchItems::DEFAULT_LEASE_SECONDS, $context );
+		$lease       = (int) BatchItems::DEFAULT_LEASE_SECONDS;
 		$rows        = $repository->claim_chunk(
 			$parent_job_id,
 			$offset,

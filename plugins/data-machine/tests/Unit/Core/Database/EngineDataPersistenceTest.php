@@ -21,7 +21,7 @@ class EngineDataPersistenceTest extends WP_UnitTestCase {
 	public function set_up(): void {
 		parent::set_up();
 		datamachine_test_prepare_site();
-		$this->budget_filter = static fn(): int => 8192;
+		$this->budget_filter = static fn( string $query ): string => 'SELECT @@SESSION.max_allowed_packet' === $query ? 'SELECT 10240' : $query;
 		$this->log_capture   = function ( string $level, string $message, array $context = array() ): void {
 			$this->logs[] = compact( 'level', 'message', 'context' );
 		};
@@ -29,13 +29,13 @@ class EngineDataPersistenceTest extends WP_UnitTestCase {
 			$this->queries[] = $query;
 			return $query;
 		};
-		add_filter( 'datamachine_engine_data_query_budget', $this->budget_filter );
+		add_filter( 'query', $this->budget_filter );
 		add_action( 'datamachine_log', $this->log_capture, 10, 3 );
 		add_filter( 'query', $this->query_capture );
 	}
 
 	public function tear_down(): void {
-		remove_filter( 'datamachine_engine_data_query_budget', $this->budget_filter );
+		remove_filter( 'query', $this->budget_filter );
 		remove_action( 'datamachine_log', $this->log_capture, 10 );
 		remove_filter( 'query', $this->query_capture );
 		parent::tear_down();
@@ -65,7 +65,7 @@ class EngineDataPersistenceTest extends WP_UnitTestCase {
 	}
 
 	public function test_missing_mysql_packet_limit_does_not_reject_engine_data_writes(): void {
-		remove_filter( 'datamachine_engine_data_query_budget', $this->budget_filter );
+		remove_filter( 'query', $this->budget_filter );
 		$packet_query = static function ( string $query ): string {
 			return str_contains( $query, '@@SESSION.max_allowed_packet' ) ? 'SELECT 0' : $query;
 		};
@@ -78,7 +78,7 @@ class EngineDataPersistenceTest extends WP_UnitTestCase {
 			$this->assertTrue( $jobs->store_engine_data( $job_id, array( 'payload' => str_repeat( 'x', 5000 ) ) ) );
 		} finally {
 			remove_filter( 'query', $packet_query );
-			add_filter( 'datamachine_engine_data_query_budget', $this->budget_filter );
+			add_filter( 'query', $this->budget_filter );
 		}
 	}
 

@@ -21,9 +21,13 @@ Alongside post text and taxonomy names, a venue name match can find events liste
 
 ### Search Fallback & Prelude
 
-Calendar search exposes two generic extension points, applied once in `CalendarAbilities::executeGetCalendarPage()` so the initial server render and the REST response behave the same:
+Calendar search tries normal WordPress text search and exact or prefix term-name matching first. Only if that finds no events under the active filters does it look for close venue, artist, and other event term names. For normalized searches of 5–64 characters, it allows one edit (two from 8 characters), including a single adjacent swap or a `light`/`lite` spelling variant. It compares whole words or adjacent word groups; event title matching is unchanged.
 
-- `data_machine_events_search_fallback_term_ids` resolves a search that matched zero events to `term_taxonomy_id`s. The query re-runs once matching events in those terms instead of the free text (other filters unchanged). When that finds events, the result is marked `fallback` and `data-machine-events-search-notice` renders above the results with "No exact matches, showing close results." (override with `data_machine_events_search_fallback_notice`).
+The fallback shares a cache of up to 5,000 used terms across searches, keyed by the searched taxonomies and the WordPress terms cache generation. The taxonomy budget is split evenly, taking lower term taxonomy IDs first. Terms beyond each share are still searchable by normal search, but not by typo fallback. Each fallback uses at most 200 term matches, capped by closeness and then usage; events still appear in calendar order.
+
+The initial server render and REST response use the same extension points:
+
+- `data_machine_events_search_fallback_term_ids` receives the built-in close `term_taxonomy_id`s and can replace them or return an empty array to disable fallback. The query re-runs once matching events in those terms instead of the free text (other filters unchanged). When that finds events, the result is marked `fallback` and `data-machine-events-search-notice` renders above the results with "No exact matches, showing close results." (override with `data_machine_events_search_fallback_notice`).
 - `data_machine_events_search_prelude` adds sanitized HTML for every non-empty search, rendered as `data-machine-events-search-prelude` above the results, or inside `data-machine-events-no-events` below "No events found." when nothing matched.
 
 See the [integration API](integration-api.md#calendar-block-filters) for signatures and `$context` keys.

@@ -121,10 +121,7 @@ class WordPressSettingsHandler {
 		 * @param int    $limit         Term option limit.
 		 * @param string $taxonomy_slug Taxonomy slug.
 		 */
-		$limit = (int) apply_filters( 'datamachine_taxonomy_term_option_limit', self::TAXONOMY_TERM_OPTION_LIMIT, $taxonomy_slug );
-		if ( $limit <= 0 ) {
-			return array();
-		}
+		$limit = self::TAXONOMY_TERM_OPTION_LIMIT;
 
 		$count = wp_count_terms(
 			array(

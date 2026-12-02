@@ -90,36 +90,45 @@ class PostMessageSlackAbility {
 		return PermissionHelper::can_manage();
 	}
 
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$logs    = array();
 		$channel = $input['channel'] ?? '';
 		$text    = $input['text'] ?? '';
 
 		if ( empty( $channel ) ) {
 			$logs[] = array( 'level' => 'error', 'message' => 'Channel is required.' );
-			return array(
-				'success' => false,
-				'error'   => 'Channel is required',
-				'logs'    => $logs,
+			return new \WP_Error(
+				'channel_required',
+				'Channel is required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		if ( empty( $text ) && empty( $input['blocks'] ) ) {
 			$logs[] = array( 'level' => 'error', 'message' => 'Message text or blocks are required.' );
-			return array(
-				'success' => false,
-				'error'   => 'Message text or blocks are required',
-				'logs'    => $logs,
+			return new \WP_Error(
+				'message_required',
+				'Message text or blocks are required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		$auth_provider = $this->get_auth_provider();
 		if ( ! $auth_provider ) {
 			$logs[] = array( 'level' => 'error', 'message' => 'Slack authentication not configured.' );
-			return array(
-				'success' => false,
-				'error'   => 'Slack authentication not configured',
-				'logs'    => $logs,
+			return new \WP_Error(
+				'slack_not_configured',
+				'Slack authentication not configured',
+				array(
+					'status' => 503,
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -154,10 +163,13 @@ class PostMessageSlackAbility {
 
 		if ( is_wp_error( $response ) ) {
 			$logs[] = array( 'level' => 'error', 'message' => $response->get_error_message() );
-			return array(
-				'success' => false,
-				'error'   => $response->get_error_message(),
-				'logs'    => $logs,
+			return new \WP_Error(
+				'message_required',
+				$response->get_error_message(),
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 

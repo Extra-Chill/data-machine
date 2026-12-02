@@ -684,7 +684,7 @@ class HetznerAbilities {
 		 *
 		 * @param float $hours Default 26.
 		 */
-		$threshold = (float) apply_filters( 'datamachine_hetzner_backup_stale_hours', (float) self::DEFAULT_STALE_HOURS );
+		$threshold = (float) (float) self::DEFAULT_STALE_HOURS;
 		if ( null !== $override && $override > 0 ) {
 			$threshold = $override;
 		}

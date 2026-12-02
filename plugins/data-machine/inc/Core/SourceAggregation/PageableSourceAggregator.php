@@ -34,7 +34,7 @@ class PageableSourceAggregator {
 		$group_by                = $this->normalizeStringList( $config['group_by'] ?? array() );
 		$sample_limit_per_bucket = max( 0, (int) ( $config['sample_limit_per_bucket'] ?? 3 ) );
 		$item_callback           = is_callable( $config['item_callback'] ?? null ) ? $config['item_callback'] : null;
-		$item_callback_result    = array(
+		$callback_counts         = array(
 			'attempted' => 0,
 			'succeeded' => 0,
 			'failed'    => 0,
@@ -98,11 +98,11 @@ class PageableSourceAggregator {
 
 				$this->aggregateItem( $item, $group_by, $groups, $samples, $sample_limit_per_bucket );
 				if ( null !== $item_callback ) {
-					++$item_callback_result['attempted'];
+					++$callback_counts['attempted'];
 					if ( false !== $item_callback( $item ) ) {
-						++$item_callback_result['succeeded'];
+						++$callback_counts['succeeded'];
 					} else {
-						++$item_callback_result['failed'];
+						++$callback_counts['failed'];
 					}
 				}
 				++$processed;
@@ -138,7 +138,7 @@ class PageableSourceAggregator {
 		);
 
 		if ( null !== $item_callback ) {
-			$result['item_callback'] = $item_callback_result;
+			$result['item_callback'] = $callback_counts;
 		}
 
 		return $result;

@@ -20,37 +20,37 @@ class SocialMessagesAbilityTest extends WP_UnitTestCase {
 	public function test_unsupported_provider_is_explicit(): void {
 		$result = $this->ability->execute( array( 'provider' => 'threads' ) );
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'threads', $result['data']['provider'] );
-		$this->assertSame( 'unsupported', $result['data']['status'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'threads', $result->get_error_data()['provider'] );
+		$this->assertSame( 'social_messages_unsupported', $result->get_error_code() );
 	}
 
 	public function test_missing_provider_is_explicitly_unsupported(): void {
 		$result = $this->ability->execute( array() );
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'unsupported', $result['data']['status'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'social_messages_unsupported', $result->get_error_code() );
 	}
 
 	public function test_unknown_action_is_rejected_by_the_contract(): void {
 		$result = $this->ability->execute( array( 'action' => 'recent_messages', 'provider' => 'instagram' ) );
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'invalid_action', $result['data']['status'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'social_messages_invalid_action', $result->get_error_code() );
 	}
 
 	public function test_send_without_recipient_or_message_is_invalid_input(): void {
 		$result = $this->ability->execute( array( 'action' => 'send', 'provider' => 'instagram' ) );
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'invalid_input', $result['data']['status'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'social_messages_invalid_input', $result->get_error_code() );
 	}
 
 	public function test_messages_action_requires_conversation_id(): void {
 		$result = $this->ability->execute( array( 'action' => 'messages', 'provider' => 'instagram' ) );
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'invalid_input', $result['data']['status'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'social_messages_invalid_input', $result->get_error_code() );
 	}
 
 	public function test_conversations_are_normalized_through_the_provider_contract(): void {

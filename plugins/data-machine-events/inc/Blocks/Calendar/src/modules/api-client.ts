@@ -210,8 +210,11 @@ export async function requestCalendarData(
 	params: URLSearchParams,
 	signal?: AbortSignal
 ): Promise< CalendarDataResponse > {
+	// Block rendering and Load More must use the same date pages as PHP.
+	const query = new URLSearchParams( params );
+	query.set( 'rank_exact_search', 'false' );
 	const response = await fetch(
-		`/wp-json/datamachine/v1/events/calendar?${ params.toString() }`,
+		`/wp-json/datamachine/v1/events/calendar?${ query.toString() }`,
 		{
 			signal,
 			headers: {

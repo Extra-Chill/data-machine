@@ -80,8 +80,8 @@ final class PlatformProvider {
 				if ( ! class_exists( $class ) ) {
 					$missing[] = $class;
 				}
-			} catch ( \Throwable $throwable ) {
-				$this->fail( 'core', $throwable );
+			} catch ( \Throwable ) {
+				$this->fail( 'core' );
 				return;
 			}
 		}
@@ -99,8 +99,8 @@ final class PlatformProvider {
 			$this->availability['available']          = true;
 			$this->availability['state']              = 'registered';
 			$this->availability['components']['core'] = 'registered';
-		} catch ( \Throwable $throwable ) {
-			$this->fail( 'core', $throwable );
+		} catch ( \Throwable ) {
+			$this->fail( 'core' );
 		}
 	}
 
@@ -148,17 +148,15 @@ final class PlatformProvider {
 		try {
 			$result = $callback();
 			$this->availability['components'][ $component ] = false === $result ? 'unavailable' : 'registered';
-		} catch ( \Throwable $throwable ) {
-			$this->fail( $component, $throwable );
+		} catch ( \Throwable ) {
+			$this->fail( $component );
 		}
 	}
 
-	private function fail( string $component, \Throwable $throwable ): void {
+	private function fail( string $component ): void {
 		$this->availability['available']                = false;
 		$this->availability['state']                    = 'failed';
 		$this->availability['reason']                   = $component . '_registration_failed';
 		$this->availability['components'][ $component ] = 'failed';
-
-		do_action( 'datamachine_socials_platform_bootstrap_failed', $this->id, $component, $throwable );
 	}
 }

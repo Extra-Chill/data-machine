@@ -69,9 +69,9 @@ final class ReconcileTerminalAccountingAbility {
 	 * each stage using terminal_accounting_owner, including on retries.
 	 *
 	 * @param array $input Optional limit and dry_run.
-	 * @return array The summary and per-job outcomes.
+	 * @return array|\WP_Error The summary and per-job outcomes, or a reconciliation error.
 	 */
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$dry_run = ! empty( $input['dry_run'] );
 		$limit   = max( 1, min( self::MAX_LIMIT, (int) ( $input['limit'] ?? self::DEFAULT_LIMIT ) ) );
 		$jobs_db = new Jobs();
@@ -122,12 +122,16 @@ final class ReconcileTerminalAccountingAbility {
 			);
 		}
 
-		return array(
-			'success'        => 0 === $summary['failed'],
+		$report = array(
 			'dry_run'        => $dry_run,
 			'complete_state' => Jobs::TERMINAL_ACCOUNTING_COMPLETE,
 			'summary'        => $summary,
 			'jobs'           => $items,
 		);
+		if ( $summary['failed'] > 0 ) {
+			return new \WP_Error( 'terminal_accounting_reconciliation_failed', 'One or more terminal jobs could not be reconciled.', array( 'status' => 500 ) + $report );
+		}
+
+		return array( 'success' => true ) + $report;
 	}
 }

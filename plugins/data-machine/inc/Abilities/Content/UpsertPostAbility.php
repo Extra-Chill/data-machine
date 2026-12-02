@@ -436,7 +436,7 @@ class UpsertPostAbility {
 			);
 		}
 
-		return self::callback_result( self::execute_resolved_write( $write_context, (int) $existing_id ) );
+		return self::execute_resolved_write( $write_context, (int) $existing_id );
 	}
 
 	/**
@@ -603,23 +603,13 @@ class UpsertPostAbility {
 		if ( $explicit_post_id <= 0 && '' !== $slug ) {
 			$slug_fallback_id = self::resolve_existing_post( 0, $slug, $parent_id, $post_type );
 			if ( is_wp_error( $slug_fallback_id ) ) {
-				return self::callback_result( array(
-					'success'    => false,
-					'error'      => $slug_fallback_id->get_error_message(),
-					'error_code' => $slug_fallback_id->get_error_code(),
-					'error_data' => $slug_fallback_id->get_error_data(),
-				) );
+				return new \WP_Error( $slug_fallback_id->get_error_code(), $slug_fallback_id->get_error_message(), (array) $slug_fallback_id->get_error_data() + array( 'status' => 500 ) );
 			}
 		}
 
 		$identity = PostIdentityReservations::normalize_identity( $post_type, $identity_meta );
 		if ( is_wp_error( $identity ) ) {
-			return self::callback_result( array(
-				'success'    => false,
-				'error'      => $identity->get_error_message(),
-				'error_code' => $identity->get_error_code(),
-				'error_data' => $identity->get_error_data(),
-			) );
+			return new \WP_Error( $identity->get_error_code(), $identity->get_error_message(), (array) $identity->get_error_data() + array( 'status' => 400 ) );
 		}
 
 		$shell = array(
@@ -634,12 +624,7 @@ class UpsertPostAbility {
 		$reservations = new PostIdentityReservations();
 		$locked       = $reservations->acquire_lock( $identity['identity_hash'] );
 		if ( is_wp_error( $locked ) ) {
-			return self::callback_result( array(
-				'success'    => false,
-				'error'      => $locked->get_error_message(),
-				'error_code' => $locked->get_error_code(),
-				'error_data' => $locked->get_error_data(),
-			) );
+			return new \WP_Error( $locked->get_error_code(), $locked->get_error_message(), (array) $locked->get_error_data() + array( 'status' => 503 ) );
 		}
 
 		$result   = array();
@@ -653,12 +638,7 @@ class UpsertPostAbility {
 				$shell
 			);
 			if ( is_wp_error( $reservation ) ) {
-				$result = array(
-					'success'    => false,
-					'error'      => $reservation->get_error_message(),
-					'error_code' => $reservation->get_error_code(),
-					'error_data' => $reservation->get_error_data(),
-				);
+				$result = new \WP_Error( $reservation->get_error_code(), $reservation->get_error_message(), (array) $reservation->get_error_data() + array( 'status' => 500 ) );
 			} else {
 				do_action( 'datamachine_upsert_post_identity_before_population', (int) $reservation['post_id'] );
 
@@ -671,11 +651,13 @@ class UpsertPostAbility {
 				// Diagnostic persistence must not replace the retryable ability result.
 				unset( $diagnostic_exception );
 			}
-			$result = array(
-				'success'    => false,
-				'error'      => 'Post identity population failed unexpectedly; retry is required.',
-				'error_code' => 'identity_population_exception',
-				'error_data' => array( 'retryable' => true ),
+			$result = new \WP_Error(
+				'identity_population_exception',
+				'Post identity population failed unexpectedly; retry is required.',
+				array(
+					'status'    => 500,
+					'retryable' => true,
+				)
 			);
 		} finally {
 			try {
@@ -686,38 +668,17 @@ class UpsertPostAbility {
 		}
 
 		if ( ! $released ) {
-			return self::callback_result( array(
-				'success'    => false,
-				'error'      => 'Post identity lock release is uncertain; retry is required.',
-				'error_code' => 'identity_lock_release_uncertain',
-				'error_data' => array( 'retryable' => true ),
-			) );
+			return new \WP_Error(
+				'identity_lock_release_uncertain',
+				'Post identity lock release is uncertain; retry is required.',
+				array(
+					'status'    => 500,
+					'retryable' => true,
+				)
+			);
 		}
 
-		return self::callback_result( $result );
-	}
-
-	/** Convert legacy private write failures at the registered callback boundary. */
-	private static function callback_result( $result ): array|\WP_Error {
-		if ( is_wp_error( $result ) ) {
-			return $result;
-		}
-		if ( ! is_array( $result ) ) {
-			return new \WP_Error( 'upsert_post_invalid_result', 'Upsert post returned an invalid result.', array( 'status' => 500 ) );
-		}
-		if ( ! empty( $result['success'] ) ) {
-			return $result;
-		}
-
-		$data           = is_array( $result['error_data'] ?? null ) ? $result['error_data'] : array();
-		$data['status'] = $data['status'] ?? 500;
-		foreach ( $result as $key => $value ) {
-			if ( ! in_array( $key, array( 'success', 'error', 'message', 'error_code', 'error_data' ), true ) ) {
-				$data[ $key ] = $value;
-			}
-		}
-
-		return new \WP_Error( (string) ( $result['error_code'] ?? 'upsert_post_failed' ), (string) ( $result['error'] ?? 'Upsert post failed.' ), $data );
+		return $result;
 	}
 
 	/**
@@ -734,7 +695,7 @@ class UpsertPostAbility {
 		int $existing_id,
 		?array $reservation = null,
 		?PostIdentityReservations $reservations = null
-	): array {
+	): array|\WP_Error {
 		$post_type         = $context['post_type'];
 		$title             = $context['title'];
 		$stored_content    = $context['stored_content'];
@@ -759,12 +720,7 @@ class UpsertPostAbility {
 		if ( $existing_id > 0 && ! $is_own_allocation ) {
 			$authorized = self::authorize_existing_post( $existing_id, $post_status );
 			if ( is_wp_error( $authorized ) ) {
-				return array(
-					'success'    => false,
-					'error'      => $authorized->get_error_message(),
-					'error_code' => $authorized->get_error_code(),
-					'error_data' => $authorized->get_error_data(),
-				);
+				return $authorized;
 			}
 		}
 
@@ -783,11 +739,7 @@ class UpsertPostAbility {
 				if ( $has_reservation ) {
 					$completed = $reservations->mark_complete( $reservation['identity'], $existing_id );
 					if ( is_wp_error( $completed ) ) {
-						return array(
-							'success'    => false,
-							'error'      => $completed->get_error_message(),
-							'error_code' => $completed->get_error_code(),
-						);
+						return new \WP_Error( $completed->get_error_code(), $completed->get_error_message(), (array) $completed->get_error_data() + array( 'status' => 500 ) );
 					}
 				}
 				$post_title = $post instanceof \WP_Post ? $post->post_title : $title;
@@ -805,11 +757,7 @@ class UpsertPostAbility {
 		if ( $post instanceof \WP_Post && 'trash' === $post->post_status && 'trash' !== $post_status ) {
 			$untrashed = wp_untrash_post( $existing_id );
 			if ( ! $untrashed || 'trash' === get_post_status( $existing_id ) ) {
-				return array(
-					'success'    => false,
-					'error'      => 'Post could not be restored from the Trash.',
-					'error_code' => 'post_untrash_failed',
-				);
+				return new \WP_Error( 'post_untrash_failed', 'Post could not be restored from the Trash.', array( 'status' => 500 ) );
 			}
 		}
 
@@ -915,10 +863,7 @@ class UpsertPostAbility {
 			if ( $has_reservation ) {
 				$reservations->record_error( $reservation['identity']['identity_hash'], (string) $id->get_error_code() );
 			}
-			return array(
-				'success' => false,
-				'error'   => $id->get_error_message(),
-			);
+			return new \WP_Error( 'post_write_failed', $id->get_error_message(), array( 'status' => 500 ) );
 		}
 
 		// Assign taxonomies.
@@ -959,11 +904,7 @@ class UpsertPostAbility {
 		if ( $has_reservation ) {
 			$completed = $reservations->mark_complete( $reservation['identity'], (int) $id );
 			if ( is_wp_error( $completed ) ) {
-				return array(
-					'success'    => false,
-					'error'      => $completed->get_error_message(),
-					'error_code' => $completed->get_error_code(),
-				);
+				return new \WP_Error( $completed->get_error_code(), $completed->get_error_message(), (array) $completed->get_error_data() + array( 'status' => 500 ) );
 			}
 		}
 

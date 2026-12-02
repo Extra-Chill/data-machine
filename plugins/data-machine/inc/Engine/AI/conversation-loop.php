@@ -1252,7 +1252,6 @@ function datamachine_build_provider_turn_adapter(
 				$ai_content,
 				array( 'type' => 'text' )
 			);
-			do_action( 'datamachine_ai_response_received', $mode, $messages_with_response, $loop_payload );
 		}
 
 		if ( ! empty( $tool_calls ) ) {
@@ -1501,7 +1500,6 @@ function datamachine_fulfill_runtime_tool_call(
 			)
 		)
 	);
-	do_action( 'datamachine_runtime_tool_call', $request, $payload );
 
 	try {
 		$result = apply_filters( 'datamachine_runtime_tool_result', null, $request, $payload );
@@ -1636,7 +1634,6 @@ function datamachine_record_completion_nudge(
 	);
 
 	datamachine_emit_loop_event( $event_sink, 'completion_nudge_added', $event_payload );
-	do_action( 'datamachine_ai_completion_nudge_added', $mode, $messages, $loop_payload, $event_payload );
 
 	$job_id = (int) ( $loop_payload['job_id'] ?? 0 );
 	if ( $job_id > 0 && function_exists( '\datamachine_merge_engine_data' ) ) {

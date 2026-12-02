@@ -82,26 +82,32 @@ class FetchMessagesDiscordAbility {
 		return PermissionHelper::can_manage();
 	}
 
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$logs       = array();
 		$channel_id = $input['channel_id'] ?? '';
 
 		if ( empty( $channel_id ) ) {
 			$logs[] = array( 'level' => 'error', 'message' => 'Channel ID is required.' );
-			return array(
-				'success' => false,
-				'error'   => 'Channel ID is required',
-				'logs'    => $logs,
+			return new \WP_Error(
+				'channel_required',
+				'Channel ID is required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		$auth_provider = $this->get_auth_provider();
 		if ( ! $auth_provider ) {
 			$logs[] = array( 'level' => 'error', 'message' => 'Discord authentication not configured.' );
-			return array(
-				'success' => false,
-				'error'   => 'Discord authentication not configured',
-				'logs'    => $logs,
+			return new \WP_Error(
+				'discord_not_configured',
+				'Discord authentication not configured',
+				array(
+					'status' => 503,
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -131,10 +137,13 @@ class FetchMessagesDiscordAbility {
 
 		if ( is_wp_error( $response ) ) {
 			$logs[] = array( 'level' => 'error', 'message' => $response->get_error_message() );
-			return array(
-				'success' => false,
-				'error'   => $response->get_error_message(),
-				'logs'    => $logs,
+			return new \WP_Error(
+				'message_required',
+				$response->get_error_message(),
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 

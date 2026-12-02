@@ -2,6 +2,26 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.106.0] - 2026-12-02
+
+### Changed
+- abilities return a payload or WP_Error
+
+## [0.105.0] - 2026-12-02
+
+### Changed
+- prune zero-consumer and test-only datamachine hooks
+
+## [0.104.0] - 2026-12-02
+
+### Added
+- rank exact artist/venue matches first in calendar search
+
+## [0.103.5] - 2026-12-02
+
+### Fixed
+- recover calendar searches from term-name typos
+
 ## [0.103.4] - 2026-12-02
 
 ### Fixed

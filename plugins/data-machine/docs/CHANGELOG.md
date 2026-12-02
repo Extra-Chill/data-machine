@@ -2,6 +2,16 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.221.0] - 2026-12-02
+
+### Changed
+- abilities return a payload or WP_Error
+
+## [0.220.0] - 2026-12-02
+
+### Changed
+- prune zero-consumer and test-only datamachine hooks
+
 ## [0.219.4] - 2026-12-02
 
 ### Changed

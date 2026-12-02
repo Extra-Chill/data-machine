@@ -122,8 +122,8 @@ class SystemCommand extends BaseCommand {
 		$types     = array_map( 'trim', explode( ',', $types_raw ) );
 		$result    = AbilityRunner::execute( 'datamachine/system-health-check', array( 'types' => $types ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Health check failed.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -425,13 +425,8 @@ class SystemCommand extends BaseCommand {
 			'task_params' => $params,
 		) );
 
-		if ( ! $result['success'] ) {
-			if ( 'json' === $format ) {
-				WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
-				return;
-			}
-
-			WP_CLI::error( $result['error'] ?? $result['message'] ?? 'Failed to run task.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -454,23 +449,11 @@ class SystemCommand extends BaseCommand {
 		WP_CLI::success( $result['message'] );
 		if ( isset( $result['drain'] ) ) {
 			$drain = $result['drain'];
-			if ( ! empty( $drain['success'] ) ) {
-				WP_CLI::success(
-					sprintf(
-						'Job #%d drained to %s.',
-						(int) ( $drain['job_id'] ?? 0 ),
-						(string) ( $drain['terminal_state'] ?? 'terminal' )
-					)
-				);
+			if ( is_wp_error( $drain ) ) {
+				WP_CLI::error( $drain->get_error_message() );
 				return;
 			}
-
-			WP_CLI::error(
-				$drain['error'] ?? sprintf(
-					'Job #%d did not reach a terminal state before the wait budget was exhausted.',
-					(int) ( $drain['job_id'] ?? 0 )
-				)
-			);
+			WP_CLI::success( sprintf( 'Job #%d drained to %s.', (int) $drain['job_id'], $drain['terminal_state'] ) );
 		}
 	}
 

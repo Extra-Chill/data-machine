@@ -21,7 +21,6 @@
 
 namespace DataMachineEvents\Steps\Upsert\Events;
 
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\PluginSettings;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
@@ -640,24 +639,12 @@ class EventUpsert extends UpsertHandler {
 					'action'  => 'no_change',
 				)
 				: TextNormalization::with_kses_suspended(
-					static fn(): array => AbilityResult::normalize( $ability->execute( $upsert_input ) )
+					static fn() => $ability->execute( $upsert_input )
 				);
 
-			if ( empty( $result['success'] ) ) {
-				$error_data = $result['error_data'] ?? $result['wp_error_data'] ?? array();
-				$error_data = is_array( $error_data ) ? $error_data : array();
-				foreach ( array( 'status', 'retryable', 'transient', 'rule', 'cause' ) as $field ) {
-					if ( array_key_exists( $field, $result ) ) {
-						$error_data[ $field ] = $result[ $field ];
-					}
-				}
-				$error_data['status'] = (int) ( $error_data['status'] ?? ( ! empty( $error_data['retryable'] ) || ! empty( $error_data['transient'] ) ? 503 : 400 ) );
-				$lifecycle_result     = new \WP_Error(
-					(string) ( $result['error_code'] ?? $result['wp_error_code'] ?? 'event_upsert_persistence_failed' ),
-					(string) ( $result['error'] ?? 'Event upsert failed' ),
-					$error_data
-				);
-				return $this->lifecycleErrorResponse( $lifecycle_result, $title );
+			if ( is_wp_error( $result ) ) {
+				$lifecycle_result = $result;
+				return $this->lifecycleErrorResponse( $result, $title );
 			}
 
 			$post_id = (int) $result['post_id'];

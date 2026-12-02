@@ -158,24 +158,23 @@ $assert(
 	)
 );
 
-$GLOBALS['datamachine_execute_step_result'] = array(
-	'success' => false,
-	'outcome' => 'terminal_transition_failed',
-	'reason'  => 'terminal_transition_failed',
+$GLOBALS['datamachine_execute_step_result'] = new WP_Error(
+	'terminal_transition_failed',
+	'Step routing could not be committed.',
+	array(
+		'status'    => 500,
+		'retryable' => true,
+	)
 );
 $terminal_failure_surfaced = false;
 try {
 	datamachine_execute_step_action( 2930, 'handler_step' );
 } catch ( RuntimeException $exception ) {
-	$terminal_failure_surfaced = 'Data Machine terminal transition failed.' === $exception->getMessage();
+	$terminal_failure_surfaced = 'Step routing could not be committed.' === $exception->getMessage();
 }
 $assert( 'terminal commit failure keeps the scheduler action failed and recoverable', $terminal_failure_surfaced );
 
-$GLOBALS['datamachine_execute_step_result'] = array(
-	'success'          => false,
-	'stale_generation' => true,
-	'outcome'          => 'stale_generation',
-);
+$GLOBALS['datamachine_execute_step_result'] = new WP_Error( 'stale_step_generation', 'Stale generation.', array( 'status' => 409 ) );
 $stale_generation_noop = true;
 try {
 	datamachine_execute_step_action( 2930, 'handler_step' );

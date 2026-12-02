@@ -63,20 +63,6 @@ class ConversationCompactionSummarizer {
 			$resolved = PluginSettings::resolveModelForAgentMode( $agent_id, self::SUMMARY_MODE );
 		}
 
-		/**
-		 * Filter the provider/model used for conversation compaction summaries.
-		 *
-		 * @param array{provider:string,model:string} $resolved Resolved provider/model.
-		 * @param array<string,mixed>                 $loop_payload Cleaned loop payload.
-		 * @param array<string,mixed>                 $policy   Resolved compaction policy.
-		 */
-		$resolved = apply_filters(
-			'datamachine_conversation_compaction_summary_model',
-			$resolved,
-			$loop_payload,
-			$policy
-		);
-
 		return array(
 			'provider' => (string) ( $resolved['provider'] ?? '' ),
 			'model'    => (string) ( $resolved['model'] ?? '' ),

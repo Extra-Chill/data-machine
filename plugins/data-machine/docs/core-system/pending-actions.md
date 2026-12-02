@@ -2,7 +2,7 @@
 
 Data Machine implements the Agents API pending-action approval storage contract with WordPress-backed durable storage.
 
-Pending actions are approval and audit records. Normal runtime requires the durable `datamachine_pending_actions` table; if database access is unavailable, store/resolution operations fail closed and emit `datamachine_pending_action_store_unavailable`. The transient store path is reserved for pure-PHP smoke tests or explicit pre-table boot by defining `DATAMACHINE_PENDING_ACTION_TRANSIENT_FALLBACK`.
+Pending actions are approval and audit records. Normal runtime requires the durable `datamachine_pending_actions` table; if database access is unavailable, store/resolution operations fail closed. The transient store path is reserved for pure-PHP smoke tests or explicit pre-table boot by defining `DATAMACHINE_PENDING_ACTION_TRANSIENT_FALLBACK`.
 
 Resolution atomically claims a row as `pending -> applying -> accepted|rejected|failed`. Accepted handlers receive an `authorization_receipt` in resolver context (or as the third argument for callable compatibility handlers). Mutators must consume that receipt before mutation, not merely validate it. See [Staging and authorization](#staging-and-authorization) for the binding and single-use requirements.
 
@@ -41,7 +41,7 @@ record yourself. Source:
 | `apply_input` | Non-empty, self-contained array replayed to the apply handler. Recheck domain constraints at apply time. |
 | `preview_data` | Optional array shown as `payload.preview`; defaults to an empty array. |
 | `ttl` | Optional integer lifetime in seconds, forwarded to the store. |
-| `resolver_grants` | Optional array of explicit resolver grants, filtered by `datamachine_pending_action_resolver_grants` and stored with the action. |
+| `resolver_grants` | Optional array of explicit resolver grants and stored with the action. |
 
 Other supported arguments include `agent_id`, `user_id` (defaults to the current
 user), `context`, `metadata`, `action_id`, `expires_at`, and `authorization`.
@@ -241,7 +241,6 @@ Real implementations to compare (paths relative to the workspace):
 
 `PendingActionStore` dispatches registered `WP_Agent_Pending_Action_Observer` instances after durable lifecycle transitions complete. Data Machine registers a default WordPress adapter with these hooks:
 
-- `datamachine_pending_action_stored( WP_Agent_Pending_Action $action )`
 - `datamachine_pending_action_resolved( WP_Agent_Pending_Action $action, WP_Agent_Approval_Decision $decision, string $resolver )`
 - `datamachine_pending_action_expired( WP_Agent_Pending_Action $action )`
 

@@ -16,7 +16,6 @@ defined( 'ABSPATH' ) || exit;
 final class WordPressActionDispatchObserver implements WP_Agent_Pending_Action_Observer {
 
 	public function on_stored( WP_Agent_Pending_Action $action ): void {
-		do_action( 'datamachine_pending_action_stored', $action );
 	}
 
 	public function on_resolved( WP_Agent_Pending_Action $action, WP_Agent_Approval_Decision $decision, string $resolver ): void {

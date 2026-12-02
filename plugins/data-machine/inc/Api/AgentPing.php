@@ -234,13 +234,6 @@ class AgentPing {
 		set_transient( "datamachine_agent_ping_cb_{$callback_id}", $callback_data, 15 * MINUTE_IN_SECONDS );
 
 		// Trigger action for job processing.
-		do_action(
-			'datamachine_agent_ping_confirmed',
-			$callback_data['job_id'] ?? null,
-			$callback_data['flow_step_id'] ?? null,
-			$status,
-			$callback_data
-		);
 
 		// Log confirmation.
 		do_action(

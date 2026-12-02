@@ -117,9 +117,9 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 	 * platform abilities; this layer owns only aggregation and normalization.
 	 *
 	 * @param array $input Ability input.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$provider = sanitize_key( $input['provider'] ?? '' );
 
 		if ( ! isset( self::PROVIDERS[ $provider ] ) ) {
@@ -138,7 +138,7 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 		}
 	}
 
-	private function listConversations( string $provider, array $input ): array {
+	private function listConversations( string $provider, array $input ): array|\WP_Error {
 		$base = array(
 			'provider'      => $provider,
 			'conversations' => array(),
@@ -150,7 +150,7 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 
 		$ability = $this->getProviderAbility( $provider, 'read' );
 		if ( ! $ability ) {
-			return $this->failure( $provider, 'provider_error', 'The provider read ability is not available.', $base );
+			return $this->failure( $provider, 'provider_unavailable', 'The provider read ability is not available.', $base );
 		}
 
 		$payload = array(
@@ -168,11 +168,7 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 		if ( is_wp_error( $result ) || empty( $result['success'] ) ) {
 			$base['status'] = 'provider_error';
 			$base['error']  = $this->errorMessage( $result, 'Provider conversations read failed.' );
-			return array(
-				'success' => false,
-				'data'    => $base,
-				'error'   => $base['error'],
-			);
+			return $this->failure( $provider, 'provider_error', $base['error'], $base );
 		}
 
 		foreach ( $result['data']['conversations'] ?? array() as $conversation ) {
@@ -195,7 +191,7 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 		);
 	}
 
-	private function listMessages( string $provider, array $input ): array {
+	private function listMessages( string $provider, array $input ): array|\WP_Error {
 		$conversation_id = sanitize_text_field( (string) ( $input['conversation_id'] ?? '' ) );
 		if ( '' === $conversation_id ) {
 			return $this->failure( $provider, 'invalid_input', 'conversation_id is required for the messages action.' );
@@ -211,7 +207,7 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 
 		$ability = $this->getProviderAbility( $provider, 'read' );
 		if ( ! $ability ) {
-			return $this->failure( $provider, 'provider_error', 'The provider read ability is not available.', $base );
+			return $this->failure( $provider, 'provider_unavailable', 'The provider read ability is not available.', $base );
 		}
 
 		$result = $ability->execute( array(
@@ -221,11 +217,7 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 		if ( is_wp_error( $result ) || empty( $result['success'] ) ) {
 			$base['status'] = 'provider_error';
 			$base['error']  = $this->errorMessage( $result, 'Provider messages read failed.' );
-			return array(
-				'success' => false,
-				'data'    => $base,
-				'error'   => $base['error'],
-			);
+			return $this->failure( $provider, 'provider_error', $base['error'], $base );
 		}
 
 		foreach ( $result['data']['messages'] ?? array() as $message ) {
@@ -242,7 +234,7 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 		);
 	}
 
-	private function sendMessage( string $provider, array $input ): array {
+	private function sendMessage( string $provider, array $input ): array|\WP_Error {
 		$recipient_id = sanitize_text_field( (string) ( $input['recipient_id'] ?? '' ) );
 		$message      = trim( (string) ( $input['message'] ?? '' ) );
 
@@ -273,11 +265,7 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 		if ( is_wp_error( $result ) || empty( $result['success'] ) ) {
 			$base['status'] = 'provider_error';
 			$base['error']  = $this->errorMessage( $result, 'Provider message send failed.' );
-			return array(
-				'success' => false,
-				'data'    => $base,
-				'error'   => $base['error'],
-			);
+			return $this->failure( $provider, 'provider_error', $base['error'], $base );
 		}
 
 		$base['result'] = $result['data'] ?? array();
@@ -369,20 +357,14 @@ class SocialMessagesAbility extends AbstractSocialAbility {
 		return wp_get_ability( $slug );
 	}
 
-	private function failure( string $provider, string $status, string $error, array $base = array() ): array {
-		$data = array_merge(
+	private function failure( string $provider, string $code, string $error, array $base = array() ): \WP_Error {
+		return new \WP_Error(
+			'social_messages_' . $code,
+			$error,
 			array(
 				'provider' => $provider,
-				'status'   => $status,
-			),
-			$base,
-			array( 'error' => $error )
-		);
-
-		return array(
-			'success' => false,
-			'data'    => $data,
-			'error'   => $error,
+				'status'   => 'provider_unavailable' === $code ? 503 : ( 'provider_error' === $code ? 502 : 400 ),
+			) + $base
 		);
 	}
 }

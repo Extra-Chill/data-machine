@@ -28,18 +28,11 @@ Fires for a new user or audience/principal grant and for role changes.
 and the string WordPress user ID. Other principals use their stored normalized
 identifiers. Context contains `agent_slug` (null if the agent is unavailable).
 
-### `datamachine_agent_access_revoked`
-
-Arguments: `(int|string $agent_id, string $principal_type, string $principal_id,
-array $context)`. Fires only when a grant was actually deleted. Principal and
-context conventions match the granted action.
-
-### `datamachine_chat_identity_linked` / `datamachine_chat_identity_unlinked`
+### `datamachine_chat_identity_linked`
 
 Arguments: `(int $user_id, string $platform, string $actor_id, array $context)`.
 Platform and actor ID are normalized storage values; context is currently empty.
-Link fires only for a newly persisted identity, not a repeated link. Unlink fires
-once per removed actor, including when all identities on a platform are removed.
+Fires only for a newly persisted identity, not a repeated link.
 
 Listeners should use the role/previous-role and principal type to decide whether
 a grant represents onboarding; these actions impose no integration policy.
@@ -126,27 +119,6 @@ do_action('datamachine_mark_item_processed', $flow_step_id, 'wordpress_local', $
 - Creates unique constraint on flow_step_id + source_type + item_identifier
 
 ## Job Management Actions
-
-### `datamachine_update_job_status`
-
-**Purpose**: Update job execution status
-
-**Abilities Integration**: Handled by `datamachine/retry-job` and `datamachine/fail-job` abilities.
-
-**Parameters**:
-- `$job_id` (string) - Job identifier
-- `$status` (string) - New status ('pending', 'processing', 'completed', 'failed', 'completed_no_items', 'agent_skipped' or compound `agent_skipped - {reason}`)
-- `$message` (string, optional) - Status message
-
-**Usage**:
-```php
-// Abilities API
-$ability = wp_get_ability( 'datamachine/retry-job' );
-$ability->execute( [ 'job_id' => $job_id ] );
-
-// Action Hook (for extensibility)
-do_action('datamachine_update_job_status', $job_id, 'completed', 'Pipeline executed successfully');
-```
 
 ### `datamachine_fail_job`
 

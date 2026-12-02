@@ -69,8 +69,8 @@ class GoogleSheetsFetch extends FetchHandler {
 			)
 		);
 
-		if ( empty( $result['success'] ) ) {
-			$context->log( 'error', 'GoogleSheets: ' . ( $result['error'] ?? 'Unknown error' ) );
+		if ( is_wp_error( $result ) ) {
+			$context->log( 'error', 'GoogleSheets: ' . $result->get_error_message() );
 			return array();
 		}
 

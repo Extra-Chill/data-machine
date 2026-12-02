@@ -17,14 +17,18 @@ use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\UniversalWebScraperS
 class TitleVenuePrefixesTest extends \WP_UnitTestCase {
 
 	public function test_ics_prefixes_are_normalized_before_payload_creation(): void {
-		$default = self::factory()->term->create( array(
-'taxonomy' => 'venue',
-'name'     => 'Fixture Pavilion'
-) );
-		$room    = self::factory()->term->create( array(
-'taxonomy' => 'venue',
-'name'     => 'Fixture Annex'
-) );
+		$default = self::factory()->term->create(
+			array(
+				'taxonomy' => 'venue',
+				'name'     => 'Fixture Pavilion',
+			)
+		);
+		$room    = self::factory()->term->create(
+			array(
+				'taxonomy' => 'venue',
+				'name'     => 'Fixture Annex',
+			)
+		);
 		$fixture = file_get_contents( dirname( __DIR__ ) . '/Fixtures/title-venue-prefixes.ics' );
 		foreach ( array( '20990501', '20990502', '20990503' ) as $i => $date ) {
 			$fixture = str_replace( $date, gmdate( 'Ymd', strtotime( '+' . ( $i + 1 ) . ' days' ) ), $fixture );
@@ -56,14 +60,17 @@ class TitleVenuePrefixesTest extends \WP_UnitTestCase {
 	public function test_name_mapping_and_inferred_performer_cleanup(): void {
 		$venue  = self::factory()->term->create( array( 'taxonomy' => 'venue' ) );
 		$config = array(
-'venue'                => $venue,
-'title_venue_prefixes' => 'Side Room => Fixture Concert Hall'
-);
-		$event  = TitleVenuePrefixNormalizer::normalize( array(
-'title'     => 'Side Room: Band',
-'performer' => 'Side Room',
-'artist'    => 'Side Room: Band'
-), $config );
+			'venue'                => $venue,
+			'title_venue_prefixes' => 'Side Room => Fixture Concert Hall',
+		);
+		$event  = TitleVenuePrefixNormalizer::normalize(
+			array(
+				'title'     => 'Side Room: Band',
+				'performer' => 'Side Room',
+				'artist'    => 'Side Room: Band',
+			),
+			$config
+		);
 		$this->assertSame( 'Band', $event['title'] );
 		$this->assertSame( '', $event['performer'] );
 		$this->assertSame( 'Band', $event['artist'] );
@@ -72,10 +79,12 @@ class TitleVenuePrefixesTest extends \WP_UnitTestCase {
 	}
 
 	public function test_room_prefix_and_suffix_keep_the_flow_venue_in_the_packet(): void {
-		$venue     = self::factory()->term->create_and_get( array(
-'taxonomy' => 'venue',
-'name'     => 'Fixture Pavilion'
-) );
+		$venue     = self::factory()->term->create_and_get(
+			array(
+				'taxonomy' => 'venue',
+				'name'     => 'Fixture Pavilion',
+			)
+		);
 		$config    = array(
 			'venue'                => $venue->term_id,
 			'title_venue_prefixes' => 'Upper Stage => room:Gallery Stage',

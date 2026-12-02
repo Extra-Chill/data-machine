@@ -552,91 +552,12 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 		}
 	}
 
-	/**
-	 * @dataProvider terminal_accounting_interruption_boundaries
-	 */
-	public function test_terminal_accounting_replays_from_every_post_commit_boundary( string $boundary ): void {
-		$job_id = $this->db_jobs->create_job( array( 'label' => 'Terminal accounting ' . $boundary ) );
-		$this->assertIsInt( $job_id );
-		$this->assertTrue( $this->db_jobs->start_job( $job_id ) );
-
-		$committed_hooks = 0;
-		$complete_hooks  = 0;
-		$committed       = static function ( int $hook_job_id ) use ( $job_id, &$committed_hooks ): void {
-			if ( $job_id === $hook_job_id ) {
-				++$committed_hooks;
-			}
-		};
-		$complete        = static function ( int $hook_job_id ) use ( $job_id, &$complete_hooks ): void {
-			if ( $job_id === $hook_job_id ) {
-				++$complete_hooks;
-			}
-		};
-		$interrupted     = false;
-		$interrupt       = static function ( bool $should_interrupt, string $current_boundary, int $filtered_job_id ) use ( $boundary, $job_id, &$interrupted ): bool {
-			if ( ! $interrupted && $job_id === $filtered_job_id && $boundary === $current_boundary ) {
-				$interrupted = true;
-				return true;
-			}
-			return $should_interrupt;
-		};
-
-		add_action( 'datamachine_job_terminal_committed', $committed, 10, 1 );
-		add_action( 'datamachine_job_complete', $complete, 10, 1 );
-		add_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10, 3 );
-		try {
-			try {
-				$this->db_jobs->complete_job( $job_id, JobStatus::COMPLETED );
-				$this->fail( 'Expected terminal accounting interruption.' );
-			} catch ( \RuntimeException $exception ) {
-				$this->assertSame( 'Terminal accounting interrupted at ' . $boundary, $exception->getMessage() );
-			}
-		} finally {
-			remove_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10 );
-		}
-
-		try {
-			$job = $this->db_jobs->get_job( $job_id );
-			$this->assertSame( JobStatus::COMPLETED, $job['status'] );
-			if ( Jobs::TERMINAL_ACCOUNTING_COMPLETE !== (int) $job['terminal_accounting_state'] ) {
-				$this->expireTerminalAccountingLease( $job_id );
-			}
-			StepLifecycleHandler::handleTerminalRollback( $job_id );
-
-			$replayed = ( new Jobs() )->reconcile_terminal_accounting( $job_id );
-			$repeated = ( new Jobs() )->reconcile_terminal_accounting( $job_id );
-			$this->assertTrue( $replayed['complete'] );
-			$this->assertTrue( $repeated['complete'] );
-			$this->assertSame( 1, $committed_hooks );
-			$this->assertSame( 1, $complete_hooks );
-
-			$completed_job = $this->db_jobs->get_job( $job_id );
-			$this->assertSame( Jobs::TERMINAL_ACCOUNTING_COMPLETE, (int) $completed_job['terminal_accounting_state'] );
-			$this->assertSame( $completed_job['completed_at'], $completed_job['engine_data']['run_metrics']['completed_at'] );
-			$this->assertSame( $completed_job['completed_at'], $completed_job['engine_data']['run_lifecycle']['completed_at'] );
-		} finally {
-			remove_action( 'datamachine_job_terminal_committed', $committed, 10 );
-			remove_action( 'datamachine_job_complete', $complete, 10 );
-		}
-	}
-
 	public function test_reaper_finishes_interrupted_terminal_accounting_in_default_mode(): void {
 		$job_id = $this->db_jobs->create_job( array( 'label' => 'Interrupted terminal accounting' ) );
 		$this->assertIsInt( $job_id );
 		$this->assertTrue( $this->db_jobs->start_job( $job_id ) );
 
-		$interrupt = static function ( bool $interrupt, string $boundary, int $filtered_job_id ) use ( $job_id ): bool {
-			return $interrupt || ( $job_id === $filtered_job_id && 'before:run_metrics' === $boundary );
-		};
-		add_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10, 3 );
-		try {
-			$this->db_jobs->complete_job( $job_id, JobStatus::COMPLETED );
-			$this->fail( 'Expected terminal accounting interruption.' );
-		} catch ( \RuntimeException $exception ) {
-			$this->assertSame( 'Terminal accounting interrupted at before:run_metrics', $exception->getMessage() );
-		} finally {
-			remove_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10 );
-		}
+		$this->seedTerminalReceipt( $job_id, 0, 'live-worker' );
 
 		$incomplete = $this->db_jobs->get_job( $job_id );
 		$this->assertSame( JobStatus::COMPLETED, $incomplete['status'] );
@@ -663,23 +584,6 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 		$this->assertSame( Jobs::TERMINAL_ACCOUNTING_COMPLETE, (int) $completed['terminal_accounting_state'] );
 		$this->assertNull( $completed['terminal_accounting_owner'] );
 		$this->assertSame( $incomplete['completed_at'], $completed['engine_data']['run_lifecycle']['completed_at'] );
-	}
-
-	/** @return array<string,array{string}> */
-	public static function terminal_accounting_interruption_boundaries(): array {
-		return array(
-			'before metrics'             => array( 'before:run_metrics' ),
-			'after metrics operation'    => array( 'after_operation:run_metrics' ),
-			'after metrics commit'       => array( 'after_commit:run_metrics' ),
-			'before core callbacks'      => array( 'before:core_callbacks' ),
-			'after core callbacks'       => array( 'after_operation:core_callbacks' ),
-			'after core commit'          => array( 'after_commit:core_callbacks' ),
-			'before lifecycle'           => array( 'before:run_lifecycle' ),
-			'after lifecycle operation'  => array( 'after_operation:run_lifecycle' ),
-			'after lifecycle commit'     => array( 'after_commit:run_lifecycle' ),
-			'before notifications'       => array( 'before:extension_notifications' ),
-			'after notifications'        => array( 'after_notification:extension_notifications' ),
-		);
 	}
 
 	public function test_throwing_core_callback_does_not_skip_later_callback_and_remains_replayable(): void {
@@ -734,20 +638,14 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 			};
 			return $callbacks;
 		};
-		$interleave      = static function ( bool $interrupt, string $boundary, int $filtered_job_id ) use ( $job_id, &$contender, &$core_at_contend, &$core_calls ): bool {
-			if ( $job_id === $filtered_job_id && 'before:run_metrics' === $boundary && null === $contender ) {
-				$contender       = ( new Jobs() )->reconcile_terminal_accounting( $job_id );
-				$core_at_contend = $core_calls;
-			}
-			return $interrupt;
-		};
-
+		$this->seedTerminalReceipt( $job_id, 0, 'live-worker' );
 		add_filter( 'datamachine_job_terminal_core_callbacks', $registry, 100 );
-		add_filter( 'datamachine_job_terminal_accounting_interrupt', $interleave, 10, 3 );
 		try {
-			$this->assertTrue( $this->db_jobs->complete_job( $job_id, JobStatus::COMPLETED ) );
+			$contender = ( new Jobs() )->reconcile_terminal_accounting( $job_id );
+			$core_at_contend = $core_calls;
+			$this->expireTerminalAccountingLease( $job_id );
+			$this->assertTrue( $this->db_jobs->reconcile_terminal_accounting( $job_id )['complete'] );
 		} finally {
-			remove_filter( 'datamachine_job_terminal_accounting_interrupt', $interleave, 10 );
 			remove_filter( 'datamachine_job_terminal_core_callbacks', $registry, 100 );
 		}
 
@@ -773,38 +671,18 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 			++$hook_calls;
 			throw new \RuntimeException( 'extension notification failed' );
 		};
-		$interrupted = false;
-		$interrupt   = static function ( bool $should_interrupt, string $boundary, int $filtered_job_id ) use ( $job_id, &$interrupted ): bool {
-			if ( ! $interrupted && $job_id === $filtered_job_id && 'before:extension_notifications' === $boundary ) {
-				$interrupted = true;
-				return true;
-			}
-			return $should_interrupt;
-		};
-
+		$this->seedTerminalReceipt( $job_id, 0, null );
 		add_filter( 'datamachine_job_terminal_core_callbacks', $registry, 100 );
 		add_action( 'datamachine_job_complete', $listener, 1 );
-		add_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10, 3 );
 		try {
-			try {
-				$this->db_jobs->complete_job( $job_id, JobStatus::COMPLETED );
-				$this->fail( 'Expected interruption before extension notification.' );
-			} catch ( \RuntimeException $exception ) {
-				$this->assertSame( 'Terminal accounting interrupted at before:extension_notifications', $exception->getMessage() );
-			}
-			$this->assertSame( 1, $core_calls );
-			$this->assertSame( 0, $hook_calls );
-
-			remove_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10 );
-			$this->expireTerminalAccountingLease( $job_id );
 			$result = ( new Jobs() )->reconcile_terminal_accounting( $job_id );
 			$this->assertTrue( $result['complete'] );
 			$this->assertSame( 'extension_notification_failed', $result['errors'][0]['code'] );
+			$this->assertSame( 1, $core_calls );
 			$this->assertSame( 1, $hook_calls );
 			$this->assertTrue( ( new Jobs() )->reconcile_terminal_accounting( $job_id )['complete'] );
 			$this->assertSame( 1, $hook_calls );
 		} finally {
-			remove_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10 );
 			remove_filter( 'datamachine_job_terminal_core_callbacks', $registry, 100 );
 			remove_action( 'datamachine_job_complete', $listener, 1 );
 		}
@@ -930,6 +808,21 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 
 	public function test_create_or_get_job_requires_idempotency_key(): void {
 		$this->assertFalse( $this->db_jobs->create_or_get_job( array( 'label' => 'Missing idempotency key' ) ) );
+	}
+
+	private function seedTerminalReceipt( int $job_id, int $state, ?string $owner ): void {
+		global $wpdb;
+		$wpdb->update(
+			$this->db_jobs->get_table_name(),
+			array(
+				'status'                         => JobStatus::COMPLETED,
+				'completed_at'                   => current_time( 'mysql', true ),
+				'terminal_accounting_state'       => $state,
+				'terminal_accounting_owner'       => $owner,
+				'terminal_accounting_claimed_at'  => $owner ? current_time( 'mysql', true ) : null,
+			),
+			array( 'job_id' => $job_id )
+		);
 	}
 
 	private function expireTerminalAccountingLease( int $job_id ): void {

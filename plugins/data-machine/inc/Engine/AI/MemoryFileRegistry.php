@@ -7,10 +7,6 @@
  * status, and optional metadata. Core files register through the same
  * API that plugins and themes use.
  *
- * Extension point: the `datamachine_memory_files` filter fires once
- * per request when the registry is first consumed, allowing third
- * parties to register additional files.
- *
  * @package DataMachine\Engine\AI
  * @since   0.30.0
  * @since   0.42.0 Added layer-aware registration with metadata.
@@ -64,13 +60,6 @@ class MemoryFileRegistry {
 	 * @var array<string, array> Filename => file metadata.
 	 */
 	private static array $files = array();
-
-	/**
-	 * Whether the filter has been applied.
-	 *
-	 * @var bool
-	 */
-	private static bool $filter_applied = false;
 
 	/**
 	 * Register a memory file.
@@ -454,37 +443,19 @@ class MemoryFileRegistry {
 	 * @return void
 	 */
 	public static function reset(): void {
-		self::$files          = array();
-		self::$filter_applied = false;
+		self::$files = array();
 		WP_Agent_Memory_Registry::reset();
 	}
 
 	/**
-	 * Get the resolved registry (with filter applied).
+	 * Get the resolved registry.
 	 *
-	 * The `datamachine_memory_files` filter fires once per request,
+	 * The registry combines Agents API sources with local registrations,
 	 * allowing plugins/themes to register additional files.
 	 *
 	 * @return array<string, array> Sorted by priority ascending.
 	 */
 	private static function get_resolved(): array {
-		if ( ! self::$filter_applied ) {
-			/**
-			 * Filter the memory file registry.
-			 *
-			 * Third parties can add files by calling MemoryFileRegistry::register()
-			 * inside this filter callback. The $files array is the current state
-			 * of the registry for inspection — modifications to the array itself
-			 * are ignored; use the register/deregister API instead.
-			 *
-			 * @since 0.42.0
-			 *
-			 * @param array<string, array> $files Current registry state (read-only snapshot).
-			 */
-			do_action( 'datamachine_memory_files', self::$files );
-			self::$filter_applied = true;
-		}
-
 		$files = array_replace( self::from_agents_api_sources( WP_Agent_Memory_Registry::get_all() ), self::$files );
 		uasort(
 			$files,

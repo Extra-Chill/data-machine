@@ -99,7 +99,7 @@ class DrainJobAbility {
 	 * Execute the drain-job ability.
 	 *
 	 * @param array $input Input with job_id and optional budgets.
-	 * @return array Result with terminal status and drain stats.
+	 * @return array|\WP_Error Terminal result or a failure with drain stats.
 	 */
 	public function execute( array $input ): array|\WP_Error {
 		$job_id         = (int) ( $input['job_id'] ?? 0 );
@@ -176,10 +176,10 @@ class DrainJobAbility {
 		$wall_time_ms      = $this->elapsedMs( $started_at );
 		$budget_exhausted  = '' === $terminal_state && in_array( (string) ( $drain_stats['stop_reason'] ?? '' ), array( 'limit', 'time_limit', 'timeout_margin' ), true );
 
-		return array(
-			'success'           => '' !== $terminal_state,
+		$result = array(
+			'success'           => true,
 			'job_id'            => $job_id,
-			'terminal_state'    => '' === $terminal_state ? null : $terminal_state,
+			'terminal_state'    => $terminal_state,
 			'steps_run'         => $actions_drained,
 			'actions_drained'   => $actions_drained,
 			'wall_time_ms'      => $wall_time_ms,
@@ -187,6 +187,17 @@ class DrainJobAbility {
 			'budget_exhausted'  => $budget_exhausted,
 			'last_error'        => $last_error,
 		);
+		if ( '' === $terminal_state ) {
+			unset( $result['success'] );
+			$result['terminal_state'] = null;
+			return new \WP_Error(
+				$budget_exhausted ? 'job_drain_budget_exhausted' : 'job_drain_incomplete',
+				$budget_exhausted ? 'The drain budget was exhausted before the job finished.' : 'The job has not reached a terminal state.',
+				array( 'status' => 409 ) + $result
+			);
+		}
+
+		return $result;
 	}
 
 	/**

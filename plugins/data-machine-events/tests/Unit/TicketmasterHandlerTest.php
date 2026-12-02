@@ -344,8 +344,8 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 			array( '%s' )
 		);
 		$original_settings = get_option( 'datamachine_settings', array() );
-		$limit_filter      = static fn(): int => 1;
-		add_filter( 'datamachine_pipeline_ai_concurrency_limit', $limit_filter );
+
+		\DataMachine\Core\PluginSettings::update( array( 'pipeline_ai_concurrency_limit' => 1 ) );
 		update_option(
 			'datamachine_settings',
 			array_merge(
@@ -458,7 +458,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		} finally {
 			$blocker['lease']->release();
 			remove_action( 'datamachine_schedule_next_step', $schedule_capture, 1 );
-			remove_filter( 'datamachine_pipeline_ai_concurrency_limit', $limit_filter );
+			\DataMachine\Core\PluginSettings::clearCache();
 			remove_filter( 'datamachine_handlers', $handler_filter, 10 );
 			remove_filter( 'datamachine_tools', $tools_filter );
 			update_option( 'datamachine_settings', $original_settings );

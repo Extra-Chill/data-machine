@@ -1039,13 +1039,15 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 
 	public function test_parent_engine_write_failure_keeps_child_core_stage_retryable(): void {
 		[ $parent_id, $child_id ] = $this->create_terminal_ready_batch();
-		$failure                  = static fn() => static fn(): bool => false;
+		$failure = static function ( string $query ) use ( $parent_id ): string {
+			return str_starts_with( ltrim( $query ), 'UPDATE' ) && preg_match( '/job_id`?\s*=\s*' . $parent_id . '\b/', $query ) && str_contains( $query, 'engine_data' ) ? '' : $query;
+		};
 
-		add_filter( 'datamachine_pipeline_batch_parent_engine_persister', $failure );
+		add_filter( 'query', $failure );
 		try {
 			$this->assertTrue( $this->jobs_db->complete_job( $child_id, JobStatus::COMPLETED ) );
 		} finally {
-			remove_filter( 'datamachine_pipeline_batch_parent_engine_persister', $failure );
+			remove_filter( 'query', $failure );
 		}
 
 		$this->assertSame( JobStatus::PROCESSING, $this->jobs_db->get_job( $parent_id )['status'] );
@@ -1058,13 +1060,15 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 
 	public function test_parent_completion_failure_keeps_child_core_stage_retryable(): void {
 		[ $parent_id, $child_id ] = $this->create_terminal_ready_batch();
-		$failure                  = static fn() => static fn(): bool => false;
+		$failure = static function ( string $query ) use ( $parent_id ): string {
+			return str_starts_with( ltrim( $query ), 'UPDATE' ) && preg_match( '/job_id`?\s*=\s*' . $parent_id . '\b/', $query ) && str_contains( $query, 'completed_at' ) ? '' : $query;
+		};
 
-		add_filter( 'datamachine_pipeline_batch_parent_completer', $failure );
+		add_filter( 'query', $failure );
 		try {
 			$this->assertTrue( $this->jobs_db->complete_job( $child_id, JobStatus::COMPLETED ) );
 		} finally {
-			remove_filter( 'datamachine_pipeline_batch_parent_completer', $failure );
+			remove_filter( 'query', $failure );
 		}
 
 		$this->assertSame( JobStatus::PROCESSING, $this->jobs_db->get_job( $parent_id )['status'] );
@@ -1077,23 +1081,14 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 
 	public function test_replay_after_durable_parent_completion_is_idempotent(): void {
 		[ $parent_id, $child_id ] = $this->create_terminal_ready_batch();
-		$interrupted              = false;
-		$interrupt                = static function ( bool $should_interrupt, string $boundary, int $job_id ) use ( $child_id, &$interrupted ): bool {
-			if ( ! $interrupted && $child_id === $job_id && 'after_operation:core_callbacks' === $boundary ) {
-				$interrupted = true;
-				return true;
-			}
-			return $should_interrupt;
+		$failure = static function ( string $query ) use ( $child_id ): string {
+			return str_contains( $query, 'SET terminal_accounting_state = 2' ) && str_contains( $query, 'job_id = ' . $child_id ) ? '' : $query;
 		};
-
-		add_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10, 3 );
+		add_filter( 'query', $failure );
 		try {
-			$this->jobs_db->complete_job( $child_id, JobStatus::COMPLETED );
-			$this->fail( 'Expected interruption after durable parent completion.' );
-		} catch ( \RuntimeException $exception ) {
-			$this->assertSame( 'Terminal accounting interrupted at after_operation:core_callbacks', $exception->getMessage() );
+			$this->assertTrue( $this->jobs_db->complete_job( $child_id, JobStatus::COMPLETED ) );
 		} finally {
-			remove_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 10 );
+			remove_filter( 'query', $failure );
 		}
 
 		$parent = $this->jobs_db->get_job( $parent_id );

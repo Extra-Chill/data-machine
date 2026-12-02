@@ -33,7 +33,7 @@ class PipelineAIConcurrencyLimiter {
 	public static function acquire( string $provider, array $context = array() ): array {
 		$provider = sanitize_key( $provider );
 		$token    = self::token();
-		$scopes   = self::resolveScopes( $provider, $context );
+		$scopes   = self::resolveScopes( $provider );
 		$acquired = array();
 
 		foreach ( $scopes as $scope ) {
@@ -46,7 +46,7 @@ class PipelineAIConcurrencyLimiter {
 					'reason'   => 'ai_concurrency_limit',
 					'limit'    => $result['limit'],
 					'active'   => $result['active'],
-					'delay'    => self::throttleDelay( $provider, $context ),
+					'delay'    => self::throttleDelay(),
 					'provider' => $provider,
 				);
 			}
@@ -59,7 +59,7 @@ class PipelineAIConcurrencyLimiter {
 			'lease'    => new PipelineAIConcurrencyLease( $acquired, $token ),
 			'limit'    => $scopes[0]['limit'],
 			'active'   => count( $acquired ),
-			'delay'    => self::throttleDelay( $provider, $context ),
+			'delay'    => self::throttleDelay(),
 			'provider' => $provider,
 		);
 	}
@@ -69,25 +69,16 @@ class PipelineAIConcurrencyLimiter {
 	 *
 	 * @return array<int,array{name:string,limit:int}>
 	 */
-	private static function resolveScopes( string $provider, array $context ): array {
+	private static function resolveScopes( string $provider ): array {
 		$scopes = array(
 			array(
 				'name'  => 'site',
-				'limit' => self::siteLimit( $provider, $context ),
+				'limit' => self::siteLimit(),
 			),
 		);
 
 		$provider_limits = PluginSettings::resolve( 'pipeline_ai_provider_concurrency_limits', array() );
 		$provider_limit  = is_array( $provider_limits ) ? (int) ( $provider_limits[ $provider ] ?? 0 ) : 0;
-
-		/**
-		 * Filter provider-specific pipeline AI concurrency. Return 0 to disable.
-		 *
-		 * @param int    $provider_limit Provider limit, or 0 when disabled.
-		 * @param string $provider       Provider slug.
-		 * @param array  $context        Execution context.
-		 */
-		$provider_limit = (int) apply_filters( 'datamachine_pipeline_ai_provider_concurrency_limit', $provider_limit, $provider, $context );
 
 		if ( $provider_limit > 0 ) {
 			$scopes[] = array(
@@ -101,21 +92,9 @@ class PipelineAIConcurrencyLimiter {
 
 	/**
 	 * Resolve the site-wide pipeline AI concurrency limit.
-	 *
-	 * @param string $provider Provider slug.
-	 * @param array  $context  Execution context.
 	 */
-	private static function siteLimit( string $provider, array $context ): int {
-		$site_limit = max( 1, (int) PluginSettings::resolve( 'pipeline_ai_concurrency_limit', PluginSettings::DEFAULT_PIPELINE_AI_CONCURRENCY_LIMIT ) );
-
-		/**
-		 * Filter site-wide pipeline AI concurrency.
-		 *
-		 * @param int    $site_limit Site-wide limit.
-		 * @param string $provider   Provider slug.
-		 * @param array  $context    Execution context.
-		 */
-		return max( 1, (int) apply_filters( 'datamachine_pipeline_ai_concurrency_limit', $site_limit, $provider, $context ) );
+	private static function siteLimit(): int {
+		return max( 1, (int) PluginSettings::resolve( 'pipeline_ai_concurrency_limit', PluginSettings::DEFAULT_PIPELINE_AI_CONCURRENCY_LIMIT ) );
 	}
 
 	/**
@@ -129,8 +108,9 @@ class PipelineAIConcurrencyLimiter {
 	 * @return array{site:array{limit:int,held:int},providers:array<string,array{limit:int,held:int}>}
 	 */
 	public static function utilization( array $context = array() ): array {
+		unset( $context );
 		$now        = time();
-		$site_limit = self::siteLimit( '', $context );
+		$site_limit = self::siteLimit();
 
 		$provider_limits = PluginSettings::resolve( 'pipeline_ai_provider_concurrency_limits', array() );
 		$providers       = array();
@@ -141,14 +121,7 @@ class PipelineAIConcurrencyLimiter {
 				continue;
 			}
 
-			/**
-			 * Filter provider-specific pipeline AI concurrency. Return 0 to disable.
-			 *
-			 * @param int    $provider_limit Provider limit, or 0 when disabled.
-			 * @param string $provider       Provider slug.
-			 * @param array  $context        Execution context.
-			 */
-			$limit = max( 1, (int) apply_filters( 'datamachine_pipeline_ai_provider_concurrency_limit', $configured_limit, $provider, $context ) );
+			$limit = $configured_limit;
 
 			$providers[ $provider ] = array(
 				'limit' => $limit,
@@ -194,7 +167,7 @@ class PipelineAIConcurrencyLimiter {
 	 */
 	private static function acquireScope( string $scope, int $limit, string $token, string $provider, array $context ): array {
 		$now   = time();
-		$ttl   = self::ttl( $provider, $context );
+		$ttl   = self::DEFAULT_TTL;
 		$lease = array(
 			'token'        => $token,
 			'provider'     => $provider,
@@ -218,31 +191,8 @@ class PipelineAIConcurrencyLimiter {
 	/**
 	 * Resolve throttle delay.
 	 */
-	private static function throttleDelay( string $provider, array $context ): int {
-		$delay = max( 1, (int) PluginSettings::resolve( 'pipeline_ai_throttle_delay', self::DEFAULT_THROTTLE_DELAY ) );
-
-		/**
-		 * Filter delay for jobs deferred by pipeline AI concurrency.
-		 *
-		 * @param int    $delay    Delay in seconds.
-		 * @param string $provider Provider slug.
-		 * @param array  $context  Execution context.
-		 */
-		return max( 1, (int) apply_filters( 'datamachine_pipeline_ai_throttle_delay', $delay, $provider, $context ) );
-	}
-
-	/**
-	 * Resolve stale lease TTL.
-	 */
-	private static function ttl( string $provider, array $context ): int {
-		/**
-		 * Filter pipeline AI lease TTL.
-		 *
-		 * @param int    $ttl      TTL in seconds.
-		 * @param string $provider Provider slug.
-		 * @param array  $context  Execution context.
-		 */
-		return max( 30, (int) apply_filters( 'datamachine_pipeline_ai_concurrency_lease_ttl', self::DEFAULT_TTL, $provider, $context ) );
+	private static function throttleDelay(): int {
+		return max( 1, (int) PluginSettings::resolve( 'pipeline_ai_throttle_delay', self::DEFAULT_THROTTLE_DELAY ) );
 	}
 
 	/**
