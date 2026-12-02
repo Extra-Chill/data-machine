@@ -280,8 +280,8 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 			 *                        params keep working (extra args are ignored).
 			 */
 			do_action( 'data_machine_events_after_price_display', $post_id, $price, $event_timing );
-		$price_markup = trim( (string) ob_get_clean() );
-		?>
+			$price_markup = trim( (string) ob_get_clean() );
+			?>
 		<?php if ( '' !== $price_markup ) : ?>
 			<div class="event-price"><?php echo $price_markup; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Price text is escaped above; hook output is trusted renderer output. ?></div>
 		<?php endif; ?>
