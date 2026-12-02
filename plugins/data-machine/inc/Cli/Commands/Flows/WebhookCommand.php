@@ -76,6 +76,14 @@ class WebhookCommand extends BaseCommand {
 	 * [--secret-id=<id>]
 	 * : Secret id for multi-secret rotation (default: current).
 	 *
+	 * [--challenge-token=<value>]
+	 * : Verify token for the optional GET subscription-verification handshake.
+	 * Param names come from the template's `challenge` block (usually shipped
+	 * by a preset). Stored as a secret; never printed back.
+	 *
+	 * [--clear-challenge-token]
+	 * : Remove the stored handshake verify token (disables the GET handshake).
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     # Enable with default Bearer auth
@@ -88,6 +96,9 @@ class WebhookCommand extends BaseCommand {
 	 *     wp datamachine flows webhook enable 42 \
 	 *       --config=@template.json \
 	 *       --secret=<upstream_secret>
+	 *
+	 *     # Set the GET handshake verify token on an existing HMAC flow
+	 *     wp datamachine flows webhook enable 42 --challenge-token=<verify_token>
 	 *
 	 * @subcommand enable
 	 */
@@ -129,6 +140,12 @@ class WebhookCommand extends BaseCommand {
 		if ( isset( $assoc_args['secret-id'] ) ) {
 			$input['secret_id'] = (string) $assoc_args['secret-id'];
 		}
+		if ( isset( $assoc_args['challenge-token'] ) ) {
+			$input['challenge_token'] = (string) $assoc_args['challenge-token'];
+		}
+		if ( ! empty( $assoc_args['clear-challenge-token'] ) ) {
+			$input['clear_challenge_token'] = true;
+		}
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-enable', $input );
 
@@ -142,6 +159,7 @@ class WebhookCommand extends BaseCommand {
 		WP_CLI::success( $result['message'] );
 		WP_CLI::log( sprintf( 'URL:       %s', $result['webhook_url'] ) );
 		WP_CLI::log( sprintf( 'Auth mode: %s', $auth_mode ) );
+		self::log_challenge( $result['challenge'] ?? array() );
 
 		if ( 'bearer' === $auth_mode ) {
 			WP_CLI::log( sprintf( 'Token:     %s', $result['token'] ) );
@@ -175,6 +193,25 @@ class WebhookCommand extends BaseCommand {
 				WP_CLI::log( $line );
 			}
 		}
+	}
+
+	/**
+	 * Print the GET handshake summary. The verify token value is never shown.
+	 *
+	 * @param mixed $challenge Summary from the ability (configured/token_set/enabled).
+	 */
+	private static function log_challenge( $challenge ): void {
+		if ( ! is_array( $challenge ) || ( empty( $challenge['configured'] ) && empty( $challenge['token_set'] ) ) ) {
+			return;
+		}
+		WP_CLI::log(
+			sprintf(
+				'Handshake: %s (params %s, verify token %s)',
+				! empty( $challenge['enabled'] ) ? 'enabled' : 'inactive',
+				! empty( $challenge['configured'] ) ? 'configured' : 'missing',
+				! empty( $challenge['token_set'] ) ? 'set (redacted)' : 'not set'
+			)
+		);
 	}
 
 	/**
@@ -399,6 +436,7 @@ class WebhookCommand extends BaseCommand {
 			WP_CLI::log( sprintf( 'URL:       %s', $result['webhook_url'] ) );
 			WP_CLI::log( sprintf( 'Auth mode: %s', $auth_mode ) );
 			WP_CLI::log( sprintf( 'Created:   %s', $result['created_at'] ?? 'unknown' ) );
+			self::log_challenge( $result['challenge'] ?? array() );
 
 			if ( 'bearer' !== $auth_mode ) {
 				if ( ! empty( $result['template'] ) ) {

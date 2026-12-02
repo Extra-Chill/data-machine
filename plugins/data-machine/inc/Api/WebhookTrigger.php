@@ -4,6 +4,8 @@
  *
  * Public endpoint for triggering flows via inbound HTTP requests.
  * Authenticated via per-flow Bearer tokens, not WordPress capabilities.
+ * Optionally answers a GET subscription-verification handshake (challenge
+ * echo) when the flow has a handshake config and verify token.
  *
  * Complementary to the datamachine/run-flow ability (admin-only) and
  * WebhookGate step (mid-pipeline pause/resume). This endpoint starts
@@ -42,27 +44,206 @@ class WebhookTrigger {
 	 * Register webhook trigger REST route.
 	 */
 	public static function register_routes() {
+		$args = array(
+			'flow_id' => array(
+				'required'          => true,
+				'type'              => 'integer',
+				'validate_callback' => function ( $value ) {
+					return is_numeric( $value ) && (int) $value > 0;
+				},
+				'sanitize_callback' => function ( $value ) {
+					return (int) $value;
+				},
+			),
+		);
+
 		register_rest_route(
 			'datamachine/v1',
 			'/trigger/(?P<flow_id>\d+)',
 			array(
-				'methods'             => 'POST',
-				'callback'            => array( self::class, 'handle_trigger' ),
-				'permission_callback' => '__return_true', // Auth via Bearer token, not WP capabilities.
-				'args'                => array(
-					'flow_id' => array(
-						'required'          => true,
-						'type'              => 'integer',
-						'validate_callback' => function ( $value ) {
-							return is_numeric( $value ) && (int) $value > 0;
-						},
-						'sanitize_callback' => function ( $value ) {
-							return (int) $value;
-						},
-					),
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( self::class, 'handle_trigger' ),
+					'permission_callback' => '__return_true', // Auth via Bearer token, not WP capabilities.
+					'args'                => $args,
+				),
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( self::class, 'handle_challenge' ),
+					'permission_callback' => '__return_true', // Auth via per-flow verify token, not WP capabilities.
+					'args'                => $args,
 				),
 			)
 		);
+	}
+
+	/**
+	 * Maximum length of an echoed handshake challenge value.
+	 *
+	 * @var int
+	 */
+	const MAX_CHALLENGE_LENGTH = 256;
+
+	/**
+	 * Handle an optional GET subscription-verification handshake.
+	 *
+	 * Some upstream services verify a callback URL before delivering events by
+	 * sending `GET ?<mode_param>=<mode_value>&<token_param>=<token>&<challenge_param>=<value>`
+	 * and expecting `<value>` echoed back verbatim. Param names come from
+	 * `scheduling_config['webhook_auth']['challenge']`; the verify token is the
+	 * per-flow secret `scheduling_config['webhook_challenge_token']`.
+	 *
+	 * On success the raw challenge is served as `text/plain` (not JSON-encoded).
+	 * Unknown or disabled flows return the same generic 401 as the POST path;
+	 * every other failure returns 403. GET never runs the flow.
+	 *
+	 * @param \WP_REST_Request $request REST request object.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function handle_challenge( \WP_REST_Request $request ) {
+		$flow_id = (int) $request->get_param( 'flow_id' );
+
+		$db_flows = new Flows();
+		$flow     = $db_flows->get_flow( $flow_id );
+
+		if ( ! $flow || empty( ( $flow['scheduling_config'] ?? array() )['webhook_enabled'] ) ) {
+			do_action(
+				'datamachine_log',
+				'warning',
+				'Webhook challenge: Flow not found or webhook not enabled',
+				array(
+					'flow_id'   => $flow_id,
+					'remote_ip' => self::get_remote_ip( $request ),
+				)
+			);
+
+			return new \WP_Error(
+				'unauthorized',
+				'Invalid or missing authorization.',
+				array( 'status' => 401 )
+			);
+		}
+
+		$challenge_config = WebhookAuthResolver::resolve_challenge( $flow['scheduling_config'] );
+		$failure          = null;
+		$challenge        = '';
+
+		if ( null === $challenge_config ) {
+			$failure = 'challenge_not_configured';
+		} else {
+			$query     = (array) $request->get_query_params();
+			$mode      = self::get_handshake_param( $query, $challenge_config['mode_param'] );
+			$token     = self::get_handshake_param( $query, $challenge_config['token_param'] );
+			$challenge = self::get_handshake_param( $query, $challenge_config['challenge_param'] );
+
+			if ( null === $mode || ! hash_equals( $challenge_config['mode_value'], $mode ) ) {
+				$failure = 'mode_mismatch';
+			} elseif ( null === $token || ! hash_equals( $challenge_config['verify_token'], $token ) ) {
+				$failure = 'token_mismatch';
+			} elseif ( null === $challenge || ! self::is_valid_challenge( $challenge ) ) {
+				$failure = 'invalid_challenge';
+			}
+		}
+
+		if ( null !== $failure ) {
+			do_action(
+				'datamachine_log',
+				'warning',
+				'Webhook challenge: verification ' . $failure,
+				array(
+					'flow_id'   => $flow_id,
+					'remote_ip' => self::get_remote_ip( $request ),
+					'reason'    => $failure,
+				)
+			);
+
+			return new \WP_Error(
+				'forbidden',
+				'Verification failed.',
+				array( 'status' => 403 )
+			);
+		}
+
+		do_action(
+			'datamachine_log',
+			'info',
+			'Webhook challenge: verification succeeded',
+			array(
+				'flow_id'   => $flow_id,
+				'remote_ip' => self::get_remote_ip( $request ),
+			)
+		);
+
+		$response = new \WP_REST_Response( $challenge, 200 );
+		$response->header( 'Content-Type', 'text/plain; charset=utf-8' );
+
+		self::serve_raw_for( $request );
+
+		return $response;
+	}
+
+	/**
+	 * Register a one-shot `rest_pre_serve_request` filter that emits the
+	 * response body raw (not JSON-encoded) for this specific request only.
+	 *
+	 * @param \WP_REST_Request $request The handshake request.
+	 */
+	private static function serve_raw_for( \WP_REST_Request $request ): void {
+		$callback = function ( $served, $result, $served_request ) use ( $request, &$callback ) {
+			if ( $served_request !== $request ) {
+				return $served;
+			}
+			remove_filter( 'rest_pre_serve_request', $callback, 10 );
+
+			if ( $served || ! $result instanceof \WP_REST_Response ) {
+				return $served;
+			}
+			$data = $result->get_data();
+			if ( 200 !== $result->get_status() || ! is_string( $data ) ) {
+				return $served;
+			}
+			if ( 'HEAD' !== $request->get_method() ) {
+				// Plain-text echo of a validated, length-capped, control-char-free value.
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				echo $data;
+			}
+			return true;
+		};
+
+		add_filter( 'rest_pre_serve_request', $callback, 10, 3 );
+	}
+
+	/**
+	 * Read a handshake query param by configured name.
+	 *
+	 * PHP rewrites dots in query keys to underscores (`a.b` arrives as `a_b`),
+	 * so the dot→underscore variant is checked as a fallback.
+	 *
+	 * @param array  $query Query params.
+	 * @param string $name  Configured param name.
+	 * @return string|null Scalar value, or null when absent/non-scalar.
+	 */
+	private static function get_handshake_param( array $query, string $name ): ?string {
+		foreach ( array_unique( array( $name, str_replace( '.', '_', $name ) ) ) as $key ) {
+			if ( array_key_exists( $key, $query ) ) {
+				$value = $query[ $key ];
+				return is_scalar( $value ) ? (string) $value : null;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether a challenge value is safe to echo verbatim.
+	 *
+	 * @param string $challenge Challenge value.
+	 * @return bool
+	 */
+	private static function is_valid_challenge( string $challenge ): bool {
+		if ( '' === $challenge || strlen( $challenge ) > self::MAX_CHALLENGE_LENGTH ) {
+			return false;
+		}
+		return 1 !== preg_match( '/[\x00-\x1F\x7F]/', $challenge );
 	}
 
 	/**

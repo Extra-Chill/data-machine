@@ -161,6 +161,11 @@ wp datamachine flows webhook forget 10 previous
 # Replace a single secret id (no grace window). HMAC mode only.
 wp datamachine flows webhook set-secret 10 --generate
 
+# Set / clear the verify token for the optional GET handshake (HMAC flows
+# whose template has a `challenge` block). Never printed back.
+wp datamachine flows webhook enable 10 --challenge-token=<verify_token>
+wp datamachine flows webhook enable 10 --clear-challenge-token
+
 # Regenerate the Bearer token (bearer mode only)
 wp datamachine flows webhook regenerate 10
 
