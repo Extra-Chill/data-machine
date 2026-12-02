@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.222.0] - 2026-12-02
+
+### Changed
+- remaining abilities return WP_Error on failure
+
 ## [0.221.0] - 2026-12-02
 
 ### Changed
