@@ -92,6 +92,76 @@ class CalendarSearchTyposTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $short['total_event_count'] );
 	}
 
+	/**
+	 * Insert used terms without creating posts or relationships for each one.
+	 *
+	 * @param string $taxonomy Fixture taxonomy.
+	 * @param int    $total    Number of filler terms.
+	 */
+	private function seed_used_terms( string $taxonomy, int $total ): void {
+		global $wpdb;
+
+		for ( $i = 0; $i < $total; ++$i ) {
+			$name = 'Filler ' . $taxonomy . ' ' . $i;
+			$wpdb->insert( $wpdb->terms, array( 'name' => $name, 'slug' => sanitize_title( $name ) ) );
+			$wpdb->insert(
+				$wpdb->term_taxonomy,
+				array(
+					'term_id'  => $wpdb->insert_id,
+					'taxonomy' => $taxonomy,
+					'count'    => 1,
+				)
+			);
+		}
+	}
+
+	/** A popular recent term beats older terms when the pool is full. */
+	public function test_typo_pool_prefers_popular_recent_terms(): void {
+		global $wpdb;
+
+		$taxonomies = static fn() => array( 'test_search_venue' );
+		$this->seed_used_terms( 'test_search_venue', EventSearchTerms::MAX_CANDIDATES );
+		$venue     = wp_insert_term( 'Burgundy Lounge', 'test_search_venue' );
+		$unpopular = wp_insert_term( 'Starlight Inn', 'test_search_venue' );
+		$this->assertNotWPError( $venue );
+		$this->assertNotWPError( $unpopular );
+		$wpdb->update( $wpdb->term_taxonomy, array( 'count' => 195 ), array( 'term_taxonomy_id' => $venue['term_taxonomy_id'] ) );
+		$wpdb->update( $wpdb->term_taxonomy, array( 'count' => 1 ), array( 'term_taxonomy_id' => $unpopular['term_taxonomy_id'] ) );
+
+		add_filter( 'data_machine_events_search_taxonomies', $taxonomies );
+		try {
+			$this->assertSame( array( (int) $venue['term_taxonomy_id'] ), EventSearchTerms::fuzzyTermTaxonomyIds( 'burgandy' ) );
+			$this->assertSame( array(), EventSearchTerms::fuzzyTermTaxonomyIds( 'starlite' ), 'A later term tied on usage stays outside the cap.' );
+		} finally {
+			remove_filter( 'data_machine_events_search_taxonomies', $taxonomies );
+		}
+	}
+
+	/** A small taxonomy can lend its unused slots even to an earlier taxonomy. */
+	public function test_typo_pool_redistributes_unused_taxonomy_share(): void {
+		global $wpdb;
+
+		$taxonomies = static fn() => array( 'test_search_artist', 'test_search_venue' );
+		$this->seed_used_terms( 'test_search_artist', intdiv( EventSearchTerms::MAX_CANDIDATES, 2 ) );
+		$artist = wp_insert_term( 'Burgundy Ensemble', 'test_search_artist' );
+		$venue  = wp_insert_term( 'Burgundy Lounge', 'test_search_venue' );
+		$this->assertNotWPError( $artist );
+		$this->assertNotWPError( $venue );
+		foreach ( array( $artist, $venue ) as $term ) {
+			$wpdb->update( $wpdb->term_taxonomy, array( 'count' => 1 ), array( 'term_taxonomy_id' => $term['term_taxonomy_id'] ) );
+		}
+
+		add_filter( 'data_machine_events_search_taxonomies', $taxonomies );
+		try {
+			$this->assertSame(
+				array( (int) $artist['term_taxonomy_id'], (int) $venue['term_taxonomy_id'] ),
+				EventSearchTerms::fuzzyTermTaxonomyIds( 'burgandy' )
+			);
+		} finally {
+			remove_filter( 'data_machine_events_search_taxonomies', $taxonomies );
+		}
+	}
+
 	/** Keep the pool and result bounds, reuse the pool, and invalidate on term edits. */
 	public function test_typo_pool_and_matches_are_capped_and_cached(): void {
 		global $wpdb;
@@ -107,7 +177,7 @@ class CalendarSearchTyposTest extends WP_UnitTestCase {
 
 		$limits   = array();
 		$observer = static function ( string $sql ) use ( $wpdb, &$limits ): string {
-			if ( str_contains( $sql, "FROM {$wpdb->term_taxonomy}" ) && preg_match( '/ORDER BY term_taxonomy_id ASC LIMIT (\d+)/', $sql, $match ) ) {
+			if ( str_contains( $sql, "FROM {$wpdb->term_taxonomy}" ) && preg_match( '/ORDER BY count DESC, term_taxonomy_id ASC LIMIT (\d+)/', $sql, $match ) ) {
 				$limits[] = (int) $match[1];
 			}
 			return $sql;
@@ -116,14 +186,15 @@ class CalendarSearchTyposTest extends WP_UnitTestCase {
 		try {
 			$matches = EventSearchTerms::fuzzyTermTaxonomyIds( 'burgandy' );
 			$this->assertCount( EventSearchTerms::MAX_MATCHES, $matches );
-			$this->assertSame( EventSearchTerms::MAX_CANDIDATES, array_sum( $limits ) );
+			$expected_limits = array( count( $term_ids ) );
+			$this->assertSame( $expected_limits, $limits );
 			$limits = array();
 			$this->assertSame( $matches, EventSearchTerms::fuzzyTermTaxonomyIds( 'burgndy' ) );
 			$this->assertSame( array(), $limits, 'A different typo reuses the pool.' );
 
 			wp_update_term( $term_ids[0], 'test_search_venue', array( 'name' => 'Unrelated Name' ) );
 			$this->assertNotSame( $matches, EventSearchTerms::fuzzyTermTaxonomyIds( 'burgandy' ) );
-			$this->assertSame( EventSearchTerms::MAX_CANDIDATES, array_sum( $limits ), 'Renaming a term refreshes the pool.' );
+			$this->assertSame( $expected_limits, $limits, 'Renaming a term refreshes the pool.' );
 		} finally {
 			remove_filter( 'query', $observer );
 		}
