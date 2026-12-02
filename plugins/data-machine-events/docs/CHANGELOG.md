@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.103.2] - 2026-12-02
+
+### Changed
+- 1.0 audit: delete zero-caller abilities, classes, methods and settings
+
 ## [0.103.1] - 2026-12-02
 
 ### Fixed
