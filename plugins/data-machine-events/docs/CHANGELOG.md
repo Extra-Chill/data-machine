@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.107.0] - 2026-12-02
+
+### Changed
+- remaining abilities return WP_Error on failure
+
 ## [0.106.1] - 2026-12-02
 
 ### Fixed
