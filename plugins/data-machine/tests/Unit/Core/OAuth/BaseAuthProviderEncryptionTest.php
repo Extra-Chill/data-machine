@@ -206,21 +206,44 @@ class BaseAuthProviderEncryptionTest extends TestCase {
 	}
 
 	// -------------------------------------------------------------------------
-	// Plaintext passthrough (backward compatibility)
+	// Unencrypted and fingerprint-less values fail closed
 	// -------------------------------------------------------------------------
 
-	public function test_plaintext_values_pass_through_on_decrypt(): void {
-		// Simulate legacy data stored before encryption was added.
-		$data = array(
-			'access_token' => 'plaintext-legacy-token',
-			'username'     => 'olduser',
+	/**
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public static function unreadable_secret_provider(): array {
+		return array(
+			'plaintext value'     => array( 'plaintext', 'not encrypted' ),
+			'three-part envelope' => array( 'three_part', 'malformed' ),
+		);
+	}
+
+	/**
+	 * @dataProvider unreadable_secret_provider
+	 */
+	public function test_unreadable_secret_fails_closed( string $shape, string $message_fragment ): void {
+		$stored = 'secret-value';
+		if ( 'three_part' === $shape ) {
+			$encrypted = $this->provider->test_encrypt_fields( array( 'access_token' => $stored ) );
+			$parts     = explode( ':', $encrypted['access_token'] );
+			array_pop( $parts );
+			$stored = implode( ':', $parts );
+		}
+
+		$decrypted = $this->provider->test_decrypt_fields(
+			array(
+				'access_token' => $stored,
+				'username'     => 'user',
+			)
 		);
 
-		$decrypted = $this->provider->test_decrypt_fields( $data );
-
-		// Should return data unchanged.
-		$this->assertSame( 'plaintext-legacy-token', $decrypted['access_token'] );
-		$this->assertSame( 'olduser', $decrypted['username'] );
+		$this->assertNull( $decrypted['access_token'] );
+		$this->assertSame( 'user', $decrypted['username'] );
+		$error = $this->provider->get_last_decryption_error();
+		$this->assertNotNull( $error );
+		$this->assertSame( 'datamachine_auth_decrypt_failed', $error->get_error_code() );
+		$this->assertStringContainsString( $message_fragment, $error->get_error_message() );
 	}
 
 	public function test_empty_string_not_encrypted(): void {
@@ -315,7 +338,9 @@ class BaseAuthProviderEncryptionTest extends TestCase {
 		$short_iv   = base64_encode( 'short' );
 		$tag        = base64_encode( str_repeat( 't', BaseAuthProvider::AUTH_TAG_LENGTH ) );
 		$ciphertext = base64_encode( 'fakeciphertext' );
-		$envelope   = "dm:enc:v1:{$short_iv}:{$tag}:{$ciphertext}";
+		$encrypted  = $this->provider->test_encrypt_fields( array( 'access_token' => 'x' ) );
+		$parts      = explode( ':', $encrypted['access_token'] );
+		$envelope   = "dm:enc:v1:{$short_iv}:{$tag}:{$ciphertext}:" . end( $parts );
 
 		$data      = array( 'access_token' => $envelope );
 		$decrypted = $this->provider->test_decrypt_fields( $data );
@@ -415,15 +440,6 @@ class BaseAuthProviderEncryptionTest extends TestCase {
 	// Key rotation / fail-closed reads
 	// -------------------------------------------------------------------------
 
-	/**
-	 * Strip the fingerprint segment to reproduce a pre-fingerprint envelope.
-	 */
-	private function legacy_envelope( string $envelope ): string {
-		$parts = explode( ':', $envelope );
-		array_pop( $parts );
-		return implode( ':', $parts );
-	}
-
 	public function test_salt_rotation_never_returns_envelope_and_surfaces_error(): void {
 		$data      = array( 'access_token' => 'rotated-secret', 'username' => 'user' );
 		$encrypted = $this->provider->test_encrypt_fields( $data );
@@ -462,32 +478,6 @@ class BaseAuthProviderEncryptionTest extends TestCase {
 
 		$this->assertNull( $decrypted['access_token'] );
 		$this->assertSame( 'datamachine_auth_key_mismatch', $this->provider->get_last_decryption_error()->get_error_code() );
-	}
-
-	public function test_legacy_envelope_salt_rotation_fails_closed_with_decrypt_failed(): void {
-		$encrypted = $this->provider->test_encrypt_fields( array( 'access_token' => 'legacy-secret' ) );
-		$legacy    = array( 'access_token' => $this->legacy_envelope( $encrypted['access_token'] ) );
-
-		// Legacy envelopes carry no fingerprint, so decryption is attempted and
-		// fails on GCM authentication — still fail closed, never the envelope.
-		self::$current_salt = 'another-new-salt';
-		$this->provider->set_test_salt( self::$current_salt );
-
-		$decrypted = $this->provider->test_decrypt_fields( $legacy );
-		$this->assertNull( $decrypted['access_token'] );
-		$this->assertNotSame( $legacy['access_token'], $decrypted['access_token'] );
-		$this->assertSame( 'datamachine_auth_decrypt_failed', $this->provider->get_last_decryption_error()->get_error_code() );
-	}
-
-	public function test_legacy_envelope_without_rotation_still_decrypts(): void {
-		// Pre-fingerprint envelopes written by older versions must keep
-		// decrypting under the same key.
-		$encrypted = $this->provider->test_encrypt_fields( array( 'access_token' => 'old-format-secret' ) );
-		$legacy    = array( 'access_token' => $this->legacy_envelope( $encrypted['access_token'] ) );
-
-		$decrypted = $this->provider->test_decrypt_fields( $legacy );
-		$this->assertSame( 'old-format-secret', $decrypted['access_token'] );
-		$this->assertNull( $this->provider->get_last_decryption_error() );
 	}
 
 	public function test_successful_decrypt_leaves_no_error(): void {

@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.215.0] - 2026-12-02
+
+### Changed
+- fail closed on plaintext and fingerprint-less stored credentials
+
 ## [0.214.0] - 2026-12-01
 
 ### Changed

@@ -19,6 +19,7 @@ use DataMachine\Core\FilesRepository\DiskAgentMemoryStore;
 use DataMachine\Core\Identity\AgentIdentityStoreAdapter;
 use DataMachine\Core\OAuth\HttpBasicAuthProvider;
 use DataMachine\Core\PluginSettings;
+use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 use DataMachine\Engine\AI\Actions\PendingActionStore;
 use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
 use DataMachine\Engine\AI\AgentModeRegistry;
@@ -113,6 +114,9 @@ final class HostIntegrationServiceProvider {
 	public static function register_auth_encrypted_fields( array $fields, string $provider_slug ): array {
 		if ( HttpBasicAuthProvider::PROVIDER_SLUG === $provider_slug ) {
 			$fields[] = 'password';
+		}
+		if ( EmailAuth::PROVIDER_SLUG === $provider_slug ) {
+			$fields = array_merge( $fields, EmailAuth::SECRET_FIELDS );
 		}
 		return $fields;
 	}

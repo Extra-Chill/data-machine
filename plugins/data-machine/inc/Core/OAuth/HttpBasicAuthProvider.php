@@ -186,51 +186,26 @@ final class HttpBasicAuthProvider extends BaseAuthProvider {
 	}
 
 	/**
-	 * The stored account map, reading the pre-multi-account shape when that is what is there.
-	 *
-	 * Installs configured before this change hold a single flat credential alongside the account
-	 * name it was given. Presenting it as a one-entry map means those installs keep resolving
-	 * without a migration step, and the next save rewrites them into the map.
+	 * The stored account map.
 	 *
 	 * @param array $context Optional principal context.
 	 * @param bool  $decrypt Whether to decrypt secrets; false when reading for a re-save.
 	 * @return array<string, array<string, string>>
 	 */
 	private function stored_accounts( array $context = array(), bool $decrypt = true ): array {
-		$config = $this->get_config( $context );
-		$stored = $config['accounts'] ?? null;
-
-		if ( ! is_array( $stored ) ) {
-			$legacy_account = trim( (string) ( $config['account'] ?? '' ) );
-			if ( '' === $legacy_account || empty( $config['username'] ) ) {
-				return array();
-			}
-
-			// get_config() already decrypted the legacy top-level password.
-			$legacy = array(
-				'username'  => (string) $config['username'],
-				'password'  => (string) ( $config['password'] ?? '' ),
-				'proxy_url' => trim( (string) ( $config['proxy_url'] ?? '' ) ),
-			);
-
-			if ( $decrypt ) {
-				$this->undecryptable_accounts = array();
-				$this->undecryptable_error    = null;
-				// decrypt_fields() nulls a password it cannot decrypt; the
-				// fail-closed sentinel distinguishes that from an empty one.
-				if ( array_key_exists( 'password', $config ) && null === $config['password'] ) {
-					$this->mark_undecryptable( $legacy_account );
-				}
-			}
-
-			return array( $legacy_account => $decrypt ? $legacy : $this->map_account_secrets( $legacy, true ) );
-		}
-
-		$accounts = array();
 		if ( $decrypt ) {
 			$this->undecryptable_accounts = array();
 			$this->undecryptable_error    = null;
 		}
+
+		$config = $this->get_config( $context );
+		$stored = $config['accounts'] ?? null;
+
+		if ( ! is_array( $stored ) ) {
+			return array();
+		}
+
+		$accounts = array();
 		foreach ( $stored as $name => $credential ) {
 			if ( ! is_array( $credential ) ) {
 				continue;
@@ -241,7 +216,7 @@ final class HttpBasicAuthProvider extends BaseAuthProvider {
 			}
 			$raw_secret = $credential['password'] ?? null;
 			$mapped     = $this->map_account_secrets( $credential, false );
-			if ( is_string( $raw_secret ) && str_starts_with( $raw_secret, BaseAuthProvider::ENCRYPTION_PREFIX ) && array_key_exists( 'password', $mapped ) && null === $mapped['password'] ) {
+			if ( is_string( $raw_secret ) && '' !== $raw_secret && array_key_exists( 'password', $mapped ) && null === $mapped['password'] ) {
 				$this->mark_undecryptable( (string) $name );
 			}
 			$accounts[ (string) $name ] = $mapped;
@@ -251,7 +226,7 @@ final class HttpBasicAuthProvider extends BaseAuthProvider {
 	}
 
 	/**
-	 * Record an account whose stored envelope failed to decrypt, keeping the
+	 * Record an account whose stored secret failed to decrypt, keeping the
 	 * first specific error for surfacing through resolve_auth_ref().
 	 */
 	private function mark_undecryptable( string $account ): void {
