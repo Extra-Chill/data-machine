@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.105.0] - 2026-12-02
+
+### Changed
+- prune zero-consumer and test-only datamachine hooks
+
 ## [0.104.0] - 2026-12-02
 
 ### Added
