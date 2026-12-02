@@ -39,7 +39,7 @@ class PublishWordPressAbility {
 				'datamachine/publish-wordpress',
 				array(
 					'label'               => __( 'Publish WordPress Post', 'data-machine' ),
-					'description'         => __( 'Create WordPress posts with taxonomy assignment and featured images', 'data-machine' ),
+					'description'         => __( 'Pipeline publish handler: create WordPress posts with taxonomy assignment and featured images. Operator-only because it accepts server filesystem paths (featured_image_path) and pipeline job IDs. Non-pipeline callers (chat, agents, editorial tools) should use datamachine/upsert-post, which carries object-level capability checks.', 'data-machine' ),
 					'category'            => 'datamachine-publishing',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -135,6 +135,13 @@ class PublishWordPressAbility {
 
 	/**
 	 * Permission callback for ability.
+	 *
+	 * Intentionally gated on can_manage(): this is the pipeline publish
+	 * handler, and its input accepts `featured_image_path` (a server
+	 * filesystem path) and `job_id` (pipeline job linkage). Neither carries
+	 * object-level capability checks, so it must not be opened to editorial
+	 * roles. Non-pipeline callers should use datamachine/upsert-post, which
+	 * enforces per-post and per-taxonomy WordPress capabilities.
 	 *
 	 * @return bool True if user has permission.
 	 */

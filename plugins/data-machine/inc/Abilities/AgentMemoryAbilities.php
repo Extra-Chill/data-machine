@@ -80,7 +80,7 @@ class AgentMemoryAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'getMemory' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'checkMemoryPermission' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -132,7 +132,7 @@ class AgentMemoryAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'updateMemory' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'checkMemoryPermission' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -259,7 +259,7 @@ class AgentMemoryAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'searchMemory' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'checkMemoryPermission' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -301,13 +301,68 @@ class AgentMemoryAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'listSections' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'checkMemoryPermission' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
 		};
 
 		\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( $register_callback );
+	}
+
+	/**
+	 * Permission callback for get/update/search/list agent memory.
+	 *
+	 * Operators (can_manage()) may access any memory file. Team seats holding
+	 * use_tools may additionally access their own user-scoped memory (see
+	 * canAccessOwnUserMemory()).
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function checkMemoryPermission( $input = null ): bool {
+		return PermissionHelper::can_manage() || self::canAccessOwnUserMemory( $input );
+	}
+
+	/**
+	 * Whether the caller may access its own user-scoped memory file.
+	 *
+	 * Allowed when the target file resolves to the user or principal layer
+	 * (e.g. USER_MEMORY.md), the requested user_id is absent/0 or equals the
+	 * acting user, and the caller holds use_tools. Agent, shared, and network
+	 * layer files (MEMORY.md, SOUL.md, ...) and other users' files still
+	 * require can_manage().
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function canAccessOwnUserMemory( $input = null ): bool {
+		$input    = is_array( $input ) ? $input : array();
+		$filename = isset( $input['file'] ) && is_string( $input['file'] ) && '' !== $input['file'] ? $input['file'] : 'MEMORY.md';
+		$layer    = AgentMemory::resolve_layer_for( $filename );
+
+		if ( ! in_array(
+			$layer,
+			array(
+				\DataMachine\Engine\AI\MemoryFileRegistry::LAYER_USER,
+				\DataMachine\Engine\AI\MemoryFileRegistry::LAYER_PRINCIPAL,
+			),
+			true
+		) ) {
+			return false;
+		}
+
+		$acting_user_id = PermissionHelper::acting_user_id();
+		if ( $acting_user_id <= 0 ) {
+			return false;
+		}
+
+		$requested_user_id = (int) ( $input['user_id'] ?? 0 );
+		if ( $requested_user_id > 0 && $requested_user_id !== $acting_user_id ) {
+			return false;
+		}
+
+		return PermissionHelper::can( 'use_tools' );
 	}
 
 	/**
@@ -347,7 +402,7 @@ class AgentMemoryAbilities {
 			array(
 				'mode'               => 'ability',
 				'interactive'        => true,
-				'permission_granted' => PermissionHelper::can_manage(),
+				'permission_granted' => self::checkMemoryPermission( $input ),
 				'agent_id'           => $scope->agent_id,
 				'user_id'            => $scope->user_id,
 			)
@@ -570,6 +625,11 @@ class AgentMemoryAbilities {
 
 			$user_id  = $principal->acting_user_id;
 			$agent_id = self::resolvePrincipalAgentId( $principal->effective_agent_id );
+		}
+
+		// Self-scoped (non-operator) callers that omit user_id target their own file.
+		if ( null === $principal && $user_scoped && $user_id <= 0 && ! PermissionHelper::can_manage() ) {
+			$user_id = PermissionHelper::acting_user_id();
 		}
 
 		if ( \DataMachine\Engine\AI\MemoryFileRegistry::LAYER_PRINCIPAL === $layer && ( $user_id <= 0 || $agent_id <= 0 ) ) {

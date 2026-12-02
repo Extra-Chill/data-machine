@@ -20,6 +20,10 @@ class DeleteTaxonomyTermAbility extends AbstractTaxonomyAbility {
 		return 'datamachine/delete-taxonomy-term';
 	}
 
+	protected function getTermCapability(): string {
+		return 'delete_terms';
+	}
+
 	protected function getAbilityArgs(): array {
 		return array(
 			'label'               => __( 'Delete Taxonomy Term', 'data-machine' ),
