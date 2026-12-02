@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.99.3] - 2026-12-02
+
+### Fixed
+- gate find-duplicate-event on read capability
+
 ## [0.99.2] - 2026-12-02
 
 ### Fixed
