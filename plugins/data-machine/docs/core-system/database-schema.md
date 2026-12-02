@@ -119,7 +119,8 @@ CREATE TABLE wp_datamachine_jobs (
 - `source` - Execution source: `'pipeline'` (standard), `'system'` (system tasks), or `'direct'` (ephemeral)
 - `label` - Human-readable label for the job (used by system tasks)
 - `parent_job_id` - Reference to parent job for batch execution (child jobs link back to parent)
-- `status` - Current execution status (varchar(255) supports compound statuses like `agent_skipped - reason`)
+- `status` - Canonical base execution status (`pending`, `processing`, `waiting`, `completed`, `completed_no_items`, `agent_skipped`, `failed`, `cancelled`)
+- `status_reason` - Nullable human-readable detail for the status
 - `engine_data` - Engine parameters (source_url, image_url, effects for undo) stored by handlers for downstream use
 - `created_at` - Job creation timestamp
 - `completed_at` - Completion timestamp

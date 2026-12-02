@@ -20,9 +20,9 @@ class PathlessBatchRecovery {
 	private const CLAIM_TTL         = 300;
 	private const CHILD_QUERY_LIMIT = 100;
 
-	/** Whether a v2 batch still has work that can be requeued. */
+	/** Whether a batch still has work that can be requeued. */
 	public static function isRecoverable( array $engine_data ): bool {
-		return BatchScheduler::STORAGE_VERSION === (int) ( $engine_data['batch_storage_version'] ?? 0 )
+		return ! empty( $engine_data['batch'] )
 			&& empty( $engine_data['batch_state']['worklist_complete'] );
 	}
 

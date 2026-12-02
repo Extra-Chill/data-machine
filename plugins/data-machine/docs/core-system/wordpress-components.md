@@ -53,7 +53,7 @@ Apply source URL attribution to content based on configuration.
 **Process**:
 1. Check configuration (`link_handling` = 'append')
 2. Validate source URL
-3. Read the declared `content_format` from handler config (`html`, `markdown`, or `blocks`)
+3. Read the explicit `content_format` from config (`html`, `markdown`, or `blocks`; defaults to `html`)
 4. Generate source attribution in the same source format
 5. Append to content
 

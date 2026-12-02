@@ -596,15 +596,14 @@ class Jobs extends BaseRepository {
 			return false;
 		}
 
-		$failed_status = $this->wpdb->esc_like( 'failed' ) . '%';
-		// phpcs:disable WordPress.DB.PreparedSQL -- The nested prepare binds the plugin table identifier, job ID, and escaped LIKE value.
+		// phpcs:disable WordPress.DB.PreparedSQL -- The nested prepare binds the plugin table identifier, job ID, and status.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$updated = $this->wpdb->query(
 			$this->wpdb->prepare(
-				"UPDATE %i SET status = 'pending', status_reason = NULL, completed_at = NULL, terminal_accounting_state = NULL, terminal_accounting_owner = NULL, terminal_accounting_claimed_at = NULL, terminal_accounting_processed_count = 0, operation_state = 'preparing', operation_claimed_at = NULL, operation_claim_token = NULL, operation_action_id = NULL WHERE job_id = %d AND status LIKE %s",
+				"UPDATE %i SET status = 'pending', status_reason = NULL, completed_at = NULL, terminal_accounting_state = NULL, terminal_accounting_owner = NULL, terminal_accounting_claimed_at = NULL, terminal_accounting_processed_count = 0, operation_state = 'preparing', operation_claimed_at = NULL, operation_claim_token = NULL, operation_action_id = NULL WHERE job_id = %d AND status = %s",
 				$this->table_name,
 				$job_id,
-				$failed_status
+				JobStatus::FAILED
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL
@@ -1106,20 +1105,8 @@ class Jobs extends BaseRepository {
 	 */
 	private function get_status_summary_rows( string $where_sql, array $where_values ): array {
 		// phpcs:disable WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders -- Dynamic clauses are fixed repository fragments; every value is passed to prepare().
-		$status_expression = JobStatusMigration::isComplete()
-			? 'j.status'
-			: "CASE
-				WHEN j.status LIKE 'agent_skipped - %' OR j.status LIKE 'agent_skipped:%' THEN 'agent_skipped'
-				WHEN j.status LIKE 'completed_no_items - %' OR j.status LIKE 'completed_no_items:%' THEN 'completed_no_items'
-				WHEN j.status LIKE 'completed - %' OR j.status LIKE 'completed:%' THEN 'completed'
-				WHEN j.status LIKE 'failed - %' OR j.status LIKE 'failed:%' THEN 'failed'
-				WHEN j.status LIKE 'cancelled - %' OR j.status LIKE 'cancelled:%' THEN 'cancelled'
-				WHEN j.status LIKE 'processing - %' OR j.status LIKE 'processing:%' THEN 'processing'
-				WHEN j.status LIKE 'waiting - %' OR j.status LIKE 'waiting:%' THEN 'waiting'
-				WHEN j.status LIKE 'pending - %' OR j.status LIKE 'pending:%' THEN 'pending'
-				ELSE j.status END";
-		$rows              = $this->wpdb->get_results( $this->wpdb->prepare(
-			"SELECT {$status_expression} AS status,
+		$rows = $this->wpdb->get_results( $this->wpdb->prepare(
+			"SELECT j.status AS status,
 				COUNT(*) AS count
 			 FROM %i j
 			 {$where_sql}
@@ -1766,63 +1753,39 @@ class Jobs extends BaseRepository {
 	/**
 	 * Resolve a status prefix to known variants for indexed lookups.
 	 *
-	 * Once status is a bounded vocabulary, exact IN matching is sufficient.
-	 * Prefix matching remains only while JobStatusMigration is incomplete so
-	 * leftover compound rows (`failed - …`, `failed:…`) still match.
+	 * Status is a bounded vocabulary, so exact IN matching is sufficient.
 	 *
-	 * @param string $status_prefix The status prefix (e.g. 'completed', 'failed').
-	 * @return array{type: 'in', values: string[]} | array{type: 'like', pattern: string}
+	 * @param string $status_prefix The base status (e.g. 'completed', 'failed').
+	 * @return string[] Exact status values to match.
 	 */
 	private function resolve_status_match( string $status_prefix ): array {
-		$values = 'completed' === $status_prefix
+		return 'completed' === $status_prefix
 			? array( JobStatus::COMPLETED, JobStatus::COMPLETED_NO_ITEMS, JobStatus::AGENT_SKIPPED )
 			: array( JobStatus::fromString( $status_prefix )->getBaseStatus() );
-		return array(
-			'type'   => JobStatusMigration::isComplete() ? 'in' : 'mixed',
-			'values' => $values,
-		);
 	}
 
-	/** Build a cleanup predicate that covers only recognized legacy delimiters. */
-	private function status_match_sql( array $status_match, array &$values ): string {
-		$placeholders = implode( ',', array_fill( 0, count( $status_match['values'] ), '%s' ) );
-		$values       = array_merge( $values, $status_match['values'] );
-		$sql          = "status IN ({$placeholders})";
-		if ( 'mixed' !== $status_match['type'] ) {
-			return $sql;
-		}
-		foreach ( $status_match['values'] as $base ) {
-			$sql     .= ' OR status LIKE %s OR status LIKE %s';
-			$values[] = $this->wpdb->esc_like( $base . ' - ' ) . '%';
-			$values[] = $this->wpdb->esc_like( $base . ':' ) . '%';
-		}
-		return '(' . $sql . ')';
+	/** Build an exact status IN predicate. */
+	private function status_match_sql( array $status_values, array &$values ): string {
+		$placeholders = implode( ',', array_fill( 0, count( $status_values ), '%s' ) );
+		$values       = array_merge( $values, $status_values );
+		return "status IN ({$placeholders})";
 	}
 
-	/** Add an exact canonical filter with a bounded legacy transition fallback. */
+	/** Add an exact canonical status filter. */
 	private function append_status_filter( array &$clauses, array &$values, string $column, string $status ): void {
-		$base = JobStatus::fromString( sanitize_text_field( $status ) )->getBaseStatus();
-		if ( JobStatusMigration::isComplete() ) {
-			$clauses[] = $column . ' = %s';
-			$values[]  = $base;
-			return;
-		}
-		$clauses[] = '(' . $column . ' = %s OR ' . $column . ' LIKE %s OR ' . $column . ' LIKE %s)';
-		$values[]  = $base;
-		$values[]  = $this->wpdb->esc_like( $base . ' - ' ) . '%';
-		$values[]  = $this->wpdb->esc_like( $base . ':' ) . '%';
+		$clauses[] = $column . ' = %s';
+		$values[]  = JobStatus::fromString( sanitize_text_field( $status ) )->getBaseStatus();
 	}
 
 	/**
 	 * Delete old jobs by status and age.
 	 *
 	 * Removes jobs matching the given status pattern that are older than
-	 * the specified number of days. Uses LIKE matching to handle compound
-	 * statuses (e.g., "failed - timeout").
+	 * the specified number of days.
 	 *
 	 * @since 0.28.0
 	 *
-	 * @param string $status_pattern Base status to match (e.g., 'failed'). Uses LIKE prefix matching.
+	 * @param string $status_pattern Base status to match (e.g., 'failed').
 	 * @param int    $older_than_days Delete jobs older than this many days.
 	 * @return int|false Number of deleted rows, or false on error.
 	 */
@@ -1897,9 +1860,8 @@ class Jobs extends BaseRepository {
 		}
 
 		if ( ! empty( $criteria['failed'] ) ) {
-			$failed_pattern = $this->wpdb->esc_like( 'failed' ) . '%';
 			// phpcs:disable WordPress.DB.PreparedSQL -- Table name is the repository table; value is prepared.
-			$result = $this->wpdb->query( $this->wpdb->prepare( 'DELETE FROM %i WHERE status LIKE %s', $this->table_name, $failed_pattern ) );
+			$result = $this->wpdb->query( $this->wpdb->prepare( 'DELETE FROM %i WHERE status = %s', $this->table_name, JobStatus::FAILED ) );
 			// phpcs:enable WordPress.DB.PreparedSQL
 		} else {
 			// phpcs:disable WordPress.DB.PreparedSQL -- Table name is the repository table.
@@ -2728,10 +2690,9 @@ class Jobs extends BaseRepository {
 	public function transition_expired_ai_deferral( int $job_id, string $status, array $ownership, string $trigger ): array {
 		$action_id  = (int) ( $ownership['action_id'] ?? 0 );
 		$generation = (int) ( $ownership['generation'] ?? 0 );
-		$legacy     = ! empty( $ownership['legacy'] );
 		$flow_step  = (string) ( $ownership['flow_step_id'] ?? '' );
 		$retry_at   = (string) ( $ownership['next_retry_at'] ?? '' );
-		if ( ! JobStatus::isStatusFinal( $status ) || $action_id <= 0 || ( ! $legacy && $generation <= 0 ) || '' === $flow_step || '' === $retry_at ) {
+		if ( ! JobStatus::isStatusFinal( $status ) || $action_id <= 0 || $generation <= 0 || '' === $flow_step || '' === $retry_at ) {
 			return $this->status_transition_result( false, false, null, $status );
 		}
 
@@ -2741,7 +2702,6 @@ class Jobs extends BaseRepository {
 			array(
 				'action_id'     => $action_id,
 				'generation'    => $generation,
-				'legacy'        => $legacy,
 				'flow_step_id'  => $flow_step,
 				'next_retry_at' => $retry_at,
 				'trigger'       => sanitize_key( $trigger ),
@@ -3615,22 +3575,17 @@ class Jobs extends BaseRepository {
 		$resume     = is_array( $engine['ai_concurrency_resume_ownership'] ?? null ) ? $engine['ai_concurrency_resume_ownership'] : array();
 		$action_id  = (int) ( $owner['action_id'] ?? 0 );
 		$generation = (int) ( $owner['generation'] ?? 0 );
-		$legacy     = ! empty( $owner['legacy'] );
 		$flow_step  = (string) ( $owner['flow_step_id'] ?? '' );
 		$retry_at   = (string) ( $owner['next_retry_at'] ?? '' );
 		$retry_time = strtotime( $retry_at );
 
-		$throttle_state       = (string) ( $throttle['state'] ?? 'deferred' );
-		$modern_owner_matches = ! $legacy
-			&& 0 < $generation
+		$throttle_state = (string) ( $throttle['state'] ?? 'deferred' );
+		$owner_matches  = 0 < $generation
 			&& (int) ( $throttle['resume_generation'] ?? 0 ) === $generation
 			&& 'scheduled' === (string) ( $resume['status'] ?? '' )
 			&& (int) ( $resume['action_id'] ?? 0 ) === $action_id
 			&& (int) ( $resume['generation'] ?? 0 ) === $generation
 			&& (string) ( $resume['flow_step_id'] ?? '' ) === $flow_step;
-		$legacy_owner_matches = $legacy
-			&& empty( $resume )
-			&& ! isset( $throttle['resume_generation'] );
 
 		if ( 'deferred' !== $throttle_state
 			|| 0 >= $action_id
@@ -3639,7 +3594,7 @@ class Jobs extends BaseRepository {
 			|| (string) ( $throttle['next_retry_at'] ?? '' ) !== $retry_at
 			|| false === $retry_time
 			|| $retry_time >= time()
-			|| ( ! $modern_owner_matches && ! $legacy_owner_matches )
+			|| ! $owner_matches
 		) {
 			return false;
 		}

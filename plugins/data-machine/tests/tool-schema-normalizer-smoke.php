@@ -45,48 +45,16 @@ $canonical = array(
 );
 datamachine_tool_schema_assert_equals( $canonical, ToolSchemaNormalizer::normalize( $canonical ), 'canonical object schema is preserved', $failures, $passes );
 
-$flat = ToolSchemaNormalizer::normalize(
+$untyped = ToolSchemaNormalizer::normalize(
 	array(
-		'message' => array(
-			'type'        => 'string',
-			'description' => 'Message to summarize.',
-		),
-		'count'   => 'integer',
-	)
-);
-datamachine_tool_schema_assert_equals( 'object', $flat['type'] ?? null, 'flat legacy map becomes root object schema', $failures, $passes );
-datamachine_tool_schema_assert_equals(
-	array(
-		'message' => array(
-			'type'        => 'string',
-			'description' => 'Message to summarize.',
-		),
-		'count'   => array( 'type' => 'string' ),
-	),
-	$flat['properties'] ?? null,
-	'flat legacy map becomes properties map',
-	$failures,
-	$passes
-);
-
-$required = ToolSchemaNormalizer::normalize(
-	array(
-		'type'       => 'object',
-		'required'   => array( 'message' ),
 		'properties' => array(
-			'message' => array(
-				'type'     => 'string',
-				'required' => true,
-			),
-			'title'   => array(
-				'type'     => 'string',
-				'required' => true,
-			),
+			'message' => array( 'type' => 'string' ),
 		),
+		'required'   => array( 'message' ),
 	)
 );
-datamachine_tool_schema_assert_equals( array( 'message', 'title' ), $required['required'] ?? null, 'property-level required flags are hoisted and deduped', $failures, $passes );
-datamachine_tool_schema_assert_equals( false, isset( $required['properties']['title']['required'] ), 'property-level required flag is removed from property schema', $failures, $passes );
+datamachine_tool_schema_assert_equals( 'object', $untyped['type'] ?? null, 'root schema without type defaults to object', $failures, $passes );
+datamachine_tool_schema_assert_equals( array( 'message' ), $untyped['required'] ?? null, 'root required array is preserved', $failures, $passes );
 
 echo "\nAssertions: {$passes} passed, " . count( $failures ) . ' failed, ' . ( $passes + count( $failures ) ) . " total\n";
 exit( count( $failures ) );

@@ -237,16 +237,20 @@ class WordPress extends PublishHandler {
 
         // 3. Get source URL and apply source attribution using helper
         $source_url = $engine->getSourceUrl();
-        $content = WordPressPublishHelper::applySourceAttribution(
+        $content_format = $parameters['content_format'] ?? 'html';
+        $content        = WordPressPublishHelper::applySourceAttribution(
             $parameters['content'],
             $source_url,
-            $handler_config
+            array(
+                'link_handling'  => 'append',
+                'content_format' => $content_format,
+            )
         );
 
         // 4. Convert source content to the post type's stored format
         $stored_content = ContentFormat::sourceToStored(
             $content,
-            $parameters['content_format'] ?? 'html',
+            $content_format,
             $handler_config['post_type']
         );
 

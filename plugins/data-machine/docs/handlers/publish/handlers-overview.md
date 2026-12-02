@@ -120,17 +120,21 @@ add_filter('datamachine_tools', function($tools) {
                     'handler'        => $handler_slug,
                     'description'    => 'Publish content to WordPress',
                     'parameters'     => [
-                        'content' => [
-                            'type'        => 'string',
-                            'required'    => true,
-                            'description' => 'Content to publish',
+                        'type'       => 'object',
+                        'properties' => [
+                            'content' => [
+                                'type'        => 'string',
+                                'description' => 'Content to publish',
+                            ],
                         ],
+                        'required'   => ['content'],
                     ],
                     'handler_config' => $handler_config,
                 ],
             ];
         },
         'handler'      => 'wordpress_publish',
+        'client_context_bindings' => ['job_id'],
         'modes'        => ['pipeline'],
         'access_level' => 'admin',
     ];
@@ -378,17 +382,21 @@ add_filter('datamachine_tools', function($tools) {
                     'handler'        => $handler_slug,
                     'description'    => 'Publish content to custom platform',
                     'parameters'     => [
-                        'content' => [
-                            'type'        => 'string',
-                            'required'    => true,
-                            'description' => 'Content to publish',
+                        'type'       => 'object',
+                        'properties' => [
+                            'content' => [
+                                'type'        => 'string',
+                                'description' => 'Content to publish',
+                            ],
                         ],
+                        'required'   => ['content'],
                     ],
                     'handler_config' => $handler_config,
                 ],
             ];
         },
         'handler'      => 'custom_platform',
+        'client_context_bindings' => ['job_id'],
         'modes'        => ['pipeline'],
         'access_level' => 'admin',
     ];

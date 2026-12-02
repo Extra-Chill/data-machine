@@ -51,17 +51,6 @@ The Jobs interface is a React-based admin dashboard that lists recent job execut
 
 The indexed `datamachine_jobs.status` column stores only Data Machine's bounded base-state vocabulary. Human-readable detail is stored as nullable `status_reason` (and mirrored into `engine_data.job_status_reason` until that blob is shed) and composed into `status_display` by job abilities, so list/detail output stays scannable without increasing status-index cardinality.
 
-### Legacy Status Migration
-
-Existing compound rows are normalized only through the operator command; plugin bootstrap never scans or rewrites the jobs table.
-
-1. Inspect without mutation: `wp datamachine jobs normalize-status --format=json`.
-2. Apply one bounded batch: `wp datamachine jobs normalize-status --apply --limit=250`.
-3. Repeat apply until `status` is `complete` and `remaining` is `0`.
-4. Verify queue summaries and `SELECT status, COUNT(*) ... GROUP BY status` before considering the migration complete operationally.
-
-Progress is durable and per-site, so interrupted runs resume from the last candidate job ID. Candidate batches use the existing `status` index to skip canonical rows, then lock each selected row and write its reason metadata and base status in one transaction. Unknown noncanonical states are counted but not rewritten; inspect and resolve their owning code before continuing. Final verification covers the whole table. If it finds a late legacy insert at or behind the cursor, the cursor resets to zero so the next invocation can select that residue; late inserts ahead of the cursor are selected normally. Existing v1 migration state remains compatible. During rollout, Data Machine readers match exact base states plus bounded legacy delimiters. Once completion is recorded, readers use exact status predicates and direct grouping. Rollback is code rollback only: the normalized base states remain valid to older code, while reason detail remains available in `engine_data`.
-
 **State Synchronization**: Leveraging TanStack Query for:
 - Automatic background refetching of job statuses.
 - Real-time progression tracking through pipeline steps.

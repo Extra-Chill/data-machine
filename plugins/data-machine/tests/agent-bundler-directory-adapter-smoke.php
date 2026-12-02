@@ -321,7 +321,10 @@ $graph_bundle = array(
 		'agent_slug' => 'coordinator', 'agent_name' => 'Coordinator',
 		'agent_config' => array( 'model' => 'gpt-5', 'subagents' => array( 'writer' ) ),
 		'subagents' => array( 'writer' ),
-		'tool_policy' => array( 'allow' => array( 'datamachine/read-file' ) ),
+		'tool_policy'                               => array(
+			'mode'  => 'allow',
+			'tools' => array( 'datamachine/read-file' ),
+		),
 		'skill_policy' => array( 'mode' => 'explicit' ),
 		'skills' => array( 'root.md' => "root \0\xFF" ),
 		'references' => array( 'root-ref.md' => "root reference \xC3\xA9" ),
@@ -331,7 +334,10 @@ $graph_bundle = array(
 		array(
 			'slug' => 'writer', 'label' => 'Writer', 'description' => 'Writes.',
 			'agent_config' => array( 'model' => 'gpt-5-mini' ), 'memory' => array( 'SOUL.md' => "Writer\n" ),
-			'tool_policy' => array( 'allow' => array( 'datamachine/read-file' ) ),
+			'tool_policy'               => array(
+				'mode'  => 'allow',
+				'tools' => array( 'datamachine/read-file' ),
+			),
 			'skill_policy' => array( 'mode' => 'explicit', 'allowed' => array( 'compose.md' ) ),
 			'skills' => array( 'compose.md' => "cafe \xC3\xA9\0skill" ),
 			'references' => array( 'guide.bin' => "\0reference\xFF" ),
@@ -356,7 +362,15 @@ assert_adapter_equals( 'reference bytes survive directory package read', "\0refe
 assert_adapter_equals( 'root skill bytes survive directory package read', "root \0\xFF", $graph_round_trip['agent']['skills']['root.md'] ?? null );
 assert_adapter_equals( 'root reference bytes survive directory package read', "root reference \xC3\xA9", $graph_round_trip['agent']['references']['root-ref.md'] ?? null );
 assert_adapter_equals( 'root skill policy survives directory package read', array( 'mode' => 'explicit' ), $graph_round_trip['agent']['skill_policy'] ?? null );
-assert_adapter_equals( 'legacy root tool policy migrates during directory package read', array( 'mode' => 'allow', 'tools' => array( 'datamachine/read-file' ), 'categories' => array() ), $graph_round_trip['agent']['tool_policy'] ?? null );
+assert_adapter_equals(
+	'root tool policy normalizes during directory package read',
+	array(
+		'mode'       => 'allow',
+		'tools'      => array( 'datamachine/read-file' ),
+		'categories' => array(),
+	),
+	$graph_round_trip['agent']['tool_policy'] ?? null
+);
 $child_skill_policy = $graph_round_trip['subagents'][0]['skill_policy'] ?? array();
 assert_adapter(
 	'child skill policy survives directory package read',

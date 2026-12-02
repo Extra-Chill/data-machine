@@ -131,6 +131,6 @@ datamachine_strategy_assert(
 	'getBatchStatus exposes completion_strategy from engine_data'
 );
 datamachine_strategy_assert( $chunks_strategy === build_task_batch_status_strategy( $metadata ), 'status helper resolves stored strategy' );
-datamachine_strategy_assert( '' === build_task_batch_status_strategy( array() ), 'missing legacy strategy resolves to empty string' );
+datamachine_strategy_assert( '' === build_task_batch_status_strategy( array() ), 'missing strategy resolves to empty string' );
 
 echo "\n=== batch-completion-strategy-smoke: ALL PASS ===\n";

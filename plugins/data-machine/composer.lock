@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a99cff907fc9dba7d4b4fc0c5676e928",
+    "content-hash": "c85d7c3a9334213d9bfa4111e66e6aed",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -824,16 +824,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.18.0",
+            "version": "v0.19.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "a080b270d4da6f2d57ec68bb7c73e4f0bfb3fada"
+                "reference": "3cb1fbb5cb52619f0f711d7861fc2eec51f2e53d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/a080b270d4da6f2d57ec68bb7c73e4f0bfb3fada",
-                "reference": "a080b270d4da6f2d57ec68bb7c73e4f0bfb3fada",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/3cb1fbb5cb52619f0f711d7861fc2eec51f2e53d",
+                "reference": "3cb1fbb5cb52619f0f711d7861fc2eec51f2e53d",
                 "shasum": ""
             },
             "require": {
@@ -986,6 +986,8 @@
                     "php tests/workflow-parallel-async-smoke.php",
                     "php tests/workflow-as-branch-smoke.php",
                     "php tests/workflow-branch-concurrency-gate-smoke.php",
+                    "php tests/action-scheduler-runner-policy-smoke.php",
+                    "php tests/action-scheduler-runner-features-smoke.php",
                     "php tests/workflow-scoped-drain-smoke.php",
                     "php tests/workflow-run-awaiter-smoke.php",
                     "php tests/workflow-request-controller-smoke.php",
@@ -1022,7 +1024,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-11-29T06:58:06+00:00"
+            "time": "2026-12-01T23:04:49+00:00"
         }
     ],
     "packages-dev": [],

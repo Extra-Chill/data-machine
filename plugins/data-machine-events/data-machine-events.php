@@ -4,7 +4,7 @@
  * Plugin Name: Data Machine Events
  * Plugin URI: https://chubes.net
  * Description: WordPress events plugin with block-first architecture. Features AI-driven event creation via Data Machine integration, Event Details blocks for data storage, Calendar blocks for display, and venue taxonomy management.
- * Version: 0.95.0
+ * Version: 0.99.0
  * Author: Chris Huber
  * Author URI: https://chubes.net
  * License: GPL v2 or later
@@ -29,7 +29,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 if ( file_exists( __DIR__ . '/vendor/autoload.php' ) ) {
 	require_once __DIR__ . '/vendor/autoload.php';
 }
-define( 'DATA_MACHINE_EVENTS_VERSION', '0.95.0' );
+define( 'DATA_MACHINE_EVENTS_VERSION', '0.99.0' );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_FILE', __FILE__ );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -114,6 +114,13 @@ require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/performance.php';
 // burn a billed model turn returning HTTP 403 (Ticketmaster, TicketWeb, AXS, etc.).
 require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/web-fetch-guard.php';
 \DataMachineEvents\Core\register_web_fetch_guard();
+
+// Route requests to hosts on the `proxy_hosts` fetch-tier setting through the
+// configured proxy (residential egress for IP-blocked sources such as AXS).
+// See docs/tiered-fetch.md.
+if ( class_exists( '\\DataMachineEvents\\Core\\Fetch\\ProxyRouter' ) ) {
+	\DataMachineEvents\Core\Fetch\ProxyRouter::register();
+}
 
 // Strip generic content-writing tools from events AI steps so the model can only
 // publish through the adjacent `upsert_event` handler (see issue #412). Hooked
@@ -620,6 +627,7 @@ class DATAMACHINE_Events {
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\ResidentAdvisor\\ResidentAdvisor',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Songkick\\Songkick',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\Axs\\Axs',
+			'DataMachineEvents\\Steps\\EventImport\\Handlers\\SeeTickets\\SeeTickets',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\WebScraper\\UniversalWebScraper',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\EventFlyer\\EventFlyer',
 			'DataMachineEvents\\Steps\\EventImport\\Handlers\\SingleRecurring\\SingleRecurring',

@@ -2,6 +2,31 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.99.0] - 2026-12-01
+
+### Added
+- authenticated residential proxy egress for blocked event sources
+
+## [0.98.1] - 2026-12-01
+
+### Fixed
+- parse See Tickets entity-encoded JSON-LD and relative event URLs
+
+## [0.98.0] - 2026-12-01
+
+### Added
+- add See Tickets UK/EU listing import handler
+
+## [0.97.0] - 2026-12-01
+
+### Added
+- tiered fetch with headless render and proxy escalation
+
+## [0.96.0] - 2026-12-01
+
+### Changed
+- v2-only batch worklists and token-only processed-item claims
+
 ## [0.95.0] - 2026-12-01
 
 ### Added

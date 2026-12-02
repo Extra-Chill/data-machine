@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.34.6] - 2026-12-01
+
+### Fixed
+- encrypt Bluesky app passwords at rest
+
 ## [0.34.5] - 2026-11-28
 
 ### Fixed
