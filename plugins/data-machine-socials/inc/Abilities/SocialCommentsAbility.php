@@ -16,8 +16,6 @@ defined( 'ABSPATH' ) || exit;
  */
 class SocialCommentsAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	private const PROVIDERS = array(
 		'instagram' => 'datamachine/instagram-read',
 		'facebook'  => 'datamachine/facebook-read',

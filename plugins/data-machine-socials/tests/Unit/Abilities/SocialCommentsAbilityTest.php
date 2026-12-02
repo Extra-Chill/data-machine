@@ -41,7 +41,12 @@ class SocialCommentsAbilityTest extends WP_UnitTestCase {
 	}
 
 	public function test_supported_provider_without_read_ability_is_provider_error(): void {
-		$result = $this->ability->execute( array( 'provider' => 'facebook' ) );
+		$ability = new class() extends SocialCommentsAbility {
+			protected function getProviderAbility( string $provider ) {
+				return null;
+			}
+		};
+		$result  = $ability->execute( array( 'provider' => 'facebook' ) );
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'social_comments_provider_unavailable', $result->get_error_code() );

@@ -2,10 +2,9 @@
 /**
  * Abstract Social Ability
  *
- * Base class for the social primitive abilities in inc/Abilities. Centralizes
- * the register scaffold (the `$registered` guard plus the
- * did_action/doing_action dispatch) and the auth-resolve preamble that every
- * platform ability repeated.
+ * Base class for the social primitive abilities in inc/Abilities. Routes
+ * registration through Data Machine's AbilityRegistration lifecycle and
+ * centralizes the auth-resolve preamble that every platform ability repeated.
  *
  * HTTP transport (request dispatch + response normalization) is handled by the
  * shared DataMachine\Core\HttpClient, which every read, auth, and write ability
@@ -42,24 +41,22 @@ defined( 'ABSPATH' ) || exit;
 abstract class AbstractSocialAbility {
 
 	/**
-	 * Whether this ability has been registered.
+	 * Declaring ability classes whose registration callback was handed off.
 	 *
-	 * @var bool
+	 * @var array<string, true>
 	 */
-	protected static bool $registered = false;
+	private static array $registered_classes = array();
 
 	/**
-	 * Register the ability's wp_register_ability() calls exactly once.
+	 * Register the ability's wp_register_ability() calls on the Abilities API lifecycle.
 	 *
-	 * Wraps the duplicated registration scaffold: the static $registered guard,
-	 * the optional WP_Ability availability check, and the
-	 * did_action/doing_action dispatch onto wp_abilities_api_init.
+	 * Delegates to Data Machine's AbilityRegistration, which registers inside the
+	 * wp_abilities_api_init context even when that action already fired.
 	 *
 	 * @param callable $register_callback Closure that performs the
 	 *                                    wp_register_ability() call(s).
 	 * @param bool     $require_wp_ability When true, bail if WP_Ability is not
-	 *                                     yet available (matches the instance-
-	 *                                     callback ability flavor).
+	 *                                     yet available.
 	 * @return void
 	 */
 	protected function registerAbility( callable $register_callback, bool $require_wp_ability = false ): void {
@@ -67,17 +64,15 @@ abstract class AbstractSocialAbility {
 			return;
 		}
 
-		if ( static::$registered ) {
+		// One registration per declaring ability class, so subclasses (including
+		// test doubles) reuse the parent's registered abilities.
+		$declaring_class = ( new \ReflectionFunction( \Closure::fromCallable( $register_callback ) ) )->getClosureScopeClass()?->getName() ?? static::class;
+		if ( isset( self::$registered_classes[ $declaring_class ] ) ) {
 			return;
 		}
+		self::$registered_classes[ $declaring_class ] = true;
 
-		if ( did_action( 'wp_abilities_api_init' ) || doing_action( 'wp_abilities_api_init' ) ) {
-			$register_callback();
-		} else {
-			add_action( 'wp_abilities_api_init', $register_callback );
-		}
-
-		static::$registered = true;
+		\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( $register_callback );
 	}
 
 	/**

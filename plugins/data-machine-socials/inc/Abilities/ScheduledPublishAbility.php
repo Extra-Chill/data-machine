@@ -27,8 +27,6 @@ defined( 'ABSPATH' ) || exit;
 
 class ScheduledPublishAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	private static bool $worker_registered = false;
 
 	/** Action Scheduler hook that performs the publish. */

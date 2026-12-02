@@ -17,8 +17,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramInsightsAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 	const FEED_METRICS  = array( 'views', 'reach', 'saved', 'shares', 'total_interactions' );
 	const REEL_METRICS  = array( 'views', 'reach', 'saved', 'shares', 'total_interactions', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time' );

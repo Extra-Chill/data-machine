@@ -23,8 +23,6 @@ defined( 'ABSPATH' ) || exit;
  */
 class TumblrPublishAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const API_URL = 'https://api.tumblr.com/v2';
 
 	public function __construct() {

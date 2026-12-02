@@ -17,8 +17,6 @@ defined( 'ABSPATH' ) || exit;
 /** Expose the Socials-owned publish lifecycle without leaking scheduler details. */
 class SocialPublishAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	private const RETRYABLE_DELIVERY_ERRORS = array( 'channel_unavailable', 'undelivered' );
 
 	public function __construct() {

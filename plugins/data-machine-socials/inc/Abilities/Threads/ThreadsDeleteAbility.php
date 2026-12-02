@@ -20,8 +20,6 @@ defined( 'ABSPATH' ) || exit;
 
 class ThreadsDeleteAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const GRAPH_API_URL = 'https://graph.threads.net/v1.0';
 
 	public function __construct() {

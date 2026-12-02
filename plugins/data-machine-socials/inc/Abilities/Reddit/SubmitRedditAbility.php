@@ -21,8 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class SubmitRedditAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	/**
 	 * Reddit OAuth API base URL.
 	 */

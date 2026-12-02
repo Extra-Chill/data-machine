@@ -17,8 +17,6 @@ defined( 'ABSPATH' ) || exit;
  */
 class SocialMessagesAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	/**
 	 * Provider map of read and send ability slugs. Facebook can be added
 	 * later with the same shape.

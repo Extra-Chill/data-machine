@@ -14,8 +14,6 @@ use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 defined( 'ABSPATH' ) || exit;
 
 class FetchInstagramAccountAbility extends AbstractSocialAbility {
-	protected static bool $registered = false;
-
 	public function __construct() {
 		$this->registerAbility( function () {
 			wp_register_ability( 'datamachine-socials/fetch-instagram-account', array(

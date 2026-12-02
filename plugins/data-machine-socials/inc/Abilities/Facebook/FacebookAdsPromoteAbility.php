@@ -26,8 +26,6 @@ defined( 'ABSPATH' ) || exit;
 
 class FacebookAdsPromoteAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	/** Approval window; unapproved promotions are deleted when it lapses. */
 	private const APPROVAL_TTL = 2 * DAY_IN_SECONDS;
 

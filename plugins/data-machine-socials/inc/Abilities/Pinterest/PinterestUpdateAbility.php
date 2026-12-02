@@ -21,8 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class PinterestUpdateAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const API_URL = 'https://api.pinterest.com/v5';
 
 	public function __construct() {

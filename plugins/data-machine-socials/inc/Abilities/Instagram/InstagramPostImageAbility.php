@@ -27,8 +27,6 @@ use DataMachineSocials\PublishAuthorization;
 defined( 'ABSPATH' ) || exit;
 
 class InstagramPostImageAbility extends AbstractSocialAbility {
-	protected static bool $registered = false;
-
 	public const MAX_EDGE  = 2000;
 	public const MAX_BYTES = 20 * MB_IN_BYTES;
 	public const MAX_PAGES = 4;

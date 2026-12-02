@@ -23,8 +23,6 @@ defined( 'ABSPATH' ) || exit;
 
 class FetchRedditAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	public function __construct() {
 		$this->registerAbility( $this->registerCallback(), true );
 	}
