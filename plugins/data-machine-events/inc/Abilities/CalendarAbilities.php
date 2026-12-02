@@ -377,6 +377,12 @@ class CalendarAbilities {
 			$current_page         = min( $current_page, $max_pages );
 			$grouping_range_start = $user_date_start;
 			$grouping_range_end   = $user_date_end;
+			// Filled from the ranked page's date groups below.
+			$date_boundaries = array(
+				'start_date' => '',
+				'end_date'   => '',
+				'max_pages'  => $max_pages,
+			);
 		} elseif ( $user_date_range ) {
 			// Caller passed an explicit date_start/date_end (e.g. progressive
 			// day-loader requesting a single deferred day). Honor the caller's
