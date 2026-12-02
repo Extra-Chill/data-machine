@@ -65,6 +65,10 @@ class CommandRegistry {
 				'file'  => $cli . 'SettingsCommand.php',
 				'class' => SettingsCommand::class,
 			),
+			'data-machine-events merge-venue-as-room'     => array(
+				'file'  => $cli . 'MergeVenueAsRoomCommand.php',
+				'class' => MergeVenueAsRoomCommand::class,
+			),
 			'data-machine-events get-venue-events'        => array(
 				'file'  => $cli . 'GetVenueEventsCommand.php',
 				'class' => GetVenueEventsCommand::class,

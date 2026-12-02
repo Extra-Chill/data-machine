@@ -629,6 +629,22 @@ class EventDateQueryAbilitiesTest extends WP_UnitTestCase {
 		$this->assertContains( $by_title, array_map( 'intval', $text['posts'] ), 'Title search still matches.' );
 	}
 
+	public function test_search_matches_room_without_searchable_title_or_venue_text(): void {
+		$start = current_datetime()->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
+		$match = $this->seed_event( 'Fixture Performance', 'publish', $start );
+		$this->seed_event( 'Another Performance', 'publish', $start );
+		update_post_meta( $match, '_event_room', 'Fixture Terrace' );
+
+		$result = ( new EventDateQueryAbilities() )->executeQueryEvents(
+			array(
+				'scope'  => 'upcoming',
+				'search' => 'Fixture Terrace',
+				'fields' => 'ids',
+			)
+		);
+		$this->assertSame( array( $match ), array_map( 'intval', $result['posts'] ) );
+	}
+
 	public function test_search_matches_events_at_colocated_venues(): void {
 		$venues = array(
 			'Lantern Hall'  => array( '100 Main Street', 'Sample City', '40,-75' ),

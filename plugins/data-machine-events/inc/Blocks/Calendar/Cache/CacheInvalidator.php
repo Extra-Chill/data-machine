@@ -41,6 +41,9 @@ class CacheInvalidator {
 		add_action( 'save_post_' . Event_Post_Type::POST_TYPE, array( __CLASS__, 'invalidate_event' ), 10, 1 );
 		add_action( 'datamachine_event_dates_changed', array( __CLASS__, 'on_dates_changed' ), 10, 3 );
 		add_action( 'datamachine_event_dates_deleted', array( __CLASS__, 'invalidate_event' ), 10, 1 );
+		foreach ( array( 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ) as $hook ) {
+			add_action( $hook, array( __CLASS__, 'on_event_room_changed' ), 10, 3 );
+		}
 		add_action( 'delete_post', array( __CLASS__, 'on_delete_post' ), 10, 1 );
 		add_action( 'trashed_post', array( __CLASS__, 'on_delete_post' ), 10, 1 );
 		add_action( 'untrashed_post', array( __CLASS__, 'on_delete_post' ), 10, 1 );
@@ -60,6 +63,19 @@ class CacheInvalidator {
 		add_action( 'edited_genre', array( __CLASS__, 'invalidate_all' ), 10, 0 );
 		add_action( 'created_genre', array( __CLASS__, 'invalidate_all' ), 10, 0 );
 		add_action( 'delete_genre', array( __CLASS__, 'invalidate_all' ), 10, 0 );
+	}
+
+	/**
+	 * Invalidate rendered labels and search when the room changes.
+	 *
+	 * @param int|int[] $meta_id Changed meta row ID(s).
+	 * @param int       $post_id Event post ID.
+	 * @param string    $meta_key Changed meta key.
+	 */
+	public static function on_event_room_changed( $meta_id, int $post_id, string $meta_key ): void {
+		if ( '_event_room' === $meta_key && Event_Post_Type::POST_TYPE === get_post_type( $post_id ) ) {
+			self::invalidate_event( $post_id );
+		}
 	}
 
 	/**
@@ -230,7 +246,13 @@ class CacheInvalidator {
 
 	/** Missing dates are uncertain, so invalidate conservatively. */
 	private static function may_be_past( ?object $dates ): bool {
-		return null === $dates || ( $dates->end_datetime ?: $dates->start_datetime ) < current_time( 'mysql' );
+		/** @var object{end_datetime: ?string, start_datetime: string}|null $dates */
+		if ( null === $dates ) {
+			return true;
+		}
+
+		$end = $dates->end_datetime;
+		return ( $end ? $end : $dates->start_datetime ) < current_time( 'mysql' );
 	}
 
 	/**

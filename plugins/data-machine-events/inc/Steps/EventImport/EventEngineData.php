@@ -45,7 +45,7 @@ class EventEngineData {
 		);
 
 		$venue_term_id = 0;
-		if ( '' === $venue_name && ! empty( $config['venue'] ) && is_numeric( $config['venue'] ) ) {
+		if ( ! empty( $config['venue'] ) && is_numeric( $config['venue'] ) ) {
 			$term = get_term( (int) $config['venue'], 'venue' );
 			if ( $term && ! is_wp_error( $term ) ) {
 				$venue_name    = $term->name;
@@ -65,6 +65,7 @@ class EventEngineData {
 		$event_data = array(
 			'venue'         => $venue_name,
 			'venue_term_id' => $venue_term_id,
+			'room'          => sanitize_text_field( $config['event_room'] ?? '' ),
 		);
 
 		$camel_meta = array(
@@ -178,6 +179,7 @@ class EventEngineData {
 			'endTime'   => $event_data['endTime'] ?? '',
 			'ticketUrl' => $event_data['ticketUrl'] ?? '',
 			'price'     => $event_data['price'] ?? '',
+			'room'      => $event_data['room'] ?? '',
 		);
 
 		$payload = array_filter(
@@ -313,6 +315,7 @@ class EventEngineData {
 			'endTime'   => $event_data['endTime'] ?? '',
 			'ticketUrl' => $event_data['ticketUrl'] ?? '',
 			'price'     => $event_data['price'] ?? '',
+			'room'      => $event_data['room'] ?? '',
 		);
 
 		$core_clean = array_filter(

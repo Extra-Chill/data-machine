@@ -60,6 +60,7 @@ namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 use DataMachine\Core\ExecutionContext;
 use DataMachineEvents\Core\Fetch\TieredFetcher;
 use DataMachine\Core\Steps\Fetch\FreshCandidateCollector;
+use DataMachineEvents\Steps\EventImport\EventEngineData;
 use DataMachineEvents\Steps\EventImport\Handlers\EventImportHandler;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\ExtractorInterface;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\WixEventsExtractor;
@@ -807,7 +808,7 @@ class UniversalWebScraper extends EventImportHandler {
 					'pipeline_id'      => $context->getPipelineId(),
 					'flow_id'          => $context->getFlowId(),
 					'original_title'   => 'HTML Section from ' . wp_parse_url( $current_url, PHP_URL_HOST ),
-					'_engine_data'     => array( 'source_url' => $detail_data['detail_url'] ?? $current_url ),
+					'_engine_data'     => array( 'source_url' => $detail_data['detail_url'] ?? $current_url ) + ( ! empty( $config['event_room'] ) ? EventEngineData::buildConfiguredVenueEngineData( $config ) : array() ),
 					'event_identifier' => $event_section['identifier'],
 					'item_identifier'  => $event_section['identifier'],
 					'import_timestamp' => time(),
