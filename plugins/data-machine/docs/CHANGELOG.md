@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.215.3] - 2026-12-02
+
+### Fixed
+- resolve flow-file context from the Flows repository
+
 ## [0.215.2] - 2026-12-02
 
 ### Changed
