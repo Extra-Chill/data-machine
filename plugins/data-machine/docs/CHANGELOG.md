@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.216.0] - 2026-12-02
+
+### Added
+- webhook_payload items_path fan-out and image download
+
 ## [0.215.4] - 2026-12-02
 
 ### Fixed
