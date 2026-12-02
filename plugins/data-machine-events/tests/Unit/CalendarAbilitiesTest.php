@@ -90,8 +90,9 @@ class CalendarAbilitiesTest extends WP_UnitTestCase {
 		$recent_past = $now->modify( '-1 day' );
 		$future      = $now->modify( '+4 days' );
 
-		$this->seed_event( 'Older past event', $older_past->format( 'Y-m-d 20:00:00' ), $older_past->format( 'Y-m-d 23:00:00' ) );
-		$recent_id = $this->seed_event( 'Recent past event', $recent_past->format( 'Y-m-d 20:00:00' ), $recent_past->format( 'Y-m-d 23:00:00' ) );
+		$older_id        = $this->seed_event( 'Older past event', $older_past->format( 'Y-m-d 20:00:00' ), $older_past->format( 'Y-m-d 23:00:00' ) );
+		$recent_early_id = $this->seed_event( 'Recent early event', $recent_past->format( 'Y-m-d 18:00:00' ), $recent_past->format( 'Y-m-d 19:00:00' ) );
+		$recent_late_id  = $this->seed_event( 'Recent late event', $recent_past->format( 'Y-m-d 20:00:00' ), $recent_past->format( 'Y-m-d 23:00:00' ) );
 		$this->seed_event( 'Future event', $future->format( 'Y-m-d 20:00:00' ), $future->format( 'Y-m-d 23:00:00' ) );
 
 		$result = $this->abilities->executeGetCalendarPage(
@@ -101,10 +102,10 @@ class CalendarAbilitiesTest extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertSame( 2, $result['total_event_count'] );
-		$this->assertSame( 2, $result['event_count'] );
-		$this->assertSame( $recent_past->format( 'Y-m-d' ), $result['paged_date_groups'][0]['date'] );
-		$this->assertSame( $recent_id, $result['paged_date_groups'][0]['events'][0]['post_id'] );
+		$this->assertSame( 3, $result['total_event_count'] );
+		$this->assertSame( 3, $result['event_count'] );
+		$this->assertSame( array( $recent_past->format( 'Y-m-d' ), $older_past->format( 'Y-m-d' ) ), array_column( $result['paged_date_groups'], 'date' ) );
+		$this->assertSame( array( $recent_late_id, $recent_early_id, $older_id ), $this->result_post_ids( $result ) );
 	}
 
 	public function test_past_mode_applies_completed_scope_to_taxonomy_buckets(): void {
@@ -267,6 +268,36 @@ class CalendarAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( array_fill( 0, 3, $event_id ), $this->result_post_ids( $result ) );
 	}
 
+	public function test_month_keeps_past_dates_and_events_in_ascending_order_with_or_without_search(): void {
+		$month = current_datetime()->modify( 'first day of last month' );
+		$first = $month->modify( '+4 days' );
+		$last  = $first->modify( '+2 days' );
+
+		$last_id    = $this->seed_event( 'Calendar needle last', $last->format( 'Y-m-d 18:00:00' ), $last->format( 'Y-m-d 20:00:00' ) );
+		$late_id    = $this->seed_event( 'Calendar needle late', $first->format( 'Y-m-d 21:00:00' ), $first->format( 'Y-m-d 23:00:00' ) );
+		$early_id   = $this->seed_event( 'Calendar needle early', $first->format( 'Y-m-d 18:00:00' ), $first->format( 'Y-m-d 20:00:00' ) );
+		$outside    = $month->modify( '-1 day' );
+		$this->seed_event( 'Calendar needle outside month', $outside->format( 'Y-m-d 18:00:00' ), $outside->format( 'Y-m-d 20:00:00' ) );
+		$other_date = $last->modify( '+1 day' );
+		$other_id   = $this->seed_event( 'Unrelated event', $other_date->format( 'Y-m-d 18:00:00' ), $other_date->format( 'Y-m-d 20:00:00' ) );
+
+		$input = array(
+			'month'        => $month->format( 'Y-m' ),
+			'include_html' => false,
+		);
+		$dates = array( $first->format( 'Y-m-d' ), $last->format( 'Y-m-d' ) );
+
+		$all = $this->abilities->executeGetCalendarPage( $input );
+		$this->assertSame( 4, $all['total_event_count'] );
+		$this->assertSame( array_merge( $dates, array( $other_date->format( 'Y-m-d' ) ) ), array_column( $all['paged_date_groups'], 'date' ) );
+		$this->assertSame( array( $early_id, $late_id, $last_id, $other_id ), $this->result_post_ids( $all ) );
+
+		$matching = $this->abilities->executeGetCalendarPage( $input + array( 'event_search' => 'Calendar needle' ) );
+		$this->assertSame( 3, $matching['total_event_count'] );
+		$this->assertSame( $dates, array_column( $matching['paged_date_groups'], 'date' ) );
+		$this->assertSame( array( $early_id, $late_id, $last_id ), $this->result_post_ids( $matching ) );
+	}
+
 	public function test_month_intersects_explicit_date_range(): void {
 		$month_start = current_datetime()->modify( 'first day of +2 months' )->setTime( 0, 0 );
 		$outside     = $month_start->modify( '+4 days' );
@@ -390,27 +421,27 @@ class CalendarAbilitiesTest extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_explicit_multi_day_past_range_uses_past_toggle_only_for_ordering(): void {
-		$first  = current_datetime()->modify( '-5 days' );
-		$second = $first->modify( '+2 days' );
-		$this->seed_event( 'First bounded past event', $first->format( 'Y-m-d 20:00:00' ), $first->format( 'Y-m-d 22:00:00' ) );
-		$this->seed_event( 'Second bounded past event', $second->format( 'Y-m-d 20:00:00' ), $second->format( 'Y-m-d 22:00:00' ) );
-		$this->seed_event( 'Outside bounded past event', $first->modify( '-1 day' )->format( 'Y-m-d 20:00:00' ), $first->modify( '-1 day' )->format( 'Y-m-d 22:00:00' ) );
+	public function test_explicit_past_range_retains_occurrences_in_ascending_order_even_with_past_toggle(): void {
+		$first    = current_datetime()->modify( '-5 days' );
+		$second   = $first->modify( '+1 day' );
+		$multi_id = $this->seed_event( 'Bounded multi-day event', $first->format( 'Y-m-d 18:00:00' ), $second->format( 'Y-m-d 22:00:00' ) );
+		$late_id  = $this->seed_event( 'Bounded late event', $first->format( 'Y-m-d 20:00:00' ), $first->format( 'Y-m-d 22:00:00' ) );
+		$outside  = $first->modify( '-1 day' );
+		$this->seed_event( 'Outside bounded past event', $outside->format( 'Y-m-d 20:00:00' ), $outside->format( 'Y-m-d 22:00:00' ) );
 
 		$input = array(
 			'date_start'   => $first->format( 'Y-m-d' ),
 			'date_end'     => $second->format( 'Y-m-d' ),
 			'include_html' => false,
 		);
-		$ascending  = $this->abilities->executeGetCalendarPage( $input );
-		$descending = $this->abilities->executeGetCalendarPage( array_merge( $input, array( 'past' => true ) ) );
 
-		$this->assertSame( 2, $ascending['total_event_count'] );
-		$this->assertSame( 2, $ascending['event_count'] );
-		$this->assertSame( array( $first->format( 'Y-m-d' ), $second->format( 'Y-m-d' ) ), array_column( $ascending['paged_date_groups'], 'date' ) );
-		$this->assertSame( 2, $descending['total_event_count'] );
-		$this->assertSame( 2, $descending['event_count'] );
-		$this->assertSame( array( $second->format( 'Y-m-d' ), $first->format( 'Y-m-d' ) ), array_column( $descending['paged_date_groups'], 'date' ) );
+		foreach ( array( false, true ) as $past ) {
+			$result = $this->abilities->executeGetCalendarPage( $input + array( 'past' => $past ) );
+			$this->assertSame( 3, $result['total_event_count'] );
+			$this->assertSame( 2, $result['event_count'] );
+			$this->assertSame( array( $first->format( 'Y-m-d' ), $second->format( 'Y-m-d' ) ), array_column( $result['paged_date_groups'], 'date' ) );
+			$this->assertSame( array( $multi_id, $late_id, $multi_id ), $this->result_post_ids( $result ) );
+		}
 	}
 
 	public function test_explicit_past_search_and_location_scope_keep_rows_and_boundaries_aligned(): void {
