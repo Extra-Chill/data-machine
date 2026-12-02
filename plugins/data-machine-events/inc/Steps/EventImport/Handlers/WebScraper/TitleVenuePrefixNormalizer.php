@@ -20,7 +20,8 @@ class TitleVenuePrefixNormalizer {
 	public static function normalize( array $event, array &$config ): array {
 		$default_room = sanitize_text_field( $config['event_room'] ?? '' );
 
-		foreach ( preg_split( '/\R/', $config['title_venue_prefixes'] ?? '' ) as $line ) {
+		$lines = preg_split( '/\R/', $config['title_venue_prefixes'] ?? '' );
+		foreach ( ( false === $lines ? array() : $lines ) as $line ) {
 			$parts  = explode( '=>', $line, 3 );
 			$prefix = trim( $parts[0] );
 			$venue  = trim( $parts[1] ?? '' );
