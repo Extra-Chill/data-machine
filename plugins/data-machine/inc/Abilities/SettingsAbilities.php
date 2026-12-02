@@ -97,7 +97,6 @@ class SettingsAbilities {
 						'problem_flow_threshold'         => array( 'type' => 'integer' ),
 						'flows_per_page'                 => array( 'type' => 'integer' ),
 						'jobs_per_page'                  => array( 'type' => 'integer' ),
-						'site_context_enabled'           => array( 'type' => 'boolean' ),
 						'daily_memory_enabled'           => array( 'type' => 'boolean' ),
 						'wake_briefing_enabled'          => array( 'type' => 'boolean' ),
 						'wake_briefing_scope'            => array( 'type' => 'string' ),
@@ -435,7 +434,6 @@ class SettingsAbilities {
 				'problem_flow_threshold'                  => $settings['problem_flow_threshold'] ?? 3,
 				'flows_per_page'                          => $settings['flows_per_page'] ?? 20,
 				'jobs_per_page'                           => $settings['jobs_per_page'] ?? 50,
-				'site_context_enabled'                    => $settings['site_context_enabled'] ?? false,
 				'daily_memory_enabled'                    => $settings['daily_memory_enabled'] ?? false,
 				'wake_briefing_enabled'                   => $settings['wake_briefing_enabled'] ?? false,
 				'wake_briefing_scope'                     => $settings['wake_briefing_scope'] ?? 'site',
@@ -500,11 +498,6 @@ class SettingsAbilities {
 			$jobs_per_page                 = absint( $input['jobs_per_page'] );
 			$all_settings['jobs_per_page'] = max( 5, min( 100, $jobs_per_page ) );
 			$handled_keys[]                = 'jobs_per_page';
-		}
-
-		if ( isset( $input['site_context_enabled'] ) ) {
-			$all_settings['site_context_enabled'] = (bool) $input['site_context_enabled'];
-			$handled_keys[]                       = 'site_context_enabled';
 		}
 
 		if ( isset( $input['daily_memory_enabled'] ) ) {

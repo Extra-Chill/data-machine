@@ -26,11 +26,6 @@ class PathlessBatchRecovery {
 			&& empty( $engine_data['batch_state']['worklist_complete'] );
 	}
 
-	/** Check whether a batch parent still has scheduled chunk or child work. */
-	public static function hasActiveWork( int $parent_job_id, array $engine_data, int $timeout_hours, ?SchedulerEvidence $evidence = null ): bool {
-		return ! empty( self::diagnoseActiveWork( $parent_job_id, $engine_data, $timeout_hours, $evidence )['owned'] );
-	}
-
 	/** Describe the scheduler action or fresh child rows that currently own a batch. */
 	public static function diagnoseActiveWork( int $parent_job_id, array $engine_data, int $timeout_hours, ?SchedulerEvidence $evidence = null ): array {
 		$diagnosis = array(

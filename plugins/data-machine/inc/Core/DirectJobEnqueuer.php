@@ -126,17 +126,6 @@ class DirectJobEnqueuer {
 		return $this->success( $action_id, $generation );
 	}
 
-	public function hasLiveAction( int $job_id, string $flow_step_id, int $generation, string $token ): bool {
-		return $this->scheduledActionId( $this->actionArgs( $job_id, $flow_step_id, $generation, $token ) ) > 0;
-	}
-
-	/**
-	 * Check for any pending/in-progress step in an operation generation.
-	 */
-	public function hasLiveGenerationAction( int $job_id, int $generation, string $token ): bool {
-		return 'none' !== $this->liveGenerationExecution( $job_id, $generation, $token );
-	}
-
 	/** Find any current-generation step, retry, or AI continuation. */
 	public function liveGenerationExecution( int $job_id, int $generation, string $token ): string {
 		if ( ! function_exists( 'as_get_scheduled_actions' ) || $job_id <= 0 || $generation <= 0 || '' === $token ) {
@@ -147,7 +136,7 @@ class DirectJobEnqueuer {
 			self::HOOK                   => 'step',
 			'datamachine_resume_ai_step' => 'ai_continuation',
 		) as $hook => $type ) {
-			if ( $this->hasLiveGenerationActionForHook( $hook, $job_id, $generation, $token ) ) {
+			if ( $this->generationActionLiveForHook( $hook, $job_id, $generation, $token ) ) {
 				return $type;
 			}
 		}
@@ -164,7 +153,7 @@ class DirectJobEnqueuer {
 	 * query covers both columns; ownership is then verified against the
 	 * hydrated action args so a substring match never counts as evidence.
 	 */
-	private function hasLiveGenerationActionForHook( string $hook, int $job_id, int $generation, string $token ): bool {
+	private function generationActionLiveForHook( string $hook, int $job_id, int $generation, string $token ): bool {
 		$per_page = 25;
 		for ( $page = 0; $page < 4; ++$page ) {
 			$actions = as_get_scheduled_actions(

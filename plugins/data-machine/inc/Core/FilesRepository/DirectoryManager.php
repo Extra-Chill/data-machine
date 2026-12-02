@@ -178,18 +178,6 @@ class DirectoryManager {
 	}
 
 	/**
-	 * Get pipeline context directory path
-	 *
-	 * @param int|string $pipeline_id Pipeline ID or 'direct' for direct execution
-	 * @param string     $pipeline_name Pipeline name (unused, for signature compatibility)
-	 * @return string Full path to pipeline context directory
-	 */
-	public function get_pipeline_context_directory( int|string $pipeline_id): string {
-		$pipeline_dir = $this->get_pipeline_directory( $pipeline_id );
-		return "{$pipeline_dir}/context";
-	}
-
-	/**
 	 * Get shared site directory path.
 	 *
 	 * @since 0.36.1
@@ -469,7 +457,6 @@ class DirectoryManager {
 		self::$default_agent_user_id = ! empty( $admins ) ? absint( $admins[0] ) : 1;
 		return self::$default_agent_user_id;
 	}
-
 
 
 	/**

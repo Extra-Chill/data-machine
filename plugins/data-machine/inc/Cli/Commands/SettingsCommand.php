@@ -109,7 +109,6 @@ class SettingsCommand extends BaseCommand {
 	 *
 	 *     wp datamachine settings set default_model gpt-4o-mini
 	 *     wp datamachine settings set default_provider openai
-	 *     wp datamachine settings set site_context_enabled true
 	 *     wp datamachine settings set problem_flow_threshold 5
 	 *
 	 * @param array $args       Positional arguments.

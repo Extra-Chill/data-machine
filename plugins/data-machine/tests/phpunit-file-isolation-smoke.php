@@ -94,7 +94,6 @@ $clusters = array(
 	'flow atomicity'      => 'tests/Unit/Abilities/FlowCreationAtomicityTest.php',
 	'fail job'            => 'tests/Unit/Abilities/Job/FailJobAbilityTest.php',
 	'item claim'          => 'tests/Unit/Core/ItemClaimLifecycleTest.php',
-	'pipeline config'     => 'tests/Unit/Abilities/PipelineConfigurationAbilitiesTest.php',
 );
 
 foreach ( $clusters as $name => $relative_path ) {

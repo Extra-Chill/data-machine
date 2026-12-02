@@ -6,7 +6,7 @@
  * Proves that a section registered directly on
  * WP_Agent_Context_Section_Registry (by a plugin with no Data Machine
  * dependency) is visible to SectionRegistry::get_sections(), get_section(),
- * has_sections(), get_filenames(), and render_sections(), and that
+ * has_sections(), and render_sections(), and that
  * DM-registered sections still expose their operator metadata unchanged.
  *
  * Run with: php tests/section-registry-substrate-readback-smoke.php
@@ -145,7 +145,6 @@ $sections = SectionRegistry::get_sections( 'AGENTS.md' );
 readback_assert( array_keys( $sections ) === array( 'substrate-only', 'dm-owned' ), 'get_sections() returns both registrations in priority order.' );
 readback_assert( null !== SectionRegistry::get_section( 'AGENTS.md', 'substrate-only' ), 'get_section() resolves a substrate-only section.' );
 readback_assert( SectionRegistry::has_sections( 'AGENTS.md' ), 'has_sections() sees substrate registrations.' );
-readback_assert( array( 'AGENTS.md' ) === SectionRegistry::get_filenames(), 'get_filenames() maps context slugs back to registered filenames.' );
 
 // DM metadata survives the round-trip unchanged.
 $dm = $sections['dm-owned'];
@@ -177,11 +176,6 @@ readback_assert( false !== strpos( $content, '## Substrate Only' ), 'generate() 
 readback_assert( false !== strpos( $content, '## DM Owned' ), 'generate() composes the DM-owned section.' );
 readback_assert( strpos( $content, '## Substrate Only' ) < strpos( $content, '## DM Owned' ), 'generate() honors priority across both registries.' );
 readback_assert( count( $rendered ) === count( SectionRegistry::get_sections( 'AGENTS.md' ) ), 'Section count matches what was composed.' );
-
-// Deregistration removes from the single source of truth.
-SectionRegistry::deregister( 'AGENTS.md', 'dm-owned' );
-readback_assert( null === SectionRegistry::get_section( 'AGENTS.md', 'dm-owned' ), 'deregister() removes the section from readback.' );
-readback_assert( false === strpos( SectionRegistry::generate( 'AGENTS.md' ), '## DM Owned' ), 'deregister() removes the section from composition.' );
 
 // Reset clears everything.
 SectionRegistry::reset();

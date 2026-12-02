@@ -162,11 +162,7 @@ Central registry for execution modes. Extensions register modes; the settings UI
 | Method | Description |
 |--------|-------------|
 | `register( string $id, int $priority, array $args )` | Register a mode. |
-| `deregister( string $id )` | Remove a mode. |
 | `is_registered( string $id ): bool` | Check if a mode exists. |
-| `get( string $id ): ?array` | Get metadata for a mode. |
-| `get_all(): array` | Get all modes sorted by priority. |
-| `get_ids(): array` | Get sorted mode IDs. |
 | `get_for_settings(): array` | Get modes formatted for the admin UI. |
 | `reset(): void` | Clear all registrations (testing only). |
 

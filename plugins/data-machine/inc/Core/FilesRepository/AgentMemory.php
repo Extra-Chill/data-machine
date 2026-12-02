@@ -136,16 +136,6 @@ class AgentMemory {
 	}
 
 	/**
-	 * Get the target filename.
-	 *
-	 * @since 0.45.0
-	 * @return string
-	 */
-	public function get_filename(): string {
-		return $this->scope->filename;
-	}
-
-	/**
 	 * Read the full file content.
 	 *
 	 * @return array{success: bool, content?: string, file?: string, message?: string}

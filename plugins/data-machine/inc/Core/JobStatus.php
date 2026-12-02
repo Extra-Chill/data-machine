@@ -119,13 +119,6 @@ class JobStatus {
 	}
 
 	/**
-	 * Create a completed_no_items status.
-	 */
-	public static function completedNoItems(): self {
-		return new self( self::COMPLETED_NO_ITEMS );
-	}
-
-	/**
 	 * Create a pending status.
 	 */
 	public static function pending(): self {
@@ -185,27 +178,6 @@ class JobStatus {
 	}
 
 	/**
-	 * Check if this status should reset the consecutive failure counter.
-	 */
-	public function shouldResetFailureCount(): bool {
-		return $this->isSuccess();
-	}
-
-	/**
-	 * Check if this status should increment the no-items counter.
-	 */
-	public function shouldIncrementNoItemsCount(): bool {
-		return self::COMPLETED_NO_ITEMS === $this->baseStatus;
-	}
-
-	/**
-	 * Check if this status should trigger processed items cleanup.
-	 */
-	public function shouldCleanupProcessedItems(): bool {
-		return $this->isFailure();
-	}
-
-	/**
 	 * Check if this is a waiting status (pipeline parked at webhook gate).
 	 */
 	public function isWaiting(): bool {
@@ -232,13 +204,6 @@ class JobStatus {
 	 */
 	public function isAgentSkipped(): bool {
 		return self::AGENT_SKIPPED === $this->baseStatus;
-	}
-
-	/**
-	 * Check if this is a completed status (not completed_no_items).
-	 */
-	public function isCompleted(): bool {
-		return self::COMPLETED === $this->baseStatus;
 	}
 
 	/**
@@ -295,11 +260,6 @@ class JobStatus {
 			return "{$this->baseStatus} - {$this->reason}";
 		}
 		return $this->baseStatus;
-	}
-
-	/** Compose a human-readable status without changing its storage contract. */
-	public function toDisplayString(): string {
-		return $this->toString();
 	}
 
 	/** Whether the parsed base is part of Data Machine's bounded vocabulary. */

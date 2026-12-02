@@ -68,18 +68,6 @@ class AgentModeRegistry {
 	}
 
 	/**
-	 * Deregister an execution mode.
-	 *
-	 * @since 0.68.0
-	 *
-	 * @param string $id Mode identifier to remove.
-	 * @return void
-	 */
-	public static function deregister( string $id ): void {
-		unset( self::$modes[ sanitize_key( $id ) ] );
-	}
-
-	/**
 	 * Check if a mode is registered.
 	 *
 	 * @since 0.68.0
@@ -90,41 +78,6 @@ class AgentModeRegistry {
 	public static function is_registered( string $id ): bool {
 		$resolved = self::get_resolved();
 		return isset( $resolved[ sanitize_key( $id ) ] );
-	}
-
-	/**
-	 * Get metadata for a single mode.
-	 *
-	 * @since 0.68.0
-	 *
-	 * @param string $id Mode identifier.
-	 * @return array|null Mode metadata, or null if not registered.
-	 */
-	public static function get( string $id ): ?array {
-		$resolved = self::get_resolved();
-		return $resolved[ sanitize_key( $id ) ] ?? null;
-	}
-
-	/**
-	 * Get all registered modes sorted by priority.
-	 *
-	 * @since 0.68.0
-	 *
-	 * @return array<string, array> Mode ID => metadata, sorted by priority ascending.
-	 */
-	public static function get_all(): array {
-		return self::get_resolved();
-	}
-
-	/**
-	 * Get sorted mode IDs only.
-	 *
-	 * @since 0.68.0
-	 *
-	 * @return string[]
-	 */
-	public static function get_ids(): array {
-		return array_keys( self::get_resolved() );
 	}
 
 	/**

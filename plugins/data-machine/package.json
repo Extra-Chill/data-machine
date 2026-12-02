@@ -29,12 +29,10 @@
 		"@tanstack/react-query": "^5.90.12",
 		"@wordpress/api-fetch": "^8.2.0",
 		"@wordpress/components": "^45.0.0",
-		"@wordpress/data": "^11.2.0",
 		"@wordpress/dom-ready": "^5.2.0",
 		"@wordpress/element": "^10.2.0",
 		"@wordpress/hooks": "^5.2.0",
 		"@wordpress/i18n": "^7.2.0",
-		"@wordpress/notices": "^6.2.0",
 		"zustand": "^5.0.9"
 	}
 }

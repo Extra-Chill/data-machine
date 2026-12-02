@@ -82,13 +82,6 @@ final class ActivationServiceProvider {
 			'datamachine_settings',
 			array(
 				'disabled_tools'              => array(),
-				'enabled_pages'               => array(
-					'pipelines' => true,
-					'jobs'      => true,
-					'logs'      => true,
-					'settings'  => true,
-				),
-				'site_context_enabled'        => true,
 				'cleanup_job_data_on_failure' => true,
 			)
 		);

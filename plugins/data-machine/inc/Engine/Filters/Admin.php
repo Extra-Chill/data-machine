@@ -127,22 +127,6 @@ function datamachine_register_admin_menu() {
 }
 
 /**
- * Get enabled admin pages based on settings.
- */
-function datamachine_get_enabled_admin_pages() {
-	$settings = \DataMachine\Core\PluginSettings::all();
-
-	$all_pages = apply_filters( 'datamachine_admin_pages', array() );
-
-	if ( empty( $settings['enabled_pages'] ) ) {
-		return $all_pages;
-	}
-
-	$enabled_keys = array_keys( array_filter( $settings['enabled_pages'] ) );
-	return array_intersect_key( $all_pages, array_flip( $enabled_keys ) );
-}
-
-/**
  * Render admin page content using unified configuration.
  *
  * @param array  $page_config Page configuration

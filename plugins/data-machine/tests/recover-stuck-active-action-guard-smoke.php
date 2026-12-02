@@ -84,7 +84,7 @@ assert_recover_stuck_guard_smoke( 'pending actions remain guarded unconditionall
 assert_recover_stuck_guard_smoke( 'old in-progress actions can fall through', array() === $aged->liveActionIds( 8, $smoke_now, HOUR_IN_SECONDS ) && array( 12 ) === $aged->liveActionIds( 9, $smoke_now, HOUR_IN_SECONDS ) );
 
 echo "Case 4: batch parents guard chunk actions and active children\n";
-assert_recover_stuck_guard_smoke( 'active batch guard method exists', str_contains( $batch_source, 'public static function hasActiveWork' ) );
+assert_recover_stuck_guard_smoke( 'active batch guard method exists', str_contains( $batch_source, 'public static function diagnoseActiveWork' ) );
 assert_recover_stuck_guard_smoke( 'batch guard checks pipeline chunk actions', str_contains( $batch_source, 'PipelineBatchScheduler::BATCH_HOOK' ) && str_contains( $evidence_src, "'parent_job_id'" ) );
 assert_recover_stuck_guard_smoke( 'batch guard checks active children', str_contains( $batch_source, 'WHERE parent_job_id = %d' ) && str_contains( $batch_source, 'status IN ( %s, %s )' ) );
 $chunks = SchedulerEvidence::fromRows(

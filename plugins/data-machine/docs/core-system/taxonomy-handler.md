@@ -152,9 +152,6 @@ private const SYSTEM_TAXONOMIES = ['post_format', 'nav_menu', 'link_category'];
 if (TaxonomyHandler::shouldSkipTaxonomy($taxonomy_name)) {
     // Skip processing
 }
-
-// Get system taxonomies list
-$excluded = TaxonomyHandler::getSystemTaxonomies();
 ```
 
 ## Error Handling

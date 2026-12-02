@@ -925,16 +925,6 @@ class ExecuteStepAbility {
 				// Keep a single logical result on the current job.
 				if ( 'inline' === $transition_route['mode'] || $packet_count <= 1 ) {
 					if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
-						return $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'was superseded before inline lifecycle routing' );
-					}
-					$inline_reconciliation = $this->handleStepLifecycleInlineContinuation( $job_id, $flow_step_config, $routed_packets );
-					if ( ! $inline_reconciliation['success'] ) {
-						return ! empty( $inline_reconciliation['stale'] )
-							? $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'lost ownership during inline claim reconciliation' )
-							: $this->claimReconciliationFailure( $job_id, $flow_step_id, $step_type );
-					}
-
-					if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
 						return $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'was superseded before next-step scheduling' );
 					}
 					do_action(
@@ -1034,16 +1024,6 @@ class ExecuteStepAbility {
 				// continuation — the routed packets continue on this job
 				// instead of spawning children.
 				if ( ParallelMapFanoutAdapter::SHAPE_INLINE === ( $parallel_result['shape'] ?? '' ) ) {
-					if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
-						return $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'was superseded before gated inline lifecycle routing' );
-					}
-					$inline_reconciliation = $this->handleStepLifecycleInlineContinuation( $job_id, $flow_step_config, $routed_packets );
-					if ( ! $inline_reconciliation['success'] ) {
-						return ! empty( $inline_reconciliation['stale'] )
-							? $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'lost ownership during gated inline claim reconciliation' )
-							: $this->claimReconciliationFailure( $job_id, $flow_step_id, $step_type );
-					}
-
 					if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
 						return $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'was superseded before gated next-step scheduling' );
 					}
@@ -1343,21 +1323,6 @@ class ExecuteStepAbility {
 		}
 
 		return $this->hasPendingRetry( $job_id ) || $this->hasPendingAIConcurrencyThrottle( $job_id );
-	}
-
-	/**
-	 * Notify step lifecycle handlers that a step is continuing inline.
-	 *
-	 * @param int   $job_id           Job ID.
-	 * @param array $flow_step_config Current flow step configuration.
-	 * @param array $routed_packets   Packets routed to the next step.
-	 */
-	private function handleStepLifecycleInlineContinuation( int $job_id, array $flow_step_config, array $routed_packets ): array {
-		do_action( 'datamachine_step_lifecycle_inline_continuation', $job_id, $flow_step_config, $routed_packets );
-		return array(
-			'success' => true,
-			'stale'   => false,
-		);
 	}
 
 	/**

@@ -69,12 +69,6 @@ datamachine_message_envelope_count();
 datamachine_message_envelope_assert( $legacy_tool_call === WP_Agent_Message::to_provider_message( $tool_call_envelope ), 'Tool call envelope projects back to provider message shape.' );
 datamachine_message_envelope_count();
 
-$built_tool_call = ConversationManager::formatToolCallMessage( 'wiki_upsert', array( 'title' => 'Demo' ), 3 );
-datamachine_message_envelope_assert( WP_Agent_Message::TYPE_TOOL_CALL === $built_tool_call['type'], 'ConversationManager emits tool_call envelopes.' );
-datamachine_message_envelope_count();
-datamachine_message_envelope_assert( 'wiki_upsert' === $built_tool_call['payload']['tool_name'], 'ConversationManager stores tool call details in payload.' );
-datamachine_message_envelope_count();
-
 $legacy_tool_result = array(
 	'role'     => 'user',
 	'content'  => "TOOL RESPONSE (Turn 2): SUCCESS: Wiki Upsert completed successfully.\n\n{\"post_id\":123}",

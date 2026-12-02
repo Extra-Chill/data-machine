@@ -424,29 +424,6 @@ class ExecutionContext {
 	}
 
 	/**
-	 * Atomically claim an item for this job's in-flight processing.
-	 *
-	 * In direct/standalone modes there is no persisted dedupe surface, so claims
-	 * are treated as successful no-ops.
-	 *
-	 * @param string $item_identifier Item identifier.
-	 * @return bool True when the item may be scheduled.
-	 */
-	public function claimItemForProcessing( string $item_identifier ): bool {
-		if ( $this->isDirect() || $this->isStandalone() || ! $this->flow_step_id ) {
-			return true;
-		}
-
-		$claim = $this->claimItemOwnership( $this->flow_step_id, $item_identifier );
-		if ( false === $claim ) {
-			return false;
-		}
-
-		$this->storeEngineData( array( ProcessedItems::CLAIM_METADATA_KEY => $claim ) );
-		return true;
-	}
-
-	/**
 	 * Claim an item under a caller-provided identity scope.
 	 *
 	 * Attach the returned descriptor to DataPacket metadata under

@@ -266,20 +266,6 @@ class MemoryFileRegistry {
 	}
 
 	/**
-	 * Check if a file is composable (auto-generated from sections).
-	 *
-	 * @since 0.66.0
-	 *
-	 * @param string $filename Filename to check.
-	 * @return bool
-	 */
-	public static function is_composable( string $filename ): bool {
-		$resolved = self::get_resolved();
-		$filename = sanitize_file_name( $filename );
-		return isset( $resolved[ $filename ] ) && ! empty( $resolved[ $filename ]['composable'] );
-	}
-
-	/**
 	 * Get all composable files.
 	 *
 	 * @since 0.66.0
@@ -447,48 +433,6 @@ class MemoryFileRegistry {
 	}
 
 	/**
-	 * Check if a file applies to active agent modes.
-	 *
-	 * @since 0.60.0
-	 * @since 0.68.0 Internal key renamed from contexts to modes.
-	 *
-	 * @param string $filename Filename to check.
-	 * @param array  $modes    Agent mode slugs.
-	 * @return bool True if the file should be injected in this mode.
-	 */
-	public static function applies_to_modes( string $filename, array $modes, array $injection_contexts = array() ): bool {
-		$resolved           = self::get_resolved();
-		$filename           = sanitize_file_name( $filename );
-		$modes              = array_values( array_unique( array_filter( array_map( 'sanitize_key', $modes ) ) ) );
-		$injection_contexts = self::normalize_injection_contexts( $injection_contexts );
-
-		if ( ! isset( $resolved[ $filename ] ) ) {
-			return true; // Unregistered files are included everywhere.
-		}
-
-		$file_modes    = $resolved[ $filename ]['modes'] ?? array( self::MODE_ALL );
-		$file_contexts = self::normalize_injection_contexts( $resolved[ $filename ]['injection_contexts'] ?? array() );
-		return in_array( self::MODE_ALL, $file_modes, true )
-			|| ! empty( array_intersect( $modes, $file_modes ) )
-			|| ! empty( array_intersect( $injection_contexts, $file_contexts ) );
-	}
-
-	/**
-	 * Get the modes array for a registered file.
-	 *
-	 * @since 0.60.0
-	 * @since 0.68.0 Renamed from get_contexts().
-	 *
-	 * @param string $filename Filename to look up.
-	 * @return string[]|null Modes array, or null if not registered.
-	 */
-	public static function get_modes( string $filename ): ?array {
-		$resolved = self::get_resolved();
-		$filename = sanitize_file_name( $filename );
-		return isset( $resolved[ $filename ] ) ? ( $resolved[ $filename ]['modes'] ?? array( self::MODE_ALL ) ) : null;
-	}
-
-	/**
 	 * Get all protected filenames.
 	 *
 	 * @return string[]
@@ -502,16 +446,6 @@ class MemoryFileRegistry {
 				}
 			)
 		);
-	}
-
-	/**
-	 * Get filenames that belong to a specific layer.
-	 *
-	 * @param string $layer Layer identifier.
-	 * @return string[]
-	 */
-	public static function get_layer_filenames( string $layer ): array {
-		return array_keys( self::get_by_layer( $layer ) );
 	}
 
 	/**

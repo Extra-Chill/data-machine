@@ -136,8 +136,6 @@ use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleArrayAdapter;
 use DataMachine\Engine\Bundle\AgentBundleUpgradePlanner;
 use DataMachine\Engine\Bundle\AuthRef;
-use DataMachine\Engine\Bundle\AuthRefResolver;
-use DataMachine\Engine\Bundle\AuthRefResolverInterface;
 use DataMachine\Engine\Bundle\BundleSchema;
 use DataMachine\Engine\Bundle\BundleValidationException;
 use DataMachine\Engine\Bundle\PromptArtifact;
@@ -186,37 +184,6 @@ final class FixturePromptTask extends SystemTask {
 	}
 	public function exposeResolvePrompt( string $key ): string {
 		return $this->resolvePrompt( $key );
-	}
-}
-
-final class FixtureAuthRefResolver implements AuthRefResolverInterface {
-
-	/**
-	 * @return array{resolved:bool,ref:string,provider:string,account:string,config?:array,warning?:string}
-	 */
-	public function resolve( AuthRef $ref, array $context = array() ): array {
-		unset( $context );
-		if ( 'github:automattic' !== $ref->ref() ) {
-			return array(
-				'resolved' => false,
-				'ref'      => $ref->ref(),
-				'provider' => $ref->provider(),
-				'account'  => $ref->account(),
-				'warning'  => 'Fixture resolver skipped ref.',
-			);
-		}
-
-		return array(
-			'resolved' => true,
-			'ref'      => $ref->ref(),
-			'provider' => $ref->provider(),
-			'account'  => $ref->account(),
-			'config'   => array(
-				'account_id'   => 42,
-				'access_token' => 'should-not-export',
-				'app_secret'   => 'should-not-export',
-			),
-		);
 	}
 }
 
@@ -369,7 +336,7 @@ prompt_artifact_assert_equals( 'local override changes current artifact hash det
 prompt_artifact_assert( 'local override is detectable before bundle apply', SystemTaskPromptRegistry::has_local_override_for_artifact( $target_prompt ) );
 SystemTask::setPromptOverride( 'fixture_generation', 'generate', '' );
 
-echo "\n[3] Auth refs validate, resolve, and strip secrets\n";
+echo "\n[3] Auth refs validate and strip secrets\n";
 $auth_ref = AuthRef::from_string(
 	'github:automattic',
 	array(
@@ -388,25 +355,6 @@ try {
 	$threw = str_contains( $e->getMessage(), 'provider:account' );
 }
 prompt_artifact_assert( 'malformed auth refs fail clearly', $threw );
-
-add_filter(
-	'datamachine_auth_ref_resolvers',
-	static function ( array $resolvers, array $context = array() ): array {
-		unset( $context );
-		$resolvers[] = new FixtureAuthRefResolver();
-		return $resolvers;
-	},
-	10,
-	2
-);
-$resolution = AuthRefResolver::resolve( $auth_ref );
-prompt_artifact_assert( 'registered resolver can resolve auth ref', true === $resolution['resolved'] );
-prompt_artifact_assert_equals( 'resolver preserves ref identity', 'github:automattic', $resolution['ref'] );
-prompt_artifact_assert_equals( 'non-secret config survives resolution', 42, $resolution['config']['account_id'] ?? null );
-prompt_artifact_assert( 'secret config keys are stripped from resolution', ! array_key_exists( 'access_token', $resolution['config'] ?? array() ) && ! array_key_exists( 'app_secret', $resolution['config'] ?? array() ) );
-
-$unresolved = AuthRefResolver::resolve( 'slack:a8c' );
-prompt_artifact_assert( 'unresolved refs return warning envelope, not failure', false === $unresolved['resolved'] && ! empty( $unresolved['warning'] ) );
 
 echo "\n=== Results ===\n";
 echo "Passed: {$passes}\n";

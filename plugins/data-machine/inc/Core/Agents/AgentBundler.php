@@ -406,16 +406,6 @@ class AgentBundler {
 	}
 
 	/**
-	 * Project a bundle directory to the Core-shaped package contract.
-	 *
-	 * @param AgentBundleDirectory $directory Bundle directory.
-	 * @return WP_Agent_Package
-	 */
-	public static function package_from_directory( AgentBundleDirectory $directory ): WP_Agent_Package {
-		return AgentPackageProjection::from_directory( $directory );
-	}
-
-	/**
 	 * Convert runtime pipeline config rows to bundle pipeline document steps.
 	 *
 	 * @param array $pipeline_config Runtime pipeline config keyed by pipeline step ID.
@@ -2552,16 +2542,6 @@ class AgentBundler {
 	}
 
 	/**
-	 * Serialize a bundle to JSON string.
-	 *
-	 * @param array $bundle Bundle data.
-	 * @return string JSON string.
-	 */
-	public function to_json( array $bundle ): string {
-		return (string) wp_json_encode( $bundle, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
-	}
-
-	/**
 	 * Parse a bundle from JSON string.
 	 *
 	 * @param string $json JSON string.
@@ -2609,41 +2589,6 @@ class AgentBundler {
 		}
 
 		return AgentBundleArrayAdapter::to_array_bundle( AgentBundleDirectory::read( $directory ) );
-	}
-
-	/**
-	 * Create a ZIP archive from a bundle.
-	 *
-	 * @param array  $bundle    Bundle data.
-	 * @param string $zip_path  Path for the ZIP file.
-	 * @return bool True on success.
-	 */
-	public function to_zip( array $bundle, string $zip_path ): bool {
-		// Write to temp directory first, then zip.
-		$temp_dir = sys_get_temp_dir() . '/dm-agent-export-' . uniqid();
-		wp_mkdir_p( $temp_dir );
-
-		$slug    = sanitize_title( $bundle['agent']['agent_slug'] ?? 'agent' );
-		$sub_dir = $temp_dir . '/' . $slug;
-
-		$wrote = $this->to_directory( $bundle, $sub_dir );
-		if ( ! $wrote ) {
-			$this->rm_rf( $temp_dir );
-			return false;
-		}
-
-		// Create ZIP.
-		$zip = new \ZipArchive();
-		if ( true !== $zip->open( $zip_path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE ) ) {
-			$this->rm_rf( $temp_dir );
-			return false;
-		}
-
-		$this->add_directory_to_zip( $zip, $sub_dir, $slug );
-		$zip->close();
-
-		$this->rm_rf( $temp_dir );
-		return true;
 	}
 
 	/**
@@ -2709,30 +2654,6 @@ class AgentBundler {
 	private function glob_directories( string $directory ): array {
 		$directories = glob( $directory . '/*', GLOB_ONLYDIR );
 		return is_array( $directories ) ? $directories : array();
-	}
-
-	/**
-	 * Add a directory to a ZIP archive recursively.
-	 *
-	 * @param \ZipArchive $zip       ZIP archive.
-	 * @param string      $directory Directory to add.
-	 * @param string      $prefix    Path prefix in ZIP.
-	 */
-	private function add_directory_to_zip( \ZipArchive $zip, string $directory, string $prefix ): void {
-		$iterator = new \RecursiveIteratorIterator(
-			new \RecursiveDirectoryIterator( $directory, \RecursiveDirectoryIterator::SKIP_DOTS ),
-			\RecursiveIteratorIterator::SELF_FIRST
-		);
-
-		foreach ( $iterator as $item ) {
-			$relative_path = $prefix . '/' . substr( $item->getPathname(), strlen( $directory ) + 1 );
-
-			if ( $item->isDir() ) {
-				$zip->addEmptyDir( $relative_path );
-			} else {
-				$zip->addFile( $item->getPathname(), $relative_path );
-			}
-		}
 	}
 
 	/**
