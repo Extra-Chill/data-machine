@@ -551,9 +551,6 @@ class AgentBundleCommand extends BaseCommand {
 	 * [--agent=<slug>]
 	 * : Target live agent slug. Defaults to the bundle's agent slug.
 	 *
-	 * [--slug=<slug>]
-	 * : Alias for --agent.
-	 *
 	 * [--dry-run]
 	 * : Report matched / unmatched / ambiguous counts without writing.
 	 *
@@ -577,11 +574,9 @@ class AgentBundleCommand extends BaseCommand {
 	 *     wp datamachine agents adopt ./content-agent/ --agent=content-agent --dry-run
 	 */
 	public function adopt( array $args, array $assoc_args ): void {
-		$input            = $this->bundle_ability_input( $args, $assoc_args );
-		$input['dry_run'] = \WP_CLI\Utils\get_flag_value( $assoc_args, 'dry-run', false );
-		if ( isset( $assoc_args['agent'] ) && '' === (string) ( $assoc_args['slug'] ?? '' ) ) {
-			$input['slug'] = (string) $assoc_args['agent'];
-		}
+		$assoc_args['slug'] = $assoc_args['agent'] ?? '';
+		$input              = $this->bundle_ability_input( $args, $assoc_args );
+		$input['dry_run']   = \WP_CLI\Utils\get_flag_value( $assoc_args, 'dry-run', false );
 
 		$response = AgentAbilities::adoptAgentBundle( $input );
 		if ( empty( $response['success'] ) ) {

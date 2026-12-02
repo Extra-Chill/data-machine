@@ -256,7 +256,7 @@ class DirectJobOwnershipTest extends WP_UnitTestCase {
 		$invalid_delete = ( new DeleteJobsAbility() )->execute( array( 'type' => 'invalid' ) );
 		$this->assertWPError( $invalid_delete );
 		$this->assertSame( 'delete_failed', $invalid_delete->get_error_code() );
-		$this->assertSame( 'type is required and must be "all" or "failed"', $invalid_delete->get_error_message() );
+		$this->assertSame( 'type is required and must be "all", "failed", or "old"', $invalid_delete->get_error_message() );
 		$this->assertSame( 500, $invalid_delete->get_error_data()['status'] );
 
 		$invalid_flow = ( new FlowHealthAbility() )->execute( array( 'flow_id' => 0 ) );

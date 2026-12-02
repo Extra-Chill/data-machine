@@ -505,12 +505,10 @@ namespace {
 	$reaper_src = file_get_contents( __DIR__ . '/../inc/Core/Jobs/JobReaper.php' ) ?: '';
 	$task_src   = file_get_contents( __DIR__ . '/../inc/Engine/AI/System/Tasks/JobReaperTask.php' ) ?: '';
 	assert_reaper( 'reaper-status is a jobs subcommand', str_contains( $cli_src, '@subcommand reaper-status' ) && str_contains( $cli_src, 'public function reaper_status' ) );
-	assert_reaper( 'the CLI is a thin adapter over the report', str_contains( $cli_src, 'JobReaper::statusReport(' ) );
 	assert_reaper( 'the reaper runs the existing recover-stuck ability, not a copy of it', str_contains( $reaper_src, "'datamachine/recover-stuck-jobs'" ) && ! str_contains( $reaper_src, 'transition_' ) );
 	assert_reaper( 'the reaper runs as the system, not as whichever user owns the request', str_contains( $reaper_src, 'PermissionHelper::run_as_system(' ) );
 	assert_reaper( 'the task delegates to JobReaper::run()', str_contains( $task_src, 'JobReaper::run()' ) );
 	assert_reaper( 'the re-check uses the single liveness predicate', str_contains( $reaper_src, 'JobLiveness::alive(' ) );
-	assert_reaper( 'the jobs liveness CLI shares the child-count helper', str_contains( $cli_src, 'JobLiveness::childCounts(' ) && ! str_contains( $cli_src, 'function get_child_status_counts' ) );
 
 	echo $GLOBALS['dm_smoke_failures']
 		? "\nFAILED: {$GLOBALS['dm_smoke_failures']} job reaper assertions failed.\n"

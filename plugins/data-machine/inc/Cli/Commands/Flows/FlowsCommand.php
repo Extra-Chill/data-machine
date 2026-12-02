@@ -34,11 +34,11 @@ defined( 'ABSPATH' ) || exit;
  *
  * ## EXAMPLES
  *
- *     # List all flows (bare `flows` is an alias for `flows list`)
- *     wp datamachine flows
+ *     # List all flows
+ *     wp datamachine flows list
  *
- *     # List flows for pipeline 5 (same as `flows list 5`)
- *     wp datamachine flows 5
+ *     # List flows for pipeline 5
+ *     wp datamachine flows list 5
  *
  *     # Show one flow with its step configs
  *     wp datamachine flows get 42
@@ -54,34 +54,6 @@ class FlowsCommand extends BaseCommand {
 	 * @var array
 	 */
 	private array $default_fields = array( 'id', 'name', 'pipeline_id', 'handlers', 'config', 'schedule', 'max_items', 'status', 'next_run' );
-
-	/**
-	 * Keep the bare `flows` and `flows <pipeline_id>` spellings working.
-	 *
-	 * A composite WP-CLI command cannot run on its own, so this
-	 * `find_command_to_run_pre` hook re-dispatches those two spellings to
-	 * `flows list` before WP-CLI prints the composite usage. It only acts on
-	 * the real invocation (`help`, `cli has-command` and completions use
-	 * different leading arguments) and only once WordPress has loaded.
-	 */
-	public static function route_bare_list_spelling(): void {
-		static $routing = false;
-
-		$runner = WP_CLI::get_runner();
-		$args   = (array) $runner->arguments;
-		$rest   = array_slice( $args, 2 );
-
-		if ( $routing || array( 'datamachine', 'flows' ) !== array_slice( $args, 0, 2 ) || count( $rest ) > 1 || ! did_action( 'wp_loaded' ) ) {
-			return;
-		}
-		if ( 1 === count( $rest ) && ! ctype_digit( (string) $rest[0] ) ) {
-			return;
-		}
-
-		$routing = true;
-		WP_CLI::run_command( array_merge( array( 'datamachine', 'flows', 'list' ), $rest ), (array) $runner->assoc_args );
-		WP_CLI::halt( 0 );
-	}
 
 	/**
 	 * List flows with optional filtering.
@@ -105,9 +77,6 @@ class FlowsCommand extends BaseCommand {
 	 * ---
 	 * default: 0
 	 * ---
-	 *
-	 * [--id=<flow_id>]
-	 * : Show a single flow by ID (same output as `get`).
 	 *
 	 * [--agent=<slug_or_id>]
 	 * : Only list flows owned by this agent.
@@ -150,26 +119,8 @@ class FlowsCommand extends BaseCommand {
 	 *
 	 * ## OPTIONS
 	 *
-	 * [<flow_id>]
-	 * : Flow ID. Without a flow ID (or --id), flows are listed as with `list`.
-	 *
-	 * [--id=<flow_id>]
-	 * : Flow ID (takes precedence over the positional argument).
-	 *
-	 * [--handler=<slug>]
-	 * : List filter: only flows using this handler slug.
-	 *
-	 * [--per_page=<number>]
-	 * : List filter: number of flows to return. 0 = all (default).
-	 * ---
-	 * default: 0
-	 * ---
-	 *
-	 * [--offset=<number>]
-	 * : List filter: offset for pagination.
-	 * ---
-	 * default: 0
-	 * ---
+	 * <flow_id>
+	 * : Flow ID.
 	 *
 	 * [--agent=<slug_or_id>]
 	 * : Only show flows owned by this agent.
@@ -187,21 +138,21 @@ class FlowsCommand extends BaseCommand {
 	 *   - count
 	 * ---
 	 *
-	 * [--fields=<fields>]
-	 * : Limit list output to specific fields (comma-separated).
-	 *
 	 * ## EXAMPLES
 	 *
 	 *     # Show a flow
 	 *     wp datamachine flows get 42
 	 *
 	 *     # Full flow data including flow_config
-	 *     wp datamachine flows show 42 --format=json
-	 *
-	 * @alias show
+	 *     wp datamachine flows get 42 --format=json
 	 */
 	public function get( array $args, array $assoc_args ): void {
-		$this->render_flows( isset( $args[0] ) ? (int) $args[0] : null, null, $assoc_args );
+		$flow_id = (int) $args[0];
+		if ( $flow_id <= 0 ) {
+			WP_CLI::error( 'Flow ID must be a positive integer.' );
+			return;
+		}
+		$this->render_flows( $flow_id, null, $assoc_args );
 	}
 
 	/**
@@ -212,11 +163,6 @@ class FlowsCommand extends BaseCommand {
 	 * @param array    $assoc_args  WP-CLI arguments.
 	 */
 	private function render_flows( ?int $flow_id, ?int $pipeline_id, array $assoc_args ): void {
-		// --id takes precedence over the positional argument.
-		if ( isset( $assoc_args['id'] ) ) {
-			$flow_id = (int) $assoc_args['id'];
-		}
-
 		$handler_slug = $assoc_args['handler'] ?? null;
 		$per_page     = max( 0, (int) ( $assoc_args['per_page'] ?? 0 ) );
 		$offset       = max( 0, (int) ( $assoc_args['offset'] ?? 0 ) );
@@ -2239,9 +2185,6 @@ class FlowsCommand extends BaseCommand {
 	 * [--pipeline=<id>]
 	 * : Pause every flow in this pipeline.
 	 *
-	 * [--pipeline_id=<id>]
-	 * : Alias of --pipeline.
-	 *
 	 * [--agent=<slug_or_id>]
 	 * : Pause every flow owned by this agent.
 	 *
@@ -2273,9 +2216,6 @@ class FlowsCommand extends BaseCommand {
 	 *
 	 * [--pipeline=<id>]
 	 * : Resume every flow in this pipeline.
-	 *
-	 * [--pipeline_id=<id>]
-	 * : Alias of --pipeline.
 	 *
 	 * [--agent=<slug_or_id>]
 	 * : Resume every flow owned by this agent.
@@ -2340,7 +2280,7 @@ class FlowsCommand extends BaseCommand {
 	 */
 	private function buildPauseResumeInput( array $args, array $assoc_args ): ?array {
 		$flow_id     = ! empty( $args[0] ) ? (int) $args[0] : null;
-		$pipeline_id = isset( $assoc_args['pipeline'] ) ? (int) $assoc_args['pipeline'] : ( isset( $assoc_args['pipeline_id'] ) ? (int) $assoc_args['pipeline_id'] : null );
+		$pipeline_id = isset( $assoc_args['pipeline'] ) ? (int) $assoc_args['pipeline'] : null;
 		$agent_id    = AgentResolver::resolve( $assoc_args );
 
 		if ( null === $flow_id && null === $pipeline_id && null === $agent_id ) {

@@ -233,8 +233,11 @@ wp datamachine jobs delete --type=all --cleanup-processed --yes
 # Cleanup old jobs
 wp datamachine jobs cleanup --older-than=30d --status=completed --dry-run
 
+# Diagnose active jobs without changing them
+wp datamachine jobs liveness --format=json
+
 # Recover stuck jobs
-wp datamachine jobs recover-stuck --timeout=3600 --dry-run
+wp datamachine jobs recover-stuck --timeout=2 --dry-run
 
 # Undo a completed job
 wp datamachine jobs undo 42 --dry-run
@@ -449,7 +452,7 @@ wp datamachine cycle world-of-wordpress --dry-run --format=json
 wp datamachine cycle world-of-wordpress --no-drain
 ```
 
-**Options**: `[<cycle>]`, `--dry-run`, `--[no-]drain`, `--format=table|json`. The legacy `wp datamachine cycle run` spelling still runs the `default` cycle.
+**Options**: `[<cycle>]`, `--dry-run`, `--[no-]drain`, `--format=table|json`. Omit `<cycle>` to run the `default` cycle.
 
 ### datamachine pending-actions
 
@@ -543,8 +546,8 @@ wp datamachine auth status
 # Check a specific handler
 wp datamachine auth status wordpress-api
 
-# Connect (OAuth shows URL; direct accepts credentials)
-wp datamachine auth connect google --client_id=xxx --client_secret=xxx
+# Connect an OAuth provider (prints the authorization URL)
+wp datamachine auth connect google
 
 # Bind an OAuth connection to an agent. The CLI user must be the agent owner,
 # an agent admin, or a site administrator.
@@ -558,7 +561,7 @@ wp datamachine auth revoke google --target-user=42 --yes
 
 # View or save API config
 wp datamachine auth config google --show-secrets
-wp datamachine auth config reddit --client_id=xxx --client_secret=xxx
+wp datamachine auth config reddit --client-id=xxx --client-secret=xxx
 ```
 
 ### datamachine posts

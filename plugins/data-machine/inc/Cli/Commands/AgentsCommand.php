@@ -770,7 +770,7 @@ class AgentsCommand extends AgentBundleCommand {
 	public function export( array $args, array $assoc_args ): void {
 		$identifier   = (string) ( $args[0] ?? '' );
 		$format       = (string) ( $assoc_args['format'] ?? 'directory' );
-		$destination  = (string) ( $assoc_args['destination'] ?? ( $assoc_args['output'] ?? '' ) );
+		$destination  = (string) ( $assoc_args['destination'] ?? '' );
 		$profile      = (string) ( $assoc_args['profile'] ?? 'share' );
 		$reproducible = \WP_CLI\Utils\get_flag_value( $assoc_args, 'reproducible', false );
 

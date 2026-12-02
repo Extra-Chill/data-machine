@@ -40,9 +40,6 @@ $collection = AbilityResult::collection_envelope(
 	array( 'data_key' => 'rows', 'data_extra' => array( 'scope' => 'mine' ), 'top_extra' => array( 'filters_applied' ) )
 );
 $assert( 1 === $collection['total'] && 7 === $collection['data']['rows'][0]['id'] && 'mine' === $collection['data']['scope'], 'collection envelope applies data and inferred total' );
-$assert( array( array( 'id' => 1 ) ) === AbilityResult::cli_collection_payload( array( array( 'id' => 1 ) ), array(), 'items' ), 'CLI collection defaults to rows' );
-$cli_envelope = AbilityResult::cli_collection_payload( array( array( 'id' => 1 ) ), array( 'filters_applied' => array( 'agent' ) ), 'items', true );
-$assert( 1 === $cli_envelope['total'] && array( 'agent' ) === $cli_envelope['filters_applied'], 'CLI collection supports explicit envelope' );
 
 if ( $failures ) { exit( 1 ); }
 echo "Ability result presentation smoke passed.\n";

@@ -264,7 +264,7 @@ class AuthCommand extends BaseCommand {
 	 * : Handler to configure (e.g., twitter, facebook).
 	 *
 	 * [--<field>=<value>]
-	 * : Configuration values to save (e.g. --client_id=abc --client_secret=xyz).
+	 * : Configuration values to save (e.g. --client-id=abc --client-secret=xyz).
 	 *
 	 * [--show-secrets]
 	 * : Show full secret values instead of masking them.
@@ -275,7 +275,7 @@ class AuthCommand extends BaseCommand {
 	 *     wp datamachine auth config twitter
 	 *
 	 *     # Save API credentials
-	 *     wp datamachine auth config twitter --client_id=abc123 --client_secret=xyz789
+	 *     wp datamachine auth config twitter --client-id=abc123 --client-secret=xyz789
 	 *
 	 *     # Show unmasked secret values
 	 *     wp datamachine auth config twitter --show-secrets
@@ -750,7 +750,7 @@ class AuthCommand extends BaseCommand {
 		if ( method_exists( $provider, 'is_configured' ) && ! $provider->is_configured() ) {
 			WP_CLI::error(
 				sprintf(
-					'%s OAuth credentials not configured. Run "wp datamachine auth config %s --client_id=... --client_secret=..." first.',
+					'%s OAuth credentials not configured. Run "wp datamachine auth config %s --client-id=... --client-secret=..." first.',
 					ucfirst( $handler_slug ),
 					$handler_slug
 				)
@@ -872,7 +872,7 @@ class AuthCommand extends BaseCommand {
 
 		foreach ( $config_fields as $field_name => $field_def ) {
 			$cli_key = str_replace( '_', '-', $field_name );
-			$value   = $assoc_args[ $cli_key ] ?? $assoc_args[ $field_name ] ?? '';
+			$value   = $assoc_args[ $cli_key ] ?? '';
 
 			if ( empty( $value ) && ! empty( $field_def['required'] ) ) {
 				$missing[] = sprintf( '--%s', $cli_key );
@@ -968,6 +968,10 @@ class AuthCommand extends BaseCommand {
 		// Map hyphenated CLI keys back to underscored field names.
 		$config = array();
 		foreach ( $config_input as $key => $value ) {
+			if ( str_contains( (string) $key, '_' ) ) {
+				WP_CLI::error( sprintf( 'Use --%s instead of --%s.', str_replace( '_', '-', (string) $key ), $key ) );
+				return;
+			}
 			$field_name            = str_replace( '-', '_', $key );
 			$config[ $field_name ] = $value;
 		}

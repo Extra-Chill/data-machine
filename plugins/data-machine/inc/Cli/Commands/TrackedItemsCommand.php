@@ -52,7 +52,7 @@ class TrackedItemsCommand extends BaseCommand {
 		$result = ( new TrackedItemsAbilities() )->executeGetTrackedItem(
 			array(
 				'namespace' => (string) ( $assoc_args['namespace'] ?? '' ),
-				'item_id'   => (string) ( $assoc_args['item-id'] ?? $assoc_args['item_id'] ?? '' ),
+				'item_id'   => (string) ( $assoc_args['item-id'] ?? '' ),
 			)
 		);
 		$this->output_result( $result, (string) ( $assoc_args['format'] ?? 'table' ) );
