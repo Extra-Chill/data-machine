@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.219.2] - 2026-12-02
+
+### Fixed
+- replay incomplete terminal accounting on the job reaper schedule
+
 ## [0.219.1] - 2026-12-02
 
 ### Changed
