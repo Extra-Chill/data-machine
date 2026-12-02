@@ -21,6 +21,11 @@
  */
 
 namespace DataMachineEvents\Core {
+	class Event_Post_Type {
+		public static function venue_display_name( $post_id, $venue ) {
+			return $venue;
+		}
+	}
 	class Venue_Taxonomy {
 		public static function get_venue_data( $id ) {
 			return array( 'name' => 'Burgundy' );
