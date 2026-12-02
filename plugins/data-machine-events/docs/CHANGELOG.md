@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.103.1] - 2026-12-02
+
+### Fixed
+- keep month calendar views in ascending order
+
 ## [0.103.0] - 2026-12-02
 
 ### Changed
