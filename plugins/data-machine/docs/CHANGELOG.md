@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.215.4] - 2026-12-02
+
+### Fixed
+- let team seats manage terms and own user memory via object-level caps
+
 ## [0.215.3] - 2026-12-02
 
 ### Fixed
