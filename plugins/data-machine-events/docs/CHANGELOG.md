@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.102.0] - 2026-12-02
+
+### Added
+- add search fallback and prelude filters to the calendar
+
 ## [0.101.0] - 2026-12-02
 
 ### Added
