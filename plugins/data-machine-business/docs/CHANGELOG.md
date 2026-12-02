@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.34.0] - 2026-12-02
+
+### Changed
+- prune zero-consumer and test-only datamachine hooks
+
 ## [0.33.0] - 2026-12-01
 
 ### Changed
