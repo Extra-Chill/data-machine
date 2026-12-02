@@ -376,7 +376,7 @@ $flow_id = $db_flows->create_flow([
 
 **Get Flow Config**:
 ```php
-$config = apply_filters('datamachine_get_flow_config', [], $flow_id);
+$config = ( new \DataMachine\Core\Database\Flows\Flows() )->get_flow( $flow_id )['flow_config'];
 ```
 
 ### Job Operations

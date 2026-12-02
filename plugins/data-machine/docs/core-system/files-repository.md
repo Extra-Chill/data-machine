@@ -158,7 +158,7 @@ $file_data = $file_retrieval->retrieve_data_by_job_id($job_id, [
 
 Components work together for complete file handling:
 
-> Note: When mapping flow_step_id -> flow_id, the REST API uses `datamachine_get_flow_id_from_step` filter (see datamachine/inc/Api/FlowFiles.php). Implement this filter when connecting flow-step-aware file operations from extensions.
+> Note: The flow-file abilities resolve `flow_step_id` to its flow and pipeline through `Flows::get_flow_step_config()`.
 
 ```php
 use DataMachine\Core\FilesRepository\RemoteFileDownloader;

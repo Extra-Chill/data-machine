@@ -609,28 +609,6 @@ $flow_id = apply_filters('datamachine_create_flow', null, $data);
 
 **Return**: Array of pipeline data
 
-### `datamachine_get_flow_config`
-
-**Purpose**: Get flow configuration
-
-**Parameters**:
-
-- `$config` (array) - Empty array for return data
-- `$flow_id` (int) - Flow ID
-
-**Return**: Array of flow configuration
-
-### `datamachine_get_flow_step_config`
-
-**Purpose**: Get specific flow step configuration
-
-**Parameters**:
-
-- `$config` (array) - Empty array for return data
-- `$flow_step_id` (string) - Composite flow step ID
-
-**Return**: Array containing flow step configuration
-
 ## Authentication Filters
 
 ### `datamachine_auth_providers`

@@ -478,7 +478,7 @@ class FlowFileAbilities {
 	 * @return array Context array with pipeline_id/flow_id, or error array.
 	 */
 	private function resolveFlowContext( string $flow_step_id ): array {
-		$flow_step = apply_filters( 'datamachine_get_flow_step_config', array(), $flow_step_id );
+		$flow_step = $this->db_flows->get_flow_step_config( $flow_step_id );
 
 		if ( empty( $flow_step ) ) {
 			return array(
@@ -487,9 +487,8 @@ class FlowFileAbilities {
 			);
 		}
 
-		$flow_id     = apply_filters( 'datamachine_get_flow_id_from_step', null, $flow_step_id );
-		$flow        = apply_filters( 'datamachine_get_flow_config', array(), $flow_id );
-		$pipeline_id = $flow['pipeline_id'] ?? null;
+		$flow_id     = (int) ( $flow_step['flow_id'] ?? 0 );
+		$pipeline_id = (int) ( $flow_step['pipeline_id'] ?? 0 );
 
 		if ( ! $pipeline_id || ! $flow_id ) {
 			return array(
