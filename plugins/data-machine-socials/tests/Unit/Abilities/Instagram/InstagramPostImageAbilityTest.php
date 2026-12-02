@@ -100,9 +100,8 @@ class InstagramPostImageAbilityTest extends WP_UnitTestCase {
 	}
 
 	public function test_registered_read_only_with_shared_permission(): void {
-		$ability = wp_get_ability( 'datamachine-socials/instagram-post-image' );
-		$wrong   = array();
-		if ( ! $ability ) {
+		$wrong = array();
+		if ( ! wp_has_ability( 'datamachine-socials/instagram-post-image' ) ) {
 			add_action( 'doing_it_wrong_run', static function ( $fn, $msg ) use ( &$wrong ) {
 				$wrong[] = $fn . ': ' . $msg;
 			}, 10, 2 );
@@ -115,8 +114,8 @@ class InstagramPostImageAbilityTest extends WP_UnitTestCase {
 			} finally {
 				array_pop( $GLOBALS['wp_current_filter'] );
 			}
-			$ability = wp_get_ability( 'datamachine-socials/instagram-post-image' );
 		}
+		$ability = wp_has_ability( 'datamachine-socials/instagram-post-image' ) ? wp_get_ability( 'datamachine-socials/instagram-post-image' ) : null;
 		$this->assertNotNull( $ability, implode( "\n", $wrong ) );
 		$this->assertSame( array( 'url' ), $ability->get_input_schema()['required'] );
 		$this->assertTrue( $ability->get_meta()['show_in_rest'] );
