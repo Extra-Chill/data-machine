@@ -246,6 +246,7 @@ class CacheInvalidator {
 
 	/** Missing dates are uncertain, so invalidate conservatively. */
 	private static function may_be_past( ?object $dates ): bool {
+		/** @var object{end_datetime: ?string, start_datetime: string}|null $dates */
 		if ( null === $dates ) {
 			return true;
 		}

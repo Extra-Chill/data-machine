@@ -485,7 +485,7 @@ class VenueMergeHelper {
 		// Bail quietly if the flows table is not present (e.g. unit-test env
 		// without Data Machine core schema installed).
 		$exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
-		if ( '' !== $wpdb->last_error ) {
+		if ( self::has_database_error( $wpdb ) ) {
 			return new \WP_Error( 'flow_read_failed', 'Could not locate the flow configuration table.' );
 		}
 		if ( $exists !== $table ) {
@@ -500,7 +500,7 @@ class VenueMergeHelper {
 				'%' . $wpdb->esc_like( '"title_venue_prefixes"' ) . '%'
 			)
 		);
-		if ( '' !== $wpdb->last_error ) {
+		if ( self::has_database_error( $wpdb ) ) {
 			return new \WP_Error( 'flow_read_failed', 'Could not read flow configuration.' );
 		}
 
@@ -549,6 +549,16 @@ class VenueMergeHelper {
 	}
 
 	/**
+	 * Check the current error, which wpdb can replace on each query.
+	 *
+	 * @param \wpdb $wpdb WordPress database connection.
+	 * @phpstan-impure
+	 */
+	private static function has_database_error( \wpdb $wpdb ): bool {
+		return '' !== $wpdb->last_error;
+	}
+
+	/**
 	 * Recursively retarget venue settings and title mappings in a flow config.
 	 *
 	 * @param array    $node Current config node.
@@ -575,6 +585,7 @@ class VenueMergeHelper {
 
 		if ( is_string( $node['title_venue_prefixes'] ?? null ) ) {
 			$lines = preg_split( '/(\R)/', $node['title_venue_prefixes'], -1, PREG_SPLIT_DELIM_CAPTURE );
+			$lines = false === $lines ? array() : $lines;
 			foreach ( $lines as &$line ) {
 				$parts = explode( '=>', $line, 3 );
 				if ( isset( $parts[2] ) && ! str_starts_with( trim( $parts[2] ), 'room:' ) ) {
