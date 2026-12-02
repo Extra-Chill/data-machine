@@ -100,9 +100,21 @@ class InstagramPostImageAbilityTest extends WP_UnitTestCase {
 	}
 
 	public function test_registered_read_only_with_shared_permission(): void {
-		new InstagramPostImageAbility();
 		$ability = wp_get_ability( 'datamachine-socials/instagram-post-image' );
-		$this->assertNotNull( $ability );
+		$wrong   = array();
+		if ( ! $ability ) {
+			add_action( 'doing_it_wrong_run', static function ( $fn, $msg ) use ( &$wrong ) {
+				$wrong[] = $fn . ': ' . $msg;
+			}, 10, 2 );
+			$flag = new \ReflectionProperty( InstagramPostImageAbility::class, 'registered' );
+			$flag->setValue( null, false );
+			if ( ! did_action( 'wp_abilities_api_init' ) ) {
+				do_action( 'wp_abilities_api_init' );
+			}
+			new InstagramPostImageAbility();
+			$ability = wp_get_ability( 'datamachine-socials/instagram-post-image' );
+		}
+		$this->assertNotNull( $ability, implode( "\n", $wrong ) );
 		$this->assertSame( array( 'url' ), $ability->get_input_schema()['required'] );
 		$this->assertTrue( $ability->get_meta()['show_in_rest'] );
 		$this->assertTrue( $ability->get_meta()['annotations']['readonly'] );

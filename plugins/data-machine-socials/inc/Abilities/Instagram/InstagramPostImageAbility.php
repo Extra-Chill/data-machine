@@ -109,6 +109,9 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 				'username'  => '',
 			);
 		}
+		if ( ! preg_match( '#^[a-z][a-z0-9+.-]*://#i', $input ) ) {
+			$input = 'https://' . $input;
+		}
 		$host = strtolower( (string) wp_parse_url( $input, PHP_URL_HOST ) );
 		if ( ! preg_match( '/(^|\.)instagram\.com$/', $host ) && ! preg_match( '/(^|\.)instagr\.am$/', $host ) ) {
 			return null;
