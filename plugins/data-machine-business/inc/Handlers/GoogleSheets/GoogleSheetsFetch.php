@@ -153,7 +153,7 @@ class GoogleSheetsFetch extends FetchHandler {
 
 		$context->markItemProcessed( $sheet_identifier );
 
-		$all_data = array();
+		$all_data  = array();
 		$row_count = count( $rows );
 		for ( $i = $data_start_index; $i < $row_count; $i++ ) {
 			$row = $rows[ $i ];
