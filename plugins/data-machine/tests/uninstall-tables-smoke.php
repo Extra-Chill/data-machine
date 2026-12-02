@@ -38,7 +38,6 @@ $site_tables = array(
 	'ProcessedItems::TABLE_NAME'        => '$db_processed_items->create_table',
 	'BatchItems::TABLE_NAME'            => 'BatchItems::create_table',
 	'TrackedItems::TABLE_NAME'          => '$db_tracked_items->create_table',
-	'PostIdentityIndex::TABLE_NAME'     => '$db_identity_index->create_table',
 	'PostIdentityReservations::TABLE_NAME' => 'PostIdentityReservations::create_table',
 	'InstalledBundleArtifacts::TABLE_NAME' => 'InstalledBundleArtifacts::create_table',
 	'RunMetadata::TABLE_NAME'           => 'RunMetadata::create_table',
@@ -62,10 +61,11 @@ foreach ( $network_tables as $cleanup_name => $create_call ) {
 	datamachine_uninstall_assert( str_contains( $uninstall, $cleanup_name ), "uninstall drops network table via {$cleanup_name}" );
 }
 
-datamachine_uninstall_assert( 12 === count( $site_tables ), 'inventory contains all 12 site tables' );
+datamachine_uninstall_assert( 11 === count( $site_tables ), 'inventory contains all 11 site tables' );
 datamachine_uninstall_assert( 4 === count( $network_tables ), 'inventory contains all 4 network tables' );
 datamachine_uninstall_assert( ! str_contains( $activation, 'Chat::create_table' ), 'schema setup no longer creates the retired chat-session table' );
 datamachine_uninstall_assert( str_contains( $uninstall, "\$wpdb->base_prefix . 'datamachine_chat_sessions'" ) && str_contains( $uninstall, "\$wpdb->prefix . 'datamachine_chat_sessions'" ), 'uninstall still drops retired chat-session tables left by unupgraded installs' );
+datamachine_uninstall_assert( ! str_contains( $activation, 'datamachine_post_identity\'' ) && str_contains( $uninstall, "\$wpdb->prefix . 'datamachine_post_identity'" ), 'uninstall still drops the retired post-identity table left by unupgraded installs' );
 datamachine_uninstall_assert( str_contains( $uninstall, 'try {' ) && str_contains( $uninstall, '} finally {' ), 'multisite cleanup restores switched blogs with try/finally' );
 
 // Model nested WordPress blog switching to lock the restoration invariant: an

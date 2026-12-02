@@ -55,7 +55,6 @@ if ( ! function_exists( 'datamachine_test_clear_runtime_rows' ) ) {
 			$wpdb->prefix . \DataMachine\Core\Database\ProcessedItems\ProcessedItems::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\BatchItems\BatchItems::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\TrackedItems\TrackedItems::TABLE_NAME,
-			$wpdb->prefix . \DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Engine\AI\Actions\PendingActionStore::TABLE_NAME,
 		);

@@ -324,10 +324,6 @@ namespace DataMachine\Core\Database\TrackedItems {
 	class TrackedItems extends \DataMachineTestRepository {}
 }
 
-namespace DataMachine\Core\Database\PostIdentityIndex {
-	class PostIdentityIndex extends \DataMachineTestRepository {}
-}
-
 namespace DataMachine\Core\Database\PostIdentityReservations {
 	class PostIdentityReservations extends \DataMachineTestRepository {}
 }
