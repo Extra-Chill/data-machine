@@ -76,15 +76,15 @@ function datamachine_uninstall_site() {
 		// tables (base_prefix) are dropped once in
 		// datamachine_uninstall_network_tables(), not here — dropping them
 		// per-site would destroy shared tables on the first subsite uninstall.
-		// The retired per-site chat table is included for installs that never
-		// ran the upgrade that drops it.
+		// The retired per-site chat and post-identity tables are included for
+		// installs that never ran the upgrade that drops them.
 		$datamachine_tables_to_drop = array(
 			$wpdb->prefix . 'datamachine_chat_sessions',
 			\DataMachine\Engine\AI\Actions\PendingActionStore::get_table_name(),
 			$wpdb->prefix . \DataMachine\Core\Database\RunMetadata\RunMetadata::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\BundleArtifacts\InstalledBundleArtifacts::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations::TABLE_NAME,
-			$wpdb->prefix . \DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex::TABLE_NAME,
+			$wpdb->prefix . 'datamachine_post_identity',
 			$wpdb->prefix . \DataMachine\Core\Database\TrackedItems\TrackedItems::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\BatchItems\BatchItems::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\ProcessedItems\ProcessedItems::TABLE_NAME,

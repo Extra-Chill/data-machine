@@ -62,7 +62,7 @@ function register_event_tool_guard(): void {
  *
  * These are the DM core ability/handler tools that can mint an arbitrary
  * WordPress post outside the `upsert_event` handler (and thus bypass
- * EventUpsert's junk-title guard and PostIdentityIndex). None of them is
+ * EventUpsert's junk-title guard and identity checks). None of them is
  * something an events pipeline ever needs: the only legitimate publish path is
  * the adjacent `upsert_event` handler tool, which is preserved.
  *

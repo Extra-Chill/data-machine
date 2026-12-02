@@ -276,8 +276,6 @@ final class ActivationServiceProvider {
 			$db_tracked_items = new \DataMachine\Core\Database\TrackedItems\TrackedItems();
 			$db_tracked_items->create_table();
 
-			$db_identity_index = new \DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex();
-			$db_identity_index->create_table();
 			\DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations::create_table();
 			\DataMachine\Core\Database\BundleArtifacts\InstalledBundleArtifacts::create_table();
 			\DataMachine\Core\Database\RunMetadata\RunMetadata::create_table();
@@ -381,10 +379,6 @@ final class ActivationServiceProvider {
 			$site . 'datamachine_tracked_items'    => array(
 				'columns' => array( 'id', 'namespace', 'item_id', 'item_type', 'state', 'source_ref', 'source_revision', 'source_path', 'source_line', 'output_ref', 'metadata_json', 'first_seen_at', 'last_seen_at', 'last_job_id', 'updated_at' ),
 				'indexes' => array( 'PRIMARY', 'namespace_item', 'namespace_type_state', 'namespace_state', 'source_ref', 'updated_at' ),
-			),
-			$site . 'datamachine_post_identity'    => array(
-				'columns' => array( 'post_id', 'post_type', 'event_date', 'venue_term_id', 'ticket_url', 'title_hash', 'source_url', 'created_at', 'updated_at' ),
-				'indexes' => array( 'PRIMARY', 'idx_date_venue', 'idx_date_title', 'idx_ticket_date', 'idx_source_url', 'idx_post_type' ),
 			),
 			$site . 'datamachine_post_identity_reservations' => array(
 				'columns' => array( 'identity_hash', 'post_type_hash', 'meta_key_hash', 'meta_value_hash', 'post_id', 'state', 'attempt_count', 'last_attempt_at', 'last_error_code', 'last_error_message', 'created_at', 'updated_at', 'completed_at' ),

@@ -12,9 +12,8 @@
  * hashes are computed through EventIdentifierGenerator::normalizeBasic(),
  * which already entity-decodes before hashing, so the hash of the encoded
  * stored title equals the hash of the repaired title and no identity row
- * needs to change. Every repair verifies that equality (and the stored
- * datamachine_post_identity row when the DM core index is available) and
- * reports any drift loudly instead of silently assuming it away.
+ * needs to change. Every repair verifies that equality and reports any
+ * drift loudly instead of silently assuming it away.
  *
  * Dry run by default; every change requires an explicit execute flag.
  * Writes suspend the kses save filters for the bounded update, because
@@ -147,7 +146,7 @@ class EntityTitleRepairAbilities {
 			}
 
 			$new_title   = trim( TextNormalization::decode_entities( $old_title ) );
-			$hash_stable = self::title_hash_is_stable( $old_title, $new_title, (int) $post->ID );
+			$hash_stable = self::title_hash_is_stable( $old_title, $new_title );
 			if ( ! $hash_stable ) {
 				++$identity_hash_drift;
 			}
@@ -198,31 +197,17 @@ class EntityTitleRepairAbilities {
 	 *
 	 * The dedup title hash goes through EventIdentifierGenerator::normalizeBasic(),
 	 * which entity-decodes before hashing, so encoded and repaired titles must
-	 * hash identically. When the DM core identity index carries a row for the
-	 * post, its stored title_hash is checked against both. Any drift is
-	 * reported by the caller instead of being silently rewritten.
+	 * hash identically. Any drift is reported by the caller instead of being
+	 * silently rewritten.
 	 *
 	 * @param string $old_title Encoded stored title.
 	 * @param string $new_title Decoded repaired title.
-	 * @param int    $post_id   Event post ID.
 	 * @return bool True when every derived key is unchanged.
 	 */
-	private static function title_hash_is_stable( string $old_title, string $new_title, int $post_id ): bool {
+	private static function title_hash_is_stable( string $old_title, string $new_title ): bool {
 		$old_hash = \DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy::computeTitleHash( $old_title );
 		$new_hash = \DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy::computeTitleHash( $new_title );
 
-		if ( $old_hash !== $new_hash ) {
-			return false;
-		}
-
-		if ( class_exists( \DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex::class ) ) {
-			$index = new \DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex();
-			$row   = $index->get( $post_id );
-			if ( is_array( $row ) && '' !== (string) ( $row['title_hash'] ?? '' ) ) {
-				return $old_hash === (string) $row['title_hash'];
-			}
-		}
-
-		return true;
+		return $old_hash === $new_hash;
 	}
 }

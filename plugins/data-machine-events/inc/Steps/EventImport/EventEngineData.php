@@ -275,8 +275,8 @@ class EventEngineData {
 			$payload['venue_term_id'] = $venue_term_id;
 		}
 
-		// Event title — stored in engine_data so pre-AI dedup gate can
-		// check the PostIdentityIndex before burning AI tokens.
+		// Event title — stored in engine_data so the pre-AI dedup gate can
+		// check for an existing event before burning AI tokens.
 		$title = $event_data['title'] ?? '';
 		if ( '' !== $title ) {
 			$payload['title'] = $title;

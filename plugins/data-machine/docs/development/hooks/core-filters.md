@@ -915,7 +915,7 @@ add_filter( 'datamachine_should_reprocess_item', function ( $skip, $ctx ) {
 **Cascade Order**:
 
 1. Extension strategies registered on this filter (sorted by `priority`, lowest first).
-2. Core `published_post_source_url` match (exact source URL via `PostIdentityIndex`).
+2. Core `published_post_source_url` match (exact source URL post meta lookup).
 3. Core `published_post` title match (similarity engine).
 4. Core `queue_item` Jaccard match (only when `scope` includes `queue`).
 
@@ -985,7 +985,7 @@ class EventDuplicateStrategy {
             return null;
         }
 
-        // ... domain-specific lookup against PostIdentityIndex ...
+        // ... domain-specific lookup (e.g. indexed post meta) ...
         $post_id = $this->lookup( $title, $venue, $date );
 
         if ( ! $post_id ) {
@@ -1006,15 +1006,9 @@ class EventDuplicateStrategy {
 }
 ```
 
-**Working with `PostIdentityIndex`**:
+**Identity lookups**:
 
-Core ships `DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex` — an indexed lookup table (post_id, source_url, title_hash, event-related columns) used by the core source-URL strategy. Extensions have three options:
-
-1. **Use the index** for lookups (indexed columns → fast). Safe for reading. See `EventDuplicateStrategy::findByTicketUrl()` for a canonical example.
-2. **Write to the index** via the same writers core uses (e.g., `EventIdentityWriter::syncIdentityRow()` in `data-machine-events`). Recommended when your extension owns a custom post type and wants fast identity lookups.
-3. **Maintain your own lookup** (e.g., an existing indexed column on `wp_posts` like `post_name` + `post_parent`). Valid for cases where the identity index would be redundant.
-
-There is no requirement to use `PostIdentityIndex` — the filter accepts any callback. Choose based on what's already indexed for your post type.
+Core does not ship a shared identity index. Strategies own their lookups — post meta queries, an existing indexed column on `wp_posts`, or a table the extension maintains for its own post type. The filter accepts any callback; choose based on what's already indexed for your post type.
 
 **Stability**:
 

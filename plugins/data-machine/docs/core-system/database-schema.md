@@ -8,7 +8,7 @@ The current install path creates 16 named tables. Agent identity tables use `$wp
 |---|---|
 | Network agent identity | `datamachine_agents`, `datamachine_agent_access`, `datamachine_agent_principal_access`, `datamachine_agent_tokens` |
 | Workflow and execution | `datamachine_pipelines`, `datamachine_flows`, `datamachine_jobs`, `datamachine_batch_items`, `datamachine_run_metadata` |
-| Source and content identity | `datamachine_processed_items`, `datamachine_tracked_items`, `datamachine_post_identity`, `datamachine_post_identity_reservations` |
+| Source and content identity | `datamachine_processed_items`, `datamachine_tracked_items`, `datamachine_post_identity_reservations` |
 | Artifacts, approvals, and operations | `datamachine_bundle_artifacts`, `datamachine_pending_actions`, `datamachine_logs` |
 
 The detailed sections below explain the primary product tables. The implementations under `inc/Core/Database/` and `inc/Engine/AI/Actions/PendingActionStore.php` define tables not expanded here.
@@ -216,6 +216,10 @@ CREATE TABLE wp_datamachine_tracked_items (
 ### Retired: `datamachine_chat_sessions`
 
 Data Machine no longer owns chat. The legacy `datamachine_chat_sessions` table (network and per-site variants) is no longer created or migrated; `uninstall.php` still drops it if one is left over. Chat sessions are owned by Agents API (`agents/chat`) and host chat runtimes; pipeline transcripts go to the Agents API conversation store registered through the `wp_agent_conversation_store` filter.
+
+### Retired: `datamachine_post_identity`
+
+The per-site post identity index had no writer after Extra-Chill/data-machine#675 and was removed in Extra-Chill/data-machine#4193. Nothing creates or reads it; `uninstall.php` drops a leftover table.
 
 ### `wp_datamachine_agents`
 

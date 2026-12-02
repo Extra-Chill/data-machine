@@ -21,7 +21,6 @@ class StableDataMachineContractsTest extends TestCase {
 			'/\.php$/'
 		);
 		$forbidden = array(
-			'DataMachine\\Core\\Database\\PostIdentityIndex',
 			'DataMachine\\Core\\Similarity\\SimilarityEngine',
 			'DataMachine\\Abilities\\Taxonomy\\ResolveTermAbility',
 			'DataMachine\\Abilities\\Taxonomy\\MergeTermMetaAbility',

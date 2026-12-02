@@ -104,14 +104,6 @@ final class RuntimeServiceProvider {
 			20
 		);
 
-		add_action(
-			'before_delete_post',
-			static function ( $post_id ): void {
-				$index = new \DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex();
-				$index->delete( (int) $post_id );
-			}
-		);
-
 		// Release identity reservations only once the deletion has happened.
 		add_action(
 			'deleted_post',
