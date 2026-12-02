@@ -132,6 +132,33 @@ class JsonLdExtractorTest extends WP_UnitTestCase {
 		$this->assertSame( '+00:00', $events[0]['startOffset'] );
 	}
 
+	public function test_schema_org_thing_address_values_reduce_to_text(): void {
+		$html = '<script type="application/ld+json">' . wp_json_encode(
+			array(
+				'@context'  => 'https://schema.org',
+				'@type'     => 'Event',
+				'name'      => 'Big Band Holidays',
+				'startDate' => '2026-12-12T19:30:00-05:00',
+				'location'  => array(
+					'@type'   => 'Place',
+					'name'    => 'Jazz At Lincoln Center',
+					'address' => array(
+						'@type'           => 'PostalAddress',
+						'streetAddress'   => '10 Columbus Circle',
+						'addressLocality' => 'New York',
+						'addressRegion'   => array( '@type' => 'State', 'name' => 'NY' ),
+						'addressCountry'  => array( '@type' => 'Country', 'name' => 'US' ),
+					),
+				),
+			)
+		) . '</script>';
+
+		$events = $this->extractor->extract( $html, 'https://www.jazz.org/events/' );
+
+		$this->assertSame( 'NY', $events[0]['venueState'] );
+		$this->assertSame( 'US', $events[0]['venueCountry'] );
+	}
+
 	public function test_midnight_start_is_date_only_without_offset(): void {
 		$html = '<script type="application/ld+json">' . wp_json_encode(
 			array(

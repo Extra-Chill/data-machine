@@ -201,7 +201,7 @@ class PageVenueExtractor {
 
 		// Extract country if present
 		if ( ! empty( $location['addressCountry'] ) ) {
-			$data['venueCountry'] = sanitize_text_field( $location['addressCountry'] );
+			$data['venueCountry'] = sanitize_text_field( Extractors\BaseExtractor::schemaText( $location['addressCountry'] ) );
 		}
 
 		return $data;
@@ -297,8 +297,7 @@ class PageVenueExtractor {
 				$data['venueZip'] = sanitize_text_field( $address['postalCode'] );
 			}
 			if ( ! empty( $address['addressCountry'] ) ) {
-				$country              = $address['addressCountry'];
-				$data['venueCountry'] = is_array( $country ) ? ( $country['name'] ?? '' ) : sanitize_text_field( $country );
+				$data['venueCountry'] = sanitize_text_field( Extractors\BaseExtractor::schemaText( $address['addressCountry'] ) );
 			}
 		}
 
