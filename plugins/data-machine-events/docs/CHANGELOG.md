@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.103.4] - 2026-12-02
+
+### Fixed
+- deduplicate renamed listings by performer and exact start
+
 ## [0.103.3] - 2026-12-02
 
 ### Fixed
