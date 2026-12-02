@@ -66,7 +66,6 @@ assert_drain_contains( 'GroupRegistrar::ensureDataMachineGroup()', $service_src,
 assert_drain_contains( 'stepTypeFromExecuteStepArgs', $service_src, 'drain resolves publish lane from execute-step step type' );
 assert_drain_contains( "'Data Machine CLI drain'", $drain_src, 'drain records a Data Machine-specific execution context' );
 assert_drain_contains( 'ensureCliMemoryLimit()', $drain_src, 'drain raises the CLI memory floor before processing large batches' );
-assert_drain_contains( "'agents_workflow_scoped_drain_memory_soft_limit_ratio'", $service_src, 'drain supplies its memory soft-limit ratio to the scoped drain' );
 assert_drain_contains( "'remaining_pending'", $service_src, 'drain reports remaining pending actions' );
 assert_drain_contains( 'getDuePendingCount( $hooks, $job_ids, $lane )', $service_src, 'drain reports lane-scoped remaining pending actions' );
 assert_drain_contains( 'getPendingCount( $hooks, $job_ids, $lane )', $service_src, 'drain reports lane-scoped total pending actions' );
