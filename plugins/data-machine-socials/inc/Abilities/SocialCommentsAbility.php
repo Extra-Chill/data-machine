@@ -85,21 +85,11 @@ class SocialCommentsAbility extends AbstractSocialAbility {
 	 * this layer owns only aggregation and normalization.
 	 *
 	 * @param array $input Ability input.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		if ( 'recent_comments' !== ( $input['action'] ?? 'recent_comments' ) ) {
-			return array(
-				'success' => false,
-				'data'    => array(
-					'provider' => sanitize_key( $input['provider'] ?? '' ),
-					'comments' => array(),
-					'count'    => 0,
-					'partial'  => false,
-					'status'   => 'invalid_action',
-				),
-				'error'   => 'Unknown action. Use recent_comments.',
-			);
+			return new \WP_Error( 'social_comments_invalid_action', 'Unknown action. Use recent_comments.', array( 'status' => 400 ) );
 		}
 
 		$provider = sanitize_key( $input['provider'] ?? '' );
@@ -115,22 +105,14 @@ class SocialCommentsAbility extends AbstractSocialAbility {
 		if ( ! isset( self::PROVIDERS[ $provider ] ) ) {
 			$base['status'] = 'unsupported';
 			$base['error']  = 'Recent comments are not supported for this provider.';
-			return array(
-				'success' => false,
-				'data'    => $base,
-				'error'   => 'Recent comments are not supported for this provider.',
-			);
+			return new \WP_Error( 'social_comments_unsupported', 'Recent comments are not supported for this provider.', array( 'status' => 400 ) + $base );
 		}
 
 		$ability = $this->getProviderAbility( $provider );
 		if ( ! $ability ) {
 			$base['status'] = 'provider_error';
 			$base['error']  = 'The provider read ability is not available.';
-			return array(
-				'success' => false,
-				'data'    => $base,
-				'error'   => 'The provider read ability is not available.',
-			);
+			return new \WP_Error( 'social_comments_provider_unavailable', 'The provider read ability is not available.', array( 'status' => 503 ) + $base );
 		}
 
 		$limit = min( max( absint( $input['limit'] ?? 25 ), 1 ), 100 );
@@ -146,11 +128,7 @@ class SocialCommentsAbility extends AbstractSocialAbility {
 		if ( is_wp_error( $media_result ) || empty( $media_result['success'] ) ) {
 			$base['status'] = 'provider_error';
 			$base['error']  = $this->errorMessage( $media_result, 'Provider media read failed.' );
-			return array(
-				'success' => false,
-				'data'    => $base,
-				'error'   => $base['error'],
-			);
+			return new \WP_Error( 'social_comments_provider_error', $base['error'], array( 'status' => 502 ) + $base );
 		}
 
 		$media = $media_result['data']['media'] ?? $media_result['data']['posts'] ?? $media_result['data']['threads'] ?? array();
@@ -171,11 +149,7 @@ class SocialCommentsAbility extends AbstractSocialAbility {
 				$base['status']  = $base['partial'] ? 'partial' : 'provider_error';
 				$base['error']   = $this->errorMessage( $comments_result, 'Provider comments read failed.' );
 				if ( ! $base['partial'] ) {
-					return array(
-						'success' => false,
-						'data'    => $base,
-						'error'   => $base['error'],
-					);
+					return new \WP_Error( 'social_comments_provider_error', $base['error'], array( 'status' => 502 ) + $base );
 				}
 				break;
 			}

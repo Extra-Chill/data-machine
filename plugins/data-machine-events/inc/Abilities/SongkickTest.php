@@ -121,12 +121,14 @@ class SongkickTest {
 				$response['block_reason'] = Songkick::blockReason( $status_code, $result );
 			}
 			$response['error'] = $result['error'] ?? '';
-			return array(
-				'success'  => false,
-				'status'   => $blocked ? 'blocked' : 'error',
-				'listing'  => $listing,
-				'response' => $response,
-				'events'   => array(),
+			return new \WP_Error(
+				$blocked ? 'songkick_listing_blocked' : 'songkick_listing_request_failed',
+				$blocked ? 'Songkick blocked the listing request.' : 'The Songkick listing request failed.',
+				array(
+					'status'   => 502,
+					'listing'  => $listing,
+					'response' => $response,
+				)
 			);
 		}
 

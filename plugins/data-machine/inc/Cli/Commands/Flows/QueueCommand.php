@@ -32,7 +32,6 @@ namespace DataMachine\Cli\Commands\Flows;
 use WP_CLI;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Abilities\Flow\QueueAbility;
-use DataMachine\Core\AbilityResult;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -129,13 +128,13 @@ class QueueCommand extends BaseCommand {
 				return;
 			}
 
-			$result = AbilityResult::normalize( wp_get_ability( 'datamachine/config-patch-add' )->execute(
+			$result = wp_get_ability( 'datamachine/config-patch-add' )->execute(
 				array(
 					'flow_id'      => $flow_id,
 					'flow_step_id' => $flow_step_id,
 					'patch'        => $patch,
 				)
-			) );
+			);
 		} else {
 			if ( 'fetch' === $step_type ) {
 				WP_CLI::error( 'Fetch steps consume config patches, not string prompts. Use --patch=\'{...}\' instead.' );
@@ -147,17 +146,17 @@ class QueueCommand extends BaseCommand {
 				return;
 			}
 
-			$result = AbilityResult::normalize( wp_get_ability( 'datamachine/queue-add' )->execute(
+			$result = wp_get_ability( 'datamachine/queue-add' )->execute(
 				array(
 					'flow_id'      => $flow_id,
 					'flow_step_id' => $flow_step_id,
 					'prompt'       => $prompt,
 				)
-			) );
+			);
 		}
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to add item to queue' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -226,28 +225,30 @@ class QueueCommand extends BaseCommand {
 			$flow_step_id = $resolved['step_id'];
 		}
 
-		$prompt_result = AbilityResult::normalize( wp_get_ability( 'datamachine/queue-list' )->execute(
+		$prompt_result = wp_get_ability( 'datamachine/queue-list' )->execute(
 			array(
 				'flow_id'      => $flow_id,
 				'flow_step_id' => $flow_step_id,
 			)
-		) );
+		);
 
-		$patch_result = AbilityResult::normalize( wp_get_ability( 'datamachine/config-patch-list' )->execute(
+		$patch_result = wp_get_ability( 'datamachine/config-patch-list' )->execute(
 			array(
 				'flow_id'      => $flow_id,
 				'flow_step_id' => $flow_step_id,
 			)
-		) );
+		);
 
-		if ( ! $prompt_result['success'] && ! $patch_result['success'] ) {
-			WP_CLI::error( $prompt_result['error'] ?? $patch_result['error'] ?? 'Failed to list queue' );
+		if ( is_wp_error( $prompt_result ) && is_wp_error( $patch_result ) ) {
+			WP_CLI::error( $prompt_result->get_error_message() );
 			return;
 		}
 
-		$prompt_queue = $prompt_result['queue'] ?? array();
-		$patch_queue  = $patch_result['queue'] ?? array();
-		$queue_mode   = $prompt_result['queue_mode'] ?? $patch_result['queue_mode'] ?? 'static';
+		$prompt_result = is_wp_error( $prompt_result ) ? array() : $prompt_result;
+		$patch_result  = is_wp_error( $patch_result ) ? array() : $patch_result;
+		$prompt_queue  = $prompt_result['queue'] ?? array();
+		$patch_queue   = $patch_result['queue'] ?? array();
+		$queue_mode    = $prompt_result['queue_mode'] ?? $patch_result['queue_mode'] ?? 'static';
 
 		if ( 'json' === $format ) {
 			WP_CLI::line( wp_json_encode(
@@ -355,15 +356,15 @@ class QueueCommand extends BaseCommand {
 				? 'datamachine/config-patch-list'
 				: 'datamachine/queue-list';
 
-			$result = AbilityResult::normalize( wp_get_ability( $list_ability_id )->execute(
+			$result = wp_get_ability( $list_ability_id )->execute(
 				array(
 					'flow_id'      => $flow_id,
 					'flow_step_id' => $flow_step_id,
 				)
-			) );
+			);
 
-			if ( ! $result['success'] ) {
-				WP_CLI::error( $result['error'] ?? 'Failed to inspect queue' );
+			if ( is_wp_error( $result ) ) {
+				WP_CLI::error( $result->get_error_message() );
 				return;
 			}
 
@@ -377,15 +378,15 @@ class QueueCommand extends BaseCommand {
 			? 'datamachine/config-patch-clear'
 			: 'datamachine/queue-clear';
 
-		$result = AbilityResult::normalize( wp_get_ability( $ability_id )->execute(
+		$result = wp_get_ability( $ability_id )->execute(
 			array(
 				'flow_id'      => $flow_id,
 				'flow_step_id' => $flow_step_id,
 			)
-		) );
+		);
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to clear queue' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -444,16 +445,16 @@ class QueueCommand extends BaseCommand {
 			? 'datamachine/config-patch-remove'
 			: 'datamachine/queue-remove';
 
-		$result = AbilityResult::normalize( wp_get_ability( $ability_id )->execute(
+		$result = wp_get_ability( $ability_id )->execute(
 			array(
 				'flow_id'      => $flow_id,
 				'flow_step_id' => $flow_step_id,
 				'index'        => $index,
 			)
-		) );
+		);
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to remove item from queue' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -549,31 +550,31 @@ class QueueCommand extends BaseCommand {
 				WP_CLI::error( 'Invalid --patch: not a JSON object.' );
 				return;
 			}
-			$result = AbilityResult::normalize( wp_get_ability( 'datamachine/config-patch-update' )->execute(
+			$result = wp_get_ability( 'datamachine/config-patch-update' )->execute(
 				array(
 					'flow_id'      => $flow_id,
 					'flow_step_id' => $flow_step_id,
 					'index'        => $index,
 					'patch'        => $patch,
 				)
-			) );
+			);
 		} else {
 			if ( 'fetch' === $step_type ) {
 				WP_CLI::error( 'Fetch steps consume config patches, not string prompts. Use --patch=\'{...}\' instead.' );
 				return;
 			}
-			$result = AbilityResult::normalize( wp_get_ability( 'datamachine/queue-update' )->execute(
+			$result = wp_get_ability( 'datamachine/queue-update' )->execute(
 				array(
 					'flow_id'      => $flow_id,
 					'flow_step_id' => $flow_step_id,
 					'index'        => $index,
 					'prompt'       => $prompt,
 				)
-			) );
+			);
 		}
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to update queue item' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -636,17 +637,17 @@ class QueueCommand extends BaseCommand {
 			? 'datamachine/config-patch-move'
 			: 'datamachine/queue-move';
 
-		$result = AbilityResult::normalize( wp_get_ability( $ability_id )->execute(
+		$result = wp_get_ability( $ability_id )->execute(
 			array(
 				'flow_id'      => $flow_id,
 				'flow_step_id' => $flow_step_id,
 				'from_index'   => $from_index,
 				'to_index'     => $to_index,
 			)
-		) );
+		);
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to move item in queue' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -714,16 +715,16 @@ class QueueCommand extends BaseCommand {
 			$flow_step_id = $resolved['step_id'];
 		}
 
-		$result = AbilityResult::normalize( wp_get_ability( 'datamachine/queue-mode' )->execute(
+		$result = wp_get_ability( 'datamachine/queue-mode' )->execute(
 			array(
 				'flow_id'      => $flow_id,
 				'flow_step_id' => $flow_step_id,
 				'mode'         => $mode,
 			)
-		) );
+		);
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to set queue mode' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 

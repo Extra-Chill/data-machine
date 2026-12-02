@@ -84,8 +84,8 @@ class SlackFetch extends FetchHandler {
 		$ability = new FetchMessagesSlackAbility();
 		$result  = $ability->execute( $ability_input );
 
-		if ( empty( $result['success'] ) ) {
-			$context->log( 'error', 'Slack: ' . ( $result['error'] ?? 'Unknown error' ) );
+		if ( is_wp_error( $result ) ) {
+			$context->log( 'error', 'Slack: ' . $result->get_error_message() );
 			return array();
 		}
 

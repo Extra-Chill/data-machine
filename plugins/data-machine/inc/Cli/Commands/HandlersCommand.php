@@ -75,8 +75,8 @@ class HandlersCommand extends BaseCommand {
 			}
 		}
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get handlers.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -146,10 +146,15 @@ class HandlersCommand extends BaseCommand {
 			)
 		);
 
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+
 		if ( ! empty( $result['valid'] ) ) {
 			WP_CLI::success( sprintf( 'Handler "%s" is valid.', $slug ) );
 		} else {
-			WP_CLI::error( $result['error'] ?? sprintf( 'Handler "%s" is not valid.', $slug ) );
+			WP_CLI::error( $result['error'] ?? 'Validation failed.' );
 		}
 	}
 
@@ -188,8 +193,8 @@ class HandlersCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/get-handler-config-fields', array( 'handler_slug' => $slug ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get config fields.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -249,8 +254,8 @@ class HandlersCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/get-handler-site-defaults', array( 'handler_slug' => $slug ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get handler defaults.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 

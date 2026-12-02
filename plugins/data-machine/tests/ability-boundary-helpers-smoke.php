@@ -31,16 +31,6 @@ namespace DataMachine\Cli {
 		return $datamachine_test_abilities[ $name ] ?? null;
 	}
 
-	function is_wp_error( $value ) {
-		return false;
-	}
-}
-
-namespace DataMachine\Core {
-
-	function is_wp_error( $value ) {
-		return false;
-	}
 }
 
 namespace {
@@ -63,9 +53,18 @@ namespace {
 		}
 	}
 
+	if ( ! class_exists( 'WP_Error' ) ) {
+		// phpcs:ignore Universal.Files.SeparateFunctionsFromOO.Mixed -- Standalone WordPress and ability doubles share this process.
+		class WP_Error {
+			public function __construct( private string $code, private string $message, private array $data ) {}
+			public function get_error_code(): string { return $this->code; }
+			public function get_error_data(): array { return $this->data; }
+		}
+	}
+
 	if ( ! function_exists( 'is_wp_error' ) ) {
 		function is_wp_error( $value ) {
-			return false;
+			return $value instanceof WP_Error;
 		}
 	}
 
@@ -79,7 +78,6 @@ class Datamachine_Test_Ability {
 }
 
 require_once __DIR__ . '/../inc/Abilities/AbilityRegistration.php';
-require_once __DIR__ . '/../inc/Core/AbilityResult.php';
 require_once __DIR__ . '/../inc/Cli/AbilityRunner.php';
 
 function assert_ability_boundary( string $name, bool $condition ): void {
@@ -127,8 +125,17 @@ $datamachine_test_abilities['datamachine/example'] = new Datamachine_Test_Abilit
 $result = \DataMachine\Cli\AbilityRunner::execute( 'datamachine/example', array( 'example' => true ) );
 assert_ability_boundary( 'CLI runner executes registered abilities through wp_get_ability()', ! empty( $result['success'] ) && true === ( $result['input']['example'] ?? false ) );
 
-$missing = \DataMachine\Cli\AbilityRunner::execute( 'datamachine/missing' );
-assert_ability_boundary( 'CLI runner returns normalized failure for missing abilities', empty( $missing['success'] ) && false !== strpos( $missing['error'] ?? '', 'datamachine/missing' ) );
+	$missing = \DataMachine\Cli\AbilityRunner::execute( 'datamachine/missing' );
+	assert_ability_boundary( 'CLI runner returns a 404 WP_Error for missing abilities', is_wp_error( $missing ) && 'ability_not_registered' === $missing->get_error_code() && 404 === $missing->get_error_data()['status'] );
+
+	$failure = new WP_Error( 'example_conflict', 'Conflict', array( 'status' => 409 ) );
+	$datamachine_test_abilities['datamachine/example-failure'] = new class( $failure ) {
+		public function __construct( private WP_Error $failure ) {}
+		public function execute(): WP_Error {
+			return $this->failure;
+		}
+	};
+	assert_ability_boundary( 'CLI runner forwards the original WP_Error', \DataMachine\Cli\AbilityRunner::execute( 'datamachine/example-failure' ) === $failure );
 
 if ( $failed > 0 ) {
 	echo "\nFAILURES: {$failed}/{$total}\n";

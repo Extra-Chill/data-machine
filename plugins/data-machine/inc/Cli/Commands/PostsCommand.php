@@ -540,13 +540,14 @@ class PostsCommand extends BaseCommand {
 	/**
 	 * Output post query result using standardized formatting.
 	 *
-	 * @param array  $result     Query result from ability.
+	 * @param array|\WP_Error $result Query result from ability.
 	 * @param array  $assoc_args Command arguments.
 	 * @param string $format     Output format.
 	 */
-	private function outputPostResult( array $result, array $assoc_args, string $format ): void {
-		if ( false === ( $result['success'] ?? true ) ) {
-			WP_CLI::error( $result['error'] ?? 'Post query failed.' );
+	private function outputPostResult( array|\WP_Error $result, array $assoc_args, string $format ): void {
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
 		}
 
 		if ( empty( $result['posts'] ) ) {

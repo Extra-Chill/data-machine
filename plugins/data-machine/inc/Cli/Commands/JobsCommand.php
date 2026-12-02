@@ -162,8 +162,8 @@ class JobsCommand extends BaseCommand {
 		}
 
 		$result = AbilityRunner::execute( 'datamachine/recover-stuck-jobs', $ability_input );
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -482,8 +482,8 @@ class JobsCommand extends BaseCommand {
 				'overdue_minutes' => max( 1, (int) ( $assoc_args['overdue-minutes'] ?? 120 ) ),
 			)
 		);
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unable to diagnose job liveness.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 		if ( 'json' === $format || 'yaml' === $format ) {
@@ -572,8 +572,8 @@ class JobsCommand extends BaseCommand {
 			'mode' => 'reaper',
 			'limit' => $limit,
 		) );
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unable to read the job reaper report.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 		$report = $result['report'];
@@ -645,13 +645,23 @@ class JobsCommand extends BaseCommand {
 		);
 		$format = $assoc_args['format'] ?? 'table';
 
-		if ( 'table' !== $format ) {
-			WP_CLI::print_value( $output, array( 'format' => $format ) );
+		if ( is_wp_error( $output ) ) {
+			if ( 'table' !== $format ) {
+				WP_CLI::print_value(
+					array(
+						'code'    => $output->get_error_code(),
+						'message' => $output->get_error_message(),
+						'data'    => $output->get_error_data(),
+					),
+					array( 'format' => $format )
+				);
+			}
+			WP_CLI::error( $output->get_error_message() );
 			return;
 		}
 
-		if ( isset( $output['error'] ) ) {
-			WP_CLI::error( $output['error'] );
+		if ( 'table' !== $format ) {
+			WP_CLI::print_value( $output, array( 'format' => $format ) );
 			return;
 		}
 
@@ -831,8 +841,8 @@ class JobsCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/get-jobs', $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1059,8 +1069,8 @@ class JobsCommand extends BaseCommand {
 		}
 
 		$result = AbilityRunner::execute( 'datamachine/get-jobs', array( 'job_id' => (int) $job_id ) );
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1134,8 +1144,8 @@ class JobsCommand extends BaseCommand {
 		$raw    = isset( $assoc_args['raw'] );
 
 		$result = AbilityRunner::execute( 'datamachine/get-jobs', array( 'job_id' => $job_id ) );
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1662,8 +1672,8 @@ class JobsCommand extends BaseCommand {
 		}
 
 		$result = AbilityRunner::execute( 'datamachine/get-jobs-summary', $input );
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1766,8 +1776,8 @@ class JobsCommand extends BaseCommand {
 		}
 
 		$result = AbilityRunner::execute( 'datamachine/get-run-metrics', array( 'job_id' => (int) $args[0] ) );
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1856,8 +1866,8 @@ class JobsCommand extends BaseCommand {
 			)
 		);
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1902,8 +1912,8 @@ class JobsCommand extends BaseCommand {
 			)
 		);
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -1984,8 +1994,8 @@ class JobsCommand extends BaseCommand {
 				'cleanup_processed' => $cleanup_processed,
 			)
 		);
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -2063,8 +2073,8 @@ class JobsCommand extends BaseCommand {
 			'dry_run'         => true,
 		);
 		$result = AbilityRunner::execute( 'datamachine/delete-jobs', $input );
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to count jobs.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 		$count = $result['matched_count'];
@@ -2087,8 +2097,8 @@ class JobsCommand extends BaseCommand {
 
 		$input['dry_run'] = false;
 		$result           = AbilityRunner::execute( 'datamachine/delete-jobs', $input );
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to delete jobs.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -2177,8 +2187,8 @@ class JobsCommand extends BaseCommand {
 				'force'     => $force,
 			)
 		);
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unable to undo jobs.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 		if ( empty( $result['jobs'] ) ) {

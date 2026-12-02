@@ -76,7 +76,10 @@ class ChatIdentityCommand extends BaseCommand {
 				'actor_id' => (string) $args[1],
 			)
 		);
-		$result = $this->require_success( $result, 'Failed to link chat identity.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
 
 		WP_CLI::success( sprintf( 'Linked %s actor %s to user %d.', $result['platform'], $result['actor_id'], $result['user_id'] ) );
 	}
@@ -116,7 +119,10 @@ class ChatIdentityCommand extends BaseCommand {
 				'actor_id' => $actor_id,
 			)
 		);
-		$result = $this->require_success( $result, 'Failed to unlink chat identity.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
 
 		if ( empty( $result['removed'] ) ) {
 			WP_CLI::warning( '' !== $actor_id ? 'No link existed for that user, platform and actor.' : 'No link existed for that user and platform.' );
@@ -167,7 +173,10 @@ class ChatIdentityCommand extends BaseCommand {
 				'platform' => (string) ( $assoc_args['platform'] ?? '' ),
 			)
 		);
-		$result = $this->require_success( $result, 'Failed to list chat identities.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
 
 		if ( empty( $result['identities'] ) ) {
 			WP_CLI::log( 'No chat identities linked.' );

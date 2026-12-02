@@ -208,7 +208,7 @@ class BulkConfigCommandTest extends WP_UnitTestCase {
 			) );
 
 			$this->assertInstanceOf( \WP_Error::class, $result );
-			$this->assertSame( 'configure_flow_steps_failed', $result->get_error_code() );
+			$this->assertSame( 'flow_step_validation_failed', $result->get_error_code() );
 			$this->assertStringContainsString( 'Validation failed', $result->get_error_message() );
 			$this->assertSame( array(), $ability->handler_updates );
 		}
@@ -238,7 +238,7 @@ class BulkConfigCommandTest extends WP_UnitTestCase {
 		) );
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'configure_flow_steps_failed', $result->get_error_code() );
+		$this->assertSame( 'flow_steps_not_found', $result->get_error_code() );
 		$this->assertStringContainsString( 'No matching steps', $result->get_error_message() );
 	}
 
@@ -362,7 +362,7 @@ class BulkConfigCommandTest extends WP_UnitTestCase {
 
 		// No AI steps with rss handler — should find no matches.
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'configure_flow_steps_failed', $result->get_error_code() );
+		$this->assertSame( 'flow_steps_not_found', $result->get_error_code() );
 		$this->assertStringContainsString( 'No matching steps', $result->get_error_message() );
 	}
 }

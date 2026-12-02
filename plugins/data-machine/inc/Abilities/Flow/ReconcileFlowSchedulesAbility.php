@@ -68,9 +68,22 @@ class ReconcileFlowSchedulesAbility {
 	 * Execute schedule reconciliation.
 	 *
 	 * @param array $input Ability input.
-	 * @return array Reconciliation report.
+	 * @return array|\WP_Error Reconciliation report or a failure with the partial report.
 	 */
-	public function execute( array $input ): array {
-		return FlowRoutines::reconcile( ! empty( $input['apply'] ) );
+	public function execute( array $input ): array|\WP_Error {
+		$report = FlowRoutines::reconcile( ! empty( $input['apply'] ) );
+		if ( ! $report['success'] ) {
+			$unavailable = isset( $report['errors']['_substrate'] );
+			return new \WP_Error(
+				$unavailable ? 'flow_routine_substrate_unavailable' : 'flow_schedule_reconciliation_failed',
+				$report['errors']['_substrate'] ?? 'One or more flow schedules could not be reconciled.',
+				array(
+					'status' => $unavailable ? 503 : 500,
+					'report' => $report,
+				)
+			);
+		}
+
+		return $report;
 	}
 }

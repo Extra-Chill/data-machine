@@ -395,7 +395,7 @@ class WebhookTrigger {
 			}
 		);
 
-		// WP_Ability::execute() returns WP_Error on permission/validation failure.
+		// Let WordPress preserve the ability error code and HTTP status.
 		if ( is_wp_error( $result ) ) {
 			do_action(
 				'datamachine_log',
@@ -408,26 +408,6 @@ class WebhookTrigger {
 			);
 
 			return $result;
-		}
-
-		if ( ! ( $result['success'] ?? false ) ) {
-			$error = $result['error'] ?? __( 'Flow execution failed', 'data-machine' );
-
-			do_action(
-				'datamachine_log',
-				'error',
-				'Webhook trigger: Flow execution failed',
-				array(
-					'flow_id' => $flow_id,
-					'error'   => $error,
-				)
-			);
-
-			return new \WP_Error(
-				'execution_failed',
-				$error,
-				array( 'status' => 500 )
-			);
 		}
 
 		do_action(

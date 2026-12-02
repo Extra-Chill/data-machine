@@ -88,11 +88,6 @@ class PageSpeedCommand extends BaseCommand {
 			return;
 		}
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error.' );
-			return;
-		}
-
 		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
 			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );
 			return;

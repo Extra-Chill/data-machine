@@ -74,8 +74,8 @@ class GoogleSheetsPublish extends PublishHandler {
 		$ability = new PublishGoogleSheetsAbility();
 		$result  = $ability->execute( $ability_input );
 
-		if ( empty( $result['success'] ) ) {
-			return $this->errorResponse( $result['error'] ?? 'Unknown Google Sheets error' );
+		if ( is_wp_error( $result ) ) {
+			return $this->errorResponse( $result->get_error_message() );
 		}
 
 		return $this->successResponse(

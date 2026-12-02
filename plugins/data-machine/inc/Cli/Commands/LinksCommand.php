@@ -149,8 +149,8 @@ class LinksCommand extends BaseCommand {
 			'force'          => $force,
 		) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to queue internal linking.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -219,8 +219,8 @@ class LinksCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/diagnose-internal-links' );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to diagnose internal links.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -363,8 +363,8 @@ class LinksCommand extends BaseCommand {
 			'types'     => $types,
 		) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Audit failed.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -525,8 +525,8 @@ class LinksCommand extends BaseCommand {
 			'types'     => self::parseTypesArg( $assoc_args ),
 		) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get orphaned posts.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -621,8 +621,8 @@ class LinksCommand extends BaseCommand {
 			'types'     => self::parseTypesArg( $assoc_args ),
 		) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get backlinks.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -732,8 +732,8 @@ class LinksCommand extends BaseCommand {
 			'types'      => self::parseTypesArg( $assoc_args ),
 		) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get link opportunities.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -864,8 +864,8 @@ class LinksCommand extends BaseCommand {
 			'types'     => self::parseTypesArg( $assoc_args ),
 		) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to check broken links.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 

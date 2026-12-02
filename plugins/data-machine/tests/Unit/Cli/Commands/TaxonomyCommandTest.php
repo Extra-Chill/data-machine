@@ -73,7 +73,7 @@ class TaxonomyCommandTest extends WP_UnitTestCase {
 		$this->assertTrue( $deleted['success'], wp_json_encode( $deleted ) );
 	}
 
-	public function test_native_ability_errors_normalize_to_cli_failure_shape(): void {
+	public function test_native_ability_errors_pass_through_to_cli(): void {
 		$result = AbilityRunner::execute(
 			'datamachine/resolve-term',
 			array(
@@ -83,8 +83,8 @@ class TaxonomyCommandTest extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( "Taxonomy 'not_registered' does not exist", $result['error'] );
-		$this->assertSame( 'taxonomy_not_found', $result['wp_error_code'] );
+		$this->assertWPError( $result );
+		$this->assertSame( "Taxonomy 'not_registered' does not exist", $result->get_error_message() );
+		$this->assertSame( 'taxonomy_not_found', $result->get_error_code() );
 	}
 }

@@ -69,6 +69,8 @@ if ( ! class_exists( 'WP_CLI' ) ) {
 }
 
 require_once __DIR__ . '/../inc/Abilities/StepTypeAbilities.php';
+require_once __DIR__ . '/../inc/Abilities/Flow/FlowHelpers.php';
+require_once __DIR__ . '/../inc/Abilities/Flow/QueueAbility.php';
 require_once __DIR__ . '/../inc/Abilities/SourceAggregateAbility.php';
 require_once __DIR__ . '/../inc/Core/SourceAggregation/PageableSourceAggregator.php';
 require_once __DIR__ . '/../inc/Core/SourceAggregation/SourceInventoryProfiler.php';
@@ -82,6 +84,7 @@ require_once __DIR__ . '/../inc/Engine/AI/Tools/BaseTool.php';
 require_once __DIR__ . '/../inc/Cli/BaseCommand.php';
 require_once __DIR__ . '/../inc/Cli/Commands/TrackedItemsCommand.php';
 
+use DataMachine\Abilities\Flow\QueueAbility;
 use DataMachine\Abilities\HandlerAbilities;
 use DataMachine\Abilities\LogAbilities;
 use DataMachine\Abilities\Media\ImageGenerationAbilities;
@@ -89,7 +92,6 @@ use DataMachine\Abilities\Media\ImageTemplateAbilities;
 use DataMachine\Abilities\SourceAggregateAbility;
 use DataMachine\Abilities\SourceInventoryAbility;
 use DataMachine\Abilities\StepTypeAbilities;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Cli\Commands\TrackedItemsCommand;
 use DataMachine\Engine\AI\Tools\BaseTool;
 
@@ -108,6 +110,10 @@ $step_types = ( new ReflectionClass( StepTypeAbilities::class ) )->newInstanceWi
 $step_error = $step_types->executeGetStepTypes( array( 'step_type_slug' => 123 ) );
 $assert( 'invalid step type input returns WP_Error', is_wp_error( $step_error ) );
 $assert( 'step type error has stable code', 'step_type_slug_invalid' === $step_error->get_error_code() );
+
+$queue       = ( new ReflectionClass( QueueAbility::class ) )->newInstanceWithoutConstructor();
+$queue_error = $queue->executeQueueAdd( array() );
+$assert( 'queue add rejects a missing flow ID with a typed 400 error', is_wp_error( $queue_error ) && 'invalid_flow_id' === $queue_error->get_error_code() && 400 === $queue_error->get_error_data()['status'] );
 
 $aggregate = ( new ReflectionClass( SourceAggregateAbility::class ) )->newInstanceWithoutConstructor();
 $source_error = $aggregate->execute( array( 'source' => array( 'kind' => 'unsupported' ) ) );
@@ -128,9 +134,6 @@ $assert( 'inventory callback failure returns WP_Error', is_wp_error( $scan_error
 $assert( 'inventory callback failure preserves computed profile', is_array( $scan_data['profile'] ?? null ) && 'remote' === $scan_data['profile']['source_kind'] );
 $assert( 'inventory callback failure preserves upstream error code only', 'upstream_scan_failed' === $scan_data['scan_error_code'] && ! str_contains( json_encode( $scan_data ), 'Sensitive upstream failure.' ) );
 
-$normalized = AbilityResult::normalize( $source_error );
-$assert( 'AbilityResult preserves migrated callback failure', false === $normalized['success'] );
-$assert( 'AbilityResult preserves native error code', 'source_aggregate_executor_missing' === $normalized['wp_error_code'] );
 
 $handlers = ( new ReflectionClass( HandlerAbilities::class ) )->newInstanceWithoutConstructor();
 $handler_error = $handlers->executeGetHandlers( array( 'handler_slug' => 123 ) );

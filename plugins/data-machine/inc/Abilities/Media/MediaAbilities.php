@@ -260,13 +260,11 @@ class MediaAbilities {
 
 		// Remote URL: download first, then validate.
 		if ( ! empty( $url ) ) {
-			$result = $this->uploadFromUrl( $url, $filename, $input );
-			return ! empty( $result['success'] ) ? $result : new \WP_Error( 'media_upload_failed', $result['error'] ?? 'Media upload failed.', array( 'status' => 422 ) );
+			return $this->uploadFromUrl( $url, $filename, $input );
 		}
 
 		// Local file path: validate and return reference.
-		$result = $this->uploadFromPath( $file_path, $input );
-		return ! empty( $result['success'] ) ? $result : new \WP_Error( 'media_upload_failed', $result['error'] ?? 'Media upload failed.', array( 'status' => 422 ) );
+		return $this->uploadFromPath( $file_path, $input );
 	}
 
 	/**
@@ -349,7 +347,7 @@ class MediaAbilities {
 	 * @param array  $input    Full input array.
 	 * @return array Result.
 	 */
-	private function uploadFromUrl( string $url, string $filename, array $input ): array {
+	private function uploadFromUrl( string $url, string $filename, array $input ): array|\WP_Error {
 		if ( empty( $filename ) ) {
 			$filename = basename( (string) wp_parse_url( $url, PHP_URL_PATH ) );
 			if ( empty( $filename ) ) {
@@ -369,10 +367,7 @@ class MediaAbilities {
 		$file_info  = $downloader->download_remote_file( $url, $filename, $context, array( 'timeout' => 120 ) );
 
 		if ( ! $file_info ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to download media from URL.',
-			);
+			return new \WP_Error( 'media_download_failed', 'Failed to download media from URL.', array( 'status' => 502 ) );
 		}
 
 		// Auto-detect media type and validate.
@@ -382,10 +377,7 @@ class MediaAbilities {
 
 		if ( ! $validation['valid'] ) {
 			wp_delete_file( $file_info['path'] );
-			return array(
-				'success' => false,
-				'error'   => "Downloaded file is not a valid {$media_type}: " . implode( '; ', $validation['errors'] ),
-			);
+			return new \WP_Error( 'media_upload_invalid', "Downloaded file is not a valid {$media_type}: " . implode( '; ', $validation['errors'] ), array( 'status' => 422 ) );
 		}
 
 		// Optionally sideload to media library.
@@ -415,16 +407,13 @@ class MediaAbilities {
 	 * @param array  $input     Full input array.
 	 * @return array Result.
 	 */
-	private function uploadFromPath( string $file_path, array $input ): array {
+	private function uploadFromPath( string $file_path, array $input ): array|\WP_Error {
 		$validator  = $this->resolveValidator( $file_path );
 		$media_type = $validator instanceof VideoValidator ? 'video' : 'image';
 		$validation = $validator->validate_repository_file( $file_path );
 
 		if ( ! $validation['valid'] ) {
-			return array(
-				'success' => false,
-				'error'   => "File is not a valid {$media_type}: " . implode( '; ', $validation['errors'] ),
-			);
+			return new \WP_Error( 'media_upload_invalid', "File is not a valid {$media_type}: " . implode( '; ', $validation['errors'] ), array( 'status' => 422 ) );
 		}
 
 		$file_storage = new FileStorage();

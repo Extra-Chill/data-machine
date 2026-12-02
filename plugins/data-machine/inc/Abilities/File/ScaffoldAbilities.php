@@ -138,7 +138,7 @@ class ScaffoldAbilities {
 
 		// Mode 3: scaffold all registered files in a layer.
 		if ( ! empty( $layer ) ) {
-			return self::callback_result( self::scaffold_layer( $layer, $input ) );
+			return self::scaffold_layer( $layer, $input );
 		}
 
 		$filename = $input['filename'] ?? '';
@@ -149,18 +149,11 @@ class ScaffoldAbilities {
 		// Mode 2: explicit filepath for dynamic files.
 		$explicit_path = $input['filepath'] ?? '';
 		if ( ! empty( $explicit_path ) ) {
-			return self::callback_result( self::scaffold_at_path( $explicit_path, $filename, $input ) );
+			return self::scaffold_at_path( $explicit_path, $filename, $input );
 		}
 
 		// Mode 1: registered file.
-		return self::callback_result( self::scaffold_registered( $filename, $input ) );
-	}
-
-	private static function callback_result( array $result ): array|\WP_Error {
-		if ( ! empty( $result['success'] ) ) {
-			return $result;
-		}
-		return new \WP_Error( $result['error_code'] ?? 'scaffold_failed', $result['error'] ?? $result['message'] ?? 'Scaffold failed.', array_merge( array( 'status' => 500 ), $result ) );
+		return self::scaffold_registered( $filename, $input );
 	}
 
 	// =========================================================================
@@ -174,18 +167,25 @@ class ScaffoldAbilities {
 	 * @param array  $input    Full ability input as context.
 	 * @return array Result.
 	 */
-	private static function scaffold_registered( string $filename, array $input ): array {
+	private static function scaffold_registered( string $filename, array $input ): array|\WP_Error {
 		$meta = MemoryFileRegistry::get( $filename );
 		if ( ! $meta ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'File "%s" is not registered in the MemoryFileRegistry.', $filename ),
-			);
+			return new \WP_Error( 'scaffold_file_not_registered', sprintf( 'File "%s" is not registered in the MemoryFileRegistry.', $filename ), array( 'status' => 404 ) );
 		}
 
 		// Composable files delegate to ComposableFileGenerator.
 		if ( ! empty( $meta['composable'] ) ) {
 			$result = ComposableFileGenerator::regenerate( $filename, $input );
+			if ( ! $result['success'] ) {
+				return new \WP_Error(
+					$result['error_code'] ?? 'scaffold_composition_failed',
+					$result['message'],
+					array(
+						'status'  => 500,
+						'blocker' => $result['blocker'] ?? null,
+					)
+				);
+			}
 			return array_merge(
 				$result,
 				array(
@@ -197,10 +197,7 @@ class ScaffoldAbilities {
 
 		$directory = self::resolve_directory( $meta['layer'], $input );
 		if ( ! $directory ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Could not resolve directory for layer "%s". Check that required context (user_id, agent_slug, etc.) is provided.', $meta['layer'] ),
-			);
+			return new \WP_Error( 'scaffold_context_required', sprintf( 'Could not resolve directory for layer "%s". Check that required context (user_id, agent_slug, etc.) is provided.', $meta['layer'] ), array( 'status' => 400 ) );
 		}
 
 		$filepath = trailingslashit( $directory ) . $filename;
@@ -217,18 +214,12 @@ class ScaffoldAbilities {
 
 		$content = self::generate_content( $filename, $input );
 		if ( '' === $content ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'No content generator returned content for "%s".', $filename ),
-			);
+			return new \WP_Error( 'scaffold_content_unavailable', sprintf( 'No content generator returned content for "%s".', $filename ), array( 'status' => 500 ) );
 		}
 
 		$written = self::write_file( $filepath, $directory, $content, $filename, $input );
 		if ( ! $written ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Failed to write %s to disk.', $filename ),
-			);
+			return new \WP_Error( 'scaffold_write_failed', sprintf( 'Failed to write %s to disk.', $filename ), array( 'status' => 500 ) );
 		}
 
 		return array(
@@ -256,7 +247,7 @@ class ScaffoldAbilities {
 	 * @param array  $input            Full ability input as context.
 	 * @return array Result.
 	 */
-	private static function scaffold_at_path( string $filepath, string $logical_filename, array $input ): array {
+	private static function scaffold_at_path( string $filepath, string $logical_filename, array $input ): array|\WP_Error {
 		if ( file_exists( $filepath ) ) {
 			return array(
 				'success'  => true,
@@ -269,19 +260,13 @@ class ScaffoldAbilities {
 
 		$content = self::generate_content( $logical_filename, $input );
 		if ( '' === $content ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'No content generator returned content for "%s".', $logical_filename ),
-			);
+			return new \WP_Error( 'scaffold_content_unavailable', sprintf( 'No content generator returned content for "%s".', $logical_filename ), array( 'status' => 500 ) );
 		}
 
 		$directory = dirname( $filepath );
 		$written   = self::write_file( $filepath, $directory, $content, $logical_filename, $input );
 		if ( ! $written ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Failed to write %s to disk.', $logical_filename ),
-			);
+			return new \WP_Error( 'scaffold_write_failed', sprintf( 'Failed to write %s to disk.', $logical_filename ), array( 'status' => 500 ) );
 		}
 
 		return array(
@@ -304,7 +289,7 @@ class ScaffoldAbilities {
 	 * @param array  $input Full ability input as context.
 	 * @return array Result with created count and file details.
 	 */
-	private static function scaffold_layer( string $layer, array $input ): array {
+	private static function scaffold_layer( string $layer, array $input ): array|\WP_Error {
 		$valid_layers = array(
 			MemoryFileRegistry::LAYER_SHARED,
 			MemoryFileRegistry::LAYER_AGENT,
@@ -314,10 +299,7 @@ class ScaffoldAbilities {
 		);
 
 		if ( ! in_array( $layer, $valid_layers, true ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Invalid layer "%s". Must be one of: %s', $layer, implode( ', ', $valid_layers ) ),
-			);
+			return new \WP_Error( 'scaffold_invalid_layer', sprintf( 'Invalid layer "%s". Must be one of: %s', $layer, implode( ', ', $valid_layers ) ), array( 'status' => 400 ) );
 		}
 
 		$files    = MemoryFileRegistry::get_by_layer( $layer );
@@ -338,9 +320,13 @@ class ScaffoldAbilities {
 			} else {
 				$result = self::scaffold_registered( $filename, $input );
 			}
-			if ( empty( $result['success'] ) ) {
-				$result['filename'] = $filename;
-				$failures[]         = $result;
+			if ( is_wp_error( $result ) ) {
+				$result     = array(
+					'filename' => $filename,
+					'code'     => $result->get_error_code(),
+					'error'    => $result->get_error_message(),
+				);
+				$failures[] = $result;
 			}
 			$results[] = $result;
 
@@ -350,16 +336,18 @@ class ScaffoldAbilities {
 		}
 
 		if ( ! empty( $failures ) ) {
-			return array(
-				'success'    => false,
-				'error_code' => 'scaffold_layer_failed',
-				'error'      => sprintf( 'Failed to scaffold %d of %d %s-layer file(s).', count( $failures ), count( $files ), $layer ),
-				'layer'      => $layer,
-				'created'    => $created,
-				'failed'     => count( $failures ),
-				'total'      => count( $files ),
-				'files'      => $results,
-				'failures'   => $failures,
+			return new \WP_Error(
+				'scaffold_layer_failed',
+				sprintf( 'Failed to scaffold %d of %d %s-layer file(s).', count( $failures ), count( $files ), $layer ),
+				array(
+					'status'   => 500,
+					'layer'    => $layer,
+					'created'  => $created,
+					'failed'   => count( $failures ),
+					'total'    => count( $files ),
+					'files'    => $results,
+					'failures' => $failures,
+				)
 			);
 		}
 

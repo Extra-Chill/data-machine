@@ -68,8 +68,8 @@ class BlocksCommand extends BaseCommand {
 			'search'      => $search,
 		) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to parse blocks' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 		}
 
 		if ( empty( $result['blocks'] ) ) {
@@ -146,8 +146,8 @@ class BlocksCommand extends BaseCommand {
 		if ( $dry_run ) {
 			// Preview: use get-post-blocks to show what would change.
 			$blocks_result = AbilityRunner::execute( 'datamachine/get-post-blocks', array( 'post_id' => $post_id ) );
-			if ( empty( $blocks_result['success'] ) ) {
-				WP_CLI::error( $blocks_result['error'] ?? 'Failed to parse blocks' );
+			if ( is_wp_error( $blocks_result ) ) {
+				WP_CLI::error( $blocks_result->get_error_message() );
 			}
 
 			$target_block = null;
@@ -185,8 +185,8 @@ class BlocksCommand extends BaseCommand {
 			),
 		) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Edit failed' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 		}
 
 		WP_CLI::success( sprintf( 'Edited block #%d in post #%d — %s', $block_index, $post_id, $result['post_url'] ) );
@@ -244,8 +244,8 @@ class BlocksCommand extends BaseCommand {
 			),
 		) );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Replace failed' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 		}
 
 		WP_CLI::success( sprintf( 'Replaced block #%d in post #%d — %s', $block_index, $post_id, $result['post_url'] ) );

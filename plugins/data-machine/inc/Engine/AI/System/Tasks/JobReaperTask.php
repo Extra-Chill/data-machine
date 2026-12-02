@@ -17,7 +17,6 @@ defined( 'ABSPATH' ) || exit;
 
 use DataMachine\Abilities\Job\ReconcileTerminalAccountingAbility;
 use DataMachine\Abilities\PermissionHelper;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Jobs\JobReaper;
 
 class JobReaperTask extends SystemTask {
@@ -72,11 +71,16 @@ class JobReaperTask extends SystemTask {
 			);
 		}
 
-		$result = AbilityResult::normalize(
-			PermissionHelper::run_as_system( static fn() => $ability->execute( array( 'limit' => JobReaper::RUN_TOUCH_LIMIT ) ) )
-		);
+		$result = PermissionHelper::run_as_system( static fn() => $ability->execute( array( 'limit' => JobReaper::RUN_TOUCH_LIMIT ) ) );
 
-		return array( 'success' => ! empty( $result['success'] ) ) + ( $result['summary'] ?? array( 'error' => $result['error'] ?? 'Terminal accounting pass failed.' ) );
+		if ( is_wp_error( $result ) ) {
+			return array(
+				'success' => false,
+				'error'   => $result->get_error_message(),
+			) + ( $result->get_error_data()['summary'] ?? array() );
+		}
+
+		return array( 'success' => true ) + ( $result['summary'] ?? array() );
 	}
 
 	/**

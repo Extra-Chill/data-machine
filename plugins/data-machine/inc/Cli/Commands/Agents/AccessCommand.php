@@ -115,7 +115,7 @@ class AccessCommand extends BaseCommand {
 				'role'           => $role,
 			)
 		);
-		if ( empty( $result['success'] ) ) {
+		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( 'Failed to grant audience access.' );
 			return;
 		}
