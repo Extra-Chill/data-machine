@@ -108,10 +108,13 @@ class InstagramPostImageAbilityTest extends WP_UnitTestCase {
 			}, 10, 2 );
 			$flag = new \ReflectionProperty( InstagramPostImageAbility::class, 'registered' );
 			$flag->setValue( null, false );
-			if ( ! did_action( 'wp_abilities_api_init' ) ) {
-				do_action( 'wp_abilities_api_init' );
+			// Register inside the init action, as WordPress requires.
+			$GLOBALS['wp_current_filter'][] = 'wp_abilities_api_init';
+			try {
+				new InstagramPostImageAbility();
+			} finally {
+				array_pop( $GLOBALS['wp_current_filter'] );
 			}
-			new InstagramPostImageAbility();
 			$ability = wp_get_ability( 'datamachine-socials/instagram-post-image' );
 		}
 		$this->assertNotNull( $ability, implode( "\n", $wrong ) );
