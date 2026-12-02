@@ -48,38 +48,46 @@ class WebhookTriggerAbility {
 						'type'       => 'object',
 						'required'   => array( 'flow_id' ),
 						'properties' => array(
-							'flow_id'            => array(
+							'flow_id'               => array(
 								'type'        => 'integer',
 								'description' => __( 'Flow ID to enable webhook trigger for.', 'data-machine' ),
 							),
-							'auth_mode'          => array(
+							'auth_mode'             => array(
 								'type'        => 'string',
 								'enum'        => array( 'bearer', 'hmac' ),
 								'description' => __( 'Authentication primitive. Defaults to bearer.', 'data-machine' ),
 							),
-							'preset'             => array(
+							'preset'                => array(
 								'type'        => 'string',
 								'description' => __( 'Name of a preset registered via the datamachine_webhook_auth_presets filter. Expands to a full template at enable-time; implies HMAC mode.', 'data-machine' ),
 							),
-							'template'           => array(
+							'template'              => array(
 								'type'        => 'object',
 								'description' => __( 'Explicit template config (v2 webhook_auth shape). Implies HMAC mode.', 'data-machine' ),
 							),
-							'template_overrides' => array(
+							'template_overrides'    => array(
 								'type'        => 'object',
 								'description' => __( 'Deep-merged overrides applied on top of the preset or template.', 'data-machine' ),
 							),
-							'generate_secret'    => array(
+							'generate_secret'       => array(
 								'type'        => 'boolean',
 								'description' => __( 'Generate a random 32-byte hex secret (HMAC mode only).', 'data-machine' ),
 							),
-							'secret'             => array(
+							'secret'                => array(
 								'type'        => 'string',
 								'description' => __( 'Explicit secret value (HMAC mode only; takes precedence over generate_secret).', 'data-machine' ),
 							),
-							'secret_id'          => array(
+							'secret_id'             => array(
 								'type'        => 'string',
 								'description' => __( 'Secret id for multi-secret rotation (default: current).', 'data-machine' ),
+							),
+							'challenge_token'       => array(
+								'type'        => 'string',
+								'description' => __( 'Verify token for the optional GET subscription-verification handshake. Param names come from the template\'s challenge block. Never returned in outputs.', 'data-machine' ),
+							),
+							'clear_challenge_token' => array(
+								'type'        => 'boolean',
+								'description' => __( 'Remove the stored handshake verify token (disables the GET handshake).', 'data-machine' ),
 							),
 						),
 					),
@@ -93,6 +101,7 @@ class WebhookTriggerAbility {
 							'token'       => array( 'type' => 'string' ),
 							'secret'      => array( 'type' => 'string' ),
 							'secret_ids'  => array( 'type' => 'array' ),
+							'challenge'   => array( 'type' => 'object' ),
 							'message'     => array( 'type' => 'string' ),
 							'error'       => array( 'type' => 'string' ),
 						),
@@ -282,6 +291,7 @@ class WebhookTriggerAbility {
 							'auth_mode'       => array( 'type' => 'string' ),
 							'template'        => array( 'type' => 'object' ),
 							'secret_ids'      => array( 'type' => 'array' ),
+							'challenge'       => array( 'type' => 'object' ),
 							'error'           => array( 'type' => 'string' ),
 						),
 					),
@@ -421,11 +431,23 @@ class WebhookTriggerAbility {
 		$has_new_template = ( '' !== $preset_name ) || ( null !== $template_in );
 		$existing_mode    = $scheduling_config['webhook_auth_mode'] ?? 'bearer';
 
+		// Optional GET handshake verify token: set or clear.
+		$challenge_token = isset( $input['challenge_token'] ) ? trim( (string) $input['challenge_token'] ) : '';
+		$clear_challenge = ! empty( $input['clear_challenge_token'] );
+		if ( '' !== $challenge_token && $clear_challenge ) {
+			return array(
+				'success' => false,
+				'error'   => 'Pass either challenge_token or clear_challenge_token, not both.',
+			);
+		}
+		$has_challenge_change = '' !== $challenge_token || $clear_challenge;
+
 		// No-change short-circuit.
 		if ( ! empty( $scheduling_config['webhook_enabled'] )
 			&& $existing_mode === $requested_mode
 			&& ! $has_new_secret
 			&& ! $has_new_template
+			&& ! $has_challenge_change
 		) {
 			if ( 'bearer' === $requested_mode && ! empty( $scheduling_config['webhook_token'] ) ) {
 				return array(
@@ -434,6 +456,7 @@ class WebhookTriggerAbility {
 					'webhook_url' => self::get_webhook_url( $flow_id ),
 					'auth_mode'   => 'bearer',
 					'token'       => $scheduling_config['webhook_token'],
+					'challenge'   => self::summarize_challenge( $scheduling_config ),
 					'message'     => 'Webhook trigger already enabled.',
 				);
 			}
@@ -444,6 +467,7 @@ class WebhookTriggerAbility {
 					'webhook_url' => self::get_webhook_url( $flow_id ),
 					'auth_mode'   => 'hmac',
 					'secret_ids'  => self::summarize_secrets( $scheduling_config['webhook_secrets'] ?? array() ),
+					'challenge'   => self::summarize_challenge( $scheduling_config ),
 					'message'     => 'Webhook trigger already enabled.',
 				);
 			}
@@ -452,6 +476,12 @@ class WebhookTriggerAbility {
 		$scheduling_config['webhook_enabled']    = true;
 		$scheduling_config['webhook_auth_mode']  = $requested_mode;
 		$scheduling_config['webhook_created_at'] = $scheduling_config['webhook_created_at'] ?? gmdate( 'Y-m-d\TH:i:s\Z' );
+
+		if ( '' !== $challenge_token ) {
+			$scheduling_config['webhook_challenge_token'] = $challenge_token;
+		} elseif ( $clear_challenge ) {
+			unset( $scheduling_config['webhook_challenge_token'] );
+		}
 
 		$response = array(
 			'success'     => true,
@@ -544,6 +574,9 @@ class WebhookTriggerAbility {
 			$response['secret_ids'] = self::summarize_secrets( $scheduling_config['webhook_secrets'] );
 			$response['message']    = sprintf( 'Webhook trigger enabled for flow %d (hmac).', $flow_id );
 		}
+
+		// Never echo the verify token; report presence only.
+		$response['challenge'] = self::summarize_challenge( $scheduling_config );
 
 		$updated = $this->db_flows->update_flow( $flow_id, array( 'scheduling_config' => $scheduling_config ) );
 		if ( ! $updated ) {
@@ -717,7 +750,8 @@ class WebhookTriggerAbility {
 			$scheduling_config['webhook_created_at'],
 			$scheduling_config['webhook_auth_mode'],
 			$scheduling_config['webhook_auth'],
-			$scheduling_config['webhook_secrets']
+			$scheduling_config['webhook_secrets'],
+			$scheduling_config['webhook_challenge_token']
 		);
 
 		$updated = $this->db_flows->update_flow( $flow_id, array( 'scheduling_config' => $scheduling_config ) );
@@ -983,6 +1017,8 @@ class WebhookTriggerAbility {
 				}
 				$result['secret_ids'] = self::summarize_secrets( $scheduling_config['webhook_secrets'] ?? array() );
 			}
+
+			$result['challenge'] = self::summarize_challenge( $scheduling_config );
 
 			$rate_config          = $scheduling_config['webhook_rate_limit'] ?? array();
 			$result['rate_limit'] = array(
@@ -1287,6 +1323,25 @@ class WebhookTriggerAbility {
 			);
 		}
 		return $out;
+	}
+
+	/**
+	 * Summarise the GET handshake state for a response. Never includes the
+	 * verify token value — only whether one is stored.
+	 *
+	 * @param array $scheduling_config Flow scheduling config.
+	 * @return array{configured:bool, token_set:bool, enabled:bool}
+	 */
+	public static function summarize_challenge( array $scheduling_config ): array {
+		$auth   = $scheduling_config['webhook_auth'] ?? null;
+		$params = is_array( $auth ) && is_array( $auth['challenge'] ?? null );
+		$token  = $scheduling_config['webhook_challenge_token'] ?? '';
+
+		return array(
+			'configured' => $params,
+			'token_set'  => is_scalar( $token ) && '' !== (string) $token,
+			'enabled'    => null !== \DataMachine\Api\WebhookAuthResolver::resolve_challenge( $scheduling_config ),
+		);
 	}
 
 	/**

@@ -175,6 +175,70 @@ wp datamachine flows webhook enable 42 \
 The `--overrides` file deep-merges on top of the config — useful for bumping
 a tolerance window or swapping a header without rewriting the template.
 
+## GET subscription-verification handshake (optional)
+
+Some senders verify a callback URL before delivering events: they send a GET
+to the same trigger URL carrying a mode, a verify token, and a challenge value,
+and expect the challenge echoed back verbatim. DM core supports this
+generically — param names are config, not provider knowledge.
+
+The handshake needs two pieces, both on the flow's `scheduling_config`:
+
+```php
+// Param names — part of the template, so a preset can ship them.
+scheduling_config['webhook_auth']['challenge'] = [
+    'mode_param'      => 'challenge.mode',          // query param carrying the mode
+    'mode_value'      => 'subscribe',               // expected mode value
+    'token_param'     => 'challenge.verify_token',  // query param carrying the verify token
+    'challenge_param' => 'challenge.value',         // query param echoed back
+];
+
+// Verify token — a per-flow secret, never part of a preset.
+scheduling_config['webhook_challenge_token'] = '<verify token>';
+```
+
+Because the param names live in the template, the handshake is available on
+HMAC (template-based) flows. A preset registered through
+`datamachine_webhook_auth_presets` can include the `challenge` block next to
+its signing config, so one preset covers both the handshake and the signed
+POSTs. `WebhookAuthResolver::resolve()` returns the merged handshake config
+(param names + `verify_token`) under the `challenge` key, or `null` when either
+the param block or the verify token is missing.
+
+```bash
+# Enable via a preset that ships a challenge block, and set the verify token.
+wp datamachine flows webhook enable 42 --preset=my-upstream --generate-secret \
+  --challenge-token=<verify_token>
+
+# Set or clear the verify token later (template + secrets untouched).
+wp datamachine flows webhook enable 42 --challenge-token=<verify_token>
+wp datamachine flows webhook enable 42 --clear-challenge-token
+```
+
+The ability equivalents are the `challenge_token` / `clear_challenge_token`
+inputs of `datamachine/webhook-trigger-enable`. Outputs (enable and status)
+only report a `challenge` summary — `configured`, `token_set`, `enabled` —
+and never the token value. `disable` removes the verify token.
+
+Request/response contract:
+
+```bash
+curl "https://example.com/wp-json/datamachine/v1/trigger/42?challenge.mode=subscribe&challenge.verify_token=<verify_token>&challenge.value=1158201444"
+# 200, Content-Type: text/plain — body: 1158201444
+```
+
+- Mode and token are compared with `hash_equals`. On success the raw challenge
+  is returned as `text/plain` with status 200 (not JSON-encoded).
+- The challenge must be non-empty, at most 256 bytes, and free of control
+  characters.
+- PHP rewrites dots in query keys to underscores (`challenge.mode` arrives as
+  `challenge_mode`); both forms are accepted.
+- Unknown flows and flows without the webhook enabled return the same generic
+  `401` as POST. Any other failure (no handshake configured, wrong mode, wrong
+  token, invalid challenge) returns `403`.
+- **GET never runs the flow** and does not consume the POST rate limit.
+  POST behaviour is unchanged by the handshake config.
+
 ## Payload passed into the flow
 
 On successful authentication, the flow runs with this structure in

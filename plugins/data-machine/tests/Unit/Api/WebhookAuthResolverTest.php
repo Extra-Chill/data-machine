@@ -67,6 +67,56 @@ class WebhookAuthResolverTest extends WP_UnitTestCase {
 		$this->assertNull( $out['verifier'] );
 	}
 
+	/* -------- challenge handshake -------- */
+
+	public function test_challenge_null_without_config(): void {
+		$out = WebhookAuthResolver::resolve( array( 'webhook_challenge_token' => 'tok' ) );
+		$this->assertArrayHasKey( 'challenge', $out );
+		$this->assertNull( $out['challenge'] );
+	}
+
+	public function test_challenge_null_without_token(): void {
+		$out = WebhookAuthResolver::resolve( array(
+			'webhook_auth_mode' => 'hmac',
+			'webhook_auth'      => array( 'mode' => 'hmac', 'challenge' => self::challenge_params() ),
+		) );
+		$this->assertNull( $out['challenge'] );
+	}
+
+	public function test_challenge_null_with_incomplete_params(): void {
+		$params = self::challenge_params();
+		unset( $params['token_param'] );
+		$out = WebhookAuthResolver::resolve( array(
+			'webhook_auth_mode'       => 'hmac',
+			'webhook_auth'            => array( 'mode' => 'hmac', 'challenge' => $params ),
+			'webhook_challenge_token' => 'tok',
+		) );
+		$this->assertNull( $out['challenge'] );
+	}
+
+	public function test_challenge_merges_params_with_verify_token(): void {
+		$out = WebhookAuthResolver::resolve( array(
+			'webhook_auth_mode'       => 'hmac',
+			'webhook_auth'            => array( 'mode' => 'hmac', 'challenge' => self::challenge_params() ),
+			'webhook_challenge_token' => 'tok',
+		) );
+		$this->assertSame(
+			array_merge( self::challenge_params(), array( 'verify_token' => 'tok' ) ),
+			$out['challenge']
+		);
+		// The verifier template still carries the param block untouched.
+		$this->assertSame( 'challenge.mode', $out['verifier']['challenge']['mode_param'] );
+	}
+
+	private static function challenge_params(): array {
+		return array(
+			'mode_param'      => 'challenge.mode',
+			'mode_value'      => 'subscribe',
+			'token_param'     => 'challenge.verify_token',
+			'challenge_param' => 'challenge.value',
+		);
+	}
+
 	/* -------- presets -------- */
 
 	public function test_get_presets_empty_by_default(): void {
