@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.215.2] - 2026-12-02
+
+### Changed
+- supply DM queue tuning via Agents API runner policy
+- rebuild ScopedDrainService on the Agents API scoped drain
+
 ## [0.215.1] - 2026-12-02
 
 ### Fixed
