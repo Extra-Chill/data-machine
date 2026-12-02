@@ -95,6 +95,10 @@ class GetJobsAbility {
 								'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'null' ) ),
 								'description' => __( 'Filter jobs created at or after this datetime (Y-m-d H:i:s)', 'data-machine' ),
 							),
+							'count_only'          => array(
+								'type'        => 'boolean',
+								'description' => __( 'Return the total without loading the job list.', 'data-machine' ),
+							),
 							'fields'              => array(
 								'type'        => 'array',
 								'items'       => array( 'type' => 'string' ),
@@ -266,6 +270,7 @@ class GetJobsAbility {
 			$filters_applied['hide_children'] = true;
 		}
 
+		$count_only     = ! empty( $input['count_only'] );
 		$metadata_query = array();
 		if ( ! empty( $metadata ) ) {
 			$args['metadata']            = $metadata;
@@ -279,10 +284,13 @@ class GetJobsAbility {
 			$total                       = $metadata_query['total'];
 			$filters_applied['metadata'] = $metadata;
 		} else {
-			$jobs        = $this->db_jobs->get_jobs_for_list_table( $args );
-			$query_error = $this->jobQueryFailed();
-			if ( $query_error ) {
-				return $query_error;
+			$jobs = array();
+			if ( ! $count_only ) {
+				$jobs        = $this->db_jobs->get_jobs_for_list_table( $args );
+				$query_error = $this->jobQueryFailed();
+				if ( $query_error ) {
+					return $query_error;
+				}
 			}
 
 			try {
@@ -292,10 +300,14 @@ class GetJobsAbility {
 			}
 		}
 
-		if ( empty( $args['fields'] ) ) {
-			$jobs = $this->enrichJobNames( $jobs );
+		if ( $count_only ) {
+			$jobs = array();
+		} else {
+			if ( empty( $args['fields'] ) ) {
+				$jobs = $this->enrichJobNames( $jobs );
+			}
+			$jobs = array_map( array( $this, 'addDisplayFields' ), $jobs );
 		}
-		$jobs = array_map( array( $this, 'addDisplayFields' ), $jobs );
 
 		$result = array(
 			'success'         => true,

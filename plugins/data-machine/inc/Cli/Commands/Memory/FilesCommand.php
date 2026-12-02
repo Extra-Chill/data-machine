@@ -34,9 +34,6 @@ class FilesCommand extends BaseCommand {
 	 * : Agent slug or numeric ID. When provided, operates on that agent's
 	 *   files instead of the current user's agent.
 	 *
-	 * [--days=<days>]
-	 * : Ignored by list; accepted for compatibility with `files check`.
-	 *
 	 * [--format=<format>]
 	 * : Output format.
 	 * ---

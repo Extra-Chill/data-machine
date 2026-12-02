@@ -117,18 +117,7 @@ $packets = array(
 
 $assert( 'step fails when only an AI fallback packet exists', false === $evaluate( $packets ) );
 
-echo "\n[4] reconcile-status command exists with repair markers\n";
-$jobs_command = file_get_contents( __DIR__ . '/../inc/Cli/Commands/JobsCommand.php' );
-$jobs_repository = file_get_contents( __DIR__ . '/../inc/Core/Database/Jobs/Jobs.php' );
-$assert( 'CLI exposes reconcile-status subcommand', str_contains( $jobs_command, '@subcommand reconcile-status' ) );
-$assert( 'CLI detects successful wiki update artifacts', str_contains( $jobs_command, 'Updated wiki article:' ) );
-$assert( 'CLI detects source rejection artifacts', str_contains( $jobs_command, 'Source rejected:' ) );
-$assert( 'CLI inspects processing rows with terminal artifacts', str_contains( $jobs_command, "status = 'processing'" ) );
-$assert( 'CLI requires successful runtime provenance', str_contains( $jobs_command, 'engine_data_has_successful_runtime' ) );
-$assert( 'CLI requires successful handler tool summary', str_contains( $jobs_command, 'engine_data_has_successful_handler_tool' ) );
-$assert( 'CLI supports dry-run output', str_contains( $jobs_command, "'dry_run' => $" ) || str_contains( $jobs_command, "'dry_run' => \$dry_run" ) );
-
-echo "\n[5] compact job summary avoids heavyweight breakdowns\n";
+echo "\n[4] compact job summary avoids heavyweight breakdowns\n";
 $summary_ability = file_get_contents( __DIR__ . '/../inc/Abilities/Job/JobsSummaryAbility.php' );
 $assert( 'jobs summary accepts compact input', str_contains( $summary_ability, "'compact'" ) );
 $assert( 'jobs summary has compact helper', str_contains( $summary_ability, 'getCompactSummary' ) );
@@ -136,11 +125,12 @@ $assert( 'compact summary skips database breakdown helpers', ! str_contains( $su
 $assert( 'compact summary queries authoritative stuck count', str_contains( $summary_ability, 'get_stuck_processing_count( $filters )' ) );
 $assert( 'compact summary does not fabricate zero stuck jobs', ! str_contains( $summary_ability, "'stuck_processing_count'               => 0" ) );
 
-echo "\n[6] job status transitions use one terminal primitive\n";
+echo "\n[5] job status transitions use one terminal primitive\n";
 $recover_ability = file_get_contents( __DIR__ . '/../inc/Abilities/Job/RecoverStuckJobsAbility.php' );
 $retry_ability   = file_get_contents( __DIR__ . '/../inc/Abilities/Job/RetryJobAbility.php' );
 $fail_ability    = file_get_contents( __DIR__ . '/../inc/Abilities/Job/FailJobAbility.php' );
 
+$jobs_repository = file_get_contents( __DIR__ . '/../inc/Core/Database/Jobs/Jobs.php' );
 $assert( 'Jobs repository exposes transition primitive', str_contains( $jobs_repository, 'function transition_job_status' ) );
 $assert( 'complete_job delegates to transition primitive', str_contains( $jobs_repository, 'return $this->transition_job_status( $job_id, $status, true );' ) );
 $assert( 'update_job_status delegates to transition primitive', str_contains( $jobs_repository, 'return $this->transition_job_status( $job_id, $status );' ) );

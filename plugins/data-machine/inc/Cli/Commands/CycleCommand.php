@@ -64,11 +64,6 @@ class CycleCommand extends BaseCommand {
 	 * @param array $assoc_args Keyed arguments.
 	 */
 	public function run( array $args, array $assoc_args ): void {
-		// Keep the legacy `wp datamachine cycle run [<cycle>]` spelling.
-		if ( 'run' === ( $args[0] ?? null ) ) {
-			array_shift( $args );
-		}
-
 		$cycle   = sanitize_key( (string) ( $args[0] ?? 'default' ) );
 		$format  = (string) ( $assoc_args['format'] ?? 'table' );
 		$dry_run = isset( $assoc_args['dry-run'] );

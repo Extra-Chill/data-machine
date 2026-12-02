@@ -34,9 +34,6 @@ final class CliServiceProvider {
 		$cli_root = dirname( __DIR__, 2 ) . '/Cli';
 		require_once $cli_root . '/ActionSchedulerWPCLICompat.php';
 
-		// Bare `pipelines` and `pipelines <pipeline_id>` keep listing/showing pipelines.
-		WP_CLI::add_hook( 'find_command_to_run_pre', array( \DataMachine\Cli\Commands\PipelinesCommand::class, 'route_bare_list_spelling' ) );
-
 		$commands = array(
 			'datamachine settings'          => \DataMachine\Cli\Commands\SettingsCommand::class,
 			'datamachine flows'             => \DataMachine\Cli\Commands\Flows\FlowsCommand::class,
@@ -85,8 +82,5 @@ final class CliServiceProvider {
 			// @phpstan-ignore-next-line
 			WP_CLI::add_command( $command, $callable );
 		}
-
-		// Bare `flows` and `flows <pipeline_id>` keep listing flows.
-		WP_CLI::add_hook( 'find_command_to_run_pre', array( \DataMachine\Cli\Commands\Flows\FlowsCommand::class, 'route_bare_list_spelling' ) );
 	}
 }

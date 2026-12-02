@@ -28,7 +28,7 @@ class DeleteJobsAbility {
 				'datamachine/delete-jobs',
 				array(
 					'label'               => __( 'Delete Jobs', 'data-machine' ),
-					'description'         => __( 'Delete jobs by type (all or failed). Optionally cleanup processed items tracking.', 'data-machine' ),
+					'description'         => __( 'Delete jobs by type or age. Optionally clean up processed items tracking for bulk deletion.', 'data-machine' ),
 					'category'            => 'datamachine-jobs',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -36,9 +36,12 @@ class DeleteJobsAbility {
 						'properties' => array(
 							'type'              => array(
 								'type'        => 'string',
-								'enum'        => array( 'all', 'failed' ),
-								'description' => __( 'Which jobs to delete: all or failed', 'data-machine' ),
+								'enum'        => array( 'all', 'failed', 'old' ),
+								'description' => __( 'Which jobs to delete: all, failed, or older than the supplied age.', 'data-machine' ),
 							),
+							'older_than_days'   => array( 'type' => 'integer' ),
+							'status'            => array( 'type' => 'string' ),
+							'dry_run'           => array( 'type' => 'boolean' ),
 							'cleanup_processed' => array(
 								'type'        => 'boolean',
 								'default'     => false,
@@ -51,6 +54,7 @@ class DeleteJobsAbility {
 						'properties' => array(
 							'success'                 => array( 'type' => 'boolean' ),
 							'deleted_count'           => array( 'type' => 'integer' ),
+							'matched_count'           => array( 'type' => 'integer' ),
 							'processed_items_cleaned' => array( 'type' => 'integer' ),
 							'message'                 => array( 'type' => 'string' ),
 						),
@@ -75,8 +79,29 @@ class DeleteJobsAbility {
 		$type              = $input['type'] ?? null;
 		$cleanup_processed = (bool) ( $input['cleanup_processed'] ?? false );
 
+		if ( 'old' === $type ) {
+			$days   = (int) ( $input['older_than_days'] ?? -1 );
+			$status = (string) ( $input['status'] ?? 'failed' );
+			if ( $days < 0 || '' === $status ) {
+				return new \WP_Error( 'invalid_cleanup_filter', __( 'Invalid age or status for job cleanup.', 'data-machine' ), array( 'status' => 400 ) );
+			}
+			if ( ! empty( $input['dry_run'] ) ) {
+				return array(
+					'success'       => true,
+					'matched_count' => $this->db_jobs->count_old_jobs( $status, $days ),
+				);
+			}
+			$deleted = $this->db_jobs->delete_old_jobs( $status, $days );
+			return false === $deleted
+				? new \WP_Error( 'delete_failed', __( 'Failed to delete jobs.', 'data-machine' ), array( 'status' => 500 ) )
+				: array(
+					'success'       => true,
+					'deleted_count' => $deleted,
+				);
+		}
+
 		if ( ! in_array( $type, array( 'all', 'failed' ), true ) ) {
-			return new \WP_Error( 'delete_failed', 'type is required and must be "all" or "failed"', array( 'status' => 500 ) );
+			return new \WP_Error( 'delete_failed', 'type is required and must be "all", "failed", or "old"', array( 'status' => 500 ) );
 		}
 
 		$criteria = array();
@@ -87,10 +112,6 @@ class DeleteJobsAbility {
 		}
 
 		$result = $this->deleteJobs( $criteria, $cleanup_processed );
-
-		if ( is_wp_error( $result ) ) {
-			return $result;
-		}
 
 		if ( ! $result['success'] ) {
 			return new \WP_Error( 'delete_failed', 'Failed to delete jobs', array( 'status' => 500 ) );

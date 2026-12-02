@@ -34,13 +34,13 @@ class BaseCommand extends WP_CLI_Command {
 	 */
 	protected function build_sync_runner_options( array $assoc_args ): array {
 		$options = array(
-			'max_steps'       => (int) ( $assoc_args['max-steps'] ?? $assoc_args['max_steps'] ?? 20 ),
-			'max_items'       => (int) ( $assoc_args['max-items'] ?? $assoc_args['max_items'] ?? 50 ),
-			'timeout_seconds' => (int) ( $assoc_args['timeout'] ?? $assoc_args['timeout-seconds'] ?? 60 ),
-			'show_packets'    => isset( $assoc_args['show-packets'] ) || isset( $assoc_args['show_packets'] ),
+			'max_steps'       => (int) ( $assoc_args['max-steps'] ?? 20 ),
+			'max_items'       => (int) ( $assoc_args['max-items'] ?? 50 ),
+			'timeout_seconds' => (int) ( $assoc_args['timeout'] ?? 60 ),
+			'show_packets'    => isset( $assoc_args['show-packets'] ),
 		);
 
-		$input_file = $assoc_args['input-file'] ?? $assoc_args['input_file'] ?? null;
+		$input_file = $assoc_args['input-file'] ?? null;
 		if ( is_string( $input_file ) && '' !== $input_file ) {
 			$options['input_packets'] = $this->read_sync_input_packets( $input_file );
 		}

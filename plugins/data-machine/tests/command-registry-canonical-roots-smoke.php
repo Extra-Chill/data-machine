@@ -7,13 +7,16 @@ define( 'WP_CLI', true );
 final class WP_CLI {
 	/** @var array<string, class-string|array{0: class-string, 1: string}> */
 	public static array $commands = array();
+	public static array $routing_hooks = array();
 
 	public static function add_command( string $command, string|array $class ): void {
 		self::$commands[ $command ] = $class;
 	}
 
 	public static function add_hook( string $when, $callback ): void {
-		unset( $when, $callback );
+		if ( 'find_command_to_run_pre' === $when ) {
+			self::$routing_hooks[] = $callback;
+		}
 	}
 }
 
@@ -30,7 +33,7 @@ $aliases = array_values(
 );
 
 sort( $aliases );
-if ( array() !== $aliases ) {
+if ( array() !== $aliases || array() !== WP_CLI::$routing_hooks ) {
 	fwrite( STDERR, 'FAIL: provider exposes non-canonical command aliases.' . PHP_EOL );
 	exit( 1 );
 }
@@ -43,6 +46,10 @@ foreach ( $map as $command => $callable ) {
 	$path = dirname( __DIR__ ) . '/inc/' . str_replace( '\\', '/', substr( $class, strlen( 'DataMachine\\' ) ) ) . '.php';
 	if ( ! str_starts_with( $command, 'datamachine ' ) || ! is_file( $path ) ) {
 		fwrite( STDERR, "FAIL: invalid command registration {$command} => {$class}." . PHP_EOL );
+		exit( 1 );
+	}
+	if ( preg_match( '/^\s*\*\s+@alias\s/m', (string) file_get_contents( $path ) ) ) {
+		fwrite( STDERR, "FAIL: {$command} declares a duplicate subcommand spelling." . PHP_EOL );
 		exit( 1 );
 	}
 }

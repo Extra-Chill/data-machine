@@ -27,11 +27,11 @@ defined( 'ABSPATH' ) || exit;
  *
  * ## EXAMPLES
  *
- *     # List all pipelines (bare `pipelines` is an alias for `pipelines list`)
- *     wp datamachine pipelines
+ *     # List all pipelines
+ *     wp datamachine pipelines list
  *
- *     # Show pipeline 5 (same as `pipelines get 5`)
- *     wp datamachine pipelines 5
+ *     # Show pipeline 5
+ *     wp datamachine pipelines get 5
  *
  *     # Create a pipeline with steps
  *     wp datamachine pipelines create --name="Event Pipeline" \
@@ -50,35 +50,9 @@ class PipelinesCommand extends BaseCommand {
 	private array $default_fields = array( 'id', 'name', 'steps', 'step_types', 'flows', 'location', 'updated' );
 
 	/**
-	 * `find_command_to_run_pre` hook: re-dispatch bare `pipelines` to `list` and
-	 * `pipelines <pipeline_id>` to `get`, which a composite command cannot run itself.
-	 */
-	public static function route_bare_list_spelling(): void {
-		static $routing = false;
-
-		$runner = WP_CLI::get_runner();
-		$args   = (array) $runner->arguments;
-		$rest   = array_slice( $args, 2 );
-
-		if ( $routing || array( 'datamachine', 'pipelines' ) !== array_slice( $args, 0, 2 ) || count( $rest ) > 1 || ! did_action( 'wp_loaded' ) ) {
-			return;
-		}
-		if ( 1 === count( $rest ) && ! ctype_digit( (string) $rest[0] ) ) {
-			return;
-		}
-
-		$routing = true;
-		WP_CLI::run_command( array_merge( array( 'datamachine', 'pipelines', empty( $rest ) ? 'list' : 'get' ), $rest ), (array) $runner->assoc_args );
-		WP_CLI::halt( 0 );
-	}
-
-	/**
 	 * List pipelines with optional filtering.
 	 *
 	 * ## OPTIONS
-	 *
-	 * [<pipeline_id>]
-	 * : Ignored; kept so the legacy `list <pipeline_id>` spelling still lists. Use `get <pipeline_id>` to show one pipeline.
 	 *
 	 * [--per_page=<number>]
 	 * : Number of pipelines to return (1-100).
@@ -125,17 +99,8 @@ class PipelinesCommand extends BaseCommand {
 	 *
 	 * ## OPTIONS
 	 *
-	 * [<pipeline_id>]
-	 * : Pipeline ID. Without it, pipelines are listed as with `list`.
-	 *
-	 * [--per_page=<number>]
-	 * : List fallback: number of pipelines to return (1-100). Default: 20.
-	 *
-	 * [--offset=<number>]
-	 * : List fallback: offset for pagination. Default: 0.
-	 *
-	 * [--search=<search>]
-	 * : List fallback: filter pipelines by name (substring match).
+	 * <pipeline_id>
+	 * : Pipeline ID.
 	 *
 	 * [--agent=<slug_or_id>]
 	 * : Only show pipelines owned by this agent.
@@ -147,16 +112,18 @@ class PipelinesCommand extends BaseCommand {
 	 * options: [table, json, csv, yaml, ids, count]
 	 * ---
 	 *
-	 * [--fields=<fields>]
-	 * : Limit list output to specific fields (comma-separated).
-	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine pipelines get 5
 	 *     wp datamachine pipelines get 5 --format=json
 	 */
 	public function get( array $args, array $assoc_args ): void {
-		$this->render_pipelines( isset( $args[0] ) ? (int) $args[0] : null, $assoc_args );
+		$pipeline_id = (int) $args[0];
+		if ( $pipeline_id <= 0 ) {
+			WP_CLI::error( 'Pipeline ID must be a positive integer.' );
+			return;
+		}
+		$this->render_pipelines( $pipeline_id, $assoc_args );
 	}
 
 	/**
@@ -337,7 +304,7 @@ class PipelinesCommand extends BaseCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -558,7 +525,7 @@ class PipelinesCommand extends BaseCommand {
 		if ( $dry_run ) {
 			WP_CLI::success( 'Validation passed.' );
 			if ( isset( $result['would_create'] ) && 'json' === $format ) {
-				WP_CLI::line( wp_json_encode( $result['would_create'], JSON_PRETTY_PRINT ) );
+				WP_CLI::line( (string) wp_json_encode( $result['would_create'], JSON_PRETTY_PRINT ) );
 			} elseif ( isset( $result['would_create'] ) ) {
 				foreach ( $result['would_create'] as $preview ) {
 					WP_CLI::log( sprintf(
@@ -580,7 +547,7 @@ class PipelinesCommand extends BaseCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT ) );
+			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );
 		}
 	}
 
@@ -765,8 +732,8 @@ class PipelinesCommand extends BaseCommand {
 
 			if ( null === $step_id ) {
 				$resolved = $this->resolveAiStep( $pipeline_id );
-				if ( ! empty( $resolved['error'] ) ) {
-					WP_CLI::error( $resolved['error'] );
+				if ( ! isset( $resolved['step_id'] ) ) {
+					WP_CLI::error( $resolved['error'] ?? 'No AI step could be resolved.' );
 					return;
 				}
 				$step_id = $resolved['step_id'];
@@ -790,7 +757,7 @@ class PipelinesCommand extends BaseCommand {
 		}
 
 		// Determine if any updates succeeded.
-		$any_success = $has_agent || ( $result && $result['success'] ) ||
+		$any_success = $has_agent || null !== $result ||
 			array_filter( $step_results, fn( $r ) => $r['success'] ?? false );
 
 		if ( ! $any_success ) {
@@ -804,14 +771,14 @@ class PipelinesCommand extends BaseCommand {
 				if ( ! empty( $step_results ) ) {
 					$result['step_results'] = $step_results;
 				}
-				WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT ) );
+				WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );
 			} elseif ( ! empty( $step_results ) ) {
 				$output = array(
 					'success'      => (bool) $any_success,
 					'pipeline_id'  => $pipeline_id,
 					'step_results' => $step_results,
 				);
-				WP_CLI::line( wp_json_encode( $output, JSON_PRETTY_PRINT ) );
+				WP_CLI::line( (string) wp_json_encode( $output, JSON_PRETTY_PRINT ) );
 			}
 		}
 	}
@@ -957,7 +924,7 @@ class PipelinesCommand extends BaseCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::line( wp_json_encode( $current_files, JSON_PRETTY_PRINT ) );
+			WP_CLI::line( (string) wp_json_encode( $current_files, JSON_PRETTY_PRINT ) );
 			return;
 		}
 
@@ -1048,7 +1015,7 @@ class PipelinesCommand extends BaseCommand {
 		) );
 
 		if ( 'json' === $format ) {
-			WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT ) );
+			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );
 		}
 	}
 
@@ -1069,8 +1036,8 @@ class PipelinesCommand extends BaseCommand {
 	 * [--to-agent=<slug_or_id>]
 	 * : Destination agent slug or ID (required). Must be a valid agent.
 	 *
-	 * [--cascade-flows]
-	 * : Accepted for compatibility. Flows with the source agent_id are always reassigned too.
+	 * [--pipelines-only]
+	 * : Reassign pipelines without reassigning their flows.
 	 *
 	 * [--dry-run]
 	 * : Show what would change without committing.
@@ -1089,7 +1056,7 @@ class PipelinesCommand extends BaseCommand {
 		$has_to     = isset( $assoc_args['to-agent'] );
 		$dry_run    = isset( $assoc_args['dry-run'] );
 		$force      = isset( $assoc_args['force'] );
-		$no_cascade = isset( $assoc_args['no-cascade-flows'] );
+		$no_cascade = ! empty( $assoc_args['pipelines-only'] );
 
 		if ( ! $has_to ) {
 			WP_CLI::error( '--to-agent is required.' );
@@ -1174,7 +1141,7 @@ class PipelinesCommand extends BaseCommand {
 
 		WP_CLI::log( sprintf( 'Pipelines reassigned: %d', $pipelines_updated ) );
 
-		// Cascade to flows unless --no-cascade-flows.
+		// Cascade to flows unless --pipelines-only was requested.
 		$flows_updated = 0;
 		if ( ! $no_cascade ) {
 			$flows_updated = $flows_repo->reassign_agent_id( $from_agent_id, $to_agent_id );
@@ -1241,7 +1208,7 @@ class PipelinesCommand extends BaseCommand {
 		);
 
 		if ( 'json' === $format ) {
-			WP_CLI::line( wp_json_encode( array(
+			WP_CLI::line( (string) wp_json_encode( array(
 				'total'     => $total,
 				'pipelines' => $items,
 			), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );

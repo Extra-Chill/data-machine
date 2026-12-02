@@ -266,7 +266,6 @@ class WebhookCommand extends BaseCommand {
 	 *     wp datamachine flows webhook set-secret 42 --generate
 	 *
 	 * @subcommand set-secret
-	 * @alias set_secret
 	 */
 	public function set_secret( array $args, array $assoc_args ): void {
 		$flow_id = (int) $args[0];
@@ -424,7 +423,7 @@ class WebhookCommand extends BaseCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT ) );
+			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );
 			return;
 		}
 

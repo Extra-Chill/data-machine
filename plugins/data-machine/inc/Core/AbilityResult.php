@@ -122,25 +122,6 @@ class AbilityResult {
 	}
 
 	/**
-	 * Present collection rows for CLI JSON while allowing explicit envelope opt-in.
-	 *
-	 * @param array  $items        Rows formatted for CLI output.
-	 * @param array  $result       Ability result containing pagination metadata.
-	 * @param string $items_key    Collection key to use when envelope output is requested.
-	 * @param bool   $use_envelope Whether to return the shared collection envelope.
-	 * @return array CLI JSON payload.
-	 */
-	public static function cli_collection_payload( array $items, array $result, string $items_key, bool $use_envelope = false ): array {
-		if ( ! $use_envelope ) {
-			return $items;
-		}
-
-		$result[ $items_key ] = $items;
-
-		return self::collection_envelope( $result, $items_key, array( 'top_extra' => array( 'filters_applied' ) ) );
-	}
-
-	/**
 	 * Return WP_Error data as an array for presentation payloads.
 	 *
 	 * @param \WP_Error $error Error object.

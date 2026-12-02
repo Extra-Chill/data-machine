@@ -63,6 +63,8 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\FlowStep\UpdateFlowStepAbility();
 		new \DataMachine\Abilities\FlowStep\ConfigureFlowStepsAbility();
 		new \DataMachine\Abilities\Job\GetJobsAbility();
+		new \DataMachine\Abilities\Job\JobDiagnosticsAbility();
+		new \DataMachine\Abilities\Job\UndoJobsAbility();
 		new \DataMachine\Abilities\Job\GetRunArtifactsAbility();
 		new \DataMachine\Abilities\Job\HydrateJobArtifactAbility();
 		new \DataMachine\Abilities\Job\DeleteJobsAbility();
