@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.103.3] - 2026-12-02
+
+### Fixed
+- include co-located venues in calendar search
+
 ## [0.103.2] - 2026-12-02
 
 ### Changed
