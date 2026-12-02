@@ -54,19 +54,26 @@ namespace {
 	function apply_filters( $hook, $value ) {
 		return $value;
 	}
+	if ( ! class_exists( 'WP_Taxonomy' ) ) {
+		// Minimal stand-in for core's WP_Taxonomy (name + cap object).
+		class WP_Taxonomy {
+			public $name;
+			public $cap;
+		}
+	}
 	function get_taxonomy( string $taxonomy ) {
-		$taxonomies = array(
-			'category' => (object) array(
-				'name' => 'category',
-				'cap'  => (object) array(
-					'manage_terms' => 'manage_categories',
-					'edit_terms'   => 'manage_categories',
-					'delete_terms' => 'delete_categories_custom',
-					'assign_terms' => 'edit_posts',
-				),
-			),
+		if ( 'category' !== $taxonomy ) {
+			return false;
+		}
+		$tax       = new WP_Taxonomy();
+		$tax->name = 'category';
+		$tax->cap  = (object) array(
+			'manage_terms' => 'manage_categories',
+			'edit_terms'   => 'manage_categories',
+			'delete_terms' => 'delete_categories_custom',
+			'assign_terms' => 'edit_posts',
 		);
-		return $taxonomies[ $taxonomy ] ?? false;
+		return $tax;
 	}
 
 	require dirname( __DIR__ ) . '/inc/Abilities/PermissionHelper.php';

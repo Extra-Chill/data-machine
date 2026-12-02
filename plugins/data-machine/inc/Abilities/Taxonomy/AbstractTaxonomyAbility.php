@@ -104,7 +104,7 @@ abstract class AbstractTaxonomyAbility {
 		}
 
 		$tax_object = get_taxonomy( $taxonomy );
-		if ( ! is_object( $tax_object ) || ! isset( $tax_object->cap ) ) {
+		if ( ! $tax_object instanceof \WP_Taxonomy ) {
 			return false;
 		}
 
