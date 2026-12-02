@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.218.0] - 2026-12-02
+
+### Changed
+- delete drained legacy migrations (chat sessions, mode_models, resume groups)
+
 ## [0.217.0] - 2026-12-02
 
 ### Added
