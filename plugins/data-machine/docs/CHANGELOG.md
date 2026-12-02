@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.219.0] - 2026-12-02
+
+### Changed
+- remove dead runtime-tool async deferral and RuntimeToolRunStateStore
+- delete PostIdentityIndex and drop the datamachine_post_identity table
+
 ## [0.218.0] - 2026-12-02
 
 ### Changed
