@@ -27,24 +27,24 @@ function register_routes() {
 			'callback'            => array( $calendar, 'calendar' ),
 			'permission_callback' => '__return_true',
 			'args'                => array(
-				'event_search'     => array(
+				'event_search'      => array(
 					'type'              => 'string',
 					'sanitize_callback' => 'sanitize_text_field',
 				),
-				'date_start'       => array(
+				'date_start'        => array(
 					'type'              => 'string',
 					'sanitize_callback' => 'sanitize_text_field',
 				),
-				'date_end'         => array(
+				'date_end'          => array(
 					'type'              => 'string',
 					'sanitize_callback' => 'sanitize_text_field',
 				),
-				'scope'            => array(
+				'scope'             => array(
 					'type'              => 'string',
 					'sanitize_callback' => 'sanitize_key',
 					'description'       => 'Time scope: today, tonight, this-weekend, this-week',
 				),
-				'tax_filter'       => array(
+				'tax_filter'        => array(
 					'type'              => 'object',
 					'sanitize_callback' => function ( $value ) {
 						if ( ! is_array( $value ) ) {
@@ -58,36 +58,41 @@ function register_routes() {
 						return $sanitized;
 					},
 				),
-				'venue_tier'       => array(
+				'venue_tier'        => array(
 					'type'              => 'string',
 					'default'           => '',
 					'sanitize_callback' => 'sanitize_key',
 					'description'       => 'Venue tier slug. Resolves to the venue terms carrying that tier and constrains events through the venue taxonomy filter path. Unknown values fail closed.',
 				),
-				'archive_taxonomy' => array(
+				'archive_taxonomy'  => array(
 					'type'              => 'string',
 					'sanitize_callback' => 'sanitize_key',
 				),
-				'archive_term_id'  => array(
+				'archive_term_id'   => array(
 					'type'              => 'integer',
 					'sanitize_callback' => 'absint',
 				),
-				'paged'            => array(
+				'rank_exact_search' => array(
+					'type'        => 'boolean',
+					'default'     => true,
+					'description' => 'Rank exact artist/venue hits first in the flat event list. Set false for chronological date-bucket pagination.',
+				),
+				'paged'             => array(
 					'type'              => 'integer',
 					'default'           => 1,
 					'sanitize_callback' => 'absint',
 				),
-				'past'             => array(
+				'past'              => array(
 					'type'              => 'string',
 					'sanitize_callback' => 'sanitize_text_field',
 				),
-				'month'            => array(
+				'month'             => array(
 					'type'              => 'string',
 					'default'           => '',
 					'sanitize_callback' => 'sanitize_text_field',
 					'description'       => 'Visible month for month-grid display (YYYY-MM). When set, the response is scoped to that calendar month and pagination is collapsed to a single page (issue #318). Invalid values fall back as if absent.',
 				),
-				'scope_token'      => array(
+				'scope_token'       => array(
 					'type'              => 'string',
 					'default'           => '',
 					'sanitize_callback' => 'sanitize_text_field',

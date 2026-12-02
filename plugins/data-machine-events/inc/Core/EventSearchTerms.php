@@ -130,6 +130,70 @@ class EventSearchTerms {
 	}
 
 	/**
+	 * Resolve exact name matches separately from the capped substring lookup.
+	 *
+	 * @param string $search Calendar search string.
+	 * @param array  $context Active calendar constraints.
+	 * @return \WP_Term[] Matched terms keyed by term_taxonomy_id.
+	 */
+	public static function exactTerms( string $search, array $context ): array {
+		$search = trim( $search );
+		if ( '' === $search ) {
+			return array();
+		}
+
+		$taxonomies = array_values( array_intersect( array( 'artist', 'venue' ), self::taxonomies() ) );
+		$terms      = empty( $taxonomies ) ? array() : get_terms(
+			array(
+				'taxonomy'   => $taxonomies,
+				'hide_empty' => false,
+				'name'       => $search,
+			)
+		);
+		$exact      = array();
+		$needle     = self::caseFold( $search );
+		if ( is_array( $terms ) ) {
+			foreach ( $terms as $term ) {
+				// WP's DB collation can also ignore accents; exact means case alone.
+				if ( self::caseFold( trim( $term->name ) ) === $needle ) {
+					$exact[ (int) $term->term_taxonomy_id ] = $term;
+				}
+			}
+		}
+
+		/**
+		 * Filter exact artist/venue matches before calendar search and fallback.
+		 *
+		 * @param int[]  $ids     Exact term_taxonomy_ids, not term_ids.
+		 * @param string $search  Trimmed search string.
+		 * @param array  $context Same active constraints as the search fallback filter.
+		 */
+		$ids = (array) apply_filters( 'data_machine_events_search_exact_term_ids', array_keys( $exact ), $search, $context );
+		$ids = array_unique( array_filter( array_map( 'absint', $ids ) ) );
+		sort( $ids, SORT_NUMERIC );
+
+		$matched = array();
+		foreach ( $ids as $id ) {
+			$term = $exact[ $id ] ?? get_term_by( 'term_taxonomy_id', $id );
+			if ( $term && in_array( $term->taxonomy, $taxonomies, true ) ) {
+				$matched[ $id ] = $term;
+			}
+		}
+
+		return $matched;
+	}
+
+	/**
+	 * Lowercase a term name without removing accents or punctuation.
+	 *
+	 * @param string $name Name to fold.
+	 * @return string
+	 */
+	private static function caseFold( string $name ): string {
+		return mb_convert_case( $name, MB_CASE_FOLD, 'UTF-8' );
+	}
+
+	/**
 	 * Resolve a search string to matching term_taxonomy_ids.
 	 *
 	 * @param string $search Raw search string.

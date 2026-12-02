@@ -52,55 +52,59 @@ class CalendarAbilities {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
-							'paged'            => array(
+							'paged'             => array(
 								'type'        => 'integer',
 								'description' => 'Page number (default: 1)',
 							),
-							'past'             => array(
+							'past'              => array(
 								'type'        => 'boolean',
 								'description' => 'Show past events (default: false)',
 							),
-							'event_search'     => array(
+							'event_search'      => array(
 								'type'        => 'string',
 								'description' => 'Search query string',
 							),
-							'date_start'       => array(
+							'date_start'        => array(
 								'type'        => 'string',
 								'description' => 'Start date filter (Y-m-d format)',
 							),
-							'date_end'         => array(
+							'date_end'          => array(
 								'type'        => 'string',
 								'description' => 'End date filter (Y-m-d format)',
 							),
-							'tax_filter'       => array(
+							'tax_filter'        => array(
 								'type'        => 'object',
 								'description' => 'Taxonomy filters [taxonomy => [term_ids]]',
 							),
-							'venue_tier'       => array(
+							'venue_tier'        => array(
 								'type'        => 'string',
 								'description' => 'Venue tier slug. Resolves to the venue terms carrying that tier and constrains events through the venue taxonomy filter path. Unknown values fail closed.',
 							),
-							'archive_taxonomy' => array(
+							'archive_taxonomy'  => array(
 								'type'        => 'string',
 								'description' => 'Archive constraint taxonomy slug',
 							),
-							'archive_term_id'  => array(
+							'archive_term_id'   => array(
 								'type'        => 'integer',
 								'description' => 'Archive constraint term ID',
 							),
-							'include_html'     => array(
+							'include_html'      => array(
 								'type'        => 'boolean',
 								'description' => 'Return rendered HTML (default: true)',
 							),
-							'include_gaps'     => array(
+							'rank_exact_search' => array(
+								'type'        => 'boolean',
+								'description' => 'Rank exact artist/venue hits first in the data-only event list (default: true).',
+							),
+							'include_gaps'      => array(
 								'type'        => 'boolean',
 								'description' => 'Include time-gap separators (default: true)',
 							),
-							'scope'            => array(
+							'scope'             => array(
 								'type'        => 'string',
 								'description' => 'Time scope: today, tonight, this-weekend, this-week (intersects date_start/date_end and month when set)',
 							),
-							'month'            => array(
+							'month'             => array(
 								'type'        => 'string',
 								'description' => 'Visible month for month-grid display (YYYY-MM). When set, the ability scopes events to the full month regardless of past/upcoming, and pagination is collapsed to one page.',
 							),
@@ -112,6 +116,22 @@ class CalendarAbilities {
 							'paged_date_groups' => array(
 								'type'        => 'array',
 								'description' => 'Date-grouped event data',
+							),
+							'ranked_events'     => array(
+								'type'        => 'array',
+								'description' => 'Flat event list in ranked order for an exact-term search; absent in chronological mode.',
+							),
+							'matched_terms'     => array(
+								'type'  => 'array',
+								'items' => array(
+									'type'       => 'object',
+									'properties' => array(
+										'taxonomy' => array( 'type' => 'string' ),
+										'term_id'  => array( 'type' => 'integer' ),
+										'name'     => array( 'type' => 'string' ),
+										'slug'     => array( 'type' => 'string' ),
+									),
+								),
 							),
 							'gaps_detected'     => array(
 								'type'        => 'object',
@@ -257,11 +277,8 @@ class CalendarAbilities {
 			'scope_token'        => sanitize_text_field( $input['scope_token'] ?? '' ),
 		);
 
-		$date_data = self::get_unique_event_dates( $base_params );
-
-		// Only look for close term names after strict search returns no events.
-		// The fallback keeps every other constraint, replacing the free-text match.
 		$search_context = array();
+		$matched_terms  = array();
 		$fallback       = false;
 		if ( '' !== $search_query ) {
 			$search_context = array(
@@ -285,38 +302,58 @@ class CalendarAbilities {
 				'scope_token'      => $base_params['scope_token'],
 			);
 
-			if ( 0 === (int) $date_data['total_events'] ) {
-				/**
-				 * Resolve a zero-result calendar search to fallback terms.
-				 *
-				 * Fires once per calendar request, only when the search is
-				 * non-empty and matched no events. Returned term_taxonomy_ids
-				 * replace the free-text match; all other filters still apply.
-				 * Return values must be deterministic for a given search and
-				 * context because calendar responses are cached.
-				 *
-				 * @param int[]  $tt_ids  Default close term_taxonomy_ids. Return an empty array to disable fallback.
-				 * @param string $search  The search string.
-				 * @param array  $context Other active query args: scope, past, date_start,
-				 *                        date_end, month, tax_filters, venue_tier,
-				 *                        archive_taxonomy, archive_term_id, geo, scope_token.
-				 */
-				$fallback_tt_ids = (array) apply_filters( 'data_machine_events_search_fallback_term_ids', EventSearchTerms::fuzzyTermTaxonomyIds( $search_query ), $search_query, $search_context );
-				$fallback_tt_ids = array_values( array_unique( array_filter( array_map( 'absint', $fallback_tt_ids ) ) ) );
-				sort( $fallback_tt_ids, SORT_NUMERIC );
-
-				if ( ! empty( $fallback_tt_ids ) ) {
-					$fallback_params                             = $base_params;
-					$fallback_params['search_term_taxonomy_ids'] = $fallback_tt_ids;
-					$fallback_data                               = self::get_unique_event_dates( $fallback_params );
-					if ( $fallback_data['total_events'] > 0 ) {
-						$base_params = $fallback_params;
-						$date_data   = $fallback_data;
-						$fallback    = true;
-					}
+			$exact_terms = EventSearchTerms::exactTerms( $search_query, $search_context );
+			if ( ! empty( $exact_terms ) ) {
+				$base_params['exact_search_term_taxonomy_ids'] = array_keys( $exact_terms );
+				foreach ( $exact_terms as $term ) {
+					$matched_terms[] = array(
+						'taxonomy' => $term->taxonomy,
+						'term_id'  => (int) $term->term_id,
+						'name'     => $term->name,
+						'slug'     => $term->slug,
+					);
 				}
 			}
 		}
+
+		$date_data = self::get_unique_event_dates( $base_params );
+
+		// A zero-result fallback replaces only the free-text/term search.
+		if ( '' !== $search_query && 0 === (int) $date_data['total_events'] ) {
+			/**
+			 * Resolve a zero-result calendar search to fallback terms.
+			 *
+			 * Fires once per calendar request, only when the search is
+			 * non-empty and matched no events. Returned term_taxonomy_ids
+			 * replace the free-text match; all other filters still apply.
+			 * Return values must be deterministic for a given search and
+			 * context because calendar responses are cached.
+			 *
+			 * @param int[]  $tt_ids  Default close term_taxonomy_ids. Return an empty array to disable fallback.
+			 * @param string $search  The search string.
+			 * @param array  $context Other active query args: scope, past, date_start,
+			 *                        date_end, month, tax_filters, venue_tier,
+			 *                        archive_taxonomy, archive_term_id, geo, scope_token.
+			 */
+			$fallback_tt_ids = (array) apply_filters( 'data_machine_events_search_fallback_term_ids', EventSearchTerms::fuzzyTermTaxonomyIds( $search_query ), $search_query, $search_context );
+			$fallback_tt_ids = array_values( array_unique( array_filter( array_map( 'absint', $fallback_tt_ids ) ) ) );
+			sort( $fallback_tt_ids, SORT_NUMERIC );
+
+			if ( ! empty( $fallback_tt_ids ) ) {
+				$fallback_params                             = $base_params;
+				$fallback_params['search_term_taxonomy_ids'] = $fallback_tt_ids;
+				unset( $fallback_params['exact_search_term_taxonomy_ids'] );
+				$fallback_data = self::get_unique_event_dates( $fallback_params );
+				if ( $fallback_data['total_events'] > 0 ) {
+					$base_params = $fallback_params;
+					$date_data   = $fallback_data;
+					$fallback    = true;
+				}
+			}
+		}
+
+		$ranked = ! $include_html && '' === $month_input && ! $fallback
+			&& ! empty( $matched_terms ) && ( $input['rank_exact_search'] ?? true );
 
 		$unique_dates      = $date_data['dates'];
 		$total_event_count = $date_data['total_events'];
@@ -333,7 +370,20 @@ class CalendarAbilities {
 		$grouping_range_start = '';
 		$grouping_range_end   = '';
 
-		if ( $user_date_range ) {
+		if ( $ranked ) {
+			// Date windows cannot express a page that straddles the two ranks.
+			// Page unique events in SQL instead; date buckets are for display only.
+			$max_pages            = max( 1, (int) ceil( $total_event_count / PageBoundary::MIN_EVENTS_FOR_PAGINATION ) );
+			$current_page         = min( $current_page, $max_pages );
+			$grouping_range_start = $user_date_start;
+			$grouping_range_end   = $user_date_end;
+			// Filled from the ranked page's date groups below.
+			$date_boundaries = array(
+				'start_date' => '',
+				'end_date'   => '',
+				'max_pages'  => $max_pages,
+			);
+		} elseif ( $user_date_range ) {
 			// Caller passed an explicit date_start/date_end (e.g. progressive
 			// day-loader requesting a single deferred day). Honor the caller's
 			// range as authoritative — skip pagination boundary computation
@@ -445,6 +495,11 @@ class CalendarAbilities {
 
 		$ability_input             = self::build_event_query_input( $query_params );
 		$ability_input['per_page'] = 500; // Safety cap — prevents loading 17K+ posts when date boundaries are empty.
+		if ( $ranked ) {
+			$ability_input['rank_exact_search'] = true;
+			$ability_input['per_page']          = PageBoundary::MIN_EVENTS_FOR_PAGINATION;
+			$ability_input['page']              = $current_page;
+		}
 
 		$event_date_query = new \DataMachineEvents\Abilities\EventDateQueryAbilities();
 		$query_result     = $event_date_query->executeQueryEvents( $ability_input );
@@ -465,6 +520,13 @@ class CalendarAbilities {
 		$gaps_detected = array();
 		if ( $include_gaps && ! empty( $paged_date_groups ) ) {
 			$gaps_detected = DateGrouper::detect_time_gaps( $paged_date_groups );
+		}
+
+		if ( $ranked ) {
+			$date_boundaries = array(
+				'start_date' => array_key_first( $paged_date_groups ) ?? '',
+				'end_date'   => array_key_last( $paged_date_groups ) ?? '',
+			);
 		}
 
 		$search_notice  = '';
@@ -529,7 +591,12 @@ class CalendarAbilities {
 			'fallback'          => $fallback,
 			'search_notice'     => $search_notice,
 			'search_prelude'    => $search_prelude,
+			'matched_terms'     => $matched_terms,
 		);
+
+		if ( $ranked ) {
+			$result['ranked_events'] = array_map( array( $this, 'serializeEvent' ), $paged_events );
+		}
 
 		if ( $include_html ) {
 			Template_Loader::init();
@@ -632,23 +699,28 @@ class CalendarAbilities {
 		$serialized = array();
 
 		foreach ( $paged_date_groups as $date_key => $date_group ) {
-			$events = array();
-			foreach ( $date_group['events'] as $event_item ) {
-				$events[] = array(
-					'post_id'         => $event_item['post']->ID,
-					'title'           => $event_item['post']->post_title,
-					'event_data'      => $event_item['event_data'],
-					'display_context' => $event_item['display_context'] ?? array(),
-				);
-			}
-
 			$serialized[] = array(
 				'date'   => $date_key,
-				'events' => $events,
+				'events' => array_values( array_map( array( $this, 'serializeEvent' ), $date_group['events'] ) ),
 			);
 		}
 
 		return $serialized;
+	}
+
+	/**
+	 * Serialize a calendar event or one of its date occurrences.
+	 *
+	 * @param array $event_item Hydrated event with optional display context.
+	 * @return array Serialized event.
+	 */
+	private function serializeEvent( array $event_item ): array {
+		return array(
+			'post_id'         => $event_item['post']->ID,
+			'title'           => $event_item['post']->post_title,
+			'event_data'      => $event_item['event_data'],
+			'display_context' => $event_item['display_context'] ?? array(),
+		);
 	}
 
 	/**
@@ -869,6 +941,8 @@ class CalendarAbilities {
 
 		if ( ! empty( $params['search_term_taxonomy_ids'] ) ) {
 			$ability_input['search_term_taxonomy_ids'] = $params['search_term_taxonomy_ids'];
+		} elseif ( ! empty( $params['exact_search_term_taxonomy_ids'] ) ) {
+			$ability_input['exact_search_term_taxonomy_ids'] = $params['exact_search_term_taxonomy_ids'];
 		}
 
 		if ( ! empty( $params['date_start'] ) || ! empty( $params['date_end'] ) ) {
@@ -925,7 +999,7 @@ class CalendarAbilities {
 	 */
 	private static function requires_canonical_boundary_query( array $params ): bool {
 		if (
-			! empty( $params['search_query'] )
+			'' !== ( $params['search_query'] ?? '' )
 			|| ! empty( $params['scope_token'] )
 			|| ! empty( $params['archive_taxonomy'] )
 			|| ! empty( $params['venue_tier'] )
