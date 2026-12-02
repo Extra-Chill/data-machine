@@ -383,7 +383,6 @@ class ResolveTermAbility {
 			)
 		);
 
-
 		return $result;
 	}
 }

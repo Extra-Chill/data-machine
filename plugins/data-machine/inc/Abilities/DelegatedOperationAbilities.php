@@ -121,7 +121,10 @@ final class DelegatedOperationAbilities {
 			default => str_ends_with( $code, '_forbidden' ) ? 403 : 500,
 		};
 
-		return new \WP_Error( $code, $result['error'] ?? 'Delegated operation failed.', array( 'status' => $status, 'retryable' => ! empty( $result['retryable'] ) ) );
+		return new \WP_Error( $code, $result['error'] ?? 'Delegated operation failed.', array(
+			'status'    => $status,
+			'retryable' => ! empty( $result['retryable'] ),
+		) );
 	}
 
 	/** Require identity only; the action owner supplies all downstream authority. */

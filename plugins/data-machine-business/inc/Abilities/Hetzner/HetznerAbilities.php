@@ -826,9 +826,9 @@ class HetznerAbilities {
 		$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 
 		if ( $status < 200 || $status >= 300 ) {
-			$reset_header    = wp_remote_retrieve_header( $response, 'ratelimit-reset' );
-			$reset_header    = is_array( $reset_header ) ? (string) reset( $reset_header ) : (string) $reset_header;
-			$mapped          = self::map_api_error( $status, is_array( $decoded ) ? $decoded : null, $reset_header );
+			$reset_header = wp_remote_retrieve_header( $response, 'ratelimit-reset' );
+			$reset_header = is_array( $reset_header ) ? (string) reset( $reset_header ) : (string) $reset_header;
+			$mapped       = self::map_api_error( $status, is_array( $decoded ) ? $decoded : null, $reset_header );
 			return new \WP_Error( $mapped->get_error_code(), self::redact( $mapped->get_error_message(), $token ), $mapped->get_error_data() );
 		}
 
@@ -898,7 +898,10 @@ class HetznerAbilities {
 				default => 502,
 			},
 		};
-		return new \WP_Error( $code, $message, array( 'status' => $http_status, 'status_code' => $status ) );
+		return new \WP_Error( $code, $message, array(
+			'status'      => $http_status,
+			'status_code' => $status,
+		) );
 	}
 
 	/**

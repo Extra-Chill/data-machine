@@ -150,7 +150,7 @@ class AgentCallAbility {
 		$errors           = array();
 
 		foreach ( $webhook_urls as $webhook_url ) {
-			$result    = $this->sendWebhook(
+			$result = $this->sendWebhook(
 				$webhook_url,
 				(string) ( $call['task'] ?? '' ),
 				$context,

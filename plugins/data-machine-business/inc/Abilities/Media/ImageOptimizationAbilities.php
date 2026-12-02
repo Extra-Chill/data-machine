@@ -394,7 +394,10 @@ class ImageOptimizationAbilities {
 		);
 
 		if ( false === $batch ) {
-			return new \WP_Error( 'image_optimization_schedule_failed', 'Failed to schedule optimization batch.', array_merge( $scan_coverage, array( 'status' => 503, 'queued_count' => 0 ) ) );
+			return new \WP_Error( 'image_optimization_schedule_failed', 'Failed to schedule optimization batch.', array_merge( $scan_coverage, array(
+				'status'       => 503,
+				'queued_count' => 0,
+			) ) );
 		}
 
 		return array_merge( array(

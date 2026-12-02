@@ -12,12 +12,18 @@ defined( 'ABSPATH' ) || exit;
 final class DriveFailure {
 
 	public static function create( string $code, string $message, int $status, array $logs ): \WP_Error {
-		$logs[] = array( 'level' => 'error', 'message' => $message );
-		return new \WP_Error( $code, $message, array( 'status' => $status, 'logs' => $logs ) );
+		$logs[] = array(
+			'level'   => 'error',
+			'message' => $message,
+		);
+		return new \WP_Error( $code, $message, array(
+			'status' => $status,
+			'logs'   => $logs,
+		) );
 	}
 
 	public static function from_error( \WP_Error $error, int $default_status, array $logs ): \WP_Error {
-		$code   = $error->get_error_code();
+		$code   = (string) $error->get_error_code();
 		$status = match ( $code ) {
 			'googledrive_not_found' => 404,
 			'googledrive_unauthorized' => 401,

@@ -98,7 +98,7 @@ class SocialPublishAbility extends AbstractSocialAbility {
 
 		$contract_validation = PublishComposerContract::validate_cross_post( $targets, $media_kind );
 		if ( is_wp_error( $contract_validation ) ) {
-			return $this->failure( $contract_validation->get_error_code(), $contract_validation->get_error_message() );
+			return $this->failure( (string) $contract_validation->get_error_code(), $contract_validation->get_error_message() );
 		}
 
 		$unavailable = array();
@@ -217,7 +217,7 @@ class SocialPublishAbility extends AbstractSocialAbility {
 				return $this->failure( 'social_publish_terminal_failure', __( 'This social delivery cannot be retried safely.', 'data-machine-socials' ) );
 			}
 
-			return $this->failure( sanitize_key( $code ), $result->get_error_message(), ! empty( $data['retryable'] ), array(), (int) ( $data['status'] ?? 500 ) );
+			return $this->failure( sanitize_key( (string) $code ), $result->get_error_message(), ! empty( $data['retryable'] ), array(), (int) ( $data['status'] ?? 500 ) );
 		}
 
 		$projection = is_array( $result['projection'] ?? null ) ? $result['projection'] : array();
@@ -271,7 +271,10 @@ class SocialPublishAbility extends AbstractSocialAbility {
 			'social_publish_idempotency_conflict', 'social_publish_terminal_failure' => 400,
 			default => $status,
 		};
-		$data = array( 'status' => $status, 'retryable' => $retryable );
+		$data = array(
+			'status'    => $status,
+			'retryable' => $retryable,
+		);
 		if ( $details ) {
 			$data['details'] = $details;
 		}

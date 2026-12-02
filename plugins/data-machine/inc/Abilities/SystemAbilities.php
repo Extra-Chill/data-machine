@@ -241,8 +241,8 @@ class SystemAbilities {
 		$due             = $this->getActionSchedulerGroupStats( 'pending', true );
 		$routines        = $this->getActionSchedulerHookStats( FlowRoutines::ROUTINE_HOOK, FlowRoutines::ROUTINE_GROUP );
 		// Coverage is diagnostic data, not a failure of the health check itself.
-		$can_reconcile = function_exists( 'as_get_scheduled_actions' ) && FlowRoutines::available();
-		$flow_coverage = $can_reconcile
+		$can_reconcile          = function_exists( 'as_get_scheduled_actions' ) && FlowRoutines::available();
+		$flow_coverage          = $can_reconcile
 			? FlowRoutines::reconcile()
 			: array(
 				'success' => $can_reconcile,
