@@ -11,6 +11,7 @@
 
 namespace DataMachineEvents\Abilities;
 
+use DataMachineEvents\Core\DuplicateDetection\VenueMergeHelper;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Core\VenueSourceAliases;
 use DataMachineEvents\Core\VenueService;
@@ -49,9 +50,56 @@ class VenueAbilities {
 			$this->registerUpdateVenueSourceAliasesAbility();
 			$this->registerGetVenueAbility();
 			$this->registerCheckDuplicateAbility();
+			$this->registerMergeVenueAsRoomAbility();
 		};
 
 		add_action( 'wp_abilities_api_init', $register_callback );
+	}
+
+	private function registerMergeVenueAsRoomAbility(): void {
+		wp_register_ability(
+			'data-machine-events/merge-venue-as-room',
+			array(
+				'label'               => __( 'Merge Venue as Room', 'data-machine-events' ),
+				'description'         => __( 'Move a duplicate venue into a canonical venue, optionally naming its room. Preview only unless dry_run is false.', 'data-machine-events' ),
+				'category'            => 'datamachine-events-venues',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'required'   => array( 'source_term_id', 'target_term_id' ),
+					'properties' => array(
+						'source_term_id' => array(
+							'type'    => 'integer',
+							'minimum' => 1,
+						),
+						'target_term_id' => array(
+							'type'    => 'integer',
+							'minimum' => 1,
+						),
+						'room'           => array( 'type' => 'string' ),
+						'dry_run'        => array(
+							'type'    => 'boolean',
+							'default' => true,
+						),
+					),
+				),
+				'output_schema'       => array( 'type' => 'object' ),
+				'execute_callback'    => array( $this, 'executeMergeVenueAsRoom' ),
+				'permission_callback' => AbilityPermissions::canWrite(),
+				'meta'                => array( 'show_in_rest' => true ),
+			)
+		);
+	}
+
+	public function executeMergeVenueAsRoom( array $input ): array|\WP_Error {
+		$result = VenueMergeHelper::merge(
+			(int) ( $input['target_term_id'] ?? 0 ),
+			(int) ( $input['source_term_id'] ?? 0 ),
+			(string) ( $input['room'] ?? '' ),
+			false !== ( $input['dry_run'] ?? true ),
+			true
+		);
+
+		return $result['success'] ? $result : new \WP_Error( 'venue_merge_failed', $result['error'] ?? $result['skipped_reason'] );
 	}
 
 	private function registerHealthCheckAbility(): void {

@@ -23,6 +23,24 @@ use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 
 class EventUpsertTest extends EventUpsertTestCase {
 
+	public function test_room_persists_on_reimport_without_a_content_change(): void {
+		$event   = array(
+			'title'     => 'Fixture Performance',
+			'venue'     => 'Fixture Pavilion',
+			'startDate' => self::future_year() . '-11-20',
+			'startTime' => '20:00',
+		);
+		$created = $this->invoke_upsert( $event );
+		$this->assertTrue( $created['success'] ?? false, wp_json_encode( $created ) );
+		$post_id       = (int) $created['data']['post_id'];
+		$event['room'] = '<b>Fixture Terrace</b>';
+		$updated       = $this->invoke_upsert( $event );
+		$this->assertTrue( $updated['success'] ?? false, wp_json_encode( $updated ) );
+		$this->assertSame( $post_id, (int) $updated['data']['post_id'] );
+		$this->assertSame( 'Fixture Terrace', get_post_meta( $post_id, '_event_room', true ) );
+		$this->assertStringContainsString( '>Fixture Terrace at Fixture Pavilion</a>', \DataMachineEvents\Blocks\Calendar\Taxonomy\Badges::render_taxonomy_badges( $post_id ) );
+	}
+
 	public function test_stable_source_reimport_updates_same_post_after_title_and_time_edits(): void {
 		$context = \DataMachine\Core\ExecutionContext::fromFlow( 219, 219, 'upsert-stable-test', null, 'dice_fm' );
 		$event   = array(

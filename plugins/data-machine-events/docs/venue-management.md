@@ -82,6 +82,14 @@ Venues support automatic timezone detection through multiple mechanisms:
 - **Import Processing**: Venues automatically assigned during event import
 - **Manual Selection**: Choose existing venues for manual events
 
+### Rooms within a venue
+
+An event can have a room without adding a second venue term. The room is stored in `_event_room` and shown as “Room at Venue” in the calendar and on the event page. Calendar search also matches room names.
+
+In the Universal Web Scraper's **Title Venue Prefixes** setting, use `Stage Marker => room:Gallery Stage` to keep the configured venue and set the room. The marker can appear as `Stage Marker: Artist` or `Artist – Stage Marker`. The existing `Prefix => venue term ID or name` form still switches venues.
+
+To consolidate a duplicate venue, run `wp data-machine-events merge-venue-as-room <source-term-id> <target-term-id> --room='Gallery Stage'`. The command previews by default; add `--apply` to move events, update flow references, and remove the source term. Existing event rooms are preserved. Omit `--room` for a plain duplicate merge.
+
 ## Map Display Types
 
 ### Available Tile Layers

@@ -105,12 +105,16 @@ class Badges {
 				$badge_classes = apply_filters( 'data_machine_events_badge_classes', $badge_classes, $taxonomy_slug, $term, $post_id );
 
 				$term_link = get_term_link( $term, $taxonomy_slug );
+				$label     = wp_specialchars_decode( $term->name, ENT_QUOTES );
+				if ( 'venue' === $taxonomy_slug ) {
+					$label = Event_Post_Type::venue_display_name( (int) $post_id, $label );
+				}
 
 				$items[] = array(
 					'classes'  => implode( ' ', $badge_classes ),
 					'taxonomy' => $taxonomy_slug,
 					'term'     => $term->slug,
-					'label'    => wp_specialchars_decode( $term->name, ENT_QUOTES ),
+					'label'    => $label,
 					'url'      => is_wp_error( $term_link ) ? '' : esc_url_raw( $term_link, array( 'http', 'https' ) ),
 				);
 			}

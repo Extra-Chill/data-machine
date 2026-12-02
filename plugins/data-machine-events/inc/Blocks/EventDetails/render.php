@@ -16,6 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use DataMachineEvents\Core\Venue_Taxonomy;
+use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\Promoter_Taxonomy;
 use DataMachineEvents\Core\EventSchemaProvider;
 use DataMachineEvents\Blocks\Calendar\Display\DisplayVars;
@@ -74,6 +75,7 @@ if ( $venue_terms && ! is_wp_error( $venue_terms ) ) {
 
 // Promoter taxonomy maps to Schema.org organizer property
 $organizer_data = null;
+$venue_label    = Event_Post_Type::venue_display_name( $post_id, $venue );
 $promoter_terms = get_the_terms( $post_id, 'promoter' );
 if ( $promoter_terms && ! is_wp_error( $promoter_terms ) ) {
 	$promoter_term  = $promoter_terms[0];
@@ -242,7 +244,7 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 			<div class="event-venue">
 				<span class="icon">📍</span>
 				<span class="text">
-					<?php echo esc_html( $venue ); ?>
+					<?php echo esc_html( $venue_label ); ?>
 					<?php if ( $address ) : ?>
 						<br><small><?php echo esc_html( $address ); ?></small>
 					<?php endif; ?>
@@ -413,7 +415,7 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 						data-map-type="<?php echo esc_attr( $map_display_type ); ?>"
 					></div>
 					<div class="venue-map-fallback">
-						<strong><?php echo esc_html( $venue ); ?></strong>
+						<strong><?php echo esc_html( $venue_label ); ?></strong>
 						<?php if ( $address ) : ?>
 							<span><?php echo esc_html( $address ); ?></span>
 						<?php endif; ?>

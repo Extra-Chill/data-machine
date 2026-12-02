@@ -17,8 +17,14 @@ use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\UniversalWebScraperS
 class TitleVenuePrefixesTest extends \WP_UnitTestCase {
 
 	public function test_ics_prefixes_are_normalized_before_payload_creation(): void {
-		$default = self::factory()->term->create( array( 'taxonomy' => 'venue', 'name' => 'The Starlight Motor Inn' ) );
-		$room    = self::factory()->term->create( array( 'taxonomy' => 'venue', 'name' => 'Burgundy Lounge' ) );
+		$default = self::factory()->term->create( array(
+'taxonomy' => 'venue',
+'name'     => 'Fixture Pavilion'
+) );
+		$room    = self::factory()->term->create( array(
+'taxonomy' => 'venue',
+'name'     => 'Fixture Annex'
+) );
 		$fixture = file_get_contents( dirname( __DIR__ ) . '/Fixtures/title-venue-prefixes.ics' );
 		foreach ( array( '20990501', '20990502', '20990503' ) as $i => $date ) {
 			$fixture = str_replace( $date, gmdate( 'Ymd', strtotime( '+' . ( $i + 1 ) . ' days' ) ), $fixture );
@@ -27,15 +33,15 @@ class TitleVenuePrefixesTest extends \WP_UnitTestCase {
 		$this->assertCount( 3, $events );
 		$config = array(
 			'venue'                => $default,
-			'title_venue_prefixes' => "Burgundy => {$room}\nPool House",
+			'title_venue_prefixes' => "Annex => {$room}\nCourtyard",
 		);
 		$processor = new StructuredDataProcessor( new UniversalWebScraper() );
 		$context = $this->createMock( ExecutionContext::class );
 		$context->method( 'classifySourceItems' )->willReturn( array( 'classifications' => array() ) );
 		$result = $processor->process( $events, 'ics', 'https://example.com/calendar.ics', $config, $context );
 		$this->assertCount( 3, $result['items'] );
-		$titles = array( 'Good Vibes Band', '"Karaoke Nite" DJ Wild Bill', 'Good Vibes Band' );
-		$venues = array( 'Burgundy Lounge', 'The Starlight Motor Inn', 'The Starlight Motor Inn' );
+		$titles = array( 'Fixture Band', 'Fixture Karaoke', 'Fixture Band' );
+		$venues = array( 'Fixture Annex', 'Fixture Pavilion', 'Fixture Pavilion' );
 		foreach ( $result['items'] as $i => $item ) {
 			$payload = json_decode( $item['content'], true );
 			$this->assertSame( $titles[ $i ], $item['title'] );
@@ -48,17 +54,45 @@ class TitleVenuePrefixesTest extends \WP_UnitTestCase {
 	}
 
 	public function test_name_mapping_and_inferred_performer_cleanup(): void {
-		$config = array( 'venue' => 123, 'title_venue_prefixes' => 'Side Room => Concert Hall' );
-		$event  = TitleVenuePrefixNormalizer::normalize( array( 'title' => 'Side Room: Band', 'performer' => 'Side Room', 'artist' => 'Side Room: Band' ), $config );
+		$venue  = self::factory()->term->create( array( 'taxonomy' => 'venue' ) );
+		$config = array(
+'venue'                => $venue,
+'title_venue_prefixes' => 'Side Room => Fixture Concert Hall'
+);
+		$event  = TitleVenuePrefixNormalizer::normalize( array(
+'title'     => 'Side Room: Band',
+'performer' => 'Side Room',
+'artist'    => 'Side Room: Band'
+), $config );
 		$this->assertSame( 'Band', $event['title'] );
 		$this->assertSame( '', $event['performer'] );
 		$this->assertSame( 'Band', $event['artist'] );
-		$this->assertSame( 'Concert Hall', $config['venue_name'] );
+		$this->assertSame( 'Fixture Concert Hall', $config['venue_name'] );
 		$this->assertArrayNotHasKey( 'venue', $config );
 	}
 
+	public function test_room_prefix_and_suffix_keep_the_flow_venue_in_the_packet(): void {
+		$venue     = self::factory()->term->create_and_get( array(
+'taxonomy' => 'venue',
+'name'     => 'Fixture Pavilion'
+) );
+		$config    = array(
+			'venue'                => $venue->term_id,
+			'title_venue_prefixes' => 'Upper Stage => room:Gallery Stage',
+		);
+		$context   = $this->createMock( ExecutionContext::class );
+		$processor = new StructuredDataProcessor( new UniversalWebScraper() );
+		foreach ( array( 'Upper Stage: Fixture Band', 'Fixture Band - Upper Stage', 'Fixture Band – Upper Stage', 'Fixture Band at Fixture Pavilion – Upper Stage' ) as $title ) {
+			$result = $processor->process( array( array( 'title' => $title ) ), 'html', 'https://example.com/events', $config, $context );
+			$item   = $result['items'][0];
+			$this->assertSame( 'Fixture Band', $item['title'] );
+			$this->assertSame( 'Gallery Stage', $item['metadata']['_engine_data']['room'] );
+			$this->assertSame( $venue->term_id, $item['metadata']['_engine_data']['venue_term_id'] );
+		}
+	}
+
 	public function test_setting_preserves_lines_and_is_optional(): void {
-		$value = "Burgundy => 110674\nPool House";
+		$value    = "Upper Stage => room:Gallery Stage\nTerrace";
 		$settings = UniversalWebScraperSettings::sanitize( array( 'title_venue_prefixes' => $value ) );
 		$this->assertSame( $value, $settings['title_venue_prefixes'] );
 		$this->assertSame( 'textarea', UniversalWebScraperSettings::get_fields()['title_venue_prefixes']['type'] );

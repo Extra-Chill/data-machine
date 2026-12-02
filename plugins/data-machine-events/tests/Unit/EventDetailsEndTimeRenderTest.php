@@ -52,6 +52,11 @@ class EventDetailsEndTimeRenderTest extends WP_UnitTestCase {
 		parent::tearDown();
 	}
 
+	public function test_single_event_displays_room_at_venue(): void {
+		$html = $this->render_event_details( array( 'venue' => 'Fixture Pavilion' ), '', 'Fixture Terrace' );
+		$this->assertStringContainsString( 'Fixture Terrace at Fixture Pavilion', $html );
+	}
+
 	/**
 	 * The exact real-world case from issue #860: the WordPress meetup event
 	 * (events.extrachill.com post 486727), stored 2026-10-21 18:30 to 21:00.
@@ -258,9 +263,11 @@ class EventDetailsEndTimeRenderTest extends WP_UnitTestCase {
 	 * post, returning the produced HTML.
 	 *
 	 * @param array $attributes Block attributes (startDate/startTime/endDate/endTime, etc.).
+	 * @param string $content Block content.
+	 * @param string $room Stored event room.
 	 * @return string Rendered HTML.
 	 */
-	private function render_event_details( array $attributes, string $content = '' ): string {
+	private function render_event_details( array $attributes, string $content = '', string $room = '' ): string {
 		$post_id = self::factory()->post->create(
 			array(
 				'post_type'   => Event_Post_Type::POST_TYPE,
@@ -269,6 +276,10 @@ class EventDetailsEndTimeRenderTest extends WP_UnitTestCase {
 		);
 		$this->assertIsInt( $post_id );
 		$this->assertGreaterThan( 0, $post_id );
+
+		if ( '' !== $room ) {
+			update_post_meta( $post_id, '_event_room', $room );
+		}
 
 		global $post;
 		$post = get_post( $post_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Test fixture mirrors the block renderer's current-post context.

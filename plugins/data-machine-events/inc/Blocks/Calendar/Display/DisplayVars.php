@@ -18,6 +18,7 @@ use DateTimeZone;
 use DataMachineEvents\Blocks\Calendar\Grouping\DateGrouper;
 use DataMachineEvents\Blocks\Calendar\Grouping\MultiDayResolver;
 use DataMachineEvents\Core\DateTimeParser;
+use DataMachineEvents\Core\Event_Post_Type;
 use function DataMachineEvents\Core\data_machine_events_is_gated_ticket_url;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -121,7 +122,7 @@ class DisplayVars {
 
 		return array(
 			'formatted_time_display' => $formatted_time_display,
-			'venue_name'             => self::decode_unicode( $event_data['venue'] ?? '' ),
+			'venue_name'             => Event_Post_Type::venue_display_name( $post_id, self::decode_unicode( $event_data['venue'] ?? '' ) ),
 			'performer_name'         => self::decode_unicode( $event_data['performer'] ?? '' ),
 			'iso_start_date'         => $iso_start_date,
 			'show_performer'         => false,
