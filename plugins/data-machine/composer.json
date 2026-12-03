@@ -5,7 +5,7 @@
 	"require": {
 		"php": ">=8.3",
 		"wordpress/agents-api": "^0.20.0",
-		"woocommerce/action-scheduler": "^3.9",
+		"woocommerce/action-scheduler": "^4.2",
 		"automattic/blocks-engine-php-transformer": "^0.52.29"
 	},
 	"autoload": {
