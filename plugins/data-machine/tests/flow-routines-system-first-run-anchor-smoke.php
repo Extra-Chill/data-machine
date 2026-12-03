@@ -491,7 +491,7 @@ namespace {
 			++$canceled_provisional;
 		}
 	}
-	smoke_assert( 1 === $canceled_provisional, 'the bridge provisional (staggered) action was cancelled' );
+	smoke_assert( 0 === $canceled_provisional, 'no provisional (staggered) action is stored then cancelled' );
 
 	$plain_pending = smoke_pending( $plain_id );
 	smoke_assert( 1 === count( $plain_pending ), 'unanchored schedule has one pending action' );

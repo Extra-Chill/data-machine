@@ -21,11 +21,9 @@
  *
  * First-run anchors: a system schedule may declare `first_run_callback` /
  * `first_run_arg` (e.g. `strtotime` / `'next thursday 15:00 UTC'`). The
- * Agents API routine contract has no first-run timestamp arg, so the anchor
- * is applied here, and only when the bridge has just minted a fresh chain
- * (first registration, re-enable, or recurrence change). An unchanged
- * routine is never re-anchored, so a relative anchor that drifts with the
- * clock never counts as a schedule change. See {@see anchor_first_run()}.
+ * resolved timestamp is passed as the routine's `first_run`; the backend
+ * applies it only when it starts a new chain, so a relative anchor that
+ * drifts with the clock never counts as a schedule change.
  *
  * @package DataMachine\Engine\Scheduling
  * @since   1.0.0
@@ -501,18 +499,11 @@ final class FlowRoutines {
 				continue;
 			}
 
-			$anchor = isset( $args['interval'] ) ? self::system_first_run_anchor( $schedule ) : null;
-			$before = null === $anchor ? null : self::current_generation( $routine_id );
-
-			$registered = self::register_routine_logged(
+			self::register_routine_logged(
 				$routine_id,
 				$args,
 				array( 'schedule_id' => $schedule_id )
 			);
-
-			if ( $registered && null !== $anchor ) {
-				self::anchor_first_run( $routine_id, (int) $args['interval'], $anchor, $before, $schedule_id );
-			}
 		}
 	}
 
@@ -568,97 +559,6 @@ final class FlowRoutines {
 	private static function current_generation( string $routine_id ): ?string {
 		$backend = WP_Agent_Routine_Registry::backend();
 		return null === $backend ? null : $backend->current_generation( $routine_id );
-	}
-
-	/**
-	 * Move a freshly minted routine chain's first run to its declared anchor.
-	 *
-	 * Runs only when registration just minted a new chain, i.e. the backend's
-	 * generation changed across the `register()` call. An unchanged routine
-	 * keeps its generation, so this is a read-only no-op on every ordinary
-	 * boot. That keeps a drifting relative anchor such as
-	 * `'next thursday 15:00 UTC'` from rescheduling the routine per request.
-	 *
-	 * The anchored recurring action is stored first, then the bridge's
-	 * provisional recurring action is cancelled. Action Scheduler ids only
-	 * increase, so the anchored action sits above the routine's generation
-	 * watermark and passes the bridge's fence. The bridge's pending-action
-	 * cache is refreshed afterwards so a later `register()` in the same
-	 * request sees the anchored chain as matching.
-	 *
-	 * @param string      $routine_id  Routine id.
-	 * @param int         $interval    Recurrence interval in seconds.
-	 * @param int         $anchor      First-run timestamp.
-	 * @param string|null $before      Generation observed before registration.
-	 * @param string      $schedule_id System schedule id (logging).
-	 */
-	private static function anchor_first_run( string $routine_id, int $interval, int $anchor, ?string $before, string $schedule_id ): void {
-		$backend = WP_Agent_Routine_Registry::backend();
-		if ( ! $backend instanceof WP_Agent_Routine_Action_Scheduler_Bridge || ! function_exists( 'as_schedule_recurring_action' ) ) {
-			return;
-		}
-
-		$after = $backend->current_generation( $routine_id );
-		if ( null === $after || $after === $before ) {
-			return; // Unchanged chain: never re-anchor.
-		}
-
-		$provisional = array();
-		foreach ( $backend->pending_by_routine()[ $routine_id ] ?? array() as $action_id ) {
-			if ( self::is_recurring_action( (int) $action_id ) ) {
-				$provisional[] = (int) $action_id;
-			}
-		}
-
-		$anchored_id = (int) as_schedule_recurring_action(
-			$anchor,
-			$interval,
-			WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK,
-			array( 'routine_id' => $routine_id ),
-			WP_Agent_Routine_Action_Scheduler_Bridge::GROUP
-		);
-		if ( $anchored_id <= 0 ) {
-			return; // Keep the provisional chain rather than leave none.
-		}
-
-		foreach ( $provisional as $action_id ) {
-			if ( $action_id !== $anchored_id ) {
-				$backend->cancel( $action_id );
-			}
-		}
-
-		// Refresh the bridge's request-scoped pending cache.
-		$backend->pending_by_routine();
-
-		do_action(
-			'datamachine_log',
-			'info',
-			'Anchored system routine first run',
-			array(
-				'schedule_id' => $schedule_id,
-				'routine_id'  => $routine_id,
-				'first_run'   => gmdate( 'c', $anchor ),
-				'interval'    => $interval,
-			)
-		);
-	}
-
-	/**
-	 * Whether a stored Action Scheduler action has a recurring schedule.
-	 *
-	 * @param int $action_id Action id.
-	 */
-	private static function is_recurring_action( int $action_id ): bool {
-		if ( $action_id <= 0 || ! class_exists( '\ActionScheduler_Store' ) ) {
-			return false;
-		}
-
-		try {
-			return \ActionScheduler_Store::instance()->fetch_action( (string) $action_id )->get_schedule()->is_recurring();
-		} catch ( \Throwable $error ) {
-			unset( $error );
-			return false;
-		}
 	}
 
 	/**
@@ -963,6 +863,10 @@ final class FlowRoutines {
 		}
 
 		$args['interval'] = $seconds;
+		$first_run        = self::system_first_run_anchor( $schedule );
+		if ( null !== $first_run ) {
+			$args['first_run'] = $first_run;
+		}
 		return $args;
 	}
 
