@@ -124,18 +124,18 @@ if ( ! function_exists( 'update_option' ) ) {
 	}
 }
 
+require_once __DIR__ . '/agents-api-loader.php';
+datamachine_tests_require_agents_api();
 require_once dirname( __DIR__ ) . '/vendor/autoload.php';
 
 use DataMachine\Engine\AI\System\SystemTaskPromptRegistry;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
-use DataMachine\Api\System\System;
+use DataMachine\Abilities\SystemTaskAbilities;
 use DataMachine\Engine\Bundle\AgentBundleManifest;
 use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleArrayAdapter;
 use DataMachine\Engine\Bundle\AgentBundleUpgradePlanner;
 use DataMachine\Engine\Bundle\AuthRef;
-use DataMachine\Engine\Bundle\AuthRefResolver;
-use DataMachine\Engine\Bundle\AuthRefResolverInterface;
 use DataMachine\Engine\Bundle\BundleSchema;
 use DataMachine\Engine\Bundle\BundleValidationException;
 use DataMachine\Engine\Bundle\PromptArtifact;
@@ -184,37 +184,6 @@ final class FixturePromptTask extends SystemTask {
 	}
 	public function exposeResolvePrompt( string $key ): string {
 		return $this->resolvePrompt( $key );
-	}
-}
-
-final class FixtureAuthRefResolver implements AuthRefResolverInterface {
-
-	/**
-	 * @return array{resolved:bool,ref:string,provider:string,account:string,config?:array,warning?:string}
-	 */
-	public function resolve( AuthRef $ref, array $context = array() ): array {
-		unset( $context );
-		if ( 'github:automattic' !== $ref->ref() ) {
-			return array(
-				'resolved' => false,
-				'ref'      => $ref->ref(),
-				'provider' => $ref->provider(),
-				'account'  => $ref->account(),
-				'warning'  => 'Fixture resolver skipped ref.',
-			);
-		}
-
-		return array(
-			'resolved' => true,
-			'ref'      => $ref->ref(),
-			'provider' => $ref->provider(),
-			'account'  => $ref->account(),
-			'config'   => array(
-				'account_id'   => 42,
-				'access_token' => 'should-not-export',
-				'app_secret'   => 'should-not-export',
-			),
-		);
 	}
 }
 
@@ -302,32 +271,20 @@ add_filter(
 	1
 );
 
-$prompt_list_response = System::get_prompts( new WP_REST_Request() );
-if ( $prompt_list_response instanceof WP_REST_Response ) {
-	$prompt_list_response = $prompt_list_response->get_data();
-}
-/** @var array{data: array<int,array<string,mixed>>} $prompt_list_response */
-$prompt_row           = $prompt_list_response['data'][0] ?? array();
-prompt_artifact_assert_equals( 'REST prompt list exposes artifact ID', 'system-task:fixture_generation:generate', $prompt_row['artifact_id'] ?? null );
-prompt_artifact_assert_equals( 'REST prompt list exposes artifact version', '2026.04.28', $prompt_row['artifact_version'] ?? null );
-prompt_artifact_assert_equals( 'REST prompt list exposes filtered effective source', 'filter', $prompt_row['effective_source'] ?? null );
-prompt_artifact_assert_equals( 'REST prompt list hash matches effective content', hash( 'sha256', 'Filtered artifact prompt.' ), $prompt_row['effective_hash'] ?? null );
+$prompt_list_response = SystemTaskAbilities::listPrompts();
+$prompt_row           = $prompt_list_response['prompts'][0] ?? array();
+prompt_artifact_assert_equals( 'prompt list ability exposes artifact ID', 'system-task:fixture_generation:generate', $prompt_row['artifact_id'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability exposes artifact version', '2026.04.28', $prompt_row['artifact_version'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability exposes filtered effective source', 'filter', $prompt_row['effective_source'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability hash matches effective content', hash( 'sha256', 'Filtered artifact prompt.' ), $prompt_row['effective_hash'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability exposes artifact source path', 'system-tasks/fixture_generation/generate.md', $prompt_row['artifact_source_path'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability exposes default artifact hash', hash( 'sha256', 'Write about {{topic}}.' ), $prompt_row['artifact_hash'] ?? null );
 
-$prompt_detail_request = new WP_REST_Request();
-if ( method_exists( $prompt_detail_request, 'set_param' ) ) {
-	$prompt_detail_request->set_param( 'task_type', 'fixture_generation' );
-	$prompt_detail_request->set_param( 'prompt_key', 'generate' );
-} else {
-	$prompt_detail_request = new WP_REST_Request( array( 'task_type' => 'fixture_generation', 'prompt_key' => 'generate' ) );
-}
-$prompt_detail_response = System::get_prompt( $prompt_detail_request );
-if ( $prompt_detail_response instanceof WP_REST_Response ) {
-	$prompt_detail_response = $prompt_detail_response->get_data();
-}
-/** @var array{data: array<string,mixed>} $prompt_detail_response */
-$prompt_detail          = $prompt_detail_response['data'];
-prompt_artifact_assert_equals( 'REST prompt detail exposes artifact source path', 'system-tasks/fixture_generation/generate.md', $prompt_detail['artifact_source_path'] ?? null );
-prompt_artifact_assert_equals( 'REST prompt detail exposes default artifact hash', hash( 'sha256', 'Write about {{topic}}.' ), $prompt_detail['artifact_hash'] ?? null );
+$set_result = SystemTaskAbilities::setPrompt( array( 'task_type' => 'fixture_generation', 'prompt_key' => 'generate', 'prompt' => 'Saved {{topic}}.' ) );
+prompt_artifact_assert( 'set prompt ability saves an override', is_array( $set_result ) && 'Saved {{topic}}.' === ( $set_result['override'] ?? null ) );
+$reset_result = SystemTaskAbilities::resetPrompt( array( 'task_type' => 'fixture_generation', 'prompt_key' => 'generate' ) );
+prompt_artifact_assert( 'reset prompt ability returns the default', is_array( $reset_result ) && 'Write about {{topic}}.' === ( $reset_result['default'] ?? null ) );
+prompt_artifact_assert( 'set prompt ability rejects unknown prompt keys', SystemTaskAbilities::setPrompt( array( 'task_type' => 'fixture_generation', 'prompt_key' => 'missing', 'prompt' => 'x' ) ) instanceof WP_Error );
 
 $bundle_prompt_files = SystemTaskPromptRegistry::bundle_prompt_files();
 $prompt_payload      = $bundle_prompt_files['system-tasks/fixture_generation/generate.json'] ?? array();
@@ -379,7 +336,7 @@ prompt_artifact_assert_equals( 'local override changes current artifact hash det
 prompt_artifact_assert( 'local override is detectable before bundle apply', SystemTaskPromptRegistry::has_local_override_for_artifact( $target_prompt ) );
 SystemTask::setPromptOverride( 'fixture_generation', 'generate', '' );
 
-echo "\n[3] Auth refs validate, resolve, and strip secrets\n";
+echo "\n[3] Auth refs validate and strip secrets\n";
 $auth_ref = AuthRef::from_string(
 	'github:automattic',
 	array(
@@ -398,25 +355,6 @@ try {
 	$threw = str_contains( $e->getMessage(), 'provider:account' );
 }
 prompt_artifact_assert( 'malformed auth refs fail clearly', $threw );
-
-add_filter(
-	'datamachine_auth_ref_resolvers',
-	static function ( array $resolvers, array $context = array() ): array {
-		unset( $context );
-		$resolvers[] = new FixtureAuthRefResolver();
-		return $resolvers;
-	},
-	10,
-	2
-);
-$resolution = AuthRefResolver::resolve( $auth_ref );
-prompt_artifact_assert( 'registered resolver can resolve auth ref', true === $resolution['resolved'] );
-prompt_artifact_assert_equals( 'resolver preserves ref identity', 'github:automattic', $resolution['ref'] );
-prompt_artifact_assert_equals( 'non-secret config survives resolution', 42, $resolution['config']['account_id'] ?? null );
-prompt_artifact_assert( 'secret config keys are stripped from resolution', ! array_key_exists( 'access_token', $resolution['config'] ?? array() ) && ! array_key_exists( 'app_secret', $resolution['config'] ?? array() ) );
-
-$unresolved = AuthRefResolver::resolve( 'slack:a8c' );
-prompt_artifact_assert( 'unresolved refs return warning envelope, not failure', false === $unresolved['resolved'] && ! empty( $unresolved['warning'] ) );
 
 echo "\n=== Results ===\n";
 echo "Passed: {$passes}\n";

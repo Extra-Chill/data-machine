@@ -67,65 +67,6 @@ $steps['step_type'] = [
 ];
 ```
 
-### `datamachine_get_oauth1_handler`
-
-**Purpose**: Service discovery for OAuth 1.0a handler
-
-**Parameters**:
-
-- `$handler` (OAuth1Handler|null) - Current handler instance
-
-**Return**: OAuth1Handler instance
-
-**Location**: `/inc/Core/OAuth/OAuth1Handler.php`
-
-**Usage Example**:
-
-```php
-$oauth1 = apply_filters('datamachine_get_oauth1_handler', null);
-$request_token = $oauth1->get_request_token($url, $key, $secret, $callback, 'twitter');
-$auth_url = $oauth1->get_authorization_url($authorize_url, $oauth_token, 'twitter');
-$result = $oauth1->handle_callback('twitter', $access_url, $key, $secret, $account_fn);
-```
-
-**Methods**:
-
-- `get_request_token()` - Obtain OAuth request token (step 1)
-- `get_authorization_url()` - Build authorization URL (step 2)
-- `handle_callback()` - Complete OAuth flow (step 3)
-
-**Providers**: Twitter
-
-### `datamachine_get_oauth2_handler`
-
-**Purpose**: Service discovery for OAuth 2.0 handler
-
-**Parameters**:
-
-- `$handler` (OAuth2Handler|null) - Current handler instance
-
-**Return**: OAuth2Handler instance
-
-**Location**: `/inc/Core/OAuth/OAuth2Handler.php`
-
-**Usage Example**:
-
-```php
-$oauth2 = apply_filters('datamachine_get_oauth2_handler', null);
-$state = $oauth2->create_state('provider_key');
-$auth_url = $oauth2->get_authorization_url($base_url, $params);
-$result = $oauth2->handle_callback($provider_key, $token_url, $token_params, $account_fn);
-```
-
-**Methods**:
-
-- `create_state()` - Generate OAuth state nonce
-- `verify_state()` - Verify OAuth state nonce
-- `get_authorization_url()` - Build authorization URL
-- `handle_callback()` - Complete OAuth flow with token exchange
-
-**Providers**: Reddit, Facebook, Threads, Google Sheets
-
 ## Handler Registration (via HandlerRegistrationTrait @since v0.2.2)
 
 Modern handler registration uses **HandlerRegistrationTrait** which automatically registers with all required filters.
@@ -413,8 +354,8 @@ through the same lane.
 > `PendingActionHelper::stage()` to stage a pending invocation and register
 > your apply callback on `datamachine_pending_action_handlers`. The
 > `ResolvePendingActionAbility` (canonical ability slug
-> `agents/resolve-pending-action`, REST route
-> `POST /datamachine/v1/actions/resolve`, CLI
+> `agents/resolve-pending-action`, REST via
+> `POST /wp-abilities/v1/abilities/agents/resolve-pending-action/run`, CLI
 > `wp datamachine pending-actions accept|reject`) finalizes every kind.
 
 ### `datamachine_pending_action_handlers`
@@ -437,14 +378,12 @@ $handlers['my_kind'] = array(
 ```
 
 - Optional `can_resolve( $payload, $decision, $user_id, $context )` receives the
-  stored payload, `accepted` or `rejected`, the current WordPress user ID, and
-  resolver context. It must return exactly `true`; `WP_Error` or any other
-  return value denies resolution. `$context` carries transport metadata
-  such as `resolution_transport` (`signed_url`, `cli`, etc.) and the resolver
-  audit identifier (`$context['resolver']`). The resolver forwards the supplied
-  context; it does not populate every transport itself. Signed-token resolution
-  sets `signed_url` after token verification. Do not accept an untrusted caller's
-  transport label as proof of a verified token. For a registered callable handler,
+  stored payload, `accepted` or `rejected`, the actor's WordPress user ID (zero
+  for a signed-link bearer), and resolver context. It must return exactly `true`;
+  `WP_Error` or any other return value denies resolution. The resolver sets
+  `$context['resolver']` from the actor and sets `resolution_transport` to
+  `signed_url` or `cli` only when authenticated provenance establishes that
+  transport. Other caller context is not provenance. For a registered callable handler,
   the permission callback runs for either decision, after scope and grant checks.
   Omitting it adds no kind-specific permission check; it does **not** bypass
   those earlier checks.
@@ -465,8 +404,8 @@ Source: `plugins/data-machine/inc/Engine/AI/Actions/ResolvePendingActionAbility.
 `plugins/data-machine/inc/Engine/AI/Actions/PendingActionAuthorizationReceipt.php`
 (`validate()`, `consume()`), and
 `plugins/data-machine/inc/Engine/AI/Actions/SignPendingActionResolutionAbility.php`
-(`resolve_token()`). The CLI transport is set in
-`plugins/data-machine/inc/Cli/Commands/PendingActionsCommand.php`.
+(`resolve_token()`). WP-CLI resolution uses a principal for the user selected
+with `--user`.
 
 See [Pending Actions: staging and authorization](../../core-system/pending-actions.md#staging-and-authorization)
 for `PendingActionHelper::stage()` arguments and return shape, receipt binding
@@ -518,11 +457,6 @@ the final content in the post type's canonical format.
 user resolution. Use this to notify users, log audit trails, or mirror the
 payload into a visible queue.
 
-### `datamachine_pending_action_stored`
-
-**Purpose**: Fires after `PendingActionStore` successfully persists a pending
-action. Receives `WP_Agent_Pending_Action $action`.
-
 ### `datamachine_pending_action_resolved`
 
 **Purpose**: Fires after a staged action is accepted or rejected. Receives the
@@ -541,98 +475,6 @@ Receives `WP_Agent_Pending_Action $action`.
 `ActionPolicyResolver` has consulted deny lists, per-agent overrides, tool
 declarations, and mode presets.
 
-## Pipeline Operations Filters
-
-### `datamachine_create_pipeline`
-
-**Purpose**: Create new pipeline
-
-**Abilities Integration**: Handled by `datamachine/create-pipeline` ability.
-
-**Parameters**:
-
-- `$pipeline_id` (null) - Placeholder for return value
-- `$data` (array) - Pipeline creation data
-
-**Return**: Integer pipeline ID or false
-
-**Data Structure**:
-
-```php
-$data = [
-    'pipeline_name' => 'Pipeline Name',
-    'pipeline_config' => $config_array
-];
-```
-
-**Usage**:
-
-```php
-// Abilities API
-$ability = wp_get_ability( 'datamachine/create-pipeline' );
-$result = $ability->execute( [ 'pipeline_name' => 'Pipeline Name', 'options' => $options ] );
-
-// Filter Hook (for extensibility)
-$pipeline_id = apply_filters('datamachine_create_pipeline', null, $data);
-```
-
-### `datamachine_create_flow`
-
-**Purpose**: Create new flow instance
-
-**Abilities Integration**: Handled by `datamachine/create-flow` ability.
-
-**Parameters**:
-
-- `$flow_id` (null) - Placeholder for return value
-- `$data` (array) - Flow creation data
-
-**Return**: Integer flow ID or false
-
-**Usage**:
-
-```php
-// Abilities API
-$ability = wp_get_ability( 'datamachine/create-flow' );
-$result = $ability->execute( [ 'pipeline_id' => $pipeline_id, 'flow_name' => 'Flow Name' ] );
-
-// Filter Hook (for extensibility)
-$flow_id = apply_filters('datamachine_create_flow', null, $data);
-```
-
-### `datamachine_get_pipelines`
-
-**Purpose**: Retrieve pipeline data
-
-**Parameters**:
-
-- `$pipelines` (array) - Empty array for return data
-- `$pipeline_id` (int|null) - Specific pipeline ID or null for all
-
-**Return**: Array of pipeline data
-
-### `datamachine_get_flow_config`
-
-**Purpose**: Get flow configuration
-
-**Parameters**:
-
-- `$config` (array) - Empty array for return data
-- `$flow_id` (int) - Flow ID
-
-**Return**: Array of flow configuration
-
-### `datamachine_get_flow_step_config`
-
-**Purpose**: Get specific flow step configuration
-
-**Parameters**:
-
-- `$config` (array) - Empty array for return data
-- `$flow_step_id` (string) - Composite flow step ID
-
-**Return**: Array containing flow step configuration
-
 ## Authentication Filters
 
 ### `datamachine_auth_providers`
@@ -650,28 +492,6 @@ $flow_id = apply_filters('datamachine_create_flow', null, $data);
 ```php
 $providers['provider_slug'] = new AuthProviderClass();
 ```
-
-### `datamachine_retrieve_oauth_account`
-
-**Purpose**: Get stored OAuth account data
-
-**Parameters**:
-
-- `$account` (array) - Empty array for return data
-- `$handler` (string) - Handler slug
-
-**Return**: Array of account information
-
-### `datamachine_oauth_callback`
-
-**Purpose**: Generate OAuth authorization URL
-
-**Parameters**:
-
-- `$url` (string) - Empty string for return data
-- `$provider` (string) - Provider slug
-
-**Return**: OAuth authorization URL string
 
 ## Configuration Filters
 
@@ -834,31 +654,6 @@ $matches = apply_filters('datamachine_keyword_search_match', true, $content, 'wo
 - **Comma Separated**: Supports multiple keywords separated by commas
 - **Empty Filter**: Returns true when no search term provided (match all)
 
-### `datamachine_data_packet`
-
-**Purpose**: Centralized data packet creation with standardized structure
-
-**Parameters**:
-
-- `$data` (array) - Current data packet array
-- `$packet_data` (array) - Packet data to add
-- `$flow_step_id` (string) - Flow step identifier
-- `$step_type` (string) - Step type
-
-**Return**: Array with new packet added to front
-
-**Usage**:
-
-```php
-$data = apply_filters('datamachine_data_packet', $data, $packet_data, $flow_step_id, $step_type);
-```
-
-**Features**:
-
-- **Standardized Structure**: Ensures type and timestamp fields are present
-- **Preserves All Fields**: Merges packet_data while adding missing structure
-- **Front Addition**: Uses `array_unshift()` to add new packets to the beginning
-
 ## Data Processing Filters
 
 ### `datamachine_should_reprocess_item`
@@ -939,7 +734,7 @@ add_filter( 'datamachine_should_reprocess_item', function ( $skip, $ctx ) {
 **Cascade Order**:
 
 1. Extension strategies registered on this filter (sorted by `priority`, lowest first).
-2. Core `published_post_source_url` match (exact source URL via `PostIdentityIndex`).
+2. Core `published_post_source_url` match (exact source URL post meta lookup).
 3. Core `published_post` title match (similarity engine).
 4. Core `queue_item` Jaccard match (only when `scope` includes `queue`).
 
@@ -1009,7 +804,7 @@ class EventDuplicateStrategy {
             return null;
         }
 
-        // ... domain-specific lookup against PostIdentityIndex ...
+        // ... domain-specific lookup (e.g. indexed post meta) ...
         $post_id = $this->lookup( $title, $venue, $date );
 
         if ( ! $post_id ) {
@@ -1030,15 +825,9 @@ class EventDuplicateStrategy {
 }
 ```
 
-**Working with `PostIdentityIndex`**:
+**Identity lookups**:
 
-Core ships `DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex` — an indexed lookup table (post_id, source_url, title_hash, event-related columns) used by the core source-URL strategy. Extensions have three options:
-
-1. **Use the index** for lookups (indexed columns → fast). Safe for reading. See `EventDuplicateStrategy::findByTicketUrl()` for a canonical example.
-2. **Write to the index** via the same writers core uses (e.g., `EventIdentityWriter::syncIdentityRow()` in `data-machine-events`). Recommended when your extension owns a custom post type and wants fast identity lookups.
-3. **Maintain your own lookup** (e.g., an existing indexed column on `wp_posts` like `post_name` + `post_parent`). Valid for cases where the identity index would be redundant.
-
-There is no requirement to use `PostIdentityIndex` — the filter accepts any callback. Choose based on what's already indexed for your post type.
+Core does not ship a shared identity index. Strategies own their lookups — post meta queries, an existing indexed column on `wp_posts`, or a table the extension maintains for its own post type. The filter accepts any callback; choose based on what's already indexed for your post type.
 
 **Stability**:
 
@@ -1049,18 +838,6 @@ This filter, the strategy definition shape, the callback signature, and the retu
 - Source: `inc/Abilities/DuplicateCheck/DuplicateCheckAbility.php::getStrategies()`
 - Canonical consumer: the event duplicate strategy in the `data-machine-events` extension plugin
 - Ability docs: [datamachine/check-duplicate](../../ai-tools/) in ai-tools reference
-
-## Files Repository Filters
-
-### `datamachine_files_repository`
-
-**Purpose**: Access files repository service
-
-**Parameters**:
-
-- `$repositories` (array) - Empty array for repository services
-
-**Return**: Array with 'files' key containing repository instance
 
 ## Directive System Filters
 
@@ -1136,19 +913,6 @@ add_filter( 'datamachine_directives_enabled', '__return_false' );
 ```
 
 Use this for eval or training runs that need to guarantee Data Machine contributes no hidden system-message context. Returning `false` suppresses every registered directive before per-agent policy resolution and before any directive class `get_outputs()` method is called.
-
-## Navigation Filters
-
-### `datamachine_get_next_flow_step_id`
-
-**Purpose**: Find next step in flow execution sequence
-
-**Parameters**:
-
-- `$next_id` (null) - Placeholder for return value
-- `$current_flow_step_id` (string) - Current step ID
-
-**Return**: String next flow step ID or null if last step
 
 ## Agent Bundle Filters
 

@@ -87,27 +87,17 @@ class EventIdentity {
 		// 1. Source claim, including linked identities and the merge winner.
 		$source_claim = $config['source_claim'] ?? null;
 		if ( false !== $source_claim ) {
-			$claim_id = is_callable( $source_claim )
-				? call_user_func( $source_claim, $source_identity )
-				: EventUpsert::findExistingEventBySourceIdentity( $source_identity );
-			if ( is_wp_error( $claim_id ) ) {
-				$result['error'] = $claim_id;
+			$claim = self::sourceClaim( $source_identity, is_callable( $source_claim ) ? $source_claim : null );
+			if ( $claim['error'] instanceof \WP_Error ) {
+				$result['error'] = $claim['error'];
 				return $result;
 			}
-			$claim_id = (int) $claim_id;
-			if ( $claim_id > 0 ) {
-				$result['post_id']  = $claim_id;
-				$result['strategy'] = 'source_identity';
-				if ( 'trash' === get_post_status( $claim_id ) ) {
-					// A source merged into another canonical event resolves to the
-					// winner; ordinary trash keeps the claim so re-import restores it.
-					$winner_id = EventMergeHelper::resolveMergedWinner( $claim_id );
-					if ( $winner_id > 0 ) {
-						$result['post_id']     = $winner_id;
-						$result['strategy']    = 'merged_winner';
-						$result['merged_from'] = $claim_id;
-						return $result;
-					}
+			if ( $claim['post_id'] > 0 ) {
+				$result['post_id']     = $claim['post_id'];
+				$result['strategy']    = $claim['strategy'];
+				$result['merged_from'] = $claim['merged_from'];
+				if ( 'merged_winner' === $claim['strategy'] ) {
+					return $result;
 				}
 			}
 		}
@@ -161,6 +151,10 @@ class EventIdentity {
 				'venue_term_id' => $result['venue_term_id'],
 				'source'        => (string) ( $event['source'] ?? '' ),
 				'festival'      => $engine->get( 'festival' ) ?? $event['festival'] ?? '',
+				'performer'     => $engine->get( 'performer' ) ?? $event['performer'] ?? '',
+				'artist'        => $event['artist'] ?? $engine->get( 'artist' ) ?? '',
+				'headliner'     => $engine->get( 'headliner' ) ?? $event['headliner'] ?? '',
+				'room'          => $engine->get( 'room' ) ?? $event['room'] ?? $event['_event_room'] ?? '',
 			)
 		);
 		if ( is_wp_error( $duplicate ) ) {
@@ -172,6 +166,56 @@ class EventIdentity {
 		$result['strategy'] = $duplicate['strategy'];
 		$result['match']    = $duplicate['match'];
 		$result['reason']   = (string) ( $duplicate['reason'] ?? '' );
+
+		return $result;
+	}
+
+	/**
+	 * Resolve only the source claim (step 1 of resolve()), never the venue.
+	 *
+	 * Callers that only need "does this stable source identity already claim
+	 * an event?" (fetch-phase source identity) use this instead of resolve()
+	 * so they never pay for venue identity resolution (#4117). Semantics match
+	 * resolve(): linked identities count, a claimant merged into another event
+	 * resolves to the merge winner, and ordinary trash keeps the claim.
+	 *
+	 * @param string        $source_identity Source identity hash (see sourceIdentity()).
+	 * @param callable|null $source_claim    Optional `fn( string ): int|\WP_Error` lookup override.
+	 * @return array{post_id:int, strategy:string, merged_from:int, error:?\WP_Error}
+	 */
+	public static function sourceClaim( string $source_identity, ?callable $source_claim = null ): array {
+		$result = array(
+			'post_id'     => 0,
+			'strategy'    => '',
+			'merged_from' => 0,
+			'error'       => null,
+		);
+
+		$claim_id = null !== $source_claim
+			? call_user_func( $source_claim, $source_identity )
+			: EventUpsert::findExistingEventBySourceIdentity( $source_identity );
+		if ( is_wp_error( $claim_id ) ) {
+			$result['error'] = $claim_id;
+			return $result;
+		}
+
+		$claim_id = (int) $claim_id;
+		if ( $claim_id <= 0 ) {
+			return $result;
+		}
+
+		$result['post_id']  = $claim_id;
+		$result['strategy'] = 'source_identity';
+		if ( 'trash' === get_post_status( $claim_id ) ) {
+			// A source merged into another canonical event resolves to the
+			// winner; ordinary trash keeps the claim so re-import restores it.
+			$winner_id = EventMergeHelper::resolveMergedWinner( $claim_id );
+			if ( $winner_id > 0 ) {
+				$result['post_id']     = $winner_id;
+				$result['strategy']    = 'merged_winner';
+				$result['merged_from'] = $claim_id;
+			}
+		}
 
 		return $result;
 	}

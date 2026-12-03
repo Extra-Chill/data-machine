@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.36.0] - 2026-12-02
+
+### Changed
+- remaining abilities return WP_Error on failure
+
+## [0.35.0] - 2026-12-02
+
+### Changed
+- abilities return a payload or WP_Error
+
+## [0.34.0] - 2026-12-02
+
+### Changed
+- prune zero-consumer and test-only datamachine hooks
+
+## [0.33.0] - 2026-12-01
+
+### Changed
+- retire datamachine/v1 execute, analytics and users routes
+
+## [0.32.0] - 2026-11-28
+
+### Added
+- GitHub files fetch handler
+
+## [0.31.1] - 2026-11-28
+
+### Fixed
+- translate or reject generic CLI flags for aggregate_report
+
+## [0.31.0] - 2026-11-26
+
+### Added
+- add daily impact_revenue_refresh system task
+
 ## [0.30.0] - 2026-11-25
 
 ### Added

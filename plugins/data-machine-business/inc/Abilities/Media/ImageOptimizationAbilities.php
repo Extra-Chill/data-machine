@@ -265,9 +265,9 @@ class ImageOptimizationAbilities {
 	 * a system task (compression + optional WebP generation).
 	 *
 	 * @param array $input Ability input.
-	 * @return array Scheduling result.
+	 * @return array|\WP_Error Scheduling result.
 	 */
-	public static function optimizeImages( array $input = array() ): array {
+	public static function optimizeImages( array $input = array() ): array|\WP_Error {
 		$attachment_id  = absint( $input['attachment_id'] ?? 0 );
 		$size_threshold = absint( $input['size_threshold'] ?? self::DEFAULT_SIZE_THRESHOLD );
 		$quality        = absint( $input['quality'] ?? self::DEFAULT_QUALITY );
@@ -286,8 +286,8 @@ class ImageOptimizationAbilities {
 			$attachment_ids[] = $attachment_id;
 			$scanned_count    = 1;
 		} else {
-			$offset        = 0;
-			$scan_complete = false;
+			$offset         = 0;
+			$scan_complete  = false;
 			$eligible_count = 0;
 
 			while ( $eligible_count < $limit ) {
@@ -394,12 +394,10 @@ class ImageOptimizationAbilities {
 		);
 
 		if ( false === $batch ) {
-			return array_merge( array(
-				'success'      => false,
+			return new \WP_Error( 'image_optimization_schedule_failed', 'Failed to schedule optimization batch.', array_merge( $scan_coverage, array(
+				'status'       => 503,
 				'queued_count' => 0,
-				'message'      => 'Failed to schedule optimization batch.',
-				'error'        => 'Task batch scheduling failed.',
-			), $scan_coverage );
+			) ) );
 		}
 
 		return array_merge( array(

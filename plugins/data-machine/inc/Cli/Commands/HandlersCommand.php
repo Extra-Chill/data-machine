@@ -11,6 +11,7 @@
 namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Abilities\HandlerAbilities;
 
@@ -59,27 +60,23 @@ class HandlersCommand extends BaseCommand {
 		$handler_slug = $assoc_args['handler'] ?? null;
 		$format       = $assoc_args['format'] ?? 'table';
 
-		$ability = new HandlerAbilities();
-		$result  = $ability->executeGetHandlers(
+		$result = AbilityRunner::execute(
+			'datamachine/get-handlers',
 			array(
 				'step_type'    => $step_type,
 				'handler_slug' => $handler_slug,
 			)
 		);
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
 
 		if ( $handler_slug ) {
-			$settings_class = $ability->getSettingsClass( $handler_slug );
+			$settings_class = ( new HandlerAbilities() )->getSettingsClass( $handler_slug );
 			if ( isset( $result['handlers'][ $handler_slug ] ) ) {
 				$result['handlers'][ $handler_slug ]['settings_class'] = $settings_class ? get_class( $settings_class ) : '';
 			}
 		}
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get handlers.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -141,18 +138,23 @@ class HandlersCommand extends BaseCommand {
 			return;
 		}
 
-		$ability = new HandlerAbilities();
-		$result  = $ability->executeValidateHandler(
+		$result = AbilityRunner::execute(
+			'datamachine/validate-handler',
 			array(
 				'handler_slug' => $slug,
 				'step_type'    => $step_type,
 			)
 		);
 
-		if ( $result['valid'] ) {
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+
+		if ( ! empty( $result['valid'] ) ) {
 			WP_CLI::success( sprintf( 'Handler "%s" is valid.', $slug ) );
 		} else {
-			WP_CLI::error( $result['error'] ?? sprintf( 'Handler "%s" is not valid.', $slug ) );
+			WP_CLI::error( $result['error'] ?? 'Validation failed.' );
 		}
 	}
 
@@ -189,19 +191,10 @@ class HandlersCommand extends BaseCommand {
 			return;
 		}
 
-		$ability = new HandlerAbilities();
-		$result  = $ability->executeGetHandlerConfigFields(
-			array(
-				'handler_slug' => $slug,
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/get-handler-config-fields', array( 'handler_slug' => $slug ) );
+
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get config fields.' );
 			return;
 		}
 
@@ -259,15 +252,10 @@ class HandlersCommand extends BaseCommand {
 		$slug   = $args[0] ?? null;
 		$format = $assoc_args['format'] ?? 'json';
 
-		$ability = new HandlerAbilities();
-		$result  = $ability->executeGetHandlerSiteDefaults(
-			array(
-				'handler_slug' => $slug,
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/get-handler-site-defaults', array( 'handler_slug' => $slug ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get handler defaults.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 

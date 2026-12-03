@@ -44,7 +44,7 @@ add_filter('datamachine_handlers', function($handlers) {
 
 ### Handler Implementation
 
-Handlers implement `handle_tool_call()` for AI-driven execution via core REST endpoints:
+Handlers implement `handle_tool_call()` for AI-driven execution through the core engine:
 
 ```php
 namespace DMRecipes\Handler;
@@ -52,7 +52,7 @@ namespace DMRecipes\Handler;
 class RecipeHandler {
     /**
      * Handle recipe publishing via AI tool call
-     * Automatically invoked by /datamachine/v1/execute endpoint
+     * Automatically invoked by the engine when the flow runs
      */
     public function handle_tool_call(array $parameters, array $tool_def = []): array {
         $job_id = $parameters['job_id'] ?? null;
@@ -84,15 +84,16 @@ class RecipeHandler {
 }
 ```
 
-### Core REST Endpoint Integration
+### Core Ability Integration
 
-**Handler automatically uses**:
+**Flows run through the `datamachine/run-flow` ability**:
 ```
-POST /datamachine/v1/execute
+POST /wp-abilities/v1/abilities/datamachine/run-flow/run
+{ "input": { "flow_id": 42 } }
 ```
 
 **Flow execution**:
-1. User triggers flow via admin or REST API
+1. User triggers flow via admin, CLI (`wp datamachine flows run`), schedule, or the `datamachine/run-flow` ability
 2. Data Machine Engine calls handler's `handle_tool_call()` method
 3. Handler returns success/failure response
 4. Engine processes next step or completes flow
@@ -228,7 +229,7 @@ register_rest_route('datamachine/v1', '/pipelines', [
 ]);
 ```
 
-### User-Scoped Endpoints (Planned for Data Machine Theme)
+### User-Scoped Endpoints
 
 **Use For**: User dashboards, personal preferences, user-specific data
 
@@ -238,9 +239,9 @@ register_rest_route('datamachine/v1', '/pipelines', [
 }
 ```
 
-**Example**:
+**Example** (in your extension's own namespace):
 ```php
-register_rest_route('datamachine/v1', '/users/me', [
+register_rest_route('my-extension/v1', '/users/me', [
     'methods' => 'GET',
     'callback' => [self::class, 'get_current_user_preferences'],
     'permission_callback' => function() {
@@ -288,7 +289,7 @@ add_filter('datamachine_handlers', function($handlers) {
 class RecipeHandler {
     public function handle_tool_call(array $parameters, array $tool_def = []): array {
         // Recipe publishing logic
-        // Integrates with /datamachine/v1/execute automatically
+        // Invoked by the engine when the flow runs
         return ['success' => true, 'data' => ['id' => $post_id]];
     }
 }
@@ -296,7 +297,7 @@ class RecipeHandler {
 
 **Integration Flow**:
 1. User creates Data Machine flow with Recipe handler
-2. Flow execution triggers via `/datamachine/v1/execute`
+2. Flow execution triggers via the `datamachine/run-flow` ability (admin Run now, schedule, or CLI)
 3. Engine calls `RecipeHandler::handle_tool_call()`
 4. Recipe published to WordPress
 5. Flow continues to next step
@@ -366,13 +367,13 @@ class SemanticAnalysisHandler {
     public function handle_tool_call(array $parameters, array $tool_def = []): array {
         // AI-powered semantic analysis
         // Updates existing WordPress content
-        // Uses /datamachine/v1/execute endpoint
+        // Invoked by the engine through the datamachine/run-flow ability
         return ['success' => true, 'data' => ['analyzed' => true]];
     }
 }
 ```
 
-**Integration**: Automatically uses core REST API - no custom endpoints needed
+**Integration**: Automatically uses core abilities - no custom endpoints needed
 
 ## Extension Best Practices
 
@@ -457,7 +458,7 @@ When adding REST endpoints, update documentation:
 
 DM MyExtension uses Data Machine core REST endpoints via filter-based handler registration.
 
-Handler integrates with `/datamachine/v1/execute` automatically through the `datamachine_handlers` filter pattern.
+Handler runs inside core flows (`datamachine/run-flow`) automatically through the `datamachine_handlers` filter pattern.
 ```
 
 **Extension README**:

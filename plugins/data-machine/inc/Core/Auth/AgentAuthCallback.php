@@ -70,38 +70,6 @@ class AgentAuthCallback {
 				),
 			)
 		);
-
-		// Retrieve stored token for a remote site + agent (authenticated).
-		register_rest_route(
-			'datamachine/v1',
-			'/agent/auth/tokens',
-			array(
-				'methods'             => \WP_REST_Server::READABLE,
-				'callback'            => array( $this, 'list_external_tokens' ),
-				'permission_callback' => function () {
-					return current_user_can( 'manage_options' );
-				},
-			)
-		);
-
-		// Get a specific external token by key (authenticated).
-		register_rest_route(
-			'datamachine/v1',
-			'/agent/auth/tokens/(?P<key>[a-zA-Z0-9._\-/]+)',
-			array(
-				'methods'             => \WP_REST_Server::READABLE,
-				'callback'            => array( $this, 'get_external_token' ),
-				'permission_callback' => function () {
-					return current_user_can( 'manage_options' );
-				},
-				'args'                => array(
-					'key' => array(
-						'required' => true,
-						'type'     => 'string',
-					),
-				),
-			)
-		);
 	}
 
 	/**
@@ -160,53 +128,6 @@ class AgentAuthCallback {
 			)
 		);
 		exit;
-	}
-
-	/**
-	 * List all stored external tokens (metadata only — never expose raw tokens via REST).
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 * @return \WP_REST_Response
-	 */
-	// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- REST callback signature receives the request by contract.
-	public function list_external_tokens( \WP_REST_Request $request ): \WP_REST_Response {
-		$tokens = get_option( self::OPTION_KEY, array() );
-		$result = array();
-
-		foreach ( $tokens as $key => $data ) {
-			$result[] = array(
-				'key'         => $key,
-				'remote_site' => $data['remote_site'] ?? '',
-				'agent_slug'  => $data['agent_slug'] ?? '',
-				'agent_id'    => $data['agent_id'] ?? 0,
-				'received_at' => $data['received_at'] ?? '',
-				'has_token'   => ! empty( $data['token'] ),
-			);
-		}
-
-		return rest_ensure_response( $result );
-	}
-
-	/**
-	 * Get a specific external token by storage key.
-	 *
-	 * Returns the actual token value — admin-only.
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 * @return \WP_REST_Response
-	 */
-	public function get_external_token( \WP_REST_Request $request ): \WP_REST_Response {
-		$key    = sanitize_text_field( $request->get_param( 'key' ) );
-		$tokens = get_option( self::OPTION_KEY, array() );
-
-		if ( ! isset( $tokens[ $key ] ) ) {
-			return new \WP_REST_Response(
-				array( 'error' => 'Token not found for key: ' . $key ),
-				404
-			);
-		}
-
-		return rest_ensure_response( $tokens[ $key ] );
 	}
 
 	/**

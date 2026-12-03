@@ -224,14 +224,14 @@ class PosterTemplate implements TemplateInterface {
 	private const HEADER_LOGO_MAX_SHARE = 0.6;
 
 	/** Share of spare vertical space placed above the content block. */
-	private const SLACK_ABOVE = 0.4;
+	private const SPARE_ABOVE = 0.4;
 
 	/**
 	 * Share of spare vertical space placed above the hero portrait content
 	 * block: half, so the content is vertically centered between the top
 	 * margin and the QR card instead of leaving one large dead band.
 	 */
-	private const HERO_SLACK_ABOVE = 0.5;
+	private const HERO_SPARE_ABOVE = 0.5;
 
 	/**
 	 * Field keys whose content was omitted during the last render() so the
@@ -1174,11 +1174,11 @@ class PosterTemplate implements TemplateInterface {
 	public static function plan_hero_layout( int $height, int $margin, int $content_height, int $banner_height, int $card_height, int $min_gap ): array {
 		$card_top   = $height - $margin - $card_height;
 		$banner_top = $card_top - ( $banner_height > 0 ? $min_gap + $banner_height : 0 );
-		$slack      = $banner_top - $min_gap - ( $margin + $content_height );
-		$top        = $margin + ( $slack > 0 ? (int) floor( $slack * self::HERO_SLACK_ABOVE ) : 0 );
+		$spare      = $banner_top - $min_gap - ( $margin + $content_height );
+		$top        = $margin + ( $spare > 0 ? (int) floor( $spare * self::HERO_SPARE_ABOVE ) : 0 );
 
 		return array(
-			'fits'           => $slack >= 0,
+			'fits'           => $spare >= 0,
 			'content_top'    => $top,
 			'content_bottom' => $top + $content_height,
 			'banner_top'     => $banner_top,
@@ -1963,11 +1963,11 @@ class PosterTemplate implements TemplateInterface {
 	 */
 	public static function plan_layout( int $height, int $margin, int $content_height, int $banner_height, int $footer_height, int $min_gap ): array {
 		$banner_top = $height - $margin - $footer_height - $banner_height;
-		$slack      = $banner_top - $min_gap - ( $margin + $content_height );
-		$top        = $margin + ( $slack > 0 ? (int) floor( $slack * self::SLACK_ABOVE ) : 0 );
+		$spare      = $banner_top - $min_gap - ( $margin + $content_height );
+		$top        = $margin + ( $spare > 0 ? (int) floor( $spare * self::SPARE_ABOVE ) : 0 );
 
 		return array(
-			'fits'           => $slack >= 0,
+			'fits'           => $spare >= 0,
 			'content_top'    => $top,
 			'content_bottom' => $top + $content_height,
 			'banner_top'     => $banner_top,

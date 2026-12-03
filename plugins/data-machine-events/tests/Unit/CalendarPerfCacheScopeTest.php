@@ -7,21 +7,11 @@ use DataMachineEvents\Blocks\Calendar\Cache\CacheInvalidator;
 use DataMachineEvents\Core\EventDatesTable;
 
 class CalendarPerfCacheScopeTest extends WP_UnitTestCase {
-	private string $bucket = '2026-10-01 10';
-
-	public function clock(): string {
-		return $this->bucket;
-	}
 
 	public function setUp(): void {
 		parent::setUp();
 		EventDatesTable::create_table();
-		add_filter( 'datamachine_calendar_past_time_bucket', array( $this, 'clock' ) );
-	}
-
-	public function tearDown(): void {
-		remove_filter( 'datamachine_calendar_past_time_bucket', array( $this, 'clock' ) );
-		parent::tearDown();
+		update_option( 'timezone_string', 'UTC' );
 	}
 
 	private function event( bool $past ): int {
@@ -50,7 +40,7 @@ class CalendarPerfCacheScopeTest extends WP_UnitTestCase {
 		$full = CalendarCache::generate_full_response_key( array( 'past' => true ) );
 		CalendarCache::set( $key, array( 'old' ), CalendarCache::TTL_DATES );
 		CalendarCache::set_full_response( $full, array( 'old' ), CalendarCache::TTL_FULL_PAST );
-		$this->bucket = '2026-10-01 11';
+		update_option( 'timezone_string', 'Etc/GMT+5' );
 		$next         = CalendarCache::generate_key( array( 'show_past' => true ), 'dates' );
 		$next_full    = CalendarCache::generate_full_response_key( array( 'past' => true ) );
 		$this->assertNotSame( $key, $next );
@@ -135,7 +125,7 @@ class CalendarPerfCacheScopeTest extends WP_UnitTestCase {
 				array( 'post_id' => $id )
 			);
 			$this->assertSame( 1, $counts()['calendar_perf_kind'][ $term ] );
-			$this->bucket = '2026-10-01 11';
+			update_option( 'timezone_string', 'Etc/GMT+5' );
 			$this->assertEmpty( $counts() );
 		} finally {
 			unregister_taxonomy( 'calendar_perf_kind' );
@@ -146,7 +136,7 @@ class CalendarPerfCacheScopeTest extends WP_UnitTestCase {
 		$params       = array( 'date_start' => '2090-01-01' );
 		$key          = CalendarCache::generate_key( $params, 'dates' );
 		$full         = CalendarCache::generate_full_response_key( $params );
-		$this->bucket = '2026-10-01 11';
+		update_option( 'timezone_string', 'Etc/GMT+5' );
 		$this->assertSame( $key, CalendarCache::generate_key( $params, 'dates' ) );
 		$this->assertSame( $full, CalendarCache::generate_full_response_key( $params ) );
 	}

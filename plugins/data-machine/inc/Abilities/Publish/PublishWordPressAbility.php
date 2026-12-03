@@ -13,6 +13,7 @@ namespace DataMachine\Abilities\Publish;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Content\ContentFormat;
 use DataMachine\Core\SourceDate;
+use DataMachine\Core\WordPress\MediaLibraryImporter;
 use DataMachine\Core\WordPress\PostTracking;
 use DataMachine\Core\WordPress\WordPressPublishHelper;
 use DataMachine\Core\WordPress\WordPressSettingsResolver;
@@ -38,7 +39,7 @@ class PublishWordPressAbility {
 				'datamachine/publish-wordpress',
 				array(
 					'label'               => __( 'Publish WordPress Post', 'data-machine' ),
-					'description'         => __( 'Create WordPress posts with taxonomy assignment and featured images', 'data-machine' ),
+					'description'         => __( 'Pipeline publish handler: create WordPress posts with taxonomy assignment and featured images. Operator-only because it accepts server filesystem paths (featured_image_path) and pipeline job IDs. Non-pipeline callers (chat, agents, editorial tools) should use datamachine/upsert-post, which carries object-level capability checks.', 'data-machine' ),
 					'category'            => 'datamachine-publishing',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -134,6 +135,13 @@ class PublishWordPressAbility {
 
 	/**
 	 * Permission callback for ability.
+	 *
+	 * Intentionally gated on can_manage(): this is the pipeline publish
+	 * handler, and its input accepts `featured_image_path` (a server
+	 * filesystem path) and `job_id` (pipeline job linkage). Neither carries
+	 * object-level capability checks, so it must not be opened to editorial
+	 * roles. Non-pipeline callers should use datamachine/upsert-post, which
+	 * enforces per-post and per-taxonomy WordPress capabilities.
 	 *
 	 * @return bool True if user has permission.
 	 */
@@ -490,30 +498,11 @@ class PublishWordPressAbility {
 	 * Attach image to post as featured image.
 	 */
 	private function attachImageToPost( int $post_id, string $image_path ): ?int {
-		if ( ! file_exists( $image_path ) ) {
-			return null;
-		}
-
-		$file_type       = wp_check_filetype( basename( $image_path ), null );
-		$attachment_args = array(
-			'post_mime_type' => $file_type['type'],
-			'post_title'     => sanitize_file_name( basename( $image_path ) ),
-			'post_content'   => '',
-			'post_status'    => 'inherit',
-		);
-
-		$attachment_id = wp_insert_attachment( $attachment_args, $image_path, $post_id );
-
+		$attachment_id = MediaLibraryImporter::sideloadLocalFile( $image_path, $post_id );
 		if ( is_wp_error( $attachment_id ) ) {
 			return null;
 		}
 
-		require_once ABSPATH . 'wp-admin/includes/image.php';
-		$metadata = wp_generate_attachment_metadata( $attachment_id, $image_path );
-		wp_update_attachment_metadata( $attachment_id, $metadata );
-
-		set_post_thumbnail( $post_id, $attachment_id );
-
-		return $attachment_id;
+		return set_post_thumbnail( $post_id, $attachment_id ) ? $attachment_id : null;
 	}
 }

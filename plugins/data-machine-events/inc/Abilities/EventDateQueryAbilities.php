@@ -33,6 +33,7 @@ class EventDateQueryAbilities {
 	private const CAPTURE_COUNT_QUERY_VAR     = '_data_machine_events_capture_count_sql';
 	private const CAPTURE_AGGREGATE_QUERY_VAR = '_data_machine_events_capture_aggregate_sql';
 	private const SEARCH_TERMS_QUERY_VAR      = '_data_machine_events_search_terms';
+	private const SEARCH_TERMS_ONLY_VAR       = '_data_machine_events_search_terms_only';
 	private const MAX_PUBLIC_RESULTS          = 100;
 	private const DEFAULT_PUBLIC_RESULTS      = 50;
 	private const TAXONOMY_CANDIDATE_BATCH    = 100;
@@ -368,15 +369,24 @@ class EventDateQueryAbilities {
 			$query_args['post__not_in'] = $exclude;
 		}
 
-		$search_tt_ids = array();
-		if ( ! empty( $search ) ) {
+		$search_tt_ids      = array();
+		$fallback_search_tt = is_array( $input['search_term_taxonomy_ids'] ?? null )
+			? array_values( array_unique( array_filter( array_map( 'absint', $input['search_term_taxonomy_ids'] ) ) ) )
+			: array();
+		$exact_search_tt    = array();
+		if ( '' !== $search ) {
 			$query_args['s'] = $search;
 
-			// Venue, artist, location (and other event term) names match too.
-			$search_tt_ids = EventSearchTerms::matchingTermTaxonomyIds( (string) $search );
-			if ( ! empty( $search_tt_ids ) ) {
-				$query_args[ self::SEARCH_TERMS_QUERY_VAR ] = $search_tt_ids;
+			if ( ! empty( $fallback_search_tt ) ) {
+				// Zero-result search fallback: match these terms instead of the text.
+				$search_tt_ids                             = $fallback_search_tt;
+				$query_args[ self::SEARCH_TERMS_ONLY_VAR ] = true;
+			} else {
+				// Venue, artist, location (and other event term) names match too.
+				$exact_search_tt = array_values( array_filter( array_map( 'absint', (array) ( $input['exact_search_term_taxonomy_ids'] ?? array() ) ) ) );
+				$search_tt_ids   = array_values( array_unique( array_merge( EventSearchTerms::matchingTermTaxonomyIds( (string) $search ), $exact_search_tt ) ) );
 			}
+			$query_args[ self::SEARCH_TERMS_QUERY_VAR ] = $search_tt_ids;
 		}
 
 		if ( ! empty( $meta_query ) ) {
@@ -443,7 +453,7 @@ class EventDateQueryAbilities {
 		}
 		global $wpdb;
 		if ( $window_query_args === $query_args && self::supportsIndexedWindowQuery()
-			&& ! $capture_sql && 'publish' === $status && empty( $search ) && empty( $meta_query )
+			&& ! $capture_sql && 'publish' === $status && '' === $search && empty( $meta_query )
 			&& '' === $date_match && '' !== $date_start && '' !== $date_end
 			&& in_array( $fields, array( 'ids', 'all' ), true )
 			&& ! $this->hasCustomizedMatchingQuery( $input ) ) {
@@ -464,7 +474,8 @@ class EventDateQueryAbilities {
 			$order,
 			$status,
 			! empty( $input[ self::CAPTURE_COUNT_QUERY_VAR ] ),
-			is_array( $input[ self::CAPTURE_AGGREGATE_QUERY_VAR ] ?? null ) ? $input[ self::CAPTURE_AGGREGATE_QUERY_VAR ] : array()
+			is_array( $input[ self::CAPTURE_AGGREGATE_QUERY_VAR ] ?? null ) ? $input[ self::CAPTURE_AGGREGATE_QUERY_VAR ] : array(),
+			! empty( $input['rank_exact_search'] ) ? $exact_search_tt : array()
 		);
 		add_filter( 'posts_clauses', $clauses_filter );
 		$filters[] = $clauses_filter;
@@ -473,13 +484,17 @@ class EventDateQueryAbilities {
 			global $wpdb;
 
 			$tt_ids = $query->get( self::SEARCH_TERMS_QUERY_VAR );
-			if ( empty( $tt_ids ) || ! is_array( $tt_ids ) || ! is_string( $search_sql ) ) {
+			if ( ! is_array( $tt_ids ) || ! is_string( $search_sql ) ) {
 				return $search_sql;
 			}
 
-			return EventSearchTerms::widenSearchSql( $search_sql, $tt_ids, $wpdb->posts, $wpdb->term_relationships );
+			if ( $query->get( self::SEARCH_TERMS_ONLY_VAR ) ) {
+				return EventSearchTerms::restrictSearchSql( $search_sql, $tt_ids, $wpdb->posts, $wpdb->term_relationships );
+			}
+
+			return EventSearchTerms::widenSearchSql( $search_sql, $tt_ids, $wpdb->posts, $wpdb->term_relationships, trim( (string) $query->get( 's' ) ) );
 		};
-		if ( ! empty( $search_tt_ids ) ) {
+		if ( ! empty( $search ) ) {
 			add_filter( 'posts_search', $search_filter, 10, 2 );
 		}
 
@@ -554,15 +569,7 @@ class EventDateQueryAbilities {
 	 */
 	public static function supportsIndexedWindowQuery(): bool {
 		global $wpdb;
-		if ( true !== $wpdb->is_mysql || ! ( $wpdb->dbh instanceof \mysqli ) || defined( 'SQLITE_DB_DROPIN_VERSION' ) ) {
-			return false;
-		}
-		foreach ( array( 'DB_ENGINE', 'DATABASE_TYPE' ) as $constant ) {
-			if ( defined( $constant ) && 'sqlite' === strtolower( (string) constant( $constant ) ) ) {
-				return false;
-			}
-		}
-		return true;
+		return true === $wpdb->is_mysql && $wpdb->dbh instanceof \mysqli && ! defined( 'SQLITE_DB_DROPIN_VERSION' ) && ! \DataMachine\Core\Database\BaseRepository::is_sqlite();
 	}
 
 	/**
@@ -650,7 +657,7 @@ class EventDateQueryAbilities {
 			&& empty( $input['date_match'] )
 			&& empty( $input['days_ahead'] )
 			&& empty( $input['time_scope'] )
-			&& empty( $input['search'] )
+			&& '' === ( $input['search'] ?? '' )
 			&& empty( $input['geo'] )
 			&& empty( $input['meta_query'] )
 			&& empty( $input[ self::CAPTURE_IDS_QUERY_VAR ] )
@@ -919,9 +926,7 @@ class EventDateQueryAbilities {
 
 		$input = $this->applyVenueTierConstraint( $input );
 
-		$db_engine     = defined( 'DB_ENGINE' ) ? strtolower( (string) constant( 'DB_ENGINE' ) ) : '';
-		$database_type = defined( 'DATABASE_TYPE' ) ? strtolower( (string) constant( 'DATABASE_TYPE' ) ) : '';
-		$taxonomies    = array_values(
+		$taxonomies = array_values(
 			array_unique(
 				array_filter(
 					array_map( 'sanitize_key', $taxonomies ),
@@ -930,12 +935,11 @@ class EventDateQueryAbilities {
 			)
 		);
 		if (
-			'sqlite' === $db_engine
-			|| 'sqlite' === $database_type
+			\DataMachine\Core\Database\BaseRepository::is_sqlite()
 			|| true !== $wpdb->is_mysql
 			|| empty( $taxonomies )
 			|| 'publish' !== ( $input['status'] ?? 'publish' )
-			|| ! empty( $input['search'] )
+			|| '' !== ( $input['search'] ?? '' )
 			|| ! empty( $input['geo'] )
 			|| ! empty( $input['exclude'] )
 			|| ! empty( $input['meta_query'] )
@@ -1164,17 +1168,14 @@ class EventDateQueryAbilities {
 	private function buildSelectiveTaxonomyAggregateSql( array $input, string $start_expression, string $end_expression ): string {
 		global $wpdb;
 
-		$db_engine     = defined( 'DB_ENGINE' ) ? strtolower( (string) constant( 'DB_ENGINE' ) ) : '';
-		$database_type = defined( 'DATABASE_TYPE' ) ? strtolower( (string) constant( 'DATABASE_TYPE' ) ) : '';
-		$tax_filters   = is_array( $input['tax_filters'] ?? null ) ? $input['tax_filters'] : array();
+		$tax_filters = is_array( $input['tax_filters'] ?? null ) ? $input['tax_filters'] : array();
 		if (
-			'sqlite' === $db_engine
-			|| 'sqlite' === $database_type
+			\DataMachine\Core\Database\BaseRepository::is_sqlite()
 			|| true !== $wpdb->is_mysql
 			|| 1 !== count( $tax_filters )
 			|| empty( reset( $tax_filters ) )
 			|| 'publish' !== ( $input['status'] ?? 'publish' )
-			|| ! empty( $input['search'] )
+			|| '' !== ( $input['search'] ?? '' )
 			|| ! empty( $input['geo'] )
 			|| ! empty( $input['exclude'] )
 			|| ! empty( $input['meta_query'] )
@@ -1382,6 +1383,7 @@ class EventDateQueryAbilities {
 	 * @param mixed  $status     Requested WordPress post status.
 	 * @param bool   $count_sql  Whether clauses are building a direct count.
 	 * @param array  $aggregate  Optional trusted date aggregate expressions.
+	 * @param int[]  $rank_terms Exact term_taxonomy_ids to rank before other hits.
 	 * @return callable The posts_clauses filter callback.
 	 */
 	private function buildDateClauses(
@@ -1395,9 +1397,10 @@ class EventDateQueryAbilities {
 		string $order,
 		$status,
 		bool $count_sql,
-		array $aggregate = array()
+		array $aggregate = array(),
+		array $rank_terms = array()
 	): callable {
-		return function ( $clauses ) use ( $scope, $date_start, $date_end, $date_match, $days_ahead, $time_start, $time_end, $order, $status, $count_sql, $aggregate ) {
+		return function ( $clauses ) use ( $scope, $date_start, $date_end, $date_match, $days_ahead, $time_start, $time_end, $order, $status, $count_sql, $aggregate, $rank_terms ) {
 			global $wpdb;
 			$table = EventDatesTable::table_name();
 
@@ -1475,6 +1478,10 @@ class EventDateQueryAbilities {
 			// candidates because MySQL chose a different equal-value row order.
 			if ( '' !== $order ) {
 				$clauses['orderby'] = "ed.start_datetime {$order}, {$wpdb->posts}.ID {$order}";
+				if ( ! empty( $rank_terms ) ) {
+					$ids                = implode( ',', $rank_terms );
+					$clauses['orderby'] = "({$wpdb->posts}.ID IN ( SELECT object_id FROM {$wpdb->term_relationships} WHERE term_taxonomy_id IN ({$ids}) )) DESC, " . $clauses['orderby'];
+				}
 			}
 
 			return $clauses;

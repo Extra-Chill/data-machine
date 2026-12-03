@@ -236,7 +236,7 @@ class EventOwnership {
 	 * @return bool
 	 */
 	public static function isActingHuman(): bool {
-		if ( self::inPipelineWrite() || get_current_user_id() <= 0 || wp_doing_cron() || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+		if ( self::inPipelineWrite() || get_current_user_id() <= 0 || wp_doing_cron() || \DataMachine\Core\Bootstrap\RuntimeEnvironment::is_wp_cli() ) {
 			return false;
 		}
 

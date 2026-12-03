@@ -84,7 +84,8 @@ if ( ! function_exists( 'add_filter' ) ) {
 }
 
 
-require_once dirname( __DIR__ ) . '/vendor/wordpress/agents-api/agents-api.php';
+require_once __DIR__ . '/agents-api-loader.php';
+datamachine_tests_require_agents_api();
 require_once dirname( __DIR__ ) . '/inc/Core/Workspace/WordPressWorkspaceScope.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/Actions/PendingActionObservers.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/Actions/PendingActionStore.php';
@@ -124,7 +125,6 @@ datamachine_pending_store_assert( 0 === PendingActionStore::expire_due_actions()
 
 $event_hooks = array_map( static fn( array $event ): string => (string) ( $event['hook'] ?? '' ), $GLOBALS['__pending_action_unavailable_events'] );
 datamachine_pending_store_assert( in_array( '_doing_it_wrong', $event_hooks, true ), 'missing durable storage emits a developer warning', $failures, $passes );
-datamachine_pending_store_assert( in_array( 'datamachine_pending_action_store_unavailable', $event_hooks, true ), 'missing durable storage emits an operator diagnostic action', $failures, $passes );
 
 if ( ! empty( $failures ) ) {
 	echo "\nFailures:\n";

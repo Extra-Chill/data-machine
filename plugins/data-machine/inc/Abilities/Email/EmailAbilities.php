@@ -13,13 +13,14 @@
 
 namespace DataMachine\Abilities\Email;
 
-use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Core\Email\MailboxTransport;
 
 defined( 'ABSPATH' ) || exit;
 
 class EmailAbilities {
+
+	use EmailAbilitiesPermissions;
 
 	private static bool $registered = false;
 	private ?array $activeMailbox   = null;
@@ -38,6 +39,7 @@ class EmailAbilities {
 			// Reply to an email.
 			$this->registerAbility(
 				'datamachine/email-reply',
+				'checkReplyPermission',
 				array(
 					'label'            => __( 'Reply to Email', 'data-machine' ),
 					'description'      => __( 'Send a reply to an email, maintaining thread headers', 'data-machine' ),
@@ -82,6 +84,7 @@ class EmailAbilities {
 			// Delete an email via IMAP.
 			$this->registerAbility(
 				'datamachine/email-delete',
+				'checkDeletePermission',
 				array(
 					'label'            => __( 'Delete Email', 'data-machine' ),
 					'description'      => __( 'Delete (expunge) an email by UID from the IMAP server', 'data-machine' ),
@@ -100,6 +103,7 @@ class EmailAbilities {
 			// Move an email to a different folder.
 			$this->registerAbility(
 				'datamachine/email-move',
+				'checkMovePermission',
 				array(
 					'label'            => __( 'Move Email', 'data-machine' ),
 					'description'      => __( 'Move an email to a different IMAP folder', 'data-machine' ),
@@ -122,6 +126,7 @@ class EmailAbilities {
 			// Flag/unflag an email.
 			$this->registerAbility(
 				'datamachine/email-flag',
+				'checkFlagPermission',
 				array(
 					'label'            => __( 'Flag Email', 'data-machine' ),
 					'description'      => __( 'Set or clear IMAP flags on an email (Seen, Flagged, etc.)', 'data-machine' ),
@@ -149,6 +154,7 @@ class EmailAbilities {
 			// Batch move: search → move all matches.
 			$this->registerAbility(
 				'datamachine/email-batch-move',
+				'checkBatchMovePermission',
 				array(
 					'label'            => __( 'Batch Move Emails', 'data-machine' ),
 					'description'      => __( 'Move all emails matching a search to a destination folder', 'data-machine' ),
@@ -175,6 +181,7 @@ class EmailAbilities {
 			// Batch flag: search → flag/unflag all matches.
 			$this->registerAbility(
 				'datamachine/email-batch-flag',
+				'checkBatchFlagPermission',
 				array(
 					'label'            => __( 'Batch Flag Emails', 'data-machine' ),
 					'description'      => __( 'Set or clear a flag on all emails matching a search', 'data-machine' ),
@@ -203,6 +210,7 @@ class EmailAbilities {
 			// Batch delete: search → delete all matches.
 			$this->registerAbility(
 				'datamachine/email-batch-delete',
+				'checkBatchDeletePermission',
 				array(
 					'label'            => __( 'Batch Delete Emails', 'data-machine' ),
 					'description'      => __( 'Delete all emails matching a search', 'data-machine' ),
@@ -222,6 +230,7 @@ class EmailAbilities {
 			// Unsubscribe from a mailing list.
 			$this->registerAbility(
 				'datamachine/email-unsubscribe',
+				'checkUnsubscribePermission',
 				array(
 					'label'            => __( 'Unsubscribe from Email', 'data-machine' ),
 					'description'      => __( 'Unsubscribe from a mailing list using List-Unsubscribe headers', 'data-machine' ),
@@ -240,6 +249,7 @@ class EmailAbilities {
 			// Batch unsubscribe from all matching senders.
 			$this->registerAbility(
 				'datamachine/email-batch-unsubscribe',
+				'checkBatchUnsubscribePermission',
 				array(
 					'label'            => __( 'Batch Unsubscribe', 'data-machine' ),
 					'description'      => __( 'Unsubscribe from all mailing lists matching a search', 'data-machine' ),
@@ -261,6 +271,7 @@ class EmailAbilities {
 			// Test IMAP connection.
 			$this->registerAbility(
 				'datamachine/email-test-connection',
+				'checkTestConnectionPermission',
 				array(
 					'label'            => __( 'Test Email Connection', 'data-machine' ),
 					'description'      => __( 'Test IMAP connection with stored credentials', 'data-machine' ),
@@ -326,12 +337,12 @@ class EmailAbilities {
 		);
 	}
 
-	/** Attach the shared permission and REST visibility contract to every email ability. */
-	private function registerAbility( string $name, array $definition ): void {
+	/** Attach operation-specific permissions and shared REST visibility. */
+	private function registerAbility( string $name, string $permission_callback, array $definition ): void {
 		wp_register_ability( $name, array_merge(
 			$definition,
 			array(
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, $permission_callback ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		) );
@@ -354,10 +365,6 @@ class EmailAbilities {
 			unset( $schema['properties']['error'] );
 		}
 		return $schema;
-	}
-
-	public function checkPermission(): bool {
-		return PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage();
 	}
 
 	private static function authRefProperty(): array {
@@ -402,7 +409,7 @@ class EmailAbilities {
 		}
 
 		$to = array_map( 'trim', explode( ',', $input['to'] ) );
-		$to = array_filter( $to, 'is_email' );
+		$to = array_filter( $to, static fn( string $email ): bool => false !== is_email( $email ) );
 
 		if ( empty( $to ) ) {
 			return new \WP_Error( 'invalid_email_recipient', 'No valid recipient address', array( 'status' => 400 ) );
@@ -578,7 +585,8 @@ class EmailAbilities {
 		if ( is_array( $folders ) ) {
 			$prefix = $this->buildMailboxString( $credentials['imap_host'], (int) ( $credentials['imap_port'] ?? 993 ), $credentials['imap_encryption'] ?? 'ssl', '' );
 			foreach ( $folders as $folder ) {
-				$folder_list[] = str_replace( $prefix, '', imap_utf7_decode( $folder ) );
+				$decoded_folder = imap_utf7_decode( $folder );
+				$folder_list[]  = str_replace( $prefix, '', false === $decoded_folder ? $folder : $decoded_folder );
 			}
 		}
 		$info['folders'] = $folder_list;
@@ -623,10 +631,11 @@ class EmailAbilities {
 		}
 
 		// Try One-Click POST first (RFC 8058).
+		$result = null;
 		if ( $parsed['has_one_click'] && ! empty( $parsed['urls'] ) ) {
 			$url    = $parsed['urls'][0];
 			$result = $this->executeOneClickUnsubscribe( $url );
-			if ( $result['success'] ) {
+			if ( ! is_wp_error( $result ) ) {
 				return $result;
 			}
 			// Fall through to other methods if POST failed.
@@ -636,7 +645,7 @@ class EmailAbilities {
 		if ( ! empty( $parsed['urls'] ) ) {
 			foreach ( $parsed['urls'] as $url ) {
 				$result = $this->executeUrlUnsubscribe( $url );
-				if ( $result['success'] ) {
+				if ( ! is_wp_error( $result ) ) {
 					return $result;
 				}
 			}
@@ -645,12 +654,12 @@ class EmailAbilities {
 		// Try mailto.
 		if ( ! empty( $parsed['mailto'] ) ) {
 			$result = $this->executeMailtoUnsubscribe( $parsed['mailto'] );
-			if ( $result['success'] ) {
+			if ( ! is_wp_error( $result ) ) {
 				return $result;
 			}
 		}
 
-		return new \WP_Error( 'email_unsubscribe_failed', 'All unsubscribe methods failed', array( 'status' => 400 ) );
+		return $result ?? new \WP_Error( 'email_unsubscribe_no_method', 'No usable unsubscribe method was found', array( 'status' => 400 ) );
 	}
 
 	/**
@@ -714,7 +723,7 @@ class EmailAbilities {
 
 			// Fetch unsubscribe headers.
 			$raw    = imap_fetchheader( $connection, $uid, FT_UID );
-			$parsed = $this->parseUnsubscribeHeaders( $raw );
+			$parsed = $this->parseUnsubscribeHeaders( false === $raw ? '' : $raw );
 
 			$to_process[] = array(
 				'uid'    => $uid,
@@ -734,10 +743,12 @@ class EmailAbilities {
 		foreach ( $to_process as $item ) {
 			$parsed = $item['parsed'];
 
-			if ( empty( $parsed['urls'] ) && empty( $parsed['mailto'] ) ) {
+			// Per-sender outcomes remain part of the batch success payload.
+			$has_method = ! empty( $parsed['urls'] ) || ! empty( $parsed['mailto'] );
+			if ( ! $has_method ) {
 				$results[] = array(
 					'sender'  => $item['sender'],
-					'success' => false,
+					'success' => $has_method,
 					'reason'  => 'no List-Unsubscribe header',
 				);
 				++$no_header;
@@ -752,16 +763,16 @@ class EmailAbilities {
 			}
 
 			// Fall back to URL.
-			if ( ( ! $result || ! $result['success'] ) && ! empty( $parsed['urls'] ) ) {
+			if ( ( ! $result || is_wp_error( $result ) ) && ! empty( $parsed['urls'] ) ) {
 				$result = $this->executeUrlUnsubscribe( $parsed['urls'][0] );
 			}
 
 			// Fall back to mailto.
-			if ( ( ! $result || ! $result['success'] ) && ! empty( $parsed['mailto'] ) ) {
+			if ( ( ! $result || is_wp_error( $result ) ) && ! empty( $parsed['mailto'] ) ) {
 				$result = $this->executeMailtoUnsubscribe( $parsed['mailto'] );
 			}
 
-			if ( $result && $result['success'] ) {
+			if ( $result && ! is_wp_error( $result ) ) {
 				$results[] = array(
 					'sender'  => $item['sender'],
 					'success' => true,
@@ -771,8 +782,8 @@ class EmailAbilities {
 			} else {
 				$results[] = array(
 					'sender'  => $item['sender'],
-					'success' => false,
-					'reason'  => $result['error'] ?? 'all methods failed',
+					'success' => null !== $result && ! is_wp_error( $result ),
+					'reason'  => is_wp_error( $result ) ? $result->get_error_message() : 'all methods failed',
 				);
 				++$failed;
 			}
@@ -860,7 +871,7 @@ class EmailAbilities {
 	/**
 	 * RFC 8058 One-Click unsubscribe via HTTP POST.
 	 */
-	private function executeOneClickUnsubscribe( string $url ): array {
+	private function executeOneClickUnsubscribe( string $url ): array|\WP_Error {
 		$response = wp_remote_post( $url, array(
 			'body'    => 'List-Unsubscribe=One-Click',
 			'headers' => array( 'Content-Type' => 'application/x-www-form-urlencoded' ),
@@ -868,10 +879,7 @@ class EmailAbilities {
 		) );
 
 		if ( is_wp_error( $response ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'POST failed: ' . $response->get_error_message(),
-			);
+			return new \WP_Error( 'email_unsubscribe_post_failed', 'POST failed: ' . $response->get_error_message(), array( 'status' => 502 ) );
 		}
 
 		$code = wp_remote_retrieve_response_code( $response );
@@ -885,26 +893,20 @@ class EmailAbilities {
 			);
 		}
 
-		return array(
-			'success' => false,
-			'error'   => 'One-Click POST returned HTTP ' . $code,
-		);
+		return new \WP_Error( 'email_unsubscribe_post_http_error', 'One-Click POST returned HTTP ' . $code, array( 'status' => 502 ) );
 	}
 
 	/**
 	 * Unsubscribe via URL (GET request).
 	 */
-	private function executeUrlUnsubscribe( string $url ): array {
+	private function executeUrlUnsubscribe( string $url ): array|\WP_Error {
 		$response = wp_remote_get( $url, array(
 			'timeout'   => 15,
 			'sslverify' => true,
 		) );
 
 		if ( is_wp_error( $response ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'GET failed: ' . $response->get_error_message(),
-			);
+			return new \WP_Error( 'email_unsubscribe_get_failed', 'GET failed: ' . $response->get_error_message(), array( 'status' => 502 ) );
 		}
 
 		$code = wp_remote_retrieve_response_code( $response );
@@ -917,25 +919,19 @@ class EmailAbilities {
 			);
 		}
 
-		return array(
-			'success' => false,
-			'error'   => 'URL request returned HTTP ' . $code,
-		);
+		return new \WP_Error( 'email_unsubscribe_get_http_error', 'URL request returned HTTP ' . $code, array( 'status' => 502 ) );
 	}
 
 	/**
 	 * Unsubscribe via mailto: — send an email.
 	 */
-	private function executeMailtoUnsubscribe( string $mailto_uri ): array {
+	private function executeMailtoUnsubscribe( string $mailto_uri ): array|\WP_Error {
 		// Parse mailto:address?subject=...
 		$parts   = wp_parse_url( $mailto_uri );
 		$address = str_replace( 'mailto:', '', $parts['path'] ?? '' );
 
 		if ( empty( $address ) || ! is_email( $address ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid mailto address: ' . $mailto_uri,
-			);
+			return new \WP_Error( 'email_unsubscribe_invalid_mailto', 'Invalid mailto address: ' . $mailto_uri, array( 'status' => 400 ) );
 		}
 
 		$subject = '';
@@ -943,7 +939,7 @@ class EmailAbilities {
 			parse_str( $parts['query'], $query );
 			$subject = $query['subject'] ?? 'unsubscribe';
 		}
-		if ( empty( $subject ) ) {
+		if ( ! is_string( $subject ) || '' === $subject ) {
 			$subject = 'unsubscribe';
 		}
 
@@ -964,10 +960,7 @@ class EmailAbilities {
 			);
 		}
 
-		return array(
-			'success' => false,
-			'error'   => 'Failed to send unsubscribe email',
-		);
+		return new \WP_Error( 'email_unsubscribe_mail_failed', 'Failed to send unsubscribe email', array( 'status' => 500 ) );
 	}
 
 	/**
@@ -1129,7 +1122,7 @@ class EmailAbilities {
 	 *
 	 * @param array  $input Input containing auth_ref and folder.
 	 * @param string|array $operation Required mailbox operation(s).
-	 * @return resource|\WP_Error IMAP connection or error.
+	 * @return \IMAP\Connection|\WP_Error IMAP connection or error.
 	 */
 	private function connect( array $input, string|array $operation ) {
 		if ( ! function_exists( 'imap_open' ) ) {
@@ -1162,7 +1155,7 @@ class EmailAbilities {
 	/**
 	 * Get the IMAP auth provider.
 	 *
-	 * @return \DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth|null
+	 * @return object|null The registered provider, if present.
 	 */
 	private function getAuthProvider(): ?object {
 		$providers = apply_filters( 'datamachine_auth_providers', array() );
@@ -1270,12 +1263,6 @@ class EmailAbilities {
 			$from = $host ? 'wordpress@' . $host : get_bloginfo( 'admin_email' );
 		}
 
-		/**
-		 * Filters the From address used when appending a copy to the Sent folder.
-		 *
-		 * @param string $from The derived From address.
-		 */
-		$from   = apply_filters( 'datamachine_email_sent_folder_from', $from );
 		$to_str = implode( ', ', $to );
 		$date   = gmdate( 'r' );
 

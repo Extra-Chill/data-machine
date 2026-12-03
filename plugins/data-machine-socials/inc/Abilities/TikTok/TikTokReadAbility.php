@@ -30,13 +30,6 @@ defined( 'ABSPATH' ) || exit;
  */
 class TikTokReadAbility extends AbstractSocialAbility {
 
-	/**
-	 * Whether the ability has been registered.
-	 *
-	 * @var bool
-	 */
-	protected static bool $registered = false;
-
 	const VIDEO_LIST_ENDPOINT = TikTokAuth::API_BASE . '/v2/video/list/';
 	const USER_INFO_ENDPOINT  = TikTokAuth::API_BASE . '/v2/user/info/';
 
@@ -191,26 +184,17 @@ class TikTokReadAbility extends AbstractSocialAbility {
 	 */
 	private static function parse_response( array $result, string $context ): array|\WP_Error {
 		if ( empty( $result['success'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => $context . ': ' . ( $result['error'] ?? 'HTTP request failed' ),
-			);
+			return new \WP_Error( 'tiktok_request_failed', $context . ': ' . ( $result['error'] ?? 'HTTP request failed' ), array( 'status' => 502 ) );
 		}
 
 		$decoded = json_decode( $result['data'], true );
 		if ( ! is_array( $decoded ) ) {
-			return array(
-				'success' => false,
-				'error'   => $context . ': invalid JSON response',
-			);
+			return new \WP_Error( 'tiktok_invalid_response', $context . ': invalid JSON response', array( 'status' => 502 ) );
 		}
 
 		$error = $decoded['error'] ?? array();
 		if ( isset( $error['code'] ) && 'ok' !== $error['code'] ) {
-			return array(
-				'success' => false,
-				'error'   => $error['message'] ?? $error['code'],
-			);
+			return new \WP_Error( 'tiktok_api_error', $error['message'] ?? $error['code'], array( 'status' => 502 ) );
 		}
 
 		return array(

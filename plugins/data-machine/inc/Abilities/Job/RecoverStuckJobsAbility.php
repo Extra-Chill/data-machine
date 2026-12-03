@@ -227,7 +227,7 @@ class RecoverStuckJobsAbility {
 		$apply_limit     = null === $job_id_scope ? $requested_limit : self::MAX_APPLY_LIMIT;
 		$recover_pathless_children = ! empty( $input['recover_pathless_children'] );
 		$recover_pending_orphans   = ! empty( $input['recover_pending_orphans'] );
-		$pending_grace_seconds     = $this->resolvePendingGraceSeconds( $input, $flow_id );
+		$pending_grace_seconds     = $this->resolvePendingGraceSeconds( $input );
 		$pending_limit             = isset( $input['pending_limit'] ) && is_numeric( $input['pending_limit'] ) ? max( 1, min( self::MAX_PENDING_ORPHANS_PER_RUN, (int) $input['pending_limit'] ) ) : self::MAX_PENDING_ORPHANS_PER_RUN;
 
 		$recovered      = 0;
@@ -268,18 +268,15 @@ class RecoverStuckJobsAbility {
 				'next_retry_at' => (string) ( $throttle['next_retry_at'] ?? '' ),
 			);
 			$retry_time    = strtotime( $ownership['next_retry_at'] );
-			$legacy_receipt = empty( $resume ) && 0 === $ownership['generation'];
-			$modern_receipt = 0 < $ownership['generation']
+			$valid_receipt = 0 < $ownership['generation']
 				&& 'scheduled' === (string) ( $resume['status'] ?? '' )
 				&& (int) ( $resume['action_id'] ?? 0 ) === $ownership['action_id']
 				&& (int) ( $resume['generation'] ?? 0 ) === $ownership['generation']
-				&& (string) ( $resume['flow_step_id'] ?? '' ) === $ownership['flow_step_id'];
-			$valid_receipt = $ownership['action_id'] > 0
+				&& (string) ( $resume['flow_step_id'] ?? '' ) === $ownership['flow_step_id']
+				&& $ownership['action_id'] > 0
 				&& '' !== $ownership['flow_step_id']
 				&& false !== $retry_time
-				&& $retry_time < time()
-				&& ( $modern_receipt || $legacy_receipt );
-			$ownership['legacy'] = $legacy_receipt;
+				&& $retry_time < time();
 			$action_evidence = $valid_receipt ? $this->getRecordedActionEvidence( $ownership['action_id'] ) : array(
 				'complete' => true,
 				'exists'   => false,
@@ -1120,22 +1117,15 @@ class RecoverStuckJobsAbility {
 	/**
 	 * Resolve the pending-orphan grace window in seconds.
 	 *
-	 * @param array<string,mixed> $input   Ability input.
-	 * @param int|null            $flow_id Optional flow scope.
+	 * @param array<string,mixed> $input Ability input.
 	 */
-	private function resolvePendingGraceSeconds( array $input, ?int $flow_id ): int {
+	private function resolvePendingGraceSeconds( array $input ): int {
 		$default = PendingJobRecoveryPolicy::DEFAULT_GRACE_SECONDS;
 		if ( isset( $input['pending_grace_minutes'] ) && is_numeric( $input['pending_grace_minutes'] ) ) {
 			$default = max( 1, (int) $input['pending_grace_minutes'] ) * MINUTE_IN_SECONDS;
 		}
 
-		/**
-		 * Filter the age before a pending job with no live scheduler action is recoverable.
-		 *
-		 * @param int      $seconds Grace window in seconds.
-		 * @param int|null $flow_id Optional flow scope.
-		 */
-		return max( MINUTE_IN_SECONDS, (int) apply_filters( 'datamachine_recover_stuck_pending_grace_seconds', $default, $flow_id ) );
+		return max( MINUTE_IN_SECONDS, $default );
 	}
 
 	/**

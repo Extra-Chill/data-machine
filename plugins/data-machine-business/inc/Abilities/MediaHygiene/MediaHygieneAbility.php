@@ -96,15 +96,12 @@ class MediaHygieneAbility {
 	 * Ability execute callback. Dispatches on action.
 	 *
 	 * @param array $input
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	public static function run( array $input ): array {
+	public static function run( array $input ): array|\WP_Error {
 		$action = sanitize_text_field( $input['action'] ?? '' );
 		if ( ! in_array( $action, self::VALID_ACTIONS, true ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid action. Must be one of: ' . implode( ', ', self::VALID_ACTIONS ),
-			);
+			return new \WP_Error( 'media_hygiene_invalid_action', 'Invalid action. Must be one of: ' . implode( ', ', self::VALID_ACTIONS ), array( 'status' => 400 ) );
 		}
 
 		$limit = isset( $input['limit'] ) ? max( 0, (int) $input['limit'] ) : self::DEFAULT_LIMIT;
@@ -122,10 +119,7 @@ class MediaHygieneAbility {
 			case 'delete-unused':
 				return self::delete_unused( $limit, $apply );
 			default:
-				return array(
-					'success' => false,
-					'error'   => 'Unhandled action.',
-				);
+				return new \WP_Error( 'media_hygiene_unhandled_action', 'Unhandled action.', array( 'status' => 500 ) );
 		}
 	}
 
@@ -209,9 +203,9 @@ class MediaHygieneAbility {
 	 *
 	 * @param int  $limit
 	 * @param bool $apply
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	private static function delete_orphans( int $limit, bool $apply ): array {
+	private static function delete_orphans( int $limit, bool $apply ): array|\WP_Error {
 		global $wp_filesystem;
 		$limit   = $limit > 0 ? min( $limit, self::MAX_DELETE_PER_CALL ) : 100;
 		$orphans = self::scan_orphan_files( $limit );
@@ -234,11 +228,14 @@ class MediaHygieneAbility {
 			require_once ABSPATH . 'wp-admin/includes/file.php';
 		}
 		if ( ! WP_Filesystem() || ! $wp_filesystem ) {
-			return array(
-				'success' => false,
-				'action'  => 'delete-orphans',
-				'dry_run' => false,
-				'error'   => 'Unable to initialize the WordPress filesystem.',
+			return new \WP_Error(
+				'media_hygiene_filesystem_unavailable',
+				'Unable to initialize the WordPress filesystem.',
+				array(
+					'status'  => 500,
+					'action'  => 'delete-orphans',
+					'dry_run' => false,
+				)
 			);
 		}
 

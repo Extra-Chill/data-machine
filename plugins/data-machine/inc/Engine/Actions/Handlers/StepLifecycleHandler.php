@@ -8,8 +8,6 @@
 
 namespace DataMachine\Engine\Actions\Handlers;
 
-use DataMachine\Core\ActionScheduler\BatchScheduler;
-use DataMachine\Core\Database\ProcessedItems\FanoutClaimOwnership;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\Database\TransactionScope;
 use DataMachine\Core\DataPacketStore;
@@ -27,29 +25,6 @@ class StepLifecycleHandler {
 
 	/** @var array<int,int> Processed metrics deferred until terminal commit. */
 	private static array $pending_processed_metrics = array();
-
-	/**
-	 * Seed lifecycle context before an inline continuation.
-	 *
-	 * @param int   $job_id           Job ID.
-	 * @param array $flow_step_config Current flow step configuration.
-	 * @param array $routed_packets   Packets routed to the next step.
-	 */
-	public static function handleInlineContinuation( int $job_id, array $flow_step_config, array $routed_packets ): bool {
-		if ( self::isSourceIngestionStep( (string) ( $flow_step_config['step_type'] ?? '' ) ) ) {
-			$existing = ProcessedItems::disposition_claims( \datamachine_get_engine_data( $job_id ) );
-			$routed   = array();
-			foreach ( $routed_packets as $packet ) {
-				$metadata = is_array( $packet['metadata'] ?? null ) ? $packet['metadata'] : array();
-				$routed   = array_replace( $routed, ProcessedItems::disposition_claims( $metadata ) );
-			}
-			if ( array_keys( $existing ) === array_keys( $routed ) ) {
-				return true;
-			}
-			return self::reconcileStepOutput( $job_id, $flow_step_config, $routed_packets, true )['success'];
-		}
-		return true;
-	}
 
 	/**
 	 * Reconcile engine-owned claims against exact packet dispositions.
@@ -283,7 +258,6 @@ class StepLifecycleHandler {
 		$released    = array();
 		$exhausted   = array();
 		$omitted     = array();
-		$index       = 0;
 		$is_transfer = in_array( 'transferred', $resolved, true );
 		foreach ( $current as $disposition_id => $claim ) {
 			$default = ( empty( $resolved ) && ! empty( $source_claims ) ) || $is_transfer ? 'succeeded' : '';
@@ -305,15 +279,6 @@ class StepLifecycleHandler {
 				$released[] = $disposition_id;
 				continue;
 			}
-			$allowed = apply_filters( 'datamachine_packet_reconciliation_claim_mutation', true, $index, $disposition_id, $disposition, $job_id );
-			if ( ! $allowed ) {
-				self::rollbackTransaction( $scope );
-				wp_cache_delete( $job_id, 'datamachine_engine_data' );
-				$result['success']    = false;
-				$result['_retryable'] = false;
-				return $result;
-			}
-			++$index;
 			if ( 'reject_source' === $disposition ) {
 				if ( ! self::completeClaim( $claim, $job_id, true ) ) {
 					return self::rollbackReconciliationFailure( $scope, $jobs, $job_id, $result );
@@ -353,9 +318,8 @@ class StepLifecycleHandler {
 		$history[]                             = $evidence;
 		$engine['packet_disposition_evidence'] = array_slice( $history, -20 );
 		$engine                                = self::compactPacketRuntimeState( $engine, array_keys( $retained ) );
-		$persist                               = apply_filters( 'datamachine_packet_reconciliation_engine_persist', true, $job_id, $engine );
-		if ( ! $persist || ! $jobs->store_engine_data_in_transaction( $job_id, $engine ) ) {
-			$retryable = $persist && $jobs->has_retryable_transaction_error();
+		if ( ! $jobs->store_engine_data_in_transaction( $job_id, $engine ) ) {
+			$retryable = $jobs->has_retryable_transaction_error();
 			return self::rollbackReconciliationFailure( $scope, $jobs, $job_id, $result, $retryable );
 		}
 		if ( ! self::commitTransaction( $scope ) ) {
@@ -443,13 +407,6 @@ class StepLifecycleHandler {
 
 	/** Remove claims transferred to fanout packets from parent terminal ownership. */
 	public static function transferClaimsToFanout( int $job_id, array $packets, int $recovery_generation = 0, string $recovery_claim_token = '' ): array {
-		$packets = self::bindOwnedClaimsToPackets( $job_id, $packets );
-		if ( false === $packets ) {
-			return array(
-				'success' => false,
-				'stale'   => false,
-			);
-		}
 		$claims = array();
 		$seen   = array();
 		foreach ( $packets as $packet ) {
@@ -510,73 +467,6 @@ class StepLifecycleHandler {
 		$result['transfer_id'] = $transfer_id;
 		$result['packets']     = $packets;
 		return $result;
-	}
-
-	/** Bind descriptor-less legacy claims only through an unambiguous exact packet identity. */
-	private static function bindOwnedClaimsToPackets( int $job_id, array $packets ): array|false {
-		$needs_binding = false;
-		foreach ( $packets as $packet ) {
-			$metadata = is_array( $packet['metadata'] ?? null ) ? $packet['metadata'] : array();
-			if ( ! ProcessedItems::has_claim_metadata( $metadata ) ) {
-				$needs_binding = true;
-				break;
-			}
-		}
-		if ( ! $needs_binding ) {
-			return $packets;
-		}
-
-		$owned = ( new FanoutClaimOwnership() )->active_claims_for_job( $job_id );
-		$owned = array_merge( $owned, array_values( ProcessedItems::disposition_claims( \datamachine_get_engine_data( $job_id ) ) ) );
-		$index = array();
-		foreach ( $owned as $claim ) {
-			$key                                       = (string) $claim['source_type'] . "\0" . (string) $claim['item_identifier'];
-			$index[ $key ][ $claim['disposition_id'] ] = $claim;
-		}
-
-		foreach ( $packets as &$packet ) {
-			$metadata = is_array( $packet['metadata'] ?? null ) ? $packet['metadata'] : array();
-			if ( ProcessedItems::has_claim_metadata( $metadata ) ) {
-				continue;
-			}
-
-			$source_types = array_filter(
-				array(
-					trim( (string) ( $metadata['source_type'] ?? '' ) ),
-					trim( (string) ( $metadata['_engine_data']['source_type'] ?? '' ) ),
-				),
-				static fn( string $source_type ): bool => '' !== $source_type
-			);
-			$source_types = array_values( array_unique( $source_types ) );
-			$identifiers  = array_filter(
-				array(
-					trim( (string) ( $metadata['item_identifier'] ?? '' ) ),
-					trim( (string) ( $metadata['source_item_id'] ?? '' ) ),
-					trim( (string) ( $metadata['_engine_data']['item_identifier'] ?? '' ) ),
-				),
-				static fn( string $identifier ): bool => '' !== $identifier
-			);
-			$identifiers  = array_values( array_unique( $identifiers ) );
-			if ( count( $source_types ) > 1 || count( $identifiers ) > 1 ) {
-				return false;
-			}
-			if ( 1 !== count( $source_types ) || 1 !== count( $identifiers ) ) {
-				continue;
-			}
-
-			$matches = array_values( $index[ $source_types[0] . "\0" . $identifiers[0] ] ?? array() );
-			if ( count( $matches ) > 1 ) {
-				return false;
-			}
-			if ( empty( $matches ) ) {
-				continue;
-			}
-			$packet['metadata'][ ProcessedItems::CLAIM_METADATA_KEY ]          = $matches[0];
-			$packet['metadata'][ ProcessedItems::DISPOSITION_ID_METADATA_KEY ] = $matches[0]['disposition_id'];
-		}
-		unset( $packet );
-
-		return $packets;
 	}
 
 	/** Mark a prepared transfer adopted only after BatchItems and batch state are durable. */
@@ -813,7 +703,7 @@ class StepLifecycleHandler {
 	 * @param int        $job_id      Completed job ID.
 	 * @param array|null $engine_data Optional engine data snapshot.
 	 * @param bool       $within_transaction Whether the caller owns the terminal transaction.
-	 * @return bool Whether all owned descriptor and legacy claims completed.
+	 * @return bool Whether all owned descriptor claims completed.
 	 */
 	public static function handleCompleted( int $job_id, ?array $engine_data = null, bool $within_transaction = false ): bool {
 		$engine_data = is_array( $engine_data ) ? $engine_data : \datamachine_get_engine_data( $job_id );
@@ -829,29 +719,6 @@ class StepLifecycleHandler {
 			}
 		}
 
-		$item_identifier = $engine_data['item_identifier'] ?? null;
-		$source_type     = $engine_data['source_type'] ?? null;
-		if ( empty( $item_identifier ) || empty( $source_type ) ) {
-			return self::recordCompletedMetrics( $job_id, $completed, $within_transaction );
-		}
-
-		$source_flow_step_id = self::resolveSourceIngestionFlowStepId( $engine_data );
-		if ( empty( $source_flow_step_id ) ) {
-			return self::recordCompletedMetrics( $job_id, $completed, $within_transaction );
-		}
-
-		$legacy_completed = ( new ProcessedItems() )->complete_claim_for_job(
-			$source_flow_step_id,
-			(string) $source_type,
-			(string) $item_identifier,
-			$job_id
-		);
-		if ( false === $legacy_completed ) {
-			unset( self::$pending_processed_metrics[ $job_id ] );
-			return false;
-		}
-		$completed += $legacy_completed;
-
 		return self::recordCompletedMetrics( $job_id, $completed, $within_transaction );
 	}
 
@@ -860,25 +727,24 @@ class StepLifecycleHandler {
 	 *
 	 * @param int        $job_id      Failed job ID.
 	 * @param array|null $engine_data Optional engine data snapshot.
-	 * @return bool Whether every descriptor and legacy claim was released.
+	 * @return bool Whether every descriptor claim was released.
 	 */
 	public static function handleFailed( int $job_id, ?array $engine_data = null ): bool {
 		$engine_data = is_array( $engine_data ) ? $engine_data : \datamachine_get_engine_data( $job_id );
 		$claims      = self::claimsFromEngine( $engine_data );
 		$processed   = new ProcessedItems();
-		if ( ! empty( $claims ) ) {
-			foreach ( $claims as $claim ) {
-				if ( false === self::releaseClaim( $claim, $processed ) ) {
-					return false;
-				}
+		foreach ( $claims as $claim ) {
+			if ( false === self::releaseClaim( $claim, $processed ) ) {
+				return false;
 			}
 		}
-		if ( ! empty( $engine_data['batch'] ) && BatchScheduler::STORAGE_VERSION === (int) ( $engine_data['batch_storage_version'] ?? 0 ) ) {
+		if ( ! empty( $engine_data['batch'] ) ) {
 			return true;
 		}
 
-		// Pre-descriptor and partially migrated jobs still own claims by job_id.
-		// Reacquisition replaces job_id, so this cannot release a newer worker's row.
+		// A fetch can fail after claiming an item but before its descriptor
+		// reaches engine data. Release the job's remaining claims by job_id;
+		// reacquisition replaces job_id, so this never touches a newer owner's row.
 		return false !== $processed->release_claims_for_job( $job_id );
 	}
 
@@ -1158,32 +1024,6 @@ class StepLifecycleHandler {
 		$claim['disposition_id'] = $derived_id;
 
 		return $claim;
-	}
-
-	/**
-	 * Resolve the source-ingestion step ID from a job engine snapshot.
-	 *
-	 * @param array $engine_data Job engine data.
-	 * @return string|null Source ingestion flow step ID, or null when unavailable.
-	 */
-	public static function resolveSourceIngestionFlowStepId( array $engine_data ): ?string {
-		$flow_config = $engine_data['flow_config'] ?? array();
-		if ( ! is_array( $flow_config ) ) {
-			return null;
-		}
-
-		foreach ( $flow_config as $step_id => $config ) {
-			if ( ! is_array( $config ) ) {
-				continue;
-			}
-
-			$step_type = $config['step_type'] ?? '';
-			if ( self::isSourceIngestionStep( (string) $step_type ) ) {
-				return (string) $step_id;
-			}
-		}
-
-		return null;
 	}
 
 	/**

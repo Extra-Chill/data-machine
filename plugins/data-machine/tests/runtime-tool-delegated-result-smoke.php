@@ -202,9 +202,9 @@ $callback_run = $run_delegated_tool(
 		),
 	)
 );
-$callback_result = $callback_run[0]['tool_execution_results'][0]['result'] ?? array();
-$callback_payload = is_array( $callback_result['result'] ?? null ) ? $callback_result['result'] : array();
-$assert( true === ( $callback_result['success'] ?? null ), 'runtime_tool_callback result succeeds through the integrated mediator path' );
+$tool_response    = $callback_run[0]['tool_execution_results'][0]['result'] ?? array();
+$callback_payload = is_array( $tool_response['result'] ?? null ) ? $tool_response['result'] : array();
+$assert( true === ( $tool_response['success'] ?? null ), 'runtime_tool_callback result succeeds through the integrated mediator path' );
 $assert( 'client' === ( $callback_payload['executor'] ?? null ), 'runtime_tool_callback result is normalized as client-executed' );
 $assert( true === ( $callback_payload['callback'] ?? null ), 'runtime_tool_callback payload is preserved' );
 $assert( 'from-callback' === ( $callback_payload['value'] ?? null ), 'runtime_tool_callback receives model parameters' );

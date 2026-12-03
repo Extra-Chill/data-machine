@@ -49,16 +49,16 @@ class ListGoogleDriveFilesAbility {
 						'type'       => 'object',
 						'required'   => array( 'folder' ),
 						'properties' => array(
-							'folder' => array(
+							'folder'         => array(
 								'type'        => 'string',
 								'description' => __( 'Google Drive folder ID or full folder URL (e.g. https://drive.google.com/drive/folders/1abc...xyz). Accepts either form; the URL is parsed server-side.', 'data-machine-business' ),
 							),
-							'recursive' => array(
+							'recursive'      => array(
 								'type'        => 'boolean',
 								'default'     => false,
 								'description' => __( 'When true, recurse into subfolders and return files from every level. When false (default), only return immediate children of the folder.', 'data-machine-business' ),
 							),
-							'mime_filter' => array(
+							'mime_filter'    => array(
 								'type'        => 'string',
 								'description' => __( 'Optional comma-separated list of MIME types to include (e.g. "application/pdf,audio/mpeg"). Filter is applied after pagination so subfolders are not excluded during recursion. Leave empty to include every MIME type.', 'data-machine-business' ),
 							),
@@ -79,23 +79,26 @@ class ListGoogleDriveFilesAbility {
 										'type'        => 'string',
 										'description' => __( 'The Drive folder ID that was listed (parsed from input).', 'data-machine-business' ),
 									),
-									'count' => array(
+									'count'     => array(
 										'type'        => 'integer',
 										'description' => __( 'Number of file records returned.', 'data-machine-business' ),
 									),
-									'files' => array(
+									'files'     => array(
 										'type'        => 'array',
 										'description' => __( 'Array of Drive file records. Each entry includes id, name, mime_type, modified_time, web_view_link, size, parents.', 'data-machine-business' ),
 										'items'       => array(
 											'type'       => 'object',
 											'properties' => array(
-												'id'             => array( 'type' => 'string' ),
-												'name'           => array( 'type' => 'string' ),
-												'mime_type'      => array( 'type' => 'string' ),
-												'modified_time'  => array( 'type' => 'string' ),
-												'web_view_link'  => array( 'type' => 'string' ),
-												'size'           => array( 'type' => array( 'integer', 'null' ) ),
-												'parents'        => array( 'type' => 'array', 'items' => array( 'type' => 'string' ) ),
+												'id'      => array( 'type' => 'string' ),
+												'name'    => array( 'type' => 'string' ),
+												'mime_type' => array( 'type' => 'string' ),
+												'modified_time' => array( 'type' => 'string' ),
+												'web_view_link' => array( 'type' => 'string' ),
+												'size'    => array( 'type' => array( 'integer', 'null' ) ),
+												'parents' => array(
+													'type' => 'array',
+													'items' => array( 'type' => 'string' ),
+												),
 											),
 										),
 									),
@@ -125,20 +128,20 @@ class ListGoogleDriveFilesAbility {
 	 * @param array $input Input parameters.
 	 * @return array Result envelope.
 	 */
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$logs = array();
 
 		$folder_raw = isset( $input['folder'] ) ? (string) $input['folder'] : '';
 		$folder_id  = GoogleDriveClient::extract_folder_id( $folder_raw );
 		if ( '' === $folder_id ) {
-			return $this->fail( 'folder is required (Drive folder ID or URL).', $logs );
+			return DriveFailure::create( 'googledrive_folder_required', 'folder is required (Drive folder ID or URL).', 400, $logs );
 		}
 
 		$mime_filter = $this->parse_mime_filter( $input['mime_filter'] ?? '' );
 
 		$access_token = AuthHelper::get_access_token();
 		if ( is_wp_error( $access_token ) ) {
-			return $this->fail( $access_token->get_error_message(), $logs );
+			return DriveFailure::from_error( $access_token, 401, $logs );
 		}
 
 		$client = new GoogleDriveClient( $access_token );
@@ -154,7 +157,7 @@ class ListGoogleDriveFilesAbility {
 		);
 
 		if ( is_wp_error( $raw_files ) ) {
-			return $this->fail( $raw_files->get_error_message(), $logs );
+			return DriveFailure::from_error( $raw_files, 502, $logs );
 		}
 
 		$files = array();
@@ -208,14 +211,5 @@ class ListGoogleDriveFilesAbility {
 		}
 
 		return array_values( array_unique( $clean ) );
-	}
-
-	private function fail( string $message, array $logs ): array {
-		$logs[] = array( 'level' => 'error', 'message' => $message );
-		return array(
-			'success' => false,
-			'error'   => $message,
-			'logs'    => $logs,
-		);
 	}
 }

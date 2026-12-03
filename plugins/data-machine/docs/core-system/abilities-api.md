@@ -18,13 +18,13 @@ Data Machine follows a WordPress-shaped identifier model: `agent_id` is the stab
 
 ## Registered Ability Domains
 
-The current core registry has 194 `datamachine/*` abilities across these domains:
+The current core registry has 189 `datamachine/*` abilities across these domains:
 
 | Domain | Count | Source anchor | Examples |
 |--------|-------|---------------|----------|
 | AI diagnostics | 1 | `inc/Abilities/AI/` | `datamachine/inspect-ai-request` |
 | Agent identity | 11 | `inc/Abilities/AgentAbilities.php` | list/get/create/update/delete/rename/import/export agents, active-agent selection, audience access |
-| Agent calls | 2 | `inc/Abilities/AgentCall/`, `inc/Abilities/AgentRemoteCall/` | `datamachine/agent-call`, `datamachine/agent-remote-call` |
+| Agent calls | 1 | `inc/Abilities/AgentCall/` | `datamachine/agent-call` |
 | Agent memory | 5 | `inc/Abilities/AgentMemoryAbilities.php` | read/update/search sections, self-memory writes |
 | Agent tokens | 3 | `inc/Abilities/AgentTokenAbilities.php` | create/list/revoke agent bearer tokens |
 | Auth | 7 | `inc/Abilities/AuthAbilities.php` | provider listing, status, connect/disconnect, token set/refresh/revoke |
@@ -36,7 +36,7 @@ The current core registry has 194 `datamachine/*` abilities across these domains
 | Fetch handlers | 7 | `inc/Abilities/Fetch/` | RSS, files, email, WordPress API/media/post queries |
 | Files | 11 | `inc/Abilities/File/` | agent files, flow files, memory scaffolds, cleanup |
 | Flow | 28 | `inc/Abilities/Flow/` | CRUD, pause/resume, queues, config patches, webhooks |
-| Flow steps | 4 | `inc/Abilities/FlowStep/` | get/update/configure/validate flow steps |
+| Flow steps | 3 | `inc/Abilities/FlowStep/` | get/update/configure flow steps (`configure-flow-steps` supports `validate_only`) |
 | Handlers | 6 | `inc/Abilities/HandlerAbilities.php`, `inc/Abilities/Handler/` | discovery, validation, defaults, test harness |
 | Internal linking | 7 | `inc/Abilities/InternalLinkingAbilities.php` | diagnostics, audit, backlinks, broken links, opportunities |
 | Jobs | 10 | `inc/Abilities/Job/` | list/summary/delete/execute/retry/fail/recover/metrics/problem flows |

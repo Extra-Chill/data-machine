@@ -156,28 +156,12 @@ class ChatIdentityLinks {
 			}
 
 			$removed = delete_user_meta( $user_id, $key, $actor_id );
-			$actors  = array( $actor_id );
 		} else {
 			if ( array() === $current ) {
 				return false;
 			}
 
 			$removed = delete_user_meta( $user_id, $key );
-			$actors  = array_unique( $current );
-		}
-
-		if ( $removed ) {
-			foreach ( $actors as $removed_actor ) {
-				/**
-				 * Fires once per identity after successful removal, including bulk unlink.
-				 *
-				 * @param int    $user_id       WordPress user ID.
-				 * @param string $platform      Normalized platform slug.
-				 * @param string $removed_actor Removed external actor ID.
-				 * @param array  $context       Additional context (currently empty).
-				 */
-				do_action( 'datamachine_chat_identity_unlinked', $user_id, $platform, $removed_actor, array() );
-			}
 		}
 
 		return $removed;
@@ -247,20 +231,23 @@ class ChatIdentityLinks {
 	 * Find all user IDs holding an actor on a platform.
 	 *
 	 * Matches any of the user's meta rows for the platform, so every linked
-	 * actor resolves to its user.
+	 * actor resolves to its user. Reads usermeta directly: a cached
+	 * WP_User_Query result can outlive a link written within the same
+	 * `users` last-changed tick.
 	 *
 	 * @param string $platform Normalized platform slug.
 	 * @param string $actor_id Normalized actor ID.
 	 * @return int[] User IDs.
 	 */
 	private static function find_user_ids( string $platform, string $actor_id ): array {
-		$ids = get_users(
-			array(
-				'meta_key'   => self::meta_key( $platform ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Exact-match identity lookup.
-				'meta_value' => $actor_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-				'fields'     => 'ID',
-				'number'     => 2,
-				'blog_id'    => 0,
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Exact-match identity lookup must see links written in this request.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT user_id FROM {$wpdb->usermeta} WHERE meta_key = %s AND meta_value = %s ORDER BY user_id ASC LIMIT 2",
+				self::meta_key( $platform ),
+				$actor_id
 			)
 		);
 

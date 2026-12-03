@@ -230,6 +230,13 @@ final class AgentBundleAbilityService {
 				'is_upgrade'        => true,
 			)
 		);
+		if ( is_wp_error( $result ) ) {
+			return array(
+				'success'    => false,
+				'error'      => $result->get_error_message(),
+				'error_code' => $result->get_error_code(),
+			);
+		}
 		if ( empty( $result['success'] ) ) {
 			return $result;
 		}
@@ -281,8 +288,8 @@ final class AgentBundleAbilityService {
 	 *   portable_slug-or-name (refusing to guess on ambiguous name collisions),
 	 * - backfills portable_slug on each matched live row,
 	 * - writes the datamachine_bundle header onto agent_config,
-	 * - populates the ledger with installed_hash = current_hash = hash of the
-	 *   CURRENT live state, so the next upgrade diffs cleanly.
+	 * - seeds the ledger from the bundle version, tracking live state separately
+	 *   so the next upgrade can detect local edits.
 	 *
 	 * @param array<string,mixed> $input { source, slug, dry_run, token, token_env }.
 	 * @return array<string,mixed>
@@ -308,11 +315,12 @@ final class AgentBundleAbilityService {
 			);
 		}
 
-		$agent_id  = (int) $agent['agent_id'];
-		$summary   = $this->bundle_summary( $bundle, $slug );
-		$matched   = array();
-		$unmatched = array();
-		$ambiguous = array();
+		$agent_id           = (int) $agent['agent_id'];
+		$summary            = $this->bundle_summary( $bundle, $slug );
+		$matched            = array();
+		$unmatched          = array();
+		$ambiguous          = array();
+		$installed_payloads = array();
 
 		// ---- Pipelines: match bundle entries to live rows by normalized slug.
 		$pipeline_rows  = $this->pipelines->get_all_pipelines( null, $agent_id );
@@ -349,9 +357,16 @@ final class AgentBundleAbilityService {
 				continue;
 			}
 
-			$live_id = (int) ( $live['pipeline_id'] ?? 0 );
+			$live_id         = (int) ( $live['pipeline_id'] ?? 0 );
+			$old_pipeline_id = (int) ( $bundle_pipeline['original_id'] ?? 0 );
 
-			$pipeline_id_map[ (int) ( $bundle_pipeline['original_id'] ?? 0 ) ] = $live_id;
+			$pipeline_id_map[ $old_pipeline_id ] = $live_id;
+			$bundle_pipeline['pipeline_config']  = BundleStepIdRemapper::remap_pipeline_step_ids(
+				is_array( $bundle_pipeline['pipeline_config'] ?? null ) ? $bundle_pipeline['pipeline_config'] : array(),
+				$old_pipeline_id,
+				$live_id
+			);
+			$installed_payloads[]                = AgentBundleArtifactPayloads::pipeline_payload( $bundle_pipeline, $slug_key );
 
 			$matched[] = array(
 				'artifact_type'  => 'pipeline',
@@ -464,12 +479,23 @@ final class AgentBundleAbilityService {
 				continue;
 			}
 
+			$live_id                    = (int) ( $live['flow_id'] ?? 0 );
+			$bundle_flow['flow_config'] = BundleStepIdRemapper::remap_flow_step_ids(
+				is_array( $bundle_flow['flow_config'] ?? null ) ? $bundle_flow['flow_config'] : array(),
+				$old_pipeline_id,
+				$live_pipeline,
+				$live_id
+			);
+			$installed_payload          = AgentBundleArtifactPayloads::flow_payload( $bundle_flow, $slug_key );
+			$installed_payloads[]       = $installed_payload;
+
+			// Compare the same tracked fields as upgrade, excluding live runtime overlays.
 			$matched[] = array(
 				'artifact_type'  => 'flow',
 				'artifact_id'    => $slug_key,
-				'record_id'      => (int) ( $live['flow_id'] ?? 0 ),
+				'record_id'      => $live_id,
 				'needs_backfill' => '' === trim( (string) ( $live['portable_slug'] ?? '' ) ),
-				'payload'        => AgentBundleArtifactPayloads::flow_payload( $live, $slug_key ),
+				'payload'        => AgentBundleArtifactPayloads::flow_payload( $live, $slug_key, $installed_payload ),
 			);
 		}
 
@@ -504,11 +530,11 @@ final class AgentBundleAbilityService {
 
 		// ---- Write provenance: backfill slugs, ledger, bundle header. -------
 		$ledger_rows = array();
-		foreach ( $matched as $entry ) {
-			$type      = (string) $entry['artifact_type'];
-			$slug_key  = (string) $entry['artifact_id'];
-			$record_id = (int) $entry['record_id'];
-			$hash      = WP_Agent_Package_Artifact_Hasher::hash( $entry['payload'] );
+		foreach ( $matched as $index => $entry ) {
+			$type              = (string) $entry['artifact_type'];
+			$slug_key          = (string) $entry['artifact_id'];
+			$record_id         = (int) $entry['record_id'];
+			$installed_payload = $installed_payloads[ $index ];
 
 			if ( ! empty( $entry['needs_backfill'] ) && $record_id > 0 ) {
 				if ( 'pipeline' === $type ) {
@@ -524,9 +550,9 @@ final class AgentBundleAbilityService {
 				'artifact_type'     => $type,
 				'artifact_id'       => $slug_key,
 				'source_path'       => ( 'pipeline' === $type ? 'pipelines/' : 'flows/' ) . $slug_key . '.json',
-				'installed_hash'    => $hash,
-				'current_hash'      => $hash,
-				'installed_payload' => $entry['payload'],
+				'installed_hash'    => WP_Agent_Package_Artifact_Hasher::hash( $installed_payload ),
+				'current_hash'      => WP_Agent_Package_Artifact_Hasher::hash( $entry['payload'] ),
+				'installed_payload' => $installed_payload,
 				'installed_at'      => current_time( 'mysql', true ),
 				'updated_at'        => current_time( 'mysql', true ),
 			);
@@ -574,12 +600,13 @@ final class AgentBundleAbilityService {
 			);
 		}
 
-		return ResolvePendingActionAbility::execute(
+		$result = ResolvePendingActionAbility::execute(
 			array(
 				'action_id' => $action_id,
 				'decision'  => 'accepted',
 			)
 		);
+		return is_wp_error( $result ) ? ResolvePendingActionAbility::error_result( $result ) : $result;
 	}
 
 	/** @return array<string,mixed> */
@@ -780,9 +807,6 @@ final class AgentBundleAbilityService {
 		$installed       = AgentBundleArtifactState::installed_for_agent( $agent );
 		$installed_index = array();
 		foreach ( $installed as $row ) {
-			if ( ! is_array( $row ) ) {
-				continue;
-			}
 			$key                     = AgentBundleArtifactExtensions::artifact_key( (string) ( $row['artifact_type'] ?? '' ), (string) ( $row['artifact_id'] ?? '' ) );
 			$installed_index[ $key ] = $row;
 		}

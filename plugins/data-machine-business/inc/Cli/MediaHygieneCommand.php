@@ -104,8 +104,8 @@ class MediaHygieneCommand extends BaseCommand {
 			$input['apply'] = true;
 		}
 
-		$format     = $assoc_args['format'] ?? 'table';
-		$all_sites  = ! empty( $assoc_args['all-sites'] );
+		$format    = $assoc_args['format'] ?? 'table';
+		$all_sites = ! empty( $assoc_args['all-sites'] );
 
 		if ( $all_sites && is_multisite() ) {
 			$this->run_across_network( $input, $format );
@@ -172,10 +172,6 @@ class MediaHygieneCommand extends BaseCommand {
 		$result = $ability->execute( $input );
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error.' );
 		}
 
 		return $result;

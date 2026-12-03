@@ -24,6 +24,7 @@ use DataMachineEvents\Blocks\Calendar\Pagination\PageBoundary;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Template_Loader;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventSearchTerms;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -51,55 +52,59 @@ class CalendarAbilities {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
-							'paged'            => array(
+							'paged'             => array(
 								'type'        => 'integer',
 								'description' => 'Page number (default: 1)',
 							),
-							'past'             => array(
+							'past'              => array(
 								'type'        => 'boolean',
 								'description' => 'Show past events (default: false)',
 							),
-							'event_search'     => array(
+							'event_search'      => array(
 								'type'        => 'string',
 								'description' => 'Search query string',
 							),
-							'date_start'       => array(
+							'date_start'        => array(
 								'type'        => 'string',
 								'description' => 'Start date filter (Y-m-d format)',
 							),
-							'date_end'         => array(
+							'date_end'          => array(
 								'type'        => 'string',
 								'description' => 'End date filter (Y-m-d format)',
 							),
-							'tax_filter'       => array(
+							'tax_filter'        => array(
 								'type'        => 'object',
 								'description' => 'Taxonomy filters [taxonomy => [term_ids]]',
 							),
-							'venue_tier'       => array(
+							'venue_tier'        => array(
 								'type'        => 'string',
 								'description' => 'Venue tier slug. Resolves to the venue terms carrying that tier and constrains events through the venue taxonomy filter path. Unknown values fail closed.',
 							),
-							'archive_taxonomy' => array(
+							'archive_taxonomy'  => array(
 								'type'        => 'string',
 								'description' => 'Archive constraint taxonomy slug',
 							),
-							'archive_term_id'  => array(
+							'archive_term_id'   => array(
 								'type'        => 'integer',
 								'description' => 'Archive constraint term ID',
 							),
-							'include_html'     => array(
+							'include_html'      => array(
 								'type'        => 'boolean',
 								'description' => 'Return rendered HTML (default: true)',
 							),
-							'include_gaps'     => array(
+							'rank_exact_search' => array(
+								'type'        => 'boolean',
+								'description' => 'Rank exact artist/venue hits first in the data-only event list (default: true).',
+							),
+							'include_gaps'      => array(
 								'type'        => 'boolean',
 								'description' => 'Include time-gap separators (default: true)',
 							),
-							'scope'            => array(
+							'scope'             => array(
 								'type'        => 'string',
 								'description' => 'Time scope: today, tonight, this-weekend, this-week (intersects date_start/date_end and month when set)',
 							),
-							'month'            => array(
+							'month'             => array(
 								'type'        => 'string',
 								'description' => 'Visible month for month-grid display (YYYY-MM). When set, the ability scopes events to the full month regardless of past/upcoming, and pagination is collapsed to one page.',
 							),
@@ -111,6 +116,22 @@ class CalendarAbilities {
 							'paged_date_groups' => array(
 								'type'        => 'array',
 								'description' => 'Date-grouped event data',
+							),
+							'ranked_events'     => array(
+								'type'        => 'array',
+								'description' => 'Flat event list in ranked order for an exact-term search; absent in chronological mode.',
+							),
+							'matched_terms'     => array(
+								'type'  => 'array',
+								'items' => array(
+									'type'       => 'object',
+									'properties' => array(
+										'taxonomy' => array( 'type' => 'string' ),
+										'term_id'  => array( 'type' => 'integer' ),
+										'name'     => array( 'type' => 'string' ),
+										'slug'     => array( 'type' => 'string' ),
+									),
+								),
 							),
 							'gaps_detected'     => array(
 								'type'        => 'object',
@@ -133,6 +154,18 @@ class CalendarAbilities {
 									'past'   => array( 'type' => 'integer' ),
 									'future' => array( 'type' => 'integer' ),
 								),
+							),
+							'fallback'          => array(
+								'type'        => 'boolean',
+								'description' => 'True when a zero-result search was answered by the data_machine_events_search_fallback_term_ids filter.',
+							),
+							'search_notice'     => array(
+								'type'        => 'string',
+								'description' => 'Plain-text notice shown above fallback results (empty unless fallback).',
+							),
+							'search_prelude'    => array(
+								'type'        => 'string',
+								'description' => 'Sanitized HTML from the data_machine_events_search_prelude filter (empty without a search).',
 							),
 							'html'              => array(
 								'type'       => 'object',
@@ -163,11 +196,10 @@ class CalendarAbilities {
 	 */
 	public function executeGetCalendarPage( array $input ): array {
 		$current_page = max( 1, (int) ( $input['paged'] ?? 1 ) );
-		$show_past    = ! empty( $input['past'] );
 		$include_html = $input['include_html'] ?? true;
 		$include_gaps = $input['include_gaps'] ?? true;
 
-		$search_query    = $input['event_search'] ?? '';
+		$search_query    = is_scalar( $input['event_search'] ?? '' ) ? trim( (string) ( $input['event_search'] ?? '' ) ) : '';
 		$user_date_start = $input['date_start'] ?? '';
 		$user_date_end   = $input['date_end'] ?? '';
 		$tax_filters     = is_array( $input['tax_filter'] ?? null ) ? $input['tax_filter'] : array();
@@ -182,10 +214,6 @@ class CalendarAbilities {
 			$month_input = self::normalize_month_input( $input['month'] );
 		}
 		$month_bounds = '' !== $month_input ? self::month_to_date_bounds( $month_input ) : null;
-		if ( $month_bounds ) {
-			$show_past    = true;
-			$current_page = 1;
-		}
 
 		$scope          = $input['scope'] ?? '';
 		$scope_resolved = $scope ? ScopeResolver::resolve( $scope ) : null;
@@ -209,6 +237,11 @@ class CalendarAbilities {
 			? ( $scope_resolved['time_end'] ?? '' )
 			: '';
 
+		// A bounded view includes completed events without becoming a past-events view.
+		$user_date_range    = '' !== $user_date_start || '' !== $user_date_end;
+		$past_view          = ! $user_date_range && ! empty( $input['past'] );
+		$include_past_dates = $user_date_range || $past_view;
+
 		$archive_taxonomy = sanitize_key( $input['archive_taxonomy'] ?? '' );
 		$archive_term_id  = absint( $input['archive_term_id'] ?? 0 );
 
@@ -224,7 +257,7 @@ class CalendarAbilities {
 		}
 
 		$base_params = array(
-			'show_past'          => $show_past,
+			'show_past'          => $past_view,
 			'search_query'       => $search_query,
 			'date_start'         => $user_date_start,
 			'date_end'           => $user_date_end,
@@ -236,7 +269,7 @@ class CalendarAbilities {
 			'archive_taxonomy'   => $archive_taxonomy,
 			'archive_term_id'    => $archive_term_id,
 			'source'             => 'ability',
-			'user_date_range'    => ! empty( $user_date_start ) || ! empty( $user_date_end ),
+			'user_date_range'    => $user_date_range,
 			'geo_lat'            => $input['geo_lat'] ?? '',
 			'geo_lng'            => $input['geo_lng'] ?? '',
 			'geo_radius'         => $input['geo_radius'] ?? 25,
@@ -244,12 +277,87 @@ class CalendarAbilities {
 			'scope_token'        => sanitize_text_field( $input['scope_token'] ?? '' ),
 		);
 
-		$date_data         = self::get_unique_event_dates( $base_params );
+		$search_context = array();
+		$matched_terms  = array();
+		$fallback       = false;
+		if ( '' !== $search_query ) {
+			$search_context = array(
+				'scope'            => is_string( $scope ) ? $scope : '',
+				'past'             => $past_view,
+				'date_start'       => (string) $user_date_start,
+				'date_end'         => (string) $user_date_end,
+				'month'            => $month_input,
+				'tax_filters'      => $tax_filters,
+				'venue_tier'       => $venue_tier,
+				'archive_taxonomy' => $archive_taxonomy,
+				'archive_term_id'  => $archive_term_id,
+				'geo'              => ( ! empty( $base_params['geo_lat'] ) && ! empty( $base_params['geo_lng'] ) )
+					? array(
+						'lat'    => (float) $base_params['geo_lat'],
+						'lng'    => (float) $base_params['geo_lng'],
+						'radius' => (float) $base_params['geo_radius'],
+						'unit'   => (string) $base_params['geo_radius_unit'],
+					)
+					: array(),
+				'scope_token'      => $base_params['scope_token'],
+			);
+
+			$exact_terms = EventSearchTerms::exactTerms( $search_query, $search_context );
+			if ( ! empty( $exact_terms ) ) {
+				$base_params['exact_search_term_taxonomy_ids'] = array_keys( $exact_terms );
+				foreach ( $exact_terms as $term ) {
+					$matched_terms[] = array(
+						'taxonomy' => $term->taxonomy,
+						'term_id'  => (int) $term->term_id,
+						'name'     => $term->name,
+						'slug'     => $term->slug,
+					);
+				}
+			}
+		}
+
+		$date_data = self::get_unique_event_dates( $base_params );
+
+		// A zero-result fallback replaces only the free-text/term search.
+		if ( '' !== $search_query && 0 === (int) $date_data['total_events'] ) {
+			/**
+			 * Resolve a zero-result calendar search to fallback terms.
+			 *
+			 * Fires once per calendar request, only when the search is
+			 * non-empty and matched no events. Returned term_taxonomy_ids
+			 * replace the free-text match; all other filters still apply.
+			 * Return values must be deterministic for a given search and
+			 * context because calendar responses are cached.
+			 *
+			 * @param int[]  $tt_ids  Default close term_taxonomy_ids. Return an empty array to disable fallback.
+			 * @param string $search  The search string.
+			 * @param array  $context Other active query args: scope, past, date_start,
+			 *                        date_end, month, tax_filters, venue_tier,
+			 *                        archive_taxonomy, archive_term_id, geo, scope_token.
+			 */
+			$fallback_tt_ids = (array) apply_filters( 'data_machine_events_search_fallback_term_ids', EventSearchTerms::fuzzyTermTaxonomyIds( $search_query ), $search_query, $search_context );
+			$fallback_tt_ids = array_values( array_unique( array_filter( array_map( 'absint', $fallback_tt_ids ) ) ) );
+			sort( $fallback_tt_ids, SORT_NUMERIC );
+
+			if ( ! empty( $fallback_tt_ids ) ) {
+				$fallback_params                             = $base_params;
+				$fallback_params['search_term_taxonomy_ids'] = $fallback_tt_ids;
+				unset( $fallback_params['exact_search_term_taxonomy_ids'] );
+				$fallback_data = self::get_unique_event_dates( $fallback_params );
+				if ( $fallback_data['total_events'] > 0 ) {
+					$base_params = $fallback_params;
+					$date_data   = $fallback_data;
+					$fallback    = true;
+				}
+			}
+		}
+
+		$ranked = ! $include_html && '' === $month_input && ! $fallback
+			&& ! empty( $matched_terms ) && ( $input['rank_exact_search'] ?? true );
+
 		$unique_dates      = $date_data['dates'];
 		$total_event_count = $date_data['total_events'];
 		$events_per_date   = $date_data['events_per_date'];
-
-		$user_date_range = ! empty( $base_params['user_date_range'] );
 
 		$query_params   = $base_params;
 		$range_start    = '';
@@ -262,7 +370,20 @@ class CalendarAbilities {
 		$grouping_range_start = '';
 		$grouping_range_end   = '';
 
-		if ( $user_date_range ) {
+		if ( $ranked ) {
+			// Date windows cannot express a page that straddles the two ranks.
+			// Page unique events in SQL instead; date buckets are for display only.
+			$max_pages            = max( 1, (int) ceil( $total_event_count / PageBoundary::MIN_EVENTS_FOR_PAGINATION ) );
+			$current_page         = min( $current_page, $max_pages );
+			$grouping_range_start = $user_date_start;
+			$grouping_range_end   = $user_date_end;
+			// Filled from the ranked page's date groups below.
+			$date_boundaries = array(
+				'start_date' => '',
+				'end_date'   => '',
+				'max_pages'  => $max_pages,
+			);
+		} elseif ( $user_date_range ) {
 			// Caller passed an explicit date_start/date_end (e.g. progressive
 			// day-loader requesting a single deferred day). Honor the caller's
 			// range as authoritative — skip pagination boundary computation
@@ -318,15 +439,15 @@ class CalendarAbilities {
 			$current_page = max( 1, min( $current_page, max( 1, $max_pages ) ) );
 
 			if ( ! empty( $date_boundaries['start_date'] ) && ! empty( $date_boundaries['end_date'] ) ) {
-				$range_start = $show_past ? $date_boundaries['end_date'] : $date_boundaries['start_date'];
-				$range_end   = $show_past ? $date_boundaries['start_date'] : $date_boundaries['end_date'];
+				$range_start = $past_view ? $date_boundaries['end_date'] : $date_boundaries['start_date'];
+				$range_end   = $past_view ? $date_boundaries['start_date'] : $date_boundaries['end_date'];
 
 				$grouping_range_start = $range_start;
 				$grouping_range_end   = $range_end;
 
 				$query_params = array_merge(
 					$query_params,
-					self::query_bounds_for_display_range( $range_start, $range_end, $show_past )
+					self::query_bounds_for_display_range( $range_start, $range_end, $include_past_dates )
 				);
 			}
 
@@ -356,7 +477,7 @@ class CalendarAbilities {
 				if ( $page_event_total >= EventRenderer::PROGRESSIVE_THRESHOLD && count( $page_dates ) > 1 ) {
 					// Query only the first day.
 					$first_date     = $page_dates[0];
-					$query_params   = array_merge( $query_params, self::query_bounds_for_display_range( $first_date, $first_date, $show_past ) );
+					$query_params   = array_merge( $query_params, self::query_bounds_for_display_range( $first_date, $first_date, $include_past_dates ) );
 					$deferred_dates = array_slice( $page_dates, 1 );
 
 					// Group over the queried range only (#834). The rows in
@@ -374,6 +495,11 @@ class CalendarAbilities {
 
 		$ability_input             = self::build_event_query_input( $query_params );
 		$ability_input['per_page'] = 500; // Safety cap — prevents loading 17K+ posts when date boundaries are empty.
+		if ( $ranked ) {
+			$ability_input['rank_exact_search'] = true;
+			$ability_input['per_page']          = PageBoundary::MIN_EVENTS_FOR_PAGINATION;
+			$ability_input['page']              = $current_page;
+		}
 
 		$event_date_query = new \DataMachineEvents\Abilities\EventDateQueryAbilities();
 		$query_result     = $event_date_query->executeQueryEvents( $ability_input );
@@ -385,14 +511,57 @@ class CalendarAbilities {
 		$paged_events      = self::build_paged_events_from_posts( $query_result['posts'] );
 		$paged_date_groups = DateGrouper::group_events_by_date(
 			$paged_events,
-			$show_past,
+			$past_view,
 			$grouping_range_start,
-			$grouping_range_end
+			$grouping_range_end,
+			$include_past_dates
 		);
 
 		$gaps_detected = array();
 		if ( $include_gaps && ! empty( $paged_date_groups ) ) {
 			$gaps_detected = DateGrouper::detect_time_gaps( $paged_date_groups );
+		}
+
+		if ( $ranked ) {
+			$date_boundaries = array(
+				'start_date' => array_key_first( $paged_date_groups ) ?? '',
+				'end_date'   => array_key_last( $paged_date_groups ) ?? '',
+			);
+		}
+
+		$search_notice  = '';
+		$search_prelude = '';
+		if ( '' !== $search_query ) {
+			$search_context['total']    = (int) $total_event_count;
+			$search_context['fallback'] = $fallback;
+
+			if ( $fallback ) {
+				/**
+				 * Filter the plain-text notice shown above fallback search results.
+				 *
+				 * @param string $notice  Notice text. Escaped on output.
+				 * @param string $search  The search string.
+				 * @param array  $context Search context, including total and fallback.
+				 */
+				$search_notice = (string) apply_filters(
+					'data_machine_events_search_fallback_notice',
+					__( 'No exact matches, showing close results.', 'data-machine-events' ),
+					$search_query,
+					$search_context
+				);
+			}
+
+			/**
+			 * Filter HTML rendered with every non-empty calendar search.
+			 *
+			 * Output appears above the results, or inside the empty state
+			 * when nothing matched, and is sanitized with wp_kses_post().
+			 *
+			 * @param string $html    Prelude HTML. Default empty.
+			 * @param string $search  The search string.
+			 * @param array  $context Search context plus total (int) and fallback (bool).
+			 */
+			$search_prelude = wp_kses_post( (string) apply_filters( 'data_machine_events_search_prelude', '', $search_query, $search_context ) );
 		}
 
 		$result = array(
@@ -419,7 +588,15 @@ class CalendarAbilities {
 				'future' => $event_counts['future'],
 			),
 			'deferred_dates'    => $deferred_dates,
+			'fallback'          => $fallback,
+			'search_notice'     => $search_notice,
+			'search_prelude'    => $search_prelude,
+			'matched_terms'     => $matched_terms,
 		);
+
+		if ( $ranked ) {
+			$result['ranked_events'] = array_map( array( $this, 'serializeEvent' ), $paged_events );
+		}
 
 		if ( $include_html ) {
 			Template_Loader::init();
@@ -429,13 +606,15 @@ class CalendarAbilities {
 				$include_gaps,
 				$current_page,
 				$max_pages,
-				$show_past,
+				$past_view,
 				$date_boundaries,
 				$query_result['post_count'],
 				$total_event_count,
 				$event_counts,
 				$deferred_dates,
-				$events_per_date
+				$events_per_date,
+				$search_notice,
+				$search_prelude
 			);
 		}
 
@@ -520,23 +699,28 @@ class CalendarAbilities {
 		$serialized = array();
 
 		foreach ( $paged_date_groups as $date_key => $date_group ) {
-			$events = array();
-			foreach ( $date_group['events'] as $event_item ) {
-				$events[] = array(
-					'post_id'         => $event_item['post']->ID,
-					'title'           => $event_item['post']->post_title,
-					'event_data'      => $event_item['event_data'],
-					'display_context' => $event_item['display_context'] ?? array(),
-				);
-			}
-
 			$serialized[] = array(
 				'date'   => $date_key,
-				'events' => $events,
+				'events' => array_values( array_map( array( $this, 'serializeEvent' ), $date_group['events'] ) ),
 			);
 		}
 
 		return $serialized;
+	}
+
+	/**
+	 * Serialize a calendar event or one of its date occurrences.
+	 *
+	 * @param array $event_item Hydrated event with optional display context.
+	 * @return array Serialized event.
+	 */
+	private function serializeEvent( array $event_item ): array {
+		return array(
+			'post_id'         => $event_item['post']->ID,
+			'title'           => $event_item['post']->post_title,
+			'event_data'      => $event_item['event_data'],
+			'display_context' => $event_item['display_context'] ?? array(),
+		);
 	}
 
 	/**
@@ -553,7 +737,9 @@ class CalendarAbilities {
 	 * @param int   $total_event_count Total events across all pages
 	 * @param array $event_counts Past/future counts
 	 * @param array $deferred_dates Dates to render as deferred shells
-	 * @param array $events_per_date Event counts per date for deferred shells
+	 * @param array  $events_per_date Event counts per date for deferred shells
+	 * @param string $search_notice   Plain-text fallback notice (empty when none)
+	 * @param string $search_prelude  Sanitized search prelude HTML (empty when none)
 	 * @return array HTML strings for each component
 	 */
 	private function renderHtml(
@@ -568,9 +754,19 @@ class CalendarAbilities {
 		int $total_event_count,
 		array $event_counts,
 		array $deferred_dates = array(),
-		array $events_per_date = array()
+		array $events_per_date = array(),
+		string $search_notice = '',
+		string $search_prelude = ''
 	): array {
-		$events_html = EventRenderer::render_date_groups( $paged_date_groups, $gaps_detected, $include_gaps, $deferred_dates, $events_per_date );
+		$events_html = EventRenderer::render_date_groups(
+			$paged_date_groups,
+			$gaps_detected,
+			$include_gaps,
+			$deferred_dates,
+			$events_per_date,
+			$search_notice,
+			$search_prelude
+		);
 
 		$pagination_html = PaginationRenderer::render_pagination( $current_page, $max_pages, $show_past );
 
@@ -652,8 +848,8 @@ class CalendarAbilities {
 	private static function compute_unique_event_dates( array $params ): array {
 		global $wpdb;
 
-		$show_past_param    = $params['show_past'] ?? false;
-		$include_past_dates = $show_past_param || ! empty( $params['user_date_range'] );
+		$past_view          = ! empty( $params['show_past'] );
+		$include_past_dates = $past_view || ! empty( $params['user_date_range'] );
 		$current_date       = current_time( 'Y-m-d' );
 		$current_time       = current_time( 'mysql' );
 		$ed_table           = EventDatesTable::table_name();
@@ -673,7 +869,7 @@ class CalendarAbilities {
 					: $params['date_end'] . ' 23:59:59';
 				$temporal_where_clauses[] = $wpdb->prepare( 'ed.start_datetime <= %s', $end_dt );
 			}
-		} elseif ( $show_past_param ) {
+		} elseif ( $past_view ) {
 			$temporal_where_clauses[] = UpcomingFilter::past_where( $current_time );
 		} else {
 			$temporal_where_clauses[] = UpcomingFilter::upcoming_where( $current_time );
@@ -696,13 +892,13 @@ class CalendarAbilities {
 				'DATE(ed.end_datetime)'
 			);
 			if ( '' === $sql ) {
-				return self::expand_date_buckets( array(), $show_past_param, $include_past_dates, $current_date );
+				return self::expand_date_buckets( array(), $past_view, $include_past_dates, $current_date );
 			}
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
 			$rows = $wpdb->get_results( $sql );
 
-			return self::expand_date_buckets( $rows, $show_past_param, $include_past_dates, $current_date );
+			return self::expand_date_buckets( $rows, $past_view, $include_past_dates, $current_date );
 		}
 
 		// Fast path: no taxonomy constraint → skip posts/term joins entirely.
@@ -720,10 +916,10 @@ class CalendarAbilities {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$rows = $wpdb->get_results( $sql );
 
-			return self::expand_date_buckets( $rows, $show_past_param, $include_past_dates, $current_date );
+			return self::expand_date_buckets( $rows, $past_view, $include_past_dates, $current_date );
 		}
 
-		return self::expand_date_buckets( array(), $show_past_param, $include_past_dates, $current_date );
+		return self::expand_date_buckets( array(), $past_view, $include_past_dates, $current_date );
 	}
 
 	/**
@@ -733,24 +929,27 @@ class CalendarAbilities {
 	 * @return array EventDateQueryAbilities input.
 	 */
 	private static function build_event_query_input( array $params ): array {
+		$past_view     = ! empty( $params['show_past'] );
 		$ability_input = array(
-			'scope'       => ! empty( $params['show_past'] ) ? 'past' : 'upcoming',
+			'scope'       => ! empty( $params['user_date_range'] ) ? 'all' : ( $past_view ? 'past' : 'upcoming' ),
 			'tax_filters' => is_array( $params['tax_filters'] ?? null ) ? $params['tax_filters'] : array(),
 			'venue_tier'  => $params['venue_tier'] ?? '',
 			'search'      => $params['search_query'] ?? '',
-			'order'       => ! empty( $params['show_past'] ) ? 'DESC' : 'ASC',
+			'order'       => $past_view ? 'DESC' : 'ASC',
 			'scope_token' => $params['scope_token'] ?? '',
 		);
+
+		if ( ! empty( $params['search_term_taxonomy_ids'] ) ) {
+			$ability_input['search_term_taxonomy_ids'] = $params['search_term_taxonomy_ids'];
+		} elseif ( ! empty( $params['exact_search_term_taxonomy_ids'] ) ) {
+			$ability_input['exact_search_term_taxonomy_ids'] = $params['exact_search_term_taxonomy_ids'];
+		}
 
 		if ( ! empty( $params['date_start'] ) || ! empty( $params['date_end'] ) ) {
 			$ability_input['date_start'] = $params['date_start'] ?? '';
 			$ability_input['date_end']   = $params['date_end'] ?? '';
 			$ability_input['time_start'] = $params['time_start'] ?? '';
 			$ability_input['time_end']   = $params['time_end'] ?? '';
-
-			if ( ! empty( $params['user_date_range'] ) ) {
-				$ability_input['scope'] = 'all';
-			}
 		}
 
 		if ( ! empty( $params['archive_taxonomy'] ) && ! empty( $params['archive_term_id'] ) ) {
@@ -800,7 +999,7 @@ class CalendarAbilities {
 	 */
 	private static function requires_canonical_boundary_query( array $params ): bool {
 		if (
-			! empty( $params['search_query'] )
+			'' !== ( $params['search_query'] ?? '' )
 			|| ! empty( $params['scope_token'] )
 			|| ! empty( $params['archive_taxonomy'] )
 			|| ! empty( $params['venue_tier'] )
@@ -840,13 +1039,13 @@ class CalendarAbilities {
 	 * (start_date, end_date) pair. Multi-day events contribute to every
 	 * spanned date after their start.
 	 *
-	 * @param array  $rows              Rows with start_date, end_date, bucket_count.
-	 * @param bool   $show_past_param   Whether to sort result descending.
+	 * @param array  $rows               Rows with start_date, end_date, bucket_count.
+	 * @param bool   $sort_descending    Whether to sort result descending.
 	 * @param bool   $include_past_dates Whether an explicit or past scope retains dates before today.
 	 * @param string $current_date      Today (Y-m-d) for past-date filtering.
 	 * @return array { dates, total_events, events_per_date }
 	 */
-	private static function expand_date_buckets( array $rows, bool $show_past_param, bool $include_past_dates, string $current_date ): array {
+	private static function expand_date_buckets( array $rows, bool $sort_descending, bool $include_past_dates, string $current_date ): array {
 		$total_events    = 0;
 		$events_per_date = array();
 
@@ -883,7 +1082,7 @@ class CalendarAbilities {
 			}
 		}
 
-		if ( $show_past_param ) {
+		if ( $sort_descending ) {
 			krsort( $events_per_date );
 		} else {
 			ksort( $events_per_date );
@@ -897,9 +1096,9 @@ class CalendarAbilities {
 	}
 
 	/** Convert display dates to raw bounds while retaining currently ongoing events. */
-	private static function query_bounds_for_display_range( string $start_date, string $end_date, bool $show_past ): array {
+	private static function query_bounds_for_display_range( string $start_date, string $end_date, bool $include_past_dates ): array {
 		$bounds = LateNightCutoff::query_bounds_for_display_range( $start_date, $end_date );
-		if ( ! $show_past && current_time( 'Y-m-d' ) === $start_date ) {
+		if ( ! $include_past_dates && current_time( 'Y-m-d' ) === $start_date ) {
 			$now                  = current_datetime();
 			$bounds['date_start'] = $now->format( 'Y-m-d' );
 			$bounds['time_start'] = $now->format( 'H:i:s' );

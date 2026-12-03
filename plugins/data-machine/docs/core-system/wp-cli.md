@@ -161,6 +161,11 @@ wp datamachine flows webhook forget 10 previous
 # Replace a single secret id (no grace window). HMAC mode only.
 wp datamachine flows webhook set-secret 10 --generate
 
+# Set / clear the verify token for the optional GET handshake (HMAC flows
+# whose template has a `challenge` block). Never printed back.
+wp datamachine flows webhook enable 10 --challenge-token=<verify_token>
+wp datamachine flows webhook enable 10 --clear-challenge-token
+
 # Regenerate the Bearer token (bearer mode only)
 wp datamachine flows webhook regenerate 10
 
@@ -228,8 +233,11 @@ wp datamachine jobs delete --type=all --cleanup-processed --yes
 # Cleanup old jobs
 wp datamachine jobs cleanup --older-than=30d --status=completed --dry-run
 
+# Diagnose active jobs without changing them
+wp datamachine jobs liveness --format=json
+
 # Recover stuck jobs
-wp datamachine jobs recover-stuck --timeout=3600 --dry-run
+wp datamachine jobs recover-stuck --timeout=2 --dry-run
 
 # Undo a completed job
 wp datamachine jobs undo 42 --dry-run
@@ -263,7 +271,7 @@ wp datamachine agents rename old-slug new-slug --dry-run
 # Delete an agent
 wp datamachine agents delete my-agent --delete-files --yes
 
-# Manage access grants
+# Manage access grants (each `access`, `token` and `active` subcommand has its own --help)
 wp datamachine agents access grant my-agent 2 --role=operator
 wp datamachine agents access grant-audience my-agent audience:public --role=operator
 wp datamachine agents access revoke my-agent 2
@@ -435,16 +443,16 @@ Run flows that are due during an external cycle. Manual flows participate only w
 
 ```bash
 # Run due flows for a named cycle, then drain Data Machine actions
-wp datamachine cycle run world-of-wordpress
+wp datamachine cycle world-of-wordpress
 
 # Preview selected flows without starting jobs
-wp datamachine cycle run world-of-wordpress --dry-run --format=json
+wp datamachine cycle world-of-wordpress --dry-run --format=json
 
 # Start due flows but leave draining to another worker
-wp datamachine cycle run world-of-wordpress --no-drain
+wp datamachine cycle world-of-wordpress --no-drain
 ```
 
-**Options**: `[<cycle>]`, `--dry-run`, `--[no-]drain`, `--format=table|json`
+**Options**: `[<cycle>]`, `--dry-run`, `--[no-]drain`, `--format=table|json`. Omit `<cycle>` to run the `default` cycle.
 
 ### datamachine pending-actions
 
@@ -483,6 +491,10 @@ wp datamachine image templates
 # Check image generation config
 wp datamachine image status
 
+# Preview and then apply the one-time repair for legacy flow-file attachments
+wp datamachine image repair-attachments
+wp datamachine image repair-attachments --apply
+
 # The diagnose, optimize, and broken subcommands require Data Machine Business.
 # Diagnose optimization issues
 wp datamachine image diagnose --size_threshold=500000
@@ -495,6 +507,8 @@ wp datamachine image broken
 wp datamachine image broken --post_id=123
 wp datamachine image broken --network --format=json
 ```
+
+`repair-attachments` previews changes unless you pass `--apply`. It keeps the attachment IDs for surviving files and removes featured-image assignments for missing files without deleting attachment records. Use `--url=<site>` to select the site on multisite, and `--format=json` for a machine-readable report.
 
 **Options**: `--model`, `--aspect_ratio`, `--mode=featured|insert`, `--post_type`, `--post_id`, `--limit`, `--network`, `--format`
 
@@ -532,8 +546,8 @@ wp datamachine auth status
 # Check a specific handler
 wp datamachine auth status wordpress-api
 
-# Connect (OAuth shows URL; direct accepts credentials)
-wp datamachine auth connect google --client_id=xxx --client_secret=xxx
+# Connect an OAuth provider (prints the authorization URL)
+wp datamachine auth connect google
 
 # Bind an OAuth connection to an agent. The CLI user must be the agent owner,
 # an agent admin, or a site administrator.
@@ -547,7 +561,7 @@ wp datamachine auth revoke google --target-user=42 --yes
 
 # View or save API config
 wp datamachine auth config google --show-secrets
-wp datamachine auth config reddit --client_id=xxx --client_secret=xxx
+wp datamachine auth config reddit --client-id=xxx --client-secret=xxx
 ```
 
 ### datamachine posts

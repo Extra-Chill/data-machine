@@ -25,7 +25,6 @@ use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Read_Result;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Scope;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Stores;
-use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Write_Result;
 use DataMachine\Core\Workspace\WordPressWorkspaceScope;
 use DataMachine\Engine\AI\MemoryFileRegistry;
 
@@ -136,16 +135,6 @@ class AgentMemory {
 	}
 
 	/**
-	 * Get the target filename.
-	 *
-	 * @since 0.45.0
-	 * @return string
-	 */
-	public function get_filename(): string {
-		return $this->scope->filename;
-	}
-
-	/**
 	 * Read the full file content.
 	 *
 	 * @return array{success: bool, content?: string, file?: string, message?: string}
@@ -210,8 +199,6 @@ class AgentMemory {
 				'message' => sprintf( 'Failed to delete %s (%s).', $this->scope->filename, $result->error ?? 'unknown' ),
 			);
 		}
-
-		$this->emit_deleted_event();
 
 		return array(
 			'success' => true,
@@ -354,8 +341,6 @@ class AgentMemory {
 			);
 		}
 
-		$this->emit_updated_event( $content, $write );
-
 		$result = array(
 			'success'   => true,
 			'message'   => sprintf( '%s written.', $this->scope->filename ),
@@ -401,8 +386,6 @@ class AgentMemory {
 				'message' => sprintf( 'Failed to update section "%s" (%s).', $section_name, $write->error ?? 'unknown' ),
 			);
 		}
-
-		$this->emit_updated_event( $file_content, $write );
 
 		$result = array(
 			'success'   => true,
@@ -450,8 +433,6 @@ class AgentMemory {
 				'message' => sprintf( 'Failed to append to section "%s" (%s).', $section_name, $write->error ?? 'unknown' ),
 			);
 		}
-
-		$this->emit_updated_event( $file_content, $write );
 
 		$result = array(
 			'success'   => true,
@@ -502,8 +483,6 @@ class AgentMemory {
 				'message' => sprintf( 'Failed to delete section "%s" (%s).', $section_name, $write->error ?? 'unknown' ),
 			);
 		}
-
-		$this->emit_updated_event( $file_content, $write );
 
 		return array(
 			'success'   => true,
@@ -740,66 +719,6 @@ class AgentMemory {
 		$body = preg_replace( '/^' . preg_quote( self::SECTION_BODY_START, '/' ) . '\s*\n?/', '', $body ) ?? $body;
 		$body = preg_replace( '/\n?' . preg_quote( self::SECTION_BODY_END, '/' ) . '$/', '', $body ) ?? $body;
 		return $body;
-	}
-
-	/**
-	 * Emit a successful memory update event for external projectors.
-	 *
-	 * @since next
-	 *
-	 * @param string                 $content Persisted full-file content.
-	 * @param WP_Agent_Memory_Write_Result $write   Successful store write result.
-	 */
-	private function emit_updated_event( string $content, WP_Agent_Memory_Write_Result $write ): void {
-		do_action(
-			'datamachine_agent_memory_updated',
-			$this->scope,
-			$content,
-			$this->event_metadata( $write )
-		);
-	}
-
-	/**
-	 * Emit a successful memory delete event for external projectors.
-	 *
-	 * @since next
-	 */
-	private function emit_deleted_event(): void {
-		do_action( 'datamachine_agent_memory_deleted', $this->scope );
-	}
-
-	/**
-	 * Build JSON-friendly metadata for memory change events.
-	 *
-	 * The WP_Agent_Memory_Scope object remains the first event argument for typed PHP
-	 * consumers; duplicated scalar identity fields let queue/log/projector code
-	 * persist the event without inspecting the value object.
-	 *
-	 * @since next
-	 *
-	 * @param WP_Agent_Memory_Write_Result $write Successful store write result.
-	 * @return array{layer: string, user_id: int, agent_id: int, filename: string, key: string, hash: string, bytes: int, metadata?: array, unsupported_metadata_fields?: string[]}
-	 */
-	private function event_metadata( WP_Agent_Memory_Write_Result $write ): array {
-		$metadata = array(
-			'layer'    => $this->scope->layer,
-			'user_id'  => $this->scope->user_id,
-			'agent_id' => $this->scope->agent_id,
-			'filename' => $this->scope->filename,
-			'key'      => $this->scope->key(),
-			'hash'     => $write->hash,
-			'bytes'    => $write->bytes,
-		);
-
-		if ( null !== $write->metadata ) {
-			$metadata['metadata'] = $write->metadata->to_array();
-		}
-
-		if ( array() !== $write->unsupported_metadata_fields ) {
-			$metadata['unsupported_metadata_fields'] = $write->unsupported_metadata_fields;
-		}
-
-		return $metadata;
 	}
 
 	/**

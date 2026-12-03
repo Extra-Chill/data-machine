@@ -48,11 +48,14 @@ The `_callable` wrapper defers the full definition until a resolver needs it. Th
 array(
     'description'     => 'Search the My Plugin index.',
     'parameters'      => array(
-        'query' => array(
-            'type'        => 'string',
-            'required'    => true,
-            'description' => 'Search terms.',
+        'type'       => 'object',
+        'properties' => array(
+            'query' => array(
+                'type'        => 'string',
+                'description' => 'Search terms.',
+            ),
         ),
+        'required'   => array( 'query' ),
     ),
     'class'           => MySearchTool::class,
     'method'          => 'handle_tool_call',

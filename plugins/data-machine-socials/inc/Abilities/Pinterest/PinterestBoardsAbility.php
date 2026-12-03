@@ -40,13 +40,6 @@ class PinterestBoardsAbility extends AbstractSocialAbility {
 	const BOARDS_SYNCED_OPTION = 'datamachine_pinterest_boards_synced';
 
 	/**
-	 * Whether the ability has been registered.
-	 *
-	 * @var bool
-	 */
-	protected static bool $registered = false;
-
-	/**
 	 * Constructor.
 	 */
 	public function __construct() {

@@ -1,6 +1,5 @@
 <?php
 // phpcs:disable Generic.Formatting.MultipleStatementAlignment,WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned -- Structured command summaries use descriptive keys.
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange -- Data Machine owns custom operational tables and these paths require fresh runtime state or one-time schema mutation.
 /**
  * WP-CLI Jobs Command
  *
@@ -18,82 +17,18 @@ use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\AgentResolver;
 use DataMachine\Cli\UserResolver;
-use DataMachine\Abilities\Job\DeleteJobsAbility;
-use DataMachine\Abilities\Job\FailJobAbility;
-use DataMachine\Abilities\Job\GetJobsAbility;
-use DataMachine\Abilities\Job\RecoverStuckJobsAbility;
-use DataMachine\Abilities\Job\RetryJobAbility;
-use DataMachine\Abilities\Engine\PipelineBatchScheduler;
-use DataMachine\Abilities\Job\RunMetricsAbility;
-use DataMachine\Core\AbilityResult;
+use DataMachine\Abilities\Job\ReconcileTerminalAccountingAbility;
 use DataMachine\Core\ExecutionQuery;
 use DataMachine\Core\JobArtifacts;
 use DataMachine\Core\RunMetrics;
 use DataMachine\Core\Jobs\JobLiveness;
-use DataMachine\Core\Jobs\JobReaper;
-use DataMachine\Core\Jobs\SchedulerEvidence;
 use DataMachine\Engine\AI\TranscriptStore;
 use DataMachine\Core\Database\Jobs\Jobs;
-use DataMachine\Core\Database\Jobs\LegacyAIConcurrencyReconciler;
-use DataMachine\Core\Database\Jobs\JobStatusMigration;
 use AgentsAPI\AI\WP_Agent_Message;
-use DataMachine\Engine\AI\System\Tasks\SystemTask;
-use DataMachine\Engine\Tasks\TaskRegistry;
 
 defined( 'ABSPATH' ) || exit;
 
 class JobsCommand extends BaseCommand {
-
-	/**
-	 * Inspect or apply one bounded batch of canonical job-status normalization.
-	 *
-	 * ## OPTIONS
-	 *
-	 * [--apply]
-	 * : Normalize one bounded batch. Without this flag the command is read-only.
-	 *
-	 * [--limit=<count>]
-	 * : Maximum noncanonical candidate rows to inspect in this invocation (1-1000).
-	 * ---
-	 * default: 250
-	 * ---
-	 *
-	 * [--format=<format>]
-	 * : Output format: table or json.
-	 * ---
-	 * default: table
-	 * ---
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     wp datamachine jobs normalize-status
-	 *     wp datamachine jobs normalize-status --apply --limit=250
-	 *
-	 * @subcommand normalize-status
-	 */
-	public function normalize_status( array $args, array $assoc_args ): void {
-		$apply  = isset( $assoc_args['apply'] );
-		$limit  = max( 1, min( 1000, (int) ( $assoc_args['limit'] ?? 250 ) ) );
-		$format = $assoc_args['format'] ?? 'table';
-		$migration = new JobStatusMigration();
-		$result = $apply ? $migration->apply( $limit ) : $migration->inspect();
-
-		if ( 'json' === $format ) {
-			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
-		} else {
-			foreach ( array( 'status', 'cursor', 'scanned', 'migrated', 'unknown', 'conflicts', 'errors', 'remaining' ) as $field ) {
-				WP_CLI::log( sprintf( '%-12s %s', ucfirst( $field ) . ':', (string) ( $result[ $field ] ?? 0 ) ) );
-			}
-		}
-
-		if ( $result['complete'] ) {
-			WP_CLI::success( 'Job status storage is normalized.' );
-		} elseif ( $apply ) {
-			WP_CLI::log( 'Batch complete. Re-run with --apply until status is complete; inspect unknown rows before proceeding if remaining stops decreasing.' );
-		} else {
-			WP_CLI::log( 'Dry run only. Re-run with --apply to process one bounded batch.' );
-		}
-	}
 
 	/**
 	 * Default fields for job list output.
@@ -226,9 +161,7 @@ class JobsCommand extends BaseCommand {
 			$ability_input['pending_grace_minutes'] = $pending_grace;
 		}
 
-		$ability = wp_get_ability( 'datamachine/recover-stuck-jobs' );
-		$result  = $ability->execute( $ability_input );
-
+		$result = AbilityRunner::execute( 'datamachine/recover-stuck-jobs', $ability_input );
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
 			return;
@@ -540,73 +473,26 @@ class JobsCommand extends BaseCommand {
 	 * @subcommand liveness
 	 */
 	public function liveness( array $args, array $assoc_args ): void {
-		global $wpdb;
-
-		$flow_id         = isset( $assoc_args['flow'] ) ? (int) $assoc_args['flow'] : null;
-		$limit           = isset( $assoc_args['limit'] ) ? max( 1, min( 500, (int) $assoc_args['limit'] ) ) : 50;
-		$overdue_minutes = isset( $assoc_args['overdue-minutes'] ) ? max( 1, (int) $assoc_args['overdue-minutes'] ) : 120;
-		$format          = $assoc_args['format'] ?? 'table';
-
-		$jobs_table = $wpdb->prefix . 'datamachine_jobs';
-		$jobs = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT job_id, flow_id, pipeline_id, agent_id, status, created_at, completed_at, engine_data
-				FROM %i
-				WHERE status IN ('processing', 'pending')
-				AND ( %d = 0 OR flow_id = %d )
-				ORDER BY created_at ASC
-				LIMIT %d",
-				$jobs_table,
-				(int) $flow_id,
-				(int) $flow_id,
-				$limit
-			),
-			ARRAY_A
+		$format = $assoc_args['format'] ?? 'table';
+		$result = AbilityRunner::execute(
+			'datamachine/job-diagnostics',
+			array(
+				'flow_id'         => (int) ( $assoc_args['flow'] ?? 0 ),
+				'limit'           => max( 1, min( 500, (int) ( $assoc_args['limit'] ?? 50 ) ) ),
+				'overdue_minutes' => max( 1, (int) ( $assoc_args['overdue-minutes'] ?? 120 ) ),
+			)
 		);
-
-		$items   = array();
-		$summary = array(
-			'total'                            => 0,
-			JobLiveness::ACTIVE_PROCESSING       => 0,
-			JobLiveness::QUEUED_NEXT_STEP        => 0,
-			JobLiveness::WAITING_CHILDREN        => 0,
-			JobLiveness::SCHEDULER_STARVED       => 0,
-			JobLiveness::STALE_IN_PROGRESS       => 0,
-			JobLiveness::NO_SCHEDULER_PATH       => 0,
-			JobLiveness::EVIDENCE_PRUNED         => 0,
-			JobLiveness::AI_CONCURRENCY_DEFERRED => 0,
-			JobLiveness::EVIDENCE_INCOMPLETE     => 0,
-		);
-
-		// One batch scheduler query serves every job in this pass.
-		$evidence = SchedulerEvidence::load();
-		foreach ( $jobs as $job ) {
-			$diagnostic = $this->diagnose_job_liveness( $job, $overdue_minutes, $evidence );
-			++$summary['total'];
-			if ( isset( $summary[ $diagnostic['classification'] ] ) ) {
-				++$summary[ $diagnostic['classification'] ];
-			}
-			$items[] = $diagnostic;
-		}
-
-		if ( 'json' === $format || 'yaml' === $format ) {
-			$summary['scheduler_retention_hours'] = (int) round( JobLiveness::schedulerRetentionSeconds() / HOUR_IN_SECONDS );
-			WP_CLI::print_value(
-				array(
-					'success'         => true,
-					'overdue_minutes' => $overdue_minutes,
-					'scope'           => array(
-						'statuses'            => array( 'processing', 'pending' ),
-						'pending_requirement' => 'none',
-						'note'                => 'Pending rows are classified like processing rows; recover-stuck terminalizes pending orphans older than the grace window with no live scheduler action.',
-					),
-					'summary'         => $summary,
-					'jobs'            => $items,
-				),
-				array( 'format' => $format )
-			);
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
+		if ( 'json' === $format || 'yaml' === $format ) {
+			WP_CLI::print_value( $result, array( 'format' => $format ) );
+			return;
+		}
+
+		$items   = $result['jobs'];
+		$summary = $result['summary'];
 
 		if ( empty( $items ) ) {
 			WP_CLI::success( 'No processing jobs found.' );
@@ -629,7 +515,7 @@ class JobsCommand extends BaseCommand {
 					$summary[ JobLiveness::STALE_IN_PROGRESS ],
 					$summary[ JobLiveness::NO_SCHEDULER_PATH ],
 					$summary[ JobLiveness::EVIDENCE_PRUNED ],
-					(int) round( JobLiveness::schedulerRetentionSeconds() / HOUR_IN_SECONDS )
+					$summary['scheduler_retention_hours']
 				)
 			);
 		}
@@ -639,10 +525,11 @@ class JobsCommand extends BaseCommand {
 	 * Show recent job reaper runs and the false-positive signal.
 	 *
 	 * The reaper is a recurring system task that runs recover-stuck over pending
-	 * and processing jobs. It is controlled by the `job_reaper_mode` setting:
-	 * dry_run (default: records verdict counts, never mutates), apply
-	 * (terminalizes / resumes like recover-stuck --recover-pending-orphans,
-	 * bounded per run), or off.
+	 * and processing jobs. The `job_reaper_mode` setting controls that sweep:
+	 * dry_run (default: records verdict counts), apply (terminalizes / resumes
+	 * like recover-stuck --recover-pending-orphans, bounded per run), or off.
+	 * The task also repairs already-terminal accounting unless the mode is off.
+	 * These repairs are not included in the stuck-job verdict counts.
 	 *
 	 * Columns: would_act is what the pass found; acted is what it mutated (0 in
 	 * dry_run). rechecked / false_positives / still_flagged describe the re-check
@@ -681,7 +568,15 @@ class JobsCommand extends BaseCommand {
 	public function reaper_status( array $args, array $assoc_args ): void {
 		$limit  = isset( $assoc_args['limit'] ) ? max( 1, min( 96, (int) $assoc_args['limit'] ) ) : 10;
 		$format = $assoc_args['format'] ?? 'table';
-		$report = JobReaper::statusReport( $limit );
+		$result = AbilityRunner::execute( 'datamachine/job-diagnostics', array(
+			'mode' => 'reaper',
+			'limit' => $limit,
+		) );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+		$report = $result['report'];
 
 		if ( 'json' === $format || 'yaml' === $format ) {
 			WP_CLI::print_value( $report, array( 'format' => $format ) );
@@ -715,276 +610,6 @@ class JobsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Trim runtime queue payloads from persisted job engine_data.
-	 *
-	 * Historical batch child jobs may carry copied flow runtime queues in
-	 * engine_data. Those queues are read from the live flow record at execution
-	 * time, so keeping them on each child only inflates Action Scheduler memory.
-	 *
-	 * ## OPTIONS
-	 *
-	 * [--yes]
-	 * : Apply changes. Without this flag the command is a dry run.
-	 *
-	 * [--limit=<limit>]
-	 * : Maximum rows to inspect.
-	 * ---
-	 * default: 500
-	 * ---
-	 *
-	 * [--format=<format>]
-	 * : Output format.
-	 * ---
-	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
-	 *   - yaml
-	 * ---
-	 *
-	 * @subcommand trim-runtime-queues
-	 */
-	public function trim_runtime_queues( array $args, array $assoc_args ): void {
-		global $wpdb;
-
-		$apply  = isset( $assoc_args['yes'] );
-		$limit  = isset( $assoc_args['limit'] ) ? max( 1, min( 5000, (int) $assoc_args['limit'] ) ) : 500;
-		$format = $assoc_args['format'] ?? 'table';
-
-		$jobs_table = $wpdb->prefix . 'datamachine_jobs';
-		$jobs_db    = new Jobs();
-
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT job_id, flow_id, pipeline_id, parent_job_id, status, engine_data
-				FROM %i
-				WHERE status IN ('pending', 'processing')
-				AND (engine_data LIKE %s OR engine_data LIKE %s OR engine_data LIKE %s)
-				ORDER BY job_id ASC
-				LIMIT %d",
-				$jobs_table,
-				'%' . $wpdb->esc_like( '"config_patch_queue"' ) . '%',
-				'%' . $wpdb->esc_like( '"prompt_queue"' ) . '%',
-				'%' . $wpdb->esc_like( '"_queue_consume_revision"' ) . '%',
-				$limit
-			),
-			ARRAY_A
-		);
-
-		$items   = array();
-		$summary = array(
-			'inspected' => count( $rows ),
-			'trimmed'   => 0,
-			'updated'   => 0,
-			'failed'    => 0,
-		);
-
-		foreach ( $rows as $row ) {
-			$job_id = (int) ( $row['job_id'] ?? 0 );
-			$before = $this->decode_job_engine_data( $row['engine_data'] ?? null );
-			$after  = $this->strip_runtime_queues_from_engine_data( $before );
-
-			$before_json  = wp_json_encode( $before );
-			$after_json   = wp_json_encode( $after );
-			$before_bytes = strlen( false === $before_json ? '' : $before_json );
-			$after_bytes  = strlen( false === $after_json ? '' : $after_json );
-			$changed      = $after !== $before;
-
-			$item = array(
-				'job_id'        => $job_id,
-				'flow_id'       => $row['flow_id'] ?? '',
-				'pipeline_id'   => $row['pipeline_id'] ?? '',
-				'parent_job_id' => (int) ( $row['parent_job_id'] ?? 0 ),
-				'status'        => $row['status'] ?? '',
-				'before_bytes'  => $before_bytes,
-				'after_bytes'   => $after_bytes,
-				'saved_bytes'   => max( 0, $before_bytes - $after_bytes ),
-				'action'        => $changed ? ( $apply ? 'updated' : 'would_update' ) : 'unchanged',
-			);
-
-			if ( $changed ) {
-				++$summary['trimmed'];
-				if ( $apply ) {
-					if ( $jobs_db->store_engine_data( $job_id, $after ) ) {
-						++$summary['updated'];
-					} else {
-						++$summary['failed'];
-						$item['action'] = 'failed';
-					}
-				}
-			}
-
-			$items[] = $item;
-		}
-
-		if ( 'json' === $format || 'yaml' === $format ) {
-			WP_CLI::print_value(
-				array(
-					'success' => 0 === $summary['failed'],
-					'dry_run' => ! $apply,
-					'summary' => $summary,
-					'jobs'    => $items,
-				),
-				array( 'format' => $format )
-			);
-			return;
-		}
-
-		if ( empty( $items ) ) {
-			WP_CLI::success( 'No pending or processing jobs with runtime queue payloads found.' );
-			return;
-		}
-
-		$this->format_items( $items, array( 'job_id', 'flow_id', 'status', 'before_bytes', 'after_bytes', 'saved_bytes', 'action' ), $assoc_args, 'job_id' );
-		WP_CLI::log( sprintf( 'Inspected %d jobs; %d need trimming; %d updated; %d failed.', $summary['inspected'], $summary['trimmed'], $summary['updated'], $summary['failed'] ) );
-		if ( ! $apply ) {
-			WP_CLI::log( 'Dry run - pass --yes to apply changes.' );
-		}
-	}
-
-	/**
-	 * Reconcile jobs whose persisted status disagrees with successful engine artifacts.
-	 *
-	 * Repairs historical rows where a completed engine artifact disagrees with the
-	 * persisted job status, including failed rows and processing rows whose actions
-	 * already completed successfully.
-	 *
-	 * ## OPTIONS
-	 *
-	 * [--dry-run]
-	 * : Show what would be updated without making changes.
-	 *
-	 * [--limit=<limit>]
-	 * : Maximum rows to inspect.
-	 * ---
-	 * default: 500
-	 * ---
-	 *
-	 * [--format=<format>]
-	 * : Output format.
-	 * ---
-	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
-	 *   - yaml
-	 * ---
-	 *
-	 * @subcommand reconcile-status
-	 */
-	public function reconcile_status( array $args, array $assoc_args ): void {
-		global $wpdb;
-
-		$dry_run = isset( $assoc_args['dry-run'] );
-		$limit   = isset( $assoc_args['limit'] ) ? max( 1, min( 5000, (int) $assoc_args['limit'] ) ) : 500;
-		$format  = $assoc_args['format'] ?? 'table';
-
-		$jobs_table                   = $wpdb->prefix . 'datamachine_jobs';
-		$jobs_db                      = new Jobs();
-		$failed_like                  = $wpdb->esc_like( 'failed' ) . '%';
-		$agent_skipped_like           = $wpdb->esc_like( 'agent_skipped' ) . '%';
-		$historical_contention_status = LegacyAIConcurrencyReconciler::SOURCE_STATUS;
-
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT job_id, flow_id, parent_job_id, status, label, engine_data
-				FROM %i
-				WHERE ((status LIKE %s OR status = 'processing')
-				AND (
-					engine_data LIKE %s
-					OR engine_data LIKE %s
-					OR JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.job_status')) LIKE %s
-					OR JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.runtime_provenance.status.status')) = 'completed'
-					OR JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.runtime_provenance.status.completed')) = 'true'
-				)) OR status = %s
-				ORDER BY COALESCE(completed_at, created_at) DESC
-				LIMIT %d",
-				$jobs_table,
-				$failed_like,
-				'%Updated wiki article:%',
-				'%Source rejected:%',
-				$agent_skipped_like,
-				$historical_contention_status,
-				$limit
-			),
-			ARRAY_A
-		);
-
-		$items   = array();
-		$updated = 0;
-
-		foreach ( $rows as $row ) {
-			$plan          = $this->resolve_reconciled_job_plan( $row );
-			$target_status = $plan['target_status'];
-			if ( '' === $target_status ) {
-				continue;
-			}
-
-			$item = array(
-				'id'            => (int) $row['job_id'],
-				'flow_id'       => (int) $row['flow_id'],
-				'from_status'   => (string) $row['status'],
-				'target_status' => $target_status,
-				'reason'        => str_contains( $target_status, 'ai_concurrency_stranded' ) ? 'historical_concurrency_contention' : ( str_starts_with( $target_status, 'agent_skipped' ) ? 'source_rejected' : 'successful_handler_artifact' ),
-				'label'         => (string) ( $row['label'] ?? '' ),
-			);
-
-			$reconciled = false;
-			if ( ! $dry_run && 'legacy_ai_concurrency' === $plan['strategy'] ) {
-				$transition             = ( new LegacyAIConcurrencyReconciler() )->reconcile( (int) $row['job_id'] );
-				$reconciled             = ! empty( $transition['success'] );
-				$item['reconciliation'] = $transition['reconciliation'] ?? array();
-			} elseif ( ! $dry_run ) {
-				$reconciled = $jobs_db->complete_job( (int) $row['job_id'], $target_status );
-			}
-
-			if ( $reconciled ) {
-				++$updated;
-				$item['status'] = 'reconciled';
-			} else {
-				$item['status'] = $dry_run ? 'would_reconcile' : 'failed_to_reconcile';
-			}
-
-			$items[] = $item;
-		}
-
-		$parent_items = $this->reconcile_parent_batch_statuses( $dry_run, $limit );
-		foreach ( $parent_items as $parent_item ) {
-			if ( 'reconciled' === ( $parent_item['status'] ?? '' ) ) {
-				++$updated;
-			}
-			$items[] = $parent_item;
-		}
-
-		$summary = array(
-			'inspected' => count( $rows ),
-			'matched'   => count( $items ),
-			'updated'   => $updated,
-		);
-
-		if ( 'table' !== $format ) {
-			WP_CLI::print_value(
-				array(
-					'success' => true,
-					'dry_run' => $dry_run,
-					'summary' => $summary,
-					'jobs'    => $items,
-				),
-				array( 'format' => $format )
-			);
-			return;
-		}
-
-		if ( empty( $items ) ) {
-			WP_CLI::success( 'No misclassified jobs found.' );
-			return;
-		}
-
-		$this->format_items( $items, array( 'id', 'flow_id', 'status', 'from_status', 'target_status', 'reason' ), $assoc_args, 'id' );
-		WP_CLI::success( $dry_run ? sprintf( 'Dry run: %d job(s) would be reconciled.', count( $items ) ) : sprintf( 'Reconciled %d job(s).', $updated ) );
-	}
-
-	/**
 	 * Reconcile terminal jobs with incomplete post-commit accounting.
 	 *
 	 * ## OPTIONS
@@ -1011,87 +636,37 @@ class JobsCommand extends BaseCommand {
 	 * @subcommand reconcile-terminal-accounting
 	 */
 	public function reconcile_terminal_accounting( array $args, array $assoc_args ): void {
-		$dry_run = isset( $assoc_args['dry-run'] );
-		$limit   = isset( $assoc_args['limit'] ) ? max( 1, min( 5000, (int) $assoc_args['limit'] ) ) : 100;
-		$format  = $assoc_args['format'] ?? 'table';
-		$jobs_db = new Jobs();
-		$rows    = $jobs_db->get_incomplete_terminal_accounting( $limit );
-		$items   = array();
-		$summary = array(
-			'incomplete'  => $jobs_db->count_incomplete_terminal_accounting(),
-			'inspected'   => count( $rows ),
-			'reconciled'  => 0,
-			'in_progress' => 0,
-			'failed'      => 0,
+		$output = AbilityRunner::execute(
+			ReconcileTerminalAccountingAbility::NAME,
+			array(
+				'dry_run' => isset( $assoc_args['dry-run'] ),
+				'limit'   => (int) ( $assoc_args['limit'] ?? ReconcileTerminalAccountingAbility::DEFAULT_LIMIT ),
+			)
 		);
+		$format = $assoc_args['format'] ?? 'table';
 
-		foreach ( $rows as $row ) {
-			$before = (int) $row['terminal_accounting_state'];
-			try {
-				$result = $dry_run
-					? array(
-						'success'     => true,
-						'state'       => $before,
-						'complete'    => false,
-						'in_progress' => false,
-						'errors'      => array(),
-					)
-					: $jobs_db->reconcile_terminal_accounting( (int) $row['job_id'] );
-			} catch ( \Throwable $exception ) {
-				$result = array(
-					'success'     => false,
-					'state'       => $before,
-					'complete'    => false,
-					'in_progress' => false,
-					'stage'       => 'reconcile',
-					'errors'      => array(
-						array(
-							'stage'   => 'reconcile',
-							'code'    => 'reconciliation_exception',
-							'message' => $exception->getMessage(),
-						),
+		if ( is_wp_error( $output ) ) {
+			if ( 'table' !== $format ) {
+				WP_CLI::print_value(
+					array(
+						'code'    => $output->get_error_code(),
+						'message' => $output->get_error_message(),
+						'data'    => $output->get_error_data(),
 					),
+					array( 'format' => $format )
 				);
 			}
-
-			if ( ! $dry_run ) {
-				if ( ! empty( $result['complete'] ) ) {
-					++$summary['reconciled'];
-				} elseif ( ! empty( $result['in_progress'] ) ) {
-					++$summary['in_progress'];
-				} else {
-					++$summary['failed'];
-				}
-			}
-			$errors      = is_array( $result['errors'] ?? null ) ? $result['errors'] : array();
-			$error_codes = implode( ',', array_filter( array_column( $errors, 'code' ), 'is_string' ) );
-			$action      = $dry_run ? 'would_reconcile' : ( ! empty( $result['complete'] ) ? 'reconciled' : ( ! empty( $result['in_progress'] ) ? 'in_progress' : 'failed' ) );
-
-			$items[] = array(
-				'job_id'       => (int) $row['job_id'],
-				'status'       => (string) $row['status'],
-				'before_state' => $before,
-				'after_state'  => (int) ( $result['state'] ?? $before ),
-				'stage'        => (string) ( $result['stage'] ?? '' ),
-				'action'       => $action,
-				'error_codes'  => $error_codes,
-				'errors'       => $errors,
-			);
+			WP_CLI::error( $output->get_error_message() );
+			return;
 		}
-
-		$output = array(
-			'success'        => 0 === $summary['failed'],
-			'dry_run'        => $dry_run,
-			'complete_state' => Jobs::TERMINAL_ACCOUNTING_COMPLETE,
-			'summary'        => $summary,
-			'jobs'           => $items,
-		);
 
 		if ( 'table' !== $format ) {
 			WP_CLI::print_value( $output, array( 'format' => $format ) );
 			return;
 		}
 
+		$items   = $output['jobs'];
+		$summary = $output['summary'];
 		if ( empty( $items ) ) {
 			WP_CLI::success( 'No terminal jobs have incomplete accounting.' );
 			return;
@@ -1099,281 +674,6 @@ class JobsCommand extends BaseCommand {
 
 		$this->format_items( $items, array( 'job_id', 'status', 'before_state', 'after_state', 'stage', 'action', 'error_codes' ), $assoc_args, 'job_id' );
 		WP_CLI::log( sprintf( 'Inspected %d of %d incomplete terminal jobs; %d reconciled; %d in progress; %d failed.', $summary['inspected'], $summary['incomplete'], $summary['reconciled'], $summary['in_progress'], $summary['failed'] ) );
-	}
-
-	/**
-	 * Resolve the corrected terminal status for a job row.
-	 *
-	 * @param array<string,mixed> $row Job row.
-	 * @return string Corrected status, or empty string when the row is not safe to repair.
-	 */
-	private function resolve_reconciled_job_status( array $row ): string {
-		if ( LegacyAIConcurrencyReconciler::SOURCE_STATUS === (string) ( $row['status'] ?? '' ) ) {
-			return LegacyAIConcurrencyReconciler::TARGET_STATUS;
-		}
-
-		$engine_data = $this->decode_job_engine_data( $row['engine_data'] ?? null );
-
-		$job_status = isset( $engine_data['job_status'] ) ? (string) $engine_data['job_status'] : '';
-		if ( str_starts_with( $job_status, 'agent_skipped' ) ) {
-			return $job_status;
-		}
-
-		if ( false !== strpos( (string) ( $row['engine_data'] ?? '' ), 'Source rejected:' ) ) {
-			return 'agent_skipped - source-rejected';
-		}
-
-		if ( false !== strpos( (string) ( $row['engine_data'] ?? '' ), 'Updated wiki article:' ) ) {
-			return 'completed';
-		}
-
-		if ( $this->engine_data_has_successful_runtime( $engine_data ) && $this->engine_data_has_successful_handler_tool( $engine_data ) ) {
-			return 'completed';
-		}
-
-		return '';
-	}
-
-	/**
-	 * Resolve both the target and the only authorized transition mechanism.
-	 *
-	 * @return array{target_status:string,strategy:string}
-	 */
-	private function resolve_reconciled_job_plan( array $row ): array {
-		$is_legacy_contention = LegacyAIConcurrencyReconciler::SOURCE_STATUS === (string) ( $row['status'] ?? '' );
-
-		return array(
-			'target_status' => $this->resolve_reconciled_job_status( $row ),
-			'strategy'      => $is_legacy_contention ? 'legacy_ai_concurrency' : 'terminal_transition',
-		);
-	}
-
-	/**
-	 * Determine whether runtime provenance marks the engine attempt complete.
-	 *
-	 * @param array<string,mixed> $engine_data Decoded engine data.
-	 * @return bool Whether runtime provenance is terminal-successful.
-	 */
-	private function engine_data_has_successful_runtime( array $engine_data ): bool {
-		$status = $engine_data['runtime_provenance']['status'] ?? array();
-		if ( ! is_array( $status ) ) {
-			return false;
-		}
-
-		return true === ( $status['completed'] ?? false ) || 'completed' === (string) ( $status['status'] ?? '' );
-	}
-
-	/**
-	 * Determine whether engine data includes a successful handler tool call.
-	 *
-	 * @param array<string,mixed> $engine_data Decoded engine data.
-	 * @return bool Whether a handler tool completed successfully.
-	 */
-	private function engine_data_has_successful_handler_tool( array $engine_data ): bool {
-		$summary = $engine_data['tool_execution_summary'] ?? array();
-		if ( ! is_array( $summary ) ) {
-			return false;
-		}
-
-		foreach ( $summary as $tool ) {
-			if ( ! is_array( $tool ) ) {
-				continue;
-			}
-
-			$tool_name = (string) ( $tool['tool_name'] ?? '' );
-			if ( true === ( $tool['success'] ?? false ) && in_array( $tool_name, array( 'wiki_upsert', 'create_post', 'update_post' ), true ) ) {
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	/**
-	 * Repair batch parent rows once their children now contain terminal statuses.
-	 *
-	 * @param bool $dry_run Whether to preview changes only.
-	 * @param int  $limit   Maximum parent rows to inspect.
-	 * @return array<int,array<string,mixed>> Reconciliation rows.
-	 */
-	private function reconcile_parent_batch_statuses( bool $dry_run, int $limit ): array {
-		global $wpdb;
-
-		$jobs_table  = $wpdb->prefix . 'datamachine_jobs';
-		$jobs_db     = new Jobs();
-		$failed_like = $wpdb->esc_like( 'failed' ) . '%';
-
-		$parents = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT job_id, flow_id, status, label, engine_data
-				FROM %i
-				WHERE (status LIKE %s OR status = 'processing')
-				AND parent_job_id IS NULL
-				AND JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.run_metrics.context.batch_completion_strategy')) = 'children_complete'
-				ORDER BY completed_at DESC
-				LIMIT %d",
-				$jobs_table,
-				$failed_like,
-				$limit
-			),
-			ARRAY_A
-		);
-
-		$items = array();
-
-		foreach ( $parents as $parent ) {
-			$counts = $this->get_child_terminal_counts( (int) $parent['job_id'] );
-			if ( $counts['active'] > 0 || 0 === $counts['total'] ) {
-				continue;
-			}
-
-			$target_status = '';
-			if ( $counts['completed'] > 0 ) {
-				$target_status = 'completed';
-			} elseif ( $counts['failed'] <= 0 && $counts['skipped'] > 0 ) {
-				$target_status = 'completed_no_items';
-			}
-
-			if ( '' === $target_status ) {
-				continue;
-			}
-
-			$engine_data                  = $this->decode_job_engine_data( $parent['engine_data'] ?? null );
-			$engine_data['batch_results'] = array(
-				'completed' => $counts['completed'],
-				'failed'    => $counts['failed'],
-				'skipped'   => $counts['skipped'],
-				'total'     => $counts['total'],
-			);
-
-			if ( ! $dry_run ) {
-				datamachine_set_engine_data( (int) $parent['job_id'], $engine_data );
-			}
-
-			$updated = ! $dry_run && $jobs_db->complete_job( (int) $parent['job_id'], $target_status );
-
-			$items[] = array(
-				'id'            => (int) $parent['job_id'],
-				'flow_id'       => (int) $parent['flow_id'],
-				'from_status'   => (string) $parent['status'],
-				'target_status' => $target_status,
-				'reason'        => 'batch_children_reconciled',
-				'label'         => (string) ( $parent['label'] ?? '' ),
-				'status'        => $dry_run ? 'would_reconcile' : ( $updated ? 'reconciled' : 'failed_to_reconcile' ),
-			);
-		}
-
-		return $items;
-	}
-
-	/**
-	 * Decode a job engine_data value.
-	 *
-	 * @param mixed $engine_data Raw engine data.
-	 * @return array<string,mixed>
-	 */
-	private function decode_job_engine_data( $engine_data ): array {
-		if ( is_array( $engine_data ) ) {
-			return $engine_data;
-		}
-
-		if ( ! is_string( $engine_data ) || '' === $engine_data ) {
-			return array();
-		}
-
-		$decoded = json_decode( $engine_data, true );
-		return is_array( $decoded ) ? $decoded : array();
-	}
-
-	/**
-	 * Strip runtime queue fields from engine_data flow config.
-	 *
-	 * @param array<string,mixed> $engine_data Decoded engine data.
-	 * @return array<string,mixed> Engine data without copied runtime queue payloads.
-	 */
-	private function strip_runtime_queues_from_engine_data( array $engine_data ): array {
-		$flow_config = is_array( $engine_data['flow_config'] ?? null ) ? $engine_data['flow_config'] : array();
-
-		foreach ( $flow_config as $flow_step_id => $flow_step_config ) {
-			if ( ! is_array( $flow_step_config ) ) {
-				continue;
-			}
-
-			unset(
-				$flow_step_config['prompt_queue'],
-				$flow_step_config['config_patch_queue'],
-				$flow_step_config['_queue_consume_revision']
-			);
-
-			$flow_config[ $flow_step_id ] = $flow_step_config;
-		}
-
-		$engine_data['flow_config'] = $flow_config;
-
-		return $engine_data;
-	}
-
-	/**
-	 * Count child terminal statuses for a parent job.
-	 *
-	 * @param int $parent_job_id Parent job ID.
-	 * @return array<string,int>
-	 */
-	private function get_child_terminal_counts( int $parent_job_id ): array {
-		global $wpdb;
-
-		$jobs_table              = $wpdb->prefix . 'datamachine_jobs';
-		$agent_skipped_like      = $wpdb->esc_like( 'agent_skipped' ) . '%';
-		$completed_no_items_like = $wpdb->esc_like( 'completed_no_items' ) . '%';
-		$failed_like             = $wpdb->esc_like( 'failed' ) . '%';
-		$row = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT
-					COUNT(*) AS total,
-					SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
-					SUM(CASE WHEN status LIKE %s OR status LIKE %s THEN 1 ELSE 0 END) AS skipped,
-					SUM(CASE WHEN status LIKE %s THEN 1 ELSE 0 END) AS failed,
-					SUM(CASE WHEN status IN ('pending', 'processing') THEN 1 ELSE 0 END) AS active
-				FROM %i
-				WHERE parent_job_id = %d",
-				$jobs_table,
-				$agent_skipped_like,
-				$completed_no_items_like,
-				$failed_like,
-				$parent_job_id
-			),
-			ARRAY_A
-		);
-
-		return array(
-			'total'     => (int) ( $row['total'] ?? 0 ),
-			'completed' => (int) ( $row['completed'] ?? 0 ),
-			'skipped'   => (int) ( $row['skipped'] ?? 0 ),
-			'failed'    => (int) ( $row['failed'] ?? 0 ),
-			'active'    => (int) ( $row['active'] ?? 0 ),
-		);
-	}
-
-	/**
-	 * Diagnose one active job's scheduler liveness.
-	 *
-	 * @param array<string,mixed> $job Job row.
-	 * @param int                 $overdue_minutes Overdue threshold in minutes.
-	 * @param SchedulerEvidence   $evidence Batch scheduler evidence for the pass.
-	 * @return array<string,mixed>
-	 */
-	private function diagnose_job_liveness( array $job, int $overdue_minutes, SchedulerEvidence $evidence ): array {
-		$job_id = (int) ( $job['job_id'] ?? 0 );
-
-		$engine_data = json_decode( (string) ( $job['engine_data'] ?? '' ), true );
-		if ( ! is_array( $engine_data ) ) {
-			$engine_data = array();
-		}
-
-		$job['engine_data'] = $engine_data;
-		$child_counts       = ! empty( $engine_data['batch'] ) ? JobLiveness::childCounts( $job_id, $overdue_minutes, $evidence ) : array();
-
-		return JobLiveness::diagnoseWithEvidence( $job, $evidence, $child_counts, $overdue_minutes, time() );
 	}
 
 	/**
@@ -1533,18 +833,21 @@ class JobsCommand extends BaseCommand {
 		}
 
 		if ( 'count' === $format ) {
-			WP_CLI::line( (string) ( new Jobs() )->get_jobs_count( $input ) );
-			return;
-		}
-
-		if ( ! empty( $fields ) ) {
+			$input['count_only'] = true;
+			unset( $input['per_page'] );
+		} elseif ( ! empty( $fields ) ) {
 			$input['fields'] = $this->get_database_fields_for_job_list_fields( $fields );
 		}
 
 		$result = AbilityRunner::execute( 'datamachine/get-jobs', $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+
+		if ( 'count' === $format ) {
+			WP_CLI::line( (string) $result['total'] );
 			return;
 		}
 
@@ -1619,7 +922,7 @@ class JobsCommand extends BaseCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( AbilityResult::cli_collection_payload( $items, $result, 'jobs' ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $items, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -1765,8 +1068,7 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		$result = ( new GetJobsAbility() )->execute( array( 'job_id' => (int) $job_id ) );
-
+		$result = AbilityRunner::execute( 'datamachine/get-jobs', array( 'job_id' => (int) $job_id ) );
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
 			return;
@@ -1783,7 +1085,7 @@ class JobsCommand extends BaseCommand {
 		$format = $assoc_args['format'] ?? 'table';
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $job, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $job, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -1841,8 +1143,7 @@ class JobsCommand extends BaseCommand {
 		$format = $assoc_args['format'] ?? 'text';
 		$raw    = isset( $assoc_args['raw'] );
 
-		$result = ( new GetJobsAbility() )->execute( array( 'job_id' => $job_id ) );
-
+		$result = AbilityRunner::execute( 'datamachine/get-jobs', array( 'job_id' => $job_id ) );
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
 			return;
@@ -1898,7 +1199,7 @@ class JobsCommand extends BaseCommand {
 				'model'      => $session['model'] ?? null,
 				'messages'   => $messages,
 			);
-			WP_CLI::log( wp_json_encode( $payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+			WP_CLI::log( (string) wp_json_encode( $payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 			return;
 		}
 
@@ -1963,7 +1264,7 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		WP_CLI::log( wp_json_encode( $payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+		WP_CLI::log( (string) wp_json_encode( $payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 	}
 
 	/**
@@ -2022,7 +1323,7 @@ class JobsCommand extends BaseCommand {
 		$result['content_base64'] = base64_encode( $content ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Encodes verified artifact bytes for JSON-safe transport.
 		$result['encoding']       = 'base64';
 
-		WP_CLI::log( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+		WP_CLI::log( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 	}
 
 	/**
@@ -2081,7 +1382,7 @@ class JobsCommand extends BaseCommand {
 			WP_CLI::log( str_repeat( '-', min( 80, strlen( $header ) ) ) );
 
 			if ( is_array( $content ) ) {
-				WP_CLI::log( wp_json_encode( $content, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+				WP_CLI::log( (string) wp_json_encode( $content, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 			} else {
 				WP_CLI::log( (string) $content );
 			}
@@ -2201,67 +1502,27 @@ class JobsCommand extends BaseCommand {
 		}
 	}
 
-	/**
-	 * Output Action Scheduler status for a job.
-	 *
-	 * Queries the Action Scheduler tables to find the latest action
-	 * and its logs for the given job ID. Helps diagnose stuck jobs
-	 * where the AS action may have failed or timed out.
-	 *
-	 * @param int $job_id Job ID to look up.
-	 */
+	/** Output the latest step action and log for an active job. */
 	private function outputActionSchedulerStatus( int $job_id ): void {
-		if ( $job_id <= 0 ) {
-			return;
-		}
-
-		global $wpdb;
-		$actions_table = $wpdb->prefix . 'actionscheduler_actions';
-		$logs_table    = $wpdb->prefix . 'actionscheduler_logs';
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$action = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT action_id, status, scheduled_date_gmt, last_attempt_gmt
-				FROM %i
-				WHERE hook = 'datamachine_execute_step'
-				AND args LIKE %s
-				ORDER BY action_id DESC
-				LIMIT 1",
-				$actions_table,
-				'%"job_id":' . $job_id . '%'
-			)
-		);
-
+		$result = AbilityRunner::execute( 'datamachine/job-diagnostics', array(
+			'mode' => 'scheduler',
+			'job_id' => $job_id,
+		) );
+		$action = $result['action'] ?? null;
 		if ( ! $action ) {
 			return;
 		}
 
 		WP_CLI::log( '' );
 		WP_CLI::log( 'Action Scheduler:' );
-		WP_CLI::log( sprintf( '  Action ID: %d', $action->action_id ) );
-		WP_CLI::log( sprintf( '  AS Status: %s', $action->status ) );
-		WP_CLI::log( sprintf( '  Scheduled: %s', $action->scheduled_date_gmt ) );
-		WP_CLI::log( sprintf( '  Last Attempt: %s', $action->last_attempt_gmt ) );
+		WP_CLI::log( sprintf( '  Action ID: %d', $action['action_id'] ) );
+		WP_CLI::log( sprintf( '  AS Status: %s', $action['status'] ) );
+		WP_CLI::log( sprintf( '  Scheduled: %s', $action['scheduled_date_gmt'] ) );
+		WP_CLI::log( sprintf( '  Last Attempt: %s', $action['last_attempt_gmt'] ) );
 
-		// Get the latest log message (usually contains failure reason).
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		/** @var object{message?: string, log_date_gmt?: string}|null $log */
-		$log = $wpdb->get_row(
-			$wpdb->prepare(
-				'SELECT message, log_date_gmt
-				FROM %i
-				WHERE action_id = %d
-				ORDER BY log_id DESC
-				LIMIT 1',
-				$logs_table,
-				$action->action_id
-			)
-		);
-
-		if ( $log && ! empty( $log->message ) ) {
-			$log_date_gmt = is_string( $log->log_date_gmt ?? null ) ? $log->log_date_gmt : '';
-			WP_CLI::log( sprintf( '  Last Log: %s (%s)', $log->message, $log_date_gmt ) );
+		$log = $result['log'] ?? null;
+		if ( ! empty( $log['message'] ) ) {
+			WP_CLI::log( sprintf( '  Last Log: %s (%s)', $log['message'], $log['log_date_gmt'] ?? '' ) );
 		}
 	}
 
@@ -2410,7 +1671,13 @@ class JobsCommand extends BaseCommand {
 			$input['since'] = gmdate( 'Y-m-d H:i:s', $timestamp );
 		}
 
-		$summary = ( new Jobs() )->get_jobs_summary( $input );
+		$result = AbilityRunner::execute( 'datamachine/get-jobs-summary', $input );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+
+		$summary = $result['summary'] ?? array();
 
 		if ( empty( $summary ) ) {
 			WP_CLI::warning( 'No job summary data available.' );
@@ -2419,7 +1686,7 @@ class JobsCommand extends BaseCommand {
 
 		$format = $assoc_args['format'] ?? 'table';
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $summary, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $summary, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -2508,9 +1775,9 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		$result = AbilityResult::normalize( ( new RunMetricsAbility() )->execute( array( 'job_id' => (int) $args[0] ) ) );
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		$result = AbilityRunner::execute( 'datamachine/get-run-metrics', array( 'job_id' => (int) $args[0] ) );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -2518,7 +1785,7 @@ class JobsCommand extends BaseCommand {
 		$format  = $assoc_args['format'] ?? 'table';
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $metrics, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $metrics, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -2591,15 +1858,16 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		$result = AbilityResult::normalize( ( new FailJobAbility() )->execute(
+		$result = AbilityRunner::execute(
+			'datamachine/fail-job',
 			array(
 				'job_id' => (int) $args[0],
 				'reason' => $assoc_args['reason'] ?? 'manual',
 			)
-		) );
+		);
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -2636,15 +1904,16 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		$result = AbilityResult::normalize( ( new RetryJobAbility() )->execute(
+		$result = AbilityRunner::execute(
+			'datamachine/retry-job',
 			array(
 				'job_id' => (int) $args[0],
 				'force'  => isset( $assoc_args['force'] ),
 			)
-		) );
+		);
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error occurred' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -2718,13 +1987,13 @@ class JobsCommand extends BaseCommand {
 			WP_CLI::confirm( $message );
 		}
 
-		$result = ( new DeleteJobsAbility() )->execute(
+		$result = AbilityRunner::execute(
+			'datamachine/delete-jobs',
 			array(
 				'type'              => $type,
 				'cleanup_processed' => $cleanup_processed,
 			)
 		);
-
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
 			return;
@@ -2797,8 +2066,18 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		$db_jobs = new Jobs();
-		$count   = $db_jobs->count_old_jobs( $status, $days );
+		$input  = array(
+			'type'            => 'old',
+			'status'          => $status,
+			'older_than_days' => $days,
+			'dry_run'         => true,
+		);
+		$result = AbilityRunner::execute( 'datamachine/delete-jobs', $input );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+		$count = $result['matched_count'];
 
 		if ( 0 === $count ) {
 			WP_CLI::success( sprintf( 'No "%s" jobs older than %s found. Nothing to clean up.', $status, $duration_str ) );
@@ -2816,14 +2095,14 @@ class JobsCommand extends BaseCommand {
 			WP_CLI::confirm( sprintf( 'Delete %d "%s" job(s) older than %s?', $count, $status, $duration_str ) );
 		}
 
-		$deleted = $db_jobs->delete_old_jobs( $status, $days );
-
-		if ( false === $deleted ) {
-			WP_CLI::error( 'Failed to delete jobs.' );
+		$input['dry_run'] = false;
+		$result           = AbilityRunner::execute( 'datamachine/delete-jobs', $input );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
-		WP_CLI::success( sprintf( 'Deleted %d "%s" job(s) older than %s.', $deleted, $status, $duration_str ) );
+		WP_CLI::success( sprintf( 'Deleted %d "%s" job(s) older than %s.', $result['deleted_count'], $status, $duration_str ) );
 	}
 
 	/**
@@ -2899,183 +2178,69 @@ class JobsCommand extends BaseCommand {
 			return;
 		}
 
-		// Resolve jobs to undo.
-		$jobs_db = new Jobs();
-		$jobs    = array();
-
-		if ( $job_id > 0 ) {
-			$job = $jobs_db->get_job( $job_id );
-			if ( ! $job ) {
-				WP_CLI::error( "Job #{$job_id} not found." );
-				return;
-			}
-			$jobs[] = $job;
-		} else {
-			$jobs = $this->findJobsByTaskType( $jobs_db, $task_type );
-			if ( empty( $jobs ) ) {
-				WP_CLI::warning( "No completed jobs found for task type '{$task_type}'." );
-				return;
-			}
-			WP_CLI::log( sprintf( 'Found %d completed %s job(s).', count( $jobs ), $task_type ) );
-		}
-
-		// Resolve task handlers.
-		$handlers = TaskRegistry::getHandlers();
-
-		$total_reverted = 0;
-		$total_skipped  = 0;
-		$total_failed   = 0;
-
-		foreach ( $jobs as $job ) {
-			$jid         = $job['job_id'] ?? 0;
-			$engine_data = $job['engine_data'] ?? array();
-			$jtype       = $engine_data['task_type'] ?? '';
-
-			// Check if already undone.
-			if ( ! $force && ! empty( $engine_data['undo'] ) ) {
-				WP_CLI::log( sprintf( '  Job #%d: already undone (use --force to re-undo).', $jid ) );
-				++$total_skipped;
-				continue;
-			}
-
-			// Check task supports undo.
-			if ( ! isset( $handlers[ $jtype ] ) ) {
-				WP_CLI::warning( sprintf( 'Job #%d: unknown task type "%s".', $jid, $jtype ) );
-				++$total_skipped;
-				continue;
-			}
-
-			$task = new $handlers[ $jtype ]();
-			if ( ! $task instanceof SystemTask ) {
-				WP_CLI::warning( sprintf( 'Job #%d: task type "%s" is not a SystemTask.', $jid, $jtype ) );
-				++$total_skipped;
-				continue;
-			}
-
-			if ( ! $task->supportsUndo() ) {
-				WP_CLI::log( sprintf( '  Job #%d: task type "%s" does not support undo.', $jid, $jtype ) );
-				++$total_skipped;
-				continue;
-			}
-
-			// Dry run — describe what would happen. For fan-out parents
-			// the parent has no own effects; aggregate from children
-			// via Jobs::get_children so the preview is accurate.
-			if ( $dry_run ) {
-				$preview_effects = is_array( $engine_data['effects'] ?? null ) ? $engine_data['effects'] : array();
-				if ( empty( $preview_effects ) ) {
-					foreach ( $jobs_db->get_children( (int) $jid ) as $child ) {
-						$child_data      = is_array( $child['engine_data'] ?? null ) ? $child['engine_data'] : array();
-						$child_effects   = is_array( $child_data['effects'] ?? null ) ? $child_data['effects'] : array();
-						$preview_effects = array_merge( $preview_effects, $child_effects );
-					}
-				}
-
-				if ( empty( $preview_effects ) ) {
-					WP_CLI::log( sprintf( '  Job #%d (%s): no effects to undo.', $jid, $jtype ) );
-					++$total_skipped;
-					continue;
-				}
-
-				WP_CLI::log( sprintf( '  Job #%d (%s): would undo %d effect(s):', $jid, $jtype, count( $preview_effects ) ) );
-				foreach ( $preview_effects as $effect ) {
-					$type   = $effect['type'] ?? 'unknown';
-					$target = $effect['target'] ?? array();
-					WP_CLI::log( sprintf( '    - %s → %s', $type, wp_json_encode( $target ) ) );
-				}
-				continue;
-			}
-
-			// Execute undo. SystemTask::undo handles both leaf jobs
-			// (own effects) and fan-out parents (effects from children
-			// via Jobs::get_children). The empty-effects-no-op case is
-			// handled inside the task with a structured envelope.
-			WP_CLI::log( sprintf( '  Job #%d (%s): undoing...', $jid, $jtype ) );
-			$result = $task->undo( $jid, $engine_data );
-
-			$reverted = $result['reverted'];
-			$skipped  = $result['skipped'];
-			$failed   = $result['failed'];
-
-			if ( empty( $reverted ) && empty( $skipped ) && empty( $failed ) ) {
-				WP_CLI::log( sprintf( '  Job #%d (%s): no effects to undo.', $jid, $jtype ) );
-				++$total_skipped;
-				continue;
-			}
-
-			foreach ( $reverted as $r ) {
-				WP_CLI::log( sprintf( '    ✓ %s reverted', $r['type'] ?? 'unknown' ) );
-			}
-			foreach ( $skipped as $s ) {
-				WP_CLI::log( sprintf( '    - %s skipped: %s', $s['type'] ?? 'unknown', $s['reason'] ?? '' ) );
-			}
-			foreach ( $failed as $f ) {
-				WP_CLI::warning( sprintf( '    ✗ %s failed: %s', $f['type'] ?? 'unknown', $f['reason'] ?? '' ) );
-			}
-
-			$total_reverted += count( $reverted );
-			$total_skipped  += count( $skipped );
-			$total_failed   += count( $failed );
-
-			// Record undo metadata in engine_data.
-			$engine_data['undo'] = array(
-				'undone_at'        => current_time( 'mysql' ),
-				'effects_reverted' => count( $reverted ),
-				'effects_skipped'  => count( $skipped ),
-				'effects_failed'   => count( $failed ),
-			);
-			$jobs_db->store_engine_data( $jid, $engine_data );
-		}
-
-		if ( $dry_run ) {
-			WP_CLI::success( sprintf( 'Dry run complete. %d job(s) would be undone.', count( $jobs ) ) );
-			return;
-		}
-
-		WP_CLI::success( sprintf(
-			'Undo complete: %d effect(s) reverted, %d skipped, %d failed.',
-			$total_reverted,
-			$total_skipped,
-			$total_failed
-		) );
-	}
-
-	/**
-	 * Find completed jobs by task type.
-	 *
-	 * @param Jobs   $jobs_db  Jobs database instance.
-	 * @param string $task_type Task type to filter by.
-	 * @return array Array of job records.
-	 */
-	private function findJobsByTaskType( Jobs $jobs_db, string $task_type ): array {
-		global $wpdb;
-		$table = $wpdb->prefix . 'datamachine_jobs';
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT job_id FROM %i
-				WHERE status LIKE %s
-				AND engine_data LIKE %s
-				ORDER BY job_id DESC',
-				$table,
-				'completed%',
-				'%"task_type":"' . $wpdb->esc_like( $task_type ) . '"%'
+		$result = AbilityRunner::execute(
+			'datamachine/undo-jobs',
+			array(
+				'job_id'    => $job_id,
+				'task_type' => $task_type,
+				'dry_run'   => $dry_run,
+				'force'     => $force,
 			)
 		);
-
-		if ( empty( $rows ) ) {
-			return array();
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+		if ( empty( $result['jobs'] ) ) {
+			WP_CLI::warning( "No completed jobs found for task type '{$task_type}'." );
+			return;
+		}
+		if ( $job_id <= 0 ) {
+			WP_CLI::log( sprintf( 'Found %d completed %s job(s).', count( $result['jobs'] ), $task_type ) );
 		}
 
-		$jobs = array();
-		foreach ( $rows as $row ) {
-			$job = $jobs_db->get_job( (int) $row->job_id );
-			if ( $job ) {
-				$jobs[] = $job;
+		foreach ( $result['jobs'] as $job ) {
+			$jid = $job['job_id'];
+			switch ( $job['status'] ) {
+				case 'already_undone':
+					WP_CLI::log( sprintf( '  Job #%d: already undone (use --force to re-undo).', $jid ) );
+					break;
+				case 'unsupported':
+					WP_CLI::log( sprintf( '  Job #%d: task type "%s" does not support undo.', $jid, $job['task_type'] ) );
+					break;
+				case 'unknown_task':
+				case 'invalid_task':
+					WP_CLI::warning( sprintf( 'Job #%d: cannot undo task type "%s" (%s).', $jid, $job['task_type'], $job['status'] ) );
+					break;
+				case 'no_effects':
+					WP_CLI::log( sprintf( '  Job #%d (%s): no effects to undo.', $jid, $job['task_type'] ) );
+					break;
+				case 'preview':
+					WP_CLI::log( sprintf( '  Job #%d (%s): would undo %d effect(s):', $jid, $job['task_type'], count( $job['effects'] ) ) );
+					foreach ( $job['effects'] as $effect ) {
+						WP_CLI::log( sprintf( '    - %s → %s', $effect['type'] ?? 'unknown', wp_json_encode( $effect['target'] ?? array() ) ) );
+					}
+					break;
+				case 'applied':
+					WP_CLI::log( sprintf( '  Job #%d (%s): undo results:', $jid, $job['task_type'] ) );
+					foreach ( $job['reverted'] as $effect ) {
+						WP_CLI::log( sprintf( '    ✓ %s reverted', $effect['type'] ?? 'unknown' ) );
+					}
+					foreach ( $job['skipped'] as $effect ) {
+						WP_CLI::log( sprintf( '    - %s skipped: %s', $effect['type'] ?? 'unknown', $effect['reason'] ?? '' ) );
+					}
+					foreach ( $job['failed'] as $effect ) {
+						WP_CLI::warning( sprintf( '    ✗ %s failed: %s', $effect['type'] ?? 'unknown', $effect['reason'] ?? '' ) );
+					}
+					break;
 			}
 		}
 
-		return $jobs;
+		$summary = $result['summary'];
+		WP_CLI::success(
+			$dry_run
+				? sprintf( 'Dry run complete. %d job(s) would be undone.', $summary['would_undo'] )
+				: sprintf( 'Undo complete: %d effect(s) reverted, %d skipped, %d failed.', $summary['reverted'], $summary['skipped'], $summary['failed'] )
+		);
 	}
 }

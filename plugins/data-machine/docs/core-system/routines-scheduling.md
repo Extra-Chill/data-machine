@@ -1,24 +1,24 @@
 # Routines Scheduling
 
 All recurring scheduling in Data Machine — flow schedules and built-in system
-task schedules — runs on **Agents API Routines** (v0.11.1+). Data Machine no
-longer owns a bespoke scheduler; the adapter lives at
-`inc/Engine/Scheduling/FlowRoutines.php`. Registration idempotency is owned by
-the substrate: the Agents API Action Scheduler bridge's `register()` is itself
-idempotent (Automattic/agents-api#555), so DM does not layer its own
-schedule-fingerprint gate on top (Extra-Chill/data-machine#3497 removed the
-consumer-side decorator that used to do this).
+task schedules — runs on **Agents API Routines** (v0.17.0). The adapter lives
+at `inc/Engine/Scheduling/FlowRoutines.php`; Agents API owns schedule records,
+single-flight scheduling, and drift repair.
 
 ## Identity contract
 
-| | Before (bespoke scheduler) | After (routines) |
-|---|---|---|
-| Hook | `datamachine_run_flow_now` | `wp_agent_routine_run_scheduled` |
-| Args | `[flow_id, null, {generation}]` | `['routine_id' => 'flow-N']` |
-| Group | `data-machine` | `agents-api` |
-| Fencing | DM generation options | substrate generations (`agents_routine_generation_<id>`) |
-| One-time | single action, same hook | single action under `datamachine_run_flow_once` (group `data-machine`) |
-| Reconcile | `FlowScheduleReconciler` + lock | `Registry::reconcile()` via `FlowRoutines::reconcile()` |
+| | Routines |
+|---|---|
+| Hook | `wp_agent_routine_run_scheduled` |
+| Args | `['routine_id' => 'flow-N']` |
+| Group | `agents-api` |
+| Fencing | substrate generations (`agents_routine_generation_<id>`) |
+| One-time | single action under `datamachine_run_flow_once` (group `data-machine`) |
+| Reconcile | `Registry::reconcile()` via `FlowRoutines::reconcile()` |
+
+`datamachine_run_flow_now` is not a scheduling hook: it carries one-off wakes
+(`[flow_id]` / `[flow_id, job_id]`) from queue backpressure deferrals and
+stuck-job recovery.
 
 ## How it works
 
@@ -33,29 +33,25 @@ consumer-side decorator that used to do this).
   telemetry via `RecurringRejectionTracker`.
 - **Boot:** the registry is in-memory per request, so `FlowRoutines::boot()`
   re-declares every persisted flow and active system schedule on `init`. The
-  substrate's own `register()` is idempotent — it compares a pending action's
-  recurrence (interval seconds / cron expression) against the routine and is a
-  read-only no-op when nothing changed — so unchanged routines never reach
-  Action Scheduler and timers are never reset by unrelated updates.
+  bridge checks the persisted recurrence signature (interval seconds or cron
+  expression) before querying Action Scheduler. Boot still reads the Data
+  Machine flow table, but unchanged declarations do not query Action Scheduler.
+- **Repair:** Agents API runs `wp_agent_routines_reconcile` hourly via WP-Cron.
+  This pass checks live coverage rather than trusting schedule records, repairs
+  missing chains, collapses duplicates, and removes orphans. An explicit
+  reconcile is still available via the CLI and ability; apply mode uses the
+  same substrate lock as the hourly pass.
+- **First run:** Data Machine still applies `first_run_callback` / `first_run_arg`
+  when registration creates a fresh interval chain for a system schedule.
+  Agents API does not yet accept a first-run timestamp for interval routines.
 - **Permission:** the substrate defaults to deny for scheduled ability
   execution. `FlowRoutines::filter_ability_permission()` allows only routines
   actually registered this request, targeting `datamachine/run-flow` or
   `datamachine/dispatch-system-task`.
 
-## Migration
-
-The first boot after upgrade cancels every pending legacy generated action
-(hook `datamachine_run_flow_now`, args `[flow_id, null, {generation}]`) once,
-guarded by the `datamachine_routines_migrated_v1` option. Inspect it first:
+## Reconcile
 
 ```bash
-wp datamachine flows migrate-routines            # dry run: prints the plan
-wp datamachine flows migrate-routines --apply    # cancel legacy chains now
 wp datamachine flows reconcile-schedules         # audit routine coverage
 wp datamachine flows reconcile-schedules --apply # repair missing coverage
 ```
-
-First runs after the migration shift by up to `min(interval, 3600)`s because
-the substrate staggers the new chains deterministically per routine id.
-`datamachine_run_flow_now` remains a live hook for queue backpressure deferral
-ticks and is scheduled to retire one release after this migration.

@@ -11,12 +11,10 @@
 namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
-use DataMachine\Abilities\Engine\DrainJobAbility;
-use DataMachine\Abilities\SystemAbilities;
 use DataMachine\Core\ActionScheduler\ClaimIndexMigration;
 use DataMachine\Core\ActionScheduler\ActionInsertReadiness;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Bootstrap\DependencyChecker;
 use DataMachine\Engine\Tasks\TaskRegistry;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
@@ -122,12 +120,10 @@ class SystemCommand extends BaseCommand {
 		$types_raw = $assoc_args['types'] ?? 'all';
 		$format    = $assoc_args['format'] ?? 'table';
 		$types     = array_map( 'trim', explode( ',', $types_raw ) );
+		$result    = AbilityRunner::execute( 'datamachine/system-health-check', array( 'types' => $types ) );
 
-		$ability = new SystemAbilities();
-		$result  = $ability->executeHealthCheck( array( 'types' => $types ) );
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Health check failed.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -424,20 +420,13 @@ class SystemCommand extends BaseCommand {
 			return;
 		}
 
-		$result = AbilityResult::normalize( SystemAbilities::runTask(
-			array(
-				'task_type'   => $task_type,
-				'task_params' => $params,
-			)
+		$result = AbilityRunner::execute( 'datamachine/run-task', array(
+			'task_type'   => $task_type,
+			'task_params' => $params,
 		) );
 
-		if ( ! $result['success'] ) {
-			if ( 'json' === $format ) {
-				WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
-				return;
-			}
-
-			WP_CLI::error( $result['error'] ?? $result['message'] ?? 'Failed to run task.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -445,12 +434,10 @@ class SystemCommand extends BaseCommand {
 			$step_budget    = isset( $assoc_args['step-budget'] ) ? max( 1, (int) $assoc_args['step-budget'] ) : 50;
 			$time_budget_ms = isset( $assoc_args['time-budget-ms'] ) ? max( 1, (int) $assoc_args['time-budget-ms'] ) : 300000;
 
-			$result['drain'] = AbilityResult::normalize( ( new DrainJobAbility() )->execute(
-				array(
-					'job_id'         => (int) ( $result['job_id'] ?? 0 ),
-					'step_budget'    => $step_budget,
-					'time_budget_ms' => $time_budget_ms,
-				)
+			$result['drain'] = AbilityRunner::execute( 'datamachine/drain-job', array(
+				'job_id'         => (int) ( $result['job_id'] ?? 0 ),
+				'step_budget'    => $step_budget,
+				'time_budget_ms' => $time_budget_ms,
 			) );
 		}
 
@@ -462,23 +449,11 @@ class SystemCommand extends BaseCommand {
 		WP_CLI::success( $result['message'] );
 		if ( isset( $result['drain'] ) ) {
 			$drain = $result['drain'];
-			if ( ! empty( $drain['success'] ) ) {
-				WP_CLI::success(
-					sprintf(
-						'Job #%d drained to %s.',
-						(int) ( $drain['job_id'] ?? 0 ),
-						(string) ( $drain['terminal_state'] ?? 'terminal' )
-					)
-				);
+			if ( is_wp_error( $drain ) ) {
+				WP_CLI::error( $drain->get_error_message() );
 				return;
 			}
-
-			WP_CLI::error(
-				$drain['error'] ?? sprintf(
-					'Job #%d did not reach a terminal state before the wait budget was exhausted.',
-					(int) ( $drain['job_id'] ?? 0 )
-				)
-			);
+			WP_CLI::success( sprintf( 'Job #%d drained to %s.', (int) $drain['job_id'], $drain['terminal_state'] ) );
 		}
 	}
 

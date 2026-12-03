@@ -103,22 +103,6 @@ class SectionRegistry {
 	}
 
 	/**
-	 * Deregister a section from a composable file.
-	 *
-	 * @since 0.66.0
-	 *
-	 * @param string $filename Target composable filename.
-	 * @param string $slug     Section identifier to remove.
-	 * @return void
-	 */
-	public static function deregister( string $filename, string $slug ): void {
-		$filename = sanitize_file_name( $filename );
-		$slug     = sanitize_key( $slug );
-
-		WP_Agent_Context_Section_Registry::unregister( MemoryFileRegistry::context_slug_for_filename( $filename ), $slug );
-	}
-
-	/**
 	 * Get all sections for a composable file, sorted by priority.
 	 *
 	 * @since 0.66.0
@@ -171,35 +155,19 @@ class SectionRegistry {
 	 * Generate assembled content for a composable file.
 	 *
 	 * Invokes each section's callback in priority order and concatenates
-	 * the results with double newlines. Applies the
-	 * `datamachine_composable_content` filter for last-chance modifications.
+	 * the results with double newlines.
 	 *
 	 * @since 0.66.0
 	 *
 	 * @param string $filename Composable filename.
-	 * @param array  $context  Optional context passed to callbacks and filter.
+	 * @param array  $context  Optional context passed to callbacks.
 	 * @return string Assembled file content.
 	 */
 	public static function generate( string $filename, array $context = array() ): string {
 		self::ensure_action_fired();
 
 		$composition = WP_Agent_Context_Section_Registry::compose( MemoryFileRegistry::context_slug_for_filename( $filename ), $context );
-		$content     = $composition->content;
-
-		/**
-		 * Filter the assembled content of a composable file.
-		 *
-		 * Fires after all registered sections have been invoked and
-		 * concatenated. Allows last-chance modifications before the
-		 * file is written to disk.
-		 *
-		 * @since 0.66.0
-		 *
-		 * @param string $content  Assembled content.
-		 * @param string $filename Composable filename.
-		 * @param array  $context  Generation context.
-		 */
-		return self::filter_content( $content, $filename, $context );
+		return $composition->content;
 	}
 
 	/**
@@ -229,19 +197,6 @@ class SectionRegistry {
 	}
 
 	/**
-	 * Apply the assembled-content compatibility filter.
-	 *
-	 * @param string $content  Assembled content.
-	 * @param string $filename Composable filename.
-	 * @param array  $context  Generation context.
-	 * @return string Filtered content.
-	 */
-	public static function filter_content( string $content, string $filename, array $context = array() ): string {
-		$content = apply_filters( 'datamachine_composable_content', $content, $filename, $context );
-		return is_string( $content ) ? $content : '';
-	}
-
-	/**
 	 * Check if any sections are registered for a composable file.
 	 *
 	 * @since 0.66.0
@@ -258,29 +213,6 @@ class SectionRegistry {
 		}
 
 		return ! empty( WP_Agent_Context_Section_Registry::get_sections( MemoryFileRegistry::context_slug_for_filename( $filename ) ) );
-	}
-
-	/**
-	 * Get all filenames that have registered sections.
-	 *
-	 * @since 0.66.0
-	 *
-	 * @return string[]
-	 */
-	public static function get_filenames(): array {
-		self::ensure_action_fired();
-
-		$context_slugs = WP_Agent_Context_Section_Registry::get_context_slugs();
-		if ( empty( $context_slugs ) ) {
-			return array();
-		}
-
-		return array_values( array_filter(
-			MemoryFileRegistry::get_filenames(),
-			static function ( string $filename ) use ( $context_slugs ): bool {
-				return in_array( MemoryFileRegistry::context_slug_for_filename( $filename ), $context_slugs, true );
-			}
-		) );
 	}
 
 	/**

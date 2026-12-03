@@ -36,7 +36,6 @@ class EventSourceUpdateMySqlAtomicityTest extends WP_UnitTestCase {
 
 	public function tearDown(): void {
 		remove_all_filters( 'datamachine_events_update_source_event_permission' );
-		remove_all_actions( 'datamachine_events_after_event_venue_mutation' );
 		parent::tearDown();
 	}
 
@@ -64,23 +63,22 @@ class EventSourceUpdateMySqlAtomicityTest extends WP_UnitTestCase {
 		$posts_table             = $wpdb->posts;
 		$term_relationships_table = $wpdb->term_relationships;
 		$term_taxonomy_table      = $wpdb->term_taxonomy;
-		add_action(
-			'datamachine_events_after_event_venue_mutation',
-			static function () use ( &$observed, $event_id, $posts_table, $term_relationships_table, $term_taxonomy_table ): void {
-				$reader = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
-				$content = $reader->get_var( $reader->prepare( "SELECT post_content FROM {$posts_table} WHERE ID = %d", $event_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Independent connection proves transaction isolation.
-				$terms = $reader->get_col(
-					$reader->prepare(
-						"SELECT tt.term_id FROM {$term_relationships_table} tr INNER JOIN {$term_taxonomy_table} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tr.object_id = %d AND tt.taxonomy = 'venue'",
-						$event_id
-					)
-				); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Independent connection proves transaction isolation.
-				$observed = array( (string) $content, array_map( 'intval', $terms ) );
-				$reader->close();
-			},
-			10,
-			0
-		);
+		$observe_venue = static function ( int $object_id, array $terms, array $tt_ids, string $taxonomy ) use ( &$observed, $event_id, $posts_table, $term_relationships_table, $term_taxonomy_table ): void {
+			if ( $event_id !== $object_id || 'venue' !== $taxonomy ) {
+				return;
+			}
+			$reader = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+			$content = $reader->get_var( $reader->prepare( "SELECT post_content FROM {$posts_table} WHERE ID = %d", $event_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Independent connection proves transaction isolation.
+			$terms = $reader->get_col(
+				$reader->prepare(
+					"SELECT tt.term_id FROM {$term_relationships_table} tr INNER JOIN {$term_taxonomy_table} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tr.object_id = %d AND tt.taxonomy = 'venue'",
+					$event_id
+				)
+			); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Independent connection proves transaction isolation.
+			$observed = array( (string) $content, array_map( 'intval', $terms ) );
+			$reader->close();
+		};
+		add_action( 'set_object_terms', $observe_venue, 10, 4 );
 
 		$result = ( new EventUpdateAbilities() )->executeUpdateSourceEvent(
 			array(
@@ -94,7 +92,9 @@ class EventSourceUpdateMySqlAtomicityTest extends WP_UnitTestCase {
 			)
 		);
 
+		remove_action( 'set_object_terms', $observe_venue );
 		$this->assertIsArray( $result );
+		$this->assertIsArray( $observed );
 		$this->assertStringContainsString( '"startTime":"20:00"', $observed[0] );
 		$this->assertSame( array( (int) $previous['term_id'] ), $observed[1] );
 		$this->assertStringContainsString( '"startTime":"21:00"', get_post( $event_id )->post_content );

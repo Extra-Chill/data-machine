@@ -95,25 +95,4 @@ class EventDatesTableSpanGuardTest extends WP_UnitTestCase {
 		$this->assertSame( '2026-09-10 23:00:00', EventDatesTable::get( $post_id )->end_datetime );
 	}
 
-	public function test_fires_action_when_end_is_stripped(): void {
-		$post_id  = $this->create_event();
-		$captured = array();
-
-		add_action(
-			'datamachine_event_dates_end_span_stripped',
-			static function ( $stripped_post_id, $start, $end ) use ( &$captured ) {
-				$captured[] = array( $stripped_post_id, $start, $end );
-			},
-			10,
-			3
-		);
-
-		EventDatesTable::upsert( $post_id, '2026-09-10 20:00:00', '2026-12-30 22:00:00' );
-
-		remove_all_actions( 'datamachine_event_dates_end_span_stripped' );
-
-		$this->assertCount( 1, $captured );
-		$this->assertSame( $post_id, $captured[0][0] );
-		$this->assertSame( '2026-12-30 22:00:00', $captured[0][2] );
-	}
 }

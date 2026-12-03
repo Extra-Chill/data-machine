@@ -27,11 +27,6 @@ defined( 'ABSPATH' ) || exit;
 class ProcessedItemsCommand extends BaseCommand {
 
 	/**
-	 * Legacy job status written before AI rejections finished as completed_no_items.
-	 */
-	private const LEGACY_SOURCE_REJECTED_JOB_STATUS = 'agent_skipped - source-rejected';
-
-	/**
 	 * Step result value FetchItemDispositionTool records for reject_source.
 	 */
 	private const SOURCE_REJECTED_STEP_RESULT = 'source_rejected';
@@ -104,7 +99,7 @@ class ProcessedItemsCommand extends BaseCommand {
 		if ( null !== $pipeline_filter ) {
 			// flow_step_id always begins with the pipeline_id followed by an underscore.
 			$where_clauses[] = 'flow_step_id LIKE %s';
-			$prepare_args[]  = $wpdb->esc_like( (string) $pipeline_filter ) . '_%';
+			$prepare_args[]  = $wpdb->esc_like( $pipeline_filter . '_' ) . '%';
 		}
 
 		$where_sql = ! empty( $where_clauses ) ? 'WHERE ' . implode( ' AND ', $where_clauses ) : '';
@@ -264,8 +259,6 @@ class ProcessedItemsCommand extends BaseCommand {
 	 * @subcommand clear
 	 */
 	public function clear( array $args, array $assoc_args ): void {
-		global $wpdb;
-
 		$pipeline_id  = $assoc_args['pipeline'] ?? null;
 		$flow_id      = $assoc_args['flow'] ?? null;
 		$handler      = $assoc_args['handler'] ?? null;
@@ -282,21 +275,35 @@ class ProcessedItemsCommand extends BaseCommand {
 			return;
 		}
 
-		// If --handler or date filters are used, go direct to DB.
-		// Otherwise use the abilities API for pipeline/flow clearing.
+		// Handler, date, and all scopes use the filtered query path.
 		if ( $handler || $after || $before || $clear_all ) {
 			$this->clear_with_filters( $assoc_args );
 			return;
 		}
 
-		// Legacy path: pipeline or flow via abilities.
+		// For pipeline-only and flow-only clears, validate the same target for preview and deletion.
 		if ( $pipeline_id && $flow_id ) {
 			WP_CLI::error( 'Specify either --pipeline or --flow, not both.' );
 			return;
 		}
 
 		$clear_type = $pipeline_id ? 'pipeline' : 'flow';
-		$target_id  = (int) ( $pipeline_id ?? $flow_id );
+		$target_id  = (int) ( $pipeline_id ? $pipeline_id : $flow_id );
+
+		if ( $dry_run ) {
+			if ( 0 === $target_id ) {
+				WP_CLI::error( 'Target ID is required and must be an integer.' );
+				return;
+			}
+
+			$this->clear_with_filters(
+				array(
+					$clear_type => $target_id,
+					'dry-run'   => true,
+				)
+			);
+			return;
+		}
 
 		if ( ! $skip_confirm ) {
 			WP_CLI::confirm(
@@ -325,7 +332,7 @@ class ProcessedItemsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Clear processed items using handler/date filters via direct DB queries.
+	 * Preview or clear processed items using scoped DB queries.
 	 *
 	 * @param array $assoc_args CLI associative args.
 	 */
@@ -354,7 +361,7 @@ class ProcessedItemsCommand extends BaseCommand {
 
 		if ( $flow_id ) {
 			$where_parts[] = 'flow_step_id LIKE %s';
-			$values[]      = '%_' . $flow_id;
+			$values[]      = ProcessedItems::flow_step_id_pattern_for_flow( $flow_id );
 		}
 
 		if ( $pipeline_id ) {
@@ -362,7 +369,7 @@ class ProcessedItemsCommand extends BaseCommand {
 			$db_flows = new \DataMachine\Core\Database\Flows\Flows();
 			$flows    = $db_flows->get_flows_for_pipeline( (int) $pipeline_id );
 
-			if ( empty( $flows ) ) {
+			if ( empty( $flows ) && ! $dry_run ) {
 				WP_CLI::error( sprintf( 'No flows found for pipeline %s.', $pipeline_id ) );
 				return;
 			}
@@ -370,9 +377,9 @@ class ProcessedItemsCommand extends BaseCommand {
 			$flow_patterns = array();
 			foreach ( $flows as $flow ) {
 				$flow_patterns[] = 'flow_step_id LIKE %s';
-				$values[]        = '%_' . $flow['flow_id'];
+				$values[]        = ProcessedItems::flow_step_id_pattern_for_flow( $flow['flow_id'] );
 			}
-			$where_parts[] = '(' . implode( ' OR ', $flow_patterns ) . ')';
+			$where_parts[] = empty( $flow_patterns ) ? '1 = 0' : '(' . implode( ' OR ', $flow_patterns ) . ')';
 		}
 
 		if ( $after ) {
@@ -398,7 +405,7 @@ class ProcessedItemsCommand extends BaseCommand {
 		$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i {$where_sql}", ...$values ) );
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
-		if ( 0 === $count ) {
+		if ( 0 === $count && ! $dry_run ) {
 			WP_CLI::log( 'No processed items match the criteria.' );
 			return;
 		}
@@ -502,7 +509,7 @@ class ProcessedItemsCommand extends BaseCommand {
 
 		if ( $flow_id ) {
 			$where_extra = ' AND pi.flow_step_id LIKE %s';
-			$values[]    = '%_' . (int) $flow_id;
+			$values[]    = ProcessedItems::flow_step_id_pattern_for_flow( $flow_id );
 		}
 
 		// Count orphans.
@@ -544,8 +551,7 @@ class ProcessedItemsCommand extends BaseCommand {
 	/**
 	 * List processed items whose owning job rejected its source.
 	 *
-	 * Matches persisted rejection evidence by default: legacy
-	 * `agent_skipped - source-rejected` jobs and current reject_source jobs
+	 * Matches persisted rejection evidence by default: reject_source jobs
 	 * (typically `completed_no_items`) that recorded a source_rejection_reason.
 	 *
 	 * ## OPTIONS
@@ -567,9 +573,8 @@ class ProcessedItemsCommand extends BaseCommand {
 	 *
 	 * [--job-status=<status>]
 	 * : Match owning jobs by this exact status instead of persisted source-rejection
-	 * evidence. By default, jobs match when they carry the legacy
-	 * `agent_skipped - source-rejected` status or a `reject_source` step result
-	 * with a non-empty `source_rejection_reason`, so empty `completed_no_items`
+	 * evidence. By default, jobs match when they carry a `reject_source` step
+	 * result with a non-empty `source_rejection_reason`, so empty `completed_no_items`
 	 * runs without rejection evidence are excluded.
 	 *
 	 * [--reason=<substring>]
@@ -595,7 +600,7 @@ class ProcessedItemsCommand extends BaseCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine processed-items source-rejected --pipeline=12
-	 *     wp datamachine processed-items source-rejected --source-type=slack --after=2026-05-01 --format=json
+	 *     wp datamachine processed-items source-rejected --source-type=chat --after=2026-05-01 --format=json
 	 *     wp datamachine processed-items source-rejected --flow=34 --reason=location
 	 *
 	 * @subcommand source-rejected
@@ -691,9 +696,8 @@ class ProcessedItemsCommand extends BaseCommand {
 	 *
 	 * [--job-status=<status>]
 	 * : Match owning jobs by this exact status instead of persisted source-rejection
-	 * evidence. By default, jobs match when they carry the legacy
-	 * `agent_skipped - source-rejected` status or a `reject_source` step result
-	 * with a non-empty `source_rejection_reason`, so empty `completed_no_items`
+	 * evidence. By default, jobs match when they carry a `reject_source` step
+	 * result with a non-empty `source_rejection_reason`, so empty `completed_no_items`
 	 * runs without rejection evidence are excluded.
 	 *
 	 * [--reason=<substring>]
@@ -708,7 +712,7 @@ class ProcessedItemsCommand extends BaseCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine processed-items clear-source-rejected --pipeline=12 --dry-run
-	 *     wp datamachine processed-items clear-source-rejected --source-type=slack --after=2026-05-01 --yes
+	 *     wp datamachine processed-items clear-source-rejected --source-type=chat --after=2026-05-01 --yes
 	 *     wp datamachine processed-items clear-source-rejected --flow=34 --reason=irrelevant_location --dry-run
 	 *
 	 * @subcommand clear-source-rejected
@@ -802,8 +806,7 @@ class ProcessedItemsCommand extends BaseCommand {
 			// Explicit operator override: match the owning job status only.
 			$parsed_status = JobStatus::fromString( $job_status );
 			if ( $parsed_status->hasReason() ) {
-				$where_parts[] = '(j.status = %s OR (j.status = %s AND (j.status_reason = %s OR j.engine_data LIKE %s)))';
-				$values[]      = $job_status;
+				$where_parts[] = '(j.status = %s AND (j.status_reason = %s OR j.engine_data LIKE %s))';
 				$values[]      = $parsed_status->getBaseStatus();
 				$values[]      = $parsed_status->getReason();
 				$values[]      = '%' . $wpdb->esc_like( '"job_status_reason":"' . $parsed_status->getReason() . '"' ) . '%';
@@ -813,15 +816,9 @@ class ProcessedItemsCommand extends BaseCommand {
 			}
 		} else {
 			// Default: match persisted source-rejection evidence, not a status string.
-			// Legacy runs finished as `agent_skipped - source-rejected`; current AI
-			// reject_source runs finish as completed_no_items with the rejection
+			// AI reject_source runs finish as completed_no_items with the rejection
 			// recorded in engine_data step_results (see FetchItemDispositionTool).
-			$legacy        = JobStatus::fromString( self::LEGACY_SOURCE_REJECTED_JOB_STATUS );
-			$where_parts[] = '(j.status = %s OR (j.status = %s AND (j.status_reason = %s OR j.engine_data LIKE %s)) OR j.engine_data LIKE %s OR j.engine_data REGEXP %s)';
-			$values[]      = self::LEGACY_SOURCE_REJECTED_JOB_STATUS;
-			$values[]      = $legacy->getBaseStatus();
-			$values[]      = $legacy->getReason();
-			$values[]      = '%' . $wpdb->esc_like( '"job_status_reason":"' . $legacy->getReason() . '"' ) . '%';
+			$where_parts[] = '(j.engine_data LIKE %s OR j.engine_data REGEXP %s)';
 			$values[]      = '%' . $wpdb->esc_like( '"result":"' . self::SOURCE_REJECTED_STEP_RESULT . '"' ) . '%';
 			$values[]      = '"' . self::SOURCE_REJECTION_REASON_KEY . '":"[^"]';
 		}

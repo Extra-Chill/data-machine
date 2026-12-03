@@ -4,7 +4,7 @@
  *
  * Per-agent bearer tokens for runtime authentication.
  * Tokens are stored as SHA-256 hashes — the raw token is only returned once on creation.
- * Each agent can have multiple tokens (e.g., one for Kimaki, one for CI, one for dev).
+ * Each agent can have multiple tokens (e.g., one for a chat bridge, one for CI, one for dev).
  *
  * Token format: datamachine_{agent_slug}_{32_random_hex_bytes}
  * The prefix is human-readable so you can identify which agent a token belongs to.
@@ -310,16 +310,6 @@ class AgentTokens extends BaseRepository implements \WP_Agent_Token_Store {
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 
 		return $row ? $this->token_from_row( $row ) : null;
-	}
-
-	/**
-	 * Count tokens for an agent.
-	 *
-	 * @param int $agent_id Agent ID.
-	 * @return int Token count.
-	 */
-	public function count_tokens( int $agent_id ): int {
-		return $this->count_rows( 'agent_id = %d', array( $agent_id ) );
 	}
 
 	/**

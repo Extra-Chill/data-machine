@@ -257,7 +257,7 @@ class ProcessedItemsTest extends WP_UnitTestCase {
 
 		$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'claim-existing', 10 );
 
-		$this->assertTrue( $this->db->claim_item( $this->flow_step_id, $this->source_type, 'claim-existing', 11 ) );
+		$this->assertIsString( $this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'claim-existing', 11 ) );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		$row = $wpdb->get_row(
@@ -277,8 +277,37 @@ class ProcessedItemsTest extends WP_UnitTestCase {
 	}
 
 	public function test_claim_item_does_not_steal_active_claim(): void {
-		$this->assertTrue( $this->db->claim_item( $this->flow_step_id, $this->source_type, 'active-claim', 10 ) );
-		$this->assertFalse( $this->db->claim_item( $this->flow_step_id, $this->source_type, 'active-claim', 11 ) );
+		$this->assertIsString( $this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'active-claim', 10 ) );
+		$this->assertFalse( $this->db->claim_item_owned( $this->flow_step_id, $this->source_type, 'active-claim', 11 ) );
+	}
+
+	public function test_delete_expired_claims_sweeps_rows_regardless_of_claim_token(): void {
+		global $wpdb;
+
+		$this->owned_claim( 'expired-owned', 12 );
+		$this->owned_claim( 'expired-tokenless', 13 );
+		$this->owned_claim( 'active-owned', 14 );
+		foreach ( array( 'expired-owned' => 'token', 'expired-tokenless' => null ) as $identifier => $token ) {
+			$data = array( 'claim_expires_at' => gmdate( 'Y-m-d H:i:s', time() - 60 ) );
+			if ( null === $token ) {
+				$data['claim_token'] = null;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update(
+				$this->db->get_table_name(),
+				$data,
+				array(
+					'flow_step_id'    => $this->flow_step_id,
+					'source_type'     => $this->source_type,
+					'item_identifier' => $identifier,
+				)
+			);
+		}
+
+		$this->assertSame( 2, $this->db->delete_expired_claims() );
+		$this->assertNull( $this->row( 'expired-owned' ) );
+		$this->assertNull( $this->row( 'expired-tokenless' ) );
+		$this->assertSame( ProcessedItems::STATUS_CLAIMED, $this->row( 'active-owned' )['status'] );
 	}
 
 	public function test_deferral_count_persists_across_source_reappearance_and_same_job_is_idempotent(): void {
@@ -514,43 +543,9 @@ class ProcessedItemsTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( $rows, 'Deferred identity reporting requires its bounded status/timestamp index.' );
 	}
 
-	public function test_deferral_schema_repairs_malformed_same_name_column_and_index(): void {
-		global $wpdb;
-		$table = $this->db->get_table_name();
-		try {
-			$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'schema-repair-row', 901 );
-			$rows_before = $this->schema_repair_rows();
-			$wpdb->query( "ALTER TABLE {$table} MODIFY COLUMN `last_seen_at` VARCHAR(30) NOT NULL DEFAULT 'bad'" );
-			$wpdb->query( "ALTER TABLE {$table} DROP INDEX `status_deferred_at`, ADD KEY `status_deferred_at` (`deferred_at`, `status`)" );
-			$this->assertFalse( ProcessedItems::validate_deferral_schema( $table ) );
-
-			ProcessedItems::ensure_deferral_schema( $table );
-			$this->assertTrue( ProcessedItems::validate_deferral_schema( $table ) );
-			$this->assert_deferral_column_metadata();
-			$this->assert_deferral_index_metadata();
-			$this->assertSame( $rows_before, $this->schema_repair_rows() );
-		} finally {
-			ProcessedItems::ensure_deferral_schema( $table );
-		}
-	}
-
-	public function test_deferral_schema_repairs_unique_and_prefix_indexes(): void {
-		global $wpdb;
-		$table = $this->db->get_table_name();
-		try {
-			$this->db->add_processed_item( $this->flow_step_id, $this->source_type, 'index-repair-row', 902 );
-			$rows_before = $this->schema_repair_rows();
-			$this->assert_index_repair(
-				"ALTER TABLE {$table} DROP INDEX `status_deferred_at`, ADD UNIQUE KEY `status_deferred_at` (`status`, `deferred_at`)",
-				$rows_before
-			);
-			$this->assert_index_repair(
-				"ALTER TABLE {$table} DROP INDEX `status_deferred_at`, ADD KEY `status_deferred_at` (`status`(8), `deferred_at`)",
-				$rows_before
-			);
-		} finally {
-			ProcessedItems::ensure_deferral_schema( $table );
-		}
+	public function test_installer_creates_canonical_deferral_schema(): void {
+		$this->assert_deferral_column_metadata();
+		$this->assert_deferral_index_metadata();
 	}
 
 	// -----------------------------------------------------------------
@@ -639,29 +634,5 @@ class ProcessedItemsTest extends WP_UnitTestCase {
 		$this->assertSame( array( 1, 1 ), array_map( 'intval', array_column( $rows, 'Non_unique' ) ) );
 		$this->assertSame( array( null, null ), array_column( $rows, 'Sub_part' ) );
 		$this->assertSame( array( 'BTREE', 'BTREE' ), array_map( 'strtoupper', array_column( $rows, 'Index_type' ) ) );
-	}
-
-	/** Malform, repair, and verify one operational index shape. */
-	private function assert_index_repair( string $alter_query, array $rows_before ): void {
-		global $wpdb;
-		$wpdb->query( $alter_query );
-		$table = $this->db->get_table_name();
-		$this->assertFalse( ProcessedItems::validate_deferral_schema( $table ) );
-		ProcessedItems::ensure_deferral_schema( $table );
-		$this->assertTrue( ProcessedItems::validate_deferral_schema( $table ) );
-		$this->assert_deferral_index_metadata();
-		$this->assertSame( $rows_before, $this->schema_repair_rows() );
-	}
-
-	/** Snapshot row identity and lifecycle data unaffected by schema repair. */
-	private function schema_repair_rows(): array {
-		global $wpdb;
-		return $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT id, flow_step_id, source_type, item_identifier, job_id, status FROM %i ORDER BY id ASC',
-				$this->db->get_table_name()
-			),
-			ARRAY_A
-		);
 	}
 }

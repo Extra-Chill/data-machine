@@ -265,8 +265,8 @@ class FlowFileAbilities {
 		}
 
 		$context = $this->resolveFlowContext( $flow_step_id );
-		if ( isset( $context['error'] ) ) {
-			return new \WP_Error( $context['error_code'] ?? 'flow_file_context_failed', $context['error'], array( 'status' => 404 ) );
+		if ( is_wp_error( $context ) ) {
+			return $context;
 		}
 
 		$files = $this->file_storage->get_all_files( $context );
@@ -290,8 +290,8 @@ class FlowFileAbilities {
 		}
 
 		$context = $this->resolveFlowContext( $flow_step_id );
-		if ( isset( $context['error'] ) ) {
-			return new \WP_Error( $context['error_code'] ?? 'flow_file_context_failed', $context['error'], array( 'status' => 404 ) );
+		if ( is_wp_error( $context ) ) {
+			return $context;
 		}
 
 		$files = $this->file_storage->get_all_files( $context );
@@ -328,8 +328,8 @@ class FlowFileAbilities {
 		}
 
 		$context = $this->resolveFlowContext( $flow_step_id );
-		if ( isset( $context['error'] ) ) {
-			return new \WP_Error( $context['error_code'] ?? 'flow_file_context_failed', $context['error'], array( 'status' => 404 ) );
+		if ( is_wp_error( $context ) ) {
+			return $context;
 		}
 
 		$deleted = $this->file_storage->delete_file( $filename, $context );
@@ -475,27 +475,20 @@ class FlowFileAbilities {
 	 * Resolve flow context (pipeline_id + flow_id) from a flow_step_id.
 	 *
 	 * @param string $flow_step_id Flow step identifier.
-	 * @return array Context array with pipeline_id/flow_id, or error array.
+	 * @return array|\WP_Error Context with pipeline_id/flow_id, or failure.
 	 */
-	private function resolveFlowContext( string $flow_step_id ): array {
-		$flow_step = apply_filters( 'datamachine_get_flow_step_config', array(), $flow_step_id );
+	private function resolveFlowContext( string $flow_step_id ): array|\WP_Error {
+		$flow_step = $this->db_flows->get_flow_step_config( $flow_step_id );
 
 		if ( empty( $flow_step ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Flow step %s not found', $flow_step_id ),
-			);
+			return new \WP_Error( 'flow_step_not_found', sprintf( 'Flow step %s not found', $flow_step_id ), array( 'status' => 404 ) );
 		}
 
-		$flow_id     = apply_filters( 'datamachine_get_flow_id_from_step', null, $flow_step_id );
-		$flow        = apply_filters( 'datamachine_get_flow_config', array(), $flow_id );
-		$pipeline_id = $flow['pipeline_id'] ?? null;
+		$flow_id     = (int) ( $flow_step['flow_id'] ?? 0 );
+		$pipeline_id = (int) ( $flow_step['pipeline_id'] ?? 0 );
 
 		if ( ! $pipeline_id || ! $flow_id ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid flow configuration',
-			);
+			return new \WP_Error( 'flow_configuration_invalid', 'Invalid flow configuration', array( 'status' => 500 ) );
 		}
 
 		return array(

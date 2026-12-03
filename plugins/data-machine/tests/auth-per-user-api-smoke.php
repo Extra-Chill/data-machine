@@ -163,9 +163,7 @@ smoke_assert( 'access_token round-trips through encryption', is_array( $account 
 smoke_assert( 'plaintext fields preserved', is_array( $account ) && 'alice' === $account['username'] );
 
 echo "\n[2] missing per-user account returns null (no site fallback)\n";
-$GLOBALS['datamachine_auth_per_user_options']['datamachine_auth_data']['sample']['account'] = array(
-	'access_token' => 'site-token',
-);
+$provider->save_site_account( array( 'access_token' => 'site-token' ) );
 $missing = $provider->get_account_for_user( 999 );
 smoke_assert( 'unknown user returns null', null === $missing );
 smoke_assert( 'site account remains readable through the canonical site API', 'site-token' === $provider->get_account()['access_token'] );

@@ -629,6 +629,68 @@ class EventDateQueryAbilitiesTest extends WP_UnitTestCase {
 		$this->assertContains( $by_title, array_map( 'intval', $text['posts'] ), 'Title search still matches.' );
 	}
 
+	public function test_search_matches_room_without_searchable_title_or_venue_text(): void {
+		$start = current_datetime()->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
+		$match = $this->seed_event( 'Fixture Performance', 'publish', $start );
+		$this->seed_event( 'Another Performance', 'publish', $start );
+		update_post_meta( $match, '_event_room', 'Fixture Terrace' );
+
+		$result = ( new EventDateQueryAbilities() )->executeQueryEvents(
+			array(
+				'scope'  => 'upcoming',
+				'search' => 'Fixture Terrace',
+				'fields' => 'ids',
+			)
+		);
+		$this->assertSame( array( $match ), array_map( 'intval', $result['posts'] ) );
+	}
+
+	public function test_search_matches_events_at_colocated_venues(): void {
+		$venues = array(
+			'Lantern Hall'  => array( '100 Main Street', 'Sample City', '40,-75' ),
+			'Gallery'       => array( '100 Main St., Suite 2', ' sample city ', '' ),
+			'Courtyard'     => array( '', '', '40.00015,-75' ),
+			'Next Block'    => array( '200 Main St.', 'Sample City', '40.0003,-75' ),
+			'Other Town'    => array( '100 Main St.', 'Different City', '' ),
+			'Unknown Place' => array( '', '', 'invalid' ),
+		);
+		$start  = current_datetime()->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
+		$events = array();
+		$terms  = array();
+		foreach ( $venues as $name => $location ) {
+			$term = wp_insert_term( $name, 'venue' );
+			$this->assertNotWPError( $term );
+			$term_id        = (int) $term['term_id'];
+			$terms[ $name ] = $term_id;
+			foreach ( array_combine( array( 'address', 'city', 'coordinates' ), $location ) as $field => $value ) {
+				update_term_meta( $term_id, '_venue_' . $field, $value );
+			}
+			// Do not put the venue name in the searchable post text.
+			$events[ $name ] = $this->seed_event( 'Evening performance', 'publish', $start, null, $term_id );
+		}
+
+		$query   = array(
+			'scope'    => 'upcoming',
+			'search'   => 'Lantern Hall',
+			'per_page' => -1,
+			'fields'   => 'ids',
+		);
+		$ability = new EventDateQueryAbilities();
+		$result  = $ability->executeQueryEvents( $query );
+		$this->assertEqualsCanonicalizing(
+			array( $events['Lantern Hall'], $events['Gallery'], $events['Courtyard'] ),
+			array_map( 'intval', $result['posts'] )
+		);
+
+		// Moving the gallery invalidates the cached widening for the same search.
+		update_term_meta( $terms['Gallery'], '_venue_address', '300 Main St.' );
+		$result = $ability->executeQueryEvents( $query );
+		$this->assertEqualsCanonicalizing(
+			array( $events['Lantern Hall'], $events['Courtyard'] ),
+			array_map( 'intval', $result['posts'] )
+		);
+	}
+
 	public function test_venue_tier_list_matches_any_listed_tier(): void {
 		$venues = array();
 		foreach ( array( 'club', 'listening_room', 'bar_gig', '' ) as $tier ) {

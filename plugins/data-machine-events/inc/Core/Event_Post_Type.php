@@ -104,6 +104,17 @@ class Event_Post_Type {
 		);
 
 		register_post_type( self::POST_TYPE, $args );
+		register_post_meta(
+			self::POST_TYPE,
+			'_event_room',
+			array(
+				'type'              => 'string',
+				'single'            => true,
+				'show_in_rest'      => true,
+				'sanitize_callback' => 'sanitize_text_field',
+				'auth_callback'     => static fn( $allowed, $key, $post_id, $user_id ) => user_can( $user_id, 'edit_post', $post_id ),
+			)
+		);
 
 		// Limit revisions to prevent unbounded table growth. Events are
 		// machine-generated and frequently updated by pipelines, so unlimited
@@ -117,6 +128,17 @@ class Event_Post_Type {
 		add_filter( 'pre_handle_404', array( __CLASS__, 'prevent_sitemap_404' ), 10, 2 );
 
 		self::setup_admin_menu_control();
+	}
+
+	/** Format a venue label without changing the underlying venue identity. */
+	public static function venue_display_name( int $post_id, string $venue ): string {
+		$room = $post_id > 0 ? (string) get_post_meta( $post_id, '_event_room', true ) : '';
+		if ( '' === $room || '' === $venue ) {
+			return $venue;
+		}
+
+		/* translators: 1: room name, 2: venue name. */
+		return sprintf( __( '%1$s at %2$s', 'data-machine-events' ), $room, $venue );
 	}
 
 	/**

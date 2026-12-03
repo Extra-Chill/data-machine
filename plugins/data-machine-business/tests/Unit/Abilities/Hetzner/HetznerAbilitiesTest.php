@@ -43,7 +43,6 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 
 	public function tear_down(): void {
 		remove_filter( 'pre_http_request', array( $this, 'intercept' ), 10 );
-		remove_all_filters( 'datamachine_hetzner_backup_stale_hours' );
 		delete_site_option( HetznerAbilities::CONFIG_OPTION );
 		HetznerHealth::reset();
 		parent::tear_down();
@@ -194,12 +193,10 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '31h old', $summary['issues'][0] );
 	}
 
-	public function test_stale_threshold_is_filterable_and_overridable(): void {
+	public function test_stale_threshold_accepts_explicit_input(): void {
 		$this->assertSame( 26.0, HetznerAbilities::stale_threshold() );
 
-		add_filter( 'datamachine_hetzner_backup_stale_hours', static fn() => 48 );
-		$this->assertSame( 48.0, HetznerAbilities::stale_threshold() );
-		$this->assertSame( 12.0, HetznerAbilities::stale_threshold( 12.0 ), 'explicit input beats the filter' );
+		$this->assertSame( 12.0, HetznerAbilities::stale_threshold( 12.0 ), 'explicit input beats the default' );
 	}
 
 	public function test_null_backup_window_flags_backups_disabled(): void {
@@ -231,9 +228,9 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 			HetznerAbilities::list_volumes(),
 			HetznerAbilities::server_metrics( 1 ),
 		) as $result ) {
-			$this->assertFalse( $result['success'] );
-			$this->assertSame( 'not_configured', $result['error_code'] );
-			$this->assertStringContainsString( 'datamachine_hetzner_config', $result['error'] );
+			$this->assertWPError( $result );
+			$this->assertSame( 'not_configured', $result->get_error_code() );
+			$this->assertStringContainsString( 'datamachine_hetzner_config', $result->get_error_message() );
 		}
 
 		$this->assertEmpty( $this->requests, 'missing config never touches HTTP' );
@@ -373,8 +370,8 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( 30.0, $result['summary']['cpu']['max'] );
 
 		$all = HetznerAbilities::server_metrics( 7, 'cpu,memory' );
-		$this->assertFalse( $all['success'] );
-		$this->assertSame( 'invalid_input', $all['error_code'] );
+		$this->assertWPError( $all );
+		$this->assertSame( 'invalid_input', $all->get_error_code() );
 		$this->assertCount( 1, $this->requests, 'invalid metric types are rejected before HTTP' );
 	}
 
@@ -390,11 +387,11 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 
 		$result = HetznerAbilities::list_volumes();
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( $status, $result['status_code'] );
-		$this->assertSame( $expected_code, $result['error_code'] );
-		$this->assertStringContainsString( $expected_fragment, $result['error'] );
-		$this->assertStringNotContainsString( self::TOKEN, $result['error'] );
+		$this->assertWPError( $result );
+		$this->assertSame( $status, $result->get_error_data()['status_code'] );
+		$this->assertSame( $expected_code, $result->get_error_code() );
+		$this->assertStringContainsString( $expected_fragment, $result->get_error_message() );
+		$this->assertStringNotContainsString( self::TOKEN, $result->get_error_message() );
 	}
 
 	public function api_error_provider(): array {
@@ -449,8 +446,8 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 
 		$result = HetznerAbilities::list_servers();
 
-		$this->assertStringNotContainsString( self::TOKEN, $result['error'] );
-		$this->assertStringContainsString( '[redacted]', $result['error'] );
+		$this->assertStringNotContainsString( self::TOKEN, $result->get_error_message() );
+		$this->assertStringContainsString( '[redacted]', $result->get_error_message() );
 	}
 
 	public function test_error_on_second_page_fails_whole_collection(): void {
@@ -473,8 +470,8 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 
 		$result = HetznerAbilities::list_servers();
 
-		$this->assertFalse( $result['success'] );
-		$this->assertSame( 'rate_limit_exceeded', $result['error_code'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'rate_limit_exceeded', $result->get_error_code() );
 	}
 
 	// ------------------------------------------------------------------

@@ -2,6 +2,209 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.222.2] - 2026-12-03
+
+### Changed
+- read routine wakes through the Agents API backend contract
+
+## [0.222.1] - 2026-12-03
+
+### Changed
+- pass system first-run anchors through the Agents API routine contract
+
+## [0.222.0] - 2026-12-02
+
+### Changed
+- remaining abilities return WP_Error on failure
+
+## [0.221.0] - 2026-12-02
+
+### Changed
+- abilities return a payload or WP_Error
+
+## [0.220.0] - 2026-12-02
+
+### Changed
+- prune zero-consumer and test-only datamachine hooks
+
+## [0.219.4] - 2026-12-02
+
+### Changed
+- retire job status repair and remove deprecated CLI spellings
+
+## [0.219.3] - 2026-12-02
+
+### Fixed
+- let resolver grants bypass creator scope
+
+## [0.219.2] - 2026-12-02
+
+### Fixed
+- replay incomplete terminal accounting on the job reaper schedule
+
+## [0.219.1] - 2026-12-02
+
+### Changed
+- 1.0 audit: delete zero-caller abilities, classes, methods and settings
+
+## [0.219.0] - 2026-12-02
+
+### Changed
+- remove dead runtime-tool async deferral and RuntimeToolRunStateStore
+- delete PostIdentityIndex and drop the datamachine_post_identity table
+
+## [0.218.0] - 2026-12-02
+
+### Changed
+- delete drained legacy migrations (chat sessions, mode_models, resume groups)
+
+## [0.217.0] - 2026-12-02
+
+### Added
+- GET challenge handshake for flow webhook triggers
+
+## [0.216.0] - 2026-12-02
+
+### Added
+- webhook_payload items_path fan-out and image download
+
+## [0.215.4] - 2026-12-02
+
+### Fixed
+- let team seats manage terms and own user memory via object-level caps
+
+## [0.215.3] - 2026-12-02
+
+### Fixed
+- resolve flow-file context from the Flows repository
+
+## [0.215.2] - 2026-12-02
+
+### Changed
+- supply DM queue tuning via Agents API runner policy
+- rebuild ScopedDrainService on the Agents API scoped drain
+
+## [0.215.1] - 2026-12-02
+
+### Fixed
+- drop dead chat-retention unschedule from the version-bump pass
+
+## [0.215.0] - 2026-12-02
+
+### Changed
+- fail closed on plaintext and fingerprint-less stored credentials
+
+## [0.214.0] - 2026-12-01
+
+### Changed
+- v2-only batch worklists and token-only processed-item claims
+
+## [0.213.0] - 2026-12-01
+
+### Changed
+- delete job-status normalization and legacy AI-concurrency reconciler
+- delete legacy input-shape aliases for tools, bundles, schemas, and post identity
+
+## [0.212.0] - 2026-12-01
+
+### Changed
+- delete agent schema-repair helpers and dead legacy helpers
+
+## [0.211.0] - 2026-12-01
+
+### Changed
+- delete legacy default-mailbox marker and plaintext queued-email payloads
+- delete legacy flow-schedule bridge and routine migration
+- delete job migrations framework and `wp datamachine migrate`
+
+## [0.210.2] - 2026-12-01
+
+### Changed
+- delete dead REST result-presentation helpers
+
+## [0.210.1] - 2026-12-01
+
+### Changed
+- delete unused external-token REST routes
+- remove duplicate datamachine/v1/actions REST routes in favor of abilities
+
+## [0.210.0] - 2026-12-01
+
+### Changed
+- retire datamachine/v1 execute, analytics and users routes
+
+## [0.209.5] - 2026-11-30
+
+### Changed
+- native WP-CLI subcommands for agents, chat-identity and external
+- drop legacy array import path; reject unsupported bundle schema versions
+
+## [0.209.4] - 2026-11-30
+
+### Changed
+- route content and system subcommands through AbilityRunner
+
+## [0.209.3] - 2026-11-30
+
+### Changed
+- convert pipelines command family to native WP-CLI subcommand methods
+- native WP-CLI subcommands for memory and email
+- convert jobs/cycle commands to native WP-CLI subcommands
+
+## [0.209.2] - 2026-11-30
+
+### Fixed
+- read actor links directly from usermeta
+
+## [0.209.1] - 2026-11-30
+
+### Changed
+- convert flows, flows queue and flows webhook to native WP-CLI subcommands
+
+## [0.209.0] - 2026-11-30
+
+### Changed
+- require tagged automattic/blocks-engine-php-transformer ^0.52.29 from Packagist
+
+## [0.208.0] - 2026-11-30
+
+### Changed
+- retire datamachine/v1 auth, system, providers, tools and agent-bundles routes
+
+## [0.207.6] - 2026-11-29
+
+### Fixed
+- honor dry-run when clearing processed items
+- preserve local edits when adopting an agent bundle
+- prevent projected agents from recreating deleted identities
+- include Data Machine tables in site deletion
+- warn when configured auth salts can fall back to the database
+
+## [0.207.5] - 2026-11-29
+
+### Changed
+- adopt Agents API 0.18 actors and deferred bootstrap
+
+## [0.207.4] - 2026-11-29
+
+### Fixed
+- keep published featured images out of flow storage
+
+## [0.207.3] - 2026-11-28
+
+### Fixed
+- adopt Agents API 0.17 and remove the routine-lock workaround
+
+## [0.207.2] - 2026-11-28
+
+### Fixed
+- gate email abilities on mailbox ownership, not just use_tools
+
+## [0.207.1] - 2026-11-28
+
+### Fixed
+- honor shared keyword, timeframe and OR filters in email fetch
+
 ## [0.207.0] - 2026-11-25
 
 ### Added

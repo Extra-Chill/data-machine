@@ -104,7 +104,7 @@ class FetchWordPressMediaAbility {
 	 * Operators, plus anyone who may upload to the Media Library (core
 	 * upload_files via the upload_media action), matching upload-media.
 	 * Non-operators only see attachments core would let them read; see
-	 * execute_legacy().
+	 * execute().
 	 *
 	 * @return bool True if user has permission.
 	 */
@@ -119,14 +119,6 @@ class FetchWordPressMediaAbility {
 	 * @return array Result with media data or error.
 	 */
 	public function execute( array $input ): array|\WP_Error {
-		$result = $this->execute_legacy( $input );
-		if ( is_wp_error( $result ) || ! empty( $result['success'] ) ) {
-			return $result;
-		}
-		return new \WP_Error( $result['error_code'] ?? 'wordpress_media_fetch_failed', $result['error'] ?? 'WordPress media fetch failed.', array_merge( array( 'status' => 500 ), is_array( $result ) ? $result : array() ) );
-	}
-
-	private function execute_legacy( array $input ): array {
 		$logs   = array();
 		$config = $this->normalizeConfig( $input );
 

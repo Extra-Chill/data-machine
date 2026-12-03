@@ -243,7 +243,6 @@ wp datamachine worker            # Long-running worker wrapper
 
 Full REST API under `datamachine/v1`:
 
-- `POST /execute` — Execute a flow or ephemeral workflow
 - `POST /trigger/{flow_id}` — Webhook trigger with Bearer token auth
 - `GET|POST /pipelines`, `GET|PATCH|DELETE /pipelines/{id}` — Pipeline CRUD, steps, flows, memory files
 - `GET|POST /flows`, `GET|PATCH|DELETE /flows/{id}` — Flow CRUD, pause/resume, duplicate, queue, config, webhooks
@@ -253,8 +252,8 @@ Full REST API under `datamachine/v1`:
 - `GET|POST|PATCH|DELETE /agents...` — Agent CRUD, current agent, access, tokens
 - `POST /agent-ping/confirm`, `POST /agent-ping/callback/{callback_id}` — Agent Ping confirmation/callbacks
 - `GET /handlers`, `/step-types`, `/providers`, `/tools`, `/settings`, `/system/*` — Discovery and settings
-- `GET|POST /auth/*`, `/email/*`, `/users/*`, `/analytics/*`, `/links/*`; `DELETE /processed-items` — Supporting product surfaces
-- `GET /actions/pending`, `GET /actions/pending/{id}`, `POST /actions/resolve` — Approval-gated pending actions
+- `GET|POST /auth/*`, `/email/*`, `/links/*`; `DELETE /processed-items` — Supporting product surfaces
+- `GET|POST /actions/resolve-by-token` — Signed approve/reject links for pending actions (inspection and resolution run through the `datamachine/*-pending-action*` and `agents/resolve-pending-action` abilities)
 
 Detailed endpoint docs live under [`docs/api/`](docs/api/). Routes under `wp-json/datamachine/v1` are the Data Machine product API, not the generic Agents API substrate. Chat sessions and the chat REST surface are owned by Agents API (`agents/chat`) and host chat runtimes, not Data Machine.
 
@@ -328,7 +327,7 @@ See [`docs/development/hooks/core-filters.md`](docs/development/hooks/core-filte
 ## Requirements
 
 - WordPress 6.9+ (Abilities API)
-- PHP 8.2+
+- PHP 8.3+
 - Action Scheduler (bundled)
 
 ## Development

@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Data Machine Business
  * Plugin URI: https://github.com/Extra-Chill/data-machine-business
- * Description: Business and enterprise integrations for Data Machine. Adds support for Google Analytics, PageSpeed Insights, Google Sheets, Slack, Discord, and other business tools.
- * Version: 0.30.0
+ * Description: Business and enterprise integrations for Data Machine. Adds support for Google Analytics, PageSpeed Insights, Google Sheets, Slack, Discord, GitHub, and other business tools.
+ * Version: 0.36.0
  * Requires at least: 6.9
  * Requires PHP: 8.2
  * Requires Plugins: data-machine
@@ -18,7 +18,7 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-define( 'DATAMACHINE_BUSINESS_VERSION', '0.30.0' );
+define( 'DATAMACHINE_BUSINESS_VERSION', '0.36.0' );
 define( 'DATAMACHINE_BUSINESS_PATH', plugin_dir_path( __FILE__ ) );
 define( 'DATAMACHINE_BUSINESS_URL', plugin_dir_url( __FILE__ ) );
 
@@ -82,15 +82,6 @@ add_action( 'plugins_loaded', 'datamachine_business_load_handlers', 20 );
 add_action( 'plugins_loaded', function (): void {
 	\DataMachineBusiness\Runtime\AgentsMdSections::register();
 }, 21 );
-
-/**
- * Register business-owned analytics routes with Data Machine core.
- */
-add_filter( 'datamachine_analytics_ability_map', function ( array $ability_map ): array {
-	$ability_map['ga']   = 'datamachine/google-analytics';
-	$ability_map['bing'] = 'datamachine/bing-webmaster';
-	return $ability_map;
-} );
 
 /**
  * Register business-owned WP-CLI commands.

@@ -24,8 +24,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramMessageSendAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	const MAX_MESSAGE_LENGTH = 1000;

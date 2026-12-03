@@ -25,7 +25,6 @@ defined( 'ABSPATH' ) || exit;
 use DataMachine\Abilities\Job\ExecuteWorkflowAbility;
 use DataMachine\Core\ActionScheduler\BatchScheduler;
 use DataMachine\Core\Agents\AgentIdentityResolver;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\DataPacketStore;
 use DataMachine\Core\EngineData;
@@ -262,13 +261,11 @@ class TaskScheduler {
 			$execute_input['operation_key'] = $operationKey;
 		}
 
-		$result = AbilityResult::normalize(
-			( new ExecuteWorkflowAbility( false ) )->executeInternal( $execute_input )
-		);
+		$result = ( new ExecuteWorkflowAbility( false ) )->executeInternal( $execute_input );
 
-		if ( empty( $result['success'] ) ) {
-			$message    = 'TaskScheduler: Workflow execution failed for ' . $taskType . ': ' . ( $result['error'] ?? 'Unknown error' );
-			$error_code = is_string( $result['error'] ?? null ) && '' !== $result['error'] ? $result['error'] : 'task_scheduler_workflow_execution_failed';
+		if ( is_wp_error( $result ) ) {
+			$message    = 'TaskScheduler: Workflow execution failed for ' . $taskType . ': ' . $result->get_error_message();
+			$error_code = (string) $result->get_error_code();
 			do_action(
 				'datamachine_log',
 				'error',
@@ -276,7 +273,7 @@ class TaskScheduler {
 				array(
 					'task_type' => $taskType,
 					'context'   => 'system',
-					'error'     => $result['error'] ?? '',
+					'error'     => $result->get_error_message(),
 				)
 			);
 			self::recordScheduleError( $message, $error_code );

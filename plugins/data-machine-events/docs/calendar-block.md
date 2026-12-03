@@ -15,9 +15,26 @@ The Calendar block renders a Carousel List of events with progressive enhancemen
 - `inc/Blocks/Calendar/Taxonomy_Helper.php` builds hierarchical term data and counts for each template, while `Taxonomy_Badges` renders badge markup that respects `data_machine_events_badge_wrapper_classes`, `data_machine_events_badge_classes`, and `data_machine_events_more_info_button_classes` filters.
 - The filter modal uses taxonomy helpers to surface dynamic dependencies, counts, and active state indicators before handing control to the filter modal module.
 
+## Search
+
+Alongside post text and taxonomy names, a venue name match can find events listed under other venue terms at the same location. The venues must share a normalized address and city or have valid coordinates within 25 meters. This widens search results without changing venue assignments or bypassing calendar filters.
+
+### Search Fallback & Prelude
+
+Calendar search tries normal WordPress text search and exact or prefix term-name matching first. Only if that finds no events under the active filters does it look for close venue, artist, and other event term names. For normalized searches of 5–64 characters, it allows one edit (two from 8 characters), including a single adjacent swap or a `light`/`lite` spelling variant. It compares whole words or adjacent word groups; event title matching is unchanged.
+
+The fallback shares a cache of up to 5,000 used terms across searches, keyed by the searched taxonomies and the WordPress terms cache generation. The taxonomy budget is split evenly, taking lower term taxonomy IDs first. Terms beyond each share are still searchable by normal search, but not by typo fallback. Each fallback uses at most 200 term matches, capped by closeness and then usage; events still appear in calendar order.
+
+The initial server render and REST response use the same extension points:
+
+- `data_machine_events_search_fallback_term_ids` receives the built-in close `term_taxonomy_id`s and can replace them or return an empty array to disable fallback. The query re-runs once matching events in those terms instead of the free text (other filters unchanged). When that finds events, the result is marked `fallback` and `data-machine-events-search-notice` renders above the results with "No exact matches, showing close results." (override with `data_machine_events_search_fallback_notice`).
+- `data_machine_events_search_prelude` adds sanitized HTML for every non-empty search, rendered as `data-machine-events-search-prelude` above the results, or inside `data-machine-events-no-events` below "No events found." when nothing matched.
+
+See the [integration API](integration-api.md#calendar-block-filters) for signatures and `$context` keys.
+
 ## REST API Support
 
-- `GET /wp-json/datamachine/v1/events/calendar`: Calendar controller returns `html`, `pagination`, `navigation`, `counter`, and `success` fragments. It accepts `event_search`, `date_start`, `date_end`, `tax_filter` (object), `archive_taxonomy`, `archive_term_id`, `paged`, and `past`.
+- `GET /wp-json/datamachine/v1/events/calendar`: Returns [structured calendar data](calendar-data-schema.md) for frontend rendering. It accepts `event_search`, `date_start`, `date_end`, `tax_filter` (object), `archive_taxonomy`, `archive_term_id`, `paged`, `past`, and `month`.
 - `GET /wp-json/datamachine/v1/events/filters`: Filters controller lists taxonomy terms with counts, dependency hints, and hierarchy metadata; accepts `active`, `context`, `date_start`, `date_end`, and `past` so the modal shows accurate controls that respect the current date logic.
 - Progressive enhancement: server-rendered HTML works without JavaScript; when scripts run they fetch these routes for instant filtering while preserving their shareable URL state.
 

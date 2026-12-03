@@ -187,7 +187,7 @@ final class BundleSource {
 	private static function default_download_args( string $source, string $fetch_url, array $context = array() ): array {
 		unset( $fetch_url );
 
-		$timeout    = (int) apply_filters( 'datamachine_bundle_source_download_timeout', 60, $source );
+		$timeout    = (int) 60;
 		$user_agent = 'DataMachine/' . ( defined( 'DATAMACHINE_VERSION' ) ? DATAMACHINE_VERSION : 'dev' );
 
 		return array(

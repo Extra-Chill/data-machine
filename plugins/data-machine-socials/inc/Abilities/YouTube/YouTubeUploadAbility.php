@@ -41,13 +41,6 @@ defined( 'ABSPATH' ) || exit;
  */
 class YouTubeUploadAbility extends AbstractSocialAbility {
 
-	/**
-	 * Whether the ability has been registered.
-	 *
-	 * @var bool
-	 */
-	protected static bool $registered = false;
-
 	const UPLOAD_BASE = 'https://www.googleapis.com/upload/youtube/v3/videos';
 
 	const MAX_TITLE_LENGTH       = 100;

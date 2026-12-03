@@ -368,7 +368,6 @@ namespace {
 	assert_pending_orphans( 'locked-row owner match re-checks operation state, generation, and verdict', str_contains( $jobs_src, 'function pending_orphan_owner_matches' ) && str_contains( $jobs_src, "'pending_orphan' === \$mode" ) );
 	assert_pending_orphans( 'apply requires explicit authorization; dry-run always previews', str_contains( $ability_src, '$pending_orphans_enabled = $dry_run || $recover_pending_orphans' ) );
 	assert_pending_orphans( 'automatic worker does not authorize pending-orphan apply', ! str_contains( $worker_src, 'recover_pending_orphans' ) );
-	assert_pending_orphans( 'liveness scope includes pending', str_contains( $cli_src, "WHERE status IN ('processing', 'pending')" ) );
 	assert_pending_orphans( 'CLI exposes the authorization and bound flags', str_contains( $cli_src, '--recover-pending-orphans' ) && str_contains( $cli_src, '--pending-limit=<limit>' ) );
 
 	echo $GLOBALS['dm_smoke_failures']

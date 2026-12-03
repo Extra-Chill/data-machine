@@ -8,10 +8,9 @@ Data Machine Business provides the Google Analytics (GA4) integration that previ
 | --- | --- |
 | Ability | `datamachine/google-analytics` |
 | AI tool | `google_analytics` |
-| REST route | `POST /wp-json/datamachine/v1/analytics/ga` |
 | WP-CLI | `wp datamachine analytics ga <action>` |
 
-The REST route and WP-CLI command are provided by Data Machine core for compatibility. They execute successfully when Data Machine Business is active and has registered the GA4 ability.
+There is no REST route; the ability is not exposed over REST. Use the AI tool, the WP-CLI command, or `wp_get_ability( 'datamachine/google-analytics' )` from PHP.
 
 ## Configuration Adoption
 

@@ -55,11 +55,19 @@ class CommandRegistry {
 				'file'  => $cli . 'DiceFmTestCommand.php',
 				'class' => DiceFmTestCommand::class,
 			),
+			'data-machine-events test-songkick'           => array(
+				'file'  => $cli . 'SongkickTestCommand.php',
+				'class' => SongkickTestCommand::class,
+			),
 
 			// Settings + venue event lookups.
 			'data-machine-events settings'                => array(
 				'file'  => $cli . 'SettingsCommand.php',
 				'class' => SettingsCommand::class,
+			),
+			'data-machine-events merge-venue-as-room'     => array(
+				'file'  => $cli . 'MergeVenueAsRoomCommand.php',
+				'class' => MergeVenueAsRoomCommand::class,
 			),
 			'data-machine-events get-venue-events'        => array(
 				'file'  => $cli . 'GetVenueEventsCommand.php',

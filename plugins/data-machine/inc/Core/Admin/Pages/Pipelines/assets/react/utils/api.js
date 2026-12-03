@@ -386,7 +386,7 @@ export const duplicateFlow = async ( flowId ) => {
  * @return {Promise<Object>} Execution confirmation
  */
 export const runFlow = async ( flowId ) => {
-	return await client.post( '/execute', { flow_id: flowId } );
+	return await executeAbility( 'run-flow', { flow_id: flowId } );
 };
 
 /**
@@ -724,8 +724,17 @@ export const getStepTypes = async () => {
  * @return {Promise<Object>} Tools configuration
  */
 export const getTools = async ( context = null ) => {
-	const params = context ? { context } : {};
-	return await client.get( '/tools', params );
+	const result = await executeAbility(
+		'list-tools',
+		context ? { mode: context } : {}
+	);
+	if ( ! result.success ) {
+		return result;
+	}
+	return {
+		...result,
+		data: result.tools ?? {},
+	};
 };
 
 /**

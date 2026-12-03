@@ -12,10 +12,10 @@ namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 
 use DataMachine\Core\ExecutionContext;
 use DataMachineEvents\Core\EventTimeLocalizer;
-use DataMachineEvents\Core\TextNormalization;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
 use DataMachineEvents\Steps\EventImport\Handlers\EventImportHandler;
 use DataMachineEvents\Utilities\EventSourceIdentity;
+use DataMachineEvents\Utilities\EventSourceUrl;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -27,53 +27,6 @@ class StructuredDataProcessor {
 
 	public function __construct( EventImportHandler $handler ) {
 		$this->handler = $handler;
-	}
-
-	/**
-	 * Event fields downstream code treats as plain strings.
-	 *
-	 * @var string[]
-	 */
-	private const SCALAR_FIELDS = array(
-		'title',
-		'description',
-		'startDate',
-		'startTime',
-		'startOffset',
-		'endDate',
-		'endTime',
-		'endOffset',
-		'venue',
-		'venueAddress',
-		'venueCity',
-		'venueState',
-		'venueZip',
-		'venueCountry',
-		'venuePhone',
-		'venueWebsite',
-		'venueCoordinates',
-		'venueTimezone',
-		'price',
-		'ticketUrl',
-		'imageUrl',
-		'performer',
-		'organizer',
-	);
-
-	/**
-	 * Reduce array-valued scalar fields to text so no extractor can hand an
-	 * array to code that casts to string (#4059).
-	 *
-	 * @param array $event Extracted event.
-	 * @return array
-	 */
-	public static function flattenScalarFields( array $event ): array {
-		foreach ( self::SCALAR_FIELDS as $field ) {
-			if ( isset( $event[ $field ] ) && is_array( $event[ $field ] ) ) {
-				$event[ $field ] = TextNormalization::scalar_text( $event[ $field ] );
-			}
-		}
-		return $event;
 	}
 
 	/**
@@ -119,7 +72,6 @@ class StructuredDataProcessor {
 					$raw_event['source_item_id'] = $url;
 				}
 			}
-			$raw_event    = self::flattenScalarFields( $raw_event );
 			$event_config = $config;
 			$event        = TitleVenuePrefixNormalizer::normalize( $raw_event, $event_config );
 			// The AI also sees raw_source: do not reintroduce room names there.
@@ -181,6 +133,16 @@ class StructuredDataProcessor {
 					$event['lineup'] = $lineup;
 				}
 			}
+
+			// Feed endpoints may carry private subscription tokens and are not listings.
+			$listing_url = EventSourceUrl::sanitize( $event['source_url'] ?? $event['sourceUrl'] ?? '' );
+			if ( '' === $listing_url ) {
+				$listing_url = EventSourceUrl::sanitize( $event['url'] ?? '' );
+			}
+			if ( '' === $listing_url && 'ics_feed' !== $extraction_method ) {
+				$listing_url = EventSourceUrl::sanitize( $source_url );
+			}
+			$event['source_url'] = $listing_url;
 
 			$venue_metadata = $this->handler->extractVenueMetadata( $event );
 			$engine_data    = EventEngineData::buildEngineData( $event, $venue_metadata );

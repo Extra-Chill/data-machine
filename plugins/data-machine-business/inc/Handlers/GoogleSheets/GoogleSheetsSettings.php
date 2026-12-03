@@ -20,31 +20,31 @@ class GoogleSheetsSettings extends PublishHandlerSettings {
 	public static function get_fields(): array {
 		return array(
 			'googlesheets_spreadsheet_id' => array(
-				'type' => 'text',
-				'label' => __( 'Spreadsheet ID', 'data-machine-business' ),
+				'type'        => 'text',
+				'label'       => __( 'Spreadsheet ID', 'data-machine-business' ),
 				'description' => __( 'Google Sheets ID from the URL.', 'data-machine-business' ),
 				'placeholder' => '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms',
-				'required' => true,
+				'required'    => true,
 			),
 			'googlesheets_worksheet_name' => array(
-				'type' => 'text',
-				'label' => __( 'Worksheet Name', 'data-machine-business' ),
+				'type'        => 'text',
+				'label'       => __( 'Worksheet Name', 'data-machine-business' ),
 				'description' => __( 'Name of the worksheet where data will be appended.', 'data-machine-business' ),
 				'placeholder' => 'Data Machine Output',
-				'default' => 'Data Machine Output',
+				'default'     => 'Data Machine Output',
 			),
 			'googlesheets_column_mapping' => array(
-				'type' => 'textarea',
-				'label' => __( 'Column Mapping (JSON)', 'data-machine-business' ),
+				'type'        => 'textarea',
+				'label'       => __( 'Column Mapping (JSON)', 'data-machine-business' ),
 				'description' => __( 'JSON mapping of data fields to spreadsheet columns.', 'data-machine-business' ),
 				'placeholder' => '{"A": "timestamp", "B": "title", "C": "content", "D": "source_url", "E": "source_type", "F": "job_id"}',
-				'rows' => 4,
+				'rows'        => 4,
 			),
 		);
 	}
 
 	public static function sanitize( array $raw_settings ): array {
-		$sanitized = parent::sanitize( $raw_settings );
+		$sanitized                                = parent::sanitize( $raw_settings );
 		$sanitized['googlesheets_spreadsheet_id'] = preg_replace( '/[^a-zA-Z0-9_-]/', '', $sanitized['googlesheets_spreadsheet_id'] );
 
 		$column_mapping_raw = $raw_settings['googlesheets_column_mapping'] ?? '';
@@ -52,7 +52,7 @@ class GoogleSheetsSettings extends PublishHandlerSettings {
 			$decoded = json_decode( $column_mapping_raw, true );
 			if ( json_last_error() === JSON_ERROR_NONE && is_array( $decoded ) ) {
 				$valid_mapping = array();
-				$valid_fields = array( 'timestamp', 'title', 'content', 'source_url', 'source_type', 'job_id', 'created_at' );
+				$valid_fields  = array( 'timestamp', 'title', 'content', 'source_url', 'source_type', 'job_id', 'created_at' );
 
 				foreach ( $decoded as $column => $field ) {
 					$clean_column = strtoupper( sanitize_text_field( $column ) );

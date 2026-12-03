@@ -2,16 +2,27 @@
 /** Effective-end schema, predicate and transition regressions. */
 namespace DataMachineEvents\Tests\Unit;
 
+require_once dirname( __DIR__ ) . '/Support/CommittedFixtureCleanup.php';
+
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Cache\PageExpiry;
 
 class EffectiveEndTest extends \WP_UnitTestCase {
+	// EventDatesTable::create_table() runs DDL, which implicitly commits fixtures.
+	use \DataMachineEvents\Tests\Support\CommittedFixtureCleanup;
+
 	public function setUp(): void {
 		parent::setUp();
+		$this->trackCommittedFixtures();
 		EventDatesTable::create_table();
 		CalendarCache::invalidate();
+	}
+
+	public function tearDown(): void {
+		$this->deleteCommittedFixtures();
+		parent::tearDown();
 	}
 
 	public function test_effective_end_is_backfilled_and_maintained_by_upsert(): void {

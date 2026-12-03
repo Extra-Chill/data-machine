@@ -107,13 +107,6 @@ namespace {
 	$req = Y::build_request( array( 'q' => 'Pils' ), $creds );
 	$check( false !== strpos( $req['url'], 'key=KEY123' ) && array() === $req['headers'], 'api key path sends key= and no auth header' );
 
-	// API key via filter.
-	$GLOBALS['yts_provider']                              = new YTS_Provider( false, '', array() );
-	$GLOBALS['yts_filter']['datamachine_youtube_api_key'] = 'FILTERKEY';
-	$creds = Y::resolve_credentials();
-	$check( ! is_wp_error( $creds ) && 'FILTERKEY' === $creds['value'], 'api key filter is honored' );
-	unset( $GLOBALS['yts_filter'] );
-
 	// OAuth wins when connected.
 	$GLOBALS['yts_provider'] = new YTS_Provider( true, 'TOKEN', array( 'api_key' => 'KEY123' ) );
 	$creds                   = Y::resolve_credentials();

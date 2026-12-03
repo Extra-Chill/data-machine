@@ -90,8 +90,7 @@ class PendingActionHelper {
 			$action_id = PendingActionStore::generate_id();
 		}
 
-		$grants = apply_filters( 'datamachine_pending_action_resolver_grants', $grants, $args );
-		$grants = is_array( $grants ) ? array_values( array_filter( $grants, 'is_array' ) ) : array();
+		$grants = array_values( array_filter( $grants, 'is_array' ) );
 
 		$datamachine_metadata                     = isset( $metadata['datamachine'] ) && is_array( $metadata['datamachine'] ) ? $metadata['datamachine'] : array();
 		$metadata['datamachine']                  = array_merge(
@@ -173,7 +172,7 @@ class PendingActionHelper {
 		);
 
 		$instruction = sprintf(
-			'This action is staged for human approval and has not been applied. Report the preview and stop; do not retry the action. A human resolves it through the agents/resolve-pending-action ability (REST POST /datamachine/v1/actions/resolve or wp datamachine pending-actions accept|reject) with action_id "%s".',
+			'This action is staged for human approval and has not been applied. Report the preview and stop; do not retry the action. A human resolves it through the agents/resolve-pending-action ability (REST /wp-abilities/v1 or wp datamachine pending-actions accept|reject) with action_id "%s".',
 			$action_id
 		);
 

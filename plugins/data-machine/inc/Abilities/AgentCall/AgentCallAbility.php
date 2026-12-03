@@ -150,7 +150,7 @@ class AgentCallAbility {
 		$errors           = array();
 
 		foreach ( $webhook_urls as $webhook_url ) {
-			$result    = $this->sendWebhook(
+			$result = $this->sendWebhook(
 				$webhook_url,
 				(string) ( $call['task'] ?? '' ),
 				$context,
@@ -159,11 +159,17 @@ class AgentCallAbility {
 				$auth_token,
 				$timeout
 			);
-			$results[] = $result;
-
-			if ( ! $result['success'] ) {
-				$errors[] = $this->sanitizeUrlForLog( $webhook_url ) . ': ' . ( $result['error'] ?? 'Unknown error' );
+			if ( is_wp_error( $result ) ) {
+				$errors[]  = $this->sanitizeUrlForLog( $webhook_url ) . ': ' . $result->get_error_message();
+				$results[] = array(
+					'code'    => $result->get_error_code(),
+					'message' => $result->get_error_message(),
+					'data'    => $result->get_error_data(),
+				);
+				continue;
 			}
+
+			$results[] = $result;
 		}
 
 		if ( empty( $errors ) ) {
@@ -176,7 +182,7 @@ class AgentCallAbility {
 			);
 		}
 
-		return $this->failure( 'agent_call_delivery_failed', implode( '; ', $errors ), array( 'results' => $results ), 500 );
+		return $this->failure( 'agent_call_delivery_failed', implode( '; ', $errors ), array( 'results' => $results ), 502 );
 	}
 
 	/**
@@ -198,10 +204,10 @@ class AgentCallAbility {
 	/**
 	 * Send one webhook call.
 	 *
-	 * @return array Webhook result.
+	 * @return array|\WP_Error Webhook result.
 	 */
-	private function sendWebhook( string $url, string $task, array $context, string $reply_to, string $auth_header_name, string $auth_token, int $timeout ): array {
-		$payload = $this->buildWebhookPayload( $url, $task, $context, $reply_to );
+	private function sendWebhook( string $url, string $task, array $context, string $reply_to, string $auth_header_name, string $auth_token, int $timeout ): array|\WP_Error {
+		$payload = $this->buildWebhookPayload( $task, $context, $reply_to );
 		$headers = array( 'Content-Type' => 'application/json' );
 		if ( '' !== $auth_header_name && '' !== $auth_token ) {
 			$headers[ $auth_header_name ] = $auth_token;
@@ -226,10 +232,13 @@ class AgentCallAbility {
 					'error' => $response->get_error_message(),
 				)
 			);
-			return array(
-				'success' => false,
-				'url'     => $this->sanitizeUrlForLog( $url ),
-				'error'   => $response->get_error_message(),
+			return new \WP_Error(
+				'agent_call_webhook_request_failed',
+				$response->get_error_message(),
+				array(
+					'status' => 502,
+					'url'    => $this->sanitizeUrlForLog( $url ),
+				)
 			);
 		}
 
@@ -261,31 +270,28 @@ class AgentCallAbility {
 				'response_body' => wp_remote_retrieve_body( $response ),
 			)
 		);
-		return array(
-			'success'     => false,
-			'url'         => $this->sanitizeUrlForLog( $url ),
-			'status_code' => $status_code,
-			'error'       => 'Webhook returned non-success status code: ' . $status_code,
+		return new \WP_Error(
+			'agent_call_webhook_http_error',
+			'Webhook returned non-success status code: ' . $status_code,
+			array(
+				'status'      => 502,
+				'url'         => $this->sanitizeUrlForLog( $url ),
+				'status_code' => $status_code,
+			)
 		);
 	}
 
 	/**
 	 * Build the webhook payload.
 	 *
-	 * Core always builds the canonical {task, messages, context, timestamp}
-	 * envelope. Vendor-specific payload shaping does not live in core: the
-	 * `datamachine_agent_call_payload` filter lets an extension reshape the
-	 * envelope for a given target URL (e.g. a messaging-platform webhook). The
-	 * filter receives the canonical payload plus the target URL and the raw
-	 * task/context, and must return an array to send as the JSON body.
+	 * The canonical envelope includes task, messages, context, and timestamp.
 	 *
-	 * @param string $url      Target webhook URL.
 	 * @param string $task     Task string.
 	 * @param array  $context  Call context.
 	 * @param string $reply_to Optional reply-to identifier.
 	 * @return array Payload to encode as the webhook JSON body.
 	 */
-	private function buildWebhookPayload( string $url, string $task, array $context, string $reply_to ): array {
+	private function buildWebhookPayload( string $task, array $context, string $reply_to ): array {
 		$engine_data = is_array( $context['engine_data'] ?? null ) ? $context['engine_data'] : array();
 		$payload     = array(
 			'task'      => $task,
@@ -307,22 +313,7 @@ class AgentCallAbility {
 			$payload['reply_to'] = $reply_to;
 		}
 
-		/**
-		 * Filter the agent-call webhook payload before delivery.
-		 *
-		 * Extensions can register vendor-specific payload formatters keyed off
-		 * the target URL. Core does not know the shape of any specific vendor's
-		 * API; it only emits the canonical envelope.
-		 *
-		 * @param array  $payload  Canonical {task, messages, context, timestamp} envelope.
-		 * @param string $url      Target webhook URL.
-		 * @param string $task     Task string.
-		 * @param array  $context  Call context.
-		 * @param string $reply_to Optional reply-to identifier.
-		 */
-		$shaped = apply_filters( 'datamachine_agent_call_payload', $payload, $url, $task, $context, $reply_to );
-
-		return is_array( $shaped ) ? $shaped : $payload;
+		return $payload;
 	}
 
 	/**

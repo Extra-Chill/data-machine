@@ -61,7 +61,6 @@ $daily = new DailyMemory(user_id: 0, agent_id: 42);
 | Method | Description |
 |--------|-------------|
 | `list_all()` | List all daily files grouped by month. Returns `{months: {'2026/03': ['01', '16'], '2026/02': ['15', '24', '25']}}` (newest first). |
-| `list_months()` | List just the month keys (e.g. `['2026/03', '2026/02']`). |
 | `search(string $query, ?string $from, ?string $to, int $context_lines)` | Case-insensitive substring search across all daily files. Returns up to 50 matches with surrounding context lines. Optional date range filtering. |
 
 ### Path Helpers
@@ -70,7 +69,6 @@ $daily = new DailyMemory(user_id: 0, agent_id: 42);
 |--------|-------------|
 | `get_base_path()` | Base directory for daily files (e.g. `agents/{slug}/daily`). |
 | `get_file_path(string $year, string $month, string $day)` | Full file path for a specific date. |
-| `get_today_path()` | Full file path for today (UTC). |
 | `parse_date(string $date)` | Static. Parse `YYYY-MM-DD` into `{year, month, day}` components. Returns null if invalid. |
 
 ## DailyMemoryTask
@@ -110,22 +108,22 @@ Reads the full MEMORY.md file and uses AI to split it into persistent knowledge 
 
 **Process:**
 1. Read MEMORY.md via `AgentMemory` service
-2. **Deterministic overflow first** — if the file is over `datamachine_daily_memory_overflow_threshold` (default: 4x `AgentMemory::MAX_FILE_SIZE`), archive whole tail sections verbatim and write an archive pointer without invoking AI
+2. **Deterministic overflow first** — if the file is over four times `AgentMemory::MAX_FILE_SIZE`, archive whole tail sections verbatim and write an archive pointer without invoking AI
 3. **Skip if within budget and no activity** — if file size ≤ `AgentMemory::MAX_FILE_SIZE` (8192 bytes / 8 KB) and `activity_section` is empty, no cleanup needed
 4. Send to AI with the `daily_memory` prompt template
 5. Parse AI response into `===PERSISTENT===` and `===ARCHIVED===` sections
 6. **Safety check** — verify the new content isn't suspiciously small:
    - If file is >2x over budget: allow reduction down to half the target size (4 KB minimum)
    - If file is near budget: don't allow reduction below 10% of original size
-7. **Conservation check** — verify persistent + archived output accounts for at least 85% of the original by byte size, unless `datamachine_daily_memory_conservation_threshold` changes the threshold
+7. **Conservation check** — verify persistent + archived output accounts for at least 85% of the original by byte size
 8. Write cleaned content back to MEMORY.md
 9. Append archived content to the daily file under `### Archived from MEMORY.md`
 
 ### Deterministic Overflow
 
-Very large `MEMORY.md` files can exceed provider request limits. Before the AI call, `maybeHandleDeterministicOverflow()` checks `datamachine_daily_memory_overflow_threshold` (default: `AgentMemory::MAX_FILE_SIZE * 4`). When the file is above that threshold, the task uses `WP_Agent_Markdown_Section_Compaction_Adapter` to split the markdown by sections:
+Very large `MEMORY.md` files can exceed provider request limits. Before the AI call, `maybeHandleDeterministicOverflow()` checks `AgentMemory::MAX_FILE_SIZE * 4`. When the file is above that threshold, the task uses `WP_Agent_Markdown_Section_Compaction_Adapter` to split the markdown by sections:
 
-- Retained sections stay in `MEMORY.md` up to `datamachine_daily_memory_overflow_target_size` (default: `AgentMemory::MAX_FILE_SIZE`).
+- Retained sections stay in `MEMORY.md` up to `AgentMemory::MAX_FILE_SIZE`.
 - Archived sections are appended verbatim to `daily/YYYY/MM/DD.md` under `### Archived from oversized MEMORY.md`.
 - A persistent `Archived Memory Overflow` pointer remains in `MEMORY.md`, pointing to the daily artifact path.
 - Conservation is enabled in the section adapter so overflow handling preserves content instead of summarizing it.

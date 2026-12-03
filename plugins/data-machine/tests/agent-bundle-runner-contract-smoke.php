@@ -81,8 +81,8 @@ require_once $root . '/inc/Core/Steps/WorkflowConfigFactory.php';
 $runner_reflection = new ReflectionClass( DataMachine\Engine\Bundle\AgentBundleRunner::class );
 $runner_instance   = $runner_reflection->newInstanceWithoutConstructor();
 
-$normalize_ability_result = $runner_reflection->getMethod( 'normalize_ability_result' );
-$native_failure           = $normalize_ability_result->invoke(
+$present_run_error = $runner_reflection->getMethod( 'present_run_error' );
+$native_failure    = $present_run_error->invoke(
 	$runner_instance,
 	new WP_Error(
 		'enqueue_failed',

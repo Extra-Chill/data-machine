@@ -100,6 +100,28 @@ class FileAbilitiesTest extends WP_UnitTestCase {
 	// Get flow file
 	// =========================================================================
 
+	public function test_list_flow_files_resolves_a_real_flow_step(): void {
+		wp_get_ability( 'datamachine/add-pipeline-step' )->execute(
+			array(
+				'pipeline_id' => $this->test_pipeline_id,
+				'step_type'   => 'fetch',
+			)
+		);
+		$flow         = wp_get_ability( 'datamachine/create-flow' )->execute(
+			array(
+				'pipeline_id' => $this->test_pipeline_id,
+				'flow_name'   => 'Flow with a fetch step',
+			)
+		);
+		$flow_config  = ( new \DataMachine\Core\Database\Flows\Flows() )->get_flow( $flow['flow_id'] )['flow_config'];
+		$flow_step_id = array_key_first( $flow_config );
+
+		$result = $this->flow_file_abilities->executeListFlowFiles( array( 'flow_step_id' => $flow_step_id ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertTrue( $result['success'] );
+	}
+
 	public function test_get_flow_file_requires_both_params(): void {
 		// Without flow_step_id — should fail.
 		$result = $this->flow_file_abilities->executeGetFlowFile(

@@ -33,26 +33,26 @@ class PostMessageSlackAbility {
 			wp_register_ability(
 				'datamachine/post-message-slack',
 				array(
-					'label'            => __( 'Post Message to Slack', 'data-machine-business' ),
-					'description'      => __( 'Post a message to a Slack channel or DM', 'data-machine-business' ),
-					'category'         => 'datamachine-publishing',
-					'input_schema'     => array(
+					'label'               => __( 'Post Message to Slack', 'data-machine-business' ),
+					'description'         => __( 'Post a message to a Slack channel or DM', 'data-machine-business' ),
+					'category'            => 'datamachine-publishing',
+					'input_schema'        => array(
 						'type'       => 'object',
 						'required'   => array( 'channel', 'text' ),
 						'properties' => array(
-							'channel' => array(
+							'channel'      => array(
 								'type'        => 'string',
 								'description' => __( 'Channel ID (e.g. C12345678) or channel name (e.g. #general)', 'data-machine-business' ),
 							),
-							'text'    => array(
+							'text'         => array(
 								'type'        => 'string',
 								'description' => __( 'Message text (plain text or mrkdwn)', 'data-machine-business' ),
 							),
-							'blocks'  => array(
+							'blocks'       => array(
 								'type'        => 'array',
 								'description' => __( 'Slack Block Kit blocks for rich formatting', 'data-machine-business' ),
 							),
-							'thread_ts' => array(
+							'thread_ts'    => array(
 								'type'        => 'string',
 								'description' => __( 'Parent message timestamp to reply in a thread', 'data-machine-business' ),
 							),
@@ -61,24 +61,24 @@ class PostMessageSlackAbility {
 								'default'     => false,
 								'description' => __( 'Whether to unfurl URL-based links', 'data-machine-business' ),
 							),
-							'metadata' => array(
+							'metadata'     => array(
 								'type'        => 'string',
 								'description' => __( 'Optional metadata to attach to the message', 'data-machine-business' ),
 							),
 						),
 					),
-					'output_schema'    => array(
+					'output_schema'       => array(
 						'type'       => 'object',
 						'properties' => array(
-							'success'  => array( 'type' => 'boolean' ),
-							'data'     => array( 'type' => 'object' ),
-							'error'    => array( 'type' => 'string' ),
-							'logs'     => array( 'type' => 'array' ),
+							'success' => array( 'type' => 'boolean' ),
+							'data'    => array( 'type' => 'object' ),
+							'error'   => array( 'type' => 'string' ),
+							'logs'    => array( 'type' => 'array' ),
 						),
 					),
-					'execute_callback' => array( $this, 'execute' ),
+					'execute_callback'    => array( $this, 'execute' ),
 					'permission_callback' => array( $this, 'checkPermission' ),
-					'meta'             => array( 'show_in_rest' => true ),
+					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
 		};
@@ -90,36 +90,54 @@ class PostMessageSlackAbility {
 		return PermissionHelper::can_manage();
 	}
 
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$logs    = array();
 		$channel = $input['channel'] ?? '';
 		$text    = $input['text'] ?? '';
 
 		if ( empty( $channel ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Channel is required.' );
-			return array(
-				'success' => false,
-				'error'   => 'Channel is required',
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Channel is required.',
+			);
+			return new \WP_Error(
+				'channel_required',
+				'Channel is required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		if ( empty( $text ) && empty( $input['blocks'] ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Message text or blocks are required.' );
-			return array(
-				'success' => false,
-				'error'   => 'Message text or blocks are required',
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Message text or blocks are required.',
+			);
+			return new \WP_Error(
+				'message_required',
+				'Message text or blocks are required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		$auth_provider = $this->get_auth_provider();
 		if ( ! $auth_provider ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Slack authentication not configured.' );
-			return array(
-				'success' => false,
-				'error'   => 'Slack authentication not configured',
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Slack authentication not configured.',
+			);
+			return new \WP_Error(
+				'slack_not_configured',
+				'Slack authentication not configured',
+				array(
+					'status' => 503,
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -153,11 +171,17 @@ class PostMessageSlackAbility {
 		$response = $auth_provider->api_request( 'chat.postMessage', $params );
 
 		if ( is_wp_error( $response ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => $response->get_error_message() );
-			return array(
-				'success' => false,
-				'error'   => $response->get_error_message(),
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => $response->get_error_message(),
+			);
+			return new \WP_Error(
+				'message_required',
+				$response->get_error_message(),
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 

@@ -12,7 +12,7 @@ Ability classes under `inc/Abilities/` register the operations Data Machine expo
 - Flow CRUD, scheduling, duplication, pause/resume, webhook triggers, and per-step configuration
 - Prompt queues, fetch config-patch queues, and queue mode management
 - Job execution, retry/fail/delete/recovery, flow health, and summaries
-- Agent identity, access grants, tokens, active-agent selection, remote calls, memory, and self-memory writes
+- Agent identity, access grants, tokens, active-agent selection, agent calls, memory, and self-memory writes
 - File, scaffold, chat identity, email, media, SEO, taxonomy CRUD/resolution/merge, settings, auth, logs, source inventory, and analytics operations
 
 ## Architecture Principles

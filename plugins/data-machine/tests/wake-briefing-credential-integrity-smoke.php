@@ -275,7 +275,7 @@ namespace {
 	);
 	wake_assert(
 		'signal: carries the re-authenticate call to action',
-		str_contains( $line, 'encryption key changed. Re-authenticate.' ),
+		str_contains( $line, 'encryption key changed or value not encrypted. Re-authenticate.' ),
 		"got: {$line}"
 	);
 	wake_assert(
@@ -457,13 +457,11 @@ namespace {
 	);
 
 	// -----------------------------------------------------------------------
-	// Legacy envelopes: written before the key fingerprint existed, so they
-	// carry three parts and can only be settled by a trial decryption. Any
-	// install holding credentials stored before that change has these, which
-	// is exactly the shape the original incident left behind.
+	// Values that reads refuse: a secret field that is not an envelope, and an
+	// envelope without the key fingerprint, are both undecryptable.
 	// -----------------------------------------------------------------------
 
-	$legacy_envelope = static function ( string $plaintext, string $salt ): string {
+	$three_part = static function ( string $plaintext, string $salt ): string {
 		$key = hash( 'sha256', $salt . 'datamachine-oauth', true );
 		$iv  = random_bytes( (int) openssl_cipher_iv_length( BaseAuthProvider::CIPHER_ALGO ) );
 		$tag = '';
@@ -471,42 +469,62 @@ namespace {
 		return 'dm:enc:v1:' . base64_encode( $iv ) . ':' . base64_encode( $tag ) . ':' . base64_encode( $ct );
 	};
 
-	$current_salt = wp_salt( 'auth' );
+	wake_set_filter(
+		'datamachine_auth_encrypted_fields',
+		array_merge( BaseAuthProvider::ENCRYPTED_FIELDS, array( 'password' ) )
+	);
 
 	update_site_option(
 		'datamachine_auth_data',
 		array(
-			'legacy_ok'      => array(
-				'config' => array( 'access_token' => $legacy_envelope( 'still-readable', $current_salt ) ),
+			'three_part'      => array(
+				'config' => array( 'access_token' => $three_part( 'current-key', wp_salt( 'auth' ) ) ),
 			),
-			'legacy_orphan'  => array(
-				'config' => array( 'access_token' => $legacy_envelope( 'lost-to-rotation', 'a-different-salt-entirely' ) ),
+			'plaintext'       => array(
+				'config' => array(
+					'access_token' => 'stored-in-the-clear',
+					'username'     => 'not-a-secret',
+				),
+			),
+			'nested_plain'    => array(
+				'accounts' => array( 'logs' => array( 'username' => 'u', 'password' => 'clear-password' ) ),
+			),
+			'malformed'       => array(
+				'config' => array( 'access_token' => 'dm:enc:v1:only-two:parts' ),
+			),
+			'non_secret_only' => array(
+				'config' => array( 'username' => 'just-a-name' ),
 			),
 		)
 	);
 
-	$legacy_audit = BaseAuthProvider::audit_stored_credentials();
+	$strict_audit = BaseAuthProvider::audit_stored_credentials();
+	$counts       = $strict_audit['undecryptable_counts'];
 
 	wake_assert(
-		'legacy: a three-part envelope under the current key is not reported',
-		! isset( $legacy_audit['undecryptable_counts']['legacy_ok'] ),
-		'got: ' . json_encode( $legacy_audit['undecryptable_counts'] )
+		'strict: a three-part envelope is reported even under the current key',
+		1 === ( $counts['three_part'] ?? 0 ),
+		'got: ' . json_encode( $counts )
 	);
 	wake_assert(
-		'legacy: a three-part envelope under a rotated key is reported',
-		1 === ( $legacy_audit['undecryptable_counts']['legacy_orphan'] ?? 0 ),
-		'got: ' . json_encode( $legacy_audit['undecryptable_counts'] )
+		'strict: a plaintext secret field is reported; non-secret fields are not',
+		1 === ( $counts['plaintext'] ?? 0 ),
+		'got: ' . json_encode( $counts )
 	);
 	wake_assert(
-		'legacy: a malformed envelope counts as undecryptable rather than passing',
-		( static function () {
-			update_site_option(
-				'datamachine_auth_data',
-				array( 'legacy_broken' => array( 'config' => array( 'access_token' => 'dm:enc:v1:only-two:parts' ) ) )
-			);
-			$audit = BaseAuthProvider::audit_stored_credentials();
-			return 1 === ( $audit['undecryptable_counts']['legacy_broken'] ?? 0 );
-		} )()
+		'strict: a plaintext secret nested in an account map is reported',
+		1 === ( $counts['nested_plain'] ?? 0 ),
+		'got: ' . json_encode( $counts )
+	);
+	wake_assert(
+		'strict: a malformed envelope is reported',
+		1 === ( $counts['malformed'] ?? 0 ),
+		'got: ' . json_encode( $counts )
+	);
+	wake_assert(
+		'strict: a slot with only non-secret fields is not reported',
+		! isset( $counts['non_secret_only'] ),
+		'got: ' . json_encode( $counts )
 	);
 
 	// -----------------------------------------------------------------------

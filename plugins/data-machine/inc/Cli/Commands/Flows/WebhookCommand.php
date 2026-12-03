@@ -18,61 +18,15 @@ use DataMachine\Cli\BaseCommand;
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Manage webhook triggers for flows.
+ *
+ * ## EXAMPLES
+ *
+ *     wp datamachine flows webhook enable 42
+ *     wp datamachine flows webhook list
+ */
 class WebhookCommand extends BaseCommand {
-
-	/**
-	 * Dispatch a webhook subcommand.
-	 *
-	 * Called from FlowsCommand to route webhook operations to this class.
-	 *
-	 * @param array $args       Positional arguments (action, flow_id).
-	 * @param array $assoc_args Associative arguments.
-	 */
-	public function dispatch( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows webhook <enable|disable|regenerate|set-secret|rotate|forget|presets|status|list|rate-limit> [flow_id]' );
-			return;
-		}
-
-		$action    = $args[0];
-		$remaining = array_slice( $args, 1 );
-
-		switch ( $action ) {
-			case 'enable':
-				$this->enable( $remaining, $assoc_args );
-				break;
-			case 'disable':
-				$this->disable( $remaining, $assoc_args );
-				break;
-			case 'regenerate':
-				$this->regenerate( $remaining, $assoc_args );
-				break;
-			case 'set-secret':
-			case 'set_secret':
-				$this->set_secret( $remaining, $assoc_args );
-				break;
-			case 'rotate':
-				$this->rotate( $remaining, $assoc_args );
-				break;
-			case 'forget':
-				$this->forget( $remaining, $assoc_args );
-				break;
-			case 'presets':
-				$this->presets( $remaining, $assoc_args );
-				break;
-			case 'status':
-				$this->status( $remaining, $assoc_args );
-				break;
-			case 'list':
-				$this->list_webhooks( $remaining, $assoc_args );
-				break;
-			case 'rate-limit':
-				$this->rate_limit( $remaining, $assoc_args );
-				break;
-			default:
-				WP_CLI::error( "Unknown webhook action: {$action}. Use: enable, disable, regenerate, set-secret, rotate, forget, presets, status, list, rate-limit" );
-		}
-	}
 
 	/**
 	 * Enable webhook trigger for a flow.
@@ -94,9 +48,8 @@ class WebhookCommand extends BaseCommand {
 	 * : The flow ID to enable webhook trigger for.
 	 *
 	 * [--auth-mode=<mode>]
-	 * : Authentication primitive.
+	 * : Authentication primitive. Default: bearer.
 	 * ---
-	 * default: bearer
 	 * options:
 	 *   - bearer
 	 *   - hmac
@@ -123,6 +76,14 @@ class WebhookCommand extends BaseCommand {
 	 * [--secret-id=<id>]
 	 * : Secret id for multi-secret rotation (default: current).
 	 *
+	 * [--challenge-token=<value>]
+	 * : Verify token for the optional GET subscription-verification handshake.
+	 * Param names come from the template's `challenge` block (usually shipped
+	 * by a preset). Stored as a secret; never printed back.
+	 *
+	 * [--clear-challenge-token]
+	 * : Remove the stored handshake verify token (disables the GET handshake).
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     # Enable with default Bearer auth
@@ -136,14 +97,12 @@ class WebhookCommand extends BaseCommand {
 	 *       --config=@template.json \
 	 *       --secret=<upstream_secret>
 	 *
+	 *     # Set the GET handshake verify token on an existing HMAC flow
+	 *     wp datamachine flows webhook enable 42 --challenge-token=<verify_token>
+	 *
 	 * @subcommand enable
 	 */
 	public function enable( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows webhook enable <flow_id> [--auth-mode=<mode>] [--preset=<name>] [--config=<file>] [--overrides=<file>] [--generate-secret] [--secret=<value>] [--secret-id=<id>]' );
-			return;
-		}
-
 		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
@@ -181,11 +140,17 @@ class WebhookCommand extends BaseCommand {
 		if ( isset( $assoc_args['secret-id'] ) ) {
 			$input['secret_id'] = (string) $assoc_args['secret-id'];
 		}
+		if ( isset( $assoc_args['challenge-token'] ) ) {
+			$input['challenge_token'] = (string) $assoc_args['challenge-token'];
+		}
+		if ( ! empty( $assoc_args['clear-challenge-token'] ) ) {
+			$input['clear_challenge_token'] = true;
+		}
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-enable', $input );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to enable webhook trigger' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -194,6 +159,7 @@ class WebhookCommand extends BaseCommand {
 		WP_CLI::success( $result['message'] );
 		WP_CLI::log( sprintf( 'URL:       %s', $result['webhook_url'] ) );
 		WP_CLI::log( sprintf( 'Auth mode: %s', $auth_mode ) );
+		self::log_challenge( $result['challenge'] ?? array() );
 
 		if ( 'bearer' === $auth_mode ) {
 			WP_CLI::log( sprintf( 'Token:     %s', $result['token'] ) );
@@ -227,6 +193,25 @@ class WebhookCommand extends BaseCommand {
 				WP_CLI::log( $line );
 			}
 		}
+	}
+
+	/**
+	 * Print the GET handshake summary. The verify token value is never shown.
+	 *
+	 * @param mixed $challenge Summary from the ability (configured/token_set/enabled).
+	 */
+	private static function log_challenge( $challenge ): void {
+		if ( ! is_array( $challenge ) || ( empty( $challenge['configured'] ) && empty( $challenge['token_set'] ) ) ) {
+			return;
+		}
+		WP_CLI::log(
+			sprintf(
+				'Handshake: %s (params %s, verify token %s)',
+				! empty( $challenge['enabled'] ) ? 'enabled' : 'inactive',
+				! empty( $challenge['configured'] ) ? 'configured' : 'missing',
+				! empty( $challenge['token_set'] ) ? 'set (redacted)' : 'not set'
+			)
+		);
 	}
 
 	/**
@@ -283,11 +268,6 @@ class WebhookCommand extends BaseCommand {
 	 * @subcommand set-secret
 	 */
 	public function set_secret( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows webhook set-secret <flow_id> (--secret=<value> | --generate)' );
-			return;
-		}
-
 		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
@@ -318,8 +298,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-set-secret', $input );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to set webhook secret' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -348,11 +328,6 @@ class WebhookCommand extends BaseCommand {
 	 * @subcommand disable
 	 */
 	public function disable( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows webhook disable <flow_id>' );
-			return;
-		}
-
 		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
@@ -361,8 +336,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-disable', array( 'flow_id' => $flow_id ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to disable webhook trigger' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -388,11 +363,6 @@ class WebhookCommand extends BaseCommand {
 	 * @subcommand regenerate
 	 */
 	public function regenerate( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows webhook regenerate <flow_id>' );
-			return;
-		}
-
 		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
@@ -401,8 +371,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-regenerate', array( 'flow_id' => $flow_id ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to regenerate webhook token' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -421,12 +391,9 @@ class WebhookCommand extends BaseCommand {
 	 * : The flow ID to check.
 	 *
 	 * [--format=<format>]
-	 * : Output format.
+	 * : Output format: json, or anything else for the human-readable status.
 	 * ---
 	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
 	 * ---
 	 *
 	 * ## EXAMPLES
@@ -440,11 +407,6 @@ class WebhookCommand extends BaseCommand {
 	 * @subcommand status
 	 */
 	public function status( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows webhook status <flow_id>' );
-			return;
-		}
-
 		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
@@ -455,13 +417,13 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-status', array( 'flow_id' => $flow_id ) );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to get webhook status' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT ) );
+			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT ) );
 			return;
 		}
 
@@ -473,6 +435,7 @@ class WebhookCommand extends BaseCommand {
 			WP_CLI::log( sprintf( 'URL:       %s', $result['webhook_url'] ) );
 			WP_CLI::log( sprintf( 'Auth mode: %s', $auth_mode ) );
 			WP_CLI::log( sprintf( 'Created:   %s', $result['created_at'] ?? 'unknown' ) );
+			self::log_challenge( $result['challenge'] ?? array() );
 
 			if ( 'bearer' !== $auth_mode ) {
 				if ( ! empty( $result['template'] ) ) {
@@ -507,6 +470,8 @@ class WebhookCommand extends BaseCommand {
 	 *   - json
 	 *   - csv
 	 *   - yaml
+	 *   - ids
+	 *   - count
 	 * ---
 	 *
 	 * [--fields=<fields>]
@@ -581,11 +546,6 @@ class WebhookCommand extends BaseCommand {
 	 * @subcommand rate-limit
 	 */
 	public function rate_limit( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows webhook rate-limit <flow_id> [--max=<number>] [--window=<seconds>]' );
-			return;
-		}
-
 		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
@@ -596,8 +556,8 @@ class WebhookCommand extends BaseCommand {
 		if ( ! isset( $assoc_args['max'] ) && ! isset( $assoc_args['window'] ) ) {
 			$result = AbilityRunner::execute( 'datamachine/webhook-trigger-status', array( 'flow_id' => $flow_id ) );
 
-			if ( ! $result['success'] ) {
-				WP_CLI::error( $result['error'] ?? 'Failed to get webhook status' );
+			if ( is_wp_error( $result ) ) {
+				WP_CLI::error( $result->get_error_message() );
 				return;
 			}
 
@@ -629,8 +589,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-rate-limit', $input );
 
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to set rate limit' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -666,10 +626,6 @@ class WebhookCommand extends BaseCommand {
 	 * @subcommand rotate
 	 */
 	public function rotate( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine flows webhook rotate <flow_id> (--secret=<value> | --generate) [--previous-ttl-seconds=<n>]' );
-			return;
-		}
 		$flow_id = (int) $args[0];
 		if ( $flow_id <= 0 ) {
 			WP_CLI::error( 'flow_id must be a positive integer' );
@@ -699,8 +655,8 @@ class WebhookCommand extends BaseCommand {
 
 		$result = AbilityRunner::execute( 'datamachine/webhook-trigger-rotate-secret', $input );
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to rotate secret' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -743,10 +699,6 @@ class WebhookCommand extends BaseCommand {
 	 * @subcommand forget
 	 */
 	public function forget( array $args, array $assoc_args ): void {
-		if ( count( $args ) < 2 ) {
-			WP_CLI::error( 'Usage: wp datamachine flows webhook forget <flow_id> <secret_id>' );
-			return;
-		}
 		$flow_id   = (int) $args[0];
 		$secret_id = (string) $args[1];
 
@@ -763,8 +715,8 @@ class WebhookCommand extends BaseCommand {
 			)
 		);
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to forget secret' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -772,9 +724,9 @@ class WebhookCommand extends BaseCommand {
 	}
 
 	/**
-	 * List webhook auth presets registered via the
-	 * `datamachine_webhook_auth_presets` filter.
+	 * List webhook auth presets registered on this install.
 	 *
+	 * Presets are registered via the `datamachine_webhook_auth_presets` filter.
 	 * Core ships zero presets — they come from companion plugins or site
 	 * mu-plugins. This command simply inventories what's registered on the
 	 * current install.
@@ -788,8 +740,14 @@ class WebhookCommand extends BaseCommand {
 	 * options:
 	 *   - table
 	 *   - json
+	 *   - csv
 	 *   - yaml
+	 *   - ids
+	 *   - count
 	 * ---
+	 *
+	 * [--fields=<fields>]
+	 * : Limit output to specific fields (comma-separated).
 	 *
 	 * ## EXAMPLES
 	 *

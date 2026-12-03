@@ -45,6 +45,9 @@ class EventRenderer {
 	 * @param bool   $include_gaps      Whether to render time-gap separators.
 	 * @param array  $deferred_dates    Dates to render as deferred shells (progressive mode).
 	 * @param array  $events_per_date   Event counts per date for deferred shell labels.
+	 * @param string $search_notice     Plain-text search fallback notice, rendered above results.
+	 * @param string $search_prelude    Sanitized search prelude HTML, rendered above results
+	 *                                  or inside the empty state.
 	 * @return string Rendered HTML.
 	 */
 	public static function render_date_groups(
@@ -52,16 +55,25 @@ class EventRenderer {
 		array $gaps_detected = array(),
 		bool $include_gaps = true,
 		array $deferred_dates = array(),
-		array $events_per_date = array()
+		array $events_per_date = array(),
+		string $search_notice = '',
+		string $search_prelude = ''
 	): string {
 		if ( empty( $paged_date_groups ) && empty( $deferred_dates ) ) {
 			ob_start();
-			Template_Loader::include_template( 'no-events' );
+			Template_Loader::include_template(
+				'no-events',
+				array(
+					'search_prelude' => $search_prelude,
+				)
+			);
 			$html = ob_get_clean();
 			return is_string( $html ) ? $html : '';
 		}
 
 		ob_start();
+
+		echo self::render_search_header( $search_notice, $search_prelude ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Notice is escaped and prelude is kses-sanitized in render_search_header().
 
 		// Render date groups that have event data (first day in progressive mode, or all in full mode).
 		foreach ( $paged_date_groups as $date_key => $date_group ) {
@@ -163,6 +175,25 @@ class EventRenderer {
 	}
 
 	/**
+	 * Render the search fallback notice and prelude shown above results.
+	 *
+	 * @param string $search_notice  Plain-text fallback notice (empty when none).
+	 * @param string $search_prelude Search prelude HTML (empty when none).
+	 * @return string HTML, or an empty string when there is nothing to show.
+	 */
+	public static function render_search_header( string $search_notice, string $search_prelude ): string {
+		$html = '';
+		if ( '' !== $search_notice ) {
+			$html .= '<div class="data-machine-events-search-notice" role="status"><p>' . esc_html( $search_notice ) . '</p></div>';
+		}
+		if ( '' !== $search_prelude ) {
+			$html .= '<div class="data-machine-events-search-prelude">' . wp_kses_post( $search_prelude ) . '</div>';
+		}
+
+		return $html;
+	}
+
+	/**
 	 * Render a deferred day container with skeleton placeholders.
 	 *
 	 * Outputs an empty events wrapper marked with data-deferred="true"
@@ -222,12 +253,12 @@ class EventRenderer {
 
 		$placeholder_data = array(
 			'id'              => $event_post->ID,
-			'title'           => get_the_title( $event_post ),
+			'title'           => wp_specialchars_decode( get_the_title( $event_post ), ENT_QUOTES ),
 			'permalink'       => get_the_permalink( $event_post ),
 			'event_data'      => $event_data,
 			'display_vars'    => $display_vars,
 			'display_context' => $display_context,
-			'badges_html'     => TaxonomyBadges::render_taxonomy_badges( $event_post->ID ),
+			'badges'          => TaxonomyBadges::get_display_data( $event_post->ID ),
 			'button_classes'  => implode( ' ', apply_filters( 'data_machine_events_more_info_button_classes', array( 'data-machine-more-info-button' ) ) ),
 		);
 

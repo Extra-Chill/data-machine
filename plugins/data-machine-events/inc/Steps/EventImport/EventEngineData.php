@@ -45,7 +45,7 @@ class EventEngineData {
 		);
 
 		$venue_term_id = 0;
-		if ( '' === $venue_name && ! empty( $config['venue'] ) && is_numeric( $config['venue'] ) ) {
+		if ( ! empty( $config['venue'] ) && is_numeric( $config['venue'] ) ) {
 			$term = get_term( (int) $config['venue'], 'venue' );
 			if ( $term && ! is_wp_error( $term ) ) {
 				$venue_name    = $term->name;
@@ -65,6 +65,7 @@ class EventEngineData {
 		$event_data = array(
 			'venue'         => $venue_name,
 			'venue_term_id' => $venue_term_id,
+			'room'          => sanitize_text_field( $config['event_room'] ?? '' ),
 		);
 
 		$camel_meta = array(
@@ -178,6 +179,7 @@ class EventEngineData {
 			'endTime'   => $event_data['endTime'] ?? '',
 			'ticketUrl' => $event_data['ticketUrl'] ?? '',
 			'price'     => $event_data['price'] ?? '',
+			'room'      => $event_data['room'] ?? '',
 		);
 
 		$payload = array_filter(
@@ -275,8 +277,8 @@ class EventEngineData {
 			$payload['venue_term_id'] = $venue_term_id;
 		}
 
-		// Event title — stored in engine_data so pre-AI dedup gate can
-		// check the PostIdentityIndex before burning AI tokens.
+		// Event title — stored in engine_data so the pre-AI dedup gate can
+		// check for an existing event before burning AI tokens.
 		$title = $event_data['title'] ?? '';
 		if ( '' !== $title ) {
 			$payload['title'] = $title;
@@ -300,6 +302,11 @@ class EventEngineData {
 			$payload['eventStatus'] = $event_status;
 		}
 
+		// Original listing attribution stays in engine data, outside AI-generated fields.
+		if ( ! empty( $event_data['source_url'] ) ) {
+			$payload['source_url'] = $event_data['source_url'];
+		}
+
 		// Core event fields.
 		$core_fields = array(
 			'startDate' => $event_data['startDate'] ?? '',
@@ -308,6 +315,7 @@ class EventEngineData {
 			'endTime'   => $event_data['endTime'] ?? '',
 			'ticketUrl' => $event_data['ticketUrl'] ?? '',
 			'price'     => $event_data['price'] ?? '',
+			'room'      => $event_data['room'] ?? '',
 		);
 
 		$core_clean = array_filter(

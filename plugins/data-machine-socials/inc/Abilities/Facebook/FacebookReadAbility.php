@@ -21,8 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class FacebookReadAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const LIST_FIELDS = 'id,message,created_time,permalink_url,full_picture,shares,likes.summary(true),comments.summary(true)';
 
 	const DETAIL_FIELDS = 'id,message,created_time,permalink_url,full_picture,shares,likes.summary(true),comments.summary(true),type,status_type';

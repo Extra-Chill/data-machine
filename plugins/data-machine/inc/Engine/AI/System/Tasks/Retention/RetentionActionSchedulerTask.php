@@ -52,7 +52,7 @@ class RetentionActionSchedulerTask extends RetentionTask {
 			return (int) $batch_size;
 		}
 
-		$configured = (int) apply_filters( 'datamachine_as_native_cleanup_batch_size', self::NATIVE_CLEANUP_BATCH_SIZE );
+		$configured = (int) self::NATIVE_CLEANUP_BATCH_SIZE;
 		$configured = min( self::NATIVE_CLEANUP_BATCH_MAX, max( 20, $configured ) );
 		return min( self::NATIVE_CLEANUP_BATCH_MAX, max( (int) $batch_size, $configured ) );
 	}
@@ -108,18 +108,7 @@ class RetentionActionSchedulerTask extends RetentionTask {
 		$hit_limit = ! empty( $result['hit_limit'] );
 		$deleted   = (int) ( $result['deleted'] ?? 0 );
 
-		/**
-		 * Filter whether an oversized table alone (no budget cap hit) should
-		 * trigger a catch-up pass. Default false — only a budget-capped pass
-		 * that made progress reschedules.
-		 *
-		 * @param bool  $on     Whether to chase a breached guardrail.
-		 * @param array $result Cleanup result.
-		 */
-		$chase_breach = (bool) apply_filters( 'datamachine_as_retention_chase_breach', false, $result );
-		$breached     = ! empty( $result['table_sizes']['breached'] );
-
-		$should_catch_up = ( $hit_limit && $deleted > 0 ) || ( $chase_breach && $breached && $deleted > 0 );
+		$should_catch_up = $hit_limit && $deleted > 0;
 
 		if ( ! $should_catch_up ) {
 			return;
@@ -138,7 +127,7 @@ class RetentionActionSchedulerTask extends RetentionTask {
 			array(
 				'deleted'   => $deleted,
 				'hit_limit' => $hit_limit,
-				'breached'  => $breached,
+				'breached'  => ! empty( $result['table_sizes']['breached'] ),
 				'scheduled' => false !== $scheduled,
 			)
 		);

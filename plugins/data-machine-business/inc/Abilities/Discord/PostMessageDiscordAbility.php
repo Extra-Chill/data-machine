@@ -33,10 +33,10 @@ class PostMessageDiscordAbility {
 			wp_register_ability(
 				'datamachine/post-message-discord',
 				array(
-					'label'            => __( 'Post Message to Discord', 'data-machine-business' ),
-					'description'      => __( 'Post a message to a Discord channel', 'data-machine-business' ),
-					'category'         => 'datamachine-publishing',
-					'input_schema'     => array(
+					'label'               => __( 'Post Message to Discord', 'data-machine-business' ),
+					'description'         => __( 'Post a message to a Discord channel', 'data-machine-business' ),
+					'category'            => 'datamachine-publishing',
+					'input_schema'        => array(
 						'type'       => 'object',
 						'required'   => array( 'channel_id', 'content' ),
 						'properties' => array(
@@ -54,18 +54,18 @@ class PostMessageDiscordAbility {
 							),
 						),
 					),
-					'output_schema'    => array(
+					'output_schema'       => array(
 						'type'       => 'object',
 						'properties' => array(
-							'success'  => array( 'type' => 'boolean' ),
-							'data'     => array( 'type' => 'object' ),
-							'error'    => array( 'type' => 'string' ),
-							'logs'     => array( 'type' => 'array' ),
+							'success' => array( 'type' => 'boolean' ),
+							'data'    => array( 'type' => 'object' ),
+							'error'   => array( 'type' => 'string' ),
+							'logs'    => array( 'type' => 'array' ),
 						),
 					),
-					'execute_callback' => array( $this, 'execute' ),
+					'execute_callback'    => array( $this, 'execute' ),
 					'permission_callback' => array( $this, 'checkPermission' ),
-					'meta'             => array( 'show_in_rest' => true ),
+					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
 		};
@@ -77,36 +77,54 @@ class PostMessageDiscordAbility {
 		return PermissionHelper::can_manage();
 	}
 
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$logs       = array();
 		$channel_id = $input['channel_id'] ?? '';
 		$content    = $input['content'] ?? '';
 
 		if ( empty( $channel_id ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Channel ID is required.' );
-			return array(
-				'success' => false,
-				'error'   => 'Channel ID is required',
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Channel ID is required.',
+			);
+			return new \WP_Error(
+				'channel_required',
+				'Channel ID is required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		if ( empty( $content ) && empty( $input['embed'] ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Message content or embed is required.' );
-			return array(
-				'success' => false,
-				'error'   => 'Message content or embed is required',
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Message content or embed is required.',
+			);
+			return new \WP_Error(
+				'message_required',
+				'Message content or embed is required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		$auth_provider = $this->get_auth_provider();
 		if ( ! $auth_provider ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Discord authentication not configured.' );
-			return array(
-				'success' => false,
-				'error'   => 'Discord authentication not configured',
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Discord authentication not configured.',
+			);
+			return new \WP_Error(
+				'discord_not_configured',
+				'Discord authentication not configured',
+				array(
+					'status' => 503,
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -136,11 +154,17 @@ class PostMessageDiscordAbility {
 		$response = $auth_provider->api_request( $endpoint, $params, 'POST' );
 
 		if ( is_wp_error( $response ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => $response->get_error_message() );
-			return array(
-				'success' => false,
-				'error'   => $response->get_error_message(),
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => $response->get_error_message(),
+			);
+			return new \WP_Error(
+				'message_required',
+				$response->get_error_message(),
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 

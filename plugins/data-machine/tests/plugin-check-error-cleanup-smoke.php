@@ -38,7 +38,7 @@ agents_api_smoke_assert_equals( true, str_contains( $buildignore, "phpunit.xml.d
 agents_api_smoke_assert_equals( true, str_contains( $buildignore, "phpunit.sqlite.xml.dist\n" ), 'SQLite PHPUnit configuration is excluded from distribution package', $failures, $passes );
 agents_api_smoke_assert_equals( true, str_contains( $buildignore, "vendor/wordpress/agents-api/tests/\n" ), 'bundled Agents API tests are excluded from distribution package', $failures, $passes );
 agents_api_smoke_assert_equals( true, str_contains( $buildignore, "vendor/wordpress/agents-api/stubs/\n" ), 'unused bundled Agents API stubs are excluded from distribution package', $failures, $passes );
-agents_api_smoke_assert_equals( true, str_contains( $buildignore, "vendor/automattic/blocks-engine-php-transformer/fixtures/\n" ), 'bundled Blocks Engine fixtures are excluded from distribution package', $failures, $passes );
+agents_api_smoke_assert_equals( true, str_contains( $buildignore, "vendor/automattic/blocks-engine-php-transformer/tests/\n" ), 'bundled Blocks Engine tests are excluded from distribution package', $failures, $passes );
 agents_api_smoke_assert_equals( true, str_contains( $buildignore, "vendor/**/phpstan.neon.dist\n" ), 'vendor PHPStan configs are excluded from distribution package', $failures, $passes );
 agents_api_smoke_assert_equals( true, str_contains( $buildignore, "vendor/**/psalm.xml\n" ), 'vendor Psalm configs are excluded from distribution package', $failures, $passes );
 agents_api_smoke_assert_equals( true, str_contains( $buildignore, "vendor/**/phpcs.xml.dist\n" ), 'vendor PHPCS configs are excluded from distribution package', $failures, $passes );

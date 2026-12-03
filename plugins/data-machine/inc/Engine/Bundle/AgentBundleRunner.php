@@ -11,7 +11,6 @@ use DataMachine\Abilities\Job\ExecuteWorkflowAbility;
 use DataMachine\Abilities\Engine\DrainJobAbility;
 use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\Agents\AgentIdentityResolver;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\DataPath;
 use DataMachine\Core\JobStatus;
@@ -122,13 +121,11 @@ final class AgentBundleRunner {
 		$response = $this->with_runtime_controls(
 			$input,
 			function () use ( $workflow, $initial_data, $input ): array {
-				$result = $this->normalize_ability_result(
-					( new ExecuteWorkflowAbility() )->execute(
-						array(
-							'workflow'     => $workflow,
-							'initial_data' => $initial_data,
-							'timestamp'    => $input['timestamp'] ?? null,
-						)
+				$result = ( new ExecuteWorkflowAbility() )->execute(
+					array(
+						'workflow'     => $workflow,
+						'initial_data' => $initial_data,
+						'timestamp'    => $input['timestamp'] ?? null,
 					)
 				);
 
@@ -138,7 +135,7 @@ final class AgentBundleRunner {
 						'dry_run' => false,
 						'bundle'  => $initial_data['agent_bundle'],
 					),
-					$result
+					is_wp_error( $result ) ? $this->present_run_error( $result ) : $result
 				);
 
 				if ( ! empty( $input['wait_for_completion'] ) ) {
@@ -293,7 +290,7 @@ final class AgentBundleRunner {
 			$policy = HostToolPolicy::environmentSnapshot();
 		}
 
-		if ( empty( $policy ) || ! is_array( $policy ) ) {
+		if ( empty( $policy ) ) {
 			return;
 		}
 
@@ -633,20 +630,20 @@ final class AgentBundleRunner {
 			return $response;
 		}
 
-		$drain_result = $this->normalize_ability_result( ( new DrainJobAbility() )->execute(
+		$drain_result = ( new DrainJobAbility() )->execute(
 			array(
 				'job_id'         => $job_id,
 				'step_budget'    => max( 1, (int) ( $input['step_budget'] ?? 50 ) ),
 				'time_budget_ms' => max( 1, (int) ( $input['time_budget_ms'] ?? 300000 ) ),
 			)
-		) );
+		);
 
 		$job         = ( new Jobs() )->get_job( $job_id );
 		$job_status  = is_array( $job ) ? (string) ( $job['status'] ?? '' ) : '';
 		$engine_data = function_exists( 'datamachine_get_engine_data' ) ? datamachine_get_engine_data( $job_id ) : array();
 
 		$response['wait_for_completion'] = true;
-		$response['wait_result']         = $drain_result;
+		$response['wait_result']         = is_wp_error( $drain_result ) ? $this->present_run_error( $drain_result ) : $drain_result;
 		$response['job_status']          = $job_status;
 		$response['engine_data']         = $engine_data;
 
@@ -654,19 +651,18 @@ final class AgentBundleRunner {
 	}
 
 	/** Preserve durable native-error metadata in the public bundle envelope. */
-	private function normalize_ability_result( $result ): array {
-		$normalized = AbilityResult::normalize( $result );
-		if ( ! is_wp_error( $result ) ) {
-			return $normalized;
-		}
+	private function present_run_error( \WP_Error $error ): array {
+		$data    = $error->get_error_data();
+		$data    = is_array( $data ) ? $data : array();
+		$details = $data;
+		unset( $details['status'] );
 
-		$error_data = $result->get_error_data();
-		if ( ! is_array( $error_data ) ) {
-			return $normalized;
-		}
-
-		unset( $error_data['status'] );
-		return array_merge( $error_data, $normalized );
+		return array(
+			'success'       => false,
+			'error'         => $error->get_error_message(),
+			'wp_error_code' => $error->get_error_code(),
+			'wp_error_data' => $data,
+		) + $details;
 	}
 
 	/** @return array<string,mixed> */
@@ -755,6 +751,13 @@ final class AgentBundleRunner {
 		$result   = empty( $bundle )
 			? $this->bundler->import_directory_object( $directory, null, $owner_id, false, $options )
 			: $this->bundler->import( $bundle, null, $owner_id, false, $options );
+		if ( is_wp_error( $result ) ) {
+			return array(
+				'success'    => false,
+				'error'      => $result->get_error_message(),
+				'error_code' => $result->get_error_code(),
+			);
+		}
 		if ( empty( $result['success'] ) ) {
 			return array(
 				'success' => false,

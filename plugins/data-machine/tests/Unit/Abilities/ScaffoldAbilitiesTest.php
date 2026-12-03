@@ -78,7 +78,7 @@ class ScaffoldAbilitiesTest extends WP_UnitTestCase {
 		try {
 			$failed = self::scaffold_test_file( $target );
 			$this->assertWPError( $failed );
-			$this->assertSame( 'scaffold_failed', $failed->get_error_code() );
+			$this->assertSame( 'scaffold_write_failed', $failed->get_error_code() );
 			$this->assertStringContainsString( 'Failed to write TEST.md', $failed->get_error_message() );
 			$this->assertFileDoesNotExist( $target );
 			$this->assertSame( array( $directory . '/index.php', $target ), $wp_filesystem->writes );
@@ -131,7 +131,7 @@ class ScaffoldAbilitiesTest extends WP_UnitTestCase {
 				)
 			);
 			$this->assertWPError( $failed );
-			$this->assertSame( 'scaffold_failed', $failed->get_error_code() );
+			$this->assertSame( 'scaffold_write_failed', $failed->get_error_code() );
 			$this->assertFileDoesNotExist( $target );
 			$this->assertSame( array( $index_path ), $wp_filesystem->writes );
 		} finally {

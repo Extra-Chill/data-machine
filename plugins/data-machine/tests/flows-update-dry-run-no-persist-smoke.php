@@ -9,8 +9,8 @@
  * "Handler config updated" as if it were a no-op preview. It clobbered a live
  * 16k-char production flow message down to ~11 chars TWICE during verification.
  *
- * This test drives the REAL FlowsCommand::updateFlow() private method via
- * reflection against a SPY UpdateFlowStepAbility, pinning:
+ * This test drives the REAL public FlowsCommand::update() subcommand against
+ * a SPY UpdateFlowStepAbility (resolved through wp_get_ability), pinning:
  *
  *   1. With --dry-run, the ability executes in validate_only mode but makes
  *      zero DB writes, so stored flow config is byte-identical before/after.
@@ -142,10 +142,9 @@ if ( ! function_exists( 'apply_filters' ) ) {
 
 if ( ! function_exists( 'wp_get_ability' ) ) {
 	function wp_get_ability( $name ) {
-		// Only name/scheduling updates reach this in updateFlow(); the tests
-		// here exercise handler-config and user-message paths, which use the
-		// UpdateFlowStepAbility stub directly. Return a permissive double.
-		return new class() {
+		// Step updates route to the UpdateFlowStepAbility SPY; name/scheduling
+		// updates get a permissive double.
+		return 'datamachine/update-flow-step' === $name ? new \DataMachine\Abilities\FlowStep\UpdateFlowStepAbility() : new class() {
 			public function execute( $input ) {
 				return array( 'success' => true, 'flow_name' => $input['flow_name'] ?? '', 'flow_data' => array() );
 			}
@@ -228,7 +227,7 @@ namespace DataMachine\Core\Steps {
 		class FlowStepConfig {
 			public static function usesHandler( $step ) {
 				// system_task / dispatch are handler-free → false, which routes
-				// updateFlow() through normalizeHandlerFreeConfig().
+				// update() through normalizeHandlerFreeConfig().
 				$slug = $step['handler']['handler_slug'] ?? '';
 				return ! empty( $slug );
 			}
@@ -314,12 +313,13 @@ namespace {
 	require_once dirname( __DIR__ ) . '/inc/Core/PluginSettings.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/conversation-loop.php';
 	require_once dirname( __DIR__ ) . '/inc/Cli/JsonInput.php';
+	require_once dirname( __DIR__ ) . '/inc/Cli/AbilityRunner.php';
 	require_once dirname( __DIR__ ) . '/inc/Cli/Commands/Flows/FlowsCommand.php';
 
 	use DataMachine\Cli\Commands\Flows\FlowsCommand;
 
 	/**
-	 * Invoke the real private updateFlow() with the given assoc args and return
+	 * Invoke the real `flows update` subcommand with the given assoc args and return
 	 * a snapshot of recorded spy state.
 	 */
 	function smoke_run_update( array $assoc_args ): array {
@@ -329,12 +329,8 @@ namespace {
 		$GLOBALS['__smoke_cli_success']   = array();
 		$GLOBALS['__smoke_cli_error']     = null;
 
-		$command = new FlowsCommand();
-		$ref     = new \ReflectionMethod( FlowsCommand::class, 'updateFlow' );
-		$ref->setAccessible( true );
-
 		try {
-			$ref->invoke( $command, 4, $assoc_args );
+			( new FlowsCommand() )->update( array( 4 ), $assoc_args );
 		} catch ( \Smoke_WP_CLI_Abort $e ) {
 			// WP_CLI::error() aborts; surfaced via __smoke_cli_error.
 		}

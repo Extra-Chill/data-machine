@@ -36,6 +36,20 @@ final class ActivationServiceProvider {
 	public static function register_lifecycle_hooks( string $plugin_file ): void {
 		register_activation_hook( $plugin_file, array( self::class, 'activate' ) );
 		register_deactivation_hook( $plugin_file, array( self::class, 'deactivate' ) );
+		add_filter( 'wpmu_drop_tables', array( self::class, 'add_site_tables_to_drop' ), 10, 2 );
+	}
+
+	/**
+	 * Let WordPress drop the deleted site's tables, not the shared agent tables.
+	 *
+	 * @param string[] $tables  Tables already declared for deletion.
+	 * @param int      $site_id Site being deleted.
+	 * @return string[]
+	 */
+	public static function add_site_tables_to_drop( array $tables, int $site_id ): array {
+		global $wpdb;
+
+		return array_merge( $tables, array_keys( self::site_schema_requirements( $wpdb->get_blog_prefix( $site_id ) ) ) );
 	}
 
 	/**
@@ -68,13 +82,6 @@ final class ActivationServiceProvider {
 			'datamachine_settings',
 			array(
 				'disabled_tools'              => array(),
-				'enabled_pages'               => array(
-					'pipelines' => true,
-					'jobs'      => true,
-					'logs'      => true,
-					'settings'  => true,
-				),
-				'site_context_enabled'        => true,
 				'cleanup_job_data_on_failure' => true,
 			)
 		);
@@ -86,6 +93,13 @@ final class ActivationServiceProvider {
 	 * @param bool $network_wide Whether activation is network-wide.
 	 */
 	public static function activate( bool $network_wide = false ): void {
+		// Table classes implement Agents API contracts, which exist only once the
+		// selected Agents API copy boots. Activation before plugins_loaded waits for it.
+		if ( ! did_action( 'agents_api_loaded' ) ) {
+			add_action( 'agents_api_loaded', static fn() => self::activate( $network_wide ) );
+			return;
+		}
+
 		self::create_network_agent_tables();
 
 		if ( is_multisite() && $network_wide ) {
@@ -130,7 +144,6 @@ final class ActivationServiceProvider {
 		}
 
 		\DataMachine\Engine\AI\ComposableFileGenerator::regenerate_all();
-		datamachine_mark_flow_schedule_reconciliation();
 		update_option( 'datamachine_db_version', DATAMACHINE_VERSION, true );
 	}
 
@@ -256,8 +269,6 @@ final class ActivationServiceProvider {
 			$db_tracked_items = new \DataMachine\Core\Database\TrackedItems\TrackedItems();
 			$db_tracked_items->create_table();
 
-			$db_identity_index = new \DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex();
-			$db_identity_index->create_table();
 			\DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations::create_table();
 			\DataMachine\Core\Database\BundleArtifacts\InstalledBundleArtifacts::create_table();
 			\DataMachine\Core\Database\RunMetadata\RunMetadata::create_table();
@@ -304,19 +315,14 @@ final class ActivationServiceProvider {
 	public static function current_schema_requirements(): array {
 		global $wpdb;
 
-		$site    = $wpdb->prefix;
 		$network = $wpdb->base_prefix;
 
-		return array(
-			$site . 'datamachine_logs'             => array(
-				'columns' => array( 'id', 'agent_id', 'user_id', 'level', 'message', 'context', 'created_at' ),
-				'indexes' => array( 'PRIMARY', 'idx_agent_time', 'idx_level_time', 'idx_created_at' ),
-			),
-			$network . 'datamachine_agents'        => array(
+		return self::site_schema_requirements( $wpdb->prefix ) + array(
+			$network . 'datamachine_agents'       => array(
 				'columns' => array( 'agent_id', 'agent_slug', 'agent_name', 'owner_id', 'instance_key', 'instance_key_hash', 'provisioning_token', 'provisioning_started_at', 'provisioned_at', 'site_scope', 'agent_config', 'created_at', 'updated_at' ),
 				'indexes' => array( 'PRIMARY', 'agent_identity_scope_hash', 'owner_id', 'site_scope' ),
 			),
-			$network . 'datamachine_agent_access'  => array(
+			$network . 'datamachine_agent_access' => array(
 				'columns' => array( 'id', 'agent_id', 'user_id', 'role', 'granted_at' ),
 				'indexes' => array( 'PRIMARY', 'agent_user', 'agent_id', 'user_id', 'role' ),
 			),
@@ -324,9 +330,24 @@ final class ActivationServiceProvider {
 				'columns' => array( 'id', 'agent_id', 'principal_type', 'principal_id', 'role', 'granted_at' ),
 				'indexes' => array( 'PRIMARY', 'agent_principal', 'agent_id', 'principal', 'role' ),
 			),
-			$network . 'datamachine_agent_tokens'  => array(
+			$network . 'datamachine_agent_tokens' => array(
 				'columns' => array( 'token_id', 'agent_id', 'token_hash', 'token_prefix', 'label', 'capabilities', 'last_used_at', 'expires_at', 'created_at' ),
 				'indexes' => array( 'PRIMARY', 'token_hash', 'agent_id' ),
+			),
+		);
+	}
+
+	/**
+	 * Site-scoped schema used by both installer validation and site deletion.
+	 *
+	 * @param string $site Site table prefix.
+	 * @return array<string,array{columns:string[],indexes:string[]}>
+	 */
+	private static function site_schema_requirements( string $site ): array {
+		return array(
+			$site . 'datamachine_logs'             => array(
+				'columns' => array( 'id', 'agent_id', 'user_id', 'level', 'message', 'context', 'created_at' ),
+				'indexes' => array( 'PRIMARY', 'idx_agent_time', 'idx_level_time', 'idx_created_at' ),
 			),
 			$site . 'datamachine_pipelines'        => array(
 				'columns' => array( 'pipeline_id', 'user_id', 'agent_id', 'pipeline_name', 'portable_slug', 'pipeline_config', 'created_at', 'updated_at' ),
@@ -351,10 +372,6 @@ final class ActivationServiceProvider {
 			$site . 'datamachine_tracked_items'    => array(
 				'columns' => array( 'id', 'namespace', 'item_id', 'item_type', 'state', 'source_ref', 'source_revision', 'source_path', 'source_line', 'output_ref', 'metadata_json', 'first_seen_at', 'last_seen_at', 'last_job_id', 'updated_at' ),
 				'indexes' => array( 'PRIMARY', 'namespace_item', 'namespace_type_state', 'namespace_state', 'source_ref', 'updated_at' ),
-			),
-			$site . 'datamachine_post_identity'    => array(
-				'columns' => array( 'post_id', 'post_type', 'event_date', 'venue_term_id', 'ticket_url', 'title_hash', 'source_url', 'created_at', 'updated_at' ),
-				'indexes' => array( 'PRIMARY', 'idx_date_venue', 'idx_date_title', 'idx_ticket_date', 'idx_source_url', 'idx_post_type' ),
 			),
 			$site . 'datamachine_post_identity_reservations' => array(
 				'columns' => array( 'identity_hash', 'post_type_hash', 'meta_key_hash', 'meta_value_hash', 'post_id', 'state', 'attempt_count', 'last_attempt_at', 'last_error_code', 'last_error_message', 'created_at', 'updated_at', 'completed_at' ),

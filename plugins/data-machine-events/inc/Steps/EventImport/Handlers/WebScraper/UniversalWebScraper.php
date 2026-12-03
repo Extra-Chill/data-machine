@@ -58,7 +58,9 @@
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 
 use DataMachine\Core\ExecutionContext;
+use DataMachineEvents\Core\Fetch\TieredFetcher;
 use DataMachine\Core\Steps\Fetch\FreshCandidateCollector;
+use DataMachineEvents\Steps\EventImport\EventEngineData;
 use DataMachineEvents\Steps\EventImport\Handlers\EventImportHandler;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\ExtractorInterface;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\WixEventsExtractor;
@@ -124,6 +126,13 @@ class UniversalWebScraper extends EventImportHandler {
 
 	const MAX_PAGES = 20;
 
+	/**
+	 * URL claim priority. Lower wins in Data Machine's HandlerUrlResolver, so
+	 * this catch-all loses to any handler that claims a specific URL shape
+	 * (e.g. an Instagram account handler at the default priority of 10).
+	 */
+	const URL_CLAIM_PRIORITY = 1000;
+
 	private StructuredDataProcessor $processor;
 
 	/** @var ExtractorInterface[] */
@@ -139,6 +148,20 @@ class UniversalWebScraper extends EventImportHandler {
 	private DetailPageEnricher $detail_enricher;
 
 	private LinkedEventPages $linked_event_pages;
+
+	/**
+	 * Winning fetch tier per URL for the current run (recorded in engine data).
+	 *
+	 * @var array<string, string>
+	 */
+	private array $fetch_tiers = array();
+
+	/**
+	 * Whether each URL's final fetch went through the proxy (recorded in engine data).
+	 *
+	 * @var array<string, bool>
+	 */
+	private array $fetch_via_proxy = array();
 
 	public function __construct() {
 		parent::__construct( 'universal_web_scraper' );
@@ -158,8 +181,42 @@ class UniversalWebScraper extends EventImportHandler {
 			false,
 			null,
 			UniversalWebScraperSettings::class,
-			null
+			null,
+			null,
+			// Read by Data Machine's HandlerUrlResolver; older Data Machine
+			// versions ignore unknown meta keys, so this is safe without it.
+			array(
+				'url_claim'          => array( self::class, 'claimUrl' ),
+				'url_claim_priority' => self::URL_CLAIM_PRIORITY,
+			)
 		);
+	}
+
+	/**
+	 * Catch-all URL claim: any http(s) web page can be scraped.
+	 *
+	 * Parses the URL only; never performs network I/O.
+	 *
+	 * @param string $url Source URL.
+	 * @return array|null Handler config in the shape UniversalWebScraperSettings expects, or null.
+	 */
+	public static function claimUrl( string $url ): ?array {
+		$url = trim( $url );
+		if ( '' === $url || preg_match( '/\s/', $url ) ) {
+			return null;
+		}
+
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) || empty( $parts['host'] ) ) {
+			return null;
+		}
+
+		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
+		if ( 'http' !== $scheme && 'https' !== $scheme ) {
+			return null;
+		}
+
+		return array( 'source_url' => $url );
 	}
 
 	protected function getSourceInventoryCapabilities(): array {
@@ -267,6 +324,8 @@ class UniversalWebScraper extends EventImportHandler {
 		// The detail-page enrichment budget spans the whole fetch cycle.
 		$this->detail_enricher->resetBudget();
 		$this->linked_event_pages->resetBudget();
+		$this->fetch_tiers     = array();
+		$this->fetch_via_proxy = array();
 
 		$context->log(
 			'info',
@@ -749,6 +808,7 @@ class UniversalWebScraper extends EventImportHandler {
 					'pipeline_id'      => $context->getPipelineId(),
 					'flow_id'          => $context->getFlowId(),
 					'original_title'   => 'HTML Section from ' . wp_parse_url( $current_url, PHP_URL_HOST ),
+					'_engine_data'     => array( 'source_url' => $detail_data['detail_url'] ?? $current_url ) + ( ! empty( $config['event_room'] ) ? EventEngineData::buildConfiguredVenueEngineData( $config ) : array() ),
 					'event_identifier' => $event_section['identifier'],
 					'item_identifier'  => $event_section['identifier'],
 					'import_timestamp' => time(),
@@ -868,50 +928,60 @@ class UniversalWebScraper extends EventImportHandler {
 	/**
 	 * Fetch HTML content from URL.
 	 *
-	 * Tries with browser spoofing first, then falls back to standard headers
-	 * if it encounters a 403 or a captcha challenge.
+	 * Delegates to the shared TieredFetcher, which escalates plain fetch →
+	 * browser headers → proxy → headless render until real content (not a
+	 * bot challenge) comes back. The winning tier is logged and recorded in
+	 * the job's engine data under `fetch_tiers`.
 	 *
-	 * @throws \RuntimeException When both HTTP attempts fail.
+	 * @throws \RuntimeException When every tier fails.
 	 */
 	private function fetch_html( string $url, ExecutionContext $context ): string {
-		$result = \DataMachine\Core\HttpClient::get(
+		$fetch = ( new TieredFetcher() )->fetch(
 			$url,
 			array(
-				'timeout'      => 30,
-				'browser_mode' => true,
-				'context'      => 'Universal Web Scraper',
+				'timeout' => 30,
+				'context' => 'Universal Web Scraper',
 			)
 		);
 
-		$is_captcha = isset( $result['data'] ) && (
-			strpos( $result['data'], 'sgcaptcha' ) !== false ||
-			strpos( $result['data'], 'cloudflare-challenge' ) !== false ||
-			strpos( $result['data'], 'Checking your browser' ) !== false
+		$attempt_summary = implode(
+			'; ',
+			array_map(
+				static fn( array $attempt ): string => sprintf( '%s=%s(%d)', $attempt['tier'], $attempt['outcome'], $attempt['status_code'] ),
+				$fetch['attempts']
+			)
 		);
 
-		if ( ! $result['success'] || $is_captcha ) {
-			$context->log(
-				'info',
-				'Universal Web Scraper: Browser mode blocked or captcha detected, retrying with standard mode',
-				array(
-					'url'         => $url,
-					'status_code' => $result['status_code'] ?? 'unknown',
-					'is_captcha'  => $is_captcha,
-				)
-			);
+		$this->fetch_tiers[ $url ]     = $fetch['success'] ? (string) $fetch['tier'] : ( $fetch['blocked'] ? 'bot_blocked' : 'failed' );
+		$this->fetch_via_proxy[ $url ] = ! empty( $fetch['via_proxy'] );
+		$context->storeEngineData(
+			array(
+				'fetch_tiers'     => $this->fetch_tiers,
+				'fetch_via_proxy' => $this->fetch_via_proxy,
+			)
+		);
 
-			$result = \DataMachine\Core\HttpClient::get(
-				$url,
-				array(
-					'timeout'      => 30,
-					'browser_mode' => false,
-					'context'      => 'Universal Web Scraper (Fallback)',
-				)
-			);
-		}
+		$context->log(
+			$fetch['success'] ? 'info' : 'warning',
+			'Universal Web Scraper: Tiered fetch ' . ( $fetch['success'] ? 'succeeded' : 'exhausted' ),
+			array(
+				'url'        => $url,
+				'fetch_tier' => $fetch['tier'],
+				'via_proxy'  => ! empty( $fetch['via_proxy'] ),
+				'attempts'   => $attempt_summary,
+				'challenge'  => $fetch['challenge'],
+				'blocked'    => $fetch['blocked'],
+			)
+		);
+
+		$result = array(
+			'success' => $fetch['success'],
+			'data'    => $fetch['data'],
+			'error'   => '' === $attempt_summary ? $fetch['error'] : $fetch['error'] . ' [' . $attempt_summary . ']',
+		);
 
 		if ( ! $result['success'] ) {
-			$error_message = $result['error'] ?? 'Unknown error';
+			$error_message = '' !== $result['error'] ? $result['error'] : 'Unknown error';
 
 			// Distinguish permanently-unreachable sources (DNS gone) from
 			// transient transport failures. A dead-DNS venue site retries its

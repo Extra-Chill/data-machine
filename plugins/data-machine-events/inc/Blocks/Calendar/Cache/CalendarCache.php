@@ -117,6 +117,15 @@ class CalendarCache {
 			'next_transition' => $live_upcoming ? self::next_upcoming_transition() : '',
 		);
 
+		// Zero-result search fallback slices match terms, not the search text.
+		if ( ! empty( $params['search_term_taxonomy_ids'] ) ) {
+			$key_data['search_term_taxonomy_ids'] = array_values( array_map( 'intval', (array) $params['search_term_taxonomy_ids'] ) );
+		}
+
+		if ( ! empty( $params['exact_search_term_taxonomy_ids'] ) ) {
+			$key_data['exact_search_term_taxonomy_ids'] = $params['exact_search_term_taxonomy_ids'];
+		}
+
 		$cache_prefix = ! empty( $params['show_past'] ) ? self::PAST_PREFIX : self::PREFIX;
 		if ( self::PAST_PREFIX === $cache_prefix ) {
 			$key_data['past_bucket'] = self::past_time_bucket();
@@ -144,40 +153,31 @@ class CalendarCache {
 			|| ! empty( $envelope['scope'] );
 		$live_upcoming = empty( $envelope['past'] ) && ! $fixed_window;
 		$key_data      = array(
-			'paged'            => (int) ( $envelope['paged'] ?? 1 ),
-			'past'             => (bool) ( $envelope['past'] ?? false ),
-			'event_search'     => (string) ( $envelope['event_search'] ?? '' ),
-			'date_start'       => (string) ( $envelope['date_start'] ?? '' ),
-			'date_end'         => (string) ( $envelope['date_end'] ?? '' ),
-			'scope'            => (string) ( $envelope['scope'] ?? '' ),
-			'tax_filter'       => $envelope['tax_filter'] ?? array(),
-			'archive_taxonomy' => (string) ( $envelope['archive_taxonomy'] ?? '' ),
-			'archive_term_id'  => (int) ( $envelope['archive_term_id'] ?? 0 ),
-			'geo_lat'          => (string) ( $envelope['geo_lat'] ?? '' ),
-			'geo_lng'          => (string) ( $envelope['geo_lng'] ?? '' ),
-			'geo_radius'       => (int) ( $envelope['geo_radius'] ?? 0 ),
-			'geo_radius_unit'  => (string) ( $envelope['geo_radius_unit'] ?? '' ),
-			'cutoff_hour'      => \DataMachineEvents\Blocks\Calendar\Grouping\LateNightCutoff::cutoff_hour(),
+			'paged'             => (int) ( $envelope['paged'] ?? 1 ),
+			'past'              => (bool) ( $envelope['past'] ?? false ),
+			'event_search'      => (string) ( $envelope['event_search'] ?? '' ),
+			'rank_exact_search' => (bool) ( $envelope['rank_exact_search'] ?? true ),
+			'date_start'        => (string) ( $envelope['date_start'] ?? '' ),
+			'date_end'          => (string) ( $envelope['date_end'] ?? '' ),
+			'scope'             => (string) ( $envelope['scope'] ?? '' ),
+			'tax_filter'        => $envelope['tax_filter'] ?? array(),
+			'archive_taxonomy'  => (string) ( $envelope['archive_taxonomy'] ?? '' ),
+			'archive_term_id'   => (int) ( $envelope['archive_term_id'] ?? 0 ),
+			'geo_lat'           => (string) ( $envelope['geo_lat'] ?? '' ),
+			'geo_lng'           => (string) ( $envelope['geo_lng'] ?? '' ),
+			'geo_radius'        => (int) ( $envelope['geo_radius'] ?? 0 ),
+			'geo_radius_unit'   => (string) ( $envelope['geo_radius_unit'] ?? '' ),
+			'cutoff_hour'       => \DataMachineEvents\Blocks\Calendar\Grouping\LateNightCutoff::cutoff_hour(),
 			// Same-night classification cutoff (#833) shapes rendered output.
-			'next_day_cutoff'  => \DataMachineEvents\Admin\Settings_Page::get_next_day_cutoff(),
-			// Phase 1 of refactor #298: HTML and data-only responses
-			// have different shapes and MUST live in separate cache
-			// buckets — otherwise the first response shape served
-			// for a given envelope sticks for the cache TTL.
-			'format'           => (string) ( $envelope['format'] ?? '' ),
-			// #381: data-envelope schema version. Folding it into the key
-			// means a deploy that changes the envelope SHAPE never serves a
-			// stale older-shape response to the newer client for the cache
-			// TTL window. Only set for the data format (see Calendar
-			// controller); empty for HTML responses, which keeps their
-			// existing buckets unchanged.
-			'data_schema'      => (int) ( $envelope['data_schema_version'] ?? 0 ),
+			'next_day_cutoff'   => \DataMachineEvents\Admin\Settings_Page::get_next_day_cutoff(),
+			// Isolate full responses across schema changes.
+			'data_schema'       => (int) ( $envelope['data_schema_version'] ?? 0 ),
 			// #318: month-grid mode scopes events to a specific YYYY-MM
 			// window (regardless of past/upcoming). Fold the month into
 			// the key so grid and list responses for the same archive
 			// never share a cache bucket, and so distinct grid months
 			// each get their own bucket.
-			'month'            => (string) ( $envelope['month'] ?? '' ),
+			'month'             => (string) ( $envelope['month'] ?? '' ),
 			// #160: an opaque consumer-minted scope token narrows the
 			// result set server-side (e.g. owner scoping via the
 			// query-args filter). Fold it into the key so a scoped
@@ -185,8 +185,8 @@ class CalendarCache {
 			// the public, unscoped, calendar) and vice-versa. Distinct
 			// tokens each get their own bucket; the empty-token (public)
 			// bucket stays isolated from every scoped bucket.
-			'scope_token'      => (string) ( $envelope['scope_token'] ?? '' ),
-			'next_transition'  => $live_upcoming ? self::next_upcoming_transition() : '',
+			'scope_token'       => (string) ( $envelope['scope_token'] ?? '' ),
+			'next_transition'   => $live_upcoming ? self::next_upcoming_transition() : '',
 		);
 
 		$cache_prefix = ! empty( $envelope['past'] ) ? self::PAST_PREFIX . 'full_' : self::FULL_PREFIX;
@@ -279,7 +279,7 @@ class CalendarCache {
 
 	/** Hourly site-time bucket bounds newly-ended event staleness to one hour. */
 	public static function past_time_bucket(): string {
-		return (string) apply_filters( 'datamachine_calendar_past_time_bucket', current_time( 'Y-m-d H' ) );
+		return (string) current_time( 'Y-m-d H' );
 	}
 
 	/** Rotate only the past-scope generation. */

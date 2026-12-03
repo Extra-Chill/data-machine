@@ -239,17 +239,18 @@ class SystemAbilities {
 		$pending         = $this->getActionSchedulerGroupStats( 'pending' );
 		$complete        = $this->getActionSchedulerGroupStats( 'complete' );
 		$due             = $this->getActionSchedulerGroupStats( 'pending', true );
-		$routines        = $this->getActionSchedulerHookStats( FlowRoutines::ROUTINE_HOOK, FlowRoutines::ROUTINE_GROUP );
-		$flow_coverage   = array(
-			'success' => false,
-			'covered' => 0,
-			'missing' => 0,
-			'removed' => 0,
-			'errors'  => array( '_scheduler' => 'Coverage audit not run.' ),
-		);
-		if ( function_exists( 'as_get_scheduled_actions' ) && FlowRoutines::available() ) {
-			$flow_coverage = FlowRoutines::reconcile();
-		}
+		$routines        = $this->getActionSchedulerHookStats( \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK, \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP );
+		// Coverage is diagnostic data, not a failure of the health check itself.
+		$can_reconcile          = function_exists( 'as_get_scheduled_actions' ) && FlowRoutines::available();
+		$flow_coverage          = $can_reconcile
+			? FlowRoutines::reconcile()
+			: array(
+				'success' => $can_reconcile,
+				'covered' => 0,
+				'missing' => 0,
+				'removed' => 0,
+				'errors'  => array( '_scheduler' => 'Coverage audit not run.' ),
+			);
 		$missing_flow_schedules = (int) ( $flow_coverage['missing'] ?? 0 );
 		$coverage_failed        = empty( $flow_coverage['success'] );
 		$coverage_errors        = count( (array) ( $flow_coverage['errors'] ?? array() ) );
@@ -639,15 +640,8 @@ class SystemAbilities {
 		$task_context = self::extractRunTaskContext( $task_params );
 
 		$validation = self::validateRunTaskParams( $task_type, $meta, $task_params );
-		if ( ! $validation['success'] ) {
-			return new \WP_Error(
-				'task_params_invalid',
-				$validation['error'],
-				array(
-					'status'  => 400,
-					'message' => $validation['message'],
-				)
-			);
+		if ( is_wp_error( $validation ) ) {
+			return $validation;
 		}
 
 		$task_params = $validation['task_params'];
@@ -736,9 +730,9 @@ class SystemAbilities {
 	 * @param string $task_type Task type identifier.
 	 * @param array  $meta      Normalized task registry metadata.
 	 * @param array  $params    Proposed task params.
-	 * @return array{success:false,error:string,message:string}|array{success:true,task_params:array}
+	 * @return array{success:true,task_params:array}|\WP_Error
 	 */
-	private static function validateRunTaskParams( string $task_type, array $meta, array $params ): array {
+	private static function validateRunTaskParams( string $task_type, array $meta, array $params ): array|\WP_Error {
 		$schema          = is_array( $meta['params_schema'] ?? null ) ? $meta['params_schema'] : array();
 		$accepted_params = self::stringList( $schema['accepted'] ?? $schema['accepted_params'] ?? array() );
 		$required_params = self::stringList( $schema['required'] ?? $schema['required_params'] ?? array() );
@@ -749,10 +743,13 @@ class SystemAbilities {
 			$allowed = array_unique( array_merge( $accepted_params, $required_params, $scope_params, $core_params ) );
 			$unknown = array_diff( array_keys( $params ), $allowed );
 			if ( ! empty( $unknown ) ) {
-				return array(
-					'success' => false,
-					'error'   => sprintf( "Task '%s' does not accept param(s): %s", $task_type, implode( ', ', $unknown ) ),
-					'message' => 'Remove unsupported task params or update the task params_schema.',
+				return new \WP_Error(
+					'task_params_unknown',
+					sprintf( "Task '%s' does not accept param(s): %s", $task_type, implode( ', ', $unknown ) ),
+					array(
+						'status'  => 400,
+						'message' => 'Remove unsupported task params or update the task params_schema.',
+					)
 				);
 			}
 		}
@@ -764,20 +761,26 @@ class SystemAbilities {
 			}
 		}
 		if ( ! empty( $missing ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( "Task '%s' is missing required param(s): %s", $task_type, implode( ', ', $missing ) ),
-				'message' => 'Provide the required task params and retry.',
+			return new \WP_Error(
+				'task_params_missing',
+				sprintf( "Task '%s' is missing required param(s): %s", $task_type, implode( ', ', $missing ) ),
+				array(
+					'status'  => 400,
+					'message' => 'Provide the required task params and retry.',
+				)
 			);
 		}
 
 		if ( ! empty( $meta['requires_scope'] ) ) {
 			$scope_candidates = ! empty( $scope_params ) ? $scope_params : $required_params;
 			if ( empty( $scope_candidates ) ) {
-				return array(
-					'success' => false,
-					'error'   => sprintf( "Task '%s' declares requires_scope but no scope params_schema entries.", $task_type ),
-					'message' => 'Declare params_schema.scope for tasks that require scope.',
+				return new \WP_Error(
+					'task_scope_schema_missing',
+					sprintf( "Task '%s' declares requires_scope but no scope params_schema entries.", $task_type ),
+					array(
+						'status'  => 500,
+						'message' => 'Declare params_schema.scope for tasks that require scope.',
+					)
 				);
 			}
 
@@ -789,10 +792,13 @@ class SystemAbilities {
 				}
 			}
 			if ( ! $has_scope ) {
-				return array(
-					'success' => false,
-					'error'   => sprintf( "Task '%s' requires an explicit scope param: %s", $task_type, implode( ', ', $scope_candidates ) ),
-					'message' => 'Provide a scope param before scheduling this task.',
+				return new \WP_Error(
+					'task_scope_required',
+					sprintf( "Task '%s' requires an explicit scope param: %s", $task_type, implode( ', ', $scope_candidates ) ),
+					array(
+						'status'  => 400,
+						'message' => 'Provide a scope param before scheduling this task.',
+					)
 				);
 			}
 		}

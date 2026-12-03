@@ -7,10 +7,6 @@
  * status, and optional metadata. Core files register through the same
  * API that plugins and themes use.
  *
- * Extension point: the `datamachine_memory_files` filter fires once
- * per request when the registry is first consumed, allowing third
- * parties to register additional files.
- *
  * @package DataMachine\Engine\AI
  * @since   0.30.0
  * @since   0.42.0 Added layer-aware registration with metadata.
@@ -64,13 +60,6 @@ class MemoryFileRegistry {
 	 * @var array<string, array> Filename => file metadata.
 	 */
 	private static array $files = array();
-
-	/**
-	 * Whether the filter has been applied.
-	 *
-	 * @var bool
-	 */
-	private static bool $filter_applied = false;
 
 	/**
 	 * Register a memory file.
@@ -266,20 +255,6 @@ class MemoryFileRegistry {
 	}
 
 	/**
-	 * Check if a file is composable (auto-generated from sections).
-	 *
-	 * @since 0.66.0
-	 *
-	 * @param string $filename Filename to check.
-	 * @return bool
-	 */
-	public static function is_composable( string $filename ): bool {
-		$resolved = self::get_resolved();
-		$filename = sanitize_file_name( $filename );
-		return isset( $resolved[ $filename ] ) && ! empty( $resolved[ $filename ]['composable'] );
-	}
-
-	/**
 	 * Get all composable files.
 	 *
 	 * @since 0.66.0
@@ -447,48 +422,6 @@ class MemoryFileRegistry {
 	}
 
 	/**
-	 * Check if a file applies to active agent modes.
-	 *
-	 * @since 0.60.0
-	 * @since 0.68.0 Internal key renamed from contexts to modes.
-	 *
-	 * @param string $filename Filename to check.
-	 * @param array  $modes    Agent mode slugs.
-	 * @return bool True if the file should be injected in this mode.
-	 */
-	public static function applies_to_modes( string $filename, array $modes, array $injection_contexts = array() ): bool {
-		$resolved           = self::get_resolved();
-		$filename           = sanitize_file_name( $filename );
-		$modes              = array_values( array_unique( array_filter( array_map( 'sanitize_key', $modes ) ) ) );
-		$injection_contexts = self::normalize_injection_contexts( $injection_contexts );
-
-		if ( ! isset( $resolved[ $filename ] ) ) {
-			return true; // Unregistered files are included everywhere.
-		}
-
-		$file_modes    = $resolved[ $filename ]['modes'] ?? array( self::MODE_ALL );
-		$file_contexts = self::normalize_injection_contexts( $resolved[ $filename ]['injection_contexts'] ?? array() );
-		return in_array( self::MODE_ALL, $file_modes, true )
-			|| ! empty( array_intersect( $modes, $file_modes ) )
-			|| ! empty( array_intersect( $injection_contexts, $file_contexts ) );
-	}
-
-	/**
-	 * Get the modes array for a registered file.
-	 *
-	 * @since 0.60.0
-	 * @since 0.68.0 Renamed from get_contexts().
-	 *
-	 * @param string $filename Filename to look up.
-	 * @return string[]|null Modes array, or null if not registered.
-	 */
-	public static function get_modes( string $filename ): ?array {
-		$resolved = self::get_resolved();
-		$filename = sanitize_file_name( $filename );
-		return isset( $resolved[ $filename ] ) ? ( $resolved[ $filename ]['modes'] ?? array( self::MODE_ALL ) ) : null;
-	}
-
-	/**
 	 * Get all protected filenames.
 	 *
 	 * @return string[]
@@ -505,52 +438,24 @@ class MemoryFileRegistry {
 	}
 
 	/**
-	 * Get filenames that belong to a specific layer.
-	 *
-	 * @param string $layer Layer identifier.
-	 * @return string[]
-	 */
-	public static function get_layer_filenames( string $layer ): array {
-		return array_keys( self::get_by_layer( $layer ) );
-	}
-
-	/**
 	 * Reset the registry. Primarily for testing.
 	 *
 	 * @return void
 	 */
 	public static function reset(): void {
-		self::$files          = array();
-		self::$filter_applied = false;
+		self::$files = array();
 		WP_Agent_Memory_Registry::reset();
 	}
 
 	/**
-	 * Get the resolved registry (with filter applied).
+	 * Get the resolved registry.
 	 *
-	 * The `datamachine_memory_files` filter fires once per request,
+	 * The registry combines Agents API sources with local registrations,
 	 * allowing plugins/themes to register additional files.
 	 *
 	 * @return array<string, array> Sorted by priority ascending.
 	 */
 	private static function get_resolved(): array {
-		if ( ! self::$filter_applied ) {
-			/**
-			 * Filter the memory file registry.
-			 *
-			 * Third parties can add files by calling MemoryFileRegistry::register()
-			 * inside this filter callback. The $files array is the current state
-			 * of the registry for inspection — modifications to the array itself
-			 * are ignored; use the register/deregister API instead.
-			 *
-			 * @since 0.42.0
-			 *
-			 * @param array<string, array> $files Current registry state (read-only snapshot).
-			 */
-			do_action( 'datamachine_memory_files', self::$files );
-			self::$filter_applied = true;
-		}
-
 		$files = array_replace( self::from_agents_api_sources( WP_Agent_Memory_Registry::get_all() ), self::$files );
 		uasort(
 			$files,

@@ -178,30 +178,24 @@ class CloudflareTurnstileAbilities {
 		);
 	}
 
-	public static function execute_list_widgets( array $input ): array {
+	public static function execute_list_widgets( array $input ): array|\WP_Error {
 		unset( $input );
 		return self::list_widgets();
 	}
 
-	public static function execute_get_widget( array $input ): array {
+	public static function execute_get_widget( array $input ): array|\WP_Error {
 		$sitekey = sanitize_text_field( $input['sitekey'] ?? '' );
 		if ( '' === $sitekey ) {
-			return array(
-				'success' => false,
-				'error'   => 'sitekey is required.',
-			);
+			return new \WP_Error( 'cloudflare_sitekey_required', 'sitekey is required.', array( 'status' => 400 ) );
 		}
 
 		return self::get_widget( $sitekey );
 	}
 
-	public static function execute_update_widget_domains( array $input ): array {
+	public static function execute_update_widget_domains( array $input ): array|\WP_Error {
 		$sitekey = sanitize_text_field( $input['sitekey'] ?? '' );
 		if ( '' === $sitekey ) {
-			return array(
-				'success' => false,
-				'error'   => 'sitekey is required.',
-			);
+			return new \WP_Error( 'cloudflare_sitekey_required', 'sitekey is required.', array( 'status' => 400 ) );
 		}
 
 		$add    = is_array( $input['add'] ?? null ) ? $input['add'] : array();
@@ -214,11 +208,11 @@ class CloudflareTurnstileAbilities {
 	/**
 	 * List all Turnstile widgets on the configured account.
 	 *
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	public static function list_widgets(): array {
+	public static function list_widgets(): array|\WP_Error {
 		$response = self::api_get( '/challenges/widgets' );
-		if ( ! $response['success'] ) {
+		if ( is_wp_error( $response ) ) {
 			return $response;
 		}
 
@@ -235,19 +229,16 @@ class CloudflareTurnstileAbilities {
 	 * Get one widget by sitekey.
 	 *
 	 * @param string $sitekey Turnstile widget sitekey.
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	public static function get_widget( string $sitekey ): array {
+	public static function get_widget( string $sitekey ): array|\WP_Error {
 		$sitekey = sanitize_text_field( $sitekey );
 		if ( '' === $sitekey ) {
-			return array(
-				'success' => false,
-				'error'   => 'sitekey is required.',
-			);
+			return new \WP_Error( 'cloudflare_sitekey_required', 'sitekey is required.', array( 'status' => 400 ) );
 		}
 
 		$response = self::api_get( '/challenges/widgets/' . rawurlencode( $sitekey ) );
-		if ( ! $response['success'] ) {
+		if ( is_wp_error( $response ) ) {
 			return $response;
 		}
 
@@ -270,54 +261,39 @@ class CloudflareTurnstileAbilities {
 	 * @param string[] $add     Hostnames to add.
 	 * @param string[] $remove  Hostnames to remove.
 	 * @param bool     $apply   Write the change to Cloudflare.
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	public static function update_widget_domains( string $sitekey, array $add, array $remove, bool $apply ): array {
+	public static function update_widget_domains( string $sitekey, array $add, array $remove, bool $apply ): array|\WP_Error {
 		$sitekey = sanitize_text_field( $sitekey );
 		if ( '' === $sitekey ) {
-			return array(
-				'success' => false,
-				'error'   => 'sitekey is required.',
-			);
+			return new \WP_Error( 'cloudflare_sitekey_required', 'sitekey is required.', array( 'status' => 400 ) );
 		}
 
 		$add_normalized = self::normalize_hostnames( $add );
 		if ( isset( $add_normalized['error'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => $add_normalized['error'],
-			);
+			return new \WP_Error( 'cloudflare_invalid_hostname', $add_normalized['error'], array( 'status' => 400 ) );
 		}
 
 		$remove_normalized = self::normalize_hostnames( $remove );
 		if ( isset( $remove_normalized['error'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => $remove_normalized['error'],
-			);
+			return new \WP_Error( 'cloudflare_invalid_hostname', $remove_normalized['error'], array( 'status' => 400 ) );
 		}
 
-		$add    = $add_normalized['hostnames'];
-		$remove = $remove_normalized['hostnames'];
+		$add    = $add_normalized['hostnames'] ?? array();
+		$remove = $remove_normalized['hostnames'] ?? array();
 
 		if ( empty( $add ) && empty( $remove ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'At least one hostname to add or remove is required.',
-			);
+			return new \WP_Error( 'cloudflare_hostname_required', 'At least one hostname to add or remove is required.', array( 'status' => 400 ) );
 		}
 
 		$current = self::get_widget( $sitekey );
-		if ( ! $current['success'] ) {
+		if ( is_wp_error( $current ) ) {
 			return $current;
 		}
 
 		$widget = $current['widget'];
 		if ( ! is_array( $widget ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Cloudflare returned an unexpected widget shape.',
-			);
+			return new \WP_Error( 'cloudflare_widget_response_invalid', 'Cloudflare returned an unexpected widget shape.', array( 'status' => 502 ) );
 		}
 
 		$existing_domains = array_values(
@@ -326,8 +302,8 @@ class CloudflareTurnstileAbilities {
 				array_filter( is_array( $widget['domains'] ?? null ) ? $widget['domains'] : array(), 'is_string' )
 			)
 		);
-		$name = (string) ( $widget['name'] ?? '' );
-		$mode = (string) ( $widget['mode'] ?? '' );
+		$name             = (string) ( $widget['name'] ?? '' );
+		$mode             = (string) ( $widget['mode'] ?? '' );
 
 		$final_domains = $existing_domains;
 		$added         = array();
@@ -393,7 +369,7 @@ class CloudflareTurnstileAbilities {
 			)
 		);
 
-		if ( ! $put_response['success'] ) {
+		if ( is_wp_error( $put_response ) ) {
 			return $put_response;
 		}
 
@@ -434,9 +410,9 @@ class CloudflareTurnstileAbilities {
 	 * GET request against the Cloudflare API.
 	 *
 	 * @param string $path Path appended to the account-scoped base URL.
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	private static function api_get( string $path ): array {
+	private static function api_get( string $path ): array|\WP_Error {
 		return self::api_request( 'GET', $path, null );
 	}
 
@@ -445,9 +421,9 @@ class CloudflareTurnstileAbilities {
 	 *
 	 * @param string               $path Path appended to the account-scoped base URL.
 	 * @param array<string,mixed> $body Request body, encoded as JSON.
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error
 	 */
-	private static function api_put( string $path, array $body ): array {
+	private static function api_put( string $path, array $body ): array|\WP_Error {
 		return self::api_request( 'PUT', $path, $body );
 	}
 
@@ -460,14 +436,11 @@ class CloudflareTurnstileAbilities {
 	 * @return array<string,mixed> {success:true, result:mixed, status_code:int}
 	 *                              or {success:false, error:string, status_code?:int}.
 	 */
-	private static function api_request( string $method, string $path, ?array $body ): array {
+	private static function api_request( string $method, string $path, ?array $body ): array|\WP_Error {
 		$config = self::get_config();
 
 		if ( empty( $config['api_token'] ) || empty( $config['account_id'] ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Cloudflare is not configured. Set the "' . self::CONFIG_OPTION . '" network option with api_token and account_id.',
-			);
+			return new \WP_Error( 'cloudflare_not_configured', 'Cloudflare is not configured. Set the "' . self::CONFIG_OPTION . '" network option with api_token and account_id.', array( 'status' => 503 ) );
 		}
 
 		$url = self::API_BASE . '/accounts/' . rawurlencode( (string) $config['account_id'] ) . $path;
@@ -495,27 +468,30 @@ class CloudflareTurnstileAbilities {
 		if ( ! $result['success'] ) {
 			$cloudflare_error = self::extract_cloudflare_errors( $decoded );
 
-			return array(
-				'success'     => false,
-				'error'       => '' !== $cloudflare_error ? $cloudflare_error : ( $result['error'] ?? 'Cloudflare API request failed.' ),
-				'status_code' => $result['status_code'] ?? 0,
+			return new \WP_Error(
+				'cloudflare_request_failed',
+				'' !== $cloudflare_error ? $cloudflare_error : ( $result['error'] ?? 'Cloudflare API request failed.' ),
+				array(
+					'status'      => in_array( (int) ( $result['status_code'] ?? 0 ), array( 401, 403, 404 ), true ) ? (int) ( $result['status_code'] ?? 0 ) : 502,
+					'status_code' => $result['status_code'] ?? 0,
+				)
 			);
 		}
 
 		if ( ! is_array( $decoded ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Cloudflare API returned an unparseable response.',
-			);
+			return new \WP_Error( 'cloudflare_response_invalid', 'Cloudflare API returned an unparseable response.', array( 'status' => 502 ) );
 		}
 
 		if ( empty( $decoded['success'] ) ) {
 			$cloudflare_error = self::extract_cloudflare_errors( $decoded );
 
-			return array(
-				'success'     => false,
-				'error'       => '' !== $cloudflare_error ? $cloudflare_error : 'Cloudflare API reported failure.',
-				'status_code' => $result['status_code'] ?? 0,
+			return new \WP_Error(
+				'cloudflare_api_error',
+				'' !== $cloudflare_error ? $cloudflare_error : 'Cloudflare API reported failure.',
+				array(
+					'status'      => 502,
+					'status_code' => $result['status_code'] ?? 0,
+				)
 			);
 		}
 

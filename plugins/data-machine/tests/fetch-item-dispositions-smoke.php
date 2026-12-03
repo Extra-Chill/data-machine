@@ -26,7 +26,6 @@ namespace {
 	}
 
 	$GLOBALS['fetch_disposition_smoke_processed'] = array();
-	$GLOBALS['fetch_disposition_smoke_released']  = array();
 	$GLOBALS['fetch_disposition_smoke_engine']    = array();
 
 	if ( ! function_exists( 'do_action' ) ) {
@@ -201,11 +200,6 @@ namespace DataMachine\Core\Database\ProcessedItems {
 			return null;
 		}
 
-		public function release_claim( string $flow_step_id, string $source_type, string $item_identifier ): int|false {
-			$GLOBALS['fetch_disposition_smoke_released'][] = array( $flow_step_id, $source_type, $item_identifier );
-			return 1;
-		}
-
 		public function record_owned_deferral_attempt( array $claim, int $job_id ): array|false {
 			$key = $claim['identity_scope'] . "\0" . $claim['item_identifier'];
 			$current = $GLOBALS['fetch_disposition_smoke_deferrals'][ $key ] ?? array( 'attempts' => 0, 'job_id' => 0 );
@@ -311,7 +305,6 @@ namespace {
 	);
 	assert_fetch_disposition_smoke( 'defer_item succeeds', true === ( $defer['success'] ?? false ) );
 	assert_fetch_disposition_smoke( 'defer_item reports explicit tool name', 'defer_item' === ( $defer['tool_name'] ?? '' ) );
-	assert_fetch_disposition_smoke( 'defer_item does not eagerly release the claim', array() === $GLOBALS['fetch_disposition_smoke_released'] );
 	assert_fetch_disposition_smoke( 'defer_item does not mark processed', array() === $GLOBALS['fetch_disposition_smoke_processed'] );
 	assert_fetch_disposition_smoke( 'tool-error deferral remains packet scoped', ! isset( $GLOBALS['fetch_disposition_smoke_engine'][1815]['job_status'] ) );
 	$defer_diagnostic = $GLOBALS['fetch_disposition_smoke_engine'][1815]['packet_dispositions'][ $claim['disposition_id'] ]['diagnostic'] ?? array();
@@ -357,7 +350,6 @@ namespace {
 
 	echo "Case 2c: dispositions are first-write-wins (#2609)\n";
 	$GLOBALS['fetch_disposition_smoke_processed'] = array();
-	$GLOBALS['fetch_disposition_smoke_released']  = array();
 	$defer_after_reject = $tool->handle_tool_call(
 		array(
 			'job_id'       => 1814,
@@ -374,7 +366,6 @@ namespace {
 	assert_fetch_disposition_smoke( 'defer_item does not downgrade source rejection', 'reject_source' === ( $defer_after_reject['disposition'] ?? '' ) );
 	assert_fetch_disposition_smoke( 'second disposition preserves original disposition record', 'reject_source' === ( $GLOBALS['fetch_disposition_smoke_engine'][1814]['packet_dispositions'][ $claim['disposition_id'] ]['disposition'] ?? '' ) );
 	assert_fetch_disposition_smoke( 'second disposition does not write a second packet record', 1 === count( $GLOBALS['fetch_disposition_smoke_engine'][1814]['packet_dispositions'] ?? array() ) );
-	assert_fetch_disposition_smoke( 'second disposition does not release the processed claim', array() === $GLOBALS['fetch_disposition_smoke_released'] );
 	assert_fetch_disposition_smoke( 'second disposition does not re-mark processed', array() === $GLOBALS['fetch_disposition_smoke_processed'] );
 
 	$reject_after_defer = $tool->handle_tool_call(

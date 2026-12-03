@@ -93,7 +93,6 @@ class SettingsAbilitiesTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'problem_flow_threshold', $settings );
 		$this->assertArrayHasKey( 'flows_per_page', $settings );
 		$this->assertArrayHasKey( 'jobs_per_page', $settings );
-		$this->assertArrayHasKey( 'site_context_enabled', $settings );
 		$this->assertArrayHasKey( 'default_provider', $settings );
 		$this->assertArrayHasKey( 'default_model', $settings );
 		$this->assertArrayHasKey( 'max_turns', $settings );

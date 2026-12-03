@@ -103,11 +103,6 @@ class BingWebmasterCommand extends BaseCommand {
 			return;
 		}
 
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error.' );
-			return;
-		}
-
 		$format = $assoc_args['format'] ?? 'table';
 
 		if ( 'json' === $format ) {

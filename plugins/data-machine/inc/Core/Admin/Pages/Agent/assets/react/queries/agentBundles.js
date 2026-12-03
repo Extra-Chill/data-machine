@@ -67,7 +67,7 @@ export const useApplyBundleUpgrade = () => {
 export const useResolveBundlePendingAction = () => {
 	const queryClient = useQueryClient();
 	return useMutation( {
-		mutationFn: agentBundlesApi.resolvePendingAction,
+		mutationFn: async ( data ) => unwrap( await agentBundlesApi.resolvePendingAction( data ), 'Failed to resolve pending action' ),
 		onSuccess: () => {
 			queryClient.invalidateQueries( { queryKey: BUNDLES_KEY } );
 			queryClient.invalidateQueries( { queryKey: BUNDLE_ACTIONS_KEY } );

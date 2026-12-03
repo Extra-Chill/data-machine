@@ -10,45 +10,63 @@ namespace DataMachine\Tests\Unit\Core\WordPress;
 use DataMachine\Core\WordPress\WordPressPublishHelper;
 use WP_UnitTestCase;
 
+/**
+ * Source attribution follows the explicit content format.
+ */
 class WordPressPublishHelperTest extends WP_UnitTestCase {
 
-    public function test_appends_block_attribution_when_blocks_present(): void {
-        $content = "<!-- wp:paragraph -->\n<p>Content</p>\n<!-- /wp:paragraph -->";
+	/**
+	 * Blocks format appends a paragraph block.
+	 */
+	public function test_appends_block_attribution_for_blocks_format(): void {
+		$content = "<!-- wp:paragraph -->\n<p>Content</p>\n<!-- /wp:paragraph -->";
 
-        $result = WordPressPublishHelper::applySourceAttribution(
-            $content,
-            'https://example.com',
-            ['link_handling' => 'append']
-        );
+		$result = WordPressPublishHelper::applySourceAttribution(
+			$content,
+			'https://example.com',
+			array(
+				'link_handling'  => 'append',
+				'content_format' => 'blocks',
+			)
+		);
 
-        $expected_append = "\n\n<!-- wp:paragraph -->\n<p><strong>Source:</strong> <a href=\"https://example.com\">https://example.com</a></p>\n<!-- /wp:paragraph -->";
+		$expected_append = "\n\n<!-- wp:paragraph -->\n<p><strong>Source:</strong> <a href=\"https://example.com\">https://example.com</a></p>\n<!-- /wp:paragraph -->";
 
-        $this->assertSame($content . $expected_append, $result);
-    }
+		$this->assertSame( $content . $expected_append, $result );
+	}
 
-    public function test_appends_html_attribution_when_no_blocks_present(): void {
-        $content = '<p>Content</p>';
+	/**
+	 * HTML format appends a paragraph tag.
+	 */
+	public function test_appends_html_attribution_for_html_format(): void {
+		$content = '<p>Content</p>';
 
-        $result = WordPressPublishHelper::applySourceAttribution(
-            $content,
-            'https://example.com',
-            ['link_handling' => 'append']
-        );
+		$result = WordPressPublishHelper::applySourceAttribution(
+			$content,
+			'https://example.com',
+			array(
+				'link_handling'  => 'append',
+				'content_format' => 'html',
+			)
+		);
 
-        $expected_append = "\n\n<p><strong>Source:</strong> <a href=\"https://example.com\">https://example.com</a></p>";
+		$expected_append = "\n\n<p><strong>Source:</strong> <a href=\"https://example.com\">https://example.com</a></p>";
 
-        $this->assertSame($content . $expected_append, $result);
-    }
+		$this->assertSame( $content . $expected_append, $result );
+	}
 
-    public function test_skips_attribution_when_url_is_invalid(): void {
-        $content = '<p>Content</p>';
+	/**
+	 * Invalid URLs leave content untouched.
+	 */
+	public function test_skips_attribution_when_url_is_invalid(): void {
+		$content = '<p>Content</p>';
 
-        $result = WordPressPublishHelper::applySourceAttribution(
-            $content,
-            'not-a-url',
-            ['link_handling' => 'append']
-        );
+		$result = WordPressPublishHelper::applySourceAttribution(
+			$content,
+			'not-a-url',
+			array( 'link_handling' => 'append' )
+		);
 
-        $this->assertSame($content, $result);
-    }
+		$this->assertSame( $content, $result );
+	}
 }

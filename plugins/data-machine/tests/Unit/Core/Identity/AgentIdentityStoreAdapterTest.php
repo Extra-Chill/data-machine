@@ -210,69 +210,6 @@ class AgentIdentityStoreAdapterTest extends WP_UnitTestCase {
 		$this->assertCount( 1, array_filter( $this->repository->get_all(), static fn( array $row ): bool => 'concurrent-agent' === $row['agent_slug'] ) );
 	}
 
-	public function test_schema_migration_preserves_legacy_rows_and_replaces_slug_unique_key(): void {
-		global $wpdb;
-		$table = $wpdb->base_prefix . Agents::TABLE_NAME;
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP INDEX %i', $table, 'agent_identity_scope_hash' ) );
-		$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN instance_key', $table ) );
-		$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN instance_key_hash', $table ) );
-		$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN provisioning_token', $table ) );
-		$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN provisioning_started_at', $table ) );
-		$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN provisioned_at', $table ) );
-		$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD UNIQUE KEY %i (agent_slug)', $table, 'agent_slug' ) );
-		$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD KEY %i (owner_id)', $table, 'agent_identity_scope_hash' ) );
-		$wpdb->insert(
-			$table,
-			array( 'agent_slug' => 'pre-migration-agent', 'agent_name' => 'Pre Migration Agent', 'owner_id' => $this->owner_a, 'agent_config' => '{}' ),
-			array( '%s', '%s', '%d', '%s' )
-		);
-		$agent_id = (int) $wpdb->insert_id;
-		( new AgentAccess() )->bootstrap_owner_access( $agent_id, $this->owner_a );
-
-		try {
-			Agents::ensure_identity_scope_schema();
-			$this->fail( 'A conflicting replacement index must fail the migration.' );
-		} catch ( \RuntimeException $exception ) {
-			$this->assertStringContainsString( 'create agent identity scope index', $exception->getMessage() );
-		}
-		$failed_indexes = $wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i', $table ), ARRAY_A );
-		$this->assertNotEmpty( array_filter( $failed_indexes, static fn( array $index ): bool => 'agent_slug' === $index['Key_name'] && 0 === (int) $index['Non_unique'] ) );
-
-		$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP INDEX %i', $table, 'agent_identity_scope_hash' ) );
-		Agents::ensure_identity_scope_schema();
-		Agents::ensure_identity_scope_schema();
-		$row     = ( new Agents() )->get_agent( $agent_id );
-		$indexes = $wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i', $table ), ARRAY_A );
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-
-		$this->assertSame( 'default', $row['instance_key'] );
-		$this->assertSame( hash( 'sha256', 'default' ), $row['instance_key_hash'] );
-		$this->assertNotEmpty( $row['provisioned_at'] );
-		$this->assertTrue( ( new AgentAccess() )->user_can_access( $agent_id, $this->owner_a, 'admin' ) );
-		$this->assertNotEmpty( array_filter( $indexes, static fn( array $index ): bool => 'agent_identity_scope_hash' === $index['Key_name'] ) );
-		$this->assertEmpty( array_filter( $indexes, static fn( array $index ): bool => 'agent_slug' === $index['Key_name'] && 0 === (int) $index['Non_unique'] ) );
-	}
-
-	public function test_schema_reconciliation_is_idempotent_with_existing_identity_index(): void {
-		global $wpdb;
-		$table = $wpdb->base_prefix . Agents::TABLE_NAME;
-
-		Agents::ensure_identity_scope_schema();
-		Agents::ensure_identity_scope_schema();
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$indexes = $wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i', $table ), ARRAY_A );
-		$identity_index = array_filter(
-			$indexes,
-			static fn( array $index ): bool => 'agent_identity_scope_hash' === $index['Key_name']
-		);
-
-		$this->assertCount( 3, $identity_index );
-		$this->assertSame( array( 'agent_slug', 'owner_id', 'instance_key_hash' ), array_column( $identity_index, 'Column_name' ) );
-	}
-
 	private function register_agent( string $slug, array $args = array() ): void {
 		\WP_Agents_Registry::get_instance()->register( $slug, array_merge( array( 'label' => $slug ), $args ) );
 		$this->registered[] = $slug;

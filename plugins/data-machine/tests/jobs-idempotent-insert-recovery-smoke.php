@@ -178,10 +178,8 @@ namespace {
 		$assert( false === $jobs->create_or_get_job( array( 'idempotency_key' => 'pipeline-batch:persistent' ) ), 'persistent contention remains visible to its caller' );
 	}
 	$logs    = $GLOBALS['job_insert_test_actions']['datamachine_log'] ?? array();
-	$signals = $GLOBALS['job_insert_test_actions']['datamachine_idempotent_job_insert_failed'] ?? array();
 	$assert( 15 === $wpdb->insert_calls, 'persistent contention is bounded to three attempts per call' );
 	$assert( 1 === count( $logs ), 'identical persistent failures produce one log per throttle window' );
-	$assert( 5 === count( $signals ), 'every persistent failure remains observable to metrics listeners' );
 	$assert( 3 === $logs[0][2]['attempts'], 'the final diagnostic records retry exhaustion' );
 	$assert( str_contains( $logs[0][2]['db_error'], 'Deadlock found' ), 'the original insert error survives recovery lookups' );
 	$assert( ! isset( $logs[0][2]['idempotency_key'] ), 'diagnostics do not expose raw idempotency keys' );

@@ -1,6 +1,6 @@
 <?php
 /**
- * Pending-action list/get/summary abilities and REST surfaces.
+ * Pending-action list/get/summary abilities (exposed over REST via /wp-abilities/v1).
  *
  * @package DataMachine\Engine\AI\Actions
  */
@@ -25,7 +25,6 @@ final class PendingActionInspectionAbility {
 		}
 
 		$this->register_abilities();
-		$this->register_rest_routes();
 		self::$registered = true;
 	}
 
@@ -88,49 +87,6 @@ final class PendingActionInspectionAbility {
 		} elseif ( ! did_action( 'wp_abilities_api_init' ) ) {
 			add_action( 'wp_abilities_api_init', $register );
 		}
-	}
-
-	/**
-	 * Register REST routes for operators that do not call abilities directly.
-	 */
-	private function register_rest_routes(): void {
-		add_action(
-			'rest_api_init',
-			function () {
-				register_rest_route(
-					'datamachine/v1',
-					'/actions',
-					array(
-						'methods'             => 'GET',
-						'callback'            => static fn( \WP_REST_Request $request ) => new \WP_REST_Response( self::list_actions( self::request_to_filters( $request ) ), 200 ),
-						'permission_callback' => fn() => PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage(),
-					)
-				);
-
-				register_rest_route(
-					'datamachine/v1',
-					'/actions/summary',
-					array(
-						'methods'             => 'GET',
-						'callback'            => static fn( \WP_REST_Request $request ) => new \WP_REST_Response( self::summary( self::request_to_filters( $request ) ), 200 ),
-						'permission_callback' => fn() => PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage(),
-					)
-				);
-
-				register_rest_route(
-					'datamachine/v1',
-					// Match only real action IDs (PendingActionStore::generate_id()), so
-					// literal siblings such as /actions/resolve-by-token, /actions/resolve
-					// and /actions/summary are never shadowed by this route (#3604).
-					'/actions/(?P<action_id>act_[a-zA-Z0-9_\-]+)',
-					array(
-						'methods'             => 'GET',
-						'callback'            => array( self::class, 'handle_get_rest' ),
-						'permission_callback' => fn() => PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage(),
-					)
-				);
-			}
-		);
 	}
 
 	/**
@@ -288,21 +244,6 @@ final class PendingActionInspectionAbility {
 			'success' => true,
 			'summary' => $result,
 		);
-	}
-
-	/**
-	 * REST callback for a single action.
-	 */
-	public static function handle_get_rest( \WP_REST_Request $request ): \WP_REST_Response {
-		$result = self::get_action( array( 'action_id' => $request->get_param( 'action_id' ) ) );
-		return new \WP_REST_Response( $result, ! empty( $result['success'] ) ? 200 : 404 );
-	}
-
-	/**
-	 * Convert request params to filters.
-	 */
-	private static function request_to_filters( \WP_REST_Request $request ): array {
-		return self::normalize_filters( $request->get_params() );
 	}
 
 	/**

@@ -29,8 +29,12 @@ if ( ! class_exists( 'WP_CLI' ) ) {
 		/** @var array<string, class-string> */
 		public static array $commands = array();
 
-		public static function add_command( string $command, string $class ): void {
+		public static function add_command( string $command, string|array $class ): void {
 			self::$commands[ $command ] = $class;
+		}
+
+		public static function add_hook( string $when, $callback ): void {
+			unset( $when, $callback );
 		}
 	}
 }
@@ -120,7 +124,7 @@ datamachine_assert(
 
 $has_analytics_class = false;
 foreach ( $map as $cmd => $class ) {
-	if ( false !== stripos( $cmd, 'analytics' ) || false !== stripos( $class, 'Analytics' ) ) {
+	if ( false !== stripos( $cmd, 'analytics' ) || false !== stripos( (string) ( is_array( $class ) ? $class[0] : $class ), 'Analytics' ) ) {
 		$has_analytics_class = true;
 	}
 }

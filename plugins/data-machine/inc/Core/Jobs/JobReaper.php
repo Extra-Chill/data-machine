@@ -28,7 +28,6 @@ namespace DataMachine\Core\Jobs;
 
 use DataMachine\Abilities\Job\RecoverStuckJobsAbility;
 use DataMachine\Abilities\PermissionHelper;
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\JobStatus;
 use DataMachine\Core\PendingJobRecoveryPolicy;
@@ -132,15 +131,15 @@ final class JobReaper {
 			'pending_limit'             => self::RUN_PENDING_LIMIT,
 			'recovery_trigger'          => self::RECOVERY_TRIGGER,
 		);
-		$result = AbilityResult::normalize( ( $executor ?? self::defaultExecutor() )( $input ) );
+		$result = ( $executor ?? self::defaultExecutor() )( $input );
 
 		$run = array(
 			'ran_at'  => gmdate( 'c' ),
 			'mode'    => $mode,
-			'success' => ! empty( $result['success'] ),
-		) + self::summarize( $result, $dry_run );
-		if ( ! $run['success'] ) {
-			$run['error'] = (string) ( $result['error'] ?? 'recover-stuck ability failed' );
+			'success' => ! is_wp_error( $result ),
+		) + self::summarize( is_wp_error( $result ) ? array() : $result, $dry_run );
+		if ( is_wp_error( $result ) ) {
+			$run['error'] = $result->get_error_message();
 		}
 		if ( null !== $previous_check ) {
 			$run['previous_check'] = $previous_check;

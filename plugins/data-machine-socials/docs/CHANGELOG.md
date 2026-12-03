@@ -4,6 +4,51 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.39.0] - 2026-12-02
+
+### Changed
+- remaining abilities return WP_Error on failure
+
+## [0.38.1] - 2026-12-02
+
+### Fixed
+- register abilities through the core lifecycle after deferred boot
+
+## [0.38.0] - 2026-12-02
+
+### Changed
+- abilities return a payload or WP_Error
+
+## [0.37.0] - 2026-12-02
+
+### Changed
+- prune zero-consumer and test-only datamachine hooks
+
+## [0.36.0] - 2026-12-02
+
+### Added
+- Meta webhook auth preset for Instagram messaging triggers
+
+## [0.35.0] - 2026-12-02
+
+### Added
+- instagram-post-image ability returns viewable post images
+
+## [0.34.6] - 2026-12-01
+
+### Fixed
+- encrypt Bluesky app passwords at rest
+
+## [0.34.5] - 2026-11-28
+
+### Fixed
+- align auth tests and refresh tokens during publish preflight
+
+## [0.34.4] - 2026-11-26
+
+### Fixed
+- correct URL claim lint violations
+
 ## [0.34.3] - 2026-11-23
 
 ### Fixed

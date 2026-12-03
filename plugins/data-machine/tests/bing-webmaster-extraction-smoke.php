@@ -21,9 +21,20 @@ foreach ( $must_not_contain as $relative_path => $needle ) {
 	}
 }
 
-$analytics = file_get_contents( $root . '/inc/Api/Analytics.php' );
-if ( false === strpos( $analytics, 'datamachine_analytics_ability_map' ) ) {
-	$failures[] = 'Analytics REST API does not expose the extension ability-map filter.';
+if ( file_exists( $root . '/inc/Api/Analytics.php' ) ) {
+	$failures[] = 'Core Analytics REST API still exists.';
+}
+
+$business_root = dirname( $root ) . '/data-machine-business';
+if ( is_dir( $business_root ) ) {
+	$business_main = (string) file_get_contents( $business_root . '/data-machine-business.php' );
+	if ( false !== strpos( $business_main, 'datamachine_analytics_ability_map' ) ) {
+		$failures[] = 'Business still contributes analytics REST routes.';
+	}
+	$bing_ability = (string) file_get_contents( $business_root . '/inc/Abilities/Analytics/BingWebmasterAbilities.php' );
+	if ( false === strpos( $bing_ability, "'datamachine/bing-webmaster'" ) ) {
+		$failures[] = 'Business no longer registers the datamachine/bing-webmaster ability.';
+	}
 }
 
 if ( file_exists( $root . '/inc/Abilities/Analytics/BingWebmasterAbilities.php' ) ) {

@@ -24,14 +24,11 @@ class ComposableFileGenerator {
 	 * Regenerate a single composable file from its registered sections.
 	 *
 	 * Generates content via SectionRegistry. For files with a `convention_path`
-	 * the file is written ONLY at `ABSPATH + convention_path` (since v0.67.0);
-	 * any pre-v0.67.0 copy in the layer directory is removed so consumers don't
-	 * read a frozen snapshot. Files without a `convention_path` write to their
-	 * layer directory as before.
+	 * the file is written ONLY at `ABSPATH + convention_path`. Files without a
+	 * `convention_path` write to their layer directory.
 	 *
 	 * @since 0.66.0
 	 * @since 0.67.0 Convention-path files write only to the convention path.
-	 * @since x.y.z  Removes pre-v0.67.0 layer-dir copies during regenerate.
 	 *
 	 * @param string $filename Composable filename (e.g. 'AGENTS.md').
 	 * @param array  $context  {
@@ -41,7 +38,7 @@ class ComposableFileGenerator {
 	 *     @type string $agent_slug Agent slug.
 	 *     @type int    $agent_id   Agent ID.
 	 * }
-	 * @return array{success:true,message:string,filepath:string,stale_removed:string}|array{success:false,message:string,error_code?:string,blocker?:array<string,int|string|bool>}
+	 * @return array{success:true,message:string,filepath:string}|array{success:false,message:string,error_code?:string,blocker?:array<string,int|string|bool>}
 	 */
 	public static function regenerate( string $filename, array $context = array() ): array {
 		$meta = MemoryFileRegistry::get( $filename );
@@ -128,19 +125,6 @@ class ComposableFileGenerator {
 				);
 			}
 
-			$stale_layer_path = '';
-			if ( ! empty( $meta['convention_path'] ) ) {
-				// Pre-v0.67.0 versions wrote to the layer dir; resolving that
-				// directory must not make best-effort cleanup fail composition.
-				$layer_dir = ScaffoldAbilities::resolve_directory( $meta['layer'], $context );
-				if ( $layer_dir ) {
-					$candidate = trailingslashit( $layer_dir ) . $filename;
-					if ( $candidate !== $filepath && file_exists( $candidate ) ) {
-						$stale_layer_path = $candidate;
-					}
-				}
-			}
-
 			$write_result = self::write_file( $filepath, $directory, $content );
 
 			if ( ! $write_result['success'] ) {
@@ -149,15 +133,6 @@ class ComposableFileGenerator {
 					'message'    => $write_result['message'],
 					'error_code' => $write_result['error_code'],
 				);
-			}
-
-			// Best-effort cleanup only targets the dead layer-directory copy.
-			$stale_removed = '';
-			if ( '' !== $stale_layer_path ) {
-				$fs = FilesystemHelper::get();
-				if ( $fs && $fs->delete( $stale_layer_path ) ) {
-					$stale_removed = $stale_layer_path;
-				}
 			}
 
 			/**
@@ -170,18 +145,11 @@ class ComposableFileGenerator {
 			 * @param string $filepath Full path where the file was written.
 			 * @param array  $context  Generation context.
 			 */
-			do_action( 'datamachine_composable_regenerated', $filename, $filepath, $context );
-
-			$message = sprintf( 'Regenerated %s at %s (%d sections).', $filename, $filepath, count( SectionRegistry::get_sections( $filename ) ) );
-			if ( '' !== $stale_removed ) {
-				$message .= sprintf( ' Removed stale layer-dir copy at %s.', $stale_removed );
-			}
 
 			return array(
-				'success'       => true,
-				'message'       => $message,
-				'filepath'      => $filepath,
-				'stale_removed' => $stale_removed,
+				'success'  => true,
+				'message'  => sprintf( 'Regenerated %s at %s (%d sections).', $filename, $filepath, count( SectionRegistry::get_sections( $filename ) ) ),
+				'filepath' => $filepath,
 			);
 		} finally {
 			$lock->release();

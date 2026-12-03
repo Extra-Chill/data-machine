@@ -456,7 +456,10 @@ class AgentAbilities {
 					'label'               => 'List Agent Bundles',
 					'description'         => 'List installed bundle-backed agents with template/source metadata.',
 					'category'            => 'datamachine-agent',
-					'input_schema'        => array( 'type' => 'object' ),
+					'input_schema'        => array(
+						'type'    => 'object',
+						'default' => array(),
+					),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'listAgentBundles' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
@@ -1605,6 +1608,9 @@ class AgentAbilities {
 				'reconcile_runtime' => 'upgrade' === $on_conflict,
 			)
 		);
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
 		if ( empty( $result['success'] ) ) {
 			$result['auth_warnings'] = $auth_warnings;
 			$code                    = sanitize_key( (string) ( $result['error_code'] ?? 'agent_import_failed' ) );
@@ -2365,7 +2371,6 @@ class AgentAbilities {
 		 * @param string $slug     Agent slug.
 		 * @param string $name     Agent display name.
 		 */
-		do_action( 'datamachine_agent_created', $agent_id, $slug, $name );
 
 		return array(
 			'success'    => true,
@@ -2676,7 +2681,6 @@ class AgentAbilities {
 		 *
 		 * @param int $agent_id Agent ID.
 		 */
-		do_action( 'datamachine_agent_updated', $agent_id );
 
 		// Return the updated agent.
 		return self::getAgent( array( 'agent_id' => $agent_id ) );

@@ -207,7 +207,6 @@ class EventDatesTable {
 			 * @param string $start_datetime Start datetime.
 			 * @param string $end_datetime   Stripped end datetime.
 			 */
-			do_action( 'datamachine_event_dates_end_span_stripped', $post_id, $start_datetime, $end_datetime );
 
 			$end_datetime = null;
 		}

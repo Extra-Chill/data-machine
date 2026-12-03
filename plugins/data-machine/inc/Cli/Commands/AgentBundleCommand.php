@@ -13,15 +13,8 @@ use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
-use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
-use DataMachine\Engine\Bundle\AgentBundleArtifactExtensions;
-use WP_Agent_Package_Artifact_Hasher;
+use DataMachine\Core\Auth\UserSessionAgentContext;
 use DataMachine\Engine\Bundle\AgentBundleArtifactRebase;
-use WP_Agent_Package_Artifact_Status;
-use DataMachine\Engine\Bundle\AgentBundleArtifactState;
-use DataMachine\Engine\Bundle\AgentBundleLifecycleProjection;
-use DataMachine\Engine\Bundle\AgentBundleUpgradePendingAction;
-use DataMachine\Engine\Bundle\AgentBundleUpgradePlanner;
 use DataMachine\Engine\Bundle\AgentBundleRuntimeDrift;
 use DataMachine\Engine\Bundle\BundleStepIdRemapper;
 use DataMachine\Engine\Bundle\BundleValidationException;
@@ -78,6 +71,11 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - table
 	 *   - json
 	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents install ./content-agent.zip --dry-run
+	 *     wp datamachine agents install ./content-agent/ --owner=admin --yes
 	 */
 	public function install( array $args, array $assoc_args ): void {
 		$this->run_install( $args, $assoc_args );
@@ -127,6 +125,10 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - json
 	 * ---
 	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents run-bundle ./content-agent.zip --flow=daily-digest --wait
+	 *
 	 * @subcommand run-bundle
 	 */
 	public function run_bundle( array $args, array $assoc_args ): void {
@@ -168,7 +170,10 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - csv
 	 *   - count
 	 * ---
-	 * @subcommand installed
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents installed --format=json
 	 */
 	public function installed( array $args, array $assoc_args ): void {
 		unset( $args );
@@ -187,7 +192,17 @@ class AgentBundleCommand extends BaseCommand {
 	/**
 	 * Project a persisted coordinator graph for generic runtime adapters.
 	 *
-	 * @subcommand graph
+	 * ## OPTIONS
+	 *
+	 * [<slug>]
+	 * : Coordinator agent slug.
+	 *
+	 * [--format=<format>]
+	 * : Output format (default json).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents graph content-agent
 	 */
 	public function graph( array $args, array $assoc_args ): void {
 		$slug = (string) ( $args[0] ?? '' );
@@ -218,13 +233,14 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - table
 	 *   - json
 	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents status content-agent --format=json
 	 */
 	public function status( array $args, array $assoc_args ): void {
 		$status = AgentAbilities::getAgentBundleStatus( array( 'slug' => (string) ( $args[0] ?? '' ) ) );
-		if ( empty( $status['success'] ) ) {
-			WP_CLI::error( (string) ( $status['error'] ?? 'Installed bundle not found.' ) );
-			return;
-		}
+		$status = $this->require_success( $status, 'Installed bundle not found.' );
 
 		$has_drift = ! empty( $status['has_manifest_drift'] );
 
@@ -292,13 +308,14 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - table
 	 *   - json
 	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents inspect ./content-agent.zip
 	 */
 	public function inspect( array $args, array $assoc_args ): void {
 		$response = AgentAbilities::inspectAgentBundle( $this->bundle_ability_input( $args, $assoc_args ) );
-		if ( empty( $response['success'] ) ) {
-			WP_CLI::error( (string) ( $response['error'] ?? 'Bundle inspect failed.' ) );
-			return;
-		}
+		$response = $this->require_success( $response, 'Bundle inspect failed.' );
 
 		$assoc_args['format'] = $assoc_args['format'] ?? 'json';
 		$this->output( $response, $assoc_args, array( 'success' ) );
@@ -329,13 +346,14 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - table
 	 *   - json
 	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents validate ./content-agent.zip
 	 */
 	public function validate( array $args, array $assoc_args ): void {
 		$response = AgentAbilities::validateAgentBundle( $this->bundle_ability_input( $args, $assoc_args ) );
-		if ( empty( $response['success'] ) ) {
-			WP_CLI::error( (string) ( $response['error'] ?? 'Bundle validation failed.' ) );
-			return;
-		}
+		$response = $this->require_success( $response, 'Bundle validation failed.' );
 
 		$assoc_args['format'] = $assoc_args['format'] ?? 'json';
 		$this->output( $response, $assoc_args, array( 'valid', 'status' ) );
@@ -371,13 +389,14 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - table
 	 *   - json
 	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents diff content-agent
 	 */
 	public function diff( array $args, array $assoc_args ): void {
 		$response = AgentAbilities::planAgentBundleUpgrade( $this->bundle_ability_input( $args, $assoc_args ) );
-		if ( empty( $response['success'] ) ) {
-			WP_CLI::error( (string) ( $response['error'] ?? 'Bundle diff failed.' ) );
-			return;
-		}
+		$response = $this->require_success( $response, 'Bundle diff failed.' );
 
 		$this->output_plan( is_array( $response['plan'] ?? null ) ? $response['plan'] : array(), $assoc_args );
 	}
@@ -442,6 +461,11 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - table
 	 *   - json
 	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents upgrade content-agent --dry-run
+	 *     wp datamachine agents upgrade --all --yes
 	 */
 	public function upgrade( array $args, array $assoc_args ): void {
 		$all = \WP_CLI\Utils\get_flag_value( $assoc_args, 'all', false );
@@ -449,10 +473,7 @@ class AgentBundleCommand extends BaseCommand {
 		if ( $all ) {
 			$dry_run  = \WP_CLI\Utils\get_flag_value( $assoc_args, 'dry-run', false );
 			$response = AgentAbilities::reconcileAllAgentBundles( array( 'dry_run' => $dry_run ) );
-			if ( empty( $response['success'] ) ) {
-				WP_CLI::error( (string) ( $response['error'] ?? 'Bundle reconcile-all failed.' ) );
-				return;
-			}
+			$response = $this->require_success( $response, 'Bundle reconcile-all failed.' );
 
 			if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
 				WP_CLI::line( (string) wp_json_encode( $response, JSON_PRETTY_PRINT ) );
@@ -495,10 +516,7 @@ class AgentBundleCommand extends BaseCommand {
 
 		if ( $dry_run ) {
 			$response = AgentAbilities::applyAgentBundleUpgrade( $input );
-			if ( empty( $response['success'] ) ) {
-				WP_CLI::error( (string) ( $response['error'] ?? 'Bundle upgrade preview failed.' ) );
-				return;
-			}
+			$response = $this->require_success( $response, 'Bundle upgrade preview failed.' );
 			$this->output_plan( is_array( $response['plan'] ?? null ) ? $response['plan'] : array(), $assoc_args );
 			return;
 		}
@@ -508,10 +526,7 @@ class AgentBundleCommand extends BaseCommand {
 		}
 
 		$response = AgentAbilities::applyAgentBundleUpgrade( $input );
-		if ( empty( $response['success'] ) ) {
-			WP_CLI::error( (string) ( $response['error'] ?? 'Bundle upgrade failed.' ) );
-			return;
-		}
+		$response = $this->require_success( $response, 'Bundle upgrade failed.' );
 
 		$this->output( $response, $assoc_args, array( 'success' ) );
 	}
@@ -524,9 +539,9 @@ class AgentBundleCommand extends BaseCommand {
 	 * empty, and agent_config has no bundle header — so `upgrade` matches zero
 	 * artifacts and would insert a full duplicate set. `adopt` is the one-time,
 	 * idempotent bind: it backfills portable_slug on each matched row, writes
-	 * the bundle header, and seeds the ledger from current live state so the
-	 * next `upgrade` diffs cleanly instead of duplicating. Ambiguous name
-	 * collisions are surfaced and refused, never silently mismatched.
+	 * the bundle header, and uses the bundle version as the ledger baseline.
+	 * The next `upgrade` can detect local edits without duplicating artifacts.
+	 * Ambiguous name collisions are surfaced and refused, never silently mismatched.
 	 *
 	 * ## OPTIONS
 	 *
@@ -535,9 +550,6 @@ class AgentBundleCommand extends BaseCommand {
 	 *
 	 * [--agent=<slug>]
 	 * : Target live agent slug. Defaults to the bundle's agent slug.
-	 *
-	 * [--slug=<slug>]
-	 * : Alias for --agent.
 	 *
 	 * [--dry-run]
 	 * : Report matched / unmatched / ambiguous counts without writing.
@@ -556,13 +568,15 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - table
 	 *   - json
 	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents adopt ./content-agent/ --agent=content-agent --dry-run
 	 */
 	public function adopt( array $args, array $assoc_args ): void {
-		$input            = $this->bundle_ability_input( $args, $assoc_args );
-		$input['dry_run'] = \WP_CLI\Utils\get_flag_value( $assoc_args, 'dry-run', false );
-		if ( isset( $assoc_args['agent'] ) && '' === (string) ( $assoc_args['slug'] ?? '' ) ) {
-			$input['slug'] = (string) $assoc_args['agent'];
-		}
+		$assoc_args['slug'] = $assoc_args['agent'] ?? '';
+		$input              = $this->bundle_ability_input( $args, $assoc_args );
+		$input['dry_run']   = \WP_CLI\Utils\get_flag_value( $assoc_args, 'dry-run', false );
 
 		$response = AgentAbilities::adoptAgentBundle( $input );
 		if ( empty( $response['success'] ) ) {
@@ -592,14 +606,21 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - table
 	 *   - json
 	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents apply 42 --user=admin
 	 */
 	public function apply( array $args, array $assoc_args ): void {
-		$result               = AgentAbilities::resolveAgentBundleUpgradeAction( array( 'pending_action_id' => (string) ( $args[0] ?? '' ) ) );
-		$assoc_args['format'] = $assoc_args['format'] ?? 'json';
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( (string) ( $result['error'] ?? 'Pending action apply failed.' ) );
-			return;
+		if ( get_current_user_id() <= 0 ) {
+			WP_CLI::error( 'Select a WordPress user with --user to apply a pending bundle upgrade.' );
 		}
+		$result = UserSessionAgentContext::with_cli_user(
+			static fn() => AgentAbilities::resolveAgentBundleUpgradeAction( array( 'pending_action_id' => (string) ( $args[0] ?? '' ) ) )
+		);
+
+		$result               = $this->require_success( $result, 'Pending action apply failed.' );
+		$assoc_args['format'] = $assoc_args['format'] ?? 'json';
 		$this->output( $result, $assoc_args, array( 'success', 'action_id', 'kind' ) );
 	}
 
@@ -637,13 +658,14 @@ class AgentBundleCommand extends BaseCommand {
 	 *   - table
 	 *   - json
 	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents rebase ./content-agent/ --policy=burn-in-safe
 	 */
 	public function rebase( array $args, array $assoc_args ): void {
 		$response = AgentAbilities::rebaseAgentBundleArtifacts( $this->bundle_ability_input( $args, $assoc_args ) );
-		if ( empty( $response['success'] ) ) {
-			WP_CLI::error( (string) ( $response['error'] ?? 'Bundle artifact rebase failed.' ) );
-			return;
-		}
+		$response = $this->require_success( $response, 'Bundle artifact rebase failed.' );
 
 		$assoc_args['format'] = $assoc_args['format'] ?? 'json';
 		$this->output( $response, $assoc_args, array( 'policy', 'count' ) );
@@ -673,123 +695,6 @@ class AgentBundleCommand extends BaseCommand {
 		return $input;
 	}
 
-	/**
-	 * Build rebased artifact entries for every needs_approval plan row.
-	 *
-	 * @param \DataMachine\Engine\Bundle\AgentBundleUpgradePlan $plan Upgrade plan.
-	 * @param array<string,mixed>                                $bundle Parsed bundle payload.
-	 * @param string                                             $slug Optional agent slug override.
-	 * @param string                                             $policy_name Rebase policy.
-	 * @return array<int,array<string,mixed>>
-	 */
-	private function rebase_locally_modified( \DataMachine\Engine\Bundle\AgentBundleUpgradePlan $plan, array $bundle, string $slug, string $policy_name ): array {
-		$needs_approval = $plan->bucket( 'needs_approval' );
-		if ( empty( $needs_approval ) ) {
-			return array();
-		}
-
-		$agent = $this->resolve_bundle_agent( $bundle, $slug );
-		if ( ! $agent ) {
-			return array();
-		}
-
-		$installed       = AgentBundleArtifactState::installed_for_agent( $agent );
-		$installed_index = array();
-		foreach ( $installed as $row ) {
-			if ( ! is_array( $row ) ) {
-				continue;
-			}
-			$key                     = AgentBundleArtifactExtensions::artifact_key( (string) ( $row['artifact_type'] ?? '' ), (string) ( $row['artifact_id'] ?? '' ) );
-			$installed_index[ $key ] = $row;
-		}
-
-		$current_index = array();
-		foreach ( $this->projection()->current_artifacts( $agent, $installed ) as $artifact ) {
-			$key                   = AgentBundleArtifactExtensions::artifact_key( (string) $artifact['artifact_type'], (string) $artifact['artifact_id'] );
-			$current_index[ $key ] = $artifact;
-		}
-
-		$target_index = array();
-		foreach ( $this->projection()->target_artifacts( $bundle, $agent ) as $artifact ) {
-			$key                  = AgentBundleArtifactExtensions::artifact_key( (string) $artifact['artifact_type'], (string) $artifact['artifact_id'] );
-			$target_index[ $key ] = $artifact;
-		}
-
-		$results = array();
-		foreach ( $needs_approval as $entry ) {
-			$key    = (string) ( $entry['artifact_key'] ?? '' );
-			$target = $target_index[ $key ] ?? null;
-			$local  = $current_index[ $key ] ?? null;
-			if ( ! is_array( $target ) || ! is_array( $local ) ) {
-				continue;
-			}
-
-			// Reconstruct the base payload from the install-time snapshot. New
-			// installs/upgrades persist `installed_payload` on the agent_config
-			// record (see AgentBundler::bundle_artifact_record()) so 3-way merge
-			// has full fidelity. Pre-snapshot rows leave `installed_payload`
-			// missing — burn-in-safe degrades to flagging more fields ambiguous
-			// rather than silently merging without a real base.
-			//
-			// `payload` (no `installed_` prefix) is checked as a back-compat alias
-			// for older test fixtures and any custom writers; new code should use
-			// `installed_payload`.
-			$base_payload  = null;
-			$installed_row = $installed_index[ $key ] ?? null;
-			if ( is_array( $installed_row ) ) {
-				if ( array_key_exists( 'installed_payload', $installed_row ) ) {
-					$base_payload = $installed_row['installed_payload'];
-				} elseif ( array_key_exists( 'payload', $installed_row ) ) {
-					$base_payload = $installed_row['payload'];
-				}
-			}
-
-			$results[] = AgentBundleArtifactRebase::rebase(
-				array(
-					'artifact_type' => (string) $target['artifact_type'],
-					'artifact_id'   => (string) $target['artifact_id'],
-					'source_path'   => (string) ( $target['source_path'] ?? '' ),
-					'base'          => $base_payload,
-					'local'         => $local['payload'] ?? null,
-					'remote'        => $target['payload'] ?? null,
-				),
-				$policy_name
-			);
-		}
-
-		return $results;
-	}
-
-	/**
-	 * Collect rebased artifact keys that can be applied after approval.
-	 *
-	 * @param array<int,array<string,mixed>> $rebased_artifacts Rebase preview entries.
-	 * @return array<int,string>
-	 */
-	private function approved_rebased_artifact_keys( array $rebased_artifacts ): array {
-		$approved = array();
-
-		foreach ( $rebased_artifacts as $artifact ) {
-			if ( ! is_array( $artifact ) || ! empty( $artifact['requires_approval'] ) ) {
-				continue;
-			}
-
-			$key = (string) ( $artifact['artifact_key'] ?? '' );
-			if ( '' === $key ) {
-				$key = AgentBundleArtifactExtensions::artifact_key(
-					(string) ( $artifact['artifact_type'] ?? '' ),
-					(string) ( $artifact['artifact_id'] ?? '' )
-				);
-			}
-
-			if ( '' !== $key ) {
-				$approved[] = $key;
-			}
-		}
-
-		return array_values( array_unique( $approved ) );
-	}
-
 	private function run_install( array $args, array $assoc_args ): void {
 		$bundle            = $this->load_bundle_arg( $args, $assoc_args );
 		$slug              = isset( $assoc_args['slug'] ) ? sanitize_title( (string) $assoc_args['slug'] ) : null;
@@ -802,31 +707,15 @@ class AgentBundleCommand extends BaseCommand {
 		}
 
 		$result = $this->bundler()->import( $bundle, $slug, $owner, $dry_run, array( 'reconcile_runtime' => $reconcile_runtime ) );
-		$agent  = $this->resolve_bundle_agent( $bundle, (string) $slug );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+		$agent = $this->resolve_bundle_agent( $bundle, (string) $slug );
 		if ( $agent ) {
 			$result['runtime_drift'] = $this->runtime_drifts_for_bundle( $bundle, $agent, $reconcile_runtime ? 'replace_bundle_seed' : 'preserve_existing' );
 		}
 		$this->output( $result, $assoc_args, array( 'success', 'message' ) );
-	}
-
-	private function add_runtime_drift_to_plan( array $plan, array $bundle, string $slug = '', string $decision = 'preserve_existing' ): array {
-		$agent = $this->resolve_bundle_agent( $bundle, $slug );
-		if ( ! $agent ) {
-			return $plan;
-		}
-
-		$drifts = $this->runtime_drifts_for_bundle( $bundle, $agent, $decision );
-		if ( empty( $drifts ) ) {
-			return $plan;
-		}
-
-		$plan['runtime_drift'] = $drifts;
-		foreach ( $drifts as $drift ) {
-			$plan['warnings'][] = $drift;
-		}
-		$plan['counts']['warnings'] = count( $plan['warnings'] ?? array() );
-
-		return $plan;
 	}
 
 	/** @return array<int,array<string,mixed>> */
@@ -994,27 +883,6 @@ class AgentBundleCommand extends BaseCommand {
 		return $context;
 	}
 
-	private function plan_for_bundle( array $bundle, string $slug = '' ): \DataMachine\Engine\Bundle\AgentBundleUpgradePlan {
-		$agent = $this->resolve_bundle_agent( $bundle, $slug );
-		if ( ! $agent ) {
-			return AgentBundleUpgradePlanner::plan(
-				array(),
-				array(),
-				$this->projection()->target_artifacts( $bundle ),
-				$this->bundle_summary( $bundle, $slug )
-			);
-		}
-
-		$installed = AgentBundleArtifactState::installed_for_agent( $agent );
-
-		return AgentBundleUpgradePlanner::plan(
-			$installed,
-			$this->projection()->current_artifacts( $agent, $installed ),
-			$this->projection()->target_artifacts( $bundle, $agent ),
-			$this->bundle_summary( $bundle, $slug )
-		);
-	}
-
 	private function resolve_bundle_agent( array $bundle, string $slug = '' ): ?array {
 		$target = '' !== $slug ? sanitize_title( $slug ) : sanitize_title( (string) ( $bundle['agent']['agent_slug'] ?? '' ) );
 		if ( '' === $target ) {
@@ -1022,72 +890,6 @@ class AgentBundleCommand extends BaseCommand {
 		}
 
 		return $this->agents()->get_by_slug( $target );
-	}
-
-	private function resolve_installed_agent( string $slug ): ?array {
-		$slug = sanitize_title( $slug );
-		if ( '' === $slug ) {
-			return null;
-		}
-
-		$agent = $this->agents()->get_by_slug( $slug );
-		if ( $agent && ! empty( $agent['agent_config']['datamachine_bundle']['bundle_slug'] ) ) {
-			return $agent;
-		}
-
-		foreach ( $this->agents()->get_all() as $candidate ) {
-			$bundle = $candidate['agent_config']['datamachine_bundle'] ?? array();
-			if ( sanitize_title( (string) ( $bundle['bundle_slug'] ?? '' ) ) === $slug ) {
-				return $candidate;
-			}
-		}
-
-		return null;
-	}
-
-	protected function installed_status( array $agent ): array {
-		$bundle    = $agent['agent_config']['datamachine_bundle'] ?? array();
-		$artifacts = $this->classified_installed_artifacts( $agent, AgentBundleArtifactState::installed_for_agent( $agent ) );
-
-		return array(
-			'agent_id'         => (int) $agent['agent_id'],
-			'agent_slug'       => (string) $agent['agent_slug'],
-			'template_slug'    => (string) ( $bundle['template_slug'] ?? $bundle['bundle_slug'] ?? '' ),
-			'template_version' => (string) ( $bundle['template_version'] ?? $bundle['bundle_version'] ?? '' ),
-			'bundle_slug'      => (string) ( $bundle['bundle_slug'] ?? '' ),
-			'bundle_version'   => (string) ( $bundle['bundle_version'] ?? '' ),
-			'source_ref'       => (string) ( $bundle['source_ref'] ?? '' ),
-			'source_revision'  => (string) ( $bundle['source_revision'] ?? '' ),
-			'artifact_count'   => count( $artifacts ),
-			'artifacts'        => $artifacts,
-		);
-	}
-
-	/**
-	 * @param array<string,mixed>          $agent Agent row.
-	 * @param array<int,array<string,mixed>> $installed Installed registry rows.
-	 * @return array<int,array<string,mixed>>
-	 */
-	protected function classified_installed_artifacts( array $agent, array $installed ): array {
-		$current = array();
-		foreach ( $this->projection()->current_artifacts( $agent, $installed ) as $artifact ) {
-			$key             = AgentBundleArtifactExtensions::artifact_key( (string) ( $artifact['artifact_type'] ?? '' ), (string) ( $artifact['artifact_id'] ?? '' ) );
-			$current[ $key ] = $artifact;
-		}
-
-		$classified = array();
-		foreach ( $installed as $record ) {
-			if ( ! is_array( $record ) ) {
-				continue;
-			}
-			$key                    = AgentBundleArtifactExtensions::artifact_key( (string) ( $record['artifact_type'] ?? '' ), (string) ( $record['artifact_id'] ?? '' ) );
-			$current_hash           = isset( $current[ $key ] ) ? WP_Agent_Package_Artifact_Hasher::hash( $current[ $key ]['payload'] ?? null ) : null;
-			$record['current_hash'] = $current_hash;
-			$record['status']       = WP_Agent_Package_Artifact_Status::classify( (string) ( $record['installed_hash'] ?? '' ), $current_hash );
-			$classified[]           = $record;
-		}
-
-		return $classified;
 	}
 
 	private function bundle_summary( array $bundle, string $slug = '' ): array {
@@ -1198,9 +1000,5 @@ class AgentBundleCommand extends BaseCommand {
 
 	private function flows(): Flows {
 		return new Flows();
-	}
-
-	private function projection(): AgentBundleLifecycleProjection {
-		return new AgentBundleLifecycleProjection( $this->pipelines(), $this->flows() );
 	}
 }

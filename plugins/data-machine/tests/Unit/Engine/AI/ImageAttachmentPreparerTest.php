@@ -136,16 +136,8 @@ class ImageAttachmentPreparerTest extends TestCase {
 		// Force the "oversized" branch without needing a multi-megabyte fixture:
 		// cap the budget just under this fixture's real size.
 		$budget = $original_size - 1;
-		add_filter(
-			'datamachine_ai_image_attachment_max_bytes',
-			static function () use ( $budget ) {
-				return $budget;
-			}
-		);
 
-		$result = ImageAttachmentPreparer::prepare( $path, 'image/jpeg' );
-
-		remove_all_filters( 'datamachine_ai_image_attachment_max_bytes' );
+		$result = ImageAttachmentPreparer::prepare( $path, 'image/jpeg', $budget );
 
 		$this->assertNotNull( $result, 'An oversized image that CAN be downscaled under budget must not be dropped' );
 		$this->track( $result['file_path'] );
@@ -172,12 +164,6 @@ class ImageAttachmentPreparerTest extends TestCase {
 
 		// A budget no real JPEG can satisfy forces the "still oversized after
 		// downscale" branch deterministically.
-		add_filter(
-			'datamachine_ai_image_attachment_max_bytes',
-			static function () {
-				return 1;
-			}
-		);
 
 		$logged = array();
 		add_action(
@@ -189,9 +175,8 @@ class ImageAttachmentPreparerTest extends TestCase {
 			3
 		);
 
-		$result = ImageAttachmentPreparer::prepare( $path, 'image/jpeg' );
+		$result = ImageAttachmentPreparer::prepare( $path, 'image/jpeg', 1 );
 
-		remove_all_filters( 'datamachine_ai_image_attachment_max_bytes' );
 		remove_all_actions( 'datamachine_log' );
 
 		$this->assertNull( $result, 'An image that cannot be brought under budget must be dropped, not sent oversized' );

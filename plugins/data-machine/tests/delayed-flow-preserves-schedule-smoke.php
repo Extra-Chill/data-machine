@@ -78,12 +78,12 @@ namespace {
 		Flows::$configs[$id] = $config;
 		$routine_id = 'flow-' . $id;
 		Registry::$routines[$routine_id] = $config;
-		$routine_action = as_schedule_single_action( $timestamp + 86400, FlowRoutines::ROUTINE_HOOK, array( 'routine_id' => $routine_id ), FlowRoutines::ROUTINE_GROUP );
+		$routine_action = as_schedule_single_action( $timestamp + 86400, 'wp_agent_routine_run_scheduled', array( 'routine_id' => $routine_id ), 'agents-api' );
 		$before = $GLOBALS['actions'][$routine_action];
 		$result = $ability->execute( array( 'flow_id' => $id, 'interval_or_timestamp' => (string) $timestamp ) );
 		check( is_array( $result ) && $result['success'] && 'one_time' === $result['schedule_type'], 'Ability must report a one-time run' );
 		check( Flows::$configs[$id] === $config, 'Delayed run must preserve all scheduling config' );
-		check( $GLOBALS['actions'][$result['action_id']] === array( 'timestamp' => $timestamp, 'hook' => FlowRoutines::ONE_TIME_HOOK, 'args' => array( 'flow_id' => $id ), 'group' => FlowRoutines::LEGACY_GROUP ), 'Returned action must use the engine bridge contract at T' );
+		check( $GLOBALS['actions'][$result['action_id']] === array( 'timestamp' => $timestamp, 'hook' => FlowRoutines::ONE_TIME_HOOK, 'args' => array( 'flow_id' => $id ), 'group' => FlowRoutines::ONE_TIME_GROUP ), 'Returned action must use the engine bridge contract at T' );
 		unset( $GLOBALS['actions'][$result['action_id']] ); // Single action consumed.
 		JobCompleteHandler::handle( $id, 'completed' );
 		check( Flows::$configs[$id] === $config, 'Completion must preserve recurring config' );

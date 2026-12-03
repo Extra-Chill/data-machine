@@ -215,6 +215,11 @@ final class DelegatedOperationTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/^dop_[a-f0-9]{64}$/', $result['operation_ref'] );
 		$this->assertArrayNotHasKey( 'job_id', $result );
 		$this->assertTrue( is_wp_error( $submit->execute( array_merge( $this->submission( 'undeclared-input' ), array( 'job_id' => 123 ) ) ) ) );
+
+		$missing = $get->execute( array( 'action' => 'owner/write-record', 'operation_ref' => 'dop_' . str_repeat( '0', 64 ) ) );
+		$this->assertWPError( $missing );
+		$this->assertSame( 'delegated_operation_not_found', $missing->get_error_code() );
+		$this->assertSame( 404, $missing->get_error_data()['status'] );
 	}
 
 	public function test_registration_and_execution_owner_validation_fail_closed(): void {

@@ -86,39 +86,57 @@ class FetchGoogleSheetsAbility {
 	 * handler's responsibility, not the ability's.
 	 *
 	 * @param array $input Input parameters.
-	 * @return array Result with success, data (raw sheet values), and logs.
+	 * @return array|\WP_Error Result with success, data (raw sheet values), and logs.
 	 */
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$logs           = array();
 		$spreadsheet_id = $input['spreadsheet_id'] ?? '';
 		$worksheet_name = $input['worksheet_name'] ?? 'Sheet1';
 
 		if ( empty( $spreadsheet_id ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Spreadsheet ID is required.' );
-			return array(
-				'success' => false,
-				'error'   => 'Spreadsheet ID is required',
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Spreadsheet ID is required.',
+			);
+			return new \WP_Error(
+				'spreadsheet_id_required',
+				'Spreadsheet ID is required',
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		$auth_provider = self::get_auth_provider();
 		if ( ! $auth_provider ) {
-			$logs[] = array( 'level' => 'error', 'message' => 'Google Sheets authentication not configured.' );
-			return array(
-				'success' => false,
-				'error'   => 'Google Sheets authentication not configured',
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => 'Google Sheets authentication not configured.',
+			);
+			return new \WP_Error(
+				'google_sheets_not_configured',
+				'Google Sheets authentication not configured',
+				array(
+					'status' => 503,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		$access_token = $auth_provider->get_service();
 		if ( is_wp_error( $access_token ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => $access_token->get_error_message() );
-			return array(
-				'success' => false,
-				'error'   => $access_token->get_error_message(),
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => $access_token->get_error_message(),
+			);
+			return new \WP_Error(
+				'message_required',
+				$access_token->get_error_message(),
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -146,11 +164,17 @@ class FetchGoogleSheetsAbility {
 		);
 
 		if ( is_wp_error( $response ) ) {
-			$logs[] = array( 'level' => 'error', 'message' => $response->get_error_message() );
-			return array(
-				'success' => false,
-				'error'   => $response->get_error_message(),
-				'logs'    => $logs,
+			$logs[] = array(
+				'level'   => 'error',
+				'message' => $response->get_error_message(),
+			);
+			return new \WP_Error(
+				'message_required',
+				$response->get_error_message(),
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -160,17 +184,26 @@ class FetchGoogleSheetsAbility {
 		if ( 200 !== $status_code ) {
 			$error_data    = json_decode( $body, true );
 			$error_message = $error_data['error']['message'] ?? 'Unknown API error';
-			$logs[]        = array( 'level' => 'error', 'message' => $error_message );
-			return array(
-				'success' => false,
-				'error'   => $error_message,
-				'logs'    => $logs,
+			$logs[]        = array(
+				'level'   => 'error',
+				'message' => $error_message,
+			);
+			return new \WP_Error(
+				'message_required',
+				$error_message,
+				array(
+					'status' => 400,
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		$sheet_data = json_decode( $body, true );
 		if ( empty( $sheet_data['values'] ) ) {
-			$logs[] = array( 'level' => 'debug', 'message' => 'No data found.' );
+			$logs[] = array(
+				'level'   => 'debug',
+				'message' => 'No data found.',
+			);
 			return array(
 				'success' => true,
 				'data'    => array(),

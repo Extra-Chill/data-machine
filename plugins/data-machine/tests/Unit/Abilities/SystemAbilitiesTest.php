@@ -32,6 +32,21 @@ class SystemAbilitiesTest extends WP_UnitTestCase {
 		parent::tear_down();
 	}
 
+	public function test_task_parameter_validation_returns_specific_errors(): void {
+		$validate = new \ReflectionMethod( SystemAbilities::class, 'validateRunTaskParams' );
+		$meta     = array( 'params_schema' => array( 'accepted' => array( 'scope' ), 'required' => array( 'scope' ) ) );
+
+		$unknown = $validate->invoke( null, 'example', $meta, array( 'unexpected' => true ) );
+		$this->assertWPError( $unknown );
+		$this->assertSame( 'task_params_unknown', $unknown->get_error_code() );
+		$this->assertSame( 400, $unknown->get_error_data()['status'] );
+
+		$missing = $validate->invoke( null, 'example', $meta, array() );
+		$this->assertWPError( $missing );
+		$this->assertSame( 'task_params_missing', $missing->get_error_code() );
+		$this->assertSame( 400, $missing->get_error_data()['status'] );
+	}
+
 	public function test_health_check_preserves_extension_wp_error_details(): void {
 		add_filter(
 			'datamachine_system_health_checks',

@@ -138,6 +138,8 @@ if ( ! function_exists( 'datamachine_merge_engine_data' ) ) {
     }
 }
 
+require_once __DIR__ . '/agents-api-loader.php';
+datamachine_tests_require_agents_api();
 require_once dirname( __DIR__ ) . '/vendor/autoload.php';
 require_once __DIR__ . '/agents-api-loader.php';
 require_once __DIR__ . '/Unit/Support/WpAiClientTestDoubles.php';

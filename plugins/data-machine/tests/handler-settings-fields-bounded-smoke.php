@@ -26,7 +26,6 @@ namespace {
 	$GLOBALS['bounded_smoke_term_counts']    = array();
 	$GLOBALS['bounded_smoke_get_terms_args'] = array();
 	$GLOBALS['bounded_smoke_get_fields']     = 0;
-	$GLOBALS['bounded_smoke_limit_filter']   = null;
 
 	function __( string $text, string $domain = 'default' ): string {
 		return $text;
@@ -46,9 +45,6 @@ namespace {
 		}
 		if ( 'datamachine_handler_settings' === $hook ) {
 			return array( $args[0] ?? '' => new BoundedSmokeSettings() );
-		}
-		if ( 'datamachine_taxonomy_term_option_limit' === $hook && null !== $GLOBALS['bounded_smoke_limit_filter'] ) {
-			return $GLOBALS['bounded_smoke_limit_filter'];
 		}
 		return $value;
 	}
@@ -125,11 +121,6 @@ namespace {
 	$artist                                  = WordPressSettingsHandler::get_bounded_term_options( 'artist' );
 	bounded_smoke_expect( array() === $artist, 'Taxonomy above the limit should return no term options.' );
 	bounded_smoke_expect( array() === $GLOBALS['bounded_smoke_get_terms_args'], 'Taxonomy above the limit must not call get_terms().' );
-
-	// 3. Limit is filterable.
-	$GLOBALS['bounded_smoke_limit_filter'] = 2;
-	bounded_smoke_expect( array() === WordPressSettingsHandler::get_bounded_term_options( 'location' ), 'Filtered limit should cap enumeration.' );
-	$GLOBALS['bounded_smoke_limit_filter'] = null;
 
 	// 4. Display service builds each handler field schema once per request.
 	$service = new SettingsDisplayService();

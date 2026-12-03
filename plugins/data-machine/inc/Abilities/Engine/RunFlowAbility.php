@@ -105,7 +105,7 @@ class RunFlowAbility {
 					'execute_callback'    => array( $this, 'execute' ),
 					'permission_callback' => array( $this, 'checkPermission' ),
 					'meta'                => array(
-						'show_in_rest' => false,
+						'show_in_rest' => true,
 						'annotations'  => array(
 							'readonly'    => false,
 							'destructive' => false,
@@ -590,7 +590,7 @@ class RunFlowAbility {
 		 *
 		 * @param int $default The resolved ceiling. 0 (or less) disables throttling.
 		 */
-		$max = (int) apply_filters( 'datamachine_max_active_jobs', $default );
+		$max = (int) $default;
 
 		return $max > 0 ? $max : 0;
 	}
@@ -603,10 +603,7 @@ class RunFlowAbility {
 	 * @return int Delay in seconds (always >= 1).
 	 */
 	private static function backpressureDeferSeconds( int $flow_id ): int {
-		$base = (int) apply_filters( 'datamachine_backpressure_defer_seconds', self::DEFAULT_BACKPRESSURE_DEFER_SECONDS );
-		if ( $base < 1 ) {
-			$base = self::DEFAULT_BACKPRESSURE_DEFER_SECONDS;
-		}
+		$base = self::DEFAULT_BACKPRESSURE_DEFER_SECONDS;
 
 		// Deterministic jitter in [0, base) spreads deferred flows across the
 		// window instead of waking them all at base seconds.

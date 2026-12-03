@@ -157,7 +157,6 @@ class GetRunArtifactsAbility {
 		);
 	}
 
-	/** @return array{success:false,error_code:string,error:string,status:int} */
 	private function error( string $code, string $message, int $status ): \WP_Error {
 		return new \WP_Error(
 			$code,

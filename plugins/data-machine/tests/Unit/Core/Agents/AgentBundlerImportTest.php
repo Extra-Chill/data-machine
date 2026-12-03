@@ -44,7 +44,6 @@ use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleInstalledArtifact;
 use DataMachine\Engine\Bundle\AgentBundleManifest;
 use DataMachine\Engine\Bundle\BundleSchema;
-use DataMachine\Engine\Bundle\BundleValidationException;
 use DataMachine\Engine\Agents\PersistedAgentGraphProjector;
 use DataMachine\Engine\Agents\AgentSubagentGraph;
 use WP_UnitTestCase;
@@ -157,8 +156,6 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		delete_user_meta( $this->owner_id, 'datamachine_active_agent_slug' );
 
-		remove_all_actions( 'datamachine_bundle_import_pre_commit' );
-		remove_all_actions( 'datamachine_bundle_import_post_claim_started' );
 		if ( null !== $this->memory_store_filter ) {
 			remove_filter( 'wp_agent_memory_store', $this->memory_store_filter, 10 );
 			$this->memory_store_filter = null;
@@ -168,7 +165,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 			$this->agent_config_projection_filter = null;
 		}
 		if ( null !== $this->transaction_available_filter ) {
-			remove_filter( 'datamachine_bundle_import_transaction_available', $this->transaction_available_filter, 10 );
+			remove_filter( 'query', $this->transaction_available_filter, 10 );
 			$this->transaction_available_filter = null;
 		}
 		PermissionHelper::clear_agent_context();
@@ -182,6 +179,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 	 */
 	private function fixture_bundle( string $slug = 'wc-static-site-agent' ): array {
 		return array(
+			'bundle_schema_version' => BundleSchema::VERSION,
 			'bundle_version' => '1',
 			'bundle_slug'    => $slug,
 			'agent'          => array(
@@ -223,75 +221,42 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_legacy_import_persists_template_metadata_with_existing_precedence(): void {
-		$bundle                      = $this->fixture_bundle( 'template-metadata-agent' );
-		$bundle['template_slug']     = 'top-level-template';
-		$bundle['template_version']  = ' 4.5.6 ';
-		$bundle['source_ref']        = ' refs/tags/v4.5.6 ';
-		$bundle['source_revision']   = ' revision-456 ';
-		$bundle['template']          = array(
-			'slug'    => 'nested-template',
-			'version' => '3.0.0',
-		);
-		$bundle['template_metadata'] = array(
-			'template_slug'    => 'legacy-template',
-			'template_version' => '2.0.0',
-			'source_ref'       => 'legacy-ref',
-			'source_revision'  => 'legacy-revision',
-		);
+	public function test_current_schema_import_records_template_metadata_from_bundle_identity(): void {
+		$result = $this->bundler->import( $this->fixture_bundle( 'template-metadata-agent' ), null, $this->owner_id );
 
-		$result = $this->bundler->import( $bundle, null, $this->owner_id );
-
+		$this->assertIsArray( $result );
 		$this->assertTrue( (bool) $result['success'] );
 		$agent    = $this->agents_repo->get_by_slug( 'template-metadata-agent' );
 		$metadata = $agent['agent_config']['datamachine_bundle'] ?? array();
-		$this->assertSame( 'top-level-template', $metadata['template_slug'] ?? null );
-		$this->assertSame( '4.5.6', $metadata['template_version'] ?? null );
+		$this->assertSame( 'template-metadata-agent', $metadata['template_slug'] ?? null );
+		$this->assertSame( '1', $metadata['template_version'] ?? null );
 		$this->assertSame( 'template-metadata-agent', $metadata['bundle_slug'] ?? null );
 		$this->assertSame( '1', $metadata['bundle_version'] ?? null );
-		$this->assertSame( 'refs/tags/v4.5.6', $metadata['source_ref'] ?? null );
-		$this->assertSame( 'revision-456', $metadata['source_revision'] ?? null );
 	}
 
-	public function test_legacy_import_preserves_explicit_empty_template_slug_semantics(): void {
-		$bundle                  = $this->fixture_bundle( 'empty-template-slug-agent' );
-		$bundle['template_slug'] = '';
-		$bundle['template']      = array(
-			'slug'    => 'nested-template',
-			'version' => '2.0.0',
+	public function test_import_rejects_unsupported_or_missing_schema_version_before_mutation(): void {
+		$cases = array(
+			'legacy-schema-agent'  => 0,
+			'future-schema-agent'  => BundleSchema::VERSION + 1,
+			'missing-schema-agent' => null,
 		);
 
-		$result = $this->bundler->import( $bundle, null, $this->owner_id );
+		foreach ( $cases as $slug => $version ) {
+			$bundle = $this->fixture_bundle( $slug );
+			if ( null === $version ) {
+				unset( $bundle['bundle_schema_version'] );
+			} else {
+				$bundle['bundle_schema_version'] = $version;
+			}
 
-		$this->assertTrue( (bool) $result['success'] );
-		$agent    = $this->agents_repo->get_by_slug( 'empty-template-slug-agent' );
-		$metadata = $agent['agent_config']['datamachine_bundle'] ?? array();
-		$this->assertSame( 'template', $metadata['template_slug'] ?? null );
-		$this->assertSame( '2.0.0', $metadata['template_version'] ?? null );
-	}
+			$result = $this->bundler->import( $bundle, null, $this->owner_id );
 
-	public function test_legacy_import_rejects_explicit_empty_template_version(): void {
-		$bundle                     = $this->fixture_bundle( 'empty-template-version-agent' );
-		$bundle['template_version'] = ' ';
-		$bundle['template']         = array( 'version' => '2.0.0' );
-
-		$this->expectException( BundleValidationException::class );
-		$this->expectExceptionMessage( 'agent template metadata template_version must be a non-empty string.' );
-
-		$this->bundler->import( $bundle, null, $this->owner_id );
-	}
-
-	public function test_legacy_import_validates_nested_source_metadata_before_mutation(): void {
-		$bundle                      = $this->fixture_bundle( 'oversized-source-agent' );
-		$bundle['template_metadata'] = array( 'source_ref' => str_repeat( 'x', 192 ) );
-
-		$this->expectException( BundleValidationException::class );
-		$this->expectExceptionMessage( 'agent template metadata source fields must be 191 characters or fewer.' );
-
-		try {
-			$this->bundler->import( $bundle, null, $this->owner_id );
-		} finally {
-			$this->assertNull( $this->agents_repo->get_by_slug( 'oversized-source-agent' ) );
+			$this->assertWPError( $result );
+			$this->assertSame( 'datamachine_bundle_unsupported_schema', $result->get_error_code() );
+			$found = null === $version ? 'none' : (string) $version;
+			$this->assertStringContainsString( 'found ' . $found, $result->get_error_message() );
+			$this->assertStringContainsString( 'expected ' . BundleSchema::VERSION, $result->get_error_message() );
+			$this->assertNull( $this->agents_repo->get_by_slug( $slug ), "Unsupported schema import {$slug} creates no agent." );
 		}
 	}
 
@@ -762,7 +727,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$flow_id  = (int) $flow['flow_id'];
 
 		\DataMachine\Engine\Scheduling\FlowRoutines::unschedule( $flow_id );
-		$this->assertFalse( as_next_scheduled_action( \DataMachine\Engine\Scheduling\FlowRoutines::ROUTINE_HOOK, array( 'routine_id' => \DataMachine\Engine\Scheduling\FlowRoutines::routine_id( $flow_id ) ), \DataMachine\Engine\Scheduling\FlowRoutines::ROUTINE_GROUP ), 'Test setup removes the scheduled action while preserving flow row scheduling.' );
+		$this->assertFalse( as_next_scheduled_action( \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK, array( 'routine_id' => \DataMachine\Engine\Scheduling\FlowRoutines::routine_id( $flow_id ) ), \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP ), 'Test setup removes the scheduled action while preserving flow row scheduling.' );
 
 		$second = $this->bundler->import(
 			$bundle,
@@ -775,7 +740,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertTrue( (bool) $second['success'], 'Upgrade import succeeds when only the scheduled action is missing.' );
 		$this->assertGreaterThan(
 			0,
-			(int) as_next_scheduled_action( \DataMachine\Engine\Scheduling\FlowRoutines::ROUTINE_HOOK, array( 'routine_id' => \DataMachine\Engine\Scheduling\FlowRoutines::routine_id( $flow_id ) ), \DataMachine\Engine\Scheduling\FlowRoutines::ROUTINE_GROUP ),
+			(int) as_next_scheduled_action( \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK, array( 'routine_id' => \DataMachine\Engine\Scheduling\FlowRoutines::routine_id( $flow_id ) ), \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP ),
 			'Importer re-creates the missing scheduled action for an enabled non-manual flow.'
 		);
 	}
@@ -996,17 +961,20 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$flow_ids_before = array_map( 'intval', $wpdb->get_col( "SELECT flow_id FROM {$wpdb->prefix}datamachine_flows ORDER BY flow_id" ) );
 
 		$fault_count = 0;
-		add_action(
-			'datamachine_bundle_import_pre_commit',
-			static function () use ( &$fault_count ): void {
-				++$fault_count;
+		$fail_commit = static function ( string $query ) use ( &$fault_count ): string {
+			if ( 'COMMIT' === $query && 0 === $fault_count++ ) {
 				throw new \RuntimeException( 'simulated SQLite drop on commit' );
 			}
-		);
+			return $query;
+		};
+		add_filter( 'query', $fail_commit );
+		try {
+			$result = $this->bundler->import( $bundle, null, $this->owner_id );
+		} finally {
+			remove_filter( 'query', $fail_commit );
+		}
 
-		$result = $this->bundler->import( $bundle, null, $this->owner_id );
-
-		$this->assertSame( 1, $fault_count, 'Pre-commit hook fired once.' );
+		$this->assertSame( 1, $fault_count, 'The transaction attempted to commit once.' );
 		$this->assertFalse( $result['success'], 'Import surfaces failure instead of silent partial success.' );
 		$this->assertSame( 'install_post_claim_failure', $result['error_code'] ?? null );
 		$this->assertStringContainsString( 'simulated SQLite drop on commit', (string) ( $result['error'] ?? '' ) );
@@ -1026,11 +994,11 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertSame( $flow_ids_before, $flow_ids, 'Failed import leaves the flow row set unchanged.' );
 	}
 
-	public function test_legacy_file_maps_reject_unsafe_paths_before_mutation(): void {
+	public function test_file_maps_reject_unsafe_paths_before_mutation(): void {
 		$maps = array(
 			'agent'    => static function ( array &$bundle ): void { $bundle['files'] = array( '../escape.md' => 'x' ); },
 			'pipeline' => static function ( array &$bundle ): void { $bundle['pipelines'][0]['memory_file_contents'] = array( 'dir//file.md' => 'x' ); },
-			'flow'     => static function ( array &$bundle ): void { $bundle['flows'][0]['memory_file_contents'] = array( '/escape.md' => 'x' ); },
+			'flow'     => static function ( array &$bundle ): void { $bundle['flows'][0]['memory_file_contents'] = array( 'notes/../escape.md' => 'x' ); },
 		);
 
 		foreach ( $maps as $label => $mutate ) {
@@ -1045,8 +1013,8 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 	}
 
 	public function test_transaction_unavailable_fails_before_normal_import_mutates(): void {
-		$this->transaction_available_filter = static fn(): bool => false;
-		add_filter( 'datamachine_bundle_import_transaction_available', $this->transaction_available_filter, 10 );
+		$this->transaction_available_filter = static fn( string $query ): string => 'START TRANSACTION' === $query ? '' : $query;
+		add_filter( 'query', $this->transaction_available_filter, 10 );
 
 		$result = $this->bundler->import( $this->fixture_bundle( 'transaction-unavailable-agent' ), null, $this->owner_id );
 
@@ -1326,7 +1294,10 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$source_config = array(
 			'default_provider'        => 'openai',
 			'default_model'           => 'gpt-5.5',
-			'tool_policy'             => array( 'allow' => array( 'datamachine/search' ) ),
+			'tool_policy'        => array(
+				'mode'  => 'allow',
+				'tools' => array( 'datamachine/search' ),
+			),
 			'example_extension'       => array( 'graph' => array( 'enabled' => true ) ),
 			'example'                 => array(
 				'runtime_endpoints' => array( 'events' => array( 'url' => 'https://runtime.example.test' ) ),
@@ -1414,7 +1385,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertSame( 7, (int) ( $restored['site_scope'] ?? 0 ), 'Fresh restore preserves site scope.' );
 		$this->assertSame( 'openai', $restored_config['default_provider'] ?? null );
 		$this->assertSame( 'gpt-5.5', $restored_config['default_model'] ?? null );
-		$this->assertSame( array( 'datamachine/search' ), $restored_config['tool_policy']['allow'] ?? null );
+		$this->assertSame( array( 'datamachine/search' ), $restored_config['tool_policy']['tools'] ?? null );
 		$this->assertTrue( $restored_config['example_extension']['graph']['enabled'] ?? false );
 		$this->assertSame( 'https://runtime.example.test', $restored_config['example']['runtime_endpoints']['events']['url'] ?? null );
 		$this->assertSame( 'runtime:events', $restored_config['example']['auth_refs']['events'] ?? null );

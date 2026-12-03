@@ -37,7 +37,7 @@ class EventUpsertAbilities {
 			self::ABILITY_NAME,
 			array(
 				'label'               => __( 'Upsert Event', 'data-machine-events' ),
-				'description'         => __( 'Deterministically create or update a canonical event from a stable caller-supplied source identity.', 'data-machine-events' ),
+				'description'         => __( 'Deterministically create or update a canonical event from a stable caller-supplied source identity. For Instagram post links, call datamachine-socials/instagram-post-image (with `slide` for carousels) to read the flyer before asking the user for screenshots.', 'data-machine-events' ),
 				'category'            => AbilityCategories::EVENTS,
 				'input_schema'        => $this->getInputSchema(),
 				'output_schema'       => $this->getOutputSchema(),
@@ -316,6 +316,11 @@ class EventUpsertAbilities {
 						'ticketUrl'         => array(
 							'type'   => 'string',
 							'format' => 'uri',
+						),
+						'source_url'        => array(
+							'type'        => 'string',
+							'format'      => 'uri',
+							'description' => 'Public original listing URL, if known.',
 						),
 						'offerAvailability' => $string,
 						'validFrom'         => array(

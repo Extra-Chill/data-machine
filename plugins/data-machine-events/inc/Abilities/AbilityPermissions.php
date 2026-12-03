@@ -19,7 +19,7 @@
  *     to widen the trust pool for write operations.
  *   - `datamachine_events_read_capability` — default `edit_posts`.
  *     Same shape for read-only diagnostic abilities (scraper/handler
- *     tests, venue stats).
+ *     tests, venue stats, find-duplicate-event).
  *
  * @package DataMachineEvents\Abilities
  * @since 0.39.0
@@ -68,7 +68,7 @@ class AbilityPermissions {
 	 *
 	 * Used by read-only diagnostics that persist nothing (e.g.
 	 * test-event-scraper, test-ticketmaster, test-dice-fm,
-	 * venue-stats). Public read abilities stay on `__return_true`;
+	 * venue-stats, find-duplicate-event). Public read abilities stay on `__return_true`;
 	 * abilities that expose Data Machine pipeline metadata or delegate
 	 * to more tightly gated abilities keep their own gate.
 	 *

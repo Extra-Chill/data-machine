@@ -9,26 +9,21 @@
  * One-time flow runs stay as plain Action Scheduler single actions under
  * `datamachine_run_flow_once` — routines are recurring by definition.
  *
- * Identity contract (old → new):
- *  - hook `datamachine_run_flow_now`, args `[flow_id, null, generation]`,
- *    group `data-machine`  →  hook `wp_agent_routine_run_scheduled`,
- *    args `['routine_id' => 'flow-N']`, group `agents-api`.
+ * Identity contract: recurring wakes use hook `wp_agent_routine_run_scheduled`,
+ * args `['routine_id' => 'flow-N']`, group `agents-api`.
  *
  * `boot()` runs on every request that loads the full runtime: the routine
  * registry is in-memory by design, so persisted flows and schedules are
- * re-declared each boot. That stays cheap because the Agents API Action
- * Scheduler bridge's `register()` is itself idempotent — it only reaches
- * Action Scheduler when a routine's schedule (interval seconds / cron
- * expression) is missing or has actually changed; an unchanged routine is a
- * read-only no-op.
+ * re-declared each boot for scheduled wakes and the hourly repair. Agents API
+ * v0.17.0 compares the declaration to a persisted schedule record before
+ * touching Action Scheduler. Missing or changed records take the per-routine
+ * scheduling lock; hourly repair checks live coverage independently.
  *
  * First-run anchors: a system schedule may declare `first_run_callback` /
  * `first_run_arg` (e.g. `strtotime` / `'next thursday 15:00 UTC'`). The
- * Agents API routine contract has no first-run timestamp arg, so the anchor
- * is applied here, and only when the bridge has just minted a fresh chain
- * (first registration, re-enable, or recurrence change). An unchanged
- * routine is never re-anchored, so a relative anchor that drifts with the
- * clock never counts as a schedule change. See {@see anchor_first_run()}.
+ * resolved timestamp is passed as the routine's `first_run`; the backend
+ * applies it only when it starts a new chain, so a relative anchor that
+ * drifts with the clock never counts as a schedule change.
  *
  * @package DataMachine\Engine\Scheduling
  * @since   1.0.0
@@ -37,9 +32,7 @@
 namespace DataMachine\Engine\Scheduling;
 
 use AgentsAPI\AI\Routines\WP_Agent_Routine;
-use AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge;
 use AgentsAPI\AI\Routines\WP_Agent_Routine_Registry;
-use DataMachine\Api\Flows\FlowScheduleReconciliationLock;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Engine\Tasks\RecurringScheduleRegistry;
@@ -49,39 +42,14 @@ defined( 'ABSPATH' ) || exit;
 final class FlowRoutines {
 
 	/**
-	 * Action Scheduler hook the Agents API backend fires for routine wakes.
-	 */
-	public const ROUTINE_HOOK = 'wp_agent_routine_run_scheduled';
-
-	/**
-	 * Action Scheduler group the Agents API backend schedules under.
-	 */
-	public const ROUTINE_GROUP = 'agents-api';
-
-	/**
-	 * Legacy recurring hook; still a live execution path for queue
-	 * backpressure deferrals and straggler actions until one release after
-	 * this migration.
-	 *
-	 * TODO(3458): retire this hook's remaining uses one release after the
-	 * routines migration ships.
-	 */
-	public const LEGACY_HOOK = 'datamachine_run_flow_now';
-
-	/**
 	 * Action Scheduler hook for one-time (timestamp) flow runs.
 	 */
 	public const ONE_TIME_HOOK = 'datamachine_run_flow_once';
 
 	/**
-	 * Data Machine's own Action Scheduler group (legacy actions + one_time).
+	 * Action Scheduler group for one-time flow runs (Data Machine's own group).
 	 */
-	public const LEGACY_GROUP = GroupRegistrar::GROUP;
-
-	/**
-	 * Option marking the one-shot legacy-action migration as done.
-	 */
-	public const MIGRATED_OPTION = 'datamachine_routines_migrated_v1';
+	public const ONE_TIME_GROUP = GroupRegistrar::GROUP;
 
 	/**
 	 * Wake target for flow routines.
@@ -92,11 +60,6 @@ final class FlowRoutines {
 	 * Wake target for system-schedule routines.
 	 */
 	private const SYSTEM_DISPATCH_ABILITY = 'datamachine/dispatch-system-task';
-
-	/**
-	 * Upper bound for the direct Action Scheduler coverage query.
-	 */
-	private const MAX_COVERAGE_ROWS = 5000;
 
 	/**
 	 * Cached availability of the Agents API routines substrate.
@@ -316,6 +279,12 @@ final class FlowRoutines {
 				);
 			} else {
 				$result = WP_Agent_Routine_Registry::register( $routine_id, $args );
+				// An explicit sync can repair missing coverage immediately, even
+				// if registration trusted a matching persisted schedule record.
+				$backend = WP_Agent_Routine_Registry::backend();
+				if ( ! is_wp_error( $result ) && null !== $backend && ! self::routine_pending( $flow_id ) && ! $backend->repair( $result ) ) {
+					$result = new \WP_Error( 'schedule_failed', 'The recurring flow schedule could not be repaired.', array( 'status' => 503 ) );
+				}
 			}
 		}
 
@@ -396,29 +365,7 @@ final class FlowRoutines {
 	 * @param int $flow_id Flow ID.
 	 */
 	public static function next_run( int $flow_id ): ?string {
-		if ( $flow_id <= 0 || ! self::as_ready() ) {
-			return null;
-		}
-
-		$timestamp = as_next_scheduled_action(
-			self::ROUTINE_HOOK,
-			array( 'routine_id' => self::routine_id( $flow_id ) ),
-			self::ROUTINE_GROUP
-		);
-
-		if ( ! is_int( $timestamp ) || $timestamp <= 0 ) {
-			$timestamp = as_next_scheduled_action(
-				self::ONE_TIME_HOOK,
-				array( 'flow_id' => $flow_id ),
-				self::LEGACY_GROUP
-			);
-		}
-
-		if ( ! is_int( $timestamp ) || $timestamp <= 0 ) {
-			return null;
-		}
-
-		return gmdate( 'Y-m-d H:i:s', $timestamp );
+		return $flow_id > 0 ? self::next_runs( array( $flow_id ) )[ $flow_id ] : null;
 	}
 
 	/**
@@ -429,32 +376,62 @@ final class FlowRoutines {
 	 */
 	public static function next_runs( array $flow_ids ): array {
 		$result = array_fill_keys( array_map( 'intval', $flow_ids ), null );
-
-		if ( array() === $flow_ids || ! self::as_ready() ) {
+		if ( array() === $result ) {
 			return $result;
 		}
 
-		$direct = self::next_runs_direct( $result );
-		if ( null !== $direct ) {
-			return $direct;
-		}
-
-		// Portable fallback: exact-match lookups for the requested flows only.
+		$routine_runs = self::routine_next_runs( array_keys( $result ) );
 		foreach ( array_keys( $result ) as $flow_id ) {
-			$result[ $flow_id ] = self::next_run( $flow_id );
+			$timestamp = $routine_runs[ $flow_id ] ?? self::one_time_next_run( $flow_id );
+			if ( null !== $timestamp ) {
+				$result[ $flow_id ] = gmdate( 'Y-m-d H:i:s', $timestamp );
+			}
 		}
 
 		return $result;
 	}
 
 	/**
+	 * Next pending routine wake per flow, read through the routine backend.
+	 *
+	 * @param array<int, int> $flow_ids Flow IDs.
+	 * @return array<int, int|null> Flow ID → Unix timestamp, or null.
+	 */
+	private static function routine_next_runs( array $flow_ids ): array {
+		$backend = WP_Agent_Routine_Registry::backend();
+		$out     = array_fill_keys( $flow_ids, null );
+		if ( null === $backend || array() === $flow_ids ) {
+			return $out;
+		}
+
+		$routine_ids = array_combine( array_map( array( self::class, 'routine_id' ), $flow_ids ), $flow_ids );
+		foreach ( $backend->next_runs( array_keys( $routine_ids ) ) as $routine_id => $timestamp ) {
+			if ( isset( $routine_ids[ $routine_id ] ) ) {
+				$out[ $routine_ids[ $routine_id ] ] = $timestamp;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Next pending one-time run for a flow (Data Machine's own action).
+	 *
+	 * @param int $flow_id Flow ID.
+	 */
+	private static function one_time_next_run( int $flow_id ): ?int {
+		if ( ! self::as_ready() ) {
+			return null;
+		}
+
+		$timestamp = as_next_scheduled_action( self::ONE_TIME_HOOK, array( 'flow_id' => $flow_id ), self::ONE_TIME_GROUP );
+		return is_int( $timestamp ) && $timestamp > 0 ? $timestamp : null;
+	}
+
+	/**
 	 * Register every persisted flow and system schedule as a routine.
 	 *
-	 * Runs on `init` of every full-runtime request. Registration is cheap:
-	 * the Agents API Action Scheduler bridge's `register()` is itself
-	 * idempotent, so re-declaring an unchanged routine on every boot never
-	 * reaches Action Scheduler. Legacy Action Scheduler schedule conversion
-	 * is `wp datamachine flows migrate-legacy-schedules`, not boot.
+	 * Runs on `init` of every full-runtime request. Reads desired schedules
+	 * from the flow table; matching schedule records bypass Action Scheduler.
 	 *
 	 * Per-routine registration is isolated with its own try/catch (see
 	 * {@see register_routine_logged()}) so one bad routine does not stop the
@@ -499,8 +476,14 @@ final class FlowRoutines {
 				continue;
 			}
 
+			$routine_id = self::system_routine_id( $schedule_id );
 			if ( ! self::system_schedule_active( $schedule ) ) {
-				self::unregister_routine( self::system_routine_id( $schedule_id ) );
+				// Clear a previously minted schedule on disable, even if the
+				// registry is empty in this request. Without a generation, leave
+				// any stray action for the hourly pass instead of querying AS.
+				if ( is_wp_error( WP_Agent_Routine_Registry::unregister( $routine_id ) ) && null !== self::current_generation( $routine_id ) ) {
+					WP_Agent_Routine_Registry::backend()?->unregister( $routine_id );
+				}
 				continue;
 			}
 
@@ -509,19 +492,11 @@ final class FlowRoutines {
 				continue;
 			}
 
-			$routine_id = self::system_routine_id( $schedule_id );
-			$anchor     = isset( $args['interval'] ) ? self::system_first_run_anchor( $schedule ) : null;
-			$before     = null === $anchor ? null : self::current_generation( $routine_id );
-
-			$registered = self::register_routine_logged(
+			self::register_routine_logged(
 				$routine_id,
 				$args,
 				array( 'schedule_id' => $schedule_id )
 			);
-
-			if ( $registered && null !== $anchor ) {
-				self::anchor_first_run( $routine_id, (int) $args['interval'], $anchor, $before, $schedule_id );
-			}
 		}
 	}
 
@@ -580,97 +555,6 @@ final class FlowRoutines {
 	}
 
 	/**
-	 * Move a freshly minted routine chain's first run to its declared anchor.
-	 *
-	 * Runs only when registration just minted a new chain, i.e. the backend's
-	 * generation changed across the `register()` call. An unchanged routine
-	 * keeps its generation, so this is a read-only no-op on every ordinary
-	 * boot. That keeps a drifting relative anchor such as
-	 * `'next thursday 15:00 UTC'` from rescheduling the routine per request.
-	 *
-	 * The anchored recurring action is stored first, then the bridge's
-	 * provisional recurring action is cancelled. Action Scheduler ids only
-	 * increase, so the anchored action sits above the routine's generation
-	 * watermark and passes the bridge's fence. The bridge's pending-action
-	 * cache is refreshed afterwards so a later `register()` in the same
-	 * request sees the anchored chain as matching.
-	 *
-	 * @param string      $routine_id  Routine id.
-	 * @param int         $interval    Recurrence interval in seconds.
-	 * @param int         $anchor      First-run timestamp.
-	 * @param string|null $before      Generation observed before registration.
-	 * @param string      $schedule_id System schedule id (logging).
-	 */
-	private static function anchor_first_run( string $routine_id, int $interval, int $anchor, ?string $before, string $schedule_id ): void {
-		$backend = WP_Agent_Routine_Registry::backend();
-		if ( ! $backend instanceof WP_Agent_Routine_Action_Scheduler_Bridge || ! function_exists( 'as_schedule_recurring_action' ) ) {
-			return;
-		}
-
-		$after = $backend->current_generation( $routine_id );
-		if ( null === $after || $after === $before ) {
-			return; // Unchanged chain: never re-anchor.
-		}
-
-		$provisional = array();
-		foreach ( $backend->pending_by_routine()[ $routine_id ] ?? array() as $action_id ) {
-			if ( self::is_recurring_action( (int) $action_id ) ) {
-				$provisional[] = (int) $action_id;
-			}
-		}
-
-		$anchored_id = (int) as_schedule_recurring_action(
-			$anchor,
-			$interval,
-			WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK,
-			array( 'routine_id' => $routine_id ),
-			WP_Agent_Routine_Action_Scheduler_Bridge::GROUP
-		);
-		if ( $anchored_id <= 0 ) {
-			return; // Keep the provisional chain rather than leave none.
-		}
-
-		foreach ( $provisional as $action_id ) {
-			if ( $action_id !== $anchored_id ) {
-				$backend->cancel( $action_id );
-			}
-		}
-
-		// Refresh the bridge's request-scoped pending cache.
-		$backend->pending_by_routine();
-
-		do_action(
-			'datamachine_log',
-			'info',
-			'Anchored system routine first run',
-			array(
-				'schedule_id' => $schedule_id,
-				'routine_id'  => $routine_id,
-				'first_run'   => gmdate( 'c', $anchor ),
-				'interval'    => $interval,
-			)
-		);
-	}
-
-	/**
-	 * Whether a stored Action Scheduler action has a recurring schedule.
-	 *
-	 * @param int $action_id Action id.
-	 */
-	private static function is_recurring_action( int $action_id ): bool {
-		if ( $action_id <= 0 || ! class_exists( '\ActionScheduler_Store' ) ) {
-			return false;
-		}
-
-		try {
-			return \ActionScheduler_Store::instance()->fetch_action( (string) $action_id )->get_schedule()->is_recurring();
-		} catch ( \Throwable $error ) {
-			unset( $error );
-			return false;
-		}
-	}
-
-	/**
 	 * Register one routine and log any registration error or thrown exception.
 	 *
 	 * Never lets a thrown exception escape: one routine's registration
@@ -724,17 +608,9 @@ final class FlowRoutines {
 	 * Reconcile the routine registry against the scheduling backend.
 	 *
 	 * Repairs missing routine coverage and cancels orphaned routine actions.
-	 * Boot registration is forced first so the registry is never empty when
-	 * the reconcile algorithm runs — an empty registry would classify every
-	 * pending routine action as an orphan.
-	 *
-	 * A DM-owned reconcile guard ({@see FlowScheduleReconciliationLock}) is
-	 * acquired BEFORE `boot()` runs. Under contention this makes a losing
-	 * caller's cost one option read: it never re-registers the full routine
-	 * set. Extra-Chill/data-machine#3492 was caused by the opposite order —
-	 * `boot()` ran first and only the (much cheaper) registry-level reconcile
-	 * step was guarded, so every concurrent request paid the full boot()
-	 * cost before finding out someone else already held the lock.
+	 * Declare the current schedules before handing off to Agents API so the
+	 * backend does not mistake valid chains for orphans. The substrate
+	 * serializes apply-mode reconciliation; dry runs do not take its lock.
 	 *
 	 * @param bool $apply Repair missing coverage when true; dry-run otherwise.
 	 * @return array<string, mixed> Reconciliation report. A caller that lost
@@ -756,8 +632,11 @@ final class FlowRoutines {
 			);
 		}
 
-		$lock_token = FlowScheduleReconciliationLock::acquire();
-		if ( is_wp_error( $lock_token ) ) {
+		self::boot();
+		$report = WP_Agent_Routine_Registry::reconcile( array( 'dry_run' => ! $apply ) );
+
+		// Keep the ability/CLI report contract without acquiring a second lock.
+		if ( isset( $report['errors']['_lock'] ) ) {
 			return array(
 				'success' => true,
 				'applied' => $apply,
@@ -768,14 +647,6 @@ final class FlowRoutines {
 				'removed' => 0,
 				'errors'  => array(),
 			);
-		}
-
-		try {
-			self::boot();
-
-			$report = WP_Agent_Routine_Registry::reconcile( array( 'dry_run' => ! $apply ) );
-		} finally {
-			FlowScheduleReconciliationLock::release( $lock_token );
 		}
 
 		$enqueued = $report['enqueued'];
@@ -795,116 +666,6 @@ final class FlowRoutines {
 			),
 			'errors'      => $errors,
 		);
-	}
-
-	/**
-	 * Build the migration/cancellation plan for legacy generated actions.
-	 *
-	 * Legacy recurring chains live under `datamachine_run_flow_now` with the
-	 * generated three-element args shape `[flow_id, null, {generation}]`.
-	 * Single-argument actions (queue backpressure deferrals) are never
-	 * touched — they are transient execution ticks, not recurring chains.
-	 *
-	 * @param bool $dry_run Report the plan without cancelling anything.
-	 * @return array<string, mixed> Per-flow plan.
-	 */
-	public static function migrate_legacy_schedules( bool $dry_run = false ): array {
-		$plan = array(
-			'dry_run'           => $dry_run,
-			'legacy_actions'    => 0,
-			'cancelled'         => 0,
-			'flows'             => array(),
-			'details_truncated' => false,
-			'errors'            => array(),
-		);
-
-		if ( ! function_exists( 'as_get_scheduled_actions' ) || ! class_exists( '\ActionScheduler_Store' ) ) {
-			$plan['errors']['_action_scheduler'] = 'Action Scheduler is unavailable.';
-			return $plan;
-		}
-
-		$ids = as_get_scheduled_actions(
-			array(
-				'hook'     => self::LEGACY_HOOK,
-				'group'    => self::LEGACY_GROUP,
-				'status'   => \ActionScheduler_Store::STATUS_PENDING,
-				'per_page' => -1,
-			),
-			'ids'
-		);
-
-		$by_flow = array();
-		foreach ( $ids as $id ) {
-			$action_id = (int) $id;
-			if ( $action_id <= 0 ) {
-				continue;
-			}
-
-			try {
-				$action = \ActionScheduler_Store::instance()->fetch_action( (string) $action_id );
-			} catch ( \Throwable $error ) {
-				unset( $error );
-				continue;
-			}
-
-			$args    = $action->get_args();
-			$flow_id = isset( $args[0] ) ? (int) $args[0] : 0;
-
-			if ( $flow_id <= 0 || ! isset( $args[2] ) || ! is_array( $args[2] ) ) {
-				// Not a generated recurring chain (e.g. a backpressure
-				// deferral tick with args `[flow_id]`): leave it alone.
-				continue;
-			}
-
-			$by_flow[ $flow_id ][] = $action_id;
-		}
-
-		$plan['legacy_actions'] = array_sum( array_map( 'count', $by_flow ) );
-
-		foreach ( $by_flow as $flow_id => $action_ids ) {
-			$entry = array(
-				'flow_id'           => $flow_id,
-				'routine_id'        => self::routine_id( $flow_id ),
-				'legacy_action_ids' => $action_ids,
-				'cancelled'         => false,
-			);
-
-			if ( ! $dry_run ) {
-				foreach ( $action_ids as $action_id ) {
-					try {
-						\ActionScheduler_Store::instance()->cancel_action( (string) $action_id );
-						++$plan['cancelled'];
-					} catch ( \Throwable $error ) {
-						unset( $error );
-						$plan['errors'][ 'action_' . $action_id ] = 'Failed to cancel the legacy action.';
-					}
-				}
-
-				$entry['cancelled'] = count( $action_ids ) === count(
-					array_filter( $action_ids, static fn( $id ) => ! in_array( 'action_' . $id, array_keys( $plan['errors'] ), true ) )
-				);
-			}
-
-			if ( count( $plan['flows'] ) < 2000 ) {
-				$plan['flows'][] = $entry;
-			} else {
-				$plan['details_truncated'] = true;
-			}
-		}
-
-		if ( ! $dry_run && array() === $plan['errors'] ) {
-			update_option(
-				self::MIGRATED_OPTION,
-				array(
-					'migrated_at'    => time(),
-					'legacy_actions' => $plan['legacy_actions'],
-					'flows'          => count( $plan['flows'] ),
-				),
-				false
-			);
-		}
-
-		return $plan;
 	}
 
 	/**
@@ -1095,11 +856,16 @@ final class FlowRoutines {
 		}
 
 		$args['interval'] = $seconds;
+		$first_run        = self::system_first_run_anchor( $schedule );
+		if ( null !== $first_run ) {
+			$args['first_run'] = $first_run;
+		}
 		return $args;
 	}
 
 	/**
-	 * Unregister a routine, tolerating not-registered.
+	 * Unregister a flow routine, clearing its backend record even if it is
+	 * not declared in the current request.
 	 *
 	 * @param string $routine_id Routine id.
 	 */
@@ -1108,8 +874,9 @@ final class FlowRoutines {
 			return;
 		}
 
-		$result = WP_Agent_Routine_Registry::unregister( $routine_id );
-		unset( $result );
+		if ( is_wp_error( WP_Agent_Routine_Registry::unregister( $routine_id ) ) ) {
+			WP_Agent_Routine_Registry::backend()?->unregister( $routine_id );
+		}
 	}
 
 	/**
@@ -1122,7 +889,7 @@ final class FlowRoutines {
 			return;
 		}
 
-		as_unschedule_all_actions( self::ONE_TIME_HOOK, array( 'flow_id' => $flow_id ), self::LEGACY_GROUP );
+		as_unschedule_all_actions( self::ONE_TIME_HOOK, array( 'flow_id' => $flow_id ), self::ONE_TIME_GROUP );
 	}
 
 	/**
@@ -1180,7 +947,7 @@ final class FlowRoutines {
 			$timestamp,
 			self::ONE_TIME_HOOK,
 			array( 'flow_id' => $flow_id ),
-			self::LEGACY_GROUP
+			self::ONE_TIME_GROUP
 		);
 		if ( ! $action_id ) {
 			return new \WP_Error( 'schedule_failed', 'The one-time run could not be scheduled.', array(
@@ -1260,27 +1027,7 @@ final class FlowRoutines {
 	 * @param int $flow_id Flow ID.
 	 */
 	private static function has_live_coverage( int $flow_id ): bool {
-		if ( ! self::as_ready() ) {
-			return false;
-		}
-
-		$routine = as_next_scheduled_action(
-			self::ROUTINE_HOOK,
-			array( 'routine_id' => self::routine_id( $flow_id ) ),
-			self::ROUTINE_GROUP
-		);
-
-		if ( is_int( $routine ) && $routine > 0 ) {
-			return true;
-		}
-
-		$one_time = as_next_scheduled_action(
-			self::ONE_TIME_HOOK,
-			array( 'flow_id' => $flow_id ),
-			self::LEGACY_GROUP
-		);
-
-		return is_int( $one_time ) && $one_time > 0;
+		return self::routine_pending( $flow_id ) || null !== self::one_time_next_run( $flow_id );
 	}
 
 	/**
@@ -1289,17 +1036,7 @@ final class FlowRoutines {
 	 * @param int $flow_id Flow ID.
 	 */
 	private static function routine_pending( int $flow_id ): bool {
-		if ( ! self::as_ready() ) {
-			return false;
-		}
-
-		$timestamp = as_next_scheduled_action(
-			self::ROUTINE_HOOK,
-			array( 'routine_id' => self::routine_id( $flow_id ) ),
-			self::ROUTINE_GROUP
-		);
-
-		return is_int( $timestamp ) && $timestamp > 0;
+		return null !== self::routine_next_runs( array( $flow_id ) )[ $flow_id ];
 	}
 
 	/**
@@ -1354,68 +1091,5 @@ final class FlowRoutines {
 		}
 
 		return false;
-	}
-
-	/**
-	 * Direct single-query next-run resolution over Action Scheduler tables.
-	 *
-	 * @param array<int, string|null> $result Result accumulator keyed by flow id.
-	 * @return array<int, string|null>|null Null when the direct path is unavailable.
-	 */
-	private static function next_runs_direct( array $result ): ?array {
-		global $wpdb;
-		/** @var \wpdb $wpdb */
-
-		if ( ! class_exists( '\ActionScheduler' ) || ! class_exists( '\ActionScheduler_DBStore' ) ) {
-			return null;
-		}
-
-		$store = \ActionScheduler::store();
-		if ( ! is_object( $store ) || 'ActionScheduler_DBStore' !== get_class( $store ) ) {
-			return null;
-		}
-
-		if ( empty( $wpdb->actionscheduler_actions ) || empty( $wpdb->actionscheduler_groups ) ) {
-			return null;
-		}
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- One bounded bulk read of Action Scheduler-owned tables for the list path.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT a.scheduled_date_gmt, a.args, a.extended_args
-				FROM %i a
-				INNER JOIN %i g ON g.group_id = a.group_id
-				WHERE a.hook = %s AND g.slug = %s AND a.status = %s
-				ORDER BY a.scheduled_date_gmt ASC LIMIT %d',
-				$wpdb->actionscheduler_actions,
-				$wpdb->actionscheduler_groups,
-				self::ROUTINE_HOOK,
-				self::ROUTINE_GROUP,
-				\ActionScheduler_Store::STATUS_PENDING,
-				self::MAX_COVERAGE_ROWS
-			),
-			ARRAY_A
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
-
-		if ( ! is_array( $rows ) ) {
-			return null;
-		}
-
-		foreach ( $rows as $row ) {
-			$args       = json_decode( (string) ( ! empty( $row['extended_args'] ) ? $row['extended_args'] : $row['args'] ), true );
-			$routine_id = is_array( $args ) && isset( $args['routine_id'] ) && is_string( $args['routine_id'] )
-				? $args['routine_id']
-				: '';
-			$flow_id    = self::flow_id_from_routine_id( $routine_id );
-
-			if ( $flow_id <= 0 || ! array_key_exists( $flow_id, $result ) || null !== $result[ $flow_id ] ) {
-				continue;
-			}
-
-			$result[ $flow_id ] = (string) ( $row['scheduled_date_gmt'] ?? '' );
-		}
-
-		return $result;
 	}
 }

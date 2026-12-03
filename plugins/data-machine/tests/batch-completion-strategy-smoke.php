@@ -101,7 +101,7 @@ datamachine_strategy_assert(
 	'pipeline parent still waits for children to finish, all children to be scheduled, and the worklist fence'
 );
 datamachine_strategy_assert(
-	str_contains( $pipeline_batch, '$jobs_db->complete_job( (int) $parent_job_id, $parent_status );' ),
+	str_contains( $pipeline_batch, '$jobs_db->complete_job( $parent_job_id, $parent_status )' ),
 	'pipeline parent status is still completed from child aggregation'
 );
 
@@ -131,6 +131,6 @@ datamachine_strategy_assert(
 	'getBatchStatus exposes completion_strategy from engine_data'
 );
 datamachine_strategy_assert( $chunks_strategy === build_task_batch_status_strategy( $metadata ), 'status helper resolves stored strategy' );
-datamachine_strategy_assert( '' === build_task_batch_status_strategy( array() ), 'missing legacy strategy resolves to empty string' );
+datamachine_strategy_assert( '' === build_task_batch_status_strategy( array() ), 'missing strategy resolves to empty string' );
 
 echo "\n=== batch-completion-strategy-smoke: ALL PASS ===\n";

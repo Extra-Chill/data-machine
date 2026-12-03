@@ -109,19 +109,6 @@ class DailyMemory implements DailyMemoryStorage {
 	}
 
 	/**
-	 * Get today's file path.
-	 *
-	 * @return string Full file path for today.
-	 */
-	public function get_today_path(): string {
-		return $this->get_file_path(
-			gmdate( 'Y' ),
-			gmdate( 'm' ),
-			gmdate( 'd' )
-		);
-	}
-
-	/**
 	 * Build the relative filename within the agent layer for a given date.
 	 *
 	 * @since next
@@ -341,19 +328,6 @@ class DailyMemory implements DailyMemoryStorage {
 		return array(
 			'success' => true,
 			'months'  => $months,
-		);
-	}
-
-	/**
-	 * List months that have daily memory files.
-	 *
-	 * @return array{success: bool, months: string[]}
-	 */
-	public function list_months(): array {
-		$result = $this->list_all();
-		return array(
-			'success' => true,
-			'months'  => array_keys( $result['months'] ),
 		);
 	}
 

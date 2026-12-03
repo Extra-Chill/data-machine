@@ -3,10 +3,10 @@
  * Plugin Name:     Data Machine
  * Plugin URI:      https://wordpress.org/plugins/data-machine/
  * Description:     AI-powered WordPress operations engine: persistent agent memory, autonomous pipelines and flows, email I/O, and a full WP-CLI control surface over the WordPress Abilities API.
- * Version:           0.207.0
+ * Version:           0.222.2
  * Requires at least: 7.0
- * Requires PHP:     8.2
- * Author:          Chris Huber, extrachill
+ * Requires PHP:     8.3
+ * Author:          Chris Huber
  * Author URI:      https://chubes.net
  * License:         GPL v2 or later
  * License URI:     https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,7 +17,7 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-define( 'DATAMACHINE_VERSION', '0.207.0' );
+define( 'DATAMACHINE_VERSION', '0.222.2' );
 
 define( 'DATAMACHINE_PATH', plugin_dir_path( __FILE__ ) );
 define( 'DATAMACHINE_URL', plugin_dir_url( __FILE__ ) );
@@ -44,50 +44,41 @@ function datamachine_read_agents_api_plugin_version( string $plugin_file ): ?str
 }
 
 /**
- * Load bundled Agents API unless another copy is already active.
- *
- * @return array{loaded:string,bundled_version:?string,active_version:?string,active_file:?string,warning:?string}
+ * Register the bundle and record the active copy after Agents API selects it.
  */
-function datamachine_load_bundled_agents_api(): array {
-	$bundled_file    = __DIR__ . '/vendor/wordpress/agents-api/agents-api.php';
-	$bundled_version = datamachine_read_agents_api_plugin_version( $bundled_file );
+function datamachine_load_bundled_agents_api(): void {
+	$bundled_file = __DIR__ . '/vendor/wordpress/agents-api/agents-api.php';
+	require_once $bundled_file;
 
-	if ( defined( 'AGENTS_API_LOADED' ) ) {
-		$active_file    = defined( 'AGENTS_API_PLUGIN_FILE' ) ? (string) constant( 'AGENTS_API_PLUGIN_FILE' ) : null;
-		$active_version = defined( 'AGENTS_API_VERSION' ) ? (string) constant( 'AGENTS_API_VERSION' ) : null;
-		if ( null === $active_version && null !== $active_file ) {
-			$active_version = datamachine_read_agents_api_plugin_version( $active_file );
-		}
+	$record_load_state = static function () use ( $bundled_file ): void {
+		global $datamachine_agents_api_load_state;
 
-		$warning = null;
-		if ( null !== $bundled_version && null !== $active_version && $bundled_version !== $active_version ) {
+		$bundled_version = datamachine_read_agents_api_plugin_version( $bundled_file );
+		$active_version  = AGENTS_API_VERSION;
+		$active_file     = AGENTS_API_PLUGIN_FILE;
+		$warning         = null;
+		if ( null !== $bundled_version && $bundled_version !== $active_version ) {
 			$warning = sprintf(
-				'Data Machine is using an already-loaded Agents API version %1$s instead of its bundled version %2$s. Deactivate the standalone Agents API plugin or align versions to avoid runtime substrate skew.',
+				'Data Machine is using Agents API %1$s instead of its bundled version %2$s. Align the installed copies to avoid runtime substrate skew.',
 				$active_version,
 				$bundled_version
 			);
 		}
 
-		return array(
-			'loaded'          => 'external',
+		$datamachine_agents_api_load_state = array(
+			'loaded'          => realpath( $bundled_file ) === realpath( $active_file ) ? 'bundled' : 'external',
 			'bundled_version' => $bundled_version,
 			'active_version'  => $active_version,
 			'active_file'     => $active_file,
 			'warning'         => $warning,
 		);
+	};
+
+	if ( did_action( 'agents_api_loaded' ) ) {
+		$record_load_state();
+	} else {
+		add_action( 'agents_api_loaded', $record_load_state );
 	}
-
-	require_once $bundled_file;
-
-	return array(
-		'loaded'          => 'bundled',
-		'bundled_version' => $bundled_version,
-		'active_version'  => $bundled_version,
-		'active_file'     => defined( 'AGENTS_API_PLUGIN_FILE' )
-			? (string) constant( 'AGENTS_API_PLUGIN_FILE' )
-			: $bundled_file,
-		'warning'         => null,
-	);
 }
 
 /**
@@ -118,7 +109,7 @@ function datamachine_log_agents_api_load_warning(): void {
 
 require_once __DIR__ . '/vendor/autoload.php';
 require_once __DIR__ . '/inc/Engine/AI/conversation-loop.php';
-$datamachine_agents_api_load_state = datamachine_load_bundled_agents_api();
+datamachine_load_bundled_agents_api();
 
 \DataMachine\Core\Bootstrap\CliServiceProvider::register();
 
@@ -130,7 +121,6 @@ require_once __DIR__ . '/inc/bootstrap.php';
  * Registration ownership map for source-level compatibility checks:
  * AbilityServiceProvider: InspectRequestAbility.php,
  * new \DataMachine\Abilities\AI\InspectRequestAbility(),
- * new \DataMachine\Engine\AI\Actions\ResolvePendingActionAbility(),
  * PendingActionObservers::register, WordPressActionDispatchObserver,
  * new \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility().
  * RuntimeServiceProvider: AuthRefHandlerConfig::register().
@@ -166,7 +156,7 @@ function datamachine_request_full_runtime( string $reason = '' ): void {
 function datamachine_activate_full_runtime( string $reason = '' ): void {
 	datamachine_request_full_runtime( $reason );
 
-	if ( did_action( 'plugins_loaded' ) ) {
+	if ( did_action( 'agents_api_loaded' ) ) {
 		\DataMachine\Core\Bootstrap\RuntimeServiceProvider::register();
 	}
 }
@@ -187,7 +177,7 @@ function datamachine_should_load_full_runtime(): bool {
 
 \DataMachine\Core\Bootstrap\ActivationServiceProvider::register_defaults_hook( __FILE__ );
 
-if ( did_action( 'plugins_loaded' ) ) {
+if ( did_action( 'agents_api_loaded' ) ) {
 	\DataMachine\Core\Bootstrap\RuntimeServiceProvider::register();
 } else {
 	// @phpstan-ignore-next-line WordPress stubs in CI omit the optional priority argument.
@@ -423,5 +413,4 @@ function datamachine_resolve_system_agent_context(): array {
 require_once __DIR__ . '/inc/setup/scaffolding.php';
 require_once __DIR__ . '/inc/setup/site-md.php';
 require_once __DIR__ . '/inc/setup/agents-md.php';
-require_once __DIR__ . '/inc/setup/flow-schedules.php';
 require_once __DIR__ . '/inc/setup/schema.php';

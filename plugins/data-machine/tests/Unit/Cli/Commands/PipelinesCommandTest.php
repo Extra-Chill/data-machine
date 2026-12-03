@@ -44,13 +44,13 @@ class PipelinesCommandTest extends TestCase {
 	}
 
 	/**
-	 * Test that the command class has the updatePipeline method.
+	 * Test that every subcommand is a public native WP-CLI method.
 	 */
-	public function test_has_update_pipeline_method(): void {
-		$this->assertTrue(
-			method_exists( PipelinesCommand::class, 'updatePipeline' ),
-			'PipelinesCommand should have updatePipeline method'
-		);
+	public function test_subcommands_are_public_methods(): void {
+		foreach ( array( 'list_pipelines', 'get', 'run_sync', 'create', 'update', 'memory_files', 'delete', 'reassign', 'orphans' ) as $name ) {
+			$this->assertTrue( ( new ReflectionMethod( PipelinesCommand::class, $name ) )->isPublic(), $name );
+		}
+		$this->assertFalse( method_exists( PipelinesCommand::class, '__invoke' ) );
 	}
 
 	/**

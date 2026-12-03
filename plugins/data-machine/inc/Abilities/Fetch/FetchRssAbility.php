@@ -111,16 +111,6 @@ class FetchRssAbility {
 	 * @return array Result with fetched data or error.
 	 */
 	public function execute( array $input ): array|\WP_Error {
-		return $this->execute_legacy( $input );
-	}
-
-	/**
-	 * Execute the existing RSS fetch implementation.
-	 *
-	 * @param array $input Input parameters.
-	 * @return array|\WP_Error Result with fetched data or error.
-	 */
-	private function execute_legacy( array $input ): array|\WP_Error {
 		$logs   = array();
 		$config = $this->normalizeConfig( $input );
 

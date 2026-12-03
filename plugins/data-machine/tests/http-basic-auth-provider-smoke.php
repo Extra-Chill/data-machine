@@ -168,36 +168,24 @@ if ( is_wp_error( $provider->resolve_auth_ref( 'logstash' ) ) ) {
 	$fail( 'deleting one account removed another' );
 }
 
-// An install configured before multi-account support stores a flat credential. It must keep
-// resolving without a migration step, otherwise upgrading silently breaks live auth refs.
-$legacy_provider = new HttpBasicAuthProvider();
+// Only the `accounts` map is read; a flat top-level credential is not an account.
+$flat_provider = new HttpBasicAuthProvider();
 $GLOBALS['datamachine_http_basic_options']['datamachine_auth_data']['http_basic']['config'] = array(
-	'account'   => 'legacy',
-	'username'  => 'olduser',
-	'password'  => 'legacy-password',
-	'proxy_url' => 'socks5://127.0.0.1:9999',
+	'account'  => 'flat',
+	'username' => 'olduser',
+	'password' => 'flat-password',
 );
-$legacy = $legacy_provider->resolve_auth_ref( 'legacy' );
-if ( is_wp_error( $legacy ) || 'olduser' !== ( $legacy['auth']['username'] ?? '' ) || 'legacy-password' !== ( $legacy['auth']['password'] ?? '' ) ) {
-	$fail( 'pre-multi-account credential stopped resolving' );
-}
-if ( 'socks5://127.0.0.1:9999' !== ( $legacy['proxy_url'] ?? '' ) ) {
-	$fail( 'pre-multi-account proxy stopped resolving' );
-}
-if ( array( 'legacy' ) !== $legacy_provider->get_account_names() ) {
-	$fail( 'pre-multi-account credential was not listed' );
-}
-if ( ! $legacy_provider->is_authenticated() ) {
-	$fail( 'pre-multi-account credential did not read as authenticated' );
+if ( ! is_wp_error( $flat_provider->resolve_auth_ref( 'flat' ) ) || array() !== $flat_provider->get_account_names() ) {
+	$fail( 'a flat top-level credential resolved as an account' );
 }
 
-// Adding an account alongside a legacy credential must carry the legacy one forward.
-$legacy_provider->save_config( array( 'account' => 'added', 'username' => 'u2', 'password' => 'p2' ) );
-if ( is_wp_error( $legacy_provider->resolve_auth_ref( 'legacy' ) ) ) {
-	$fail( 'adding an account dropped the migrated legacy credential' );
-}
-if ( 'legacy-password' !== ( $legacy_provider->resolve_auth_ref( 'legacy' )['auth']['password'] ?? '' ) ) {
-	$fail( 'migrated legacy credential lost its password' );
+// A plaintext password inside the account map fails closed instead of passing through.
+$GLOBALS['datamachine_http_basic_options']['datamachine_auth_data']['http_basic']['config'] = array(
+	'accounts' => array( 'plain' => array( 'username' => 'u', 'password' => 'not-encrypted' ) ),
+);
+$plain = $flat_provider->resolve_auth_ref( 'plain' );
+if ( ! is_wp_error( $plain ) || 'datamachine_auth_decrypt_failed' !== $plain->get_error_code() ) {
+	$fail( 'a plaintext stored password did not fail closed' );
 }
 
 $empty = new HttpBasicAuthProvider();

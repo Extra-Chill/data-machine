@@ -88,25 +88,19 @@ class PageSpeedAbility {
 		\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( $register_callback );
 	}
 
-	public static function run_audit( array $input ): array {
+	public static function run_audit( array $input ): array|\WP_Error {
 		$action = sanitize_text_field( $input['action'] ?? '' );
 
 		$valid_actions = array( 'analyze', 'performance', 'opportunities' );
 		if ( empty( $action ) || ! in_array( $action, $valid_actions, true ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid action. Must be one of: ' . implode( ', ', $valid_actions ),
-			);
+			return new \WP_Error( 'pagespeed_invalid_action', 'Invalid action. Must be one of: ' . implode( ', ', $valid_actions ), array( 'status' => 400 ) );
 		}
 
 		$url      = ! empty( $input['url'] ) ? esc_url_raw( $input['url'] ) : home_url( '/' );
 		$strategy = ! empty( $input['strategy'] ) ? sanitize_text_field( $input['strategy'] ) : 'mobile';
 
 		if ( ! in_array( $strategy, self::STRATEGIES, true ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Invalid strategy. Must be mobile or desktop.',
-			);
+			return new \WP_Error( 'pagespeed_invalid_strategy', 'Invalid strategy. Must be mobile or desktop.', array( 'status' => 400 ) );
 		}
 
 		$config     = self::get_config();
@@ -149,34 +143,22 @@ class PageSpeedAbility {
 					: 'PageSpeed API rate limit exceeded. Configure a Google API key in Data Machine settings (Tools -> PageSpeed) for higher limits. Get a free key at https://console.cloud.google.com/apis/credentials (enable PageSpeed Insights API).';
 			}
 
-			return array(
-				'success' => false,
-				'error'   => $error_msg,
-			);
+			return new \WP_Error( 'pagespeed_request_failed', $error_msg, array( 'status' => 502 ) );
 		}
 
 		$data = json_decode( $result['data'], true );
 		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return array(
-				'success' => false,
-				'error'   => 'Failed to parse PageSpeed Insights API response.',
-			);
+			return new \WP_Error( 'pagespeed_invalid_response', 'Failed to parse PageSpeed Insights API response.', array( 'status' => 502 ) );
 		}
 
 		if ( ! empty( $data['error'] ) ) {
 			$error_message = $data['error']['message'] ?? 'Unknown API error';
-			return array(
-				'success' => false,
-				'error'   => 'PageSpeed API error: ' . $error_message,
-			);
+			return new \WP_Error( 'pagespeed_api_error', 'PageSpeed API error: ' . $error_message, array( 'status' => 502 ) );
 		}
 
 		$lighthouse = $data['lighthouseResult'] ?? array();
 		if ( empty( $lighthouse ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'No Lighthouse results returned.',
-			);
+			return new \WP_Error( 'pagespeed_lighthouse_results_missing', 'No Lighthouse results returned.', array( 'status' => 502 ) );
 		}
 
 		if ( 'analyze' === $action ) {

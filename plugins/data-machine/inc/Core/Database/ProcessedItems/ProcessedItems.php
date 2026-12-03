@@ -246,7 +246,6 @@ class ProcessedItems extends BaseRepository {
 		return count( $persisted ) === count( self::disposition_claims( $container ) );
 	}
 
-
 	/**
 	 * Checks if a specific item has already been processed for a given flow step and source type.
 	 *
@@ -597,20 +596,6 @@ class ProcessedItems extends BaseRepository {
 	}
 
 	/**
-	 * Atomically claim a source item for in-flight processing.
-	 *
-	 * @param string $flow_step_id     Flow step ID.
-	 * @param string $source_type      Source type.
-	 * @param string $item_identifier  Unique item identifier.
-	 * @param int    $job_id           Job creating the claim.
-	 * @param int    $ttl_seconds      Claim TTL in seconds.
-	 * @return bool True when this caller owns the claim; false when already processed or actively claimed.
-	 */
-	public function claim_item( string $flow_step_id, string $source_type, string $item_identifier, int $job_id, int $ttl_seconds = self::DEFAULT_CLAIM_TTL_SECONDS ): bool {
-		return false !== $this->claim_item_owned( $flow_step_id, $source_type, $item_identifier, $job_id, $ttl_seconds );
-	}
-
-	/**
 	 * Atomically claim a source identity and return its ownership token.
 	 *
 	 * The first argument is an identity scope. Existing callers use their flow
@@ -804,43 +789,6 @@ class ProcessedItems extends BaseRepository {
 
 		// A renewal in the same second may be a no-op after the ownership lock.
 		return false !== $updated;
-	}
-
-	/**
-	 * Complete a descriptor-less claim while the completing job still owns it.
-	 *
-	 * Reacquisition replaces job_id, so a stale legacy completion cannot mutate
-	 * a token-owned replacement generation.
-	 *
-	 * @param string $flow_step_id    Flow step identity scope.
-	 * @param string $source_type     Source type.
-	 * @param string $item_identifier Unique item identifier.
-	 * @param int    $job_id          Completing legacy job ID.
-	 * @return int|false Number of completed claims, or false on error.
-	 */
-	public function complete_claim_for_job( string $flow_step_id, string $source_type, string $item_identifier, int $job_id ): int|false {
-		if ( 1 > $job_id ) {
-			return false;
-		}
-
-		$now = current_time( 'mysql', true );
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Table identifier uses %i; all values use typed placeholders.
-		$query = $this->wpdb->prepare(
-			'UPDATE %i SET status = %s, processed_timestamp = %s, claim_expires_at = NULL, claim_token = NULL WHERE flow_step_id = %s AND source_type = %s AND item_identifier = %s AND job_id = %d AND status = %s',
-			$this->table_name,
-			self::STATUS_PROCESSED,
-			$now,
-			$flow_step_id,
-			$source_type,
-			$item_identifier,
-			$job_id,
-			self::STATUS_CLAIMED
-		);
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Dynamic identifier is prepared with %i; every value uses a typed placeholder.
-		$result = $this->wpdb->query( $query );
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
-		return $result;
 	}
 
 	/**
@@ -1048,26 +996,6 @@ class ProcessedItems extends BaseRepository {
 	}
 
 	/**
-	 * Release an in-flight claim so failed downstream work can retry later.
-	 *
-	 * @param string $flow_step_id    Flow step ID.
-	 * @param string $source_type     Source type.
-	 * @param string $item_identifier Unique item identifier.
-	 * @return int|false Number of rows released, or false on error.
-	 */
-	public function release_claim( string $flow_step_id, string $source_type, string $item_identifier ): int|false {
-		return $this->release_claimed_rows(
-			array(
-				'flow_step_id'    => $flow_step_id,
-				'source_type'     => $source_type,
-				'item_identifier' => $item_identifier,
-				'status'          => self::STATUS_CLAIMED,
-			),
-			array( '%s', '%s', '%s', '%s' )
-		);
-	}
-
-	/**
 	 * Release all in-flight claims owned by a job.
 	 *
 	 * @param int $job_id Job ID.
@@ -1084,10 +1012,7 @@ class ProcessedItems extends BaseRepository {
 	}
 
 	/**
-	 * Delete expired legacy claims that have no ownership generation.
-	 *
-	 * Token-owned rows remain available for either completion by the current
-	 * generation or atomic takeover by a replacement generation.
+	 * Delete every in-flight claim whose claim_expires_at has passed.
 	 *
 	 * @return int|false Number of rows deleted, or false on error.
 	 */
@@ -1098,7 +1023,7 @@ class ProcessedItems extends BaseRepository {
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Prepared with %i table placeholder.
 		$result = $this->wpdb->query(
 			$this->wpdb->prepare(
-				'DELETE FROM %i WHERE status = %s AND claim_token IS NULL AND claim_expires_at IS NOT NULL AND claim_expires_at <= %s',
+				'DELETE FROM %i WHERE status = %s AND claim_expires_at IS NOT NULL AND claim_expires_at <= %s',
 				$this->table_name,
 				self::STATUS_CLAIMED,
 				$now
@@ -1107,6 +1032,20 @@ class ProcessedItems extends BaseRepository {
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
 		return false === $result ? false : (int) $result;
+	}
+
+	/**
+	 * LIKE pattern matching every flow_step_id (`{pipeline_step_id}_{flow_id}`) of one flow.
+	 *
+	 * The `_` separator is escaped so flow 8 does not also match flows 18 or 858.
+	 *
+	 * @param int|string $flow_id Flow ID.
+	 * @return string
+	 */
+	public static function flow_step_id_pattern_for_flow( $flow_id ): string {
+		global $wpdb;
+
+		return '%' . $wpdb->esc_like( '_' . (int) $flow_id );
 	}
 
 	/**
@@ -1151,13 +1090,13 @@ class ProcessedItems extends BaseRepository {
 
 		// Handle flow_id (needs LIKE query since flow_step_id contains it)
 		if ( ! empty( $criteria['flow_id'] ) && empty( $criteria['flow_step_id'] ) ) {
-			$pattern = '%_' . $criteria['flow_id'];
+			$pattern = self::flow_step_id_pattern_for_flow( $criteria['flow_id'] );
 			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- uses %i identifier placeholder; WPCS does not recognize %i (false positive).
 			$result = $this->wpdb->query( $this->wpdb->prepare( 'DELETE FROM %i WHERE flow_step_id LIKE %s', $this->table_name, $pattern ) );
 			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 		} elseif ( ! empty( $criteria['pipeline_step_id'] ) && empty( $criteria['flow_step_id'] ) ) {
 			// Handle pipeline_step_id (delete processed items for this pipeline step across all flows)
-			$pattern = $criteria['pipeline_step_id'] . '_%';
+			$pattern = $this->wpdb->esc_like( $criteria['pipeline_step_id'] . '_' ) . '%';
 			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- uses %i identifier placeholder; WPCS does not recognize %i (false positive).
 			$result = $this->wpdb->query( $this->wpdb->prepare( 'DELETE FROM %i WHERE flow_step_id LIKE %s', $this->table_name, $pattern ) );
 			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
@@ -1182,9 +1121,7 @@ class ProcessedItems extends BaseRepository {
 
 			// Build IN clause for multiple flow IDs
 			$flow_patterns = array_map(
-				function ( $flow_id ) {
-					return '%_' . $flow_id;
-				},
+				array( self::class, 'flow_step_id_pattern_for_flow' ),
 				$flow_ids
 			);
 

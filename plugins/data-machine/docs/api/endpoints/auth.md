@@ -1,81 +1,44 @@
-# Auth Endpoints
+# Auth Abilities
 
-**Implementation**: `inc/Api/Auth.php`
+**Implementation**: `inc/Abilities/AuthAbilities.php`
 
-**Base URL**: `/wp-json/datamachine/v1/auth`
+The `datamachine/v1/auth` REST routes were retired in #3456. Handler authentication is managed through the REST-visible Data Machine abilities, executed through WordPress core's ability runner:
 
-Auth endpoints manage handler authentication and provider metadata. They are separate from WordPress REST authentication, which is documented in [Authentication](authentication.md).
+```
+POST /wp-json/wp-abilities/v1/abilities/datamachine/<slug>/run
+Content-Type: application/json
+
+{ "input": { ... } }
+```
+
+The admin Settings page (Auth Providers tab) and the Pipeline Builder OAuth modal call these through the shared `executeAbility()` client (`inc/Core/Admin/shared/utils/api.js`).
+
+The OAuth provider callback and redirect endpoints are not part of this surface; they remain transport-specific and are owned by the OAuth providers.
 
 ## Authentication
 
-Requires the Data Machine `manage_settings` permission (`PermissionHelper::can( 'manage_settings' )`).
+Each ability's permission callback enforces `PermissionHelper::can_manage()`. The core ability runner also requires `show_in_rest` and a valid REST nonce for cookie-authenticated callers.
 
 ## Response Envelope
 
-Successful auth routes return either:
+The ability runner returns the ability's output directly. Errors return standard REST error objects (`code`, `message`, `data.status`).
 
-```json
-{
-  "success": true,
-  "data": {}
-}
+## Auth Abilities
+
+| Ability slug | Retired route | Input | Purpose |
+| --- | --- | --- | --- |
+| `datamachine/list-auth-providers` | `GET /auth/providers` | none | All registered auth providers with type, configured/authenticated status, config fields, callback URL, and account details (`providers`). |
+| `datamachine/get-auth-status` | `GET /auth/{handler_slug}/status` | `handler_slug` | Authentication status; for OAuth handlers also mints and returns a single-use `oauth_url`. |
+| `datamachine/save-auth-config` | `PUT /auth/{handler_slug}` | `handler_slug`, `config` | Save provider configuration (API keys, client credentials). |
+| `datamachine/disconnect-auth` | `DELETE /auth/{handler_slug}` | `handler_slug` | Clear stored account credentials. |
+| `datamachine/set-auth-token` | `PUT /auth/{handler_slug}/token` | `handler_slug`, `account_data` | Inject account/token data manually (migration, external flows). |
+| `datamachine/refresh-auth` | `POST /auth/{handler_slug}/refresh` | `handler_slug` | Force an OAuth2 token refresh. |
+
+## Example
+
+```bash
+curl -X POST https://example.com/wp-json/wp-abilities/v1/abilities/datamachine/get-auth-status/run \
+  -u username:application_password \
+  -H "Content-Type: application/json" \
+  -d '{"input":{"handler_slug":"twitter"}}'
 ```
-
-or the successful ability result directly when the ability already includes `success` and related fields.
-
-Failures are `WP_Error` responses. Common statuses are 400 for invalid input, 404 for missing providers/handlers, 409 for not-authenticated refresh/disconnect states, and 500 for internal failures.
-
-## Routes
-
-### GET `/wp-json/datamachine/v1/auth/providers`
-
-List registered auth providers.
-
-**Success shape**:
-
-```json
-{
-  "success": true,
-  "data": []
-}
-```
-
-### GET `/wp-json/datamachine/v1/auth/{handler_slug}/status`
-
-Check auth status for a handler slug. The handler slug is resolved through `AuthAbilities`, including handlers that share an auth provider key.
-
-**Response data may include**:
-
-- `handler_slug`
-- `authenticated`
-- `requires_auth`
-- `message`
-- `oauth_url`
-- `instructions`
-
-Handlers with `requires_auth: false` return success without OAuth state.
-
-### PUT `/wp-json/datamachine/v1/auth/{handler_slug}`
-
-Save auth configuration for a handler.
-
-**Body**: provider-specific config fields. All request params except `handler_slug` are passed as `config` to `AuthAbilities::executeSaveAuthConfig()`.
-
-### DELETE `/wp-json/datamachine/v1/auth/{handler_slug}`
-
-Disconnect a handler account.
-
-### PUT `/wp-json/datamachine/v1/auth/{handler_slug}/token`
-
-Set account/token data manually.
-
-**Body**: JSON object passed as `account_data` to `AuthAbilities::executeSetAuthToken()`.
-
-### POST `/wp-json/datamachine/v1/auth/{handler_slug}/refresh`
-
-Force a token refresh for a handler.
-
-## Notes for Agents
-
-- Browser OAuth initiation and callbacks use `/datamachine-auth/{handler}/`.
-- Do not document static provider field sets here; provider config comes from the registered auth provider/handler metadata.

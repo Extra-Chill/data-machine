@@ -20,15 +20,10 @@ class PathlessBatchRecovery {
 	private const CLAIM_TTL         = 300;
 	private const CHILD_QUERY_LIMIT = 100;
 
-	/** Whether a v2 batch still has work that can be requeued. */
+	/** Whether a batch still has work that can be requeued. */
 	public static function isRecoverable( array $engine_data ): bool {
-		return BatchScheduler::STORAGE_VERSION === (int) ( $engine_data['batch_storage_version'] ?? 0 )
+		return ! empty( $engine_data['batch'] )
 			&& empty( $engine_data['batch_state']['worklist_complete'] );
-	}
-
-	/** Check whether a batch parent still has scheduled chunk or child work. */
-	public static function hasActiveWork( int $parent_job_id, array $engine_data, int $timeout_hours, ?SchedulerEvidence $evidence = null ): bool {
-		return ! empty( self::diagnoseActiveWork( $parent_job_id, $engine_data, $timeout_hours, $evidence )['owned'] );
 	}
 
 	/** Describe the scheduler action or fresh child rows that currently own a batch. */

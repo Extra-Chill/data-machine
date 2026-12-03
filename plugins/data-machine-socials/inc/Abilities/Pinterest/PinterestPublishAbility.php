@@ -23,13 +23,6 @@ defined( 'ABSPATH' ) || exit;
 class PinterestPublishAbility extends AbstractSocialAbility {
 
 	/**
-	 * Whether the ability has been registered.
-	 *
-	 * @var bool
-	 */
-	protected static bool $registered = false;
-
-	/**
 	 * Constructor.
 	 */
 	public function __construct() {

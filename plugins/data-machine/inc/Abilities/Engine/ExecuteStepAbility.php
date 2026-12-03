@@ -163,10 +163,13 @@ class ExecuteStepAbility {
 
 		$current_status = (string) ( $job['status'] ?? '' );
 		if ( JobStatus::isStatusFinal( $current_status ) ) {
-			return array(
-				'success'        => false,
-				'error'          => sprintf( 'Job %d has terminal status "%s"; step execution skipped.', $job_id, $current_status ),
-				'terminal_state' => $current_status,
+			return new \WP_Error(
+				'job_terminal',
+				sprintf( 'Job %d has terminal status "%s"; step execution skipped.', $job_id, $current_status ),
+				array(
+					'status'         => 409,
+					'terminal_state' => $current_status,
+				)
 			);
 		}
 		$recovery_fence = $recovery_generation > 0 ? new RecoveryExecutionFence( $job_id, $recovery_claim_token, $recovery_generation ) : null;
@@ -181,10 +184,13 @@ class ExecuteStepAbility {
 			$current_status       = is_array( $job_after_start ) ? (string) ( $job_after_start['status'] ?? '' ) : '';
 			$terminal_after_start = JobStatus::isStatusFinal( $current_status );
 
-			return array(
-				'success'        => false,
-				'error'          => $terminal_after_start ? sprintf( 'Job %d has terminal status "%s"; step execution skipped.', $job_id, $current_status ) : sprintf( 'Job %d could not be started from status "%s".', $job_id, $current_status ),
-				'terminal_state' => $terminal_after_start ? $current_status : null,
+			return new \WP_Error(
+				'job_start_conflict',
+				$terminal_after_start ? sprintf( 'Job %d has terminal status "%s"; step execution skipped.', $job_id, $current_status ) : sprintf( 'Job %d could not be started from status "%s".', $job_id, $current_status ),
+				array(
+					'status'         => 409,
+					'terminal_state' => $terminal_after_start ? $current_status : null,
+				)
 			);
 		}
 
@@ -217,10 +223,7 @@ class ExecuteStepAbility {
 						'reason'       => 'missing_flow_id_in_step_config',
 					)
 				);
-				return array(
-					'success' => false,
-					'error'   => 'Missing flow_id in step config.',
-				);
+				return new \WP_Error( 'step_flow_missing', 'Missing flow_id in step config.', array( 'status' => 500 ) );
 			}
 
 			$flow_id = $flow_step_config['flow_id'];
@@ -253,10 +256,7 @@ class ExecuteStepAbility {
 						'reason'       => 'missing_step_type_in_flow_step_config',
 					)
 				);
-				return array(
-					'success' => false,
-					'error'   => 'Missing step_type in flow step config.',
-				);
+				return new \WP_Error( 'step_type_missing', 'Missing step_type in flow step config.', array( 'status' => 500 ) );
 			}
 
 			$step_type       = $flow_step_config['step_type'];
@@ -276,10 +276,7 @@ class ExecuteStepAbility {
 						'reason'       => 'step_type_not_found_in_registry',
 					)
 				);
-				return array(
-					'success' => false,
-					'error'   => sprintf( 'Step type "%s" not found in registry.', $step_type ),
-				);
+				return new \WP_Error( 'step_type_unregistered', sprintf( 'Step type "%s" not found in registry.', $step_type ), array( 'status' => 500 ) );
 			}
 
 			$step_class = $step_definition['class'] ?? '';
@@ -395,6 +392,19 @@ class ExecuteStepAbility {
 				)
 			);
 
+			if ( ! $result['success'] ) {
+				$code = $result['outcome'];
+				unset( $result['success'] );
+				return new \WP_Error(
+					$code,
+					'Step routing could not be committed.',
+					array(
+						'status'    => 500,
+						'retryable' => in_array( $code, array( 'claim_completion_failed', 'terminal_transition_failed' ), true ),
+						'routing'   => $result,
+					)
+				);
+			}
 			return $result;
 		} catch ( \Throwable $e ) {
 			if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
@@ -437,10 +447,7 @@ class ExecuteStepAbility {
 					'reason'            => 'throwable_exception_in_step_execution',
 				)
 			);
-			return array(
-				'success' => false,
-				'error'   => $e->getMessage(),
-			);
+			return new \WP_Error( 'step_execution_failed', $e->getMessage(), array( 'status' => 500 ) );
 		}
 	}
 
@@ -498,7 +505,7 @@ class ExecuteStepAbility {
 		return $this->staleRecoveryGeneration( $job_id, $generation, 'lost ownership at the terminal commit fence' );
 	}
 
-	private function deferOperationGeneration( int $job_id, string $flow_step_id, int $generation, string $token ): array {
+	private function deferOperationGeneration( int $job_id, string $flow_step_id, int $generation, string $token ): \WP_Error {
 		$action_id = function_exists( 'as_schedule_single_action' )
 			? as_schedule_single_action(
 				time() + 1,
@@ -513,19 +520,25 @@ class ExecuteStepAbility {
 			)
 			: 0;
 
-		return array(
-			'success'   => false,
-			'deferred'  => true,
-			'retryable' => true,
-			'error'     => $action_id > 0 ? 'Execution deferred until enqueue generation is durably committed.' : 'Execution generation is not durably committed and could not be deferred.',
+		return new \WP_Error(
+			'step_execution_deferred',
+			$action_id > 0 ? 'Execution deferred until enqueue generation is durably committed.' : 'Execution generation is not durably committed and could not be deferred.',
+			array(
+				'status'   => 409,
+				'deferred' => true,
+				'requeued' => $action_id > 0,
+			)
 		);
 	}
 
-	private function staleOperationGeneration( int $job_id, int $generation, string $reason ): array {
-		return array(
-			'success'          => false,
-			'error'            => sprintf( 'Job %d execution generation %d %s.', $job_id, $generation, $reason ),
-			'stale_generation' => true,
+	private function staleOperationGeneration( int $job_id, int $generation, string $reason ): \WP_Error {
+		return new \WP_Error(
+			'stale_step_generation',
+			sprintf( 'Job %d execution generation %d %s.', $job_id, $generation, $reason ),
+			array(
+				'status'           => 409,
+				'stale_generation' => true,
+			)
 		);
 	}
 
@@ -925,16 +938,6 @@ class ExecuteStepAbility {
 				// Keep a single logical result on the current job.
 				if ( 'inline' === $transition_route['mode'] || $packet_count <= 1 ) {
 					if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
-						return $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'was superseded before inline lifecycle routing' );
-					}
-					$inline_reconciliation = $this->handleStepLifecycleInlineContinuation( $job_id, $flow_step_config, $routed_packets );
-					if ( ! $inline_reconciliation['success'] ) {
-						return ! empty( $inline_reconciliation['stale'] )
-							? $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'lost ownership during inline claim reconciliation' )
-							: $this->claimReconciliationFailure( $job_id, $flow_step_id, $step_type );
-					}
-
-					if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
 						return $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'was superseded before next-step scheduling' );
 					}
 					do_action(
@@ -1034,16 +1037,6 @@ class ExecuteStepAbility {
 				// continuation — the routed packets continue on this job
 				// instead of spawning children.
 				if ( ParallelMapFanoutAdapter::SHAPE_INLINE === ( $parallel_result['shape'] ?? '' ) ) {
-					if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
-						return $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'was superseded before gated inline lifecycle routing' );
-					}
-					$inline_reconciliation = $this->handleStepLifecycleInlineContinuation( $job_id, $flow_step_config, $routed_packets );
-					if ( ! $inline_reconciliation['success'] ) {
-						return ! empty( $inline_reconciliation['stale'] )
-							? $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'lost ownership during gated inline claim reconciliation' )
-							: $this->claimReconciliationFailure( $job_id, $flow_step_id, $step_type );
-					}
-
 					if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
 						return $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'was superseded before gated next-step scheduling' );
 					}
@@ -1343,21 +1336,6 @@ class ExecuteStepAbility {
 		}
 
 		return $this->hasPendingRetry( $job_id ) || $this->hasPendingAIConcurrencyThrottle( $job_id );
-	}
-
-	/**
-	 * Notify step lifecycle handlers that a step is continuing inline.
-	 *
-	 * @param int   $job_id           Job ID.
-	 * @param array $flow_step_config Current flow step configuration.
-	 * @param array $routed_packets   Packets routed to the next step.
-	 */
-	private function handleStepLifecycleInlineContinuation( int $job_id, array $flow_step_config, array $routed_packets ): array {
-		do_action( 'datamachine_step_lifecycle_inline_continuation', $job_id, $flow_step_config, $routed_packets );
-		return array(
-			'success' => true,
-			'stale'   => false,
-		);
 	}
 
 	/**

@@ -9,7 +9,6 @@ $root     = dirname( __DIR__ );
 $fetch    = (string) file_get_contents( $root . '/inc/Abilities/Fetch/FetchEmailAbility.php' );
 $email    = (string) file_get_contents( $root . '/inc/Abilities/Email/EmailAbilities.php' );
 $cli      = (string) file_get_contents( $root . '/inc/Cli/Commands/EmailCommand.php' );
-$handler  = (string) file_get_contents( $root . '/inc/Core/Steps/Fetch/Handlers/Email/Email.php' );
 $queue    = (string) file_get_contents( $root . '/inc/Abilities/Publish/SendEmailQueuedAbility.php' );
 $failures = array();
 
@@ -39,7 +38,6 @@ foreach ( $GLOBALS['datamachine_email_schemas'] as $name => $schema ) {
 }
 $assert( str_contains( $fetch, "'auth_ref'             => array(" ) && str_contains( $fetch, "'email_imap:default'" ), 'fetch-email ability schema declares auth_ref with the default mailbox' );
 $assert( substr_count( $cli, '[--auth-ref=<ref>]' ) >= 14 && substr_count( $cli, '[--mailbox=<name>]' ) >= 14, 'all email CLI commands document both mailbox selectors' );
-$assert( str_contains( $handler, "'legacy_default_auth'   => (string) ( \$config['_legacy_default_auth'] ?? '' )" ), 'email handler forwards only the persisted legacy marker into trusted execution context' );
 $assert( strpos( $queue, 'verifyMailboxGrant( $payload )' ) < strpos( $queue, "wp_get_ability( 'datamachine/send-email' )" ), 'queue worker verifies signed authorization before ability execution' );
 $assert( strpos( $queue, 'currentIssuerAuthorized( $grant )' ) < strpos( $queue, "wp_get_ability( 'datamachine/send-email' )" ), 'queue worker revalidates explicit issuer authority before ability execution' );
 $assert( str_contains( $queue, "'token_id'" ) && str_contains( $queue, "(int) \$context['token_id']" ) && str_contains( $queue, "'issuer_type'" ), 'signed queue envelope captures stable non-secret issuer identity' );

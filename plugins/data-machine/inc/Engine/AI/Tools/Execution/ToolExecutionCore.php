@@ -95,6 +95,6 @@ class ToolExecutionCore implements WP_Agent_Tool_Executor {
 		}
 
 		$tool_handler = new $class_name();
-		return AbilityResult::normalize_tool_envelope( $tool_handler->$method( $parameters, $tool_definition ), $tool_name );
+		return AbilityResult::tool_envelope( $tool_handler->$method( $parameters, $tool_definition ), $tool_name );
 	}
 }

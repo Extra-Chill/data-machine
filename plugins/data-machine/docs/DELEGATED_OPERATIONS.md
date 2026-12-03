@@ -136,8 +136,9 @@ retry, and cancel look up only a stored hash of the public receipt, so knowing
 or guessing an action and operation ID does not reveal a usable receipt.
 
 Successful responses have `success`, `operation_ref`, `status`, and `replayed`,
-with optional `projection` and bounded `retry` metadata. Failures have `success:
-false`, `error_code`, `error`, and optional `retryable`. No ability accepts or
+with optional `projection` and bounded `retry` metadata. Ability failures return
+`WP_Error`. In REST, they are non-2xx responses with `code`, `message`, and
+`data` containing `status` and `retryable`. No ability accepts or
 returns a job ID, workflow specification, task type, class name, or scheduler
 record.
 

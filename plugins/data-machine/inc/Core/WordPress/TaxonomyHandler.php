@@ -221,15 +221,6 @@ class TaxonomyHandler {
 		return $parameters;
 	}
 
-	/**
-	 * Get system taxonomies excluded from Data Machine processing.
-	 *
-	 * @return array System taxonomy names
-	 */
-	public static function getSystemTaxonomies(): array {
-		return self::SYSTEM_TAXONOMIES;
-	}
-
 	public static function shouldSkipTaxonomy( string $taxonomy_name ): bool {
 		return in_array( $taxonomy_name, self::SYSTEM_TAXONOMIES, true );
 	}
@@ -483,7 +474,7 @@ class TaxonomyHandler {
 		// Use centralized resolve-term ability for all term resolution.
 		$result = ResolveTermAbility::resolve( $term_identifier, $taxonomy_name, true );
 
-		if ( $result['success'] ) {
+		if ( ! is_wp_error( $result ) ) {
 			return $result['term_id'];
 		}
 
@@ -494,7 +485,7 @@ class TaxonomyHandler {
 			array(
 				'taxonomy'        => $taxonomy_name,
 				'term_identifier' => $term_identifier,
-				'error'           => $result['error'] ?? 'Unknown error',
+				'error'           => $result->get_error_message(),
 			)
 		);
 

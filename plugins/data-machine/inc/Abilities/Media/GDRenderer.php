@@ -6,7 +6,7 @@
  * and file output. Templates use this renderer for all GD operations so
  * they can focus on layout logic.
  *
- * Extracted and generalized from extrachill-events SlideGenerator.
+ * Extracted and generalized from an earlier slide generator.
  *
  * @package DataMachine\Abilities\Media
  * @since 0.32.0

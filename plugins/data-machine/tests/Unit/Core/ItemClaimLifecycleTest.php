@@ -77,10 +77,10 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 			remove_filter( 'datamachine_item_claim_completion_handlers', $this->tracked_handler_filter );
 		}
 		if ( null !== $this->reconciliation_claim_filter ) {
-			remove_filter( 'datamachine_packet_reconciliation_claim_mutation', $this->reconciliation_claim_filter );
+			remove_filter( 'query', $this->reconciliation_claim_filter );
 		}
 		if ( null !== $this->reconciliation_persist_filter ) {
-			remove_filter( 'datamachine_packet_reconciliation_engine_persist', $this->reconciliation_persist_filter );
+			remove_filter( 'query', $this->reconciliation_persist_filter );
 		}
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
 			as_unschedule_all_actions( 'test_batch_hook' );
@@ -345,7 +345,7 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		datamachine_set_engine_data(
 			$job_id,
 			array_merge(
-				$this->legacyEngineData( 'rejected-by-agent' ),
+				$this->sourceEngineData( 'rejected-by-agent' ),
 				array( ProcessedItems::CLAIM_METADATA_KEY => $claim )
 			)
 		);
@@ -372,7 +372,7 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		datamachine_set_engine_data(
 			$job_id,
 			array_merge(
-				$this->legacyEngineData( 'deferred-by-agent' ),
+				$this->sourceEngineData( 'deferred-by-agent' ),
 				array( ProcessedItems::CLAIM_METADATA_KEY => $claim )
 			)
 		);
@@ -532,17 +532,20 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 	public function test_process_death_after_commit_replays_persisted_processed_claim_count(): void {
 		global $wpdb;
 		$job_id    = $this->createProcessingJobWithTrackedClaim( 'commit-crash-id', 'committed-revision' );
-		$interrupt = static function ( bool $should_interrupt, string $boundary, int $filtered_job_id ) use ( $job_id ): bool {
-			return $should_interrupt || ( $job_id === $filtered_job_id && 'before:run_metrics' === $boundary );
+		$interrupt = static function ( string $query ) use ( $job_id ): string {
+			if ( str_contains( $query, 'SET terminal_accounting_owner =' ) && str_contains( $query, 'job_id = ' . $job_id ) ) {
+				throw new \RuntimeException( 'Interrupted before receipt acquisition' );
+			}
+			return $query;
 		};
-		add_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 20, 3 );
+		add_filter( 'query', $interrupt );
 		try {
-			$this->jobs->transition_job_status_result( $job_id, JobStatus::COMPLETED, true );
-			$this->fail( 'Expected the post-commit interruption.' );
+			$this->jobs->complete_job( $job_id, JobStatus::COMPLETED );
+			$this->fail( 'Expected interruption after commit.' );
 		} catch ( \RuntimeException $exception ) {
-			$this->assertSame( 'Terminal accounting interrupted at before:run_metrics', $exception->getMessage() );
+			$this->assertSame( 'Interrupted before receipt acquisition', $exception->getMessage() );
 		} finally {
-			remove_filter( 'datamachine_job_terminal_accounting_interrupt', $interrupt, 20 );
+			remove_filter( 'query', $interrupt );
 		}
 
 		$committed = $this->jobs->get_job( $job_id );
@@ -564,58 +567,16 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( 1, RunMetrics::fromJob( $this->jobs->get_job( $job_id ) )['counts']['processed'] );
 	}
 
-	public function test_cancellation_atomically_releases_mixed_descriptor_and_legacy_claims(): void {
+	public function test_cancellation_atomically_releases_descriptor_claim(): void {
 		$job_id = $this->createJobWithClaim( array(), true );
 		$claim  = $this->claim( 'cancel-mixed-owned', $job_id, 'must-not-persist' );
-		$this->assertTrue( $this->processed->claim_item( self::SCOPE, self::SOURCE, 'cancel-mixed-legacy', $job_id ) );
-		datamachine_set_engine_data(
-			$job_id,
-			array_merge(
-				$this->legacyEngineData( 'cancel-mixed-legacy' ),
-				array( ProcessedItems::CLAIM_METADATA_KEY => $claim )
-			)
-		);
+		datamachine_set_engine_data( $job_id, array( ProcessedItems::CLAIM_METADATA_KEY => $claim ) );
 
 		$this->assertTrue( $this->jobs->complete_job( $job_id, JobStatus::CANCELLED ) );
 
 		$this->assertSame( JobStatus::CANCELLED, $this->jobs->get_job( $job_id )['status'] );
 		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'cancel-mixed-owned' ) );
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'cancel-mixed-legacy' ) );
 		$this->assertNull( $this->tracked->get( self::NAMESPACE, 'cancel-mixed-owned' ) );
-	}
-
-	public function test_gated_inline_continuation_completes_every_claim(): void {
-		$job_id = $this->createJobWithClaim( array(), true );
-		$first  = $this->claim( 'inline-success-a', $job_id, 'revision-a' );
-		$second = $this->claim( 'inline-success-b', $job_id, 'revision-b' );
-
-		StepLifecycleHandler::handleInlineContinuation(
-			$job_id,
-			array( 'step_type' => 'fetch' ),
-			array( $this->packet( $first ), $this->packet( $second ) )
-		);
-		$engine = datamachine_get_engine_data( $job_id );
-		$this->assertCount( 2, $engine[ ProcessedItems::CLAIMS_METADATA_KEY ] );
-
-		StepLifecycleHandler::handleCompleted( $job_id, $engine );
-		$this->assertSame( 'revision-a', $this->tracked->get( self::NAMESPACE, 'inline-success-a' )['source_revision'] );
-		$this->assertSame( 'revision-b', $this->tracked->get( self::NAMESPACE, 'inline-success-b' )['source_revision'] );
-	}
-
-	public function test_gated_inline_continuation_failure_releases_every_claim(): void {
-		$job_id = $this->createJobWithClaim( array(), true );
-		$first  = $this->claim( 'inline-failure-a', $job_id, 'revision-a' );
-		$second = $this->claim( 'inline-failure-b', $job_id, 'revision-b' );
-
-		StepLifecycleHandler::handleInlineContinuation(
-			$job_id,
-			array( 'step_type' => 'fetch' ),
-			array( $this->packet( $first ), $this->packet( $second ) )
-		);
-		StepLifecycleHandler::handleFailed( $job_id );
-
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'inline-failure-a' ) );
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'inline-failure-b' ) );
 	}
 
 	public function test_successful_terminal_completion_persists_tracked_revision(): void {
@@ -971,8 +932,8 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$first  = $this->claim( 'mid-batch-first', $job_id, 'first-revision' );
 		$second = $this->claim( 'mid-batch-second', $job_id, 'second-revision' );
 		datamachine_set_engine_data( $job_id, array( ProcessedItems::CLAIMS_METADATA_KEY => array( $first, $second ) ) );
-		$this->reconciliation_claim_filter = static fn( bool $allowed, int $index ): bool => $allowed && 1 !== $index;
-		add_filter( 'datamachine_packet_reconciliation_claim_mutation', $this->reconciliation_claim_filter, 10, 2 );
+		$this->reconciliation_claim_filter = static fn( string $query ): string => str_starts_with( $query, 'DELETE FROM' ) && str_contains( $query, 'mid-batch-second' ) ? '' : $query;
+		add_filter( 'query', $this->reconciliation_claim_filter );
 
 		$result = StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'ai' ), array(), false );
 
@@ -987,14 +948,14 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$first  = $this->claim( 'persist-failure-first', $job_id, 'first-revision' );
 		$second = $this->claim( 'persist-failure-second', $job_id, 'second-revision' );
 		datamachine_set_engine_data( $job_id, array( ProcessedItems::CLAIMS_METADATA_KEY => array( $first, $second ) ) );
-		$this->reconciliation_persist_filter = static fn(): bool => false;
-		add_filter( 'datamachine_packet_reconciliation_engine_persist', $this->reconciliation_persist_filter );
+		$this->reconciliation_persist_filter = static fn( string $query ): string => str_starts_with( $query, 'UPDATE' ) && str_contains( $query, 'engine_data' ) ? '' : $query;
+		add_filter( 'query', $this->reconciliation_persist_filter );
 
 		$failed = StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'ai' ), array( $this->dispositionPacket( $second, 'succeeded' ) ), true );
 		$this->assertFalse( $failed['success'] );
 		$this->assertTrue( $this->processed->owns_active_claim( $first, $job_id ) );
 		$this->assertTrue( $this->processed->owns_active_claim( $second, $job_id ) );
-		remove_filter( 'datamachine_packet_reconciliation_engine_persist', $this->reconciliation_persist_filter );
+		remove_filter( 'query', $this->reconciliation_persist_filter );
 		$this->reconciliation_persist_filter = null;
 
 		$retried = StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'ai' ), array( $this->dispositionPacket( $second, 'succeeded' ) ), true );
@@ -1087,90 +1048,6 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 
 		$this->assertFalse( $called );
 		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'corrupt-id' ) );
-	}
-
-	/**
-	 * @dataProvider legacy_terminal_status_provider
-	 */
-	public function test_predeployment_job_without_descriptor_releases_legacy_claim( string $status ): void {
-		$job_id = $this->createJobWithClaim( array(), true );
-		$this->assertTrue( $this->processed->claim_item( self::SCOPE, self::SOURCE, 'legacy-' . $status, $job_id ) );
-
-		$this->assertTrue( $this->jobs->complete_job( $job_id, $status ) );
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'legacy-' . $status ) );
-	}
-
-	public function test_descriptorless_success_completes_job_owned_claim(): void {
-		$job_id = $this->createJobWithClaim( array(), true );
-		$this->assertTrue( $this->processed->claim_item( self::SCOPE, self::SOURCE, 'legacy-success', $job_id ) );
-
-		StepLifecycleHandler::handleCompleted( $job_id, $this->legacyEngineData( 'legacy-success' ) );
-
-		$this->assertTrue( $this->processed->has_item_been_processed( self::SCOPE, self::SOURCE, 'legacy-success' ) );
-	}
-
-	public function test_stale_descriptorless_success_cannot_overwrite_replacement_owner(): void {
-		$legacy_job_id = $this->createJobWithClaim( array(), true );
-		$this->assertTrue( $this->processed->claim_item( self::SCOPE, self::SOURCE, 'legacy-replaced', $legacy_job_id ) );
-		$this->expireClaim( 'legacy-replaced' );
-		$replacement = $this->claim( 'legacy-replaced', 905, 'replacement-revision' );
-
-		StepLifecycleHandler::handleCompleted( $legacy_job_id, $this->legacyEngineData( 'legacy-replaced' ) );
-
-		$this->assertTrue( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'legacy-replaced' ) );
-		StepLifecycleHandler::handleCompleted( 905, array( ProcessedItems::CLAIM_METADATA_KEY => $replacement ) );
-		$this->assertSame( 'replacement-revision', $this->tracked->get( self::NAMESPACE, 'legacy-replaced' )['source_revision'] );
-	}
-
-	public function legacy_terminal_status_provider(): array {
-		return array(
-			'failure'      => array( JobStatus::failed( 'legacy' )->toString() ),
-			'cancellation' => array( JobStatus::CANCELLED ),
-		);
-	}
-
-	public function test_predeployment_stale_recovery_releases_legacy_claim(): void {
-		$job_id = $this->createJobWithClaim( array(), true );
-		$this->assertTrue( $this->processed->claim_item( self::SCOPE, self::SOURCE, 'legacy-recovery', $job_id ) );
-		datamachine_merge_engine_data( $job_id, array( 'job_status' => JobStatus::failed( 'stale' )->toString() ) );
-
-		( new RecoverStuckJobsAbility() )->execute(
-			array(
-				'dry_run' => false,
-				'job_id'  => $job_id,
-			)
-		);
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'legacy-recovery' ) );
-	}
-
-	public function test_mixed_descriptor_and_legacy_claims_are_both_released(): void {
-		$job_id = $this->createJobWithClaim( array(), true );
-		$claim  = $this->claim( 'mixed-owned', $job_id, 'mixed-revision' );
-		$this->assertTrue( $this->processed->claim_item( self::SCOPE, self::SOURCE, 'mixed-legacy', $job_id ) );
-
-		StepLifecycleHandler::handleFailed( $job_id, array( ProcessedItems::CLAIM_METADATA_KEY => $claim ) );
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'mixed-owned' ) );
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'mixed-legacy' ) );
-	}
-
-	public function test_mixed_descriptor_and_legacy_claims_are_both_completed(): void {
-		$job_id = $this->createJobWithClaim( array(), true );
-		$claim  = $this->claim( 'mixed-success-owned', $job_id, 'mixed-success-revision' );
-		$this->assertTrue( $this->processed->claim_item( self::SCOPE, self::SOURCE, 'mixed-success-legacy', $job_id ) );
-		datamachine_set_engine_data(
-			$job_id,
-			array_merge(
-				$this->legacyEngineData( 'mixed-success-legacy' ),
-				array( ProcessedItems::CLAIM_METADATA_KEY => $claim )
-			)
-		);
-
-		$this->assertTrue( $this->jobs->complete_job( $job_id, JobStatus::COMPLETED ) );
-
-		$this->assertSame( 'mixed-success-revision', $this->tracked->get( self::NAMESPACE, 'mixed-success-owned' )['source_revision'] );
-		$this->assertTrue( $this->processed->has_item_been_processed( self::SCOPE, self::SOURCE, 'mixed-success-legacy' ) );
-		$this->assertFalse( $this->processed->has_active_claim( self::SCOPE, self::SOURCE, 'mixed-success-owned' ) );
-		$this->assertSame( 2, RunMetrics::fromJob( $this->jobs->get_job( $job_id ) )['counts']['processed'] );
 	}
 
 	public function test_malformed_content_addressed_ref_releases_sidecar_claim(): void {
@@ -1272,7 +1149,7 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		return $connection;
 	}
 
-	private function legacyEngineData( string $item_id ): array {
+	private function sourceEngineData( string $item_id ): array {
 		return array(
 			'item_identifier' => $item_id,
 			'source_type'     => self::SOURCE,

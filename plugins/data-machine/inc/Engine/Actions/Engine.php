@@ -85,9 +85,6 @@ function datamachine_execute_step_action( $job_id, string $flow_step_id, $operat
 			}
 			return;
 		}
-		if ( in_array( (string) ( $result['outcome'] ?? '' ), array( 'claim_completion_failed', 'terminal_transition_failed' ), true ) ) {
-			throw new \RuntimeException( 'Data Machine terminal transition failed.' );
-		}
 	}
 }
 
@@ -143,32 +140,6 @@ function datamachine_dispatch_run_flow( $flow_id, $job_id = null ): void {
 			)
 		);
 	}
-}
-
-/**
- * Bridge for the legacy datamachine_run_flow_now hook.
- *
- * Positional wakes (`[ flow_id ]`, `[ flow_id, job_id ]`) from backpressure
- * deferrals and stuck-job recovery still dispatch. A legacy recurring action
- * carries the schedule generation marker at args[2]; after the routines
- * migration those must not run, or they would double-fire beside the
- * routine. TODO(3458): drop the legacy branch after one release.
- *
- * @param int   $flow_id             Flow ID.
- * @param mixed $job_id              Optional pre-created job ID.
- * @param mixed $schedule_generation Legacy generation marker, if any.
- */
-function datamachine_dispatch_scheduled_flow_wake( $flow_id, $job_id = null, $schedule_generation = null ): void {
-	if ( null !== $schedule_generation ) {
-		do_action(
-			'datamachine_log',
-			'warning',
-			'Legacy recurring schedule action ignored after routines migration',
-			array( 'flow_id' => (int) $flow_id )
-		);
-		return;
-	}
-	datamachine_dispatch_run_flow( $flow_id, $job_id );
 }
 
 /** Validate durable resume ownership before entering canonical step execution. */
@@ -262,19 +233,15 @@ function datamachine_register_execution_engine() {
 	/**
 	 * Bridge: datamachine_run_flow_now → datamachine/run-flow ability.
 	 *
-	 * Still a live execution path for one-off wakes: queue backpressure
-	 * deferrals and stuck-job recovery re-runs schedule this hook with
-	 * positional args `[ flow_id ]` / `[ flow_id, job_id ]`. Recurring
-	 * schedules moved to Agents API Routines; a legacy recurring action
-	 * (identified by the generation marker at args[2]) that is still pending
-	 * after migration is ignored and logged so it cannot double-fire beside
-	 * its routine. TODO(3458): drop the legacy branch after one release.
+	 * One-off wakes: queue backpressure deferrals and stuck-job recovery
+	 * re-runs schedule this hook with positional args `[ flow_id ]` /
+	 * `[ flow_id, job_id ]`.
 	 */
 	add_action(
 		'datamachine_run_flow_now',
-		'datamachine_dispatch_scheduled_flow_wake',
+		'datamachine_dispatch_run_flow',
 		10,
-		3
+		2
 	);
 
 	/**

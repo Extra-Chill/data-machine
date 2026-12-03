@@ -220,7 +220,6 @@ agents_api_smoke_assert_equals( 'seed-queues/mgs-topic-loop.json', $lifecycle_ar
 agents_api_smoke_assert_equals( array( 'artifact', 'bundle-file' ), $lifecycle_artifacts['flow:daily-ingest-flow']['payload']['run_artifacts']['completion_assertions']['egress'] ?? array(), 'flow lifecycle payload preserves normalized run artifact policy', $failures, $passes );
 agents_api_smoke_assert_equals( true, str_contains( $service_source, 'AgentBundleLifecycleProjection' ), 'ability service uses shared lifecycle projection service', $failures, $passes );
 agents_api_smoke_assert_equals( true, str_contains( $service_source, '$this->projection->target_artifacts( $bundle' ), 'ability service plans through shared lifecycle projection', $failures, $passes );
-agents_api_smoke_assert_equals( true, str_contains( $command_source, '$this->projection()->target_artifacts( $bundle' ), 'CLI planning uses the same lifecycle projection', $failures, $passes );
 
 echo "\n[5] Direct WP_Agent_Package artifacts carry run-artifact-aware checksums into generic planning:\n";
 $base_payload   = array( 'run_artifacts' => array( 'completion_assertions' => array( 'egress' => array( 'artifact' ) ) ) );

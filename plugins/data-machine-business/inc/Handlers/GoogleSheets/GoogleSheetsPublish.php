@@ -74,8 +74,8 @@ class GoogleSheetsPublish extends PublishHandler {
 		$ability = new PublishGoogleSheetsAbility();
 		$result  = $ability->execute( $ability_input );
 
-		if ( empty( $result['success'] ) ) {
-			return $this->errorResponse( $result['error'] ?? 'Unknown Google Sheets error' );
+		if ( is_wp_error( $result ) ) {
+			return $this->errorResponse( $result->get_error_message() );
 		}
 
 		return $this->successResponse(
@@ -113,9 +113,9 @@ class GoogleSheetsPublish extends PublishHandler {
 		$max_index   = 0;
 		$col_indices = array();
 		foreach ( array_keys( $column_mapping ) as $col_letter ) {
-			$index                       = $this->column_to_index( $col_letter );
-			$col_indices[ $col_letter ]  = $index;
-			$max_index                   = max( $max_index, $index );
+			$index                      = $this->column_to_index( $col_letter );
+			$col_indices[ $col_letter ] = $index;
+			$max_index                  = max( $max_index, $index );
 		}
 
 		// Build the row with empty strings for unmapped columns

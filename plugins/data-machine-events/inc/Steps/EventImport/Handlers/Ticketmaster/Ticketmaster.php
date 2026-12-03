@@ -41,6 +41,15 @@ class Ticketmaster extends EventImportHandler {
 
 	const MAX_PAGE = 19;
 
+	/**
+	 * Maximum consecutive date windows one geo query is split into when its
+	 * totalElements exceeds the deep-paging reach (#4108).
+	 */
+	const MAX_DATE_WINDOWS = 12;
+
+	/** First date-window span tried when splitting a geo query, in days. */
+	const INITIAL_WINDOW_DAYS = 14;
+
 	/** Maximum attraction IDs in one artist-mode Discovery query. */
 	const ATTRACTION_IDS_PER_QUERY = 25;
 
@@ -211,7 +220,13 @@ class Ticketmaster extends EventImportHandler {
 		$repeated_source_count = 0;
 		$contended_count       = 0;
 
-		foreach ( $query_shards as $search_params ) {
+		$shard_queue    = $query_shards;
+		$shards_fetched = 0;
+		$windowed       = false;
+
+		while ( ! empty( $shard_queue ) ) {
+			$search_params = array_shift( $shard_queue );
+			++$shards_fetched;
 			$current_page = 0;
 			do {
 				$search_params['page'] = $current_page;
@@ -222,6 +237,27 @@ class Ticketmaster extends EventImportHandler {
 
 				$reachable_count = ( self::MAX_PAGE + 1 ) * (int) $search_params['size'];
 				if ( 0 === $current_page && (int) ( $page_info['totalElements'] ?? 0 ) > $reachable_count ) {
+					if ( ! $windowed && ! isset( $search_params['attractionId'] ) ) {
+						// Geo mode: split into consecutive date windows that each
+						// fit under the deep-paging reach, nearest dates first.
+						$windowed = true;
+						$windows  = $this->plan_date_windows( $search_params, $reachable_count, $context );
+						if ( count( $windows ) > 1 ) {
+							$context->log(
+								'info',
+								'Ticketmaster: Geo query exceeds pagination cap; splitting into date windows',
+								array(
+									'total_elements'  => (int) $page_info['totalElements'],
+									'reachable_count' => $reachable_count,
+									'windows'         => count( $windows ),
+								)
+							);
+							--$shards_fetched;
+							$shard_queue = array_merge( $windows, $shard_queue );
+							break;
+						}
+					}
+
 					$context->log(
 						'warning',
 						'Ticketmaster: Query exceeds pagination cap; events will be truncated',
@@ -229,6 +265,8 @@ class Ticketmaster extends EventImportHandler {
 							'total_elements'  => (int) $page_info['totalElements'],
 							'reachable_count' => $reachable_count,
 							'attraction_ids'  => $search_params['attractionId'] ?? '',
+							'start_date_time' => $search_params['startDateTime'] ?? '',
+							'end_date_time'   => $search_params['endDateTime'] ?? '',
 						)
 					);
 				}
@@ -307,8 +345,9 @@ class Ticketmaster extends EventImportHandler {
 					);
 					$item_identifier  = '' !== $source_id ? $source_id : $event_identifier;
 					$source_revision  = TicketmasterSourceIdentity::revision( $standardized_event );
+					$legacy_revision  = TicketmasterSourceIdentity::legacyRevision( $standardized_event );
 
-					if ( TicketmasterSourceIdentity::shouldSkip( $item_identifier, $source_revision, $context ) ) {
+					if ( TicketmasterSourceIdentity::shouldSkip( $item_identifier, $source_revision, $context, $legacy_revision ) ) {
 							++$pre_fanout_deduped;
 							++$unchanged_count;
 							continue;
@@ -332,8 +371,9 @@ class Ticketmaster extends EventImportHandler {
 					$this->stripVenueMetadataFromEvent( $standardized_event );
 
 					$eligible_items[] = array(
-						'title'    => $standardized_event['title'],
-						'content'  => wp_json_encode(
+						'legacy_revision' => $legacy_revision,
+						'title'           => $standardized_event['title'],
+						'content'         => wp_json_encode(
 							array(
 								'event'          => $standardized_event,
 								'venue_metadata' => $venue_metadata,
@@ -341,7 +381,7 @@ class Ticketmaster extends EventImportHandler {
 							),
 							JSON_PRETTY_PRINT
 						),
-						'metadata' => array(
+						'metadata'        => array(
 							'source_type'      => 'ticketmaster',
 							'pipeline_id'      => $context->getPipelineId(),
 							'flow_id'          => $context->getFlowId(),
@@ -363,7 +403,7 @@ class Ticketmaster extends EventImportHandler {
 			} while ( $has_more_pages );
 		}
 
-		if ( count( $query_shards ) > 1 ) {
+		if ( $shards_fetched > 1 ) {
 			// Merge API-sorted shards before bounding fan-out so later shards
 			// are not starved by more distant events in the first shard.
 			usort(
@@ -419,7 +459,7 @@ class Ticketmaster extends EventImportHandler {
 
 			// Recheck under ownership because another city may have committed the
 			// revision after the pre-cap check but before this claim was acquired.
-			if ( TicketmasterSourceIdentity::shouldSkip( $item_id, $revision, $context ) ) {
+			if ( TicketmasterSourceIdentity::shouldSkip( $item_id, $revision, $context, $item['legacy_revision'] ) ) {
 				if ( false !== ( $claim['persisted'] ?? true ) ) {
 					$released = ( new ProcessedItems() )->release_owned_claim(
 						$claim['identity_scope'],
@@ -487,6 +527,89 @@ class Ticketmaster extends EventImportHandler {
 		);
 
 		return array( 'items' => $eligible_items );
+	}
+
+	/**
+	 * Split a geo query into consecutive date windows under the paging reach.
+	 *
+	 * Walks forward from the query's startDateTime, nearest dates first. Each
+	 * window is probed for totalElements (size=1) and halved until it fits or
+	 * reaches one day; the span grows again after sparse windows. Once the
+	 * remaining open-ended tail fits, it becomes the last window. A window that
+	 * still exceeds the reach at one day, or a tail left over after
+	 * MAX_DATE_WINDOWS, is paginated as far as the API allows and logged by the
+	 * caller's pagination-cap warning.
+	 *
+	 * @param array            $params    Base geo search params (with startDateTime).
+	 * @param int              $reachable Events reachable through deep paging.
+	 * @param ExecutionContext $context   Execution context.
+	 * @return array[] Search params per window, chronological.
+	 */
+	private function plan_date_windows( array $params, int $reachable, ExecutionContext $context ): array {
+		$cursor = strtotime( (string) ( $params['startDateTime'] ?? '' ) );
+		if ( false === $cursor ) {
+			$cursor = time();
+		}
+
+		$span    = self::INITIAL_WINDOW_DAYS * DAY_IN_SECONDS;
+		$windows = array();
+
+		for ( $planned = 0; $planned < self::MAX_DATE_WINDOWS - 1; $planned++ ) {
+			if ( $this->probe_total( $params, $cursor, null, $context ) <= $reachable ) {
+				$windows[] = $this->window_params( $params, $cursor, null );
+				return $windows;
+			}
+
+			do {
+				$total = $this->probe_total( $params, $cursor, $cursor + $span - 1, $context );
+				if ( $total <= $reachable || $span <= DAY_IN_SECONDS ) {
+					break;
+				}
+				$span = max( DAY_IN_SECONDS, intdiv( $span, 2 ) );
+			} while ( true );
+
+			$windows[] = $this->window_params( $params, $cursor, $cursor + $span - 1 );
+			$cursor   += $span;
+
+			if ( $total * 2 < $reachable ) {
+				$span *= 2;
+			}
+		}
+
+		$context->log(
+			'warning',
+			'Ticketmaster: Date window cap reached; remaining dates use one open-ended window',
+			array(
+				'max_windows'     => self::MAX_DATE_WINDOWS,
+				'start_date_time' => gmdate( 'Y-m-d\TH:i:s\Z', $cursor ),
+			)
+		);
+		$windows[] = $this->window_params( $params, $cursor, null );
+
+		return $windows;
+	}
+
+	/**
+	 * Build search params for one date window.
+	 */
+	private function window_params( array $params, int $start, ?int $end ): array {
+		$params['page']          = 0;
+		$params['startDateTime'] = gmdate( 'Y-m-d\TH:i:s\Z', $start );
+		unset( $params['endDateTime'] );
+		if ( null !== $end ) {
+			$params['endDateTime'] = gmdate( 'Y-m-d\TH:i:s\Z', $end );
+		}
+		return $params;
+	}
+
+	/**
+	 * Read totalElements for a date window with a one-result request.
+	 */
+	private function probe_total( array $params, int $start, ?int $end, ExecutionContext $context ): int {
+		$probe         = $this->window_params( $params, $start, $end );
+		$probe['size'] = 1;
+		$result        = $this->fetch_events( $probe, $context );
+		return (int) ( $result['page']['totalElements'] ?? 0 );
 	}
 
 	/**
@@ -1106,6 +1229,7 @@ class Ticketmaster extends EventImportHandler {
 			'organizer'                     => $this->sanitizeText( $organizer ),
 			'price'                         => $this->sanitizeText( $price ),
 			'ticketUrl'                     => $this->sanitizeUrl( $ticket_url ),
+			'source_url'                    => $this->sanitizeUrl( $ticket_url ),
 			'description'                   => $this->cleanHtml( $description ),
 			'venueAddress'                  => $this->sanitizeText( $venue_address ),
 			'venueCity'                     => $this->sanitizeText( $venue_city ),

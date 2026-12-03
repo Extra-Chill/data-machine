@@ -658,27 +658,6 @@ $resolution       = ( new ToolPolicyResolver( new SnapshotPolicyToolManager() ) 
 assert_policy_equals( null, $resolution['alpha_tool']['executor'] ?? null, 'deprecated sandbox-shaped policy is not built into Data Machine core', $failures, $passes );
 assert_policy_equals( null, $resolution['beta_tool']['executor'] ?? null, 'deprecated sandbox-shaped policy does not affect unrelated tools', $failures, $passes );
 
-echo "\n[14c] host tool policy accepts externally registered deprecated transport payloads:\n";
-$deprecated_transport_schema_filter = static function ( array $schemas ): array {
-	$schemas[] = 'datamachine/sandbox-tool-policy/v1';
-	return $schemas;
-};
-add_filter( 'datamachine_host_tool_policy_transport_schemas', $deprecated_transport_schema_filter );
-$resolution = ( new ToolPolicyResolver( new SnapshotPolicyToolManager() ) )->resolve(
-	array(
-		'mode'                => ToolPolicyResolver::MODE_PIPELINE,
-		'pipeline_step_id'    => 'ephemeral_pipeline_0',
-		'engine_data'         => array(),
-		'categories'          => array(),
-		'allow_only_explicit' => true,
-		'allow_only'          => array( 'alpha_tool', 'beta_tool' ),
-		'host_tool_policy'    => $transport_policy,
-	)
-);
-remove_filter( 'datamachine_host_tool_policy_transport_schemas', $deprecated_transport_schema_filter );
-assert_policy_equals( 'client', $resolution['alpha_tool']['executor'] ?? null, 'runtime hosts can externally register deprecated transport schemas', $failures, $passes );
-assert_policy_equals( null, $resolution['beta_tool']['executor'] ?? null, 'externally registered deprecated transport schema leaves runner-default tool local', $failures, $passes );
-
 echo "\n[15] host tool policy accepts neutral host policy payloads:\n";
 $host_policy = array(
 	'schema'           => 'datamachine/host-tool-policy/v1',
@@ -700,36 +679,6 @@ $resolution  = ( new ToolPolicyResolver( new SnapshotPolicyToolManager() ) )->re
 );
 assert_policy_equals( 'client', $resolution['alpha_tool']['executor'] ?? null, 'neutral host policy delegates explicit control-plane tool', $failures, $passes );
 assert_policy_equals( null, $resolution['beta_tool']['executor'] ?? null, 'neutral host policy leaves runner-default tool local', $failures, $passes );
-
-echo "\n[16] host tool policy accepts filter-registered list-shaped transport payloads:\n";
-$transport_schema_filter = static function ( array $schemas ): array {
-	$schemas[] = 'vendor/tool-policy/v1';
-	return $schemas;
-};
-add_filter( 'datamachine_host_tool_policy_transport_schemas', $transport_schema_filter );
-$transport_policy = array(
-	'schema' => 'vendor/tool-policy/v1',
-	'tools'  => array(
-		array(
-			'id'                 => 'alpha_tool',
-			'execution_location' => 'control_plane',
-		),
-	),
-);
-$resolution       = ( new ToolPolicyResolver( new SnapshotPolicyToolManager() ) )->resolve(
-	array(
-		'mode'                => ToolPolicyResolver::MODE_PIPELINE,
-		'pipeline_step_id'    => 'ephemeral_pipeline_0',
-		'engine_data'         => array(),
-		'categories'          => array(),
-		'allow_only_explicit' => true,
-		'allow_only'          => array( 'alpha_tool', 'beta_tool' ),
-		'host_tool_policy'    => $transport_policy,
-	)
-);
-remove_filter( 'datamachine_host_tool_policy_transport_schemas', $transport_schema_filter );
-assert_policy_equals( 'client', $resolution['alpha_tool']['executor'] ?? null, 'filter-registered transport policy delegates explicit control-plane tool', $failures, $passes );
-assert_policy_equals( null, $resolution['beta_tool']['executor'] ?? null, 'filter-registered transport policy does not affect unrelated tools', $failures, $passes );
 
 echo "\n[17] host tool policy ignores unrecognized list-shaped transport payloads:\n";
 $transport_policy = array(

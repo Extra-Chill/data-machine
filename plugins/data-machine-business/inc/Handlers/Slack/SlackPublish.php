@@ -90,8 +90,8 @@ class SlackPublish extends PublishHandler {
 		$ability = new PostMessageSlackAbility();
 		$result  = $ability->execute( $ability_input );
 
-		if ( empty( $result['success'] ) ) {
-			return $this->errorResponse( $result['error'] ?? 'Unknown Slack error' );
+		if ( is_wp_error( $result ) ) {
+			return $this->errorResponse( $result->get_error_message() );
 		}
 
 		return $this->successResponse(

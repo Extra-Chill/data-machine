@@ -22,8 +22,7 @@ wp datamachine stripe payment-link config --api-key=<rk_...>
 
 ### Limits
 
-Stored in `datamachine_stripe_payment_link_limits` and filterable through
-`datamachine_stripe_payment_link_limits`:
+Stored in the `datamachine_stripe_payment_link_limits` option:
 
 | Key | Default | Meaning |
 |---|---|---|

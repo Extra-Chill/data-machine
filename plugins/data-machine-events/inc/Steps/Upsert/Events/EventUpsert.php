@@ -21,7 +21,6 @@
 
 namespace DataMachineEvents\Steps\Upsert\Events;
 
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\PluginSettings;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
@@ -41,6 +40,7 @@ use DataMachine\Core\WordPress\TaxonomyHandler;
 use DataMachine\Core\WordPress\WordPressSettingsResolver;
 use DataMachine\Core\WordPress\WordPressPublishHelper;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
+use DataMachineEvents\Utilities\EventSourceUrl;
 use DataMachineEvents\Tasks\CalendarGenerationPublisher;
 
 defined( 'ABSPATH' ) || exit;
@@ -50,6 +50,7 @@ class EventUpsert extends UpsertHandler {
 	public const SOURCE_IDENTITY_META_KEY = '_datamachine_event_source_identity';
 	public const SOURCE_NAME_META_KEY     = '_datamachine_event_source';
 	public const SOURCE_ID_META_KEY       = '_datamachine_event_source_id';
+	public const SOURCE_URL_META_KEY      = EventSourceUrl::META_KEY;
 
 	protected TaxonomyHandler $taxonomy_handler;
 
@@ -638,24 +639,12 @@ class EventUpsert extends UpsertHandler {
 					'action'  => 'no_change',
 				)
 				: TextNormalization::with_kses_suspended(
-					static fn(): array => AbilityResult::normalize( $ability->execute( $upsert_input ) )
+					static fn() => $ability->execute( $upsert_input )
 				);
 
-			if ( empty( $result['success'] ) ) {
-				$error_data = $result['error_data'] ?? $result['wp_error_data'] ?? array();
-				$error_data = is_array( $error_data ) ? $error_data : array();
-				foreach ( array( 'status', 'retryable', 'transient', 'rule', 'cause' ) as $field ) {
-					if ( array_key_exists( $field, $result ) ) {
-						$error_data[ $field ] = $result[ $field ];
-					}
-				}
-				$error_data['status'] = (int) ( $error_data['status'] ?? ( ! empty( $error_data['retryable'] ) || ! empty( $error_data['transient'] ) ? 503 : 400 ) );
-				$lifecycle_result     = new \WP_Error(
-					(string) ( $result['error_code'] ?? $result['wp_error_code'] ?? 'event_upsert_persistence_failed' ),
-					(string) ( $result['error'] ?? 'Event upsert failed' ),
-					$error_data
-				);
-				return $this->lifecycleErrorResponse( $lifecycle_result, $title );
+			if ( is_wp_error( $result ) ) {
+				$lifecycle_result = $result;
+				return $this->lifecycleErrorResponse( $result, $title );
 			}
 
 			$post_id = (int) $result['post_id'];
@@ -666,6 +655,22 @@ class EventUpsert extends UpsertHandler {
 				update_post_meta( $post_id, self::SOURCE_IDENTITY_META_KEY, $source_identity );
 				update_post_meta( $post_id, self::SOURCE_NAME_META_KEY, sanitize_text_field( (string) ( $parameters['source'] ?? '' ) ) );
 				update_post_meta( $post_id, self::SOURCE_ID_META_KEY, sanitize_text_field( (string) ( $parameters['source_id'] ?? '' ) ) );
+			}
+
+			// Core skips meta_input on unchanged content. Reconcile attribution
+			// here without replacing another source's provenance or erasing a
+			// previously known URL when an import omits it.
+			if ( ! $link_identity ) {
+				$source_url = EventSourceUrl::sanitize( $engine->get( 'source_url' ) ?? $parameters['source_url'] ?? '' );
+				if ( '' !== $source_url && update_post_meta( $post_id, self::SOURCE_URL_META_KEY, $source_url ) ) {
+					CacheInvalidator::invalidate_event( $post_id );
+				}
+			}
+
+			// Room lives outside block content, so reconcile it on no-change imports too.
+			$room = sanitize_text_field( (string) ( $engine->get( 'room' ) ?? $parameters['room'] ?? '' ) );
+			if ( '' !== $room && ( ! $fill_only || '' === get_post_meta( $post_id, '_event_room', true ) ) ) {
+				update_post_meta( $post_id, '_event_room', wp_slash( $room ) );
 			}
 
 			// 7. Content idempotency does not imply taxonomy or identity integrity.

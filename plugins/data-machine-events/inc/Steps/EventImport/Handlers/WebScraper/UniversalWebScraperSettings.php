@@ -46,7 +46,7 @@ class UniversalWebScraperSettings {
 			'title_venue_prefixes' => array(
 				'type'        => 'textarea',
 				'label'       => __( 'Title Venue Prefixes', 'data-machine-events' ),
-				'description' => __( 'One prefix per line: Prefix => venue term ID or name. Omit the mapping to strip only. Matches a prefix followed by a colon at the start of a title.', 'data-machine-events' ),
+				'description' => __( 'One marker per line. Use Prefix => venue term ID or name to switch venues, or omit the mapping to strip only. Use Marker => room:Room Name to keep the venue and set a room. Room markers also match after a trailing dash.', 'data-machine-events' ),
 				'required'    => false,
 			),
 			'exclude_keywords' => array(

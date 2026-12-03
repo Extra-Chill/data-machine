@@ -27,26 +27,6 @@ See `docs/core-system/agent-registration.md` for the full registration contract.
 
 ---
 
-### `datamachine_registered_agent_reconciled`
-
-Fires for each registered agent that was just materialized into the `datamachine_agents` table by `AgentMaterializer::reconcile()`. Does not fire for registrations whose DB row already existed.
-
-**Since:** 0.71.0
-
-```php
-add_action( 'datamachine_registered_agent_reconciled', function ( $agent_id, $slug, $def ) {
-    // One-time provisioning for newly-created agents.
-}, 10, 3 );
-```
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `$agent_id` | `int` | Newly created agent row ID. |
-| `$slug` | `string` | Registered slug. |
-| `$def` | `array` | Full registration definition. |
-
----
-
 ### `datamachine_agent_modes`
 
 Fires once per request when the AgentModeRegistry is first consumed. Extensions register their execution modes inside this callback.
@@ -162,11 +142,7 @@ Central registry for execution modes. Extensions register modes; the settings UI
 | Method | Description |
 |--------|-------------|
 | `register( string $id, int $priority, array $args )` | Register a mode. |
-| `deregister( string $id )` | Remove a mode. |
 | `is_registered( string $id ): bool` | Check if a mode exists. |
-| `get( string $id ): ?array` | Get metadata for a mode. |
-| `get_all(): array` | Get all modes sorted by priority. |
-| `get_ids(): array` | Get sorted mode IDs. |
 | `get_for_settings(): array` | Get modes formatted for the admin UI. |
 | `reset(): void` | Clear all registrations (testing only). |
 

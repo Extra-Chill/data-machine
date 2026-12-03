@@ -361,27 +361,6 @@ class EngineData {
 	}
 
 	/**
-	 * Return replayable state ledger events from a snapshot.
-	 *
-	 * @param array $snapshot Engine data snapshot.
-	 * @return array Ledger events.
-	 */
-	public static function stateLedger( array $snapshot ): array {
-		return EngineStateLedger::fromSnapshot( $snapshot );
-	}
-
-	/**
-	 * Replay state ledger events onto a base snapshot.
-	 *
-	 * @param array $events        Ledger events.
-	 * @param array $base_snapshot Optional base snapshot.
-	 * @return array Replayed engine data snapshot without ledger metadata.
-	 */
-	public static function replayStateLedger( array $events, array $base_snapshot = array() ): array {
-		return EngineStateLedger::replay( $events, $base_snapshot );
-	}
-
-	/**
 	 * Set a value in the engine data and persist it.
 	 *
 	 * @param string $key   Data key.

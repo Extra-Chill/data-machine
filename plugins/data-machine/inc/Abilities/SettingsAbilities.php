@@ -41,6 +41,8 @@ class SettingsAbilities {
 			$this->registerGetSettings();
 			$this->registerUpdateSettings();
 			$this->registerGetSchedulingIntervals();
+			$this->registerGetAiProviders();
+			$this->registerListTools();
 			$this->registerGetToolConfig();
 			$this->registerSaveToolConfig();
 			$this->registerGetHandlerDefaults();
@@ -95,7 +97,6 @@ class SettingsAbilities {
 						'problem_flow_threshold'         => array( 'type' => 'integer' ),
 						'flows_per_page'                 => array( 'type' => 'integer' ),
 						'jobs_per_page'                  => array( 'type' => 'integer' ),
-						'site_context_enabled'           => array( 'type' => 'boolean' ),
 						'daily_memory_enabled'           => array( 'type' => 'boolean' ),
 						'wake_briefing_enabled'          => array( 'type' => 'boolean' ),
 						'wake_briefing_scope'            => array( 'type' => 'string' ),
@@ -190,6 +191,64 @@ class SettingsAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeGetSchedulingIntervals' ),
+				'permission_callback' => array( $this, 'checkPermission' ),
+				'meta'                => array( 'show_in_rest' => true ),
+			)
+		);
+	}
+
+	private function registerGetAiProviders(): void {
+		wp_register_ability(
+			'datamachine/get-ai-providers',
+			array(
+				'label'               => __( 'Get AI Providers', 'data-machine' ),
+				'description'         => __( 'List AI providers and their models from wp-ai-client. Takes no input. Returns providers, the default provider/model, agent modes, and per-mode model overrides.', 'data-machine' ),
+				'category'            => 'datamachine-settings',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'properties' => array(),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'success'     => array( 'type' => 'boolean' ),
+						'providers'   => array( 'type' => 'object' ),
+						'defaults'    => array( 'type' => 'object' ),
+						'modes'       => array( 'type' => 'object' ),
+						'mode_models' => array( 'type' => 'object' ),
+					),
+				),
+				'execute_callback'    => array( $this, 'executeGetAiProviders' ),
+				'permission_callback' => array( $this, 'checkPermission' ),
+				'meta'                => array( 'show_in_rest' => true ),
+			)
+		);
+	}
+
+	private function registerListTools(): void {
+		wp_register_ability(
+			'datamachine/list-tools',
+			array(
+				'label'               => __( 'List AI Tools', 'data-machine' ),
+				'description'         => __( 'List registered AI tools keyed by tool ID. Optional input: mode, to return only tools available in that execution mode. Each tool reports label, description, requires_config, configured, globally_enabled, and modes.', 'data-machine' ),
+				'category'            => 'datamachine-settings',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'properties' => array(
+						'mode' => array(
+							'type'        => 'string',
+							'description' => __( 'Execution mode filter (e.g. pipeline, system).', 'data-machine' ),
+						),
+					),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'success' => array( 'type' => 'boolean' ),
+						'tools'   => array( 'type' => 'object' ),
+					),
+				),
+				'execute_callback'    => array( $this, 'executeListTools' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
@@ -375,7 +434,6 @@ class SettingsAbilities {
 				'problem_flow_threshold'                  => $settings['problem_flow_threshold'] ?? 3,
 				'flows_per_page'                          => $settings['flows_per_page'] ?? 20,
 				'jobs_per_page'                           => $settings['jobs_per_page'] ?? 50,
-				'site_context_enabled'                    => $settings['site_context_enabled'] ?? false,
 				'daily_memory_enabled'                    => $settings['daily_memory_enabled'] ?? false,
 				'wake_briefing_enabled'                   => $settings['wake_briefing_enabled'] ?? false,
 				'wake_briefing_scope'                     => $settings['wake_briefing_scope'] ?? 'site',
@@ -440,11 +498,6 @@ class SettingsAbilities {
 			$jobs_per_page                 = absint( $input['jobs_per_page'] );
 			$all_settings['jobs_per_page'] = max( 5, min( 100, $jobs_per_page ) );
 			$handled_keys[]                = 'jobs_per_page';
-		}
-
-		if ( isset( $input['site_context_enabled'] ) ) {
-			$all_settings['site_context_enabled'] = (bool) $input['site_context_enabled'];
-			$handled_keys[]                       = 'site_context_enabled';
 		}
 
 		if ( isset( $input['daily_memory_enabled'] ) ) {
@@ -682,6 +735,40 @@ class SettingsAbilities {
 		}
 
 		return $result;
+	}
+
+	public function executeGetAiProviders( array $input ): array|\WP_Error {
+		unset( $input );
+
+		try {
+			$providers = WpAiClientProviderAdmin::getProviders();
+		} catch ( \Exception $e ) {
+			return new \WP_Error(
+				'providers_unavailable',
+				__( 'Failed to communicate with wp-ai-client.', 'data-machine' ),
+				array( 'status' => 500 )
+			);
+		}
+
+		return array(
+			'success'     => true,
+			'providers'   => $providers,
+			'defaults'    => array(
+				'provider' => PluginSettings::get( 'default_provider', '' ),
+				'model'    => PluginSettings::get( 'default_model', '' ),
+			),
+			'modes'       => PluginSettings::getAgentModes(),
+			'mode_models' => PluginSettings::get( 'mode_models', array() ),
+		);
+	}
+
+	public function executeListTools( array $input ): array {
+		$mode = isset( $input['mode'] ) && '' !== $input['mode'] ? sanitize_key( (string) $input['mode'] ) : null;
+
+		return array(
+			'success' => true,
+			'tools'   => ( new \DataMachine\Engine\AI\Tools\ToolManager() )->get_tools_for_api( $mode ),
+		);
 	}
 
 	public function executeGetSchedulingIntervals( array $input ): array {

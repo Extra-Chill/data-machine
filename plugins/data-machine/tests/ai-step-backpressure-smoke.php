@@ -114,12 +114,6 @@ if ( ! function_exists( 'delete_option' ) ) {
 if ( ! function_exists( 'apply_filters' ) ) {
     function apply_filters( string $hook, mixed $value, mixed ...$args ): mixed {
     	unset( $args );
-		if ( 'datamachine_pipeline_ai_concurrency_limit' === $hook && null !== $GLOBALS['datamachine_ai_backpressure_concurrency_limit_filter'] ) {
-			return $GLOBALS['datamachine_ai_backpressure_concurrency_limit_filter'];
-		}
-    	if ( 'datamachine_pipeline_ai_throttle_delay' === $hook ) {
-    		return 7;
-    	}
     	return $value;
     }
 }
@@ -223,15 +217,6 @@ if ( $is_wordpress_runtime ) {
 	delete_option( 'datamachine_settings' );
 	\DataMachine\Core\PluginSettings::clearCache();
 
-	$concurrency_filter = static function ( int $limit ): int {
-		return null === $GLOBALS['datamachine_ai_backpressure_concurrency_limit_filter']
-			? $limit
-			: (int) $GLOBALS['datamachine_ai_backpressure_concurrency_limit_filter'];
-	};
-	$throttle_filter    = static fn(): int => 7;
-	add_filter( 'datamachine_pipeline_ai_concurrency_limit', $concurrency_filter, PHP_INT_MAX );
-	add_filter( 'datamachine_pipeline_ai_throttle_delay', $throttle_filter, PHP_INT_MAX );
-
 	echo "WordPress runtime: concurrency settings use the canonical default and preserve overrides\n";
 	$default_limit = PipelineAIConcurrencyLimiter::acquire( 'openai' );
 	assert_ai_backpressure_smoke( 'absent concurrency setting uses canonical default', 3 === ( $default_limit['limit'] ?? 0 ) );
@@ -243,16 +228,15 @@ if ( $is_wordpress_runtime ) {
 	assert_ai_backpressure_smoke( 'explicit concurrency setting overrides canonical default', 2 === ( $explicit_limit['limit'] ?? 0 ) );
 	$explicit_limit['lease']->release();
 
-	$GLOBALS['datamachine_ai_backpressure_concurrency_limit_filter'] = 1;
+	update_option( 'datamachine_settings', array( 'pipeline_ai_concurrency_limit' => 1, 'pipeline_ai_throttle_delay' => 7 ) );
+	\DataMachine\Core\PluginSettings::clearCache();
 	$first = PipelineAIConcurrencyLimiter::acquire( 'openai' );
-	assert_ai_backpressure_smoke( 'concurrency filter overrides explicit setting', 1 === ( $first['limit'] ?? 0 ) );
+	assert_ai_backpressure_smoke( 'configured single slot is used', 1 === ( $first['limit'] ?? 0 ) );
 	$second = PipelineAIConcurrencyLimiter::acquire( 'openai' );
-	assert_ai_backpressure_smoke( 'filtered site limit enforces real-runtime backpressure', false === $second['acquired'] );
-	assert_ai_backpressure_smoke( 'throttle delay remains filterable in real runtime', 7 === ( $second['delay'] ?? 0 ) );
+	assert_ai_backpressure_smoke( 'configured site limit enforces real-runtime backpressure', false === $second['acquired'] );
+	assert_ai_backpressure_smoke( 'configured throttle delay works in real runtime', 7 === ( $second['delay'] ?? 0 ) );
 	$first['lease']->release();
 
-	remove_filter( 'datamachine_pipeline_ai_concurrency_limit', $concurrency_filter, PHP_INT_MAX );
-	remove_filter( 'datamachine_pipeline_ai_throttle_delay', $throttle_filter, PHP_INT_MAX );
 	if ( $missing_settings === $original_settings ) {
 		delete_option( 'datamachine_settings' );
 	} else {
@@ -278,19 +262,20 @@ $explicit_limit = PipelineAIConcurrencyLimiter::acquire( 'openai' );
 assert_ai_backpressure_smoke( 'explicit concurrency setting overrides canonical default', 2 === ( $explicit_limit['limit'] ?? 0 ) );
 $explicit_limit['lease']->release();
 
-$GLOBALS['datamachine_ai_backpressure_concurrency_limit_filter'] = 1;
+update_option( 'datamachine_settings', array( 'pipeline_ai_concurrency_limit' => 1, 'pipeline_ai_throttle_delay' => 7 ) );
+\DataMachine\Core\PluginSettings::clearCache();
 
 echo "Case 1: first AI step acquires the single site slot\n";
 $first = PipelineAIConcurrencyLimiter::acquire( 'openai', array( 'job_id' => 101, 'flow_step_id' => 'ai-1' ) );
 assert_ai_backpressure_smoke( 'first acquire succeeds', true === $first['acquired'] );
 assert_ai_backpressure_smoke( 'first acquire returns lease', ( $first['lease'] ?? null ) instanceof PipelineAIConcurrencyLease );
-assert_ai_backpressure_smoke( 'concurrency filter overrides explicit setting', 1 === ( $first['limit'] ?? 0 ) );
+assert_ai_backpressure_smoke( 'configured single slot is used', 1 === ( $first['limit'] ?? 0 ) );
 
 echo "Case 2: second concurrent AI step is throttled\n";
 $second = PipelineAIConcurrencyLimiter::acquire( 'openai', array( 'job_id' => 102, 'flow_step_id' => 'ai-1' ) );
 assert_ai_backpressure_smoke( 'second acquire is denied', false === $second['acquired'] );
 assert_ai_backpressure_smoke( 'throttle reason is distinct', 'ai_concurrency_limit' === ( $second['reason'] ?? '' ) );
-assert_ai_backpressure_smoke( 'throttle delay is filterable metadata', 7 === ( $second['delay'] ?? 0 ) );
+assert_ai_backpressure_smoke( 'configured throttle delay is returned', 7 === ( $second['delay'] ?? 0 ) );
 assert_ai_backpressure_smoke( 'active count is reported', 1 === ( $second['active'] ?? 0 ) );
 
 echo "Case 3: release happens on exception/finally paths\n";
@@ -333,7 +318,6 @@ $engine_src           = file_get_contents( __DIR__ . '/../inc/Abilities/Engine/E
 $retry_src            = file_get_contents( __DIR__ . '/../inc/Core/JobRetryPolicy.php' ) ?: '';
 $backpressure_src     = file_get_contents( __DIR__ . '/../inc/Engine/AI/AIConcurrencyBackpressure.php' ) ?: '';
 $schedule_failure_src = file_get_contents( __DIR__ . '/../inc/Engine/AI/AIConcurrencyScheduleFailure.php' ) ?: '';
-$reconciler_src       = file_get_contents( __DIR__ . '/../inc/Core/Database/Jobs/LegacyAIConcurrencyReconciler.php' ) ?: '';
 $fetch_src            = file_get_contents( __DIR__ . '/../inc/Core/Steps/Fetch/FetchStep.php' ) ?: '';
 $upsert_files         = glob( __DIR__ . '/../inc/Core/Steps/Upsert/*.php' ) ?: array();
 $upsert_src           = implode( "\n", array_map( static fn( string $path ): string => file_get_contents( $path ) ?: '', $upsert_files ) );
@@ -369,11 +353,9 @@ assert_ai_backpressure_smoke( 'ordinary contention does not call the failure pat
 echo "Case 7: age-bounded stranded work terminates distinctly\n";
 $stranded = AIConcurrencyBackpressure::nextState( $state, 'ai-1', $now + DAY_IN_SECONDS + 1, DAY_IN_SECONDS );
 assert_ai_backpressure_smoke( 'maximum contention age marks work stranded', 'stranded' === $stranded['state'] );
-assert_ai_backpressure_smoke( 'stranded work is cancelled instead of failed', str_contains( $reconciler_src, 'cancelled - ai_concurrency_stranded' ) && str_contains( $ai_src, 'cancelled - ai_concurrency_stranded' ) );
-assert_ai_backpressure_smoke( 'maximum contention age is filterable', str_contains( $ai_src, 'datamachine_ai_concurrency_max_defer_age' ) );
+assert_ai_backpressure_smoke( 'stranded work is cancelled instead of failed', str_contains( $ai_src, 'cancelled - ai_concurrency_stranded' ) );
 assert_ai_backpressure_smoke( 'backoff remains capped', 120 === AIConcurrencyBackpressure::delaySeconds( 10, 30, 120 ) );
 assert_ai_backpressure_smoke( 'AI step backoff cap defaults to 120 seconds', str_contains( $ai_src, 'AI_CONCURRENCY_MAX_DEFER_DELAY = 120' ) );
-assert_ai_backpressure_smoke( 'AI step backoff cap is filterable', str_contains( $ai_src, 'datamachine_ai_concurrency_max_defer_delay' ) );
 assert_ai_backpressure_smoke( 'AI step wakes the earliest deferred step on lease release', strpos( $ai_src, '$ai_concurrency_lease->release();' ) < strpos( $ai_src, 'AIConcurrencyBackpressure::wakeEarliestDeferred();' ) );
 assert_ai_backpressure_smoke( 'only one matching future action is retained', str_contains( $backpressure_src, 'scheduleContinuation' ) );
 
@@ -439,7 +421,7 @@ $GLOBALS['datamachine_ai_backpressure_actions'][] = new DataMachineAIBackpressur
 		'action_id' => 905,
 		'hook'      => AIConcurrencyBackpressure::RESUME_HOOK,
 		'args'      => $running_args,
-		'group'     => AIConcurrencyBackpressure::continuationGroup( $running_args ),
+		'group'     => AIConcurrencyBackpressure::continuationGroup(),
 		'status'    => 'in-progress',
 	)
 );
@@ -469,7 +451,7 @@ $GLOBALS['datamachine_ai_backpressure_actions'] = array(
 			'action_id' => 901,
 			'hook'      => AIConcurrencyBackpressure::RESUME_HOOK,
 			'args'      => $generation_one_args,
-			'group'     => AIConcurrencyBackpressure::continuationGroup( $generation_one_args ),
+			'group'     => AIConcurrencyBackpressure::continuationGroup(),
 			'status'    => 'in-progress',
 		)
 	),

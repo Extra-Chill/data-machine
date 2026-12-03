@@ -34,10 +34,11 @@ final class PendingActionScope {
 	/**
 	 * Check whether the current caller may inspect or resolve a payload.
 	 *
-	 * @param array<string,mixed> $payload Stored pending-action payload.
-	 * @param array<string,mixed> $input   Caller input/context.
+	 * @param array<string,mixed> $payload              Stored pending-action payload.
+	 * @param array<string,mixed> $input                Caller input/context.
+	 * @param bool                $delegated_resolution Whether a verified grant authorizes acting for the creator.
 	 */
-	public static function can_access_payload( array $payload, array $input = array() ): bool {
+	public static function can_access_payload( array $payload, array $input = array(), bool $delegated_resolution = false ): bool {
 		if ( self::operator_wide_requested( $input ) ) {
 			return self::operator_wide_allowed();
 		}
@@ -47,11 +48,11 @@ final class PendingActionScope {
 			return false;
 		}
 
-		if ( isset( $scope['created_by'] ) && ! self::owner_matches( $payload, $scope ) ) {
+		if ( ! $delegated_resolution && isset( $scope['created_by'] ) && ! self::owner_matches( $payload, $scope ) ) {
 			return false;
 		}
 
-		if ( ( isset( $scope['agent_id'] ) || isset( $scope['agent'] ) ) && ! self::agent_matches( $payload, $scope ) ) {
+		if ( ! $delegated_resolution && ( isset( $scope['agent_id'] ) || isset( $scope['agent'] ) ) && ! self::agent_matches( $payload, $scope ) ) {
 			return false;
 		}
 

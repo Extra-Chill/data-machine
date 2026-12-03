@@ -71,15 +71,12 @@ class JobStatus {
 	}
 
 	/**
-	 * Create JobStatus from a status string (may be compound).
+	 * Create JobStatus from a status string produced by toString().
 	 *
-	 * Parses strings like "agent_skipped - not a music event" into
-	 * base status and reason components.
+	 * Splits the "base_status - reason" input boundary into base status and
+	 * reason components.
 	 */
 	public static function fromString( string $status ): self {
-		if ( 'pending_runtime_tool' === $status ) {
-			return new self( self::WAITING, 'runtime_tool_request' );
-		}
 		$baseStatus = self::parseBaseStatus( $status );
 		$reason     = self::parseReason( $status );
 
@@ -119,13 +116,6 @@ class JobStatus {
 	 */
 	public static function cancelled( ?string $reason = null ): self {
 		return new self( self::CANCELLED, $reason );
-	}
-
-	/**
-	 * Create a completed_no_items status.
-	 */
-	public static function completedNoItems(): self {
-		return new self( self::COMPLETED_NO_ITEMS );
 	}
 
 	/**
@@ -188,27 +178,6 @@ class JobStatus {
 	}
 
 	/**
-	 * Check if this status should reset the consecutive failure counter.
-	 */
-	public function shouldResetFailureCount(): bool {
-		return $this->isSuccess();
-	}
-
-	/**
-	 * Check if this status should increment the no-items counter.
-	 */
-	public function shouldIncrementNoItemsCount(): bool {
-		return self::COMPLETED_NO_ITEMS === $this->baseStatus;
-	}
-
-	/**
-	 * Check if this status should trigger processed items cleanup.
-	 */
-	public function shouldCleanupProcessedItems(): bool {
-		return $this->isFailure();
-	}
-
-	/**
 	 * Check if this is a waiting status (pipeline parked at webhook gate).
 	 */
 	public function isWaiting(): bool {
@@ -235,13 +204,6 @@ class JobStatus {
 	 */
 	public function isAgentSkipped(): bool {
 		return self::AGENT_SKIPPED === $this->baseStatus;
-	}
-
-	/**
-	 * Check if this is a completed status (not completed_no_items).
-	 */
-	public function isCompleted(): bool {
-		return self::COMPLETED === $this->baseStatus;
 	}
 
 	/**
@@ -300,11 +262,6 @@ class JobStatus {
 		return $this->baseStatus;
 	}
 
-	/** Compose a human-readable status without changing its storage contract. */
-	public function toDisplayString(): string {
-		return $this->toString();
-	}
-
 	/** Whether the parsed base is part of Data Machine's bounded vocabulary. */
 	public function isCanonical(): bool {
 		return in_array( $this->baseStatus, self::ALL_STATUSES, true );
@@ -325,7 +282,7 @@ class JobStatus {
 		usort( $base_statuses, static fn( string $a, string $b ): int => strlen( $b ) <=> strlen( $a ) );
 
 		foreach ( $base_statuses as $base ) {
-			if ( $status === $base || str_starts_with( $status, $base . ' - ' ) || str_starts_with( $status, $base . ':' ) ) {
+			if ( $status === $base || str_starts_with( $status, $base . ' - ' ) ) {
 				return $base;
 			}
 		}
@@ -339,11 +296,6 @@ class JobStatus {
 	private static function parseReason( string $status ): ?string {
 		if ( str_contains( $status, ' - ' ) ) {
 			$parts  = explode( ' - ', $status, 2 );
-			$reason = trim( $parts[1] ?? '' );
-			return '' === $reason ? null : $reason;
-		}
-		if ( str_contains( $status, ':' ) ) {
-			$parts  = explode( ':', $status, 2 );
 			$reason = trim( $parts[1] ?? '' );
 			return '' === $reason ? null : $reason;
 		}

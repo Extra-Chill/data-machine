@@ -7,6 +7,8 @@
 
 namespace DataMachine\Core\ActionScheduler;
 
+use AgentsAPI\AI\Workflows\WP_Agent_Workflow_Scoped_Drain;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -26,113 +28,99 @@ class ScopedDrainService {
 	/**
 	 * Drain due Data Machine actions and return a compact summary.
 	 *
+	 * The claim loop, budgets, stale-claim cleanup and claim release belong to the
+	 * Agents API scoped drain. Data Machine supplies its group, hook scope, the
+	 * job/lane action filter, claim sizing and its memory soft-limit ratio, then
+	 * shapes the result into its own stats.
+	 *
 	 * @param array{limit?:int,batch_size?:int,time_limit?:int,time_limit_ms?:int,stop_before_timeout?:int,stop_before_timeout_ms?:int,hooks?:string[],job_ids?:string|int[],lane?:string,warning_callback?:callable,execution_context?:string,terminal_status_callback?:callable} $options Drain options.
 	 * @return array<string,int|string> Drain stats.
 	 */
 	public function drain( array $options = array() ): array {
-		$limit                  = max( 0, (int) ( $options['limit'] ?? 0 ) );
-		$batch_size             = min( self::MAX_CLAIM_SIZE, max( 1, (int) ( $options['batch_size'] ?? 25 ) ) );
-		$time_limit_ms          = isset( $options['time_limit_ms'] ) ? max( 0, (int) $options['time_limit_ms'] ) : max( 0, (int) ( $options['time_limit'] ?? 0 ) ) * 1000;
-		$stop_before_timeout_ms = isset( $options['stop_before_timeout_ms'] ) ? max( 0, (int) $options['stop_before_timeout_ms'] ) : max( 0, (int) ( $options['stop_before_timeout'] ?? 0 ) ) * 1000;
-		$hooks                  = $this->normalizeHooks( $options['hooks'] ?? null );
-		$job_ids                = $this->normalizeJobIds( $options['job_ids'] ?? null );
-		$lane                   = $this->normalizeLane( $options['lane'] ?? '' );
-		$hooks                  = $this->hooksForLane( $lane, $hooks );
-		$warning_callback       = is_callable( $options['warning_callback'] ?? null ) ? $options['warning_callback'] : null;
-		$execution_context      = (string) ( $options['execution_context'] ?? 'Data Machine drain' );
-		$terminal_callback      = is_callable( $options['terminal_status_callback'] ?? null ) ? $options['terminal_status_callback'] : null;
-		$terminal_state         = '';
+		$limit            = max( 0, (int) ( $options['limit'] ?? 0 ) );
+		$batch_size       = min( self::MAX_CLAIM_SIZE, max( 1, (int) ( $options['batch_size'] ?? 25 ) ) );
+		$time_limit_ms    = isset( $options['time_limit_ms'] ) ? max( 0, (int) $options['time_limit_ms'] ) : max( 0, (int) ( $options['time_limit'] ?? 0 ) ) * 1000;
+		$stop_before_ms   = isset( $options['stop_before_timeout_ms'] ) ? max( 0, (int) $options['stop_before_timeout_ms'] ) : max( 0, (int) ( $options['stop_before_timeout'] ?? 0 ) ) * 1000;
+		$job_ids          = $this->normalizeJobIds( $options['job_ids'] ?? null );
+		$lane             = $this->normalizeLane( $options['lane'] ?? '' );
+		$hooks            = $this->hooksForLane( $lane, $this->normalizeHooks( $options['hooks'] ?? null ) );
+		$warning_callback = is_callable( $options['warning_callback'] ?? null ) ? $options['warning_callback'] : null;
+		$filter           = $this->actionFilter( $job_ids, $lane );
+		$drain_options    = array(
+			'group'                    => self::GROUP,
+			'batch_size'               => $batch_size,
+			'stop_before_timeout_ms'   => $stop_before_ms,
+			'allow_group_fallback'     => false,
+			'execution_context'        => (string) ( $options['execution_context'] ?? 'Data Machine drain' ),
+			'terminal_status_callback' => is_callable( $options['terminal_status_callback'] ?? null ) ? $options['terminal_status_callback'] : null,
+			'action_filter'            => $filter,
+			// Unscoped drains size each claim from the due count; job/lane scopes may
+			// sit behind other due work, so they claim deeper and unclaim non-matches.
+			'look_ahead'               => null === $filter,
+			'claim_size'               => null === $filter ? $batch_size : self::MAX_CLAIM_SIZE,
+		);
 
-		$started_at     = microtime( true );
-		$timeouts_reset = false;
 		$before_counts  = $this->getStatusCounts( $hooks, $job_ids, $lane );
+		$started_at     = microtime( true );
 		$batches        = 0;
 		$warnings       = 0;
-		$stop_reason    = 'empty';
 		$processed      = 0;
+		$stop_reason    = 'empty';
+		$terminal_state = '';
 
-		while ( $this->hasDuePendingAction( $hooks, $job_ids, $lane ) ) {
-			if ( null !== $terminal_callback ) {
-				$terminal_state = (string) $terminal_callback();
-				if ( '' !== $terminal_state ) {
-					$stop_reason = 'terminal_status';
-					break;
-				}
-			}
-
-			// @phpstan-ignore-next-line
-			if ( $this->isMemorySoftLimitReached() ) {
-				$stop_reason = 'memory_limit';
+		GroupRegistrar::ensureDataMachineGroup();
+		// A group-wide drain re-reads the due hooks after each pass so hooks first
+		// scheduled by drained actions are drained too.
+		do {
+			$scope_hooks = $hooks ?? $this->dueHooks( $job_ids );
+			if ( empty( $scope_hooks ) ) {
 				break;
 			}
 
-			if ( $limit > 0 && $processed >= $limit ) {
-				$stop_reason = 'limit';
-				break;
-			}
+			$elapsed_ms = (int) round( ( microtime( true ) - $started_at ) * 1000 );
+			$stats      = ( new WP_Agent_Workflow_Scoped_Drain() )->drain(
+				array(
+					'hooks'         => $scope_hooks,
+					'limit'         => $limit > 0 ? $limit - $processed : 0,
+					'time_limit_ms' => $time_limit_ms > 0 ? max( 1, $time_limit_ms - $elapsed_ms ) : 0,
+				) + $drain_options
+			);
 
-			$elapsed_ms = $this->elapsedMs( $started_at );
-			if ( $time_limit_ms > 0 && $elapsed_ms >= $time_limit_ms ) {
-				$stop_reason = 'time_limit';
-				break;
-			}
+			$batches       += (int) $stats['batches'];
+			$warnings      += (int) $stats['warnings'];
+			$processed     += (int) $stats['actions_processed'];
+			$stop_reason    = is_string( $stats['stop_reason'] ?? null ) ? $stats['stop_reason'] : 'empty';
+			$terminal_state = is_string( $stats['terminal_state'] ?? null ) ? $stats['terminal_state'] : '';
+			$this->reportWarnings( $stats, $warning_callback );
+		} while ( null === $hooks && 'empty' === $stop_reason && (int) $stats['actions_processed'] > 0 && ( 0 === $limit || $processed < $limit ) );
 
-			if ( $time_limit_ms > 0 && ( $time_limit_ms - $elapsed_ms ) <= $stop_before_timeout_ms ) {
-				$stop_reason = 'timeout_margin';
-				break;
-			}
-
-			$current_batch_size = $batch_size;
-			if ( $limit > 0 ) {
-				$current_batch_size = min( $batch_size, $limit - $processed );
-			}
-			if ( $current_batch_size <= 0 ) {
-				$stop_reason = 'limit';
-				break;
-			}
-
-			$deadline_at = 0.0;
-			if ( $time_limit_ms > 0 ) {
-				$deadline_at = $started_at + max( 0, $time_limit_ms - $stop_before_timeout_ms ) / 1000;
-			}
-			$result         = $this->runActionSchedulerBatch( $current_batch_size, $hooks, $job_ids, $deadline_at, $lane, $execution_context, ! $timeouts_reset );
-			$timeouts_reset = true;
-			++$batches;
-
-			if ( 0 !== (int) $result['return_code'] ) {
-				++$warnings;
-				$message = trim( (string) $result['stderr'] );
-				if ( null !== $warning_callback ) {
-					$warning_callback( '' === $message ? 'Action Scheduler drain failed.' : $message );
-				}
-				$stop_reason = 'memory_limit' === (string) $result['stop_reason'] ? 'memory_limit' : 'warning';
-				break;
-			}
-
-			$progress   = (int) ( $result['actions_processed'] ?? 0 );
-			$processed += $progress;
-			if ( '' !== (string) $result['stop_reason'] ) {
-				$stop_reason = (string) $result['stop_reason'];
-				break;
-			}
-			if ( 0 === $progress ) {
-				++$warnings;
-				if ( null !== $warning_callback ) {
-					$warning_callback( 'Drain stopped because Action Scheduler made no observable progress.' );
-				}
-				$stop_reason = 'no_progress';
-				break;
-			}
-		}
-
-		if ( null !== $terminal_callback && '' === $terminal_state ) {
-			$terminal_state = (string) $terminal_callback();
-			if ( '' !== $terminal_state && 'empty' === $stop_reason ) {
-				$stop_reason = 'terminal_status';
-			}
+		if ( 'no_progress' === $stop_reason ) {
+			++$warnings;
 		}
 
 		return $this->buildStats( $before_counts, $this->getStatusCounts( $hooks, $job_ids, $lane ), $batches, $warnings, $hooks, $job_ids, $stop_reason, $lane, $terminal_state );
+	}
+
+	/**
+	 * Surface Agents API drain warnings through the caller's warning callback.
+	 *
+	 * @param array<string,mixed> $stats            Agents API drain stats.
+	 * @param callable|null       $warning_callback Optional warning sink.
+	 */
+	private function reportWarnings( array $stats, ?callable $warning_callback ): void {
+		if ( null === $warning_callback ) {
+			return;
+		}
+
+		if ( is_array( $stats['diagnostic'] ?? null ) ) {
+			$warning_callback( sprintf( 'Action Scheduler claim failed during drain: %s', (string) ( $stats['diagnostic']['message'] ?? '' ) ) );
+		} elseif ( (int) $stats['warnings'] > 0 ) {
+			$warning_callback( sprintf( '%d Action Scheduler action(s) failed during drain.', (int) $stats['warnings'] ) );
+		}
+
+		if ( 'no_progress' === ( $stats['stop_reason'] ?? '' ) ) {
+			$warning_callback( 'Drain stopped because Action Scheduler made no observable progress.' );
+		}
 	}
 
 	/**
@@ -329,232 +317,6 @@ class ScopedDrainService {
 	}
 
 	/**
-	 * Claim and run a batch of due Action Scheduler actions.
-	 *
-	 * @param int           $batch_size       Maximum actions to claim.
-	 * @param string[]|null $hooks            Hook scope, or null for all hooks in the group.
-	 * @param int[]         $job_ids          Optional job ID scope.
-	 * @param float         $deadline_at      Unix timestamp with microseconds; 0 for no deadline.
-	 * @param string        $lane             Optional worker lane.
-	 * @param string        $execution_context Action Scheduler execution context.
-	 * @return array{return_code:int,stdout:string,stderr:string,stop_reason:string,actions_processed:int} Result data.
-	 */
-	private function runActionSchedulerBatch( int $batch_size, ?array $hooks = null, array $job_ids = array(), float $deadline_at = 0.0, string $lane = '', string $execution_context = 'Data Machine drain', bool $reset_timeouts = true ): array {
-		$store       = \ActionScheduler_Store::instance();
-		$runner      = \ActionScheduler::runner();
-		$warnings    = array();
-		$claim       = null;
-		$stop_reason = '';
-		$claim_size  = $this->claimSizeForScope( $batch_size, $hooks, $job_ids, $lane );
-		$processed   = 0;
-
-		try {
-			GroupRegistrar::ensureDataMachineGroup();
-			if ( $reset_timeouts ) {
-				$this->runActionSchedulerTimeoutCleanup( $store );
-			}
-			$claim = $store->stake_claim( $claim_size, null, $hooks ?? array(), self::GROUP );
-		} catch ( \Throwable $throwable ) {
-			return array(
-				'return_code'       => 1,
-				'stdout'            => '',
-				'stderr'            => sprintf( 'Action Scheduler claim failed during drain: %s', $throwable->getMessage() ),
-				'stop_reason'       => 'warning',
-				'actions_processed' => 0,
-			);
-		}
-
-		try {
-			$claimed_action_ids = array_map( 'intval', $store->find_actions_by_claim_id( $claim->get_id() ) );
-			foreach ( $claim->get_actions() as $action_id ) {
-				if ( $deadline_at > 0 && microtime( true ) >= $deadline_at ) {
-					$stop_reason = 'timeout_margin';
-					break;
-				}
-
-				// @phpstan-ignore-next-line
-				if ( $this->isMemorySoftLimitReached() ) {
-					$warnings[] = 'Drain stopped before processing the next action because PHP memory usage reached the soft limit.';
-					break;
-				}
-
-				$action_id = absint( $action_id );
-				if ( $action_id <= 0 || ! $this->actionMatchesJobIds( $action_id, $job_ids ) || ! $this->actionMatchesLane( $action_id, $lane ) ) {
-					continue;
-				}
-
-				if ( ! in_array( $action_id, $claimed_action_ids, true ) ) {
-					$warnings[] = sprintf( 'Action Scheduler claim %d was lost during drain.', $claim->get_id() );
-					break;
-				}
-
-				try {
-					$runner->process_action( $action_id, $execution_context );
-					++$processed;
-				} catch ( \Throwable $throwable ) {
-					$warnings[] = sprintf( 'Action %d failed during drain: %s', $action_id, $throwable->getMessage() );
-				} finally {
-					$this->flushRuntimeCache();
-				}
-
-				if ( $processed >= $batch_size ) {
-					break;
-				}
-			}
-		} finally {
-			$store->release_claim( $claim );
-		}
-
-		$stop_reason = $this->warningsContainMemoryLimit( $warnings ) ? 'memory_limit' : $stop_reason;
-
-		return array(
-			'return_code'       => empty( $warnings ) ? 0 : 1,
-			'stdout'            => '',
-			'stderr'            => implode( "\n", $warnings ),
-			'stop_reason'       => $stop_reason,
-			'actions_processed' => $processed,
-		);
-	}
-
-	/**
-	 * Determine how many due actions must be claimed to reach a scoped target.
-	 *
-	 * @param int           $batch_size Maximum matching actions to process.
-	 * @param string[]|null $hooks      Hook scope, or null for all hooks in the group.
-	 * @param int[]         $job_ids    Optional job ID scope.
-	 */
-	private function claimSizeForScope( int $batch_size, ?array $hooks, array $job_ids, string $lane ): int {
-		$claim_size = min( self::MAX_CLAIM_SIZE, '' === $lane ? $batch_size : max( $batch_size, min( 1000, $batch_size * 20 ) ) );
-
-		if ( empty( $job_ids ) ) {
-			return $claim_size;
-		}
-
-		return min( self::MAX_CLAIM_SIZE, max( $claim_size, $this->claimSizeThroughFirstJobAction( $hooks, $job_ids ) ) );
-	}
-
-	/**
-	 * Count due group actions through the first due action matching a job scope.
-	 *
-	 * @param string[]|null $hooks   Hook scope, or null for all hooks in the group.
-	 * @param int[]         $job_ids Job ID scope.
-	 */
-	private function claimSizeThroughFirstJobAction( ?array $hooks, array $job_ids ): int {
-		global $wpdb;
-
-		$actions_table = $wpdb->prefix . 'actionscheduler_actions';
-		$groups_table  = $wpdb->prefix . 'actionscheduler_groups';
-		$hook_sql      = $this->hookWhereSql( $hooks, $job_ids );
-		$now           = gmdate( 'Y-m-d H:i:s' );
-		$values        = array_merge(
-			array( $actions_table, $groups_table ),
-			$hook_sql['values'],
-			array( self::GROUP, $now )
-		);
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic hook/job scope is constructed from normalized placeholders and values.
-		$target = $wpdb->get_row(
-			$wpdb->prepare(
-				'SELECT a.action_id, a.scheduled_date_gmt, a.priority
-				FROM %i a
-				INNER JOIN %i g ON g.group_id = a.group_id
-				WHERE ' . $hook_sql['sql'] . 'a.status = \'pending\'
-				AND g.slug = %s
-				AND a.scheduled_date_gmt <= %s
-				ORDER BY a.scheduled_date_gmt ASC, a.priority ASC, a.action_id ASC
-				LIMIT 1',
-				$values
-			),
-			ARRAY_A
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-
-		if ( ! is_array( $target ) ) {
-			return 0;
-		}
-
-		$hook_sql = $this->hookWhereSql( $hooks );
-		$values   = array_merge(
-			array( $actions_table, $groups_table ),
-			$hook_sql['values'],
-			array(
-				self::GROUP,
-				(string) $target['scheduled_date_gmt'],
-				(string) $target['scheduled_date_gmt'],
-				(int) $target['priority'],
-				(string) $target['scheduled_date_gmt'],
-				(int) $target['priority'],
-				(int) $target['action_id'],
-			)
-		);
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic hook scope is constructed from normalized placeholders and values.
-		return (int) $wpdb->get_var(
-			$wpdb->prepare(
-				'SELECT COUNT(*)
-				FROM %i a
-				INNER JOIN %i g ON g.group_id = a.group_id
-				WHERE ' . $hook_sql['sql'] . 'a.status = \'pending\'
-				AND g.slug = %s
-				AND (
-					a.scheduled_date_gmt < %s
-					OR (a.scheduled_date_gmt = %s AND a.priority < %d)
-					OR (a.scheduled_date_gmt = %s AND a.priority = %d AND a.action_id <= %d)
-				)',
-				$values
-			)
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-	}
-
-	/**
-	 * Reset stale claims/running actions before staking a direct drain claim.
-	 *
-	 * @param \ActionScheduler_Store $store Action Scheduler store.
-	 */
-	private function runActionSchedulerTimeoutCleanup( \ActionScheduler_Store $store ): void {
-		if ( ! class_exists( '\ActionScheduler_QueueCleaner' ) ) {
-			return;
-		}
-
-		$time_limit = absint( apply_filters( 'action_scheduler_queue_runner_time_limit', 30 ) );
-		$timeout    = max( 1, $time_limit ) * 10;
-		$cleaner    = new \ActionScheduler_QueueCleaner( $store );
-
-		$cleaner->reset_timeouts( $timeout );
-		$cleaner->mark_failures( $timeout );
-	}
-
-	/**
-	 * Flush in-request object cache state after each drained action.
-	 */
-	private function flushRuntimeCache(): void {
-		if ( function_exists( 'wp_cache_supports' ) && wp_cache_supports( 'flush_runtime' ) && function_exists( 'wp_cache_flush_runtime' ) ) {
-			wp_cache_flush_runtime();
-			return;
-		}
-
-		if ( ! function_exists( 'wp_cache_supports' ) && function_exists( 'wp_cache_flush_runtime' ) ) {
-			wp_cache_flush_runtime();
-		}
-	}
-
-	/**
-	 * Whether PHP memory usage is near the hard limit.
-	 */
-	private function isMemorySoftLimitReached(): bool {
-		$limit = self::memoryLimitBytes();
-		if ( $limit <= 0 ) {
-			return false;
-		}
-
-		$ratio = (float) apply_filters( 'datamachine_cli_drain_memory_soft_limit_ratio', 0.80 );
-		$ratio = max( 0.50, min( 0.95, $ratio ) );
-
-		return memory_get_usage( true ) >= (int) floor( $limit * $ratio );
-	}
-
-	/**
 	 * Return PHP memory_limit in bytes, or 0 for unlimited/unknown.
 	 */
 	private static function memoryLimitBytes(): int {
@@ -580,44 +342,32 @@ class ScopedDrainService {
 	}
 
 	/**
-	 * Whether a batch warning was caused by the memory soft limit.
+	 * Build the Agents API action filter for a job and/or lane scope.
 	 *
-	 * @param string[] $warnings Warning messages.
+	 * @param int[] $job_ids Optional job ID scope.
+	 * @return callable|null Predicate, or null when the scope is hook/group only.
 	 */
-	private function warningsContainMemoryLimit( array $warnings ): bool {
-		foreach ( $warnings as $warning ) {
-			if ( false !== strpos( $warning, 'memory usage reached the soft limit' ) ) {
-				return true;
-			}
+	private function actionFilter( array $job_ids, string $lane ): ?callable {
+		if ( empty( $job_ids ) && '' === $lane ) {
+			return null;
 		}
 
-		return false;
+		return function ( \ActionScheduler_Action $action ) use ( $job_ids, $lane ): bool {
+			$args = (string) wp_json_encode( $action->get_args() );
+			return $this->argsMatchJobIds( $args, $job_ids ) && $this->actionRowMatchesLane( $action->get_hook(), $args, $lane );
+		};
 	}
 
 	/**
-	 * Check whether a claimed action belongs to the requested job scope.
+	 * Check serialized action args against a job scope (job or parent batch job).
 	 *
-	 * @param int   $action_id Action ID.
-	 * @param int[] $job_ids   Optional job ID scope.
+	 * @param string $args    JSON-encoded action args.
+	 * @param int[]  $job_ids Optional job ID scope.
 	 */
-	private function actionMatchesJobIds( int $action_id, array $job_ids ): bool {
+	private function argsMatchJobIds( string $args, array $job_ids ): bool {
 		if ( empty( $job_ids ) ) {
 			return true;
 		}
-
-		global $wpdb;
-
-		$actions_table = $wpdb->prefix . 'actionscheduler_actions';
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This checks the args for an already-claimed Action Scheduler row.
-		$args = (string) $wpdb->get_var(
-			$wpdb->prepare(
-				'SELECT args FROM %i WHERE action_id = %d',
-				$actions_table,
-				$action_id
-			)
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
 		foreach ( $job_ids as $job_id ) {
 			if (
@@ -631,36 +381,6 @@ class ScopedDrainService {
 		}
 
 		return false;
-	}
-
-	/**
-	 * Check whether a claimed action belongs to the requested lane.
-	 */
-	private function actionMatchesLane( int $action_id, string $lane ): bool {
-		if ( '' === $lane ) {
-			return true;
-		}
-
-		global $wpdb;
-
-		$actions_table = $wpdb->prefix . 'actionscheduler_actions';
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This checks an already-claimed Action Scheduler row.
-		$row = $wpdb->get_row(
-			$wpdb->prepare(
-				'SELECT hook, args FROM %i WHERE action_id = %d',
-				$actions_table,
-				$action_id
-			),
-			ARRAY_A
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-
-		if ( ! is_array( $row ) ) {
-			return false;
-		}
-
-		return $this->actionRowMatchesLane( (string) ( $row['hook'] ?? '' ), (string) ( $row['args'] ?? '' ), $lane );
 	}
 
 	/**
@@ -745,16 +465,6 @@ class ScopedDrainService {
 			'lane'                       => $lane,
 			'terminal_state'             => $terminal_state,
 		);
-	}
-
-	/**
-	 * Count status deltas that indicate an action was processed.
-	 *
-	 * @param array<string,array<string,int>> $before_counts Counts before a batch.
-	 * @param array<string,array<string,int>> $after_counts  Counts after a batch.
-	 */
-	private function processedDelta( array $before_counts, array $after_counts ): int {
-		return $this->statusDelta( $before_counts, $after_counts, 'complete' ) + $this->statusDelta( $before_counts, $after_counts, 'failed' );
 	}
 
 	/**
@@ -919,38 +629,36 @@ class ScopedDrainService {
 		return $this->countActions( true, $hooks, $job_ids, $lane );
 	}
 
-	/** Check for due work without counting the queue. */
-	private function hasDuePendingAction( ?array $hooks = null, array $job_ids = array(), string $lane = '' ): bool {
-		if ( '' !== $lane ) {
-			return $this->getDuePendingCount( $hooks, $job_ids, $lane ) > 0;
-		}
-
+	/**
+	 * List hooks with due pending Data Machine actions in an optional job scope.
+	 *
+	 * @param int[] $job_ids Optional job ID scope.
+	 * @return string[] Hook names.
+	 */
+	private function dueHooks( array $job_ids ): array {
 		global $wpdb;
-		$actions_table = $wpdb->prefix . 'actionscheduler_actions';
-		$groups_table  = $wpdb->prefix . 'actionscheduler_groups';
-		$hook_sql      = $this->hookWhereSql( $hooks, $job_ids );
-		$values        = array_merge(
-			array( $actions_table, $groups_table ),
+		$hook_sql = $this->hookWhereSql( null, $job_ids );
+		$values   = array_merge(
+			array( $wpdb->prefix . 'actionscheduler_actions', $wpdb->prefix . 'actionscheduler_groups' ),
 			$hook_sql['values'],
 			array( self::GROUP, gmdate( 'Y-m-d H:i:s' ) )
 		);
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic normalized scope is prepared with matching values.
-		$action_id = $wpdb->get_var(
+		$hooks = $wpdb->get_col(
 			$wpdb->prepare(
-				'SELECT a.action_id
+				'SELECT DISTINCT a.hook
 				FROM %i a
 				INNER JOIN %i g ON g.group_id = a.group_id
 				WHERE ' . $hook_sql['sql'] . 'a.status = \'pending\'
 				AND g.slug = %s
-				AND a.scheduled_date_gmt <= %s
-				LIMIT 1',
+				AND a.scheduled_date_gmt <= %s',
 				$values
 			)
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
-		return null !== $action_id;
+		return array_values( array_filter( array_map( 'strval', is_array( $hooks ) ? $hooks : array() ) ) );
 	}
 
 	/**
@@ -1120,12 +828,5 @@ class ScopedDrainService {
 		}
 
 		return $counts;
-	}
-
-	/**
-	 * Return elapsed wall-clock milliseconds.
-	 */
-	private function elapsedMs( float $started_at ): int {
-		return (int) round( ( microtime( true ) - $started_at ) * 1000 );
 	}
 }

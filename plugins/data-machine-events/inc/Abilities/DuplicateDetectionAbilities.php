@@ -10,6 +10,9 @@
  * filter so the unified `datamachine/check-duplicate` ability can find
  * event duplicates using venue + date + title matching.
  *
+ * Permissions: venues-match is public; find-duplicate-event is a read-only
+ * search gated by AbilityPermissions::canRead() (default `edit_posts`).
+ *
  * @package DataMachineEvents\Abilities
  * @since   0.15.0
  */
@@ -137,9 +140,10 @@ class DuplicateDetectionAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeFindDuplicateEvent' ),
-				'permission_callback' => function () {
-					return current_user_can( 'manage_options' );
-				},
+				// Read-only fuzzy search that persists nothing: gate on the
+				// shared diagnostic read capability (default `edit_posts`,
+				// filterable via `datamachine_events_read_capability`).
+				'permission_callback' => AbilityPermissions::canRead(),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);

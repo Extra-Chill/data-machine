@@ -50,13 +50,6 @@ class GoogleAnalytics extends BaseTool {
 			);
 		}
 
-		if ( ! empty( $result['error'] ) ) {
-			return $this->buildErrorResponse(
-				$result['error'],
-				'google_analytics'
-			);
-		}
-
 		$result['tool_name'] = 'google_analytics';
 		return $result;
 	}

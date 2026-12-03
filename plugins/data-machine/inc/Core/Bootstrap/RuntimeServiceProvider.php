@@ -28,13 +28,6 @@ final class RuntimeServiceProvider {
 		}
 		$runtime_loaded = true;
 
-		add_filter(
-			'action_scheduler_timeout_period',
-			static function (): int {
-				return 600;
-			}
-		);
-
 		\DataMachine\Engine\AI\Tools\ToolManager::init();
 
 		add_action(
@@ -87,16 +80,9 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Tools\Global\WebFetch();
 		new \DataMachine\Engine\AI\Tools\Global\ConsultAgent();
 
-		\DataMachine\Api\Execute::register();
 		\DataMachine\Api\WebhookTrigger::register();
 		\DataMachine\Api\AgentPing::register();
 		\DataMachine\Api\FlowFiles::register();
-		\DataMachine\Api\Users::register();
-		\DataMachine\Api\Auth::register();
-		\DataMachine\Api\System\System::register();
-		\DataMachine\Api\Tools::register();
-		\DataMachine\Api\Providers::register();
-		\DataMachine\Api\Analytics::register();
 
 		new \DataMachine\Core\Auth\AgentAuthMiddleware();
 		new \DataMachine\Core\Auth\UserSessionAgentContext();
@@ -116,14 +102,6 @@ final class RuntimeServiceProvider {
 				}
 			},
 			20
-		);
-
-		add_action(
-			'before_delete_post',
-			static function ( $post_id ): void {
-				$index = new \DataMachine\Core\Database\PostIdentityIndex\PostIdentityIndex();
-				$index->delete( (int) $post_id );
-			}
 		);
 
 		// Release identity reservations only once the deletion has happened.

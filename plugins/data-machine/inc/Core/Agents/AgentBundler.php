@@ -406,16 +406,6 @@ class AgentBundler {
 	}
 
 	/**
-	 * Project a bundle directory to the Core-shaped package contract.
-	 *
-	 * @param AgentBundleDirectory $directory Bundle directory.
-	 * @return WP_Agent_Package
-	 */
-	public static function package_from_directory( AgentBundleDirectory $directory ): WP_Agent_Package {
-		return AgentPackageProjection::from_directory( $directory );
-	}
-
-	/**
 	 * Convert runtime pipeline config rows to bundle pipeline document steps.
 	 *
 	 * @param array $pipeline_config Runtime pipeline config keyed by pipeline step ID.
@@ -580,7 +570,12 @@ class AgentBundler {
 	}
 
 	/**
-	 * Import an agent from a bundle array.
+	 * Import an agent from a current-schema bundle array.
+	 *
+	 * The array is validated, converted once into the directory value object
+	 * and handed to the same materializer used by import_directory_object().
+	 * Bundles whose `bundle_schema_version` is missing or differs from
+	 * BundleSchema::VERSION are rejected; re-export them from a current install.
 	 *
 	 * @param array       $bundle   The bundle data.
 	 * @param string|null $new_slug Optional override slug.
@@ -592,67 +587,74 @@ class AgentBundler {
 	 *                                target instead of returning a slug-collision error. Required when the live
 	 *                                pipelines/flows have been edited (`local_modified`) so the importer can stage
 	 *                                conflicts and the CLI can hand them to the planner / PendingActions.
-	 * @return array<string,mixed>
+	 * @return array<string,mixed>|\WP_Error WP_Error (`datamachine_bundle_unsupported_schema`) for unsupported schema versions.
 	 */
-	public function import( array $bundle, ?string $new_slug = null, int $owner_id = 0, bool $dry_run = false, array $options = array() ): array {
-		// Validate bundle.
+	public function import( array $bundle, ?string $new_slug = null, int $owner_id = 0, bool $dry_run = false, array $options = array() ): array|\WP_Error {
+		$schema_error = self::unsupported_schema_error( $bundle );
+		if ( null !== $schema_error ) {
+			return $schema_error;
+		}
+
 		if ( empty( $bundle['bundle_version'] ) || empty( $bundle['agent'] ) ) {
-			return array(
-				'success'    => false,
-				'error_code' => 'install_invalid_bundle',
-				'error'      => 'Invalid bundle: missing bundle_version or agent data.',
-			);
+			return self::invalid_bundle_result( 'Invalid bundle: missing bundle_version or agent data.' );
 		}
 
 		try {
-			$compatibility = AgentBundleCompatibility::report( AgentPackageProjection::from_array_bundle( $bundle ) )->to_array();
+			$directory = AgentBundleArrayAdapter::from_array_bundle( $bundle );
 		} catch ( BundleValidationException $e ) {
-			return array(
-				'success'    => false,
-				'error_code' => 'install_invalid_bundle',
-				'error'      => $e->getMessage(),
-			);
-		}
-		if ( empty( $compatibility['compatible'] ) ) {
-			return self::unsupported_capabilities_result( $compatibility );
+			return self::invalid_bundle_result( $e->getMessage() );
 		}
 
-		if ( (string) ( $bundle['bundle_schema_version'] ?? '' ) === (string) BundleSchema::VERSION ) {
-			try {
-				$directory = AgentBundleArrayAdapter::from_array_bundle( $bundle );
-			} catch ( BundleValidationException $e ) {
-				return array(
-					'success'    => false,
-					'error_code' => 'install_invalid_bundle',
-					'error'      => $e->getMessage(),
-				);
-			}
+		return $this->import_directory_materialization(
+			$directory,
+			$new_slug,
+			$owner_id,
+			$dry_run,
+			$options,
+			is_array( $bundle['abilities_manifest'] ?? null ) ? $bundle['abilities_manifest'] : array()
+		);
+	}
 
-			return $this->import_directory_materialization(
-				$directory,
-				$new_slug,
-				$owner_id,
-				$dry_run,
-				$options,
-				is_array( $bundle['abilities_manifest'] ?? null ) ? $bundle['abilities_manifest'] : array()
-			);
+	/**
+	 * Reject bundle arrays that do not declare the current bundle schema.
+	 *
+	 * @param array $bundle Bundle array.
+	 * @return \WP_Error|null Null when the schema version is supported.
+	 */
+	private static function unsupported_schema_error( array $bundle ): ?\WP_Error {
+		$found = $bundle['bundle_schema_version'] ?? null;
+		if ( is_scalar( $found ) && (string) BundleSchema::VERSION === (string) $found ) {
+			return null;
 		}
 
-		try {
-			$this->validate_import_file_maps( $bundle );
-		} catch ( BundleValidationException $e ) {
-			return array(
-				'success'    => false,
-				'error_code' => 'install_invalid_bundle',
-				'error'      => $e->getMessage(),
-			);
-		}
+		$found_label = is_scalar( $found ) && '' !== (string) $found ? (string) $found : 'none';
+		return new \WP_Error(
+			'datamachine_bundle_unsupported_schema',
+			sprintf(
+				'Unsupported agent bundle schema version: found %1$s, expected %2$s. Re-export the agent with `wp datamachine agents export` on a current Data Machine install and import that bundle.',
+				$found_label,
+				(string) BundleSchema::VERSION
+			),
+			array(
+				'status'           => 400,
+				'found_version'    => $found_label,
+				'expected_version' => BundleSchema::VERSION,
+			)
+		);
+	}
 
-		if ( ! empty( $bundle['subagents'] ) && empty( $options['_graph_node'] ) ) {
-			return $this->import_subagent_graph( $bundle, $new_slug, $owner_id, $dry_run, $options );
-		}
-
-		return $this->materialize_import_bundle( $bundle, $new_slug, $owner_id, $dry_run, $options );
+	/**
+	 * Build the typed invalid-bundle import failure.
+	 *
+	 * @param string $message Validation failure message.
+	 * @return array{success:false,error_code:string,error:string}
+	 */
+	private static function invalid_bundle_result( string $message ): array {
+		return array(
+			'success'    => false,
+			'error_code' => 'install_invalid_bundle',
+			'error'      => $message,
+		);
 	}
 
 	/**
@@ -677,64 +679,28 @@ class AgentBundler {
 		$bundle_source_revision = trim( (string) ( $bundle['source_revision'] ?? '' ) );
 		$bundle_run_artifacts   = \DataMachine\Engine\Bundle\BundleSchema::normalize_run_artifact_egress_policy( $bundle['run_artifacts'] ?? array() );
 		$bundle_metadata        = array(
-			'bundle_slug'     => $bundle_slug,
-			'bundle_version'  => $bundle_version,
-			'source_ref'      => $bundle_source_ref,
-			'source_revision' => $bundle_source_revision,
+			'template_slug'    => $bundle_slug,
+			'template_version' => $bundle_version,
+			'bundle_slug'      => $bundle_slug,
+			'bundle_version'   => $bundle_version,
+			'source_ref'       => $bundle_source_ref,
+			'source_revision'  => $bundle_source_revision,
 		);
-		$bundle_metadata        = array_merge( self::legacy_template_metadata( $bundle ), $bundle_metadata );
-		$is_portable_bundle     = ! empty( $bundle['bundle_slug'] ) || $this->bundle_has_portable_artifacts( $bundle );
 		$reconcile_runtime      = ! empty( $options['reconcile_runtime'] );
 		$is_upgrade             = ! empty( $options['is_upgrade'] );
 		$root_import            = empty( $options['_graph_transaction'] );
 
-		// Check for slug collision.
-		// On install: existing slug + (renamed-to-collision OR non-portable bundle) is a hard error.
-		// On upgrade: an existing slug is the upgrade target. Bundle-slug mismatch is still an error so we
-		// don't silently overwrite an unrelated agent that happens to share the slug.
-		$existing = $this->agents_repo->get_by_slug( $slug );
-		if ( $existing && ! $is_upgrade && ( $new_slug || ! $is_portable_bundle ) ) {
-			return array(
-				'success'    => false,
-				'error_code' => 'install_slug_collision',
-				'error'      => sprintf( 'Agent slug "%s" already exists. Use --slug=<new-slug> to rename on import, or run `agent upgrade` to update the existing install.', $slug ),
-			);
-		}
-		if ( $existing ) {
-			$installed_bundle = $existing['agent_config']['datamachine_bundle'] ?? array();
-			if ( ! empty( $installed_bundle['bundle_slug'] ) && $installed_bundle['bundle_slug'] !== $bundle_slug ) {
-				return array(
-					'success'    => false,
-					'error_code' => 'install_bundle_slug_mismatch',
-					'error'      => sprintf( 'Agent slug "%s" is installed from bundle "%s", not "%s".', $slug, $installed_bundle['bundle_slug'], $bundle_slug ),
-				);
-			}
+		$existing        = $this->agents_repo->get_by_slug( $slug );
+		$preflight_error = $this->import_target_conflict( $bundle, is_array( $existing ) ? $existing : null, $slug, $bundle_slug, (bool) $new_slug, $is_upgrade );
+		if ( null !== $preflight_error ) {
+			return $preflight_error;
 		}
 
 		// Resolve owner.
 		$owner_id           = $this->resolve_import_owner_id( $owner_id );
 		$select_first_agent = $root_import && ! $existing && $this->owner_is_agentless( $owner_id );
 
-		// Build summary for dry-run reporting.
-		$summary = array(
-			'agent_slug'          => $slug,
-			'agent_name'          => $agent_data['agent_name'],
-			'owner_id'            => $owner_id,
-			'bundle_slug'         => $bundle_slug,
-			'bundle_version'      => $bundle_version,
-			'files'               => count( $bundle['files'] ?? array() ),
-			'pipelines'           => count( $bundle['pipelines'] ?? array() ),
-			'flows'               => count( $bundle['flows'] ?? array() ),
-			'prompt_artifacts'    => count( $bundle['prompt_artifacts'] ?? array() ),
-			'rubric_artifacts'    => count( $bundle['rubric_artifacts'] ?? array() ),
-			'extension_artifacts' => count( $bundle['extension_artifacts'] ?? array() ),
-			'has_user_template'   => ! empty( $bundle['user_template'] ),
-			'upgrade'             => (bool) $existing,
-			'runtime_policy'      => $reconcile_runtime ? 'replace_bundle_seed' : 'preserve_existing',
-		);
-		if ( ! empty( $bundle_run_artifacts ) ) {
-			$summary['run_artifacts'] = $bundle_run_artifacts;
-		}
+		$summary = self::import_summary( $bundle, $slug, $owner_id, $bundle_slug, $bundle_version, (bool) $existing, $reconcile_runtime, $bundle_run_artifacts );
 
 		if ( $dry_run ) {
 			// Check ability mismatches.
@@ -772,11 +738,6 @@ class AgentBundler {
 		}
 
 		try {
-			// Test fault-injection seam. Production code path is a no-op. Tests load the
-			// `DataMachine\Tests\Support\AgentBundlerImportFaultInjector` and trigger a typed failure to
-			// exercise rollback semantics without waiting for a live SQLite race.
-			do_action( 'datamachine_bundle_import_post_claim_started', $bundle_metadata, $slug );
-
 			// 1. Create or update the agent record.
 			$incoming_config = $agent_data['agent_config'] ?? array();
 
@@ -1346,9 +1307,6 @@ class AgentBundler {
 			if ( $select_first_agent ) {
 				$selected_active_agent = $this->select_active_agent( $owner_id, $slug );
 			}
-			// Test fault-injection seam — fires after every mutation but before commit so a test handler
-			// can throw and exercise the rollback path without waiting for a SQLite race.
-			do_action( 'datamachine_bundle_import_pre_commit', $bundle_metadata, $slug, $agent_id );
 			$this->commit_transaction( $transaction_started );
 			if ( $root_import ) {
 				$this->filesystem_journal = array();
@@ -1466,40 +1424,6 @@ class AgentBundler {
 	}
 
 	/**
-	 * Preserve template metadata normalization for legacy array imports.
-	 *
-	 * @param array $bundle Legacy bundle payload.
-	 * @return array{template_slug:string,template_version:string}
-	 */
-	private static function legacy_template_metadata( array $bundle ): array {
-		$bundle_slug      = (string) ( $bundle['bundle_slug'] ?? ( $bundle['agent']['agent_slug'] ?? 'bundle' ) );
-		$bundle_version   = (string) ( $bundle['bundle_version'] ?? '1' );
-		$template         = is_array( $bundle['template'] ?? null ) ? $bundle['template'] : array();
-		$template_meta    = is_array( $bundle['template_metadata'] ?? null ) ? $bundle['template_metadata'] : array();
-		$template_slug    = PortableSlug::normalize( (string) ( $bundle['template_slug'] ?? $template['slug'] ?? $template_meta['template_slug'] ?? $bundle_slug ), 'template' );
-		$template_version = trim( (string) ( $bundle['template_version'] ?? $template['version'] ?? $template_meta['template_version'] ?? $bundle_version ) );
-		if ( '' === $template_version ) {
-			throw new BundleValidationException( 'agent template metadata template_version must be a non-empty string.' );
-		}
-
-		PortableSlug::normalize( $bundle_slug, 'bundle' );
-		if ( '' === trim( $bundle_version ) ) {
-			throw new BundleValidationException( 'agent template metadata bundle_version must be a non-empty string.' );
-		}
-
-		$source_ref      = trim( (string) ( $bundle['source_ref'] ?? $template_meta['source_ref'] ?? '' ) );
-		$source_revision = trim( (string) ( $bundle['source_revision'] ?? $template_meta['source_revision'] ?? '' ) );
-		if ( strlen( $source_ref ) > 191 || strlen( $source_revision ) > 191 ) {
-			throw new BundleValidationException( 'agent template metadata source fields must be 191 characters or fewer.' );
-		}
-
-		return array(
-			'template_slug'    => $template_slug,
-			'template_version' => $template_version,
-		);
-	}
-
-	/**
 	 * Import an agent from a directory bundle value object.
 	 *
 	 * @param AgentBundleDirectory $directory Bundle directory value object.
@@ -1525,30 +1449,104 @@ class AgentBundler {
 	 * @return array<string,mixed>
 	 */
 	private function import_directory_materialization( AgentBundleDirectory $directory, ?string $new_slug, int $owner_id, bool $dry_run, array $options, array $abilities_manifest = array() ): array {
-		$compatibility = AgentBundleCompatibility::report( AgentPackageProjection::from_directory( $directory ) )->to_array();
-		if ( empty( $compatibility['compatible'] ) ) {
-			return self::unsupported_capabilities_result( $compatibility );
+		$compatibility = AgentBundleCompatibility::report( AgentPackageProjection::from_directory( $directory ) );
+		if ( ! $compatibility->is_compatible() ) {
+			return self::unsupported_capabilities_result( $compatibility->to_array() );
 		}
 
 		$payload = AgentBundleArrayAdapter::to_import_payload( $directory );
 		try {
 			$this->validate_import_file_maps( $payload );
 		} catch ( BundleValidationException $e ) {
-			return array(
-				'success'    => false,
-				'error_code' => 'install_invalid_bundle',
-				'error'      => $e->getMessage(),
-			);
+			return self::invalid_bundle_result( $e->getMessage() );
 		}
 		if ( ! empty( $abilities_manifest ) ) {
 			$payload['abilities_manifest'] = $abilities_manifest;
 		}
 
-		if ( ! empty( $payload['subagents'] ) && empty( $options['_graph_node'] ) ) {
+		if ( ! empty( $payload['subagents'] ) ) {
 			return $this->import_subagent_graph( $payload, $new_slug, $owner_id, $dry_run, $options );
 		}
 
 		return $this->materialize_import_bundle( $payload, $new_slug, $owner_id, $dry_run, $options );
+	}
+
+	/**
+	 * Check whether the resolved slug can be claimed by this import.
+	 *
+	 * On install: existing slug + (renamed-to-collision OR non-portable bundle) is a hard error.
+	 * On upgrade: an existing slug is the upgrade target. Bundle-slug mismatch is still an error so we
+	 * don't silently overwrite an unrelated agent that happens to share the slug.
+	 *
+	 * @param array      $bundle      Import materialization payload.
+	 * @param array|null $existing    Existing agent row for the slug, if any.
+	 * @param string     $slug        Resolved agent slug.
+	 * @param string     $bundle_slug Normalized bundle slug.
+	 * @param bool       $renamed     Whether the caller overrode the bundle slug.
+	 * @param bool       $is_upgrade  Whether the import targets an existing install.
+	 * @return array{success:false,error_code:string,error:string}|null Null when the slug can be claimed.
+	 */
+	private function import_target_conflict( array $bundle, ?array $existing, string $slug, string $bundle_slug, bool $renamed, bool $is_upgrade ): ?array {
+		if ( null === $existing ) {
+			return null;
+		}
+
+		$is_portable_bundle = ! empty( $bundle['bundle_slug'] ) || $this->bundle_has_portable_artifacts( $bundle );
+		if ( ! $is_upgrade && ( $renamed || ! $is_portable_bundle ) ) {
+			return array(
+				'success'    => false,
+				'error_code' => 'install_slug_collision',
+				'error'      => sprintf( 'Agent slug "%s" already exists. Use --slug=<new-slug> to rename on import, or run `agent upgrade` to update the existing install.', $slug ),
+			);
+		}
+
+		$installed_bundle = $existing['agent_config']['datamachine_bundle'] ?? array();
+		if ( ! empty( $installed_bundle['bundle_slug'] ) && $installed_bundle['bundle_slug'] !== $bundle_slug ) {
+			return array(
+				'success'    => false,
+				'error_code' => 'install_bundle_slug_mismatch',
+				'error'      => sprintf( 'Agent slug "%s" is installed from bundle "%s", not "%s".', $slug, $installed_bundle['bundle_slug'], $bundle_slug ),
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Build the import summary reported by dry runs and successful installs.
+	 *
+	 * @param array  $bundle            Import materialization payload.
+	 * @param string $slug              Resolved agent slug.
+	 * @param int    $owner_id          Resolved owner user ID.
+	 * @param string $bundle_slug       Normalized bundle slug.
+	 * @param string $bundle_version    Bundle version.
+	 * @param bool   $is_upgrade_target Whether an agent with the slug already exists.
+	 * @param bool   $reconcile_runtime Whether runtime fields are replaced by the bundle seed.
+	 * @param array  $run_artifacts     Normalized run artifact egress policy.
+	 * @return array<string,mixed>
+	 */
+	private static function import_summary( array $bundle, string $slug, int $owner_id, string $bundle_slug, string $bundle_version, bool $is_upgrade_target, bool $reconcile_runtime, array $run_artifacts ): array {
+		$summary = array(
+			'agent_slug'          => $slug,
+			'agent_name'          => $bundle['agent']['agent_name'],
+			'owner_id'            => $owner_id,
+			'bundle_slug'         => $bundle_slug,
+			'bundle_version'      => $bundle_version,
+			'files'               => count( $bundle['files'] ?? array() ),
+			'pipelines'           => count( $bundle['pipelines'] ?? array() ),
+			'flows'               => count( $bundle['flows'] ?? array() ),
+			'prompt_artifacts'    => count( $bundle['prompt_artifacts'] ?? array() ),
+			'rubric_artifacts'    => count( $bundle['rubric_artifacts'] ?? array() ),
+			'extension_artifacts' => count( $bundle['extension_artifacts'] ?? array() ),
+			'has_user_template'   => ! empty( $bundle['user_template'] ),
+			'upgrade'             => $is_upgrade_target,
+			'runtime_policy'      => $reconcile_runtime ? 'replace_bundle_seed' : 'preserve_existing',
+		);
+		if ( ! empty( $run_artifacts ) ) {
+			$summary['run_artifacts'] = $run_artifacts;
+		}
+
+		return $summary;
 	}
 
 	/** @return array<string,mixed> */
@@ -1561,7 +1559,7 @@ class AgentBundler {
 		);
 	}
 
-	/** Validate every raw legacy file map before an import can mutate the filesystem. */
+	/** Validate every import payload file map before an import can mutate the filesystem. */
 	private function validate_import_file_maps( array $bundle ): void {
 		$this->validate_file_map( $bundle['files'] ?? array(), 'agent memory' );
 		foreach ( $bundle['pipelines'] ?? array() as $pipeline ) {
@@ -1620,7 +1618,7 @@ class AgentBundler {
 			$probe = $bundle;
 			unset( $probe['subagents'] );
 			$probe['agent']['subagents']    = $coordinator_edges;
-			$result                         = $this->import( $probe, $new_slug, $owner_id, true, array_merge( $options, array( '_graph_node' => true ) ) );
+			$result                         = $this->materialize_import_bundle( $probe, $new_slug, $owner_id, true, $options );
 			$result['summary']['subagents'] = $coordinator_edges;
 			return $result;
 		}
@@ -1695,10 +1693,7 @@ class AgentBundler {
 					'pipelines'       => array(),
 					'flows'           => array(),
 				);
-				$result         = $this->import( $child_bundle, null, $owner_id, false, array_merge( $options, array(
-					'_graph_node'        => true,
-					'_graph_transaction' => true,
-				) ) );
+				$result         = $this->materialize_import_bundle( $child_bundle, null, $owner_id, false, array_merge( $options, array( '_graph_transaction' => true ) ) );
 				if ( empty( $result['success'] ) ) {
 					throw new \RuntimeException( (string) ( $result['error'] ?? 'Failed to import subagent.' ) );
 				}
@@ -1718,10 +1713,7 @@ class AgentBundler {
 				array( 'subagents' => $coordinator_edges )
 			);
 			$coordinator_existed             = (bool) $this->agents_repo->get_by_slug( $coordinator_slug );
-			$result                          = $this->import( $bundle, $new_slug, $owner_id, false, array_merge( $options, array(
-				'_graph_node'        => true,
-				'_graph_transaction' => true,
-			) ) );
+			$result                          = $this->materialize_import_bundle( $bundle, $new_slug, $owner_id, false, array_merge( $options, array( '_graph_transaction' => true ) ) );
 			if ( empty( $result['success'] ) ) {
 				throw new \RuntimeException( (string) ( $result['error'] ?? 'Failed to import coordinator.' ) );
 			}
@@ -1826,9 +1818,6 @@ class AgentBundler {
 	 * to `BEGIN`. Imports fail closed when an atomic transaction cannot be opened.
 	 */
 	private function begin_transaction(): bool {
-		if ( ! apply_filters( 'datamachine_bundle_import_transaction_available', true ) ) {
-			return false;
-		}
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		$result = $wpdb->query( 'START TRANSACTION' );
@@ -2542,16 +2531,6 @@ class AgentBundler {
 	}
 
 	/**
-	 * Serialize a bundle to JSON string.
-	 *
-	 * @param array $bundle Bundle data.
-	 * @return string JSON string.
-	 */
-	public function to_json( array $bundle ): string {
-		return (string) wp_json_encode( $bundle, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
-	}
-
-	/**
 	 * Parse a bundle from JSON string.
 	 *
 	 * @param string $json JSON string.
@@ -2586,148 +2565,19 @@ class AgentBundler {
 	/**
 	 * Read bundle from a directory export.
 	 *
+	 * The directory must be a schema-versioned bundle; manifests without
+	 * `schema_version` fail validation.
+	 *
 	 * @param string $directory Source directory.
-	 * @return array|null Bundle data or null on failure.
+	 * @return array|null Bundle data, or null when no manifest.json exists.
+	 * @throws BundleValidationException When the bundle is invalid.
 	 */
 	public function from_directory( string $directory ): ?array {
-		try {
-			return AgentBundleArrayAdapter::to_array_bundle( AgentBundleDirectory::read( $directory ) );
-		} catch ( BundleValidationException $e ) {
-			if ( $this->is_directory_bundle_schema( $directory ) ) {
-				throw $e;
-			}
-			// Fall through to the legacy monolithic manifest reader for old exports.
-		}
-
-		$manifest_path = $directory . '/manifest.json';
-		if ( ! file_exists( $manifest_path ) ) {
+		if ( ! file_exists( rtrim( $directory, '/\\' ) . '/manifest.json' ) ) {
 			return null;
 		}
 
-		$manifest = json_decode( $this->read_text_file( $manifest_path ), true );
-		if ( ! is_array( $manifest ) ) {
-			return null;
-		}
-
-		$bundle = $manifest;
-
-		// Read agent identity files.
-		$agent_dir       = $directory . '/agent';
-		$bundle['files'] = array();
-		if ( is_dir( $agent_dir ) ) {
-			$bundle['files'] = $this->read_directory_recursive( $agent_dir );
-		}
-
-		// Read USER.md template.
-		$user_md_path            = $directory . '/USER.md';
-		$bundle['user_template'] = file_exists( $user_md_path )
-			? $this->read_text_file( $user_md_path )
-			: '';
-
-		// Read pipeline memory files.
-		$pipelines_dir = $directory . '/pipelines';
-		if ( is_dir( $pipelines_dir ) ) {
-			$pipeline_dirs = $this->glob_directories( $pipelines_dir );
-			foreach ( $pipeline_dirs as $i => $pipeline_dir ) {
-				if ( isset( $bundle['pipelines'][ $i ] ) ) {
-					$bundle['pipelines'][ $i ]['memory_file_contents'] = $this->read_directory_recursive( $pipeline_dir );
-				}
-			}
-		}
-
-		// Read flow memory files.
-		$flows_dir = $directory . '/flows';
-		if ( is_dir( $flows_dir ) ) {
-			$flow_dirs = $this->glob_directories( $flows_dir );
-			foreach ( $flow_dirs as $i => $flow_dir ) {
-				if ( isset( $bundle['flows'][ $i ] ) ) {
-					$bundle['flows'][ $i ]['memory_file_contents'] = $this->read_directory_recursive( $flow_dir );
-				}
-			}
-		}
-
-		return $bundle;
-	}
-
-	private function is_directory_bundle_schema( string $directory ): bool {
-		$manifest_path = rtrim( $directory, '/\\' ) . '/manifest.json';
-		if ( ! file_exists( $manifest_path ) ) {
-			return false;
-		}
-
-		$manifest = json_decode( $this->read_text_file( $manifest_path ), true );
-		return is_array( $manifest ) && array_key_exists( 'schema_version', $manifest );
-	}
-
-	/**
-	 * Read all text files from a directory recursively.
-	 *
-	 * @param string $directory Directory to read.
-	 * @param string $prefix    Path prefix.
-	 * @return array<string, string> relative_path => content.
-	 */
-	private function read_directory_recursive( string $directory, string $prefix = '' ): array {
-		$files = array();
-
-		if ( ! is_dir( $directory ) ) {
-			return $files;
-		}
-
-		$iterator = new \DirectoryIterator( $directory );
-		foreach ( $iterator as $item ) {
-			if ( $item->isDot() ) {
-				continue;
-			}
-
-			$relative = $prefix . $item->getFilename();
-
-			if ( $item->isDir() ) {
-				$sub_files = $this->read_directory_recursive( $item->getPathname(), $relative . '/' );
-				$files     = array_merge( $files, $sub_files );
-			} elseif ( $item->isFile() ) {
-				$ext = strtolower( $item->getExtension() );
-				if ( in_array( $ext, array( 'md', 'txt', 'json', 'yaml', 'yml', 'csv' ), true ) ) {
-					$files[ $relative ] = $this->read_text_file( $item->getPathname() );
-				}
-			}
-		}
-
-		return $files;
-	}
-
-	/**
-	 * Create a ZIP archive from a bundle.
-	 *
-	 * @param array  $bundle    Bundle data.
-	 * @param string $zip_path  Path for the ZIP file.
-	 * @return bool True on success.
-	 */
-	public function to_zip( array $bundle, string $zip_path ): bool {
-		// Write to temp directory first, then zip.
-		$temp_dir = sys_get_temp_dir() . '/dm-agent-export-' . uniqid();
-		wp_mkdir_p( $temp_dir );
-
-		$slug    = sanitize_title( $bundle['agent']['agent_slug'] ?? 'agent' );
-		$sub_dir = $temp_dir . '/' . $slug;
-
-		$wrote = $this->to_directory( $bundle, $sub_dir );
-		if ( ! $wrote ) {
-			$this->rm_rf( $temp_dir );
-			return false;
-		}
-
-		// Create ZIP.
-		$zip = new \ZipArchive();
-		if ( true !== $zip->open( $zip_path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE ) ) {
-			$this->rm_rf( $temp_dir );
-			return false;
-		}
-
-		$this->add_directory_to_zip( $zip, $sub_dir, $slug );
-		$zip->close();
-
-		$this->rm_rf( $temp_dir );
-		return true;
+		return AgentBundleArrayAdapter::to_array_bundle( AgentBundleDirectory::read( $directory ) );
 	}
 
 	/**
@@ -2793,30 +2643,6 @@ class AgentBundler {
 	private function glob_directories( string $directory ): array {
 		$directories = glob( $directory . '/*', GLOB_ONLYDIR );
 		return is_array( $directories ) ? $directories : array();
-	}
-
-	/**
-	 * Add a directory to a ZIP archive recursively.
-	 *
-	 * @param \ZipArchive $zip       ZIP archive.
-	 * @param string      $directory Directory to add.
-	 * @param string      $prefix    Path prefix in ZIP.
-	 */
-	private function add_directory_to_zip( \ZipArchive $zip, string $directory, string $prefix ): void {
-		$iterator = new \RecursiveIteratorIterator(
-			new \RecursiveDirectoryIterator( $directory, \RecursiveDirectoryIterator::SKIP_DOTS ),
-			\RecursiveIteratorIterator::SELF_FIRST
-		);
-
-		foreach ( $iterator as $item ) {
-			$relative_path = $prefix . '/' . substr( $item->getPathname(), strlen( $directory ) + 1 );
-
-			if ( $item->isDir() ) {
-				$zip->addEmptyDir( $relative_path );
-			} else {
-				$zip->addFile( $item->getPathname(), $relative_path );
-			}
-		}
 	}
 
 	/**

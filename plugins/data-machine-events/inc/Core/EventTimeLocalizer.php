@@ -40,11 +40,11 @@ class EventTimeLocalizer {
 		$zone = DateTimeParser::isValidTimezone( $venue_timezone ) ? new DateTimeZone( $venue_timezone ) : null;
 
 		foreach ( array( 'start', 'end' ) as $prefix ) {
-			$offset = trim( TextNormalization::scalar_text( $event[ $prefix . 'Offset' ] ?? '' ) );
+			$offset = trim( (string) ( $event[ $prefix . 'Offset' ] ?? '' ) );
 			unset( $event[ $prefix . 'Offset' ] );
 
-			$date = TextNormalization::scalar_text( $event[ $prefix . 'Date' ] ?? '' );
-			$time = TextNormalization::scalar_text( $event[ $prefix . 'Time' ] ?? '' );
+			$date = (string) ( $event[ $prefix . 'Date' ] ?? '' );
+			$time = (string) ( $event[ $prefix . 'Time' ] ?? '' );
 
 			if ( '' === $offset || '' === $time || ! DateTimeParser::isValidYmd( $date ) ) {
 				continue;
@@ -88,16 +88,16 @@ class EventTimeLocalizer {
 			}
 		}
 
-		$country     = TextNormalization::scalar_text( $event['venueCountry'] ?? '' );
-		$state       = TextNormalization::scalar_text( $event['venueState'] ?? '' );
-		$coordinates = TextNormalization::scalar_text( $event['venueCoordinates'] ?? '' );
+		$country     = (string) ( $event['venueCountry'] ?? '' );
+		$state       = (string) ( $event['venueState'] ?? '' );
+		$coordinates = (string) ( $event['venueCoordinates'] ?? '' );
 
 		$exact = VenueTimezoneResolver::resolveFromRegion( $country, $state );
 		if ( $exact ) {
 			return $exact['timezone'];
 		}
 
-		$hint = TextNormalization::scalar_text( $event['venueTimezone'] ?? '' );
+		$hint = (string) ( $event['venueTimezone'] ?? '' );
 		if ( DateTimeParser::isValidTimezone( $hint ) ) {
 			return $hint;
 		}

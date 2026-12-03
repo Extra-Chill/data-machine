@@ -49,7 +49,7 @@ class CliCommandIntrospector {
 	 * WP-CLI parses it for `--help`.
 	 *
 	 * A class whose only public command method is `__invoke` (the dominant
-	 * "flat command" shape — `wp extrachill venues`, `wp intelligence wiki
+	 * "flat command" shape — `wp my-plugin venues`, `wp my-plugin wiki
 	 * brain`, every `datamachine analytics *` command) is the namespace's
 	 * directly-invokable command. It reflects to a single `__default`
 	 * pseudo-subcommand carrying the `__invoke` docblock's short description,
@@ -383,7 +383,7 @@ class CliCommandIntrospector {
 	 * WP-CLI runner.
 	 *
 	 * This is the canonical path for consumers that own a `command-string =>
-	 * class` map (the extrachill-cli / intelligence shape). A flat `__invoke`
+	 * class` map (the multi-subcommand plugin CLI shape). A flat `__invoke`
 	 * command surfaces as a single `__default` subcommand entry; consumers
 	 * render that as the command's own headline rather than a sub-verb.
 	 *

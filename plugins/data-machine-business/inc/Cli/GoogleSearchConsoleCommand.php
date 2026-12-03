@@ -31,14 +31,14 @@ class GoogleSearchConsoleCommand extends BaseCommand {
 	 */
 	public static function actions(): array {
 		return array(
-			'query_stats'        => 'Top search queries by clicks and impressions',
-			'page_stats'         => 'Top pages by clicks and impressions',
-			'query_page_stats'   => 'Combined query/page breakdown per URL',
-			'date_stats'         => 'Performance trends by date',
-			'inspect_url'        => 'URL Inspection — index status, coverage, mobile usability',
-			'list_sitemaps'      => 'List submitted sitemaps',
-			'get_sitemap'        => 'Get details for a single sitemap',
-			'submit_sitemap'     => 'Submit a sitemap for crawling',
+			'query_stats'      => 'Top search queries by clicks and impressions',
+			'page_stats'       => 'Top pages by clicks and impressions',
+			'query_page_stats' => 'Combined query/page breakdown per URL',
+			'date_stats'       => 'Performance trends by date',
+			'inspect_url'      => 'URL Inspection — index status, coverage, mobile usability',
+			'list_sitemaps'    => 'List submitted sitemaps',
+			'get_sitemap'      => 'Get details for a single sitemap',
+			'submit_sitemap'   => 'Submit a sitemap for crawling',
 		);
 	}
 
@@ -105,17 +105,17 @@ class GoogleSearchConsoleCommand extends BaseCommand {
 		);
 
 		$this->map_optional( $input, $assoc_args, array(
-			'start-date'   => 'start_date',
-			'end-date'     => 'end_date',
-			'limit'        => 'limit',
-			'url-filter'   => 'url_filter',
-			'query-filter' => 'query_filter',
-			'search-type'  => 'search_type',
-			'country'      => 'country',
-			'device'       => 'device',
+			'start-date'        => 'start_date',
+			'end-date'          => 'end_date',
+			'limit'             => 'limit',
+			'url-filter'        => 'url_filter',
+			'query-filter'      => 'query_filter',
+			'search-type'       => 'search_type',
+			'country'           => 'country',
+			'device'            => 'device',
 			'search-appearance' => 'search_appearance',
-			'inspect-url'  => 'url',
-			'sitemap-url'  => 'sitemap_url',
+			'inspect-url'       => 'url',
+			'sitemap-url'       => 'sitemap_url',
 		) );
 
 		$this->execute_ability( 'datamachine/google-search-console', $input, $assoc_args );
@@ -141,11 +141,6 @@ class GoogleSearchConsoleCommand extends BaseCommand {
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error.' );
 			return;
 		}
 

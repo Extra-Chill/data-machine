@@ -94,18 +94,16 @@ try {
 } catch ( BundleValidationException $e ) { $rejected = true; }
 subagent_graph_assert( $rejected, 'traversal skill artifact paths are rejected before package path construction' );
 
-$legacy                = subagent_graph_node( 'writer' );
-$legacy['tool_policy'] = array( 'default' => 'deny', 'allow' => array( 'generic/tool' ) );
-$legacy_nodes          = AgentSubagentGraph::normalize( array( $legacy ), 'coordinator' );
-subagent_graph_assert( array( 'mode' => 'allow', 'tools' => array( 'generic/tool' ), 'categories' => array() ) === $legacy_nodes[0]['tool_policy'], 'shipped legacy allowlists migrate to the enforceable policy shape' );
-
 $rejected = false;
 try {
 	$invalid                = subagent_graph_node( 'writer' );
-	$invalid['tool_policy'] = array( 'default' => null, 'allow' => array( 'generic/tool' ) );
+	$invalid['tool_policy'] = array(
+		'default' => 'deny',
+		'allow'   => array( 'generic/tool' ),
+	);
 	AgentSubagentGraph::normalize( array( $invalid ), 'coordinator' );
 } catch ( BundleValidationException $e ) { $rejected = true; }
-subagent_graph_assert( $rejected, 'present legacy defaults must be exactly deny' );
+subagent_graph_assert( $rejected, 'allow/default tool policies are rejected; mode/tools is the only shape' );
 
 if ( $failures ) {
 	exit( 1 );

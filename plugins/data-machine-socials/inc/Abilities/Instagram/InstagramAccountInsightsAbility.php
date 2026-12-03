@@ -21,8 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramAccountInsightsAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	/** Account metrics that support `metric_type=total_value` without a breakdown. */

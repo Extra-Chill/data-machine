@@ -66,7 +66,7 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 			'auth_mode' => 'hmac',
 		) );
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'webhook_enable_failed', $result->get_error_code() );
+		$this->assertSame( 'webhook_template_required', $result->get_error_code() );
 		$this->assertStringContainsString( 'preset', $result->get_error_message() );
 	}
 
@@ -76,7 +76,7 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 			'preset'  => 'does-not-exist',
 		) );
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'webhook_enable_failed', $result->get_error_code() );
+		$this->assertSame( 'invalid_webhook_preset', $result->get_error_code() );
 		$this->assertStringContainsString( 'Unknown preset', $result->get_error_message() );
 	}
 
@@ -162,7 +162,7 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 			'generate' => true,
 		) );
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'webhook_set_secret_failed', $result->get_error_code() );
+		$this->assertSame( 'webhook_template_required', $result->get_error_code() );
 		$this->assertStringContainsString( 'template', $result->get_error_message() );
 	}
 
@@ -334,6 +334,282 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 	}
 
 	/* =================================================================
+	 * GET subscription-verification handshake (challenge echo)
+	 * =================================================================
+	 */
+
+	public function test_challenge_route_registers_get_and_post(): void {
+		$routes = rest_get_server()->get_routes();
+		$route  = '/datamachine/v1/trigger/(?P<flow_id>\d+)';
+		$this->assertArrayHasKey( $route, $routes );
+		$methods = array();
+		foreach ( $routes[ $route ] as $handler ) {
+			$methods = array_merge( $methods, array_keys( $handler['methods'] ) );
+		}
+		$this->assertContains( 'GET', $methods );
+		$this->assertContains( 'POST', $methods );
+	}
+
+	public function test_challenge_success_echoes_raw_value(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		$request  = $this->make_challenge_request( array(
+			'challenge_mode'         => 'subscribe',
+			'challenge_verify_token' => 'verify-me',
+			'challenge_value'        => '1158201444',
+		) );
+		$response = WebhookTrigger::handle_challenge( $request );
+
+		$this->assertInstanceOf( \WP_REST_Response::class, $response );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '1158201444', $response->get_data() );
+		$this->assertStringStartsWith( 'text/plain', $response->get_headers()['Content-Type'] );
+
+		// The scoped rest_pre_serve_request filter emits the raw body (no JSON quotes).
+		ob_start();
+		$served = apply_filters( 'rest_pre_serve_request', false, $response, $request, rest_get_server() );
+		$body   = ob_get_clean();
+		$this->assertTrue( $served );
+		$this->assertSame( '1158201444', $body );
+
+		// One-shot: the filter does not leak into other requests.
+		$other = new WP_REST_Request( 'GET', '/datamachine/v1/trigger/' . $this->flow_id );
+		ob_start();
+		$served = apply_filters( 'rest_pre_serve_request', false, $response, $other, rest_get_server() );
+		$body   = ob_get_clean();
+		$this->assertFalse( $served );
+		$this->assertSame( '', $body );
+	}
+
+	public function test_challenge_full_dispatch_serves_plain_text(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		$request = $this->make_challenge_request( array(
+			'challenge.mode'         => 'subscribe',
+			'challenge.verify_token' => 'verify-me',
+			'challenge.value'        => 'abc123',
+		) );
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'abc123', $response->get_data() );
+	}
+
+	public function test_challenge_accepts_dotted_param_names(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		$response = WebhookTrigger::handle_challenge( $this->make_challenge_request( array(
+			'challenge.mode'         => 'subscribe',
+			'challenge.verify_token' => 'verify-me',
+			'challenge.value'        => 'dotted',
+		) ) );
+		$this->assertInstanceOf( \WP_REST_Response::class, $response );
+		$this->assertSame( 'dotted', $response->get_data() );
+	}
+
+	public function test_challenge_accepts_underscored_param_names(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		$response = WebhookTrigger::handle_challenge( $this->make_challenge_request( array(
+			'challenge_mode'         => 'subscribe',
+			'challenge_verify_token' => 'verify-me',
+			'challenge_value'        => 'underscored',
+		) ) );
+		$this->assertInstanceOf( \WP_REST_Response::class, $response );
+		$this->assertSame( 'underscored', $response->get_data() );
+	}
+
+	public function test_challenge_wrong_token_returns_403(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		$response = WebhookTrigger::handle_challenge( $this->make_challenge_request( array(
+			'challenge_mode'         => 'subscribe',
+			'challenge_verify_token' => 'wrong',
+			'challenge_value'        => 'x',
+		) ) );
+		$this->assert_status( 403, $response );
+	}
+
+	public function test_challenge_wrong_mode_returns_403(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		$response = WebhookTrigger::handle_challenge( $this->make_challenge_request( array(
+			'challenge_mode'         => 'unsubscribe',
+			'challenge_verify_token' => 'verify-me',
+			'challenge_value'        => 'x',
+		) ) );
+		$this->assert_status( 403, $response );
+	}
+
+	public function test_challenge_rejects_oversized_or_control_char_value(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		foreach ( array( str_repeat( 'a', WebhookTrigger::MAX_CHALLENGE_LENGTH + 1 ), "a\nb", '' ) as $value ) {
+			$response = WebhookTrigger::handle_challenge( $this->make_challenge_request( array(
+				'challenge_mode'         => 'subscribe',
+				'challenge_verify_token' => 'verify-me',
+				'challenge_value'        => $value,
+			) ) );
+			$this->assert_status( 403, $response );
+		}
+	}
+
+	public function test_challenge_missing_token_returns_403(): void {
+		// Params configured via preset, but no verify token stored.
+		$this->register_challenge_preset();
+		$this->ability->executeEnable( array(
+			'flow_id'         => $this->flow_id,
+			'preset'          => 'example-challenge',
+			'generate_secret' => true,
+		) );
+		$response = WebhookTrigger::handle_challenge( $this->make_challenge_request( array(
+			'challenge_mode'         => 'subscribe',
+			'challenge_verify_token' => '',
+			'challenge_value'        => 'x',
+		) ) );
+		$this->assert_status( 403, $response );
+	}
+
+	public function test_challenge_missing_config_returns_403(): void {
+		// Token stored, but the template has no challenge block.
+		$this->register_example_preset();
+		$this->ability->executeEnable( array(
+			'flow_id'         => $this->flow_id,
+			'preset'          => 'example',
+			'generate_secret' => true,
+			'challenge_token' => 'verify-me',
+		) );
+		$response = WebhookTrigger::handle_challenge( $this->make_challenge_request( array(
+			'challenge_mode'         => 'subscribe',
+			'challenge_verify_token' => 'verify-me',
+			'challenge_value'        => 'x',
+		) ) );
+		$this->assert_status( 403, $response );
+	}
+
+	public function test_challenge_disabled_flow_returns_401(): void {
+		$response = WebhookTrigger::handle_challenge( $this->make_challenge_request( array() ) );
+		$this->assert_status( 401, $response );
+	}
+
+	public function test_challenge_unknown_flow_returns_401(): void {
+		$request = new WP_REST_Request( 'GET', '/datamachine/v1/trigger/999999' );
+		$request->set_param( 'flow_id', 999999 );
+		$this->assert_status( 401, WebhookTrigger::handle_challenge( $request ) );
+	}
+
+	public function test_challenge_never_runs_flow(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		$registry  = \WP_Abilities_Registry::get_instance();
+		$property  = ( new \ReflectionClass( $registry ) )->getProperty( 'registered_abilities' );
+		$abilities = $property->getValue( $registry );
+		$original  = $abilities['datamachine/run-flow'];
+		$spy       = new class() extends \WP_Ability {
+			public bool $ran = false;
+			public function __construct() {}
+			public function execute( $input = null ) {
+				unset( $input );
+				$this->ran = true;
+				return array( 'success' => true );
+			}
+		};
+		$abilities['datamachine/run-flow'] = $spy;
+		$property->setValue( $registry, $abilities );
+
+		try {
+			$response = WebhookTrigger::handle_challenge( $this->make_challenge_request( array(
+				'challenge_mode'         => 'subscribe',
+				'challenge_verify_token' => 'verify-me',
+				'challenge_value'        => 'x',
+			) ) );
+		} finally {
+			$abilities['datamachine/run-flow'] = $original;
+			$property->setValue( $registry, $abilities );
+		}
+		$this->assertInstanceOf( \WP_REST_Response::class, $response );
+		$ran = $spy->ran;
+		$this->assertFalse( $ran );
+		$this->assertFalse( (bool) get_transient( WebhookTrigger::rate_limit_transient_key( $this->flow_id ) ) );
+	}
+
+	public function test_preset_challenge_config_survives_enable_and_resolve(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		$config = $this->get_scheduling_config();
+		$this->assertSame( 'challenge.mode', $config['webhook_auth']['challenge']['mode_param'] );
+		$this->assertSame( 'verify-me', $config['webhook_challenge_token'] );
+
+		$resolved = \DataMachine\Api\WebhookAuthResolver::resolve( $config );
+		$this->assertSame( 'verify-me', $resolved['challenge']['verify_token'] );
+		$this->assertSame( 'challenge.value', $resolved['challenge']['challenge_param'] );
+	}
+
+	public function test_challenge_token_redacted_in_enable_and_status(): void {
+		$enable = $this->enable_challenge_flow( 'super-secret-verify' );
+		$this->assertStringNotContainsString( 'super-secret-verify', (string) wp_json_encode( $enable ) );
+		$this->assertTrue( $enable['challenge']['enabled'] );
+
+		$status = $this->ability->executeStatus( array( 'flow_id' => $this->flow_id ) );
+		$this->assertStringNotContainsString( 'super-secret-verify', (string) wp_json_encode( $status ) );
+		$this->assertTrue( $status['challenge']['token_set'] );
+		$this->assertTrue( $status['challenge']['configured'] );
+	}
+
+	public function test_challenge_token_can_be_set_later_and_cleared(): void {
+		$this->register_challenge_preset();
+		$this->ability->executeEnable( array(
+			'flow_id'         => $this->flow_id,
+			'preset'          => 'example-challenge',
+			'generate_secret' => true,
+		) );
+		$secrets_before = $this->get_scheduling_config()['webhook_secrets'];
+
+		// Re-enable with only a token: not short-circuited, template + secrets kept.
+		$set = $this->ability->executeEnable( array(
+			'flow_id'         => $this->flow_id,
+			'challenge_token' => 'later',
+		) );
+		$this->assertTrue( $set['success'] );
+		$config = $this->get_scheduling_config();
+		$this->assertSame( 'later', $config['webhook_challenge_token'] );
+		$this->assertSame( $secrets_before, $config['webhook_secrets'] );
+
+		$cleared = $this->ability->executeEnable( array(
+			'flow_id'               => $this->flow_id,
+			'clear_challenge_token' => true,
+		) );
+		$this->assertTrue( $cleared['success'] );
+		$this->assertFalse( $cleared['challenge']['token_set'] );
+		$this->assertArrayNotHasKey( 'webhook_challenge_token', $this->get_scheduling_config() );
+
+		$both = $this->ability->executeEnable( array(
+			'flow_id'               => $this->flow_id,
+			'challenge_token'       => 'x',
+			'clear_challenge_token' => true,
+		) );
+		$this->assertWPError( $both );
+		$this->assertSame( 'invalid_webhook_challenge', $both->get_error_code() );
+		$this->assertSame( 400, $both->get_error_data()['status'] );
+	}
+
+	public function test_disable_removes_challenge_token(): void {
+		$this->enable_challenge_flow( 'verify-me' );
+		$this->ability->executeDisable( array( 'flow_id' => $this->flow_id ) );
+		$this->assertArrayNotHasKey( 'webhook_challenge_token', $this->get_scheduling_config() );
+	}
+
+	public function test_post_unaffected_by_challenge_config(): void {
+		$enable = $this->enable_challenge_flow( 'verify-me' );
+		$secret = $enable['secret'];
+
+		// Valid signed POST still passes auth.
+		$body = '{"x":1}';
+		$sig  = 'sha256=' . hash_hmac( 'sha256', $body, $secret );
+		$res  = WebhookTrigger::handle_trigger( $this->make_request( $body, array( 'x-signature' => $sig ) ) );
+		$this->assert_not_unauthorized( $res );
+
+		// A POST carrying a valid handshake query but no signature is still rejected.
+		$request = $this->make_request( $body, array() );
+		$request->set_query_params( array(
+			'challenge_mode'         => 'subscribe',
+			'challenge_verify_token' => 'verify-me',
+			'challenge_value'        => 'x',
+		) );
+		$this->assert_is_unauthorized( WebhookTrigger::handle_trigger( $request ) );
+	}
+
+	/* =================================================================
 	 * Safe headers — pattern-based deny-list, no provider names
 	 * =================================================================
 	 */
@@ -395,6 +671,58 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 			);
 			return $p;
 		} );
+	}
+
+	/**
+	 * Preset that ships HMAC + handshake param names (never the token).
+	 * Neutral names only — core knows no providers.
+	 */
+	private function register_challenge_preset(): void {
+		add_filter( 'datamachine_webhook_auth_presets', function ( $p ) {
+			$p['example-challenge'] = array(
+				'mode'             => 'hmac',
+				'algo'             => 'sha256',
+				'signed_template'  => '{body}',
+				'signature_source' => array(
+					'header'   => 'X-Signature',
+					'extract'  => array( 'kind' => 'prefix', 'key' => 'sha256=' ),
+					'encoding' => 'hex',
+				),
+				'challenge'        => array(
+					'mode_param'      => 'challenge.mode',
+					'mode_value'      => 'subscribe',
+					'token_param'     => 'challenge.verify_token',
+					'challenge_param' => 'challenge.value',
+				),
+			);
+			return $p;
+		} );
+	}
+
+	private function enable_challenge_flow( string $token ): array {
+		$this->register_challenge_preset();
+		$result = $this->ability->executeEnable( array(
+			'flow_id'         => $this->flow_id,
+			'preset'          => 'example-challenge',
+			'generate_secret' => true,
+			'challenge_token' => $token,
+		) );
+		$this->assertIsArray( $result );
+		$this->assertTrue( $result['success'] );
+		return $result;
+	}
+
+	private function make_challenge_request( array $query ): WP_REST_Request {
+		$request = new WP_REST_Request( 'GET', '/datamachine/v1/trigger/' . $this->flow_id );
+		$request->set_url_params( array( 'flow_id' => $this->flow_id ) );
+		$request->set_param( 'flow_id', $this->flow_id );
+		$request->set_query_params( $query );
+		return $request;
+	}
+
+	private function assert_status( int $status, $response ): void {
+		$this->assertInstanceOf( \WP_Error::class, $response );
+		$this->assertSame( $status, $response->get_error_data()['status'] );
 	}
 
 	private function make_request( string $body, array $headers ): WP_REST_Request {

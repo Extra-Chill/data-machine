@@ -48,7 +48,7 @@ function datamachine_assert( bool $cond, string $label, string $detail = '' ): v
 /**
  * Mirror of the production row-builder placeholder decision.
  *
- * Both FlowsCommand::__invoke (config column) and PipelinesCommand::__invoke
+ * Both FlowsCommand::render_flows (config column) and PipelinesCommand::__invoke
  * (location column) compute the cell as:
  *   ( $is_table && '' === $summary ) ? '—' : $summary
  *

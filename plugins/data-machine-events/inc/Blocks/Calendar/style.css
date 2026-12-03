@@ -31,7 +31,7 @@
     padding: 0.875rem 1.25rem;
     padding-right: 3rem;
     border: none;
-    border-radius: var(--data-machine-border-radius);
+    border-radius: var(--data-machine-search-radius, var(--data-machine-border-radius));
     font-size: 0.95rem;
     font-weight: 400;
     background: var(--data-machine-background-light);
@@ -58,7 +58,7 @@
     color: var(--data-machine-text-muted);
     cursor: pointer;
     padding: 0.625rem;
-    border-radius: var(--data-machine-border-radius);
+    border-radius: var(--data-machine-search-radius, var(--data-machine-border-radius));
     transition: all 0.2s ease;
     display: flex;
     align-items: center;
@@ -1573,6 +1573,29 @@
     color: var(--data-machine-text-secondary);
     font-size: 0.95rem;
     margin: 0;
+}
+
+/* Search fallback notice and consumer prelude */
+.data-machine-events-search-notice,
+.data-machine-events-search-prelude {
+    margin: 0 0 1rem;
+}
+
+.data-machine-events-search-notice p {
+    color: var(--data-machine-text-secondary);
+    font-size: 0.95rem;
+    margin: 0;
+}
+
+.data-machine-events-no-events .data-machine-events-search-prelude {
+    margin: 1rem 0;
+    text-align: left;
+}
+
+.data-machine-events-no-events .data-machine-events-search-prelude p,
+.data-machine-events-no-events .data-machine-events-search-prelude li {
+    font-style: normal;
+    text-align: left;
 }
 
 /* ================================

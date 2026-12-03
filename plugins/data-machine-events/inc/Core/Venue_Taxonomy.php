@@ -1867,6 +1867,104 @@ class Venue_Taxonomy {
 		return $lng >= $min_lng && $lng <= $max_lng;
 	}
 
+	/**
+	 * Find other venues at the same physical location for search widening.
+	 *
+	 * Match only against the original seeds, never against newly found venues.
+	 * Unlike import identity, this does not merge or choose a canonical venue.
+	 *
+	 * @param int[] $seed_ids Directly matched venue term IDs.
+	 * @param int   $limit    Maximum extra venues to return.
+	 * @return int[] Term taxonomy IDs in descending usage order.
+	 */
+	public static function colocated_venue_taxonomy_ids( array $seed_ids, int $limit ): array {
+		global $wpdb;
+
+		if ( ! $seed_ids || $limit < 1 ) {
+			return array();
+		}
+
+		update_termmeta_cache( $seed_ids );
+		$seeds     = array_fill_keys( $seed_ids, true );
+		$addresses = array();
+		$points    = array();
+		foreach ( $seed_ids as $id ) {
+			$key = self::colocated_address_key(
+				(string) get_term_meta( $id, self::$meta_fields['address'], true ),
+				(string) get_term_meta( $id, self::$meta_fields['city'], true )
+			);
+			if ( null !== $key ) {
+				$addresses[ $key ] = true;
+			}
+			$point = self::parse_coordinates( (string) get_term_meta( $id, self::$meta_fields['coordinates'], true ) );
+			if ( null !== $point ) {
+				$points[] = $point;
+			}
+		}
+		if ( ! $addresses && ! $points ) {
+			return array();
+		}
+
+		// Read only location fields once per search cache miss, rather than
+		// scanning candidate venues and priming their full metadata per seed.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT tt.term_id, tt.term_taxonomy_id, tm.meta_key, tm.meta_value
+				 FROM {$wpdb->term_taxonomy} tt
+				 INNER JOIN {$wpdb->termmeta} tm ON tm.term_id = tt.term_id
+				 WHERE tt.taxonomy = %s AND tt.count > 0 AND tm.meta_key IN (%s, %s, %s)
+				 ORDER BY tt.count DESC, tt.term_taxonomy_id ASC, tm.meta_id ASC",
+				'venue',
+				self::$meta_fields['address'],
+				self::$meta_fields['city'],
+				self::$meta_fields['coordinates']
+			)
+		);
+
+		$candidates = array();
+		foreach ( (array) $rows as $row ) {
+			if ( ! isset( $seeds[ $row->term_id ] ) ) {
+				// Like get_term_meta( ..., true ), use the first value per key.
+				$candidates[ $row->term_taxonomy_id ][ $row->meta_key ] ??= (string) $row->meta_value;
+			}
+		}
+
+		$matches = array();
+		foreach ( $candidates as $tt_id => $meta ) {
+			$key   = self::colocated_address_key( $meta[ self::$meta_fields['address'] ] ?? '', $meta[ self::$meta_fields['city'] ] ?? '' );
+			$point = $points ? self::parse_coordinates( $meta[ self::$meta_fields['coordinates'] ] ?? '' ) : null;
+			if ( ( null !== $key && isset( $addresses[ $key ] ) ) || ( null !== $point && self::within_colocation_radius( $point, $points ) ) ) {
+				$matches[] = (int) $tt_id;
+				if ( count( $matches ) >= $limit ) {
+					break;
+				}
+			}
+		}
+
+		return $matches;
+	}
+
+	/** Exact normalized address and city key, or null without both fields. */
+	private static function colocated_address_key( string $address, string $city ): ?string {
+		$city    = strtolower( trim( $city ) );
+		$address = self::normalize_address_for_matching( $address );
+
+		return '' !== $city && '' !== $address ? $city . "\n" . $address : null;
+	}
+
+	/** Whether a venue is within 25m of any directly matched venue. */
+	private static function within_colocation_radius( array $point, array $seeds ): bool {
+		foreach ( $seeds as $seed ) {
+			// 0.00023 degrees of latitude is slightly wider than 25 meters.
+			if ( abs( $point[0] - $seed[0] ) <= 0.00023 && self::coordinate_distance_meters( $point, $seed ) <= 25 ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/** Reuse only a unique venue within 25m, with no conflicting geography. */
 	private static function find_venue_by_proximity( array $venue_data ): ?\WP_Term {
 		$point = self::incoming_coordinates( $venue_data );

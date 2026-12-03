@@ -277,17 +277,17 @@ class GscOpportunityAbility {
 	 * Run the GSC opportunity audit.
 	 *
 	 * @param array $input Ability input.
-	 * @return array Ability response.
+	 * @return array|\WP_Error Ability response.
 	 */
-	public static function audit( array $input ): array {
+	public static function audit( array $input ): array|\WP_Error {
 		$dimension = strtolower( (string) ( $input['dimension'] ?? 'both' ) );
 		if ( ! in_array( $dimension, array( 'query', 'page', 'both' ), true ) ) {
 			$dimension = 'both';
 		}
 
-		$days            = ! empty( $input['days'] ) ? max( 1, (int) $input['days'] ) : self::DEFAULT_DAYS;
-		$end_date        = ! empty( $input['end_date'] ) ? sanitize_text_field( $input['end_date'] ) : gmdate( 'Y-m-d', strtotime( '-3 days' ) );
-		$start_ts        = strtotime( $end_date . ' -' . ( $days - 1 ) . ' days' );
+		$days     = ! empty( $input['days'] ) ? max( 1, (int) $input['days'] ) : self::DEFAULT_DAYS;
+		$end_date = ! empty( $input['end_date'] ) ? sanitize_text_field( $input['end_date'] ) : gmdate( 'Y-m-d', strtotime( '-3 days' ) );
+		$start_ts = strtotime( $end_date . ' -' . ( $days - 1 ) . ' days' );
 		if ( false === $start_ts ) {
 			$start_ts = time() - ( $days - 1 ) * DAY_IN_SECONDS;
 		}
@@ -301,10 +301,7 @@ class GscOpportunityAbility {
 
 		$gsc = wp_get_ability( 'datamachine/google-search-console' );
 		if ( ! $gsc ) {
-			return array(
-				'success' => false,
-				'error'   => 'Google Search Console ability not available. Ensure Data Machine Business is active and GSC is configured.',
-			);
+			return new \WP_Error( 'gsc_opportunity_gsc_unavailable', 'Google Search Console ability not available. Ensure Data Machine Business is active and GSC is configured.', array( 'status' => 503 ) );
 		}
 
 		$actions = array();
@@ -322,7 +319,7 @@ class GscOpportunityAbility {
 		if ( 'page' === $dimension || 'both' === $dimension ) {
 			$support_input    = self::gsc_input( 'query_page_stats', $start_date, $end_date, $input );
 			$support_result   = $gsc->execute( $support_input );
-			$captured_by_page = ! is_wp_error( $support_result ) && ! empty( $support_result['success'] )
+			$captured_by_page = ! is_wp_error( $support_result )
 				? self::captured_impressions_by_page( (array) ( $support_result['results'] ?? array() ), $good_position )
 				: array();
 		}
@@ -333,17 +330,7 @@ class GscOpportunityAbility {
 			$result = $gsc->execute( $gsc_input );
 
 			if ( is_wp_error( $result ) ) {
-				return array(
-					'success' => false,
-					'error'   => 'GSC fetch failed (' . $action . '): ' . $result->get_error_message(),
-				);
-			}
-
-			if ( empty( $result['success'] ) ) {
-				return array(
-					'success' => false,
-					'error'   => 'GSC fetch failed (' . $action . '): ' . ( $result['error'] ?? 'Unknown error' ),
-				);
+				return $result;
 			}
 
 			$rows = self::prepare_rows( $kind, (array) ( $result['results'] ?? array() ) );

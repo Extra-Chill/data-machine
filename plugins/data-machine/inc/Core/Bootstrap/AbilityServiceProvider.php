@@ -62,8 +62,9 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\FlowStep\GetFlowStepsAbility();
 		new \DataMachine\Abilities\FlowStep\UpdateFlowStepAbility();
 		new \DataMachine\Abilities\FlowStep\ConfigureFlowStepsAbility();
-		new \DataMachine\Abilities\FlowStep\ValidateFlowStepsConfigAbility();
 		new \DataMachine\Abilities\Job\GetJobsAbility();
+		new \DataMachine\Abilities\Job\JobDiagnosticsAbility();
+		new \DataMachine\Abilities\Job\UndoJobsAbility();
 		new \DataMachine\Abilities\Job\GetRunArtifactsAbility();
 		new \DataMachine\Abilities\Job\HydrateJobArtifactAbility();
 		new \DataMachine\Abilities\Job\DeleteJobsAbility();
@@ -74,6 +75,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\Job\FlowHealthAbility();
 		new \DataMachine\Abilities\Job\ProblemFlowsAbility();
 		new \DataMachine\Abilities\Job\RecoverStuckJobsAbility();
+		new \DataMachine\Abilities\Job\ReconcileTerminalAccountingAbility();
 		new \DataMachine\Abilities\Job\JobsSummaryAbility();
 		new \DataMachine\Abilities\Job\RunMetricsAbility();
 		new \DataMachine\Abilities\Job\FailJobAbility();
@@ -86,7 +88,6 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\Pipeline\DeletePipelineAbility();
 		new \DataMachine\Abilities\Pipeline\DuplicatePipelineAbility();
 		new \DataMachine\Abilities\Pipeline\ImportExportAbility();
-		new \DataMachine\Abilities\Pipeline\PipelineConfigurationAbilities();
 		new \DataMachine\Abilities\Pipeline\PipelineMemoryFilesAbility();
 		new \DataMachine\Abilities\PipelineStepAbilities();
 		new \DataMachine\Abilities\DuplicateCheck\DuplicateCheckAbility();
@@ -100,14 +101,13 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\SourceAggregateAbility();
 		new \DataMachine\Abilities\SourceInventoryAbility();
 		new \DataMachine\Abilities\SystemAbilities();
+		new \DataMachine\Abilities\SystemTaskAbilities();
 		new \DataMachine\Abilities\Media\AltTextAbilities();
 		new \DataMachine\Abilities\Media\ImageGenerationAbilities();
 		new \DataMachine\Abilities\Media\MediaAbilities();
 		new \DataMachine\Abilities\SEO\MetaDescriptionAbilities();
 		new \DataMachine\Abilities\Media\ImageTemplateAbilities();
-		new \DataMachine\Abilities\AgentCallAbilities();
-		new \DataMachine\Abilities\AgentRemoteCallAbilities();
-		new \DataMachine\Abilities\Runtime\RuntimeTaskAbility();
+		new \DataMachine\Abilities\AgentCall\AgentCallAbility();
 		new \DataMachine\Abilities\Taxonomy\ResolveTermAbility();
 		new \DataMachine\Abilities\Taxonomy\MergeTermMetaAbility();
 		new \DataMachine\Abilities\Taxonomy\GetTaxonomyTermsAbility();
@@ -130,7 +130,6 @@ final class AbilityServiceProvider {
 		\DataMachine\Engine\AI\Actions\PendingActionObservers::register( new \DataMachine\Engine\AI\Actions\WordPressActionDispatchObserver() );
 		new \DataMachine\Engine\AI\Actions\PendingActionInspectionAbility();
 		new \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility();
-		new \DataMachine\Engine\AI\Actions\ResolvePendingActionAbility();
 
 		new \DataMachine\Abilities\Fetch\FetchFilesAbility();
 		new \DataMachine\Abilities\Email\EmailAbilities();

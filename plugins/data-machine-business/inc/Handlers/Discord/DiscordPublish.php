@@ -79,8 +79,8 @@ class DiscordPublish extends PublishHandler {
 		$ability = new PostMessageDiscordAbility();
 		$result  = $ability->execute( $ability_input );
 
-		if ( empty( $result['success'] ) ) {
-			return $this->errorResponse( $result['error'] ?? 'Unknown Discord error' );
+		if ( is_wp_error( $result ) ) {
+			return $this->errorResponse( $result->get_error_message() );
 		}
 
 		return $this->successResponse(

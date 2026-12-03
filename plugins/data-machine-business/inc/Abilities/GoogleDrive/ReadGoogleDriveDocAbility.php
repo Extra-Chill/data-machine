@@ -56,7 +56,7 @@ class ReadGoogleDriveDocAbility {
 						'type'       => 'object',
 						'required'   => array( 'file' ),
 						'properties' => array(
-							'file' => array(
+							'file'   => array(
 								'type'        => 'string',
 								'description' => __( 'Google Drive file ID or full Drive URL (e.g. https://docs.google.com/document/d/1abc...xyz/edit, https://docs.google.com/spreadsheets/d/..., https://drive.google.com/file/d/...). Accepts either form; the URL is parsed server-side.', 'data-machine-business' ),
 							),
@@ -77,9 +77,18 @@ class ReadGoogleDriveDocAbility {
 								'properties' => array(
 									'id'            => array( 'type' => 'string' ),
 									'name'          => array( 'type' => 'string' ),
-									'mime_type'     => array( 'type' => 'string', 'description' => __( 'Source MIME type of the Drive file (e.g. application/vnd.google-apps.document).', 'data-machine-business' ) ),
-									'export_mime'   => array( 'type' => 'string', 'description' => __( 'The MIME type the body was exported as (e.g. text/markdown, text/csv, text/plain).', 'data-machine-business' ) ),
-									'text'          => array( 'type' => 'string', 'description' => __( 'Exported text content of the document.', 'data-machine-business' ) ),
+									'mime_type'     => array(
+										'type'        => 'string',
+										'description' => __( 'Source MIME type of the Drive file (e.g. application/vnd.google-apps.document).', 'data-machine-business' ),
+									),
+									'export_mime'   => array(
+										'type'        => 'string',
+										'description' => __( 'The MIME type the body was exported as (e.g. text/markdown, text/csv, text/plain).', 'data-machine-business' ),
+									),
+									'text'          => array(
+										'type'        => 'string',
+										'description' => __( 'Exported text content of the document.', 'data-machine-business' ),
+									),
 									'modified_time' => array( 'type' => 'string' ),
 									'web_view_link' => array( 'type' => 'string' ),
 								),
@@ -106,32 +115,32 @@ class ReadGoogleDriveDocAbility {
 	 * Execute the ability.
 	 *
 	 * @param array $input Input parameters.
-	 * @return array Result envelope.
+	 * @return array|\WP_Error Result envelope.
 	 */
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$logs = array();
 
 		$file_raw = isset( $input['file'] ) ? (string) $input['file'] : '';
 		$file_id  = GoogleDriveClient::extract_file_id( $file_raw );
 		if ( '' === $file_id ) {
-			return $this->fail( 'file is required (Drive file ID or URL).', $logs );
+			return DriveFailure::create( 'googledrive_file_required', 'file is required (Drive file ID or URL).', 400, $logs );
 		}
 
 		$format = isset( $input['format'] ) ? strtolower( trim( (string) $input['format'] ) ) : 'markdown';
 		if ( ! in_array( $format, array( 'markdown', 'text', 'csv' ), true ) ) {
-			return $this->fail( sprintf( 'Unsupported format "%s". Use one of: markdown, text, csv.', $format ), $logs );
+			return DriveFailure::create( 'googledrive_format_invalid', sprintf( 'Unsupported format "%s". Use one of: markdown, text, csv.', $format ), 400, $logs );
 		}
 
 		$access_token = AuthHelper::get_access_token();
 		if ( is_wp_error( $access_token ) ) {
-			return $this->fail( $access_token->get_error_message(), $logs );
+			return DriveFailure::from_error( $access_token, 401, $logs );
 		}
 
 		$client = new GoogleDriveClient( $access_token );
 
 		$metadata = $client->get_file_metadata( $file_id, $logs );
 		if ( is_wp_error( $metadata ) ) {
-			return $this->fail( $metadata->get_error_message(), $logs );
+			return DriveFailure::from_error( $metadata, 502, $logs );
 		}
 
 		$mime = (string) ( $metadata['mimeType'] ?? '' );
@@ -141,33 +150,40 @@ class ReadGoogleDriveDocAbility {
 			$logs[] = array(
 				'level'   => 'error',
 				'message' => 'GoogleDrive: read-doc called on a non-native file.',
-				'data'    => array( 'file_id' => $file_id, 'mime_type' => $mime ),
-			);
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'File "%s" is not a Google Doc / Sheet / Slides (mime: %s). Use datamachine/download-googledrive to fetch binary files.', $name, $mime ),
 				'data'    => array(
-					'id'        => $file_id,
-					'name'      => $name,
+					'file_id'   => $file_id,
 					'mime_type' => $mime,
 				),
-				'error_code' => 'googledrive_not_a_document',
-				'logs'       => $logs,
+			);
+			return new \WP_Error(
+				'googledrive_not_a_document',
+				sprintf( 'File "%s" is not a Google Doc / Sheet / Slides (mime: %s). Use datamachine/download-googledrive to fetch binary files.', $name, $mime ),
+				array(
+					'status' => 400,
+					'data'   => array(
+						'id'        => $file_id,
+						'name'      => $name,
+						'mime_type' => $mime,
+					),
+					'logs'   => $logs,
+				)
 			);
 		}
 
 		$candidates = $this->candidates_for_format( $mime, $format );
 		if ( empty( $candidates ) ) {
-			return array(
-				'success' => false,
-				'error'   => sprintf( 'Native Google file "%s" (mime: %s) is not exportable as text.', $name, $mime ),
-				'data'    => array(
-					'id'        => $file_id,
-					'name'      => $name,
-					'mime_type' => $mime,
-				),
-				'error_code' => 'googledrive_not_exportable',
-				'logs'       => $logs,
+			return new \WP_Error(
+				'googledrive_not_exportable',
+				sprintf( 'Native Google file "%s" (mime: %s) is not exportable as text.', $name, $mime ),
+				array(
+					'status' => 400,
+					'data'   => array(
+						'id'        => $file_id,
+						'name'      => $name,
+						'mime_type' => $mime,
+					),
+					'logs'   => $logs,
+				)
 			);
 		}
 
@@ -203,7 +219,7 @@ class ReadGoogleDriveDocAbility {
 		}
 
 		$reason = $last_error->get_error_message();
-		return $this->fail( $reason, $logs );
+		return DriveFailure::create( 'googledrive_export_failed', $reason, 502, $logs );
 	}
 
 	/**
@@ -249,14 +265,5 @@ class ReadGoogleDriveDocAbility {
 
 		// Unknown native type — refuse rather than guess.
 		return array();
-	}
-
-	private function fail( string $message, array $logs ): array {
-		$logs[] = array( 'level' => 'error', 'message' => $message );
-		return array(
-			'success' => false,
-			'error'   => $message,
-			'logs'    => $logs,
-		);
 	}
 }

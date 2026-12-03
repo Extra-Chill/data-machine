@@ -173,6 +173,11 @@ if ( ! class_exists( 'WP_Error' ) ) {
 		}
 	}
 }
+require_once __DIR__ . '/agents-api-loader.php';
+datamachine_tests_require_agents_api();
+datamachine_tests_stub_resolution_request();
+$GLOBALS['wp_rest_auth_cookie'] = true;
+$GLOBALS['datamachine_tests_rest_request'] = true;
 require_once dirname( __DIR__ ) . '/vendor/autoload.php';
 if ( ! class_exists( 'AgentsAPI\\Core\\Workspace\\WP_Agent_Workspace_Scope' ) ) {
 	eval( '

@@ -2,6 +2,8 @@
 /** Run: php tests/send-email-approval-smoke.php */
 define( 'DATAMACHINE_RESOLVER_FIXTURE_ONLY', true );
 $GLOBALS['email_user'] = 123;
+$GLOBALS['wp_rest_auth_cookie'] = true;
+$GLOBALS['datamachine_tests_rest_request'] = true;
 $GLOBALS['email_sent'] = array();
 function get_current_user_id() { return $GLOBALS['email_user']; }
 function is_user_logged_in() { return get_current_user_id() > 0; }
@@ -17,6 +19,7 @@ function wp_mail( $to, $subject, $message, $headers, $attachments ) {
 	return apply_filters( 'pre_wp_mail', null, compact( 'to', 'subject', 'message', 'headers', 'attachments' ) );
 }
 require __DIR__ . '/pending-action-resolver-contract-smoke.php';
+require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailMailboxPermission.php';
 require_once dirname( __DIR__ ) . '/inc/Abilities/Publish/SendEmailAbility.php';
 
 use DataMachine\Abilities\Publish\SendEmailAbility;

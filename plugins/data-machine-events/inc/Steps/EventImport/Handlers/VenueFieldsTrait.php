@@ -305,6 +305,7 @@ trait VenueFieldsTrait {
 	 */
 	protected static function map_venue_config_to_event_data( array $config ): array {
 		return array(
+			'room'              => $config['event_room'] ?? '',
 			'venue'             => $config['venue_name'] ?? '',
 			'venueAddress'      => $config['venue_address'] ?? '',
 			'venueCity'         => $config['venue_city'] ?? '',

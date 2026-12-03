@@ -119,7 +119,9 @@ class FlowFiles {
 		$result = self::getAbilities()->executeUploadFlowFile( $input );
 
 		if ( is_wp_error( $result ) ) {
-			return RestResultSpec::legacy_error( $result, 'upload_file_error' );
+			$data                       = is_array( $result->get_error_data() ) ? $result->get_error_data() : array();
+			$data['ability_error_code'] = $result->get_error_code();
+			return new WP_Error( 'upload_file_error', $result->get_error_message(), $data );
 		}
 
 		if ( ! $result['success'] ) {

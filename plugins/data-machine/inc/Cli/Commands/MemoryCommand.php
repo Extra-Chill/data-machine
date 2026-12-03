@@ -6,7 +6,8 @@
  * across layers (SOUL.md + MEMORY.md in agent layer, USER.md in user layer),
  * MEMORY.md section operations, and daily memory (YYYY/MM/DD.md).
  *
- * Canonical command: `wp datamachine memory`.
+ * Canonical command: `wp datamachine memory`. The `daily` and `files` groups
+ * are registered natively as nested commands (see Commands\Memory\*).
  * @package DataMachine\Cli\Commands
  * @since 0.30.0 Originally as AgentCommand.
  * @since 0.32.0 Renamed to MemoryCommand, registered as `wp datamachine memory`.
@@ -16,12 +17,11 @@
 namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\AgentResolver;
 use DataMachine\Abilities\AgentMemoryAbilities;
-use DataMachine\Core\FilesRepository\DailyMemory;
 use DataMachine\Core\FilesRepository\DirectoryManager;
-use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Cli\UserResolver;
 use DataMachine\Cli\CallerLivenessMonitor;
 use DataMachine\Engine\AI\MemoryFileRegistry;
@@ -529,439 +529,6 @@ class MemoryCommand extends BaseCommand {
 		WP_CLI::success( sprintf( '%d match(es) found in %s.', $result['match_count'], $target_file ) );
 	}
 
-	/**
-	 * Daily memory operations.
-	 *
-	 * ## OPTIONS
-	 *
-	 * <action>
-	 * : Action to perform: list, read, write, append, delete, search.
-	 *
-	 * [<date>]
-	 * : Date in YYYY-MM-DD format. Defaults to today for write/append.
-	 *
-	 * [<content>]
-	 * : Content for write/append actions.
-	 *
-	 * [--agent=<slug>]
-	 * : Agent slug or numeric ID.
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     # List all daily memory files
-	 *     wp datamachine memory daily list
-	 *
-	 *     # Read today's daily memory
-	 *     wp datamachine memory daily read
-	 *
-	 *     # Read a specific date
-	 *     wp datamachine memory daily read 2026-02-24
-	 *
-	 *     # Write to today's daily memory (replaces content)
-	 *     wp datamachine memory daily write "## Session notes"
-	 *
-	 *     # Append to a specific date
-	 *     wp datamachine memory daily append 2026-02-24 "- Additional discovery"
-	 *
-	 *     # Delete a daily file
-	 *     wp datamachine memory daily delete 2026-02-24
-	 *
-	 *     # Search daily memory
-	 *     wp datamachine memory daily search "project"
-	 *
-	 *     # Search with date range
-	 *     wp datamachine memory daily search "deploy" --from=2026-02-01 --to=2026-02-28
-	 *
-	 * @subcommand daily
-	 */
-	public function daily( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine memory daily <list|read|write|append|delete> [date] [content]' );
-			return;
-		}
-
-		$action   = $args[0];
-		$agent_id = AgentResolver::resolve( $assoc_args );
-		$user_id  = ( null === $agent_id ) ? UserResolver::resolve( $assoc_args ) : 0;
-		$daily    = new DailyMemory( $user_id, $agent_id ?? 0 );
-
-		switch ( $action ) {
-			case 'list':
-				$this->daily_list( $daily, $assoc_args );
-				break;
-			case 'read':
-				$date = $args[1] ?? gmdate( 'Y-m-d' );
-				$this->daily_read( $daily, $date );
-				break;
-			case 'write':
-				$this->daily_write( $daily, $args );
-				break;
-			case 'append':
-				$this->daily_append( $daily, $args );
-				break;
-			case 'delete':
-				$date = $args[1] ?? null;
-				if ( ! $date ) {
-					WP_CLI::error( 'Date is required for delete. Usage: wp datamachine memory daily delete 2026-02-24' );
-					return;
-				}
-				$this->daily_delete( $daily, $date );
-				break;
-			case 'search':
-				$search_query = $args[1] ?? null;
-				if ( ! $search_query ) {
-					WP_CLI::error( 'Search query is required. Usage: wp datamachine memory daily search "query" [--from=...] [--to=...]' );
-					return;
-				}
-				$this->daily_search( $daily, $search_query, $assoc_args );
-				break;
-			default:
-				WP_CLI::error( "Unknown daily action: {$action}. Use: list, read, write, append, delete, search" );
-		}
-	}
-
-	/**
-	 * List daily memory files.
-	 */
-	private function daily_list( DailyMemory $daily, array $assoc_args ): void {
-		$result = $daily->list_all();
-		$months = $result['months'];
-
-		if ( empty( $months ) ) {
-			WP_CLI::log( 'No daily memory files found.' );
-			return;
-		}
-
-		$items = array();
-		foreach ( $months as $month_key => $days ) {
-			foreach ( $days as $day ) {
-				list( $year, $month ) = explode( '/', $month_key );
-				$items[]              = array(
-					'date'  => "{$year}-{$month}-{$day}",
-					'month' => $month_key,
-				);
-			}
-		}
-
-		// Sort descending by date.
-		usort(
-			$items,
-			function ( $a, $b ) {
-				return strcmp( $b['date'], $a['date'] );
-			}
-		);
-
-		$this->format_items( $items, array( 'date', 'month' ), $assoc_args );
-		WP_CLI::log( sprintf( 'Total: %d daily memory file(s).', count( $items ) ) );
-	}
-
-	/**
-	 * Read a daily memory file.
-	 */
-	private function daily_read( DailyMemory $daily, string $date ): void {
-		$parts = DailyMemory::parse_date( $date );
-		if ( ! $parts ) {
-			WP_CLI::error( sprintf( 'Invalid date format: %s. Use YYYY-MM-DD.', $date ) );
-			return;
-		}
-
-		$result = $daily->read( $parts['year'], $parts['month'], $parts['day'] );
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['message'] ?? 'Daily memory file could not be read.' );
-			return;
-		}
-
-		WP_CLI::log( $result['content'] ?? '' );
-	}
-
-	/**
-	 * Write (replace) a daily memory file.
-	 */
-	private function daily_write( DailyMemory $daily, array $args ): void {
-		// write [date] <content> — date defaults to today.
-		if ( count( $args ) < 2 ) {
-			WP_CLI::error( 'Content is required. Usage: wp datamachine memory daily write [date] <content>' );
-			return;
-		}
-
-		// If 3 args: write date content. If 2 args: write content (today).
-		if ( count( $args ) >= 3 ) {
-			$date    = $args[1];
-			$content = $args[2];
-		} else {
-			$date    = gmdate( 'Y-m-d' );
-			$content = $args[1];
-		}
-
-		$parts = DailyMemory::parse_date( $date );
-		if ( ! $parts ) {
-			WP_CLI::error( sprintf( 'Invalid date format: %s. Use YYYY-MM-DD.', $date ) );
-			return;
-		}
-
-		$result = $daily->write( $parts['year'], $parts['month'], $parts['day'], $content );
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['message'] );
-			return;
-		}
-
-		WP_CLI::success( $result['message'] );
-	}
-
-	/**
-	 * Append to a daily memory file.
-	 */
-	private function daily_append( DailyMemory $daily, array $args ): void {
-		// append [date] <content> — date defaults to today.
-		if ( count( $args ) < 2 ) {
-			WP_CLI::error( 'Content is required. Usage: wp datamachine memory daily append [date] <content>' );
-			return;
-		}
-
-		if ( count( $args ) >= 3 ) {
-			$date    = $args[1];
-			$content = $args[2];
-		} else {
-			$date    = gmdate( 'Y-m-d' );
-			$content = $args[1];
-		}
-
-		$parts = DailyMemory::parse_date( $date );
-		if ( ! $parts ) {
-			WP_CLI::error( sprintf( 'Invalid date format: %s. Use YYYY-MM-DD.', $date ) );
-			return;
-		}
-
-		$result = $daily->append( $parts['year'], $parts['month'], $parts['day'], $content );
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['message'] );
-			return;
-		}
-
-		WP_CLI::success( $result['message'] );
-	}
-
-	/**
-	 * Search daily memory files.
-	 */
-	private function daily_search( DailyMemory $daily, string $query, array $assoc_args ): void {
-		$from = $assoc_args['from'] ?? null;
-		$to   = $assoc_args['to'] ?? null;
-
-		$result = $daily->search( $query, $from, $to );
-
-		if ( empty( $result['matches'] ) ) {
-			WP_CLI::log( sprintf( 'No matches for "%s" in daily memory.', $query ) );
-			return;
-		}
-
-		foreach ( $result['matches'] as $match ) {
-			WP_CLI::log( sprintf( '--- [%s] line %d ---', $match['date'], $match['line'] ) );
-			WP_CLI::log( $match['context'] );
-			WP_CLI::log( '' );
-		}
-
-		WP_CLI::success( sprintf( '%d match(es) found.', $result['match_count'] ) );
-	}
-
-	/**
-	 * Delete a daily memory file.
-	 */
-	private function daily_delete( DailyMemory $daily, string $date ): void {
-		$parts = DailyMemory::parse_date( $date );
-		if ( ! $parts ) {
-			WP_CLI::error( sprintf( 'Invalid date format: %s. Use YYYY-MM-DD.', $date ) );
-			return;
-		}
-
-		$result = $daily->delete( $parts['year'], $parts['month'], $parts['day'] );
-
-		if ( ! $result['success'] ) {
-			WP_CLI::error( $result['message'] );
-			return;
-		}
-
-		WP_CLI::success( $result['message'] );
-	}
-
-	// =========================================================================
-	// Agent Files — multi-file operations (SOUL.md, USER.md, MEMORY.md, etc.)
-	// =========================================================================
-
-	/**
-	 * Agent files operations.
-	 *
-	 * List and check agent memory files (SOUL.md, USER.md, MEMORY.md, etc.).
-	 * For reading and writing file content, use `agent read` and `agent write`
-	 * which support section-level operations on any file.
-	 *
-	 * ## OPTIONS
-	 *
-	 * <action>
-	 * : Action to perform: list, check.
-	 *
-	 * [--agent=<slug>]
-	 * : Agent slug or numeric ID. When provided, operates on that agent's
-	 *   files instead of the current user's agent. Required for managing
-	 *   shared agents in multi-agent setups.
-	 *
-	 * [--days=<days>]
-	 * : Staleness threshold in days for the check action.
-	 * ---
-	 * default: 7
-	 * ---
-	 *
-	 * [--format=<format>]
-	 * : Output format for list/check actions.
-	 * ---
-	 * default: table
-	 * options:
-	 *   - table
-	 *   - json
-	 *   - csv
-	 *   - yaml
-	 * ---
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     # List all agent files with timestamps and sizes
-	 *     wp datamachine memory files list
-	 *
-	 *     # List files for a specific agent
-	 *     wp datamachine memory files list --agent=studio
-	 *
-	 *     # Check for stale files (not updated in 7 days)
-	 *     wp datamachine memory files check
-	 *
-	 *     # Check with custom threshold
-	 *     wp datamachine memory files check --days=14
-	 *
-	 *     # Check a specific agent's files
-	 *     wp datamachine memory files check --agent=studio
-	 *
-	 * @subcommand files
-	 */
-	public function files( array $args, array $assoc_args ): void {
-		if ( empty( $args ) ) {
-			WP_CLI::error( 'Usage: wp datamachine memory files <list|check>' );
-			return;
-		}
-
-		$action   = $args[0];
-		$agent_id = AgentResolver::resolve( $assoc_args );
-		$user_id  = ( null === $agent_id ) ? UserResolver::resolve( $assoc_args ) : 0;
-
-		switch ( $action ) {
-			case 'list':
-				$this->files_list( $assoc_args, $user_id, $agent_id );
-				break;
-			case 'check':
-				$this->files_check( $assoc_args, $user_id, $agent_id );
-				break;
-			default:
-				WP_CLI::error( "Unknown files action: {$action}. Use: list, check" );
-		}
-	}
-
-	/**
-	 * List all agent files with metadata.
-	 *
-	 * @param array $assoc_args Command arguments.
-	 */
-	private function files_list( array $assoc_args, int $user_id = 0, ?int $agent_id = null ): void {
-		$agent_dir = $this->get_agent_dir( $user_id, $agent_id );
-
-		if ( ! is_dir( $agent_dir ) ) {
-			WP_CLI::error( 'Agent directory does not exist.' );
-			return;
-		}
-
-		$files = glob( $agent_dir . '/*.md' );
-
-		if ( empty( $files ) ) {
-			WP_CLI::log( 'No agent files found.' );
-			return;
-		}
-
-		$items = array();
-		$now   = time();
-
-		foreach ( $files as $file ) {
-			$mtime    = (int) filemtime( $file );
-			$size     = (int) filesize( $file );
-			$age_days = floor( ( $now - $mtime ) / 86400 );
-
-			$items[] = array(
-				'file'     => basename( $file ),
-				'size'     => size_format( $size ),
-				'modified' => wp_date( 'Y-m-d H:i:s', $mtime ),
-				'age'      => $age_days . 'd',
-			);
-		}
-
-		$this->format_items( $items, array( 'file', 'size', 'modified', 'age' ), $assoc_args );
-	}
-
-	/**
-	 * Check agent files for staleness.
-	 *
-	 * @param array $assoc_args Command arguments.
-	 */
-	private function files_check( array $assoc_args, int $user_id = 0, ?int $agent_id = null ): void {
-		$agent_dir      = $this->get_agent_dir( $user_id, $agent_id );
-		$threshold_days = (int) ( $assoc_args['days'] ?? 7 );
-
-		if ( ! is_dir( $agent_dir ) ) {
-			WP_CLI::error( 'Agent directory does not exist.' );
-			return;
-		}
-
-		$files = glob( $agent_dir . '/*.md' );
-
-		if ( empty( $files ) ) {
-			WP_CLI::log( 'No agent files found.' );
-			return;
-		}
-
-		$items     = array();
-		$now       = time();
-		$threshold = $now - ( $threshold_days * 86400 );
-		$stale     = 0;
-
-		foreach ( $files as $file ) {
-			$mtime    = (int) filemtime( $file );
-			$age_days = floor( ( $now - $mtime ) / 86400 );
-			$is_stale = $mtime < $threshold;
-
-			if ( $is_stale ) {
-				++$stale;
-			}
-
-			$items[] = array(
-				'file'     => basename( $file ),
-				'modified' => wp_date( 'Y-m-d H:i:s', $mtime ),
-				'age'      => $age_days . 'd',
-				'status'   => $is_stale ? 'STALE' : 'OK',
-			);
-		}
-
-		$this->format_items( $items, array( 'file', 'modified', 'age', 'status' ), $assoc_args );
-
-		if ( $stale > 0 ) {
-			WP_CLI::warning( sprintf( '%d file(s) not updated in %d+ days. Review for accuracy.', $stale, $threshold_days ) );
-		} else {
-			WP_CLI::success( sprintf( 'All %d file(s) updated within the last %d days.', count( $files ), $threshold_days ) );
-		}
-	}
-
-	/**
-	 * Get the agent directory path.
-	 *
-	 * @return string
-	 */
 	// =========================================================================
 	// Argument parsing helpers
 	// =========================================================================
@@ -1090,17 +657,6 @@ class MemoryCommand extends BaseCommand {
 		return $scoping;
 	}
 
-	private function get_agent_dir( int $user_id = 0, ?int $agent_id = null ): string {
-		$directory_manager = new DirectoryManager();
-
-		if ( null !== $agent_id && $agent_id > 0 ) {
-			$slug = $directory_manager->resolve_agent_slug( array( 'agent_id' => $agent_id ) );
-			return $directory_manager->get_agent_identity_directory( $slug );
-		}
-
-		return $directory_manager->get_agent_identity_directory_for_user( $user_id );
-	}
-
 	/**
 	 * List the memory files registered for injection for an agent.
 	 *
@@ -1139,20 +695,10 @@ class MemoryCommand extends BaseCommand {
 	 * @param array $assoc_args Associative arguments.
 	 */
 	public function injectable_files( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/list-injectable-memory-files' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Ability datamachine/list-injectable-memory-files is not available.' );
-		}
-
-		$scoping = $this->resolveMemoryScoping( $assoc_args );
-		$result  = $ability->execute( $scoping );
+		$result = AbilityRunner::execute( 'datamachine/list-injectable-memory-files', $this->resolveMemoryScoping( $assoc_args ) );
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['message'] ?? 'Failed to list injectable memory files.' );
 		}
 
 		$files  = $result['files'] ?? array();
@@ -1405,6 +951,11 @@ class MemoryCommand extends BaseCommand {
 	 * [--format=<format>]
 	 * : Output format (table or json).
 	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine memory compose-status
+	 *     wp datamachine memory compose-status AGENTS.md --format=json
+	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
 	 * @subcommand compose-status
@@ -1617,7 +1168,7 @@ class MemoryCommand extends BaseCommand {
 	/**
 	 * Show resolved file paths for all agent memory layers.
 	 *
-	 * External consumers (Kimaki, Claude Code, setup scripts) use this to
+	 * External consumers (chat bridges, coding agents, setup scripts) use this to
 	 * discover the correct file paths instead of hardcoding them.
 	 * Outputs absolute paths, relative paths (from site root), and layer directories.
 	 *

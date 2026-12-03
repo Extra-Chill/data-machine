@@ -568,7 +568,6 @@ class Pipelines extends BaseRepository {
 		return true;
 	}
 
-
 	/**
 	 * Get decoded pipeline configuration.
 	 */
@@ -590,7 +589,6 @@ class Pipelines extends BaseRepository {
 
 		return json_decode( $pipeline_config_json, true ) ?? array();
 	}
-
 
 	/**
 	 * Get pipeline count.
@@ -631,52 +629,6 @@ class Pipelines extends BaseRepository {
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.NotPrepared
 
 		return (int) $count;
-	}
-
-	/**
-	 * Get pipelines for admin list table with ordering.
-	 */
-	public function get_pipelines_for_list_table( array $args ): array {
-
-		$orderby  = $args['orderby'] ?? 'pipeline_id';
-		$order    = strtoupper( $args['order'] ?? 'DESC' );
-		$per_page = (int) ( $args['per_page'] ?? 20 );
-		$offset   = (int) ( $args['offset'] ?? 0 );
-		$user_id  = isset( $args['user_id'] ) ? absint( $args['user_id'] ) : null;
-		$agent_id = isset( $args['agent_id'] ) ? absint( $args['agent_id'] ) : null;
-		$is_asc   = ( 'ASC' === $order );
-
-		$where = '';
-		if ( null !== $agent_id ) {
-			$where = $this->wpdb->prepare( ' WHERE agent_id = %d', $agent_id );
-		} elseif ( null !== $user_id ) {
-			$where = $this->wpdb->prepare( ' WHERE user_id = %d', $user_id );
-		}
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL
-		$results = match ( $orderby ) {
-			'pipeline_name' => $is_asc
-				? $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i{$where} ORDER BY pipeline_name ASC LIMIT %d OFFSET %d", $this->table_name, $per_page, $offset ), ARRAY_A )
-				: $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i{$where} ORDER BY pipeline_name DESC LIMIT %d OFFSET %d", $this->table_name, $per_page, $offset ), ARRAY_A ),
-			'created_at' => $is_asc
-				? $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i{$where} ORDER BY created_at ASC LIMIT %d OFFSET %d", $this->table_name, $per_page, $offset ), ARRAY_A )
-				: $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i{$where} ORDER BY created_at DESC LIMIT %d OFFSET %d", $this->table_name, $per_page, $offset ), ARRAY_A ),
-			'updated_at' => $is_asc
-				? $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i{$where} ORDER BY updated_at ASC LIMIT %d OFFSET %d", $this->table_name, $per_page, $offset ), ARRAY_A )
-				: $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i{$where} ORDER BY updated_at DESC LIMIT %d OFFSET %d", $this->table_name, $per_page, $offset ), ARRAY_A ),
-			default => $is_asc
-				? $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i{$where} ORDER BY pipeline_id ASC LIMIT %d OFFSET %d", $this->table_name, $per_page, $offset ), ARRAY_A )
-				: $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i{$where} ORDER BY pipeline_id DESC LIMIT %d OFFSET %d", $this->table_name, $per_page, $offset ), ARRAY_A ),
-		};
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL
-
-		foreach ( $results as &$pipeline ) {
-			if ( ! empty( $pipeline['pipeline_config'] ) ) {
-				$pipeline['pipeline_config'] = json_decode( $pipeline['pipeline_config'], true ) ?? array();
-			}
-		}
-
-		return $results ? $results : array();
 	}
 
 	/**

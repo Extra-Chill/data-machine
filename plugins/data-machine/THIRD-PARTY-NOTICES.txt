@@ -6,7 +6,7 @@ Data Machine bundles production PHP dependencies and compiled browser assets so 
 
 | Dependency | License | Source |
 | --- | --- | --- |
-| Automattic Blocks Engine PHP Transformer | GPL-3.0 | https://github.com/Automattic/blocks-engine |
+| Automattic Blocks Engine PHP Transformer | GPL-3.0 | https://github.com/Automattic/blocks-engine-php-transformer |
 | WordPress Agents API | GPL-2.0-or-later | https://github.com/Automattic/agents-api |
 | WooCommerce Action Scheduler | GPL-3.0-or-later | https://actionscheduler.org/ |
 | league/commonmark | BSD-3-Clause | https://github.com/thephpleague/commonmark |
@@ -19,7 +19,7 @@ Data Machine bundles production PHP dependencies and compiled browser assets so 
 | symfony/deprecation-contracts | MIT | https://github.com/symfony/deprecation-contracts |
 | symfony/polyfill-php80 | MIT | https://github.com/symfony/polyfill |
 
-Applicable dependency license files are retained in the package. Blocks Engine is pinned to commit `d8842683cb7928a0ae1f56878de93cf0bc8b7343`; its GPL-3.0 license is retained at `vendor/automattic/blocks-engine-php-transformer/LICENSE`.
+Applicable dependency license files are retained in the package. Blocks Engine is bundled from the tagged `automattic/blocks-engine-php-transformer` Composer release recorded in `composer.lock`; its GPL-3.0 license is retained at `vendor/automattic/blocks-engine-php-transformer/LICENSE`.
 
 ## Browser Build Inputs
 

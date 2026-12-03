@@ -27,6 +27,7 @@ namespace {
 	}
 	require __DIR__ . '/agents-api-loader.php';
 	datamachine_tests_require_agents_api();
+	datamachine_tests_stub_resolution_request();
 	require __DIR__ . '/../vendor/autoload.php';
 }
 namespace DataMachine\Core {
@@ -85,6 +86,7 @@ namespace {
 		if ( ! $condition ) { throw new \RuntimeException( $label ); }
 		echo "PASS $label\n";
 	}
+	$GLOBALS['wp_rest_auth_cookie'] = true;
 	$resolver = new UserSessionAgentContext();
 	$input = array( 'file' => 'USER_MEMORY.md', 'section' => 'Preferences', 'content' => 'Remember this', 'user_id' => 999 );
 	foreach ( array( null, 'north', '1' ) as $selector ) {

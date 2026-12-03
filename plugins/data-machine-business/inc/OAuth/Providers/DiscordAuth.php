@@ -107,14 +107,15 @@ class DiscordAuth extends BaseAuthProvider {
 
 		if ( ! empty( $body['code'] ) || ! empty( $body['message'] ) ) {
 			$error = $body['message'] ?? 'unknown_error';
+			/* translators: %s: error message returned by Discord. */
 			return new \WP_Error( 'discord_auth_failed', sprintf( __( 'Discord authentication failed: %s', 'data-machine-business' ), $error ) );
 		}
 
 		$account_data = array(
-			'bot_id'      => $body['id'] ?? '',
-			'bot_name'    => $body['username'] ?? '',
+			'bot_id'        => $body['id'] ?? '',
+			'bot_name'      => $body['username'] ?? '',
 			'discriminator' => $body['discriminator'] ?? '',
-			'verified_at' => time(),
+			'verified_at'   => time(),
 		);
 
 		$this->save_account( $account_data );
@@ -152,8 +153,8 @@ class DiscordAuth extends BaseAuthProvider {
 			'Content-Type'  => 'application/json',
 		);
 
-		if ( $http_method === 'POST' ) {
-			$args = array(
+		if ( 'POST' === $http_method ) {
+			$args   = array(
 				'timeout' => 30,
 				'headers' => $headers,
 				'body'    => wp_json_encode( $params ),
@@ -164,7 +165,7 @@ class DiscordAuth extends BaseAuthProvider {
 			if ( ! empty( $params ) ) {
 				$url .= '?' . http_build_query( $params );
 			}
-			$args = array(
+			$args   = array(
 				'timeout' => 30,
 				'headers' => $headers,
 				'context' => 'Discord API: GET /' . $endpoint,
@@ -173,6 +174,7 @@ class DiscordAuth extends BaseAuthProvider {
 		}
 
 		if ( ! $result['success'] ) {
+			/* translators: %s: error message returned by Discord. */
 			return new \WP_Error( 'discord_api_error', sprintf( __( 'Discord API request failed: %s', 'data-machine-business' ), $result['error'] ?? 'Unknown error' ) );
 		}
 

@@ -256,7 +256,7 @@ class DirectJobOwnershipTest extends WP_UnitTestCase {
 		$invalid_delete = ( new DeleteJobsAbility() )->execute( array( 'type' => 'invalid' ) );
 		$this->assertWPError( $invalid_delete );
 		$this->assertSame( 'delete_failed', $invalid_delete->get_error_code() );
-		$this->assertSame( 'type is required and must be "all" or "failed"', $invalid_delete->get_error_message() );
+		$this->assertSame( 'type is required and must be "all", "failed", or "old"', $invalid_delete->get_error_message() );
 		$this->assertSame( 500, $invalid_delete->get_error_data()['status'] );
 
 		$invalid_flow = ( new FlowHealthAbility() )->execute( array( 'flow_id' => 0 ) );
@@ -537,7 +537,8 @@ class DirectJobOwnershipTest extends WP_UnitTestCase {
 				'operation_claim_token' => 'superseded-token',
 			)
 		);
-		$this->assertTrue( $stale['stale_generation'] );
+		$this->assertWPError( $stale );
+		$this->assertSame( 'stale_step_generation', $stale->get_error_code() );
 	}
 
 	public function test_worker_defers_until_generation_commit_without_starting_job(): void {
@@ -563,8 +564,9 @@ class DirectJobOwnershipTest extends WP_UnitTestCase {
 			static fn() => true
 		) )->enqueue( $job_id, 'ephemeral_step_0' );
 
-		$this->assertTrue( $worker_result['deferred'] );
-		$this->assertTrue( $worker_result['retryable'] );
+		$this->assertWPError( $worker_result );
+		$this->assertSame( 'step_execution_deferred', $worker_result->get_error_code() );
+		$this->assertTrue( $worker_result->get_error_data()['requeued'] );
 		$this->assertSame( 'pending', $jobs->get_job( $job_id )['status'] );
 		$this->assertTrue( $enqueued['success'] );
 		$this->assertSame( 'enqueued', $jobs->get_job( $job_id )['operation_state'] );
@@ -592,7 +594,8 @@ class DirectJobOwnershipTest extends WP_UnitTestCase {
 		);
 
 		$before_takeover = ( new ExecuteStepAbility() )->execute( $action_args );
-		$this->assertTrue( $before_takeover['deferred'] );
+		$this->assertWPError( $before_takeover );
+		$this->assertSame( 'step_execution_deferred', $before_takeover->get_error_code() );
 		$this->assertSame( 'pending', $jobs->get_job( $job_id )['status'] );
 
 		$wpdb->update(
@@ -605,8 +608,8 @@ class DirectJobOwnershipTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( $first_claim['generation'], $takeover['generation'] );
 
 		$after_takeover = ( new ExecuteStepAbility() )->execute( $action_args );
-		$this->assertTrue( $after_takeover['stale_generation'] );
-		$this->assertArrayNotHasKey( 'deferred', $after_takeover );
+		$this->assertWPError( $after_takeover );
+		$this->assertSame( 'stale_step_generation', $after_takeover->get_error_code() );
 		$this->assertSame( 'pending', $jobs->get_job( $job_id )['status'] );
 	}
 
@@ -777,7 +780,8 @@ class DirectJobOwnershipTest extends WP_UnitTestCase {
 				'operation_claim_token' => (string) $original_job['operation_claim_token'],
 			)
 		);
-		$this->assertTrue( $stale['stale_generation'] );
+		$this->assertWPError( $stale );
+		$this->assertSame( 'stale_step_generation', $stale->get_error_code() );
 	}
 
 	public function test_stuck_recovery_requeues_missing_direct_operation_action_with_new_generation(): void {
@@ -823,7 +827,8 @@ class DirectJobOwnershipTest extends WP_UnitTestCase {
 		$this->assertSame( 'requeued_missing_direct_action', $result['jobs'][0]['status'] );
 
 		$stale = ( new ExecuteStepAbility() )->execute( $old_args );
-		$this->assertTrue( $stale['stale_generation'] );
+		$this->assertWPError( $stale );
+		$this->assertSame( 'stale_step_generation', $stale->get_error_code() );
 	}
 
 	public function test_missing_direct_action_after_effects_terminalizes_parent_and_system_child(): void {

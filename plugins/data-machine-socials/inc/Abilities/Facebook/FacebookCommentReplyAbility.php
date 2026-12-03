@@ -21,8 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class FacebookCommentReplyAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const MAX_REPLY_LENGTH = 8000;
 
 	public function __construct() {

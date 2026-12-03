@@ -580,9 +580,8 @@ class EventUpdateAbilities {
 
 			if ( $venue_changed ) {
 				$venue_result = $this->updateVenue( $post_id, $requested_venue_id );
-				if ( ! $venue_result['success'] ) {
-					$error            = $venue_result['error'] ?? new \WP_Error( 'event_venue_assignment_failed', (string) ( $venue_result['warning'] ?? 'Failed to assign venue.' ) );
-					$lifecycle_result = $this->updateErrorResult( $post, $error );
+				if ( is_wp_error( $venue_result ) ) {
+					$lifecycle_result = $this->updateErrorResult( $post, $venue_result );
 					return $this->rollbackSourceResult( $post_id, $lifecycle_result );
 				}
 				$updated_fields[] = 'venue';
@@ -784,106 +783,33 @@ class EventUpdateAbilities {
 	 *
 	 * @param int $post_id Event post ID
 	 * @param int $venue_id Venue term ID
-	 * @return array Result with 'success' and optionally 'warning'
+	 * @return array|\WP_Error Venue assignment result or failure.
 	 */
-	private function updateVenue( int $post_id, int $venue_id ): array {
+	private function updateVenue( int $post_id, int $venue_id ): array|\WP_Error {
 		$term = get_term( $venue_id, 'venue' );
 
 		if ( ! $term || is_wp_error( $term ) ) {
-			$error = new \WP_Error(
+			return new \WP_Error(
 				'event_venue_assignment_failed',
 				"Venue ID {$venue_id} was not found.",
 				array(
-					'status'    => 400,
+					'status'    => 404,
 					'retryable' => false,
 				)
 			);
-			return array(
-				'success' => false,
-				'warning' => $error->get_error_message(),
-				'error'   => $error,
-			);
 		}
 
-		$context            = 'event_update_ability';
-		$next_venue_ids     = array( absint( $venue_id ) );
-		$previous_venue_ids = wp_get_object_terms( $post_id, 'venue', array( 'fields' => 'ids' ) );
-		$previous_venue_ids = is_wp_error( $previous_venue_ids )
-			? array()
-			: array_values( array_unique( array_filter( array_map( 'absint', $previous_venue_ids ) ) ) );
-		$result             = null;
+		$result = wp_set_post_terms( $post_id, array( $venue_id ), 'venue' );
 
-		try {
-			/**
-			 * Filters whether a direct event venue mutation may proceed.
-			 *
-			 * @param bool|\WP_Error $preflight         Permission result.
-			 * @param int            $post_id           Event post ID.
-			 * @param int[]          $next_venue_ids    Venue term IDs to assign.
-			 * @param int[]          $previous_venue_ids Previously assigned venue term IDs.
-			 * @param string         $context           Mutation context.
-			 */
-			$preflight = apply_filters(
-				'datamachine_events_before_event_venue_mutation',
-				true,
-				$post_id,
-				$next_venue_ids,
-				$previous_venue_ids,
-				$context
-			);
-			if ( false === $preflight ) {
-				$preflight = new \WP_Error( 'event_venue_mutation_denied', 'Venue mutation was denied.', array( 'status' => 403 ) );
-			}
-
-			if ( is_wp_error( $preflight ) ) {
-				$result = $preflight;
-
-				return array(
-					'success' => false,
-					'warning' => 'Failed to assign venue: ' . $preflight->get_error_message(),
-					'error'   => $preflight,
-				);
-			}
-
-			$result = wp_set_post_terms( $post_id, $next_venue_ids, 'venue' );
-
-			if ( is_wp_error( $result ) ) {
-				return array(
-					'success' => false,
-					'warning' => 'Failed to assign venue: ' . $result->get_error_message(),
-					'error'   => $result,
-				);
-			}
-
-			if ( false === $result ) {
-				return array(
-					'success' => false,
-					'warning' => 'Failed to assign venue: wp_set_post_terms returned false.',
-					'error'   => new \WP_Error( 'event_venue_assignment_failed', 'wp_set_post_terms returned false.' ),
-				);
-			}
-			$result = array_values( array_unique( array_filter( array_map( 'absint', $result ) ) ) );
-
-			return array( 'success' => true );
-		} finally {
-			/**
-			 * Fires after a direct event venue mutation attempt.
-			 *
-			 * @param int             $post_id           Event post ID.
-			 * @param int[]           $next_venue_ids     Requested venue term IDs.
-			 * @param int[]           $previous_venue_ids Previously assigned venue term IDs.
-			 * @param string          $context            Mutation context.
-			 * @param int[]|false|\WP_Error|null $result Canonical assigned term-taxonomy IDs, false on failure, an error, or null.
-			 */
-			do_action(
-				'datamachine_events_after_event_venue_mutation',
-				$post_id,
-				$next_venue_ids,
-				$previous_venue_ids,
-				$context,
-				$result
-			);
+		if ( is_wp_error( $result ) ) {
+			return new \WP_Error( $result->get_error_code(), $result->get_error_message(), array( 'status' => 500 ) );
 		}
+
+		if ( false === $result ) {
+			return new \WP_Error( 'event_venue_assignment_failed', 'wp_set_post_terms returned false.', array( 'status' => 500 ) );
+		}
+
+		return array( 'success' => true );
 	}
 
 	/** Verify immutable source ownership and the caller's exact observed state. */

@@ -39,6 +39,7 @@ use DataMachineEvents\Core\DuplicateDetection\PreAIEventDedupGate;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\Venue_Taxonomy;
+use DataMachineEvents\Core\VenueSourceAliases;
 use DataMachineEvents\Steps\EventImport\Handlers\Ticketmaster\Ticketmaster;
 use DataMachineEvents\Steps\EventImport\Handlers\Ticketmaster\TicketmasterSettings;
 use DataMachineEvents\Steps\EventImport\Handlers\Ticketmaster\TicketmasterSourceIdentity;
@@ -343,13 +344,12 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 			array( '%s' )
 		);
 		$original_settings = get_option( 'datamachine_settings', array() );
-		$limit_filter      = static fn(): int => 1;
-		add_filter( 'datamachine_pipeline_ai_concurrency_limit', $limit_filter );
 		update_option(
 			'datamachine_settings',
 			array_merge(
 				$original_settings,
 				array(
+					'pipeline_ai_concurrency_limit' => 1,
 					'mode_models' => array(
 						'pipeline' => array(
 							'provider' => 'fake_provider',
@@ -457,7 +457,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		} finally {
 			$blocker['lease']->release();
 			remove_action( 'datamachine_schedule_next_step', $schedule_capture, 1 );
-			remove_filter( 'datamachine_pipeline_ai_concurrency_limit', $limit_filter );
+			\DataMachine\Core\PluginSettings::clearCache();
 			remove_filter( 'datamachine_handlers', $handler_filter, 10 );
 			remove_filter( 'datamachine_tools', $tools_filter );
 			update_option( 'datamachine_settings', $original_settings );
@@ -509,7 +509,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 				}
 			}
 			$this->assertNotNull( $packet, 'Target packet must be present alongside the decoy claim.' );
-			$this->assertTrue( StepLifecycleHandler::handleInlineContinuation( $job_id, array( 'step_type' => 'event_import' ), $packet_arrays ) );
+			$this->assertTrue( StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'event_import' ), $packet_arrays, true )['success'] );
 			$disposition_id = $packet['metadata'][ ProcessedItems::DISPOSITION_ID_METADATA_KEY ];
 			$tool           = new FetchItemDispositionTool();
 			$wrong          = $tool->handle_tool_call(
@@ -557,7 +557,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 			$packets = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( array( $this->ticketmasterEvent( $item_id, 'Failed Event' ) ) ) ) ) )
 				->get_fetch_data( 1, $this->handlerConfig( '32.7765,-79.9311', $step_type . '-failure-fetch' ), (string) $job_id );
 			$packet  = $packets[0]->addTo( array() )[0];
-			$this->assertTrue( StepLifecycleHandler::handleInlineContinuation( $job_id, array( 'step_type' => 'event_import' ), array( $packet ) ) );
+			$this->assertTrue( StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => 'event_import' ), array( $packet ), true )['success'] );
 			$this->assertTrue( StepLifecycleHandler::reconcileStepOutput( $job_id, array( 'step_type' => $step_type ), array(), false )['success'] );
 			$this->assertFalse( ( new ProcessedItems() )->has_active_claim( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $item_id ) );
 			$this->assertNull( ( new TrackedItems() )->get( TicketmasterSourceIdentity::TRACK_NAMESPACE, $item_id ) );
@@ -616,8 +616,9 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$lowercase = 'tm-case-' . uniqid();
 		$uppercase = strtoupper( $lowercase );
 		$processed = new ProcessedItems();
-		$this->assertTrue( $processed->claim_item( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $lowercase, 1701 ) );
-		$this->assertSame( 1, $processed->complete_claim_for_job( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $lowercase, 1701 ) );
+		$token     = $processed->claim_item_owned( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $lowercase, 1701 );
+		$this->assertIsString( $token );
+		$this->assertTrue( $processed->complete_owned_claim( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $lowercase, $token, 1701 ) );
 
 		$packets = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( array( $this->ticketmasterEvent( $uppercase, 'Case Variant Event' ) ) ) ) ) )
 			->get_fetch_data( 1, $this->handlerConfig( '32.7765,-79.9311', 'case-variant-fetch' ), '1702' );
@@ -630,11 +631,15 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$this->assertNotNull( ( new TrackedItems() )->get( TicketmasterSourceIdentity::TRACK_NAMESPACE, $uppercase ) );
 	}
 
-	public function test_unchanged_post_acquisition_revision_releases_exact_claim(): void {
-		$item_id = 'TM-unchanged-release-' . uniqid();
-		$job_id  = $this->createJob( 'Ticketmaster unchanged release' );
-		$calls   = 0;
-		$filter  = static function ( bool $skip, array $context ) use ( &$calls ): bool {
+	public function test_unchanged_post_acquisition_legacy_revision_releases_exact_claim(): void {
+		$item_id         = 'TM-unchanged-release-' . uniqid();
+		$job_id          = $this->createJob( 'Ticketmaster unchanged release' );
+		$raw             = $this->ticketmasterEvent( $item_id, 'Unchanged Release Event' );
+		$event           = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $raw );
+		unset( $event[ VenueSourceAliases::EVENT_FIELD ] );
+		$legacy_revision = hash( 'sha256', (string) wp_json_encode( $event, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+		$calls           = 0;
+		$filter          = static function ( bool $skip, array $context ) use ( &$calls, $legacy_revision ): bool {
 			++$calls;
 			if ( 1 === $calls ) {
 				( new TrackedItems() )->upsert(
@@ -643,7 +648,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 						'item_id'         => $context['item_identifier'],
 						'item_type'       => 'event',
 						'state'           => TrackedItems::STATE_GENERATED,
-						'source_revision' => $context['source_revision'],
+						'source_revision' => $legacy_revision,
 					)
 				);
 				return false;
@@ -652,7 +657,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		};
 		add_filter( 'datamachine_should_reprocess_item', $filter, 10, 2 );
 		try {
-			$packets = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( array( $this->ticketmasterEvent( $item_id, 'Unchanged Release Event' ) ) ) ) ) )
+			$packets = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( array( $raw ) ) ) ) )
 				->get_fetch_data( 1, $this->handlerConfig( '32.7765,-79.9311', 'unchanged-release-fetch' ), (string) $job_id );
 		} finally {
 			remove_filter( 'datamachine_should_reprocess_item', $filter, 10 );
@@ -762,6 +767,86 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( count( $second ), $logs[1]['packets_ready'] );
 		$this->assertSame( 1, $logs[1]['contended_claims'] );
 		$this->failPacket( $first[0]->addTo( array() )[0], 1101 );
+	}
+
+	public function test_ticketmaster_revision_input_keys(): void {
+		$raw                             = $this->ticketmasterEvent( 'TM-revision-keys', 'Revision Keys Concert' );
+		$raw['dates']['status']['code']  = 'postponed';
+		$raw['_embedded']['attractions'] = array( array( 'name' => 'Headliner' ), array( 'name' => 'Opener' ) );
+		$event                           = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $raw );
+		$content                         = $event;
+		unset( $content['source_url'], $content[ VenueSourceAliases::EVENT_FIELD ] );
+
+		$this->assertSame(
+			array(
+				'title',
+				'startDate',
+				'endDate',
+				'startTime',
+				'endTime',
+				'venue',
+				'artist',
+				'organizer',
+				'price',
+				'ticketUrl',
+				'description',
+				'venueAddress',
+				'venueCity',
+				'venueState',
+				'venueZip',
+				'venueCountry',
+				'venuePhone',
+				'venueWebsite',
+				'venueCoordinates',
+				'venueTimezone',
+				'eventStatus',
+				'lineup',
+			),
+			array_keys( $content ),
+			'Mapped field changes must be reviewed for source revision compatibility.'
+		);
+		$this->assertSame(
+			hash( 'sha256', (string) wp_json_encode( $content, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) ),
+			TicketmasterSourceIdentity::revision( $event )
+		);
+	}
+
+	public function test_unchanged_ticketmaster_events_skip_with_both_4092_revision_formats(): void {
+		$job_id = $this->createJob( 'Ticketmaster revision transition' );
+		$config = $this->handlerConfig( '37.7749,-122.4194', 'revision-transition' );
+		$events = array();
+		foreach ( array( false, true ) as $includes_source_url ) {
+			$item_id = 'TM-revision-' . uniqid();
+			$raw     = $this->ticketmasterEvent( $item_id, 'Revision Transition Concert' );
+			$event   = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $raw );
+			$this->assertSame( $raw['url'], $event['source_url'] );
+			unset( $event[ VenueSourceAliases::EVENT_FIELD ] );
+			if ( ! $includes_source_url ) {
+				unset( $event['source_url'] );
+			}
+			( new TrackedItems() )->upsert(
+				array(
+					'namespace'       => TicketmasterSourceIdentity::TRACK_NAMESPACE,
+					'item_id'         => $item_id,
+					'item_type'       => 'event',
+					'state'           => TrackedItems::STATE_GENERATED,
+					'source_revision' => hash( 'sha256', (string) wp_json_encode( $event, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) ),
+				)
+			);
+			$events[] = $raw;
+		}
+
+		$unchanged = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( $events ) ) ) )
+			->get_fetch_data( 1, $config, (string) $job_id );
+		$this->assertCount( 0, $unchanged, 'Both tracked revision formats must suppress unchanged events.' );
+
+		$events[1]['name'] = 'Updated Revision Transition Concert';
+		$changed          = ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( $events ) ) ) )
+			->get_fetch_data( 1, $config, (string) $job_id );
+		$this->assertCount( 1, $changed, 'A title change must not be suppressed by the legacy revision.' );
+		$packet = $changed[0]->addTo( array() )[0];
+		$this->assertSame( $events[1]['id'], $packet['metadata']['source_item_id'] );
+		$this->failPacket( $packet, $job_id );
 	}
 
 	public function test_mutable_future_event_revision_reaches_upsert(): void {
@@ -1359,8 +1444,9 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 
 	public static function truncatedQueryModes(): array {
 		return array(
+			// Geo mode splits over-cap queries into date windows instead (#4108);
+			// see TicketmasterGeoWindowTest.
 			'artist' => array( true ),
-			'geo'    => array( false ),
 		);
 	}
 

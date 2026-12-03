@@ -518,7 +518,6 @@ function data_machine_events_sync_datetime_meta( $post_id, $post, $update ) {
 					 * @param string $start_datetime Start datetime.
 					 * @param string $end_datetime   Stripped end datetime.
 					 */
-					do_action( 'datamachine_event_dates_end_span_stripped', $post_id, $datetime, $end_datetime_val );
 
 					$end_datetime_val = null;
 				}

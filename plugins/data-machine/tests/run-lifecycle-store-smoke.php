@@ -64,7 +64,7 @@ namespace {
 
 	if ( ! function_exists( 'current_time' ) ) {
 		function current_time( string $type, bool $gmt = false ): string {
-			return '2026-06-19 12:00:00';
+			return gmdate( 'Y-m-d H:i:s' );
 		}
 	}
 
@@ -173,11 +173,55 @@ namespace {
 			return array( $query, $args );
 		}
 
+		public bool $interrupt_accounting = false;
+
 		public function query( $query ) {
+			if ( is_array( $query ) ) {
+				list( $sql, $args ) = $query;
+				if ( str_contains( $sql, 'SET terminal_accounting_owner = %s' ) ) {
+					list( , $owner, $claimed_at, $job_id, $state, $cutoff ) = $args;
+					$row = $this->rows[ $job_id ];
+					if ( $state !== $row['terminal_accounting_state'] || ( null !== $row['terminal_accounting_owner'] && $row['terminal_accounting_claimed_at'] >= $cutoff ) ) {
+						return 0;
+					}
+					$this->rows[ $job_id ]['terminal_accounting_owner']      = $owner;
+					$this->rows[ $job_id ]['terminal_accounting_claimed_at'] = $claimed_at;
+					if ( $this->interrupt_accounting ) {
+						throw new \RuntimeException( 'Interrupted after accounting lease acquisition' );
+					}
+				} elseif ( str_contains( $sql, 'SET terminal_accounting_state = %d' ) ) {
+					list( , $next_state, $job_id, $state, $owner ) = $args;
+					$row = $this->rows[ $job_id ];
+					if ( $state !== $row['terminal_accounting_state'] || $owner !== $row['terminal_accounting_owner'] ) {
+						return 0;
+					}
+					$this->rows[ $job_id ]['terminal_accounting_state']      = $next_state;
+					$this->rows[ $job_id ]['terminal_accounting_owner']      = null;
+					$this->rows[ $job_id ]['terminal_accounting_claimed_at'] = null;
+				}
+			}
 			return 1;
 		}
 
+		public function get_results( array $query ): array {
+			list( , $args ) = $query;
+			return array_slice( $this->incomplete_rows( $args[1] ), 0, $args[2] );
+		}
+
+		private function incomplete_rows( int $complete_state ): array {
+			return array_values( array_filter( $this->rows, static fn( array $row ): bool => isset( $row['terminal_accounting_state'] ) && $row['terminal_accounting_state'] < $complete_state ) );
+		}
+
 		public function get_var( $query = null ) {
+			if ( is_array( $query ) ) {
+				list( $sql, $args ) = $query;
+				if ( str_contains( $sql, 'COUNT(j.job_id)' ) ) {
+					return count( $this->incomplete_rows( $args[1] ) );
+				}
+				if ( str_contains( $sql, 'SELECT terminal_accounting_state' ) ) {
+					return $this->rows[ $args[1] ]['terminal_accounting_state'] ?? null;
+				}
+			}
 			return is_string( $query ) && str_contains( $query, 'max_allowed_packet' ) ? 67108864 : null;
 		}
 
@@ -199,6 +243,10 @@ namespace {
 	require_once __DIR__ . '/../inc/Core/RunLifecycleStore.php';
 	require_once __DIR__ . '/../inc/Core/Database/Jobs/Jobs.php';
 
+	require_once __DIR__ . '/../inc/Abilities/Job/ReconcileTerminalAccountingAbility.php';
+
+	use DataMachine\Abilities\Job\ReconcileTerminalAccountingAbility;
+	use DataMachine\Core\Database\Jobs\Jobs;
 	use DataMachine\Core\RunLifecycleStore;
 
 	$failures = array();
@@ -262,6 +310,30 @@ namespace {
 	$cancel_candidate = $store->create_run( 'deterministic_loop' );
 	$cancelled        = $store->cancel_run( $cancel_candidate['run_id'] ?? '' );
 	$assert( 'cancelled' === ( $cancelled['status'] ?? '' ), 'cancel_run transitions to cancelled' );
+
+	$jobs   = new Jobs();
+	$job_id = $jobs->create_job( array( 'label' => 'Interrupted accounting' ) );
+
+	$wpdb->interrupt_accounting = true;
+	try {
+		$jobs->complete_job( $job_id, 'completed' );
+		$assert( false, 'the database operation is interrupted after the terminal commit' );
+	} catch ( RuntimeException $exception ) {
+		$assert( 'Interrupted after accounting lease acquisition' === $exception->getMessage(), 'the database operation is interrupted after the terminal commit' );
+	} finally {
+		$wpdb->interrupt_accounting = false;
+	}
+	$incomplete = $jobs->get_job( $job_id );
+	$assert( 'completed' === $incomplete['status'] && 0 === $incomplete['terminal_accounting_state'], 'job is completed but accounting is incomplete' );
+	$ability = ( new ReflectionClass( ReconcileTerminalAccountingAbility::class ) )->newInstanceWithoutConstructor();
+	$live    = $ability->execute( array( 'limit' => 1 ) );
+	$assert( 1 === $live['summary']['in_progress'] && $incomplete['terminal_accounting_owner'] === $jobs->get_job( $job_id )['terminal_accounting_owner'], 'recovery leaves the live owner alone' );
+
+	$wpdb->rows[ $job_id ]['terminal_accounting_claimed_at'] = '2000-01-01 00:00:00';
+	$recovered = $ability->execute( array( 'limit' => 1 ) );
+	$finished  = $jobs->get_job( $job_id );
+	$assert( 1 === $recovered['summary']['reconciled'] && Jobs::TERMINAL_ACCOUNTING_COMPLETE === $finished['terminal_accounting_state'], 'recovery completes the receipt after the lease expires' );
+	$assert( $incomplete['completed_at'] === $finished['engine_data'][ RunLifecycleStore::META_KEY ]['completed_at'], 'replay preserves the completion timestamp' );
 
 	if ( $failures ) {
 		echo '=== run-lifecycle-store-smoke: ' . count( $failures ) . " FAILURE(S) ===\n";

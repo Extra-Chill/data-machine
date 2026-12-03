@@ -67,7 +67,12 @@ class MediavineCommand extends BaseCommand {
 	 */
 	public function __invoke( array $args, array $assoc_args ): void {
 		$input = array( 'action' => $args[0] ?? '' );
-		foreach ( array( 'site-id' => 'site_id', 'start-date' => 'start_date', 'end-date' => 'end_date', 'period' => 'period' ) as $flag => $key ) {
+		foreach ( array(
+			'site-id'    => 'site_id',
+			'start-date' => 'start_date',
+			'end-date'   => 'end_date',
+			'period'     => 'period',
+		) as $flag => $key ) {
 			if ( isset( $assoc_args[ $flag ] ) ) {
 				$input[ $key ] = $assoc_args[ $flag ];
 			}
@@ -82,11 +87,6 @@ class MediavineCommand extends BaseCommand {
 		$result = $ability->execute( $input );
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Unknown error.' );
 			return;
 		}
 

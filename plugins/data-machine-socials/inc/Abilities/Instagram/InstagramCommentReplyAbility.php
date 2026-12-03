@@ -21,8 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramCommentReplyAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	const MAX_REPLY_LENGTH = 1000;

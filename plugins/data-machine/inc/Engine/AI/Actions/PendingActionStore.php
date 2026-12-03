@@ -1126,7 +1126,10 @@ class PendingActionStore {
 			'resolver'            => $payload['resolver'] ?? null,
 			'resolution_result'   => $payload['resolution_result'] ?? null,
 			'resolution_error'    => $payload['resolution_error'] ?? null,
-			'resolution_metadata' => isset( $payload['resolution_metadata'] ) && is_array( $payload['resolution_metadata'] ) ? $payload['resolution_metadata'] : array(),
+			// The actor snapshot is private audit data, not part of the public action.
+			'resolution_metadata' => isset( $payload['resolution_metadata'] ) && is_array( $payload['resolution_metadata'] )
+				? array_diff_key( $payload['resolution_metadata'], array( 'actor' => true ) )
+				: array(),
 			'metadata'            => $metadata,
 		);
 	}
@@ -1247,14 +1250,6 @@ class PendingActionStore {
 	private static function resolve_ttl( array $payload ): int {
 		$ttl = isset( $payload['ttl'] ) ? (int) $payload['ttl'] : self::DEFAULT_TTL;
 
-		/**
-		 * Filter pending-action TTL in seconds.
-		 *
-		 * @param int   $ttl     TTL in seconds.
-		 * @param array $payload Pending action payload.
-		 */
-		$ttl = (int) apply_filters( 'datamachine_pending_action_ttl', $ttl, $payload );
-
 		return max( self::MIN_TTL, $ttl );
 	}
 
@@ -1285,10 +1280,6 @@ class PendingActionStore {
 
 		if ( function_exists( '_doing_it_wrong' ) ) {
 			_doing_it_wrong( esc_html( __CLASS__ . '::' . $operation ), esc_html( $message ), '1.0.0' );
-		}
-
-		if ( function_exists( 'do_action' ) ) {
-			do_action( 'datamachine_pending_action_store_unavailable', $operation, $message );
 		}
 	}
 

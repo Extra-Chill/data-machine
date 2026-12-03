@@ -57,8 +57,9 @@ class ChatIdentityCommand extends BaseCommand {
 	 * --target-user=<user>
 	 * : WordPress user ID, login or email.
 	 *
-	 * @param array $args       Positional arguments.
-	 * @param array $assoc_args Associative arguments.
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine chat-identity link <platform> <actor_id> --target-user=<user>
 	 */
 	public function link( array $args, array $assoc_args ): void {
 		$user_id = self::target_user( $assoc_args );
@@ -75,9 +76,8 @@ class ChatIdentityCommand extends BaseCommand {
 				'actor_id' => (string) $args[1],
 			)
 		);
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to link chat identity.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -98,8 +98,9 @@ class ChatIdentityCommand extends BaseCommand {
 	 * [--actor=<actor_id>]
 	 * : Only remove this actor's link. Omit to remove every link the user has on the platform.
 	 *
-	 * @param array $args       Positional arguments.
-	 * @param array $assoc_args Associative arguments.
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine chat-identity unlink <platform> --target-user=<user> --actor=<actor_id>
 	 */
 	public function unlink( array $args, array $assoc_args ): void {
 		$user_id = self::target_user( $assoc_args );
@@ -118,9 +119,8 @@ class ChatIdentityCommand extends BaseCommand {
 				'actor_id' => $actor_id,
 			)
 		);
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to unlink chat identity.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 
@@ -159,10 +159,11 @@ class ChatIdentityCommand extends BaseCommand {
 	 *   - yaml
 	 * ---
 	 *
-	 * @subcommand list
+	 * ## EXAMPLES
 	 *
-	 * @param array $args       Positional arguments.
-	 * @param array $assoc_args Associative arguments.
+	 *     wp datamachine chat-identity list --platform=<platform> --format=json
+	 *
+	 * @subcommand list
 	 */
 	public function list_( array $args, array $assoc_args ): void {
 		$result = AbilityRunner::execute(
@@ -172,9 +173,8 @@ class ChatIdentityCommand extends BaseCommand {
 				'platform' => (string) ( $assoc_args['platform'] ?? '' ),
 			)
 		);
-
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( $result['error'] ?? 'Failed to list chat identities.' );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
 			return;
 		}
 

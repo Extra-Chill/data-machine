@@ -543,6 +543,23 @@ class PermissionHelper {
 			);
 	}
 
+	/** Set agent context for a trusted background job, not a user session. */
+	public static function set_system_agent_context( int $agent_id, int $owner_id ): void {
+		$request_context = wp_doing_cron()
+			? WP_Agent_Execution_Principal::REQUEST_CONTEXT_CRON
+			: ( defined( 'WP_CLI' ) && WP_CLI ? WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI : WP_Agent_Execution_Principal::REQUEST_CONTEXT_RUNTIME );
+		self::set_agent_context( $agent_id, $owner_id, null, null, $request_context );
+		self::$execution_principal = new WP_Agent_Execution_Principal(
+			$owner_id,
+			(string) $agent_id,
+			WP_Agent_Execution_Principal::AUTH_SOURCE_SYSTEM,
+			$request_context,
+			capability_ceiling: self::$capability_ceiling,
+			actor_type: 'system_task',
+			actor_key: (string) $agent_id
+		);
+	}
+
 	/**
 	 * Execute a callback in a temporary agent principal context.
 	 *
@@ -651,20 +668,6 @@ class PermissionHelper {
 	 */
 	public static function get_caller_context(): ?\WP_Agent_Caller_Context {
 		return self::$caller_context;
-	}
-
-	/**
-	 * Whether the current request originated from another DM site.
-	 *
-	 * Convenience wrapper over {@see \WP_Agent_Caller_Context::is_cross_site()} that
-	 * treats the absence of a caller context as "not cross-site".
-	 *
-	 * @since 0.71.0
-	 *
-	 * @return bool
-	 */
-	public static function in_cross_site_context(): bool {
-		return null !== self::$caller_context && self::$caller_context->is_cross_site();
 	}
 
 	/**
@@ -959,43 +962,6 @@ class PermissionHelper {
 
 		// No agent found — return 0 which will match nothing (safe fallback).
 		return 0;
-	}
-
-	/**
-	 * Resolve all agent IDs the acting user can access.
-	 *
-	 * Multi-agent companion to {@see self::resolve_scoped_agent_id()}. Returns
-	 * the union of agents the user OWNS plus agents granted to them via the
-	 * access table. Admins (callers with the given $action capability) get an
-	 * empty array, which by convention means "no scoping — see everything."
-	 *
-	 * @since 0.69.2
-	 *
-	 * @param string $action Action key for admin check (default: 'manage_flows').
-	 * @return int[] Agent IDs the user can access. Empty array for admins
-	 *               (no scoping) OR for unauthenticated callers (no access).
-	 *               Use {@see self::can()} to disambiguate if needed.
-	 */
-	public static function resolve_all_accessible_agent_ids( string $action = 'manage_flows' ): array {
-		// Admins get no scoping — empty array signals "see everything."
-		if ( self::can( $action ) ) {
-			return array();
-		}
-
-		$user_id = self::acting_user_id();
-
-		if ( $user_id <= 0 ) {
-			return array();
-		}
-
-		$agents_repo = new \DataMachine\Core\Database\Agents\Agents();
-		$owned       = $agents_repo->get_all_by_owner_id( $user_id );
-		$owned_ids   = array_map( static fn( $a ) => (int) $a['agent_id'], $owned );
-
-		$access_repo    = new \DataMachine\Core\Database\Agents\AgentAccess();
-		$accessible_ids = $access_repo->get_agent_ids_for_user( $user_id );
-
-		return array_values( array_unique( array_merge( $owned_ids, array_map( 'intval', $accessible_ids ) ) ) );
 	}
 
 	/**

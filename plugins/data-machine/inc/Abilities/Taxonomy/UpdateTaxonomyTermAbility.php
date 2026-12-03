@@ -110,8 +110,8 @@ class UpdateTaxonomyTermAbility extends AbstractTaxonomyAbility {
 
 		// Find the term using centralized resolver
 		$resolved = ResolveTermAbility::resolve( $term_identifier, $taxonomy, false );
-		if ( ! $resolved['success'] ) {
-			return $this->abilityError( 'term_not_found', $resolved['error'] ?? "Term '{$term_identifier}' not found in taxonomy '{$taxonomy}'", 404 );
+		if ( is_wp_error( $resolved ) ) {
+			return $resolved;
 		}
 		$term = get_term( $resolved['term_id'], $taxonomy );
 

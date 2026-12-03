@@ -10,6 +10,7 @@
 
 namespace DataMachine\Cli\Commands;
 
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use WP_CLI;
 
@@ -18,6 +19,12 @@ defined( 'ABSPATH' ) || exit;
 class EmailCommand extends BaseCommand {
 	/**
 	 * List accessible named inboxes for the current user or agent.
+	 *
+	 * Prints the ability result as JSON with non-secret connection metadata.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp --user=1 datamachine email mailboxes
 	 *
 	 * @subcommand mailboxes
 	 */
@@ -33,6 +40,11 @@ class EmailCommand extends BaseCommand {
 	 * : Stable mailbox name, e.g. work or personal.
 	 * --input-file=<path>
 	 * : JSON credentials file. Passwords are encrypted; the output contains no credentials.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp --user=1 datamachine email mailbox-connect work --input-file=/tmp/work-mailbox.json
+	 *
 	 * @subcommand mailbox-connect
 	 */
 	public function mailbox_connect( array $args, array $flags ): void {
@@ -66,6 +78,11 @@ class EmailCommand extends BaseCommand {
 	 * : Existing target agent ID.
 	 * --operations=<operations>
 	 * : Comma-separated read,search,send,reply,organize,delete,draft,unsubscribe permissions.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp --user=1 datamachine email mailbox-grant work 7 --operations=read,search
+	 *
 	 * @subcommand mailbox-grant
 	 */
 	public function mailbox_grant( array $args, array $flags ): void {
@@ -90,6 +107,11 @@ class EmailCommand extends BaseCommand {
 	 * : Source folder, defaults to INBOX.
 	 * [--body=<text>]
 	 * : Optional note above the original message.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine email forward 12345 --mailbox=work --to=team@example.com --body="FYI"
+	 *
 	 * @subcommand forward
 	 */
 	public function forward( array $args, array $flags ): void {
@@ -103,15 +125,26 @@ class EmailCommand extends BaseCommand {
 	}
 
 	private function mailboxAbility( string $name, array $input ): void {
-		$ability = wp_get_ability( 'datamachine/' . $name );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Email ability is unavailable.' );
-		}
-		$result = $ability->execute( $input );
+		$result = $this->runAbility( $name, $input );
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
+			return;
 		}
 		WP_CLI::log( (string) wp_json_encode( $result, JSON_UNESCAPED_SLASHES ) );
+	}
+
+	/** Execute a datamachine email ability without reshaping its result. */
+	private function runAbility( string $name, array $input ): array|\WP_Error {
+		return AbilityRunner::execute( 'datamachine/' . $name, $input );
+	}
+
+	/** Report an ability result using the default success message when needed. */
+	private function report( array|\WP_Error $result, string $ok ): void {
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+		WP_CLI::success( $result['message'] ?? $ok );
 	}
 
 	/**
@@ -169,11 +202,6 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand send
 	 */
 	public function send( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/send-email' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Send email ability not available.' );
-		}
-
 		$input = array(
 			'auth_ref'     => $this->mailboxRef( $assoc_args, false ),
 			'to'           => $assoc_args['to'],
@@ -196,18 +224,14 @@ class EmailCommand extends BaseCommand {
 			$input['attachments'] = array_map( 'trim', explode( ',', $assoc_args['attachments'] ) );
 		}
 
-		$result = $ability->execute( $input );
+		$result = $this->runAbility( 'send-email', $input );
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( ! empty( $result['staged'] ) ) {
+		} elseif ( ! empty( $result['staged'] ) ) {
 			WP_CLI::success( sprintf( 'Email staged for approval (action_id=%s)', $result['action_id'] ) );
-		} elseif ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Email sent.' );
 		} else {
-			WP_CLI::error( $result['error'] ?? 'Email send failed.' );
+			WP_CLI::success( $result['message'] ?? 'Email sent.' );
 		}
 	}
 
@@ -286,11 +310,6 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand send-queued
 	 */
 	public function send_queued( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/send-email-queued' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Send email queued ability not available.' );
-		}
-
 		$input = array(
 			'auth_ref'     => $this->mailboxRef( $assoc_args, false ),
 			'to'           => $assoc_args['to'],
@@ -321,14 +340,11 @@ class EmailCommand extends BaseCommand {
 			$input['context'] = $decoded;
 		}
 
-		$result = $ability->execute( $input );
+		$result = $this->runAbility( 'send-email-queued', $input );
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( ! ( $result['success'] ?? false ) ) {
-			WP_CLI::error( $result['error'] ?? 'Email queue failed.' );
+			return;
 		}
 
 		$action_id     = (int) ( $result['action_id'] ?? 0 );
@@ -409,11 +425,6 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand fetch
 	 */
 	public function fetch( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/fetch-email' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Fetch email ability not available.' );
-		}
-
 		$input = array(
 			'auth_ref'             => $this->mailboxRef( $assoc_args ),
 			'folder'               => $assoc_args['folder'] ?? 'INBOX',
@@ -425,14 +436,11 @@ class EmailCommand extends BaseCommand {
 			'download_attachments' => isset( $assoc_args['download-attachments'] ),
 		);
 
-		$result = $ability->execute( $input );
+		$result = $this->runAbility( 'fetch-email', $input );
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( ! ( $result['success'] ?? false ) ) {
-			WP_CLI::error( $result['error'] ?? 'Fetch failed.' );
+			return;
 		}
 
 		$data  = $result['data'] ?? array();
@@ -527,12 +535,7 @@ class EmailCommand extends BaseCommand {
 			WP_CLI::error( 'Invalid message UID.' );
 		}
 
-		$ability = wp_get_ability( 'datamachine/fetch-email' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Fetch email ability not available.' );
-		}
-
-		$result = $ability->execute( array(
+		$result = $this->runAbility( 'fetch-email', array(
 			'auth_ref' => $this->mailboxRef( $assoc_args ),
 			'folder'   => $assoc_args['folder'] ?? 'INBOX',
 			'uid'      => $uid,
@@ -540,10 +543,7 @@ class EmailCommand extends BaseCommand {
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( ! ( $result['success'] ?? false ) ) {
-			WP_CLI::error( $result['error'] ?? 'Message not found.' );
+			return;
 		}
 
 		$item = $result['data']['items'][0] ?? null;
@@ -619,11 +619,6 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand reply
 	 */
 	public function reply( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/email-reply' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Email reply ability not available.' );
-		}
-
 		$input = array(
 			'auth_ref'     => $this->mailboxRef( $assoc_args ),
 			'to'           => $assoc_args['to'],
@@ -635,17 +630,7 @@ class EmailCommand extends BaseCommand {
 			'content_type' => $assoc_args['content-type'] ?? 'text/html',
 		);
 
-		$result = $ability->execute( $input );
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Reply sent.' );
-		} else {
-			WP_CLI::error( $result['error'] ?? 'Reply failed.' );
-		}
+		$this->report( $this->runAbility( 'email-reply', $input ), 'Reply sent.' );
 	}
 
 	/**
@@ -688,26 +673,13 @@ class EmailCommand extends BaseCommand {
 			WP_CLI::confirm( "Delete message UID {$uid}?" );
 		}
 
-		$ability = wp_get_ability( 'datamachine/email-delete' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Email delete ability not available.' );
-		}
-
-		$result = $ability->execute( array(
+		$result = $this->runAbility( 'email-delete', array(
 			'auth_ref' => $this->mailboxRef( $assoc_args ),
 			'uid'      => $uid,
 			'folder'   => $assoc_args['folder'] ?? 'INBOX',
 		) );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Message deleted.' );
-		} else {
-			WP_CLI::error( $result['error'] ?? 'Delete failed.' );
-		}
+		$this->report( $result, 'Message deleted.' );
 	}
 
 	/**
@@ -748,27 +720,14 @@ class EmailCommand extends BaseCommand {
 			WP_CLI::error( 'Usage: wp datamachine email move <uid> <destination>' );
 		}
 
-		$ability = wp_get_ability( 'datamachine/email-move' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Email move ability not available.' );
-		}
-
-		$result = $ability->execute( array(
+		$result = $this->runAbility( 'email-move', array(
 			'auth_ref'    => $this->mailboxRef( $assoc_args ),
 			'uid'         => $uid,
 			'destination' => $destination,
 			'folder'      => $assoc_args['folder'] ?? 'INBOX',
 		) );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Message moved.' );
-		} else {
-			WP_CLI::error( $result['error'] ?? 'Move failed.' );
-		}
+		$this->report( $result, 'Message moved.' );
 	}
 
 	/**
@@ -818,12 +777,7 @@ class EmailCommand extends BaseCommand {
 			WP_CLI::error( 'Usage: wp datamachine email flag <uid> <flag>' );
 		}
 
-		$ability = wp_get_ability( 'datamachine/email-flag' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Email flag ability not available.' );
-		}
-
-		$result = $ability->execute( array(
+		$result = $this->runAbility( 'email-flag', array(
 			'auth_ref' => $this->mailboxRef( $assoc_args ),
 			'uid'      => $uid,
 			'flag'     => $flag,
@@ -831,15 +785,7 @@ class EmailCommand extends BaseCommand {
 			'folder'   => $assoc_args['folder'] ?? 'INBOX',
 		) );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Flag updated.' );
-		} else {
-			WP_CLI::error( $result['error'] ?? 'Flag operation failed.' );
-		}
+		$this->report( $result, 'Flag updated.' );
 	}
 
 	/**
@@ -883,11 +829,6 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand batch-move
 	 */
 	public function batch_move( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/email-batch-move' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Batch move ability not available.' );
-		}
-
 		$search      = $assoc_args['search'] ?? '';
 		$destination = $assoc_args['destination'] ?? '';
 
@@ -899,7 +840,7 @@ class EmailCommand extends BaseCommand {
 			WP_CLI::confirm( "Move all messages matching '{$search}' to '{$destination}'?" );
 		}
 
-		$result = $ability->execute( array(
+		$result = $this->runAbility( 'email-batch-move', array(
 			'auth_ref'    => $this->mailboxRef( $assoc_args ),
 			'search'      => $search,
 			'destination' => $destination,
@@ -907,15 +848,7 @@ class EmailCommand extends BaseCommand {
 			'max'         => (int) ( $assoc_args['max'] ?? 500 ),
 		) );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Batch move complete.' );
-		} else {
-			WP_CLI::error( $result['error'] ?? 'Batch move failed.' );
-		}
+		$this->report( $result, 'Batch move complete.' );
 	}
 
 	/**
@@ -968,11 +901,6 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand batch-flag
 	 */
 	public function batch_flag( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/email-batch-flag' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Batch flag ability not available.' );
-		}
-
 		$search = $assoc_args['search'] ?? '';
 		$flag   = $args[0] ?? '';
 		$action = $assoc_args['action'] ?? 'set';
@@ -985,7 +913,7 @@ class EmailCommand extends BaseCommand {
 			WP_CLI::confirm( "{$action} flag '{$flag}' on all messages matching '{$search}'?" );
 		}
 
-		$result = $ability->execute( array(
+		$result = $this->runAbility( 'email-batch-flag', array(
 			'auth_ref' => $this->mailboxRef( $assoc_args ),
 			'search'   => $search,
 			'flag'     => $flag,
@@ -994,15 +922,7 @@ class EmailCommand extends BaseCommand {
 			'max'      => (int) ( $assoc_args['max'] ?? 500 ),
 		) );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Batch flag complete.' );
-		} else {
-			WP_CLI::error( $result['error'] ?? 'Batch flag failed.' );
-		}
+		$this->report( $result, 'Batch flag complete.' );
 	}
 
 	/**
@@ -1042,11 +962,6 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand batch-delete
 	 */
 	public function batch_delete( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/email-batch-delete' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Batch delete ability not available.' );
-		}
-
 		$search = $assoc_args['search'] ?? '';
 		if ( empty( $search ) ) {
 			WP_CLI::error( '--search is required.' );
@@ -1056,22 +971,14 @@ class EmailCommand extends BaseCommand {
 			WP_CLI::confirm( "DELETE all messages matching '{$search}'? This cannot be undone." );
 		}
 
-		$result = $ability->execute( array(
+		$result = $this->runAbility( 'email-batch-delete', array(
 			'auth_ref' => $this->mailboxRef( $assoc_args ),
 			'search'   => $search,
 			'folder'   => $assoc_args['folder'] ?? 'INBOX',
 			'max'      => (int) ( $assoc_args['max'] ?? 100 ),
 		) );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Batch delete complete.' );
-		} else {
-			WP_CLI::error( $result['error'] ?? 'Batch delete failed.' );
-		}
+		$this->report( $result, 'Batch delete complete.' );
 	}
 
 	/**
@@ -1109,26 +1016,13 @@ class EmailCommand extends BaseCommand {
 			WP_CLI::error( 'Invalid message UID.' );
 		}
 
-		$ability = wp_get_ability( 'datamachine/email-unsubscribe' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Unsubscribe ability not available.' );
-		}
-
-		$result = $ability->execute( array(
+		$result = $this->runAbility( 'email-unsubscribe', array(
 			'auth_ref' => $this->mailboxRef( $assoc_args ),
 			'uid'      => $uid,
 			'folder'   => $assoc_args['folder'] ?? 'INBOX',
 		) );
 
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( $result['success'] ?? false ) {
-			WP_CLI::success( $result['message'] ?? 'Unsubscribed.' );
-		} else {
-			WP_CLI::error( $result['error'] ?? 'Unsubscribe failed.' );
-		}
+		$this->report( $result, 'Unsubscribed.' );
 	}
 
 	/**
@@ -1172,11 +1066,6 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand batch-unsubscribe
 	 */
 	public function batch_unsubscribe( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/email-batch-unsubscribe' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Batch unsubscribe ability not available.' );
-		}
-
 		$search = $assoc_args['search'] ?? '';
 		if ( empty( $search ) ) {
 			WP_CLI::error( '--search is required.' );
@@ -1186,7 +1075,7 @@ class EmailCommand extends BaseCommand {
 			WP_CLI::confirm( "Unsubscribe from all mailing lists matching '{$search}'?" );
 		}
 
-		$result = $ability->execute( array(
+		$result = $this->runAbility( 'email-batch-unsubscribe', array(
 			'auth_ref' => $this->mailboxRef( $assoc_args ),
 			'search'   => $search,
 			'folder'   => $assoc_args['folder'] ?? 'INBOX',
@@ -1195,10 +1084,7 @@ class EmailCommand extends BaseCommand {
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( ! ( $result['success'] ?? false ) ) {
-			WP_CLI::error( $result['error'] ?? 'Batch unsubscribe failed.' );
+			return;
 		}
 
 		// Show results per sender.
@@ -1234,18 +1120,9 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand test-connection
 	 */
 	public function test_connection( array $args, array $assoc_args ): void {
-		$ability = wp_get_ability( 'datamachine/email-test-connection' );
-		if ( ! $ability ) {
-			WP_CLI::error( 'Email test connection ability not available.' );
-		}
+		$result = $this->runAbility( 'email-test-connection', array( 'auth_ref' => $this->mailboxRef( $assoc_args ) ) );
 
-		$result = $ability->execute( array( 'auth_ref' => $this->mailboxRef( $assoc_args ) ) );
-
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-		}
-
-		if ( $result['success'] ?? false ) {
+		if ( ! is_wp_error( $result ) ) {
 			WP_CLI::success( $result['message'] ?? 'Connection OK.' );
 
 			$info = $result['mailbox_info'] ?? array();
@@ -1257,7 +1134,7 @@ class EmailCommand extends BaseCommand {
 				}
 			}
 		} else {
-			WP_CLI::error( $result['error'] ?? 'Connection failed.' );
+			WP_CLI::error( $result->get_error_message() );
 		}
 	}
 

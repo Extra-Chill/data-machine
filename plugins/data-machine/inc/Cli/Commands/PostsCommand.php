@@ -11,6 +11,7 @@
 namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 
 defined( 'ABSPATH' ) || exit;
@@ -139,26 +140,23 @@ class PostsCommand extends BaseCommand {
 		$pipeline_id = (int) ( $assoc_args['pipeline-id'] ?? 0 );
 		$post_type   = $assoc_args['post_type'] ?? 'any';
 		$post_status = $assoc_args['post_status'] ?? 'publish';
-		$per_page    = (int) ( $assoc_args['per_page'] ?? 20 );
+		$per_page    = min( max( (int) ( $assoc_args['per_page'] ?? 20 ), 1 ), 100 );
 		$offset      = (int) ( $assoc_args['offset'] ?? 0 );
 		$orderby     = $assoc_args['orderby'] ?? 'date';
 		$order       = $assoc_args['order'] ?? 'DESC';
 		$format      = $assoc_args['format'] ?? 'table';
 
-		$ability = new \DataMachine\Abilities\PostQueryAbilities();
-		$result  = $ability->executeQueryPostsList(
-			array(
-				'handler'     => $handler,
-				'flow_id'     => $flow_id,
-				'pipeline_id' => $pipeline_id,
-				'post_type'   => $post_type,
-				'post_status' => $post_status,
-				'per_page'    => $per_page,
-				'offset'      => $offset,
-				'orderby'     => $orderby,
-				'order'       => $order,
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/list-posts', array(
+			'handler'     => $handler,
+			'flow_id'     => $flow_id,
+			'pipeline_id' => $pipeline_id,
+			'post_type'   => $post_type,
+			'post_status' => $post_status,
+			'per_page'    => $per_page,
+			'offset'      => $offset,
+			'orderby'     => $orderby,
+			'order'       => $order,
+		) );
 
 		$this->outputPostResult( $result, $assoc_args, $format );
 
@@ -263,16 +261,13 @@ class PostsCommand extends BaseCommand {
 			$per_page = 100;
 		}
 
-		$ability = new \DataMachine\Abilities\PostQueryAbilities();
-		$result  = $ability->executeQueryPosts(
-			array(
-				'filter_by'    => 'handler',
-				'filter_value' => $handler_slug,
-				'post_type'    => $post_type,
-				'post_status'  => $post_status,
-				'per_page'     => $per_page,
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/query-posts', array(
+			'filter_by'    => 'handler',
+			'filter_value' => $handler_slug,
+			'post_type'    => $post_type,
+			'post_status'  => $post_status,
+			'per_page'     => $per_page,
+		) );
 
 		$this->outputPostResult( $result, $assoc_args, $format );
 	}
@@ -354,16 +349,13 @@ class PostsCommand extends BaseCommand {
 			$per_page = 100;
 		}
 
-		$ability = new \DataMachine\Abilities\PostQueryAbilities();
-		$result  = $ability->executeQueryPosts(
-			array(
-				'filter_by'    => 'flow',
-				'filter_value' => $flow_id,
-				'post_type'    => $post_type,
-				'post_status'  => $post_status,
-				'per_page'     => $per_page,
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/query-posts', array(
+			'filter_by'    => 'flow',
+			'filter_value' => $flow_id,
+			'post_type'    => $post_type,
+			'post_status'  => $post_status,
+			'per_page'     => $per_page,
+		) );
 
 		$this->outputPostResult( $result, $assoc_args, $format );
 	}
@@ -448,16 +440,13 @@ class PostsCommand extends BaseCommand {
 			$per_page = 100;
 		}
 
-		$ability = new \DataMachine\Abilities\PostQueryAbilities();
-		$result  = $ability->executeQueryPosts(
-			array(
-				'filter_by'    => 'pipeline',
-				'filter_value' => $pipeline_id,
-				'post_type'    => $post_type,
-				'post_status'  => $post_status,
-				'per_page'     => $per_page,
-			)
-		);
+		$result = AbilityRunner::execute( 'datamachine/query-posts', array(
+			'filter_by'    => 'pipeline',
+			'filter_value' => $pipeline_id,
+			'post_type'    => $post_type,
+			'post_status'  => $post_status,
+			'per_page'     => $per_page,
+		) );
 
 		$this->outputPostResult( $result, $assoc_args, $format );
 	}
@@ -551,12 +540,17 @@ class PostsCommand extends BaseCommand {
 	/**
 	 * Output post query result using standardized formatting.
 	 *
-	 * @param array  $result     Query result from ability.
+	 * @param array|\WP_Error $result Query result from ability.
 	 * @param array  $assoc_args Command arguments.
 	 * @param string $format     Output format.
 	 */
-	private function outputPostResult( array $result, array $assoc_args, string $format ): void {
-		if ( ! $result['posts'] ) {
+	private function outputPostResult( array|\WP_Error $result, array $assoc_args, string $format ): void {
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+
+		if ( empty( $result['posts'] ) ) {
 			WP_CLI::warning( 'No posts found.' );
 			return;
 		}

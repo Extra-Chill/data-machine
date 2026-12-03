@@ -34,8 +34,6 @@
 
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors;
 
-use DataMachineEvents\Core\TextNormalization;
-
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -255,8 +253,8 @@ class JsonLdExtractor extends BaseExtractor {
 	 */
 	private function parseEvent( array $event_data ): ?array {
 		$event = array(
-			'title'       => html_entity_decode( TextNormalization::scalar_text( $event_data['name'] ?? '' ) ),
-			'description' => TextNormalization::scalar_text( $event_data['description'] ?? '' ),
+			'title'       => html_entity_decode( self::schemaText( $event_data['name'] ?? '' ) ),
+			'description' => self::schemaText( $event_data['description'] ?? '' ),
 		);
 
 		// Keep event-level identity separate from offers and venue URLs.
@@ -306,21 +304,11 @@ class JsonLdExtractor extends BaseExtractor {
 	 */
 	private function parsePerformerAndOrganizer( array &$event, array $event_data ): void {
 		if ( ! empty( $event_data['performer'] ) ) {
-			$performer = $event_data['performer'];
-			if ( is_array( $performer ) ) {
-				$event['performer'] = TextNormalization::scalar_text( $performer['name'] ?? $performer[0]['name'] ?? '' );
-			} else {
-				$event['performer'] = (string) $performer;
-			}
+			$event['performer'] = self::schemaText( $event_data['performer'] );
 		}
 
 		if ( ! empty( $event_data['organizer'] ) ) {
-			$organizer = $event_data['organizer'];
-			if ( is_array( $organizer ) ) {
-				$event['organizer'] = TextNormalization::scalar_text( $organizer['name'] ?? $organizer[0]['name'] ?? '' );
-			} else {
-				$event['organizer'] = (string) $organizer;
-			}
+			$event['organizer'] = self::schemaText( $event_data['organizer'] );
 		}
 	}
 
@@ -341,23 +329,20 @@ class JsonLdExtractor extends BaseExtractor {
 			return;
 		}
 
-		$event['venue'] = html_entity_decode( TextNormalization::scalar_text( $location['name'] ?? '' ) );
+		$event['venue'] = html_entity_decode( self::schemaText( $location['name'] ?? '' ) );
 
 		$address = $location['address'] ?? null;
 		if ( is_array( $address ) && array_is_list( $address ) ) {
 			$address = $address[0] ?? null;
 		}
 		if ( is_array( $address ) ) {
-			// Schema.org lets addressCountry / addressRegion hold a Thing
-			// (`{"@type":"Country","name":"US"}`), which must not reach code
-			// that casts to string (#4059).
-			$event['venueAddress'] = TextNormalization::scalar_text( $address['streetAddress'] ?? '' );
-			$event['venueCity']    = TextNormalization::scalar_text( $address['addressLocality'] ?? '' );
-			$event['venueState']   = TextNormalization::scalar_text( $address['addressRegion'] ?? '' );
-			$event['venueZip']     = TextNormalization::scalar_text( $address['postalCode'] ?? '' );
-			$event['venueCountry'] = TextNormalization::scalar_text( $address['addressCountry'] ?? '' );
+			$event['venueAddress'] = self::schemaText( $address['streetAddress'] ?? '' );
+			$event['venueCity']    = self::schemaText( $address['addressLocality'] ?? '' );
+			$event['venueState']   = self::schemaText( $address['addressRegion'] ?? '' );
+			$event['venueZip']     = self::schemaText( $address['postalCode'] ?? '' );
+			$event['venueCountry'] = self::schemaText( $address['addressCountry'] ?? '' );
 		} elseif ( is_string( $address ) ) {
-			$event['venueAddress'] = $address;
+			$event['venueAddress'] = self::schemaText( $address );
 		}
 
 		foreach ( array( 'venueAddress', 'venueCity', 'venueState' ) as $field ) {
@@ -366,12 +351,12 @@ class JsonLdExtractor extends BaseExtractor {
 			}
 		}
 
-		$event['venuePhone']   = TextNormalization::scalar_text( $location['telephone'] ?? '' );
-		$event['venueWebsite'] = TextNormalization::scalar_text( $location['url'] ?? '' );
+		$event['venuePhone']   = self::schemaText( $location['telephone'] ?? '' );
+		$event['venueWebsite'] = self::schemaText( $location['url'] ?? '' );
 
 		$geo = is_array( $location['geo'] ?? null ) ? $location['geo'] : $location;
-		$lat = TextNormalization::scalar_text( $geo['latitude'] ?? '' );
-		$lng = TextNormalization::scalar_text( $geo['longitude'] ?? '' );
+		$lat = self::schemaText( $geo['latitude'] ?? '' );
+		$lng = self::schemaText( $geo['longitude'] ?? '' );
 		if ( '' !== $lat && '' !== $lng ) {
 			$event['venueCoordinates'] = $lat . ',' . $lng;
 		}
@@ -416,10 +401,10 @@ class JsonLdExtractor extends BaseExtractor {
 			$offers = array();
 		}
 
-		$event['price'] = TextNormalization::scalar_text( $offers['price'] ?? '' );
+		$event['price'] = self::schemaText( $offers['price'] ?? '' );
 
 		// Ticket URL: check offers.url first, then fall back to event-level url (Eventbrite pattern).
-		$event['ticketUrl'] = TextNormalization::scalar_text( $offers['url'] ?? $event_data['url'] ?? '' );
+		$event['ticketUrl'] = self::schemaText( $offers['url'] ?? $event_data['url'] ?? '' );
 	}
 
 	/**
@@ -430,20 +415,15 @@ class JsonLdExtractor extends BaseExtractor {
 			return;
 		}
 
-		$image = $event_data['image'];
-		if ( is_array( $image ) ) {
-			// Image can be a list of URL strings OR a list of ImageObject nodes.
-			$first = $image[0] ?? '';
-			if ( ! array_is_list( $image ) ) {
-				$first = $image;
+		$image  = $event_data['image'];
+		$images = is_array( $image ) && array_is_list( $image ) ? $image : array( $image );
+		foreach ( $images as $candidate ) {
+			$url = self::schemaText( is_array( $candidate ) ? ( $candidate['url'] ?? $candidate['contentUrl'] ?? '' ) : $candidate );
+			if ( '' !== $url ) {
+				$event['imageUrl'] = $url;
+				return;
 			}
-			if ( is_array( $first ) ) {
-				$event['imageUrl'] = TextNormalization::scalar_text( $first['url'] ?? $first['contentUrl'] ?? '' );
-			} else {
-				$event['imageUrl'] = TextNormalization::scalar_text( $first );
-			}
-		} else {
-			$event['imageUrl'] = TextNormalization::scalar_text( $image );
 		}
+		$event['imageUrl'] = '';
 	}
 }

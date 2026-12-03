@@ -24,6 +24,12 @@ Fetch handlers retrieve content from various sources and convert it into standar
 - **Data Source**: File system or URLs
 - **Key Features**: Flow-isolated storage, multiple file format support
 
+**Webhook Payload** (`webhook_payload`)
+- **Purpose**: Map the payload of the triggering webhook delivery into items. [See detailed documentation](webhook-payload.md).
+- **Authentication**: None (payload comes from the webhook trigger)
+- **Data Source**: `webhook_trigger.payload` engine data
+- **Key Features**: Dot-path mapping, `items_path` fan-out with `*` wildcards, per-item dedup identifiers, optional image download into the flow file bucket
+
 ### External Sources
 
 **Universal Web Scraper** (`universal_web_scraper`) (@since v0.8.0)
@@ -82,7 +88,6 @@ abstract protected function executeFetch(array $config, ExecutionContext $contex
 - `$context->getJobId()` - Returns `?string`
 - `$context->isItemProcessed($id)` - Check deduplication (always false in direct mode)
 - `$context->isItemClaimed($id)` - Check whether another in-flight run already claimed the item (always false in direct/standalone modes)
-- `$context->claimItemForProcessing($id)` - Atomically claim an item for this job (successful no-op in direct/standalone modes)
 - `$context->markItemProcessed($id)` - Mark item processed (no-op in direct/standalone modes)
 - `$context->log($level, $message, $extra)` - Contextual logging
 - `$context->storeEngineData($data)` - Store data for downstream steps

@@ -190,7 +190,6 @@ class AgentAccess extends BaseRepository {
 		);
 
 		if ( false !== $result && $result > 0 ) {
-			$this->announce_revocation( (int) $agent_id, $principal_type, $principal_id );
 			return true;
 		}
 
@@ -377,7 +376,6 @@ class AgentAccess extends BaseRepository {
 		);
 
 		if ( false !== $result && $result > 0 ) {
-			$this->announce_revocation( (int) $agent_id, 'user', (string) $user_id );
 			return true;
 		}
 
@@ -562,21 +560,6 @@ class AgentAccess extends BaseRepository {
 		 * @param array      $context        Contains agent_slug (null if unavailable).
 		 */
 		do_action( 'datamachine_agent_access_granted', $agent_id, $principal_type, $principal_id, $role, $previous_role, $this->action_context( $agent_id ) );
-	}
-
-	/**
-	 * Announce a successfully deleted access grant.
-	 */
-	private function announce_revocation( int $agent_id, string $principal_type, string $principal_id ): void {
-		/**
-		 * Fires after an access grant is removed, never for a missing grant.
-		 *
-		 * @param int|string $agent_id       Persisted agent ID.
-		 * @param string     $principal_type User or non-user principal type.
-		 * @param string     $principal_id   Principal identifier.
-		 * @param array      $context        Contains agent_slug (null if unavailable).
-		 */
-		do_action( 'datamachine_agent_access_revoked', $agent_id, $principal_type, $principal_id, $this->action_context( $agent_id ) );
 	}
 
 	/**

@@ -1,8 +1,7 @@
 <?php
 /**
  * FlowRoutines adapter tests: interval resolution, sync idempotence,
- * manual teardown, substrate permission allow-list, and the legacy
- * migration plan (#3458).
+ * manual teardown, and substrate permission allow-list.
  *
  * @package DataMachine\Tests\Unit\Engine\Scheduling
  */
@@ -26,7 +25,6 @@ class FlowRoutinesTest extends WP_UnitTestCase {
 		parent::set_up();
 
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		delete_option( FlowRoutines::MIGRATED_OPTION );
 		$pipeline          = wp_get_ability( 'datamachine/create-pipeline' )->execute( array( 'pipeline_name' => 'Routines adapter' ) );
 		$this->pipeline_id = (int) $pipeline['pipeline_id'];
 	}
@@ -46,7 +44,6 @@ class FlowRoutinesTest extends WP_UnitTestCase {
 			}
 		}
 		WP_Agent_Routine_Registry::reset();
-		delete_option( FlowRoutines::MIGRATED_OPTION );
 
 		parent::tear_down();
 	}
@@ -125,92 +122,6 @@ class FlowRoutinesTest extends WP_UnitTestCase {
 		$this->assertFalse( FlowRoutines::filter_ability_permission( false, $cross_target, null ), 'Routine ids may not execute abilities outside the allow-list.' );
 	}
 
-	public function test_migration_dry_run_reports_plan_without_cancelling(): void {
-		$flow_id = $this->create_flow( 'Migration flow' );
-		$this->assertTrue( FlowRoutines::sync( $flow_id, array( 'interval' => 'hourly' ) ) );
-
-		$legacy_id = as_schedule_single_action(
-			time() + HOUR_IN_SECONDS,
-			'datamachine_run_flow_now',
-			array( $flow_id, null, array( '_datamachine_schedule_generation' => wp_generate_uuid4() ) ),
-			'data-machine'
-		);
-		$this->assertGreaterThan( 0, $legacy_id );
-
-		$plan = FlowRoutines::migrate_legacy_schedules( true );
-
-		$this->assertTrue( $plan['dry_run'] );
-		$this->assertSame( 1, (int) $plan['legacy_actions'], 'Dry run must report the legacy pending action.' );
-		$this->assertSame( 0, (int) $plan['cancelled'], 'Dry run must not cancel anything.' );
-
-		$planned = array_column( $plan['flows'], null, 'flow_id' );
-		$this->assertArrayHasKey( $flow_id, $planned, 'Plan must map the flow to its legacy action.' );
-		$this->assertSame( FlowRoutines::routine_id( $flow_id ), $planned[ $flow_id ]['routine_id'] );
-		$this->assertSame( array( (int) $legacy_id ), $planned[ $flow_id ]['legacy_action_ids'] );
-		$this->assertFalse( (bool) $planned[ $flow_id ]['cancelled'] );
-
-		$this->assertGreaterThan( 0, $this->legacy_action_pending( (int) $legacy_id ), 'Dry run must leave the legacy action pending.' );
-		$this->assertFalse( get_option( FlowRoutines::MIGRATED_OPTION ), 'Dry run must not set the migrated marker.' );
-	}
-
-	public function test_migration_apply_cancels_generated_chains_only(): void {
-		$flow_id = $this->create_flow( 'Migration apply flow' );
-		$this->assertTrue( FlowRoutines::sync( $flow_id, array( 'interval' => 'hourly' ) ) );
-
-		$legacy_id   = as_schedule_single_action(
-			time() + HOUR_IN_SECONDS,
-			'datamachine_run_flow_now',
-			array( $flow_id, null, array( '_datamachine_schedule_generation' => wp_generate_uuid4() ) ),
-			'data-machine'
-		);
-		$deferral_id = as_schedule_single_action(
-			time() + 60,
-			'datamachine_run_flow_now',
-			array( $flow_id ),
-			'data-machine'
-		);
-
-		$plan = FlowRoutines::migrate_legacy_schedules( false );
-
-		$this->assertFalse( $plan['dry_run'] );
-		$this->assertSame( 1, (int) $plan['cancelled'], 'Apply must cancel exactly the generated chain.' );
-		$this->assertSame( 0, $this->legacy_action_pending( (int) $legacy_id ), 'Generated chain action must be cancelled.' );
-		$this->assertGreaterThan( 0, $this->legacy_action_pending( (int) $deferral_id ), 'Backpressure deferral ticks must survive migration.' );
-
-		$marker = get_option( FlowRoutines::MIGRATED_OPTION );
-		$this->assertIsArray( $marker, 'Apply must set the one-shot migrated marker.' );
-	}
-
-	public function test_legacy_recurring_wake_is_ignored_but_positional_wakes_still_dispatch(): void {
-		$flow_id  = $this->create_flow( 'Legacy wake flow' );
-		$executed = array();
-		$spy      = static function ( $name, $input ) use ( &$executed ): void {
-			if ( 'datamachine/run-flow' === $name ) {
-				$executed[] = (int) ( $input['flow_id'] ?? 0 );
-			}
-		};
-		add_action( 'wp_ability_invoked', $spy, 10, 2 );
-
-		$logged = array();
-		$log    = static function ( $level, $message ) use ( &$logged ): void {
-			$logged[] = array( $level, $message );
-		};
-		add_action( 'datamachine_log', $log, 10, 2 );
-
-		try {
-			// A stale generated chain (generation marker at args[2]) must not run.
-			do_action( 'datamachine_run_flow_now', $flow_id, null, array( '_datamachine_schedule_generation' => 'stale' ) );
-			$this->assertSame( array(), $executed, 'Legacy recurring wake must not dispatch the flow.' );
-			$this->assertNotEmpty(
-				array_filter( $logged, static fn( $entry ) => 'Legacy recurring schedule action ignored after routines migration' === $entry[1] ),
-				'Ignored legacy wake must be logged.'
-			);
-		} finally {
-			remove_action( 'wp_ability_invoked', $spy, 10 );
-			remove_action( 'datamachine_log', $log, 10 );
-		}
-	}
-
 	private function create_flow( string $name ): int {
 		$result           = wp_get_ability( 'datamachine/create-flow' )->execute(
 			array(
@@ -227,25 +138,11 @@ class FlowRoutinesTest extends WP_UnitTestCase {
 
 	private function pending_routine_action_id( int $flow_id ): int {
 		$timestamp = as_next_scheduled_action(
-			FlowRoutines::ROUTINE_HOOK,
+			\AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK,
 			array( 'routine_id' => FlowRoutines::routine_id( $flow_id ) ),
-			FlowRoutines::ROUTINE_GROUP
+			\AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP
 		);
 
 		return is_int( $timestamp ) && $timestamp > 0 ? $timestamp : 0;
-	}
-
-	/**
-	 * Whether one action id is still pending; returns its id when pending.
-	 */
-	private function legacy_action_pending( int $action_id ): int {
-		try {
-			$status = \ActionScheduler_Store::instance()->get_status( (string) $action_id );
-		} catch ( \Throwable $throwable ) {
-			unset( $throwable );
-			return 0;
-		}
-
-		return \ActionScheduler_Store::STATUS_PENDING === $status ? $action_id : 0;
 	}
 }

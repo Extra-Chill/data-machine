@@ -22,8 +22,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramReadAbility extends AbstractSocialAbility {
 
-	protected static bool $registered = false;
-
 	/**
 	 * Uses Facebook Graph API because our OAuth flow issues FB-flavored tokens.
 	 * graph.instagram.com rejects these with "Cannot parse access token" (code 190).
@@ -311,7 +309,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 		}
 
 		$age_days  = (int) floor( ( time() - $posted_at ) / DAY_IN_SECONDS );
-		$threshold = (int) apply_filters( 'datamachine_socials_instagram_stale_threshold_days', self::DEFAULT_STALE_THRESHOLD_DAYS );
+		$threshold = self::DEFAULT_STALE_THRESHOLD_DAYS;
 		$stale     = $age_days > $threshold;
 
 		$note = null;
@@ -810,12 +808,9 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 * @return array HttpClient result.
 	 */
 	private function graphGetWithRetry( string $url ): array {
-		$result = array(
-			'success' => false,
-			'error'   => 'not attempted',
-		);
-
-		for ( $attempt = 1; $attempt <= self::MESSAGING_MAX_ATTEMPTS; ++$attempt ) {
+		$attempt = 0;
+		do {
+			++$attempt;
 			$result = HttpClient::get(
 				$url,
 				array(
@@ -831,7 +826,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			if ( $attempt < self::MESSAGING_MAX_ATTEMPTS ) {
 				sleep( $attempt );
 			}
-		}
+		} while ( $attempt < self::MESSAGING_MAX_ATTEMPTS );
 
 		return $result;
 	}

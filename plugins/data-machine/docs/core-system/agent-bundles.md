@@ -294,6 +294,8 @@ Agent package operations live under `wp datamachine agents`:
 
 Every read/preview command supports `--format=json` for automation.
 
+Bundle arrays (`.json` exports and inline ability `bundle` input) must declare `bundle_schema_version` equal to the current `BundleSchema::VERSION`. Data Machine converts them into the directory bundle object and imports through the same path as directory and `.zip` bundles. Arrays with a missing or different schema version are rejected with a `datamachine_bundle_unsupported_schema` `WP_Error` naming the found and expected versions. Re-export them with `wp datamachine agents export` on a current install.
+
 `run-bundle` returns `datamachine/agent-bundle-run/v1`. By default it is a job-start envelope with `job_id`, `execution_type`, and bundle metadata. Pass `--wait` to drain the created job in the current request and include terminal `job_status`, `wait_result`, and final `engine_data`. `--step-budget` and `--time-budget-ms` bound synchronous drains for one-shot CI or headless runtimes.
 
 `install`, `import`, `upgrade`, and `diff` accept `--token=<token>` and `--token-env=<varname>` for one-off authenticated downloads — see [Authenticated Bundle Sources](#authenticated-bundle-sources).

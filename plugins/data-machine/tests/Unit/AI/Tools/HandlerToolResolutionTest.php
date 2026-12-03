@@ -168,7 +168,11 @@ class HandlerToolResolutionTest extends WP_UnitTestCase {
 					static fn(): array => array(
 						'claimed_publish' => array(
 							'description' => 'Publish one claimed packet',
-							'parameters'  => array( 'title' => array( 'type' => 'string', 'required' => true ) ),
+							'parameters'  => array(
+								'type'       => 'object',
+								'properties' => array( 'title' => array( 'type' => 'string' ) ),
+								'required'   => array( 'title' ),
+							),
 						),
 					),
 					array( 'handler' => 'claimed_publish' )

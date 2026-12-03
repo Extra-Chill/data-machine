@@ -26,20 +26,20 @@ class GoogleDriveFetchSettings extends SettingsHandler {
 
 	public static function get_fields(): array {
 		return array(
-			'googledrive_fetch_folder' => array(
+			'googledrive_fetch_folder'         => array(
 				'type'        => 'text',
 				'label'       => __( 'Folder ID or URL', 'data-machine-business' ),
 				'description' => __( 'A Google Drive folder ID, or the full folder URL (e.g. https://drive.google.com/drive/folders/1abc...xyz).', 'data-machine-business' ),
 				'placeholder' => '1dnNfeWM6J-d1l6nw8zWqBrX_B3vsC5kR',
 				'required'    => true,
 			),
-			'googledrive_fetch_recursive' => array(
+			'googledrive_fetch_recursive'      => array(
 				'type'        => 'checkbox',
 				'label'       => __( 'Recurse into subfolders', 'data-machine-business' ),
 				'description' => __( 'When enabled, list files inside nested subfolders as well as the top-level folder.', 'data-machine-business' ),
 				'default'     => false,
 			),
-			'googledrive_fetch_mime_filter' => array(
+			'googledrive_fetch_mime_filter'    => array(
 				'type'        => 'text',
 				'label'       => __( 'MIME type filter', 'data-machine-business' ),
 				'description' => __( 'Optional comma-separated list of MIME types to include (e.g. application/pdf, audio/mpeg). Leave blank to include all files.', 'data-machine-business' ),
@@ -57,13 +57,13 @@ class GoogleDriveFetchSettings extends SettingsHandler {
 	public static function sanitize( array $raw_settings ): array {
 		$sanitized = parent::sanitize( $raw_settings );
 
-		$folder_raw = trim( (string) ( $sanitized['googledrive_fetch_folder'] ?? '' ) );
+		$folder_raw                            = trim( (string) ( $sanitized['googledrive_fetch_folder'] ?? '' ) );
 		$sanitized['googledrive_fetch_folder'] = self::extract_folder_id( $folder_raw );
 
-		$mime_raw = (string) ( $sanitized['googledrive_fetch_mime_filter'] ?? '' );
+		$mime_raw                                   = (string) ( $sanitized['googledrive_fetch_mime_filter'] ?? '' );
 		$sanitized['googledrive_fetch_mime_filter'] = self::sanitize_mime_filter( $mime_raw );
 
-		$modified = trim( (string) ( $sanitized['googledrive_fetch_modified_since'] ?? '' ) );
+		$modified                                      = trim( (string) ( $sanitized['googledrive_fetch_modified_since'] ?? '' ) );
 		$sanitized['googledrive_fetch_modified_since'] = self::sanitize_modified_since( $modified );
 
 		$sanitized['googledrive_fetch_recursive'] = ! empty( $sanitized['googledrive_fetch_recursive'] );
@@ -104,8 +104,8 @@ class GoogleDriveFetchSettings extends SettingsHandler {
 			return '';
 		}
 
-		$parts  = array_map( 'trim', explode( ',', $raw ) );
-		$clean  = array();
+		$parts = array_map( 'trim', explode( ',', $raw ) );
+		$clean = array();
 		foreach ( $parts as $mime ) {
 			if ( '' === $mime ) {
 				continue;

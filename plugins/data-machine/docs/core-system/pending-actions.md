@@ -2,7 +2,7 @@
 
 Data Machine implements the Agents API pending-action approval storage contract with WordPress-backed durable storage.
 
-Pending actions are approval and audit records. Normal runtime requires the durable `datamachine_pending_actions` table; if database access is unavailable, store/resolution operations fail closed and emit `datamachine_pending_action_store_unavailable`. The transient store path is reserved for pure-PHP smoke tests or explicit pre-table boot by defining `DATAMACHINE_PENDING_ACTION_TRANSIENT_FALLBACK`.
+Pending actions are approval and audit records. Normal runtime requires the durable `datamachine_pending_actions` table; if database access is unavailable, store/resolution operations fail closed. The transient store path is reserved for pure-PHP smoke tests or explicit pre-table boot by defining `DATAMACHINE_PENDING_ACTION_TRANSIENT_FALLBACK`.
 
 Resolution atomically claims a row as `pending -> applying -> accepted|rejected|failed`. Accepted handlers receive an `authorization_receipt` in resolver context (or as the third argument for callable compatibility handlers). Mutators must consume that receipt before mutation, not merely validate it. See [Staging and authorization](#staging-and-authorization) for the binding and single-use requirements.
 
@@ -41,7 +41,7 @@ record yourself. Source:
 | `apply_input` | Non-empty, self-contained array replayed to the apply handler. Recheck domain constraints at apply time. |
 | `preview_data` | Optional array shown as `payload.preview`; defaults to an empty array. |
 | `ttl` | Optional integer lifetime in seconds, forwarded to the store. |
-| `resolver_grants` | Optional array of explicit resolver grants, filtered by `datamachine_pending_action_resolver_grants` and stored with the action. |
+| `resolver_grants` | Optional array of explicit resolver grants and stored with the action. |
 
 Other supported arguments include `agent_id`, `user_id` (defaults to the current
 user), `context`, `metadata`, `action_id`, `expires_at`, and `authorization`.
@@ -96,17 +96,18 @@ Sources:
 
 ### Resolver grants
 
-Grants are an additional gate, not a substitute for scope checks or
-`can_resolve`. In `ResolvePendingActionAbility::canResolveWithGrant()`, human
-`user:` resolvers and verified signed-URL resolution pass the grant gate by
-default. Agent and system resolutions require a matching **stored grant**;
-an agent cannot approve its own staged request merely because it staged it.
+A matching stored grant lets agent and system resolvers act outside the
+creator and staging-agent scope, including for guest-created actions. It does
+not waive workspace or session scope, operator-wide permission checks, or
+`can_resolve`, and does not change inspection access. Human `user:` resolvers
+and verified signed-URL resolutions pass the grant gate by default but still
+need scope access. An agent cannot approve its own staged request merely
+because it staged it.
 
-Resolver classification uses `context.resolution_transport === 'signed_url'`
-first, then identifier prefixes: `user:`, `agent:`, `system_task:`/`system:`, and
-`cli:`/`operator:` (the last pair has type `operator`). Other identifiers are
-`unknown` and also need a matching grant. Thus an operator grant is distinct
-from an agent grant:
+Resolver classification comes from the authenticated actor, not ability input.
+Agent tokens use the `agent` grant type (their audit ID is normally `token:<id>`),
+and system principals use `system_task`. A trusted operator actor is distinct
+from an agent actor:
 
 ```php
 array( 'type' => 'operator', 'kinds' => array( 'my_kind' ) ) // CLI/operator identity.
@@ -130,10 +131,10 @@ The resolver reads both payload and `metadata.datamachine.resolver_grants`; lega
 
 Source: `plugins/data-machine/inc/Engine/AI/Actions/ResolvePendingActionAbility.php`
 (`canResolveWithGrant()`, `resolverType()`, `resolverGrants()`, `grantMatches*()`,
-`missingRequiredGrantFields()`). Signed-URL context is supplied after token
-verification by
-`plugins/data-machine/inc/Engine/AI/Actions/SignPendingActionResolutionAbility.php::resolve_token()`;
-do not treat an untrusted transport string as token verification.
+`missingRequiredGrantFields()`). The resolver stores `actor_type:actor_key` (or
+`user:<acting_user_id>` when there is no actor key) in `resolver` and the actor
+snapshot in private `resolution_metadata.actor`. Neither `payload` nor `context`
+can supply provenance.
 
 ### Complete mutating handler example
 
@@ -240,7 +241,6 @@ Real implementations to compare (paths relative to the workspace):
 
 `PendingActionStore` dispatches registered `WP_Agent_Pending_Action_Observer` instances after durable lifecycle transitions complete. Data Machine registers a default WordPress adapter with these hooks:
 
-- `datamachine_pending_action_stored( WP_Agent_Pending_Action $action )`
 - `datamachine_pending_action_resolved( WP_Agent_Pending_Action $action, WP_Agent_Approval_Decision $decision, string $resolver )`
 - `datamachine_pending_action_expired( WP_Agent_Pending_Action $action )`
 
@@ -253,13 +253,10 @@ The resolved hook receives the same canonical value-object signature as `WP_Agen
 - Ability: `agents/summary-pending-actions`
 - Ability: `agents/resolve-pending-action`
 - Ability: `datamachine/sign-pending-action-resolution`
-- Compatibility alias: `datamachine/resolve-pending-action`
 - CLI: `wp datamachine pending-actions accept|reject <action_id>`
-- REST: `GET /datamachine/v1/actions`
-- REST: `GET /datamachine/v1/actions/{action_id}`
-- REST: `GET /datamachine/v1/actions/summary`
+- Ability: `datamachine/list-pending-actions`, `datamachine/get-pending-action`, `datamachine/summarize-pending-actions`
+- REST (abilities runner): `POST /wp-abilities/v1/abilities/{ability}/run`
 - REST: `GET /datamachine/v1/actions/resolve-by-token?t={token}`
-- REST resolver: `POST /datamachine/v1/actions/resolve`
 - CLI: `wp datamachine pending-actions list|get|summary`
 
 `PendingActionStore::get()` remains the live-pending lookup used by legacy callers. Resolved rows are retained for audit and are available through inspect/list/get surfaces.
@@ -274,7 +271,6 @@ Input:
 array(
 	'action_id' => 'act_...',
 	'lifetime'  => 604800, // Optional, seconds; capped at 30 days.
-	'resolver'  => 'email_approval', // Optional audit identifier.
 )
 ```
 
@@ -290,8 +286,8 @@ array(
 )
 ```
 
-The public token route validates the signature and expiry. GET only previews a confirmation page; resolution requires POST with the confirmation signature. `resolve_token()` delegates to the canonical `agents/resolve-pending-action` path with `context.resolution_transport = signed_url` (source: `plugins/data-machine/inc/Engine/AI/Actions/SignPendingActionResolutionAbility.php`, `handle_rest()`, `preview_token()`, `resolve_token()`). Already-resolved accepted/rejected rows return their existing decision instead of being overwritten. Expired, deleted, missing, or otherwise non-resolvable rows return `410`.
+The public token route validates the signature and expiry. GET only previews a confirmation page; resolution requires POST with the confirmation signature. `resolve_token()` supplies a principal for the verified link bearer, identified by the signed nonce, rather than attributing the decision to a WordPress user. Already-resolved accepted/rejected rows return their existing decision. Expired, deleted, missing, or otherwise non-resolvable rows return `410`.
 
-`datamachine/list-pending-actions`, `datamachine/get-pending-action`, `datamachine/summarize-pending-actions`, `datamachine/resolve-pending-action`, and `POST /datamachine/v1/actions/resolve` remain compatibility surfaces for existing Data Machine clients. New clients should call the canonical `agents/*pending-action*` abilities. Data Machine supplies the host store/resolver through `wp_agent_pending_action_store` and `wp_agent_pending_action_resolver`; Agents API does not own Data Machine's storage table.
+`datamachine/list-pending-actions`, `datamachine/get-pending-action`, and `datamachine/summarize-pending-actions` remain available to Data Machine clients over `/wp-abilities/v1`; the former `/datamachine/v1/actions`, `/actions/{action_id}`, `/actions/summary`, and `/actions/resolve` routes were removed in favor of these abilities and `agents/resolve-pending-action`. Resolution requires an authenticated execution principal; select a WordPress user with `--user` for WP-CLI resolution. New clients should call the canonical `agents/*pending-action*` abilities. Data Machine supplies the host store/resolver through `wp_agent_pending_action_store` and `wp_agent_pending_action_resolver`; Agents API does not own Data Machine's storage table.
 
 Use `SignPendingActionResolutionAbility::rotate_secret()` to invalidate existing signed URLs during a security incident.

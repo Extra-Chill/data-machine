@@ -193,6 +193,107 @@ class EventSourceIdentityTest extends WP_UnitTestCase {
 		$this->assertFalse( ( new ProcessedItems() )->has_item_been_processed( $this->flow_step_id, $this->source_type, 'missing-canonical' ) );
 	}
 
+	/**
+	 * #4117: fetch-phase source identity runs for every raw provider event,
+	 * so resolving an unclaimed stable ID must only check the source claim and
+	 * never pay for venue identity resolution (alias, address, proximity, name).
+	 */
+	public function test_unclaimed_stable_id_does_not_resolve_venue_identity(): void {
+		$event                   = $this->event();
+		$event['source_item_id'] = 'provider-unclaimed';
+		$event['venueAddress']   = '1977 Maybank Hwy';
+		$event['venueCity']      = 'Charleston';
+		$event['venueState']     = 'SC';
+
+		$probe    = $this->watchVenueResolution();
+		$resolved = EventSourceIdentity::resolve( $event, $this->context() );
+		$counts   = $probe();
+
+		$this->assertSame( 'provider-unclaimed', $resolved['item_identifier'] );
+		$this->assertSame( 0, $counts['venue_queries'], 'Fetch-phase source identity must not run venue lookup queries.' );
+		$this->assertSame( 0, $counts['name_normalizations'], 'Fetch-phase source identity must not reach venue name resolution.' );
+		$this->assertGreaterThan( 0, $counts['source_claim_queries'], 'The source claim must still be checked for unclaimed stable IDs.' );
+	}
+
+	public function test_processed_stable_id_returns_early_without_identity_lookups(): void {
+		$event                   = $this->event();
+		$event['source_item_id'] = 'provider-processed';
+		( new ProcessedItems() )->add_processed_item( $this->flow_step_id, $this->source_type, 'provider-processed', 5001 );
+
+		$probe    = $this->watchVenueResolution();
+		$resolved = EventSourceIdentity::resolve( $event, $this->context() );
+		$counts   = $probe();
+
+		$this->assertSame( 'provider-processed', $resolved['item_identifier'] );
+		$this->assertSame( 0, $counts['venue_queries'] );
+		$this->assertSame( 0, $counts['name_normalizations'] );
+		$this->assertSame( 0, $counts['source_claim_queries'], 'Processed stable IDs need no canonical lookup.' );
+	}
+
+	public function test_stable_id_claim_still_resolves_without_venue_resolution(): void {
+		$event                   = $this->event();
+		$event['source_item_id'] = 'provider-claimed';
+		$this->seedCanonicalEvent( $event );
+		$post_id  = $this->post_ids[0];
+		$identity = \DataMachineEvents\Core\DuplicateDetection\EventIdentity::sourceIdentity(
+			array(
+				'source'    => $this->source_type,
+				'source_id' => 'provider-claimed',
+			),
+			new \DataMachine\Core\EngineData( $event, 0 )
+		);
+		update_post_meta( $post_id, \DataMachineEvents\Steps\Upsert\Events\EventUpsert::SOURCE_IDENTITY_META_KEY, $identity );
+
+		$claim = \DataMachineEvents\Core\DuplicateDetection\EventIdentity::sourceClaim( $identity );
+		$this->assertSame( $post_id, $claim['post_id'] );
+		$this->assertSame( 'source_identity', $claim['strategy'] );
+
+		$probe    = $this->watchVenueResolution();
+		$resolved = EventSourceIdentity::resolve( $event, $this->context() );
+		$counts   = $probe();
+
+		$this->assertSame( 'provider-claimed', $resolved['item_identifier'] );
+		$this->assertSame( 0, $counts['venue_queries'] );
+		$this->assertSame( 0, $counts['name_normalizations'] );
+	}
+
+	/**
+	 * Count venue identity work until the returned closure is called.
+	 *
+	 * @return callable(): array{venue_queries:int, name_normalizations:int, source_claim_queries:int}
+	 */
+	private function watchVenueResolution(): callable {
+		$counts = array(
+			'venue_queries'        => 0,
+			'name_normalizations'  => 0,
+			'source_claim_queries' => 0,
+		);
+
+		$query = static function ( $sql ) use ( &$counts ) {
+			if ( false !== strpos( $sql, "'venue'" ) || false !== strpos( $sql, '_venue_' ) ) {
+				++$counts['venue_queries'];
+			}
+			if ( false !== strpos( $sql, \DataMachineEvents\Steps\Upsert\Events\EventUpsert::SOURCE_IDENTITY_META_KEY ) ) {
+				++$counts['source_claim_queries'];
+			}
+			return $sql;
+		};
+		$normalize = static function ( $name ) use ( &$counts ) {
+			++$counts['name_normalizations'];
+			return $name;
+		};
+
+		wp_cache_flush();
+		add_filter( 'query', $query );
+		add_filter( 'data_machine_events_normalize_venue_name', $normalize );
+
+		return static function () use ( &$counts, $query, $normalize ): array {
+			remove_filter( 'query', $query );
+			remove_filter( 'data_machine_events_normalize_venue_name', $normalize );
+			return $counts;
+		};
+	}
+
 	private function event(): array {
 		return array(
 			'title'         => 'Motown Throwdown ' . $this->flow_step_id,

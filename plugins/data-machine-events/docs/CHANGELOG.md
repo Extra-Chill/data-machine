@@ -2,6 +2,174 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.108.1] - 2026-12-03
+
+### Fixed
+- isolate committed test fixtures and clear lint errors
+
+## [0.108.0] - 2026-12-02
+
+### Added
+- event rooms and merge-venue-as-room
+
+## [0.107.0] - 2026-12-02
+
+### Changed
+- remaining abilities return WP_Error on failure
+
+## [0.106.1] - 2026-12-02
+
+### Fixed
+- prioritize used terms in typo search pool
+
+## [0.106.0] - 2026-12-02
+
+### Changed
+- abilities return a payload or WP_Error
+
+## [0.105.0] - 2026-12-02
+
+### Changed
+- prune zero-consumer and test-only datamachine hooks
+
+## [0.104.0] - 2026-12-02
+
+### Added
+- rank exact artist/venue matches first in calendar search
+
+## [0.103.5] - 2026-12-02
+
+### Fixed
+- recover calendar searches from term-name typos
+
+## [0.103.4] - 2026-12-02
+
+### Fixed
+- deduplicate renamed listings by performer and exact start
+
+## [0.103.3] - 2026-12-02
+
+### Fixed
+- include co-located venues in calendar search
+
+## [0.103.2] - 2026-12-02
+
+### Changed
+- 1.0 audit: delete zero-caller abilities, classes, methods and settings
+
+## [0.103.1] - 2026-12-02
+
+### Fixed
+- keep month calendar views in ascending order
+
+## [0.103.0] - 2026-12-02
+
+### Changed
+- delete PostIdentityIndex and drop the datamachine_post_identity table
+
+## [0.102.0] - 2026-12-02
+
+### Added
+- add search fallback and prelude filters to the calendar
+
+## [0.101.0] - 2026-12-02
+
+### Added
+- instagram-post-image ability returns viewable post images
+
+## [0.100.0] - 2026-12-02
+
+### Added
+- host-overridable calendar search radius
+
+## [0.99.3] - 2026-12-02
+
+### Fixed
+- gate find-duplicate-event on read capability
+
+## [0.99.2] - 2026-12-02
+
+### Fixed
+- stack Also showing under date, hide own start date, drop empty price cell
+
+## [0.99.1] - 2026-12-02
+
+### Fixed
+- reduce schema.org Thing address values to text in scrapers
+
+## [0.99.0] - 2026-12-01
+
+### Added
+- authenticated residential proxy egress for blocked event sources
+
+## [0.98.1] - 2026-12-01
+
+### Fixed
+- parse See Tickets entity-encoded JSON-LD and relative event URLs
+
+## [0.98.0] - 2026-12-01
+
+### Added
+- add See Tickets UK/EU listing import handler
+
+## [0.97.0] - 2026-12-01
+
+### Added
+- tiered fetch with headless render and proxy escalation
+
+## [0.96.0] - 2026-12-01
+
+### Changed
+- v2-only batch worklists and token-only processed-item claims
+
+## [0.95.0] - 2026-12-01
+
+### Added
+- add AXS event import handler
+- add Songkick listing import handler
+- add Resident Advisor GraphQL event import handler
+
+## [0.94.3] - 2026-11-30
+
+### Changed
+- skip venue resolution in fetch-phase source identity lookup
+
+## [0.94.2] - 2026-11-29
+
+### Fixed
+- pin leaflet.markercluster to 1.x to restore the frontend build
+- paginate Dice.fm imports and window Ticketmaster geo queries
+
+## [0.94.1] - 2026-11-28
+
+### Fixed
+- prevent Ticketmaster revision re-import flood
+
+## [0.94.0] - 2026-11-28
+
+### Added
+- expose original listings in calendar data
+
+## [0.93.0] - 2026-11-28
+
+### Added
+- report applied query changes and initial results
+
+## [0.92.2] - 2026-11-28
+
+### Fixed
+- render frontend updates from structured REST data
+
+## [0.92.1] - 2026-11-26
+
+### Fixed
+- preserve event import handler errors
+
+## [0.92.0] - 2026-11-25
+
+### Added
+- universal_web_scraper is the catch-all URL claim
+
 ## [0.91.5] - 2026-11-23
 
 ### Changed

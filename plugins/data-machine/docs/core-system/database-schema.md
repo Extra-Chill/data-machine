@@ -8,10 +8,16 @@ The current install path creates 16 named tables. Agent identity tables use `$wp
 |---|---|
 | Network agent identity | `datamachine_agents`, `datamachine_agent_access`, `datamachine_agent_principal_access`, `datamachine_agent_tokens` |
 | Workflow and execution | `datamachine_pipelines`, `datamachine_flows`, `datamachine_jobs`, `datamachine_batch_items`, `datamachine_run_metadata` |
-| Source and content identity | `datamachine_processed_items`, `datamachine_tracked_items`, `datamachine_post_identity`, `datamachine_post_identity_reservations` |
+| Source and content identity | `datamachine_processed_items`, `datamachine_tracked_items`, `datamachine_post_identity_reservations` |
 | Artifacts, approvals, and operations | `datamachine_bundle_artifacts`, `datamachine_pending_actions`, `datamachine_logs` |
 
 The detailed sections below explain the primary product tables. The implementations under `inc/Core/Database/` and `inc/Engine/AI/Actions/PendingActionStore.php` define tables not expanded here.
+
+## Multisite deletion and orphan cleanup
+
+When Data Machine is loaded during permanent site deletion, WordPress drops its site-scoped tables along with the site's core tables. Shared agent identity tables are not included, even when the site's prefix is the network base prefix.
+
+Tables orphaned before this fix are not dropped automatically. To reconcile them, back up the database, then use `wp db tables --all-tables` to inventory the physical tables. Compare the numbered site prefixes with the blog IDs in the network's `blogs` table (check all networks if they share the database). Only after confirming that the site ID has no row and the tables are no longer needed, drop the reviewed Data Machine tables by exact name with `wp db query` and `DROP TABLE IF EXISTS`. Do not drop a whole prefix or include tables owned by other plugins.
 
 ## Core Tables
 
@@ -113,7 +119,8 @@ CREATE TABLE wp_datamachine_jobs (
 - `source` - Execution source: `'pipeline'` (standard), `'system'` (system tasks), or `'direct'` (ephemeral)
 - `label` - Human-readable label for the job (used by system tasks)
 - `parent_job_id` - Reference to parent job for batch execution (child jobs link back to parent)
-- `status` - Current execution status (varchar(255) supports compound statuses like `agent_skipped - reason`)
+- `status` - Canonical base execution status (`pending`, `processing`, `waiting`, `completed`, `completed_no_items`, `agent_skipped`, `failed`, `cancelled`)
+- `status_reason` - Nullable human-readable detail for the status
 - `engine_data` - Engine parameters (source_url, image_url, effects for undo) stored by handlers for downstream use
 - `created_at` - Job creation timestamp
 - `completed_at` - Completion timestamp
@@ -208,7 +215,11 @@ CREATE TABLE wp_datamachine_tracked_items (
 
 ### Retired: `datamachine_chat_sessions`
 
-Data Machine no longer owns chat. The legacy `datamachine_chat_sessions` table (network and per-site variants) is dropped on upgrade by `datamachine_drop_legacy_chat_sessions()` in `inc/setup/schema.php`, and `uninstall.php` still drops it for installs that never upgraded. Chat sessions are owned by Agents API (`agents/chat`) and host chat runtimes; pipeline transcripts go to the Agents API conversation store registered through the `wp_agent_conversation_store` filter.
+Data Machine no longer owns chat. The legacy `datamachine_chat_sessions` table (network and per-site variants) is no longer created or migrated; `uninstall.php` still drops it if one is left over. Chat sessions are owned by Agents API (`agents/chat`) and host chat runtimes; pipeline transcripts go to the Agents API conversation store registered through the `wp_agent_conversation_store` filter.
+
+### Retired: `datamachine_post_identity`
+
+The per-site post identity index had no writer after Extra-Chill/data-machine#675 and was removed in Extra-Chill/data-machine#4193. Nothing creates or reads it; `uninstall.php` drops a leftover table.
 
 ### `wp_datamachine_agents`
 
@@ -369,7 +380,7 @@ $flow_id = $db_flows->create_flow([
 
 **Get Flow Config**:
 ```php
-$config = apply_filters('datamachine_get_flow_config', [], $flow_id);
+$config = ( new \DataMachine\Core\Database\Flows\Flows() )->get_flow( $flow_id )['flow_config'];
 ```
 
 ### Job Operations
@@ -398,7 +409,7 @@ $ability = wp_get_ability( 'datamachine/fail-job' );
 $ability->execute( [ 'job_id' => $job_id, 'reason' => 'Processing failed: timeout exceeded' ] );
 
 // Action Hook (for extensibility)
-do_action('datamachine_update_job_status', $job_id, 'failed', 'Processing failed: timeout exceeded');
+(new \DataMachine\Core\Database\Jobs\Jobs())->complete_job( $job_id, 'failed - timeout exceeded' );
 ```
 
 ### Processed Items
