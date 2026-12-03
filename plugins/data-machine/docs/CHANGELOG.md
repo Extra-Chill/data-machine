@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.222.2] - 2026-12-03
+
+### Changed
+- read routine wakes through the Agents API backend contract
+
 ## [0.222.1] - 2026-12-03
 
 ### Changed
