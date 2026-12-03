@@ -138,9 +138,9 @@ class FlowRoutinesTest extends WP_UnitTestCase {
 
 	private function pending_routine_action_id( int $flow_id ): int {
 		$timestamp = as_next_scheduled_action(
-			FlowRoutines::ROUTINE_HOOK,
+			\AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK,
 			array( 'routine_id' => FlowRoutines::routine_id( $flow_id ) ),
-			FlowRoutines::ROUTINE_GROUP
+			\AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP
 		);
 
 		return is_int( $timestamp ) && $timestamp > 0 ? $timestamp : 0;

@@ -239,7 +239,7 @@ class SystemAbilities {
 		$pending         = $this->getActionSchedulerGroupStats( 'pending' );
 		$complete        = $this->getActionSchedulerGroupStats( 'complete' );
 		$due             = $this->getActionSchedulerGroupStats( 'pending', true );
-		$routines        = $this->getActionSchedulerHookStats( FlowRoutines::ROUTINE_HOOK, FlowRoutines::ROUTINE_GROUP );
+		$routines        = $this->getActionSchedulerHookStats( \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK, \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP );
 		// Coverage is diagnostic data, not a failure of the health check itself.
 		$can_reconcile          = function_exists( 'as_get_scheduled_actions' ) && FlowRoutines::available();
 		$flow_coverage          = $can_reconcile

@@ -563,7 +563,7 @@ namespace {
 	// The persisted signature hides out-of-band drift from declarations, not repair.
 	$flow_action = array_key_first( smoke_pending( 'flow-42' ) );
 	unset( $GLOBALS['smoke_as'][ $flow_action ] );
-	$plain_duplicate = smoke_as_save( FlowRoutines::ROUTINE_HOOK, array( 'routine_id' => $plain_id ), FlowRoutines::ROUTINE_GROUP, time(), 86400 );
+	$plain_duplicate = smoke_as_save( \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK, array( 'routine_id' => $plain_id ), \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP, time(), 86400 );
 
 	add_action( 'init', array( FlowRoutines::class, 'boot' ), 5 );
 	smoke_new_request();

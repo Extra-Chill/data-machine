@@ -32,7 +32,6 @@
 namespace DataMachine\Engine\Scheduling;
 
 use AgentsAPI\AI\Routines\WP_Agent_Routine;
-use AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge;
 use AgentsAPI\AI\Routines\WP_Agent_Routine_Registry;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
 use DataMachine\Core\Database\Flows\Flows;
@@ -41,16 +40,6 @@ use DataMachine\Engine\Tasks\RecurringScheduleRegistry;
 defined( 'ABSPATH' ) || exit;
 
 final class FlowRoutines {
-
-	/**
-	 * Action Scheduler hook the Agents API backend fires for routine wakes.
-	 */
-	public const ROUTINE_HOOK = 'wp_agent_routine_run_scheduled';
-
-	/**
-	 * Action Scheduler group the Agents API backend schedules under.
-	 */
-	public const ROUTINE_GROUP = 'agents-api';
 
 	/**
 	 * Action Scheduler hook for one-time (timestamp) flow runs.
@@ -71,11 +60,6 @@ final class FlowRoutines {
 	 * Wake target for system-schedule routines.
 	 */
 	private const SYSTEM_DISPATCH_ABILITY = 'datamachine/dispatch-system-task';
-
-	/**
-	 * Upper bound for the direct Action Scheduler coverage query.
-	 */
-	private const MAX_COVERAGE_ROWS = 5000;
 
 	/**
 	 * Cached availability of the Agents API routines substrate.
@@ -298,9 +282,7 @@ final class FlowRoutines {
 				// An explicit sync can repair missing coverage immediately, even
 				// if registration trusted a matching persisted schedule record.
 				$backend = WP_Agent_Routine_Registry::backend();
-				if ( ! is_wp_error( $result ) && $backend instanceof WP_Agent_Routine_Action_Scheduler_Bridge
-					&& self::as_ready() && ! self::routine_pending( $flow_id ) && ! $backend->repair( $result )
-				) {
+				if ( ! is_wp_error( $result ) && null !== $backend && ! self::routine_pending( $flow_id ) && ! $backend->repair( $result ) ) {
 					$result = new \WP_Error( 'schedule_failed', 'The recurring flow schedule could not be repaired.', array( 'status' => 503 ) );
 				}
 			}
@@ -383,29 +365,7 @@ final class FlowRoutines {
 	 * @param int $flow_id Flow ID.
 	 */
 	public static function next_run( int $flow_id ): ?string {
-		if ( $flow_id <= 0 || ! self::as_ready() ) {
-			return null;
-		}
-
-		$timestamp = as_next_scheduled_action(
-			self::ROUTINE_HOOK,
-			array( 'routine_id' => self::routine_id( $flow_id ) ),
-			self::ROUTINE_GROUP
-		);
-
-		if ( ! is_int( $timestamp ) || $timestamp <= 0 ) {
-			$timestamp = as_next_scheduled_action(
-				self::ONE_TIME_HOOK,
-				array( 'flow_id' => $flow_id ),
-				self::ONE_TIME_GROUP
-			);
-		}
-
-		if ( ! is_int( $timestamp ) || $timestamp <= 0 ) {
-			return null;
-		}
-
-		return gmdate( 'Y-m-d H:i:s', $timestamp );
+		return $flow_id > 0 ? self::next_runs( array( $flow_id ) )[ $flow_id ] : null;
 	}
 
 	/**
@@ -416,22 +376,55 @@ final class FlowRoutines {
 	 */
 	public static function next_runs( array $flow_ids ): array {
 		$result = array_fill_keys( array_map( 'intval', $flow_ids ), null );
-
-		if ( array() === $flow_ids || ! self::as_ready() ) {
+		if ( array() === $result ) {
 			return $result;
 		}
 
-		$direct = self::next_runs_direct( $result );
-		if ( null !== $direct ) {
-			return $direct;
-		}
-
-		// Portable fallback: exact-match lookups for the requested flows only.
+		$routine_runs = self::routine_next_runs( array_keys( $result ) );
 		foreach ( array_keys( $result ) as $flow_id ) {
-			$result[ $flow_id ] = self::next_run( $flow_id );
+			$timestamp = $routine_runs[ $flow_id ] ?? self::one_time_next_run( $flow_id );
+			if ( null !== $timestamp ) {
+				$result[ $flow_id ] = gmdate( 'Y-m-d H:i:s', $timestamp );
+			}
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Next pending routine wake per flow, read through the routine backend.
+	 *
+	 * @param array<int, int> $flow_ids Flow IDs.
+	 * @return array<int, int|null> Flow ID → Unix timestamp, or null.
+	 */
+	private static function routine_next_runs( array $flow_ids ): array {
+		$backend = WP_Agent_Routine_Registry::backend();
+		$out     = array_fill_keys( $flow_ids, null );
+		if ( null === $backend || array() === $flow_ids ) {
+			return $out;
+		}
+
+		$routine_ids = array_combine( array_map( array( self::class, 'routine_id' ), $flow_ids ), $flow_ids );
+		foreach ( $backend->next_runs( array_keys( $routine_ids ) ) as $routine_id => $timestamp ) {
+			if ( isset( $routine_ids[ $routine_id ] ) ) {
+				$out[ $routine_ids[ $routine_id ] ] = $timestamp;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Next pending one-time run for a flow (Data Machine's own action).
+	 *
+	 * @param int $flow_id Flow ID.
+	 */
+	private static function one_time_next_run( int $flow_id ): ?int {
+		if ( ! self::as_ready() ) {
+			return null;
+		}
+
+		$timestamp = as_next_scheduled_action( self::ONE_TIME_HOOK, array( 'flow_id' => $flow_id ), self::ONE_TIME_GROUP );
+		return is_int( $timestamp ) && $timestamp > 0 ? $timestamp : null;
 	}
 
 	/**
@@ -1034,27 +1027,7 @@ final class FlowRoutines {
 	 * @param int $flow_id Flow ID.
 	 */
 	private static function has_live_coverage( int $flow_id ): bool {
-		if ( ! self::as_ready() ) {
-			return false;
-		}
-
-		$routine = as_next_scheduled_action(
-			self::ROUTINE_HOOK,
-			array( 'routine_id' => self::routine_id( $flow_id ) ),
-			self::ROUTINE_GROUP
-		);
-
-		if ( is_int( $routine ) && $routine > 0 ) {
-			return true;
-		}
-
-		$one_time = as_next_scheduled_action(
-			self::ONE_TIME_HOOK,
-			array( 'flow_id' => $flow_id ),
-			self::ONE_TIME_GROUP
-		);
-
-		return is_int( $one_time ) && $one_time > 0;
+		return self::routine_pending( $flow_id ) || null !== self::one_time_next_run( $flow_id );
 	}
 
 	/**
@@ -1063,17 +1036,7 @@ final class FlowRoutines {
 	 * @param int $flow_id Flow ID.
 	 */
 	private static function routine_pending( int $flow_id ): bool {
-		if ( ! self::as_ready() ) {
-			return false;
-		}
-
-		$timestamp = as_next_scheduled_action(
-			self::ROUTINE_HOOK,
-			array( 'routine_id' => self::routine_id( $flow_id ) ),
-			self::ROUTINE_GROUP
-		);
-
-		return is_int( $timestamp ) && $timestamp > 0;
+		return null !== self::routine_next_runs( array( $flow_id ) )[ $flow_id ];
 	}
 
 	/**
@@ -1128,68 +1091,5 @@ final class FlowRoutines {
 		}
 
 		return false;
-	}
-
-	/**
-	 * Direct single-query next-run resolution over Action Scheduler tables.
-	 *
-	 * @param array<int, string|null> $result Result accumulator keyed by flow id.
-	 * @return array<int, string|null>|null Null when the direct path is unavailable.
-	 */
-	private static function next_runs_direct( array $result ): ?array {
-		global $wpdb;
-		/** @var \wpdb $wpdb */
-
-		if ( ! class_exists( '\ActionScheduler' ) || ! class_exists( '\ActionScheduler_DBStore' ) ) {
-			return null;
-		}
-
-		$store = \ActionScheduler::store();
-		if ( ! is_object( $store ) || 'ActionScheduler_DBStore' !== get_class( $store ) ) {
-			return null;
-		}
-
-		if ( empty( $wpdb->actionscheduler_actions ) || empty( $wpdb->actionscheduler_groups ) ) {
-			return null;
-		}
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- One bounded bulk read of Action Scheduler-owned tables for the list path.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT a.scheduled_date_gmt, a.args, a.extended_args
-				FROM %i a
-				INNER JOIN %i g ON g.group_id = a.group_id
-				WHERE a.hook = %s AND g.slug = %s AND a.status = %s
-				ORDER BY a.scheduled_date_gmt ASC LIMIT %d',
-				$wpdb->actionscheduler_actions,
-				$wpdb->actionscheduler_groups,
-				self::ROUTINE_HOOK,
-				self::ROUTINE_GROUP,
-				\ActionScheduler_Store::STATUS_PENDING,
-				self::MAX_COVERAGE_ROWS
-			),
-			ARRAY_A
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
-
-		if ( ! is_array( $rows ) ) {
-			return null;
-		}
-
-		foreach ( $rows as $row ) {
-			$args       = json_decode( (string) ( ! empty( $row['extended_args'] ) ? $row['extended_args'] : $row['args'] ), true );
-			$routine_id = is_array( $args ) && isset( $args['routine_id'] ) && is_string( $args['routine_id'] )
-				? $args['routine_id']
-				: '';
-			$flow_id    = self::flow_id_from_routine_id( $routine_id );
-
-			if ( $flow_id <= 0 || ! array_key_exists( $flow_id, $result ) || null !== $result[ $flow_id ] ) {
-				continue;
-			}
-
-			$result[ $flow_id ] = (string) ( $row['scheduled_date_gmt'] ?? '' );
-		}
-
-		return $result;
 	}
 }
