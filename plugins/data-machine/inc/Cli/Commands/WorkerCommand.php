@@ -608,7 +608,7 @@ class WorkerCommand extends BaseCommand {
 	 */
 	private static function bootstrapHooks(): array {
 		return array(
-			\DataMachine\Engine\Scheduling\FlowRoutines::ROUTINE_HOOK,
+			\AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK,
 			'datamachine_run_flow_now',
 			'datamachine_run_flow_once',
 			'datamachine_recurring_wiki_brain_refill',

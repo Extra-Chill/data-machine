@@ -727,7 +727,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$flow_id  = (int) $flow['flow_id'];
 
 		\DataMachine\Engine\Scheduling\FlowRoutines::unschedule( $flow_id );
-		$this->assertFalse( as_next_scheduled_action( \DataMachine\Engine\Scheduling\FlowRoutines::ROUTINE_HOOK, array( 'routine_id' => \DataMachine\Engine\Scheduling\FlowRoutines::routine_id( $flow_id ) ), \DataMachine\Engine\Scheduling\FlowRoutines::ROUTINE_GROUP ), 'Test setup removes the scheduled action while preserving flow row scheduling.' );
+		$this->assertFalse( as_next_scheduled_action( \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK, array( 'routine_id' => \DataMachine\Engine\Scheduling\FlowRoutines::routine_id( $flow_id ) ), \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP ), 'Test setup removes the scheduled action while preserving flow row scheduling.' );
 
 		$second = $this->bundler->import(
 			$bundle,
@@ -740,7 +740,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertTrue( (bool) $second['success'], 'Upgrade import succeeds when only the scheduled action is missing.' );
 		$this->assertGreaterThan(
 			0,
-			(int) as_next_scheduled_action( \DataMachine\Engine\Scheduling\FlowRoutines::ROUTINE_HOOK, array( 'routine_id' => \DataMachine\Engine\Scheduling\FlowRoutines::routine_id( $flow_id ) ), \DataMachine\Engine\Scheduling\FlowRoutines::ROUTINE_GROUP ),
+			(int) as_next_scheduled_action( \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK, array( 'routine_id' => \DataMachine\Engine\Scheduling\FlowRoutines::routine_id( $flow_id ) ), \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP ),
 			'Importer re-creates the missing scheduled action for an enabled non-manual flow.'
 		);
 	}

@@ -128,8 +128,8 @@ class FlowsListNextRunTest extends WP_UnitTestCase {
 	private function findPendingRoutineActionId( int $flow_id ): int {
 		$ids = as_get_scheduled_actions(
 			array(
-				'hook'     => FlowRoutines::ROUTINE_HOOK,
-				'group'    => FlowRoutines::ROUTINE_GROUP,
+				'hook'     => \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::SCHEDULED_HOOK,
+				'group'    => \AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge::GROUP,
 				'status'   => 'pending',
 				'per_page' => 100,
 			),
