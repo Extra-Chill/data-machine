@@ -569,15 +569,7 @@ class EventDateQueryAbilities {
 	 */
 	public static function supportsIndexedWindowQuery(): bool {
 		global $wpdb;
-		if ( true !== $wpdb->is_mysql || ! ( $wpdb->dbh instanceof \mysqli ) || defined( 'SQLITE_DB_DROPIN_VERSION' ) ) {
-			return false;
-		}
-		foreach ( array( 'DB_ENGINE', 'DATABASE_TYPE' ) as $constant ) {
-			if ( defined( $constant ) && 'sqlite' === strtolower( (string) constant( $constant ) ) ) {
-				return false;
-			}
-		}
-		return true;
+		return true === $wpdb->is_mysql && $wpdb->dbh instanceof \mysqli && ! defined( 'SQLITE_DB_DROPIN_VERSION' ) && ! \DataMachine\Core\Database\BaseRepository::is_sqlite();
 	}
 
 	/**
@@ -934,9 +926,7 @@ class EventDateQueryAbilities {
 
 		$input = $this->applyVenueTierConstraint( $input );
 
-		$db_engine     = defined( 'DB_ENGINE' ) ? strtolower( (string) constant( 'DB_ENGINE' ) ) : '';
-		$database_type = defined( 'DATABASE_TYPE' ) ? strtolower( (string) constant( 'DATABASE_TYPE' ) ) : '';
-		$taxonomies    = array_values(
+		$taxonomies = array_values(
 			array_unique(
 				array_filter(
 					array_map( 'sanitize_key', $taxonomies ),
@@ -945,8 +935,7 @@ class EventDateQueryAbilities {
 			)
 		);
 		if (
-			'sqlite' === $db_engine
-			|| 'sqlite' === $database_type
+			\DataMachine\Core\Database\BaseRepository::is_sqlite()
 			|| true !== $wpdb->is_mysql
 			|| empty( $taxonomies )
 			|| 'publish' !== ( $input['status'] ?? 'publish' )
@@ -1179,12 +1168,9 @@ class EventDateQueryAbilities {
 	private function buildSelectiveTaxonomyAggregateSql( array $input, string $start_expression, string $end_expression ): string {
 		global $wpdb;
 
-		$db_engine     = defined( 'DB_ENGINE' ) ? strtolower( (string) constant( 'DB_ENGINE' ) ) : '';
-		$database_type = defined( 'DATABASE_TYPE' ) ? strtolower( (string) constant( 'DATABASE_TYPE' ) ) : '';
-		$tax_filters   = is_array( $input['tax_filters'] ?? null ) ? $input['tax_filters'] : array();
+		$tax_filters = is_array( $input['tax_filters'] ?? null ) ? $input['tax_filters'] : array();
 		if (
-			'sqlite' === $db_engine
-			|| 'sqlite' === $database_type
+			\DataMachine\Core\Database\BaseRepository::is_sqlite()
 			|| true !== $wpdb->is_mysql
 			|| 1 !== count( $tax_filters )
 			|| empty( reset( $tax_filters ) )

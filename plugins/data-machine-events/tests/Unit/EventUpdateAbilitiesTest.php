@@ -7,6 +7,8 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+require_once dirname( __DIR__ ) . '/Support/CommittedFixtureCleanup.php';
+
 use DataMachineEvents\Abilities\EventUpdateAbilities;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\Venue_Taxonomy;
@@ -15,16 +17,20 @@ use WP_UnitTestCase;
 
 class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 
+	use \DataMachineEvents\Tests\Support\CommittedFixtureCleanup;
+
 	private EventUpdateAbilities $ability;
 
 	public function setUp(): void {
 		parent::setUp();
+		$this->trackCommittedFixtures();
 
 		$this->registerEventObjects();
 		$this->ability = new EventUpdateAbilities();
 	}
 
 	public function tearDown(): void {
+		$this->deleteCommittedFixtures();
 		remove_all_filters( 'datamachine_events_update_source_event_permission' );
 		remove_all_filters( 'datamachine_events_before_event_update_persistence' );
 		remove_all_actions( 'datamachine_events_after_event_update_persistence' );

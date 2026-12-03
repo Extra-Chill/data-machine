@@ -10,6 +10,8 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+require_once dirname( __DIR__ ) . '/Support/CommittedFixtureCleanup.php';
+
 use WP_UnitTestCase;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use DataMachineEvents\Core\Event_Post_Type;
@@ -19,6 +21,8 @@ use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\Eventbrit
 
 class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 
+	use \DataMachineEvents\Tests\Support\CommittedFixtureCleanup;
+
 	private EventTaxonomyAssigner $assigner;
 
 	public function setUp(): void {
@@ -26,6 +30,7 @@ class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 		global $wpdb;
 		$wpdb->query( 'COMMIT' );
 		$wpdb->query( 'SET autocommit = 1' );
+		$this->trackCommittedFixtures();
 
 		if ( ! post_type_exists( 'data_machine_events' ) ) {
 			Event_Post_Type::register();
@@ -68,6 +73,7 @@ class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 	}
 
 	public function tearDown(): void {
+		$this->deleteCommittedFixtures();
 		global $wpdb;
 		$wpdb->query( 'SET autocommit = 0' );
 		$wpdb->query( 'START TRANSACTION' );
