@@ -14,10 +14,6 @@ namespace DataMachine\Core;
 
 defined( 'ABSPATH' ) || exit;
 
-if ( ! class_exists( RunResultEnvelope::class ) ) {
-	require_once __DIR__ . '/RunResultEnvelope.php';
-}
-
 class RunMetrics {
 
 	public const KEY = 'run_metrics';

@@ -118,6 +118,7 @@ require_once dirname( __DIR__ ) . '/inc/Engine/AI/Directives/DirectivePolicyReso
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/PromptBuilder.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/ToolSchemaNormalizer.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/RequestMetadata.php';
+require_once dirname( __DIR__ ) . '/inc/Engine/AI/WpAiClientCache.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/WpAiClientProviderAdmin.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/RequestBuilder.php';
 

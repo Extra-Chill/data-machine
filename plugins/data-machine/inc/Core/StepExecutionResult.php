@@ -11,14 +11,6 @@ use DataMachine\Core\Steps\StepTypeMetadata;
 
 defined( 'ABSPATH' ) || exit;
 
-if ( ! class_exists( StepResult::class ) ) {
-	require_once __DIR__ . '/StepResult.php';
-}
-
-if ( ! class_exists( StepTypeMetadata::class ) ) {
-	require_once __DIR__ . '/Steps/StepTypeMetadata.php';
-}
-
 /**
  * Normalizes step execution status separately from DataPacket transport.
  */

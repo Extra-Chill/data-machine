@@ -42,8 +42,7 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-// Include organized action classes
-require_once __DIR__ . '/ImportExport.php';
+// Load procedural execution hooks.
 require_once __DIR__ . '/Engine.php';
 
 use DataMachine\Abilities\Engine\DrainJobAbility;

@@ -114,7 +114,6 @@ function datamachine_socials_bootstrap() {
 	} );
 
 	// Register REST API
-	require_once DATAMACHINE_SOCIALS_PATH . 'inc/RestApi.php';
 	\DataMachineSocials\RestApi::register();
 }
 add_action( 'plugins_loaded', 'datamachine_socials_bootstrap', 20 );
@@ -219,7 +218,6 @@ if ( defined( 'WP_CLI' ) ) {
 	foreach ( array( 'datamachine-socials comments', 'datamachine-socials messages', 'datamachine-socials shares', 'datamachine-socials scheduled' ) as $command ) {
 		$command_map = \DataMachineSocials\Cli\CommandRegistry::map();
 		$class       = $command_map[ $command ];
-		require_once \DataMachineSocials\Cli\CommandRegistry::file_for_class( $class );
 		WP_CLI::add_command( $command, $class );
 	}
 }

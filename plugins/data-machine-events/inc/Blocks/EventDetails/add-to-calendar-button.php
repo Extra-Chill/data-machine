@@ -16,10 +16,6 @@
 
 defined( 'ABSPATH' ) || exit;
 
-if ( ! class_exists( '\\DataMachineEvents\\EventActions\\CalendarUrlBuilder' ) ) {
-	require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/EventActions/CalendarUrlBuilder.php';
-}
-
 add_action(
 	'data_machine_events_action_buttons',
 	'data_machine_events_render_add_to_calendar_button',

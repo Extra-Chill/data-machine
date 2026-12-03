@@ -174,6 +174,7 @@ namespace DataMachine\Tests\Smoke {
 }
 
 namespace {
+	require_once __DIR__ . '/../inc/Engine/AI/WpAiClientCache.php';
 	require_once __DIR__ . '/../inc/Engine/AI/WpAiClientProviderAdmin.php';
 
 	use DataMachine\Engine\AI\WpAiClientProviderAdmin;

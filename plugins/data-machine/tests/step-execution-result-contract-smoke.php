@@ -39,6 +39,7 @@ require_once __DIR__ . '/../inc/Core/JobStatus.php';
 require_once __DIR__ . '/../inc/Core/JobArtifactSurfaces.php';
 require_once __DIR__ . '/../inc/Core/StepResult.php';
 require_once __DIR__ . '/../inc/Core/RunResultEnvelope.php';
+require_once __DIR__ . '/../inc/Core/Steps/StepTypeMetadata.php';
 require_once __DIR__ . '/../inc/Core/StepExecutionResult.php';
 
 use AgentsAPI\AI\WP_Agent_Run_Result_Envelope;
