@@ -344,13 +344,12 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 			array( '%s' )
 		);
 		$original_settings = get_option( 'datamachine_settings', array() );
-
-		\DataMachine\Core\PluginSettings::update( array( 'pipeline_ai_concurrency_limit' => 1 ) );
 		update_option(
 			'datamachine_settings',
 			array_merge(
 				$original_settings,
 				array(
+					'pipeline_ai_concurrency_limit' => 1,
 					'mode_models' => array(
 						'pipeline' => array(
 							'provider' => 'fake_provider',
