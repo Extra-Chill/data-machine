@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.108.1] - 2026-12-03
+
+### Fixed
+- isolate committed test fixtures and clear lint errors
+
 ## [0.108.0] - 2026-12-02
 
 ### Added
