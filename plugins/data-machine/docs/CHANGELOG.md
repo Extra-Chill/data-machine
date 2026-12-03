@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.222.1] - 2026-12-03
+
+### Changed
+- pass system first-run anchors through the Agents API routine contract
+
 ## [0.222.0] - 2026-12-02
 
 ### Changed
