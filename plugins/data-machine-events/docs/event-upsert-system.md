@@ -136,8 +136,7 @@ An event is human-owned when:
    `_datamachine_submitter_email`, `_datamachine_submitter_name`), unless
    `_datamachine_event_ownership` is `import`.
 
-The `datamachine_events_is_human_owned_event( bool $owned, int $post_id )`
-filter has the final say. Public helpers:
+Public helpers:
 `data_machine_events_is_human_owned_event()` and
 `data_machine_events_mark_event_human_owned()`.
 

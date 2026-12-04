@@ -110,11 +110,11 @@ namespace {
 	// --- Missing config names the option and never touches HTTP -----------
 	$GLOBALS['options_store'] = array();
 	$result = CloudflareTurnstileAbilities::list_widgets();
-	$assert( is_wp_error( $result ) && 'cloudflare_not_configured' === $result->get_error_code() && str_contains( $result->get_error_message(), 'datamachine_cloudflare_config' ), 'missing config names the option in the error message' );
+	$assert( is_wp_error( $result ) && 'cloudflare_not_configured' === $result->get_error_code() && str_contains( $result->get_error_message(), CloudflareTurnstileAbilities::CONFIG_OPTION ), 'missing config names the option in the error message' );
 	$assert( empty( HttpClient::$calls ), 'missing config never calls the HTTP layer' );
 
 	// Configure for every remaining scenario.
-	$GLOBALS['options_store']['datamachine_cloudflare_config'] = array(
+	$GLOBALS['options_store'][ CloudflareTurnstileAbilities::CONFIG_OPTION ] = array(
 		'api_token'  => 'secret-token',
 		'account_id' => 'acct123',
 	);

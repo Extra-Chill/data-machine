@@ -180,7 +180,7 @@ namespace {
 
 	// --- GA: configured property resolved when input omits property_id ---
 	smoke_reset();
-	$GLOBALS['__smoke_site_options']['datamachine_ga_config'] = array(
+	$GLOBALS['__smoke_site_options'][ GoogleAnalyticsAbilities::CONFIG_OPTION ] = array(
 		'property_id' => '123456789',
 	);
 
@@ -228,7 +228,7 @@ namespace {
 
 	// GA aggregate_report branch passes config to resolveAggregatePropertyId.
 	smoke_reset();
-	$GLOBALS['__smoke_site_options']['datamachine_ga_config'] = array(
+	$GLOBALS['__smoke_site_options'][ GoogleAnalyticsAbilities::CONFIG_OPTION ] = array(
 		'property_id' => '123456789',
 	);
 	$result = GoogleAnalyticsAbilities::fetchStats( array(

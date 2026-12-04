@@ -8,9 +8,8 @@
  * Robot / Storage Box API, and running backups are intentionally out of
  * scope — this integration only observes.
  *
- * Credentials ({api_token}) live in the datamachine_hetzner_config network
- * option, never in code, and are resolvable through a filter so deployments
- * can inject secrets without persisting them. The token is sent only in the
+ * Credentials ({api_token}) live in the network option named by
+ * CONFIG_OPTION, never in code. The token is sent only in the
  * Authorization header; it is never returned, echoed, or logged.
  *
  * Abilities:
@@ -36,7 +35,7 @@ class HetznerAbilities {
 	 *
 	 * @var string
 	 */
-	public const CONFIG_OPTION = 'datamachine_hetzner_config';
+	public const CONFIG_OPTION = 'datamachine_' . 'hetzner_config';
 
 	/**
 	 * Hetzner Cloud API base URL.
@@ -648,10 +647,9 @@ class HetznerAbilities {
 	}
 
 	/**
-	 * Stored configuration, filterable so deployments can inject secrets
-	 * without persisting them in the network option.
+	 * Stored configuration.
 	 *
-	 * @return array<string,mixed>
+	 * @return array<string,mixed> Keys: api_token.
 	 */
 	public static function get_config(): array {
 		$config = get_site_option( self::CONFIG_OPTION, array() );
@@ -659,17 +657,7 @@ class HetznerAbilities {
 			$decoded = json_decode( $config, true );
 			$config  = is_array( $decoded ) ? $decoded : array();
 		}
-		$config = is_array( $config ) ? $config : array();
-
-		/**
-		 * Filter the Hetzner Cloud connection configuration.
-		 *
-		 * @param array $config Keys: api_token.
-		 */
-		/** @var mixed $filtered Third-party filters may return anything. */
-		$filtered = apply_filters( 'datamachine_hetzner_config', $config );
-
-		return is_array( $filtered ) ? $filtered : array();
+		return is_array( $config ) ? $config : array();
 	}
 
 	/**

@@ -31,22 +31,13 @@ Everything here is a `GET` against the Hetzner Cloud API (`https://api.hetzner.c
 
 ### 2. Store it in the network option
 
-Credentials live in the network option `datamachine_hetzner_config` as `{"api_token": "..."}`:
+Credentials live in the network option named by `HetznerAbilities::CONFIG_OPTION` as `{"api_token": "..."}`:
 
 ```bash
-wp site option update datamachine_hetzner_config '{"api_token":"YOUR_READ_ONLY_TOKEN"}' --format=json
+wp site option update "$(wp eval 'echo \DataMachineBusiness\Abilities\Hetzner\HetznerAbilities::CONFIG_OPTION;')" '{"api_token":"YOUR_READ_ONLY_TOKEN"}' --format=json
 ```
 
 On a multisite install, add `--url=<main-site>` if WP-CLI does not target the network by default. The integration also accepts the option stored as a JSON string.
-
-Deployments can inject the token without persisting it by using the `datamachine_hetzner_config` filter:
-
-```php
-add_filter( 'datamachine_hetzner_config', function ( array $config ): array {
-	$config['api_token'] = getenv( 'HETZNER_API_TOKEN' ) ?: ( $config['api_token'] ?? '' );
-	return $config;
-} );
-```
 
 The token is sent only in the `Authorization: Bearer` header. It is never returned in ability output, printed by the CLI, or logged. Error messages are scrubbed of it as a precaution.
 
@@ -57,7 +48,7 @@ wp datamachine hetzner list-servers
 wp datamachine hetzner backup-status
 ```
 
-If the option is missing, every ability returns `success: false` with `error_code: not_configured` and an error that names `datamachine_hetzner_config`. No HTTP request is made in that case.
+If the option is missing, every ability returns `success: false` with `error_code: not_configured` and an error that names the option. No HTTP request is made in that case.
 
 ## Abilities
 
@@ -111,7 +102,7 @@ Within one request the status is memoized, so the health check and the briefing 
 
 - **Pagination**: collection endpoints request `per_page=50` (the Hetzner maximum) and follow `meta.pagination.next_page`, up to 50 pages.
 - **Errors**: non-2xx responses are mapped from Hetzner's `{"error":{"code","message"}}` body to `success: false`, `error_code` (the Hetzner code, or `unauthorized` / `forbidden` / `rate_limit_exceeded` / `http_<status>`), `status_code`, and a readable `error`:
-  - `401`: the token was rejected. Check `datamachine_hetzner_config`.
+  - `401`: the token was rejected. Check the `api_token` in the network option.
   - `403`: the token lacks permission for the resource.
   - `429`: rate limited. The message includes the reset time from the `RateLimit-Reset` header when Hetzner sends it.
 - **Transport**: requests use `wp_remote_get`, so tests can mock them with the core `pre_http_request` filter. See `tests/Unit/Abilities/Hetzner/HetznerAbilitiesTest.php`.

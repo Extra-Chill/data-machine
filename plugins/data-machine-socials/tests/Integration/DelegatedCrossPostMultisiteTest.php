@@ -5,6 +5,8 @@
  * @package DataMachineSocials\Tests\Integration
  */
 
+use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Core\PluginSettings;
 use DataMachineSocials\Operations\DelegatedCrossPostAction;
 use DataMachineSocials\Publisher;
 use DataMachineSocials\Tracking\SocialShareTracker;
@@ -106,10 +108,13 @@ final class DelegatedCrossPostMultisiteTest extends WP_UnitTestCase {
 			$this->assertIsArray( $validated );
 			$this->assertSame( $this->post_id, $this->authorized_inputs[0]['post_id'] );
 			$this->assertSame( $this->canonical_site_id, $this->authorized_inputs[0]['post_site_id'] );
-			$owner = static fn(): array => array( 'user_id' => 1, 'agent_id' => 1 );
-			add_filter( 'datamachine_socials_delegated_cross_post_execution_owner', $owner );
+			( new Agents() )->create_if_missing( 'socials-multisite-owner', 'Socials Multisite Owner', 1 );
+			PluginSettings::clearCache();
+			PluginSettings::update( array( 'system_agent_slug' => 'socials-multisite-owner' ) );
 			$prepared = DelegatedCrossPostAction::prepare( $normalized, array( 'operation_ref' => $operation_ref ) );
-			remove_filter( 'datamachine_socials_delegated_cross_post_execution_owner', $owner );
+			delete_option( 'datamachine_settings' );
+			PluginSettings::clearCache();
+			$this->assertIsArray( $prepared );
 			$params = $prepared['workflow']['steps'][0]['flow_step_settings']['params'];
 			$this->assertSame( $this->post_id, $params['post_id'] );
 			$this->assertSame( $normalized['attribution_post'], $params['attribution_post'] );

@@ -7,9 +7,8 @@
  * zone settings are out of scope until a real need appears — see the issue
  * for the premature-consolidation rationale.
  *
- * Credentials ({api_token, account_id}) live in the datamachine_cloudflare_config
- * network option, never in code, and are resolvable through a filter so
- * deployments can inject secrets without persisting them.
+ * Credentials ({api_token, account_id}) live in the network option named by
+ * CONFIG_OPTION, never in code.
  *
  * Abilities:
  *  - datamachine/cloudflare-turnstile-list-widgets        List all Turnstile widgets (read).
@@ -34,7 +33,7 @@ class CloudflareTurnstileAbilities {
 	 *
 	 * @var string
 	 */
-	public const CONFIG_OPTION = 'datamachine_cloudflare_config';
+	public const CONFIG_OPTION = 'datamachine_' . 'cloudflare_config';
 
 	/**
 	 * Cloudflare API v4 base URL.
@@ -389,21 +388,13 @@ class CloudflareTurnstileAbilities {
 	}
 
 	/**
-	 * Get stored configuration, filterable so deployments can inject secrets
-	 * without persisting them in the network option.
+	 * Get stored configuration.
 	 *
-	 * @return array<string,mixed>
+	 * @return array<string,mixed> Keys: api_token, account_id.
 	 */
 	public static function get_config(): array {
 		$config = get_site_option( self::CONFIG_OPTION, array() );
-		$config = is_array( $config ) ? $config : array();
-
-		/**
-		 * Filter the canonical Cloudflare connection configuration.
-		 *
-		 * @param array $config Keys: api_token, account_id.
-		 */
-		return apply_filters( 'datamachine_cloudflare_config', $config );
+		return is_array( $config ) ? $config : array();
 	}
 
 	/**

@@ -19,14 +19,14 @@ A Cloudflare provider, starting with Turnstile widget read + hostname management
 
 - Purpose: authenticates requests to the Cloudflare API (`api.cloudflare.com/client/v4`)
 - Source: Cloudflare dashboard -> My Profile -> API Tokens -> Create Token, scoped to **Account -> Turnstile -> Edit** (least privilege for this integration)
-- Storage: network option `datamachine_cloudflare_config`
+- Storage: the network option named by `CloudflareTurnstileAbilities::CONFIG_OPTION`
 
 The token is never logged, echoed, or committed. This is a network option (`get_site_option`/`update_site_option`), not a per-site option, so WP-CLI's built-in `wp option` command (which targets `wp_options`) does not apply — set it with `wp eval`:
 
 ```bash
 wp eval '
 update_site_option(
-    "datamachine_cloudflare_config",
+    \DataMachineBusiness\Abilities\Cloudflare\CloudflareTurnstileAbilities::CONFIG_OPTION,
     array(
         "api_token"  => "your-cloudflare-api-token",
         "account_id" => "your-cloudflare-account-id",
@@ -35,17 +35,7 @@ update_site_option(
 '
 ```
 
-Deployments may also inject configuration through the `datamachine_cloudflare_config` filter instead of persisting it in the option:
-
-```php
-add_filter( 'datamachine_cloudflare_config', function ( array $config ): array {
-    $config['api_token']  = getenv( 'CLOUDFLARE_API_TOKEN' );
-    $config['account_id'] = getenv( 'CLOUDFLARE_ACCOUNT_ID' );
-    return $config;
-} );
-```
-
-Missing configuration returns a clear error naming the option: `Cloudflare is not configured. Set the "datamachine_cloudflare_config" network option with api_token and account_id.`
+Missing configuration returns a clear error naming the option: `Cloudflare is not configured. Set the "<option>" network option with api_token and account_id.`
 
 ## Actions
 
@@ -124,7 +114,7 @@ array(
 
 ## Error Messages
 
-- Missing config: `Cloudflare is not configured. Set the "datamachine_cloudflare_config" network option with api_token and account_id.`
+- Missing config: `Cloudflare is not configured. Set the "<option>" network option with api_token and account_id.` (`<option>` is `CloudflareTurnstileAbilities::CONFIG_OPTION`.)
 - Invalid hostname: `Invalid hostname "https://example.com". Hostnames must not include a scheme, path, or wildcard.`
 - Cloudflare API error: the response's `errors[]` messages, joined and surfaced directly (e.g. `Invalid request headers (code 6003)`).
 - Unparseable response: `Cloudflare API returned an unparseable response.`

@@ -3,7 +3,7 @@
  * Smoke coverage for the single canonical Sendy configuration.
  *
  * Every Sendy ability, including subscribe and metrics, resolves
- * datamachine_sendy_config. Callers cannot supply or override credentials.
+ * SendyAbilities::CONFIG_OPTION. Callers cannot supply or override credentials.
  *
  * Run with: php tests/sendy-canonical-config-smoke.php
  */
@@ -156,7 +156,7 @@ namespace {
 	// ── No canonical config: explicit errors ──
 	$absent = $abilities->execute_subscribe( array( 'list_id' => 'L1', 'email' => 'fan@example.com' ) );
 	assert_config( is_wp_error( $absent ) && 'sendy_provider_unavailable' === $absent->get_error_code(), 'subscribe without config is explicit' );
-	assert_config( false !== strpos( $absent->get_error_message(), 'datamachine_sendy_config' ), 'error names the option to set' );
+	assert_config( false !== strpos( $absent->get_error_message(), SendyAbilities::CONFIG_OPTION ), 'error names the option to set' );
 
 	// ── DB-only canonical config (the production state that broke push) ──
 	$site_options[ SendyAbilities::CONFIG_OPTION ] = array(
@@ -164,7 +164,7 @@ namespace {
 	);
 	$db_only = $abilities->execute_subscribe( array( 'list_id' => 'L1', 'email' => 'fan@example.com' ) );
 	assert_config( is_wp_error( $db_only ) && 'sendy_config_incomplete' === $db_only->get_error_code(), 'subscribe with db-only config reports missing API fields' );
-	assert_config( false !== strpos( $db_only->get_error_message(), 'datamachine_sendy_config' ), 'incomplete error names the option' );
+	assert_config( false !== strpos( $db_only->get_error_message(), SendyAbilities::CONFIG_OPTION ), 'incomplete error names the option' );
 	$api_metrics = $abilities->execute_metrics( array( 'metric' => 'subscribers', 'source' => 'api' ) );
 	assert_config( is_wp_error( $api_metrics ) && 'sendy_config_incomplete' === $api_metrics->get_error_code(), 'api-sourced metrics need API fields' );
 	assert_config( array() === $http_calls, 'incomplete config makes no HTTP calls' );

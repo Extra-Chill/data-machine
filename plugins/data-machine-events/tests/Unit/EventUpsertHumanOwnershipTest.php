@@ -29,7 +29,6 @@ class EventUpsertHumanOwnershipTest extends EventUpsertTestCase {
 	}
 
 	public function tearDown(): void {
-		remove_all_filters( 'datamachine_events_is_human_owned_event' );
 		if ( $this->log_listener ) {
 			remove_action( 'datamachine_log', $this->log_listener, 10 );
 		}
@@ -292,31 +291,6 @@ class EventUpsertHumanOwnershipTest extends EventUpsertTestCase {
 
 		$this->assertSame( $post_id, $result['data']['post_id'] );
 		$this->assertSame( 'Editor Retitled Show', get_post_field( 'post_title', $post_id ) );
-	}
-
-	/** Acceptance 4: the filter can mark an event human-owned. */
-	public function test_filter_marks_event_human_owned(): void {
-		list( $post_id, $parameters ) = $this->createImportedEvent();
-		$this->assertFalse( EventOwnership::isHumanOwned( $post_id ) );
-
-		add_filter(
-			'datamachine_events_is_human_owned_event',
-			static fn( bool $owned, int $id ): bool => $owned || $id === $post_id,
-			10,
-			2
-		);
-		$this->assertTrue( EventOwnership::isHumanOwned( $post_id ) );
-		$this->assertTrue( data_machine_events_is_human_owned_event( $post_id ) );
-
-		$original                  = (string) get_post_field( 'post_title', $post_id );
-		$parameters['description'] = 'Filtered scrape copy.';
-		$result                    = $this->invoke_upsert( $parameters );
-
-		$this->assertSame( $post_id, $result['data']['post_id'] );
-		$this->assertTrue( $result['data']['fill_only'] );
-		$this->assertSame( 'no_change', $result['data']['action'] );
-		$this->assertSame( $original, get_post_field( 'post_title', $post_id ) );
-		$this->assertStringNotContainsString( 'Filtered scrape copy.', (string) get_post_field( 'post_content', $post_id ) );
 	}
 
 	/** Acceptance 5: re-running the same import does not create a duplicate. */

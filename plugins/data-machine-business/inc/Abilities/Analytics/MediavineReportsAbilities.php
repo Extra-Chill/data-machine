@@ -459,7 +459,7 @@ class MediavineReportsAbilities {
 		$requested_site_id = self::resolve_site_id( $input, $config );
 
 		if ( '' === $requested_site_id ) {
-			return new \WP_Error( 'mediavine_site_id_required', 'A Mediavine site id is required. Pass the "site_id" input, set site_id in the datamachine_mediavine_config option, or register a default via the datamachine_mediavine_default_site_id filter.', array( 'status' => 400 ) );
+			return new \WP_Error( 'mediavine_site_id_required', 'A Mediavine site id is required. Pass the "site_id" input or set site_id in the datamachine_mediavine_config option.', array( 'status' => 400 ) );
 		}
 
 		$site_id = self::normalizeReportSiteId( $requested_site_id );
@@ -927,7 +927,7 @@ class MediavineReportsAbilities {
 	 *
 	 * @param string $action            Ability action (pages|summary|backfill).
 	 * @param string $operation         GraphQL operation name.
-	 * @param string $requested_site_id Original site id supplied by input, config, or filter.
+	 * @param string $requested_site_id Original site id supplied by input or config.
 	 * @param string $relay_site_id     Normalized Relay global site id used in the request.
 	 * @param string $start_date        Requested window start (Y-m-d).
 	 * @param string $end_date          Requested window end (Y-m-d).
@@ -1799,10 +1799,9 @@ class MediavineReportsAbilities {
 	 * Resolve the Mediavine site id to query.
 	 *
 	 * Resolution order: explicit input -> the configured `site_id` in the
-	 * datamachine_mediavine_config option -> the
-	 * `datamachine_mediavine_default_site_id` filter -> empty. This generic
-	 * layer ships with no site id baked in; when nothing resolves, the caller
-	 * must require the input.
+	 * datamachine_mediavine_config option -> empty. This generic layer ships
+	 * with no site id baked in; when nothing resolves, the caller must require
+	 * the input.
 	 *
 	 * @param array $input  Ability input.
 	 * @param array $config Stored Mediavine config.
@@ -1813,20 +1812,7 @@ class MediavineReportsAbilities {
 			return sanitize_text_field( $input['site_id'] );
 		}
 
-		if ( ! empty( $config['site_id'] ) ) {
-			return (string) $config['site_id'];
-		}
-
-		/**
-		 * Filter the default Mediavine site id.
-		 *
-		 * Generic Data Machine layers ship with no site id baked in. A consumer
-		 * plugin registers its own Mediavine site id here so the revenue
-		 * abilities can run without an explicit `site_id` input on every call.
-		 *
-		 * @param string $site_id Default Mediavine site id. Empty string by default.
-		 */
-		return sanitize_text_field( (string) apply_filters( 'datamachine_mediavine_default_site_id', '' ) );
+		return ! empty( $config['site_id'] ) ? (string) $config['site_id'] : '';
 	}
 
 	/**

@@ -10,6 +10,7 @@ use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\DelegatedOperations\DelegatedOperationRegistry;
 use DataMachine\Core\DelegatedOperations\DelegatedOperationService;
 use DataMachine\Core\EngineData;
+use DataMachine\Core\PluginSettings;
 use DataMachine\Core\Steps\SystemTask\SystemTaskStep;
 use DataMachineSocials\Operations\DelegatedCrossPostAction;
 use DataMachineSocials\Tracking\SocialShareTracker;
@@ -39,12 +40,13 @@ final class DelegatedCrossPostIntegrationTest extends WP_UnitTestCase {
 			)
 		);
 		add_filter( 'datamachine_socials_delegated_cross_post_authorized', array( $this, 'authorize' ), 10, 2 );
-		add_filter( 'datamachine_socials_delegated_cross_post_execution_owner', array( $this, 'owner' ) );
+		PluginSettings::update( array( 'system_agent_slug' => 'socials-delegated-owner-' . $this->owner ) );
 	}
 
 	public function tear_down(): void {
 		remove_filter( 'datamachine_socials_delegated_cross_post_authorized', array( $this, 'authorize' ), 10 );
-		remove_filter( 'datamachine_socials_delegated_cross_post_execution_owner', array( $this, 'owner' ) );
+		delete_option( 'datamachine_settings' );
+		PluginSettings::clearCache();
 		wp_set_current_user( 0 );
 		parent::tear_down();
 	}
@@ -56,10 +58,6 @@ final class DelegatedCrossPostIntegrationTest extends WP_UnitTestCase {
 			'actor' => $context['actor'] ?? array(),
 		);
 		return $this->authority && in_array( (int) ( $context['actor']['user_id'] ?? 0 ), array( $this->first_actor, $this->second_actor ), true );
-	}
-
-	public function owner(): array {
-		return array( 'user_id' => $this->owner, 'agent_id' => $this->agent );
 	}
 
 	public function test_real_registry_service_and_cancelled_projection(): void {

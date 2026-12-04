@@ -9,6 +9,7 @@ use DataMachine\Core\Bootstrap\ActivationServiceProvider;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\DelegatedOperations\DelegatedOperationService;
+use DataMachine\Core\PluginSettings;
 use DataMachine\Core\Steps\SystemTask\SystemTaskStep;
 use DataMachineSocials\Abilities\SocialPublishAbility;
 use DataMachineSocials\Operations\DelegatedCrossPostAction;
@@ -42,7 +43,7 @@ final class DelegatedCrossPostRetryTest extends WP_UnitTestCase {
 		\DataMachine\Engine\Tasks\TaskRegistry::reset();
 		$actor         = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		$owner         = self::factory()->user->create( array( 'role' => 'subscriber' ) );
-		$agent         = ( new Agents() )->create_if_missing( 'socials-retry-owner', 'Socials Retry Owner', $owner );
+		( new Agents() )->create_if_missing( 'socials-retry-owner', 'Socials Retry Owner', $owner );
 		$post_id       = self::factory()->post->create( array( 'post_status' => 'publish' ) );
 		$attachment_id = self::factory()->attachment->create_object(
 			array(
@@ -52,9 +53,8 @@ final class DelegatedCrossPostRetryTest extends WP_UnitTestCase {
 			)
 		);
 		$authorize     = static fn( bool $authorized, array $context ): bool => $actor === (int) ( $context['actor']['user_id'] ?? 0 );
-		$execution_owner = static fn(): array => array( 'user_id' => $owner, 'agent_id' => $agent );
 		add_filter( 'datamachine_socials_delegated_cross_post_authorized', $authorize, 10, 2 );
-		add_filter( 'datamachine_socials_delegated_cross_post_execution_owner', $execution_owner );
+		PluginSettings::update( array( 'system_agent_slug' => 'socials-retry-owner' ) );
 		wp_set_current_user( $actor );
 
 		try {
@@ -130,7 +130,8 @@ final class DelegatedCrossPostRetryTest extends WP_UnitTestCase {
 			$this->assertSame( array(), $delivered['delivery']['errors'] );
 		} finally {
 			remove_filter( 'datamachine_socials_delegated_cross_post_authorized', $authorize, 10 );
-			remove_filter( 'datamachine_socials_delegated_cross_post_execution_owner', $execution_owner );
+			delete_option( 'datamachine_settings' );
+			PluginSettings::clearCache();
 			wp_set_current_user( 0 );
 		}
 	}

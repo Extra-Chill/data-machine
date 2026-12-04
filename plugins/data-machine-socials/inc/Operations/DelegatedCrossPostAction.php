@@ -205,18 +205,7 @@ final class DelegatedCrossPostAction {
 			? datamachine_resolve_system_agent_context()
 			: array();
 
-		/*
-		 * Filter the trusted, stable execution owner registered for this action.
-		 *
-		 * @param array $owner   Data Machine user and agent identity.
-		 * @param array $input   Normalized owner input.
-		 * @param array $context Delegated operation context.
-		 */
-		/* @var mixed $filtered_owner Owner filters must remain runtime-validated. */
-		$filtered_owner = apply_filters( 'datamachine_socials_delegated_cross_post_execution_owner', $owner, $input, $context );
-		$owner          = $filtered_owner;
-
-		if ( ! is_array( $owner ) || empty( $owner['user_id'] ) || empty( $owner['agent_id'] ) ) {
+		if ( empty( $owner['user_id'] ) || empty( $owner['agent_id'] ) ) {
 			return self::error( 'social_cross_post_owner_unavailable', 'The stable Socials execution owner is unavailable.' );
 		}
 
