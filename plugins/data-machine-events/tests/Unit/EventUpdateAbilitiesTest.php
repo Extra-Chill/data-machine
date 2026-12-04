@@ -11,6 +11,7 @@ require_once dirname( __DIR__ ) . '/Support/CommittedFixtureCleanup.php';
 
 use DataMachineEvents\Abilities\EventUpdateAbilities;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventSchemaProvider;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use WP_Error;
 use WP_UnitTestCase;
@@ -161,6 +162,106 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 			$this->assertSame( 'failed', $result['results'][0]['status'] );
 			$this->assertSame( $before, get_post( $event )->post_content );
 		}
+	}
+
+	public function test_public_schema_exposes_every_updatable_field(): void {
+		$ability = wp_get_ability( 'data-machine-events/update-event' );
+		$this->assertNotNull( $ability );
+		$properties = $ability->get_input_schema()['properties'];
+
+		$updatable = ( new \ReflectionClassConstant( EventUpdateAbilities::class, 'UPDATABLE_FIELDS' ) )->getValue();
+		foreach ( $updatable as $field ) {
+			$this->assertArrayHasKey( $field, $properties, "update-event input schema is missing UPDATABLE_FIELDS entry {$field}" );
+		}
+
+		$this->assertSame( EventSchemaProvider::OFFER_AVAILABILITY, $properties['offerAvailability']['enum'] );
+		foreach ( array( 'InStock', 'SoldOut', 'PreOrder', 'LimitedAvailability' ) as $value ) {
+			$this->assertContains( $value, $properties['offerAvailability']['enum'] );
+		}
+		$this->assertSame( EventSchemaProvider::ORGANIZER_TYPES, $properties['organizerType']['enum'] );
+	}
+
+	public function test_offer_availability_update_is_applied(): void {
+		$event  = $this->makeEvent();
+		$result = $this->ability->executeUpdateEvent(
+			array(
+				'event'             => $event,
+				'offerAvailability' => 'SoldOut',
+				'price'             => '$25',
+			)
+		);
+
+		$this->assertSame( 'updated', $result['results'][0]['status'] );
+		$this->assertContains( 'offerAvailability', $result['results'][0]['updated_fields'] );
+		$this->assertSame( array(), $result['results'][0]['warnings'] );
+		$attrs = parse_blocks( get_post_field( 'post_content', $event ) )[0]['attrs'];
+		$this->assertSame( 'SoldOut', $attrs['offerAvailability'] );
+		$this->assertSame( '$25', $attrs['price'] );
+	}
+
+	public function test_ignored_fields_produce_warnings_for_single_and_batch(): void {
+		$event  = $this->makeEvent();
+		$result = $this->ability->executeUpdateEvent(
+			array(
+				'event'             => $event,
+				'price'             => '$30',
+				'foo'               => 'bar',
+				'offerAvailability' => 'Gone',
+			)
+		);
+
+		$item = $result['results'][0];
+		$this->assertSame( 'updated', $item['status'] );
+		$this->assertSame( array( 'price' ), $item['updated_fields'] );
+		$this->assertContains( 'Ignored unknown field "foo"', $item['warnings'] );
+		$this->assertWarningMatches( '/^Ignored invalid offerAvailability value "Gone"/', $item['warnings'] );
+		$this->assertArrayNotHasKey( 'offerAvailability', parse_blocks( get_post_field( 'post_content', $event ) )[0]['attrs'] );
+
+		// Batch input: per-item unknown keys and invalid enums, plus top-level keys beside `events`.
+		$second = $this->makeEvent();
+		$result = $this->ability->executeUpdateEvent(
+			array(
+				'price'  => '$99',
+				'events' => array(
+					array(
+						'event'         => $second,
+						'eventStatus'   => 'EventMaybe',
+						'performerType' => 'Robot',
+						'bogus'         => 1,
+					),
+				),
+			)
+		);
+
+		$item = $result['results'][0];
+		$this->assertSame( 'no_change', $item['status'] );
+		$this->assertContains( 'Ignored unknown field "bogus"', $item['warnings'] );
+		$this->assertWarningMatches( '/^Ignored invalid eventStatus value "EventMaybe"/', $item['warnings'] );
+		$this->assertWarningMatches( '/^Ignored invalid performerType value "Robot"/', $item['warnings'] );
+		$this->assertWarningMatches( '/^Ignored top-level field "price"/', $item['warnings'] );
+	}
+
+	public function test_source_update_rejects_invalid_offer_availability(): void {
+		add_filter( 'datamachine_events_update_source_event_permission', '__return_true' );
+		$event_id = $this->makeSourceEvent();
+
+		$result = $this->ability->executeUpdateSourceEvent( $this->sourceInput( $event_id, array( 'offerAvailability' => 'Gone' ) ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'source_event_update_input_invalid', $result->get_error_code() );
+
+		$result = $this->ability->executeUpdateSourceEvent( $this->sourceInput( $event_id, array( 'offerAvailability' => 'SoldOut' ) ) );
+		$this->assertIsArray( $result );
+		$this->assertSame( array( 'offerAvailability' ), $result['updated_fields'] );
+	}
+
+	private function assertWarningMatches( string $pattern, array $warnings ): void {
+		foreach ( $warnings as $warning ) {
+			if ( preg_match( $pattern, (string) $warning ) ) {
+				$this->addToAssertionCount( 1 );
+				return;
+			}
+		}
+		$this->fail( "No warning matched {$pattern}. Warnings: " . implode( ' | ', $warnings ) );
 	}
 
 	public function test_listing_fields_require_event_edit_permission(): void {

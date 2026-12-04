@@ -47,6 +47,20 @@ class EventUpdateAbilities {
 		'eventType',
 	);
 
+	/**
+	 * Non-attribute keys `update-event` applies alongside UPDATABLE_FIELDS.
+	 * Any other input key is ignored and reported as a per-event warning.
+	 */
+	private const STRUCTURAL_FIELDS = array(
+		'event',
+		'venue',
+		'description',
+		'gallery',
+		'title',
+		'featuredImage',
+		'artists',
+	);
+
 	private static bool $registered = false;
 
 	/** @var array|null Active source-owned transaction context. */
@@ -73,24 +87,24 @@ class EventUpdateAbilities {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
-							'event'           => array(
+							'event'             => array(
 								'type'        => 'integer',
 								'description' => 'Single event post ID to update',
 							),
-							'events'          => array(
+							'events'            => array(
 								'type'        => 'array',
 								'description' => 'Array of event updates. Each item must have "event" (post ID) plus fields to update.',
 							),
-							'title'           => array(
+							'title'             => array(
 								'type'        => 'string',
 								'description' => 'New event post title',
 							),
-							'featuredImage'   => array(
+							'featuredImage'     => array(
 								'type'        => 'integer',
 								'minimum'     => 1,
 								'description' => 'Existing readable image attachment ID to use as the featured image',
 							),
-							'artists'         => array(
+							'artists'           => array(
 								'type'        => 'array',
 								'items'       => array(
 									'type'    => 'integer',
@@ -98,31 +112,31 @@ class EventUpdateAbilities {
 								),
 								'description' => 'Existing artist term IDs, replacing all assigned artists; an empty array clears them',
 							),
-							'startDate'       => array(
+							'startDate'         => array(
 								'type'        => 'string',
 								'description' => 'Start date (any parseable format, normalized to YYYY-MM-DD)',
 							),
-							'startTime'       => array(
+							'startTime'         => array(
 								'type'        => 'string',
 								'description' => 'Start time (any parseable format like "8pm", "20:00", normalized to HH:MM)',
 							),
-							'endDate'         => array(
+							'endDate'           => array(
 								'type'        => 'string',
 								'description' => 'End date (any parseable format, normalized to YYYY-MM-DD)',
 							),
-							'endTime'         => array(
+							'endTime'           => array(
 								'type'        => 'string',
 								'description' => 'End time (any parseable format, normalized to HH:MM)',
 							),
-							'venue'           => array(
+							'venue'             => array(
 								'type'        => 'integer',
 								'description' => 'Existing venue term ID to assign',
 							),
-							'description'     => array(
+							'description'       => array(
 								'type'        => 'string',
 								'description' => 'Event description (HTML allowed)',
 							),
-							'gallery'         => array(
+							'gallery'           => array(
 								'type'        => 'array',
 								'items'       => array(
 									'type'    => 'integer',
@@ -130,34 +144,64 @@ class EventUpdateAbilities {
 								),
 								'description' => 'Image attachment IDs rendered as a 2-column core/gallery after the description; replaces any existing gallery, an empty array removes it',
 							),
-							'price'           => array(
+							'price'             => array(
 								'type'        => 'string',
 								'description' => 'Ticket price (e.g., "$25" or "$20 adv / $25 door")',
 							),
-							'ticketUrl'       => array(
+							'priceCurrency'     => array(
+								'type'        => 'string',
+								'description' => 'ISO 4217 currency code for the price (e.g., USD, EUR, GBP)',
+							),
+							'ticketUrl'         => array(
 								'type'        => 'string',
 								'description' => 'URL to purchase tickets',
 							),
-							'performer'       => array(
+							'offerAvailability' => array(
+								'type'        => 'string',
+								'enum'        => EventSchemaProvider::OFFER_AVAILABILITY,
+								'description' => 'Ticket availability (schema.org ItemAvailability), e.g. InStock, SoldOut, PreOrder, LimitedAvailability',
+							),
+							'validFrom'         => array(
+								'type'        => 'string',
+								'description' => 'Date and time tickets go on sale (ISO-8601 date-time); empty string clears it',
+							),
+							'performer'         => array(
 								'type'        => 'string',
 								'description' => 'Performer name',
 							),
-							'performerType'   => array(
+							'performerType'     => array(
 								'type'        => 'string',
-								'enum'        => array( 'Person', 'PerformingGroup', 'MusicGroup' ),
+								'enum'        => EventSchemaProvider::PERFORMER_TYPES,
 								'description' => 'Performer type: Person, PerformingGroup, or MusicGroup',
 							),
-							'eventStatus'     => array(
+							'organizer'         => array(
 								'type'        => 'string',
-								'enum'        => array( 'EventScheduled', 'EventPostponed', 'EventCancelled', 'EventRescheduled' ),
+								'description' => 'Event organizer or promoter name',
+							),
+							'organizerType'     => array(
+								'type'        => 'string',
+								'enum'        => EventSchemaProvider::ORGANIZER_TYPES,
+								'description' => 'Organizer type: Person or Organization',
+							),
+							'organizerUrl'      => array(
+								'type'        => 'string',
+								'description' => 'Website URL of the event organizer',
+							),
+							'eventStatus'       => array(
+								'type'        => 'string',
+								'enum'        => EventSchemaProvider::EVENT_STATUSES,
 								'description' => 'Event status',
 							),
-							'eventType'       => array(
+							'previousStartDate' => array(
+								'type'        => 'string',
+								'description' => 'Original start date of a postponed or rescheduled event (any parseable format, normalized to YYYY-MM-DD)',
+							),
+							'eventType'         => array(
 								'type'        => 'string',
 								'enum'        => Event_Type_Taxonomy::get_vocabulary_names(),
 								'description' => 'Event format. Choose one of the allowed values; never invent a value.',
 							),
-							'occurrenceDates' => array(
+							'occurrenceDates'   => array(
 								'type'        => 'array',
 								'items'       => array( 'type' => 'string' ),
 								'description' => 'Array of specific dates (YYYY-MM-DD) when the event occurs',
@@ -167,7 +211,7 @@ class EventUpdateAbilities {
 					'output_schema'       => array(
 						'type'       => 'object',
 						'properties' => array(
-							'results' => array(
+							'results'           => array(
 								'type'  => 'array',
 								'items' => array(
 									'type'       => 'object',
@@ -355,8 +399,26 @@ class EventUpdateAbilities {
 		$updated_count = 0;
 		$failed_count  = 0;
 
+		// In batch mode only `events` is read at the top level; anything else
+		// sent alongside it is ignored for every event (#4262).
+		$batch_warnings = array();
+		if ( $this->isBatchInput( $input ) ) {
+			foreach ( array_keys( $input ) as $key ) {
+				if ( 'events' !== $key ) {
+					$batch_warnings[] = sprintf( 'Ignored top-level field "%s" because "events" batch input was provided; set it on each event instead', $key );
+				}
+			}
+		}
+
 		foreach ( $events_to_update as $event_update ) {
-			$result    = $this->updateSingleEvent( $event_update );
+			if ( ! is_array( $event_update ) ) {
+				$event_update = array( 'event' => $event_update );
+			}
+			$input_warnings = array_merge( $batch_warnings, $this->stripUnknownFields( $event_update ) );
+			$result         = $this->updateSingleEvent( $event_update );
+			if ( ! empty( $input_warnings ) ) {
+				$result['warnings'] = array_merge( $input_warnings, (array) ( $result['warnings'] ?? array() ) );
+			}
 			$results[] = $result;
 
 			if ( 'updated' === $result['status'] ) {
@@ -392,31 +454,60 @@ class EventUpdateAbilities {
 	 * @return array Array of event update arrays
 	 */
 	private function normalizeInput( array $parameters ): array {
-		if ( ! empty( $parameters['events'] ) && is_array( $parameters['events'] ) ) {
-			return $parameters['events'];
+		if ( $this->isBatchInput( $parameters ) ) {
+			return array_values( $parameters['events'] );
 		}
 
 		if ( ! empty( $parameters['event'] ) ) {
-			$single_update = array( 'event' => (int) $parameters['event'] );
-
-			foreach ( array_merge( self::UPDATABLE_FIELDS, array( 'title', 'featuredImage', 'artists', 'gallery' ) ) as $field ) {
-				if ( array_key_exists( $field, $parameters ) ) {
-					$single_update[ $field ] = $parameters[ $field ];
-				}
-			}
+			// Carry every key through so unknown ones can be reported as
+			// warnings instead of being dropped silently (#4262).
+			$single_update          = $parameters;
+			$single_update['event'] = (int) $parameters['event'];
+			unset( $single_update['events'] );
 
 			if ( array_key_exists( 'venue', $parameters ) ) {
 				$single_update['venue'] = (int) $parameters['venue'];
-			}
-
-			if ( array_key_exists( 'description', $parameters ) ) {
-				$single_update['description'] = $parameters['description'];
 			}
 
 			return array( $single_update );
 		}
 
 		return array();
+	}
+
+	/** Whether the input uses the `events` batch form. */
+	private function isBatchInput( array $parameters ): bool {
+		return ! empty( $parameters['events'] ) && is_array( $parameters['events'] );
+	}
+
+	/**
+	 * Remove keys update-event does not apply and describe each as a warning.
+	 *
+	 * @param array $event_update One event's update data; unknown keys are removed in place.
+	 * @return string[] Warnings for the removed keys.
+	 */
+	private function stripUnknownFields( array &$event_update ): array {
+		$known    = array_merge( self::UPDATABLE_FIELDS, self::STRUCTURAL_FIELDS );
+		$warnings = array();
+
+		foreach ( array_keys( $event_update ) as $key ) {
+			if ( ! in_array( $key, $known, true ) ) {
+				$warnings[] = sprintf( 'Ignored unknown field "%s"', $key );
+				unset( $event_update[ $key ] );
+			}
+		}
+
+		return $warnings;
+	}
+
+	/** Render an ignored input value for a warning message. */
+	private function describeValue( $value ): string {
+		if ( is_scalar( $value ) || null === $value ) {
+			return (string) wp_json_encode( $value );
+		}
+
+		$encoded = wp_json_encode( $value );
+		return false === $encoded ? gettype( $value ) : $encoded;
 	}
 
 	/**
@@ -523,7 +614,7 @@ class EventUpdateAbilities {
 		}
 
 		$existing_attrs = $blocks[ $block_index ]['attrs'] ?? array();
-		$new_attrs      = $this->buildUpdatedAttributes( $existing_attrs, $event_update, $updated_fields );
+		$new_attrs      = $this->buildUpdatedAttributes( $existing_attrs, $event_update, $updated_fields, $warnings );
 
 		if ( array_key_exists( 'description', $event_update ) || array_key_exists( 'gallery', $event_update ) ) {
 			$existing_inner = $blocks[ $block_index ]['innerBlocks'] ?? array();
@@ -563,10 +654,11 @@ class EventUpdateAbilities {
 
 		if ( empty( $updated_fields ) && ! $venue_changed && ! is_array( $this->source_context ) ) {
 			return array(
-				'post_id' => $post_id,
-				'title'   => $post->post_title,
-				'status'  => 'no_change',
-				'message' => 'No fields provided to update',
+				'post_id'  => $post_id,
+				'title'    => $post->post_title,
+				'status'   => 'no_change',
+				'message'  => 'No fields provided to update',
+				'warnings' => $warnings,
 			);
 		}
 
@@ -723,9 +815,10 @@ class EventUpdateAbilities {
 	 * @param array $existing_attrs Current block attributes
 	 * @param array $event_update Update data
 	 * @param array &$updated_fields Reference to track which fields were updated
+	 * @param array &$warnings Reference collecting one warning per rejected value
 	 * @return array Merged attributes
 	 */
-	private function buildUpdatedAttributes( array $existing_attrs, array $event_update, array &$updated_fields ): array {
+	private function buildUpdatedAttributes( array $existing_attrs, array $event_update, array &$updated_fields, array &$warnings = array() ): array {
 		$new_attrs = $existing_attrs;
 
 		foreach ( self::UPDATABLE_FIELDS as $field ) {
@@ -743,11 +836,24 @@ class EventUpdateAbilities {
 						$new_attrs[ $field ] = $value;
 						$updated_fields[]    = $field;
 					}
+				} else {
+					$warnings[] = sprintf( 'Ignored invalid occurrenceDates value %s; expected an array of dates', $this->describeValue( $value ) );
 				}
 				continue;
 			}
 
-			if ( in_array( $field, array( 'startDate', 'endDate' ), true ) ) {
+			$enums = array(
+				'performerType'     => EventSchemaProvider::PERFORMER_TYPES,
+				'organizerType'     => EventSchemaProvider::ORGANIZER_TYPES,
+				'eventStatus'       => EventSchemaProvider::EVENT_STATUSES,
+				'offerAvailability' => EventSchemaProvider::OFFER_AVAILABILITY,
+			);
+			if ( isset( $enums[ $field ] ) && ! in_array( $value, $enums[ $field ], true ) ) {
+				$warnings[] = sprintf( 'Ignored invalid %s value %s; allowed: %s', $field, $this->describeValue( $value ), implode( ', ', $enums[ $field ] ) );
+				continue;
+			}
+
+			if ( in_array( $field, array( 'startDate', 'endDate', 'previousStartDate' ), true ) && '' !== $value ) {
 				$parsed = DateTimeParser::parse( $value );
 				if ( ! empty( $parsed['date'] ) ) {
 					$value = $parsed['date'];
@@ -761,16 +867,8 @@ class EventUpdateAbilities {
 				}
 			}
 
-			if ( 'ticketUrl' === $field ) {
+			if ( in_array( $field, array( 'ticketUrl', 'organizerUrl' ), true ) ) {
 				$value = esc_url_raw( $value );
-			}
-
-			if ( 'performerType' === $field && ! in_array( $value, EventSchemaProvider::PERFORMER_TYPES, true ) ) {
-				continue;
-			}
-
-			if ( 'eventStatus' === $field && ! in_array( $value, EventSchemaProvider::EVENT_STATUSES, true ) ) {
-				continue;
 			}
 
 			// eventType is resolved through the closed `event_type` vocabulary
@@ -779,6 +877,7 @@ class EventUpdateAbilities {
 			if ( 'eventType' === $field ) {
 				$schema_type = is_string( $value ) ? Event_Type_Taxonomy::resolve_schema_type( $value ) : '';
 				if ( '' === $schema_type ) {
+					$warnings[] = sprintf( 'Ignored invalid eventType value %s; use a value from the event_type vocabulary', $this->describeValue( $value ) );
 					continue;
 				}
 				$value = $schema_type;
@@ -887,6 +986,13 @@ class EventUpdateAbilities {
 		if ( array_key_exists( 'validFrom', $input )
 			&& ( ! is_string( $input['validFrom'] ) || ( '' !== $input['validFrom'] && ! EventSchemaProvider::isValidValidFrom( $input['validFrom'] ) ) ) ) {
 			return new \WP_Error( 'source_event_update_input_invalid', 'validFrom must be an ISO-8601 date-time.', array(
+				'status'    => 400,
+				'retryable' => false,
+			) );
+		}
+		if ( array_key_exists( 'offerAvailability', $input )
+			&& ! in_array( $input['offerAvailability'], EventSchemaProvider::OFFER_AVAILABILITY, true ) ) {
+			return new \WP_Error( 'source_event_update_input_invalid', 'offerAvailability must be a schema.org ItemAvailability value.', array(
 				'status'    => 400,
 				'retryable' => false,
 			) );
@@ -1171,7 +1277,10 @@ class EventUpdateAbilities {
 					'type'   => 'string',
 					'format' => 'uri',
 				),
-				'offerAvailability'    => $string,
+				'offerAvailability'    => array(
+					'type' => 'string',
+					'enum' => EventSchemaProvider::OFFER_AVAILABILITY,
+				),
 				'validFrom'            => array(
 					'type'   => 'string',
 					'format' => 'date-time',
@@ -1179,7 +1288,7 @@ class EventUpdateAbilities {
 				'performer'            => $string,
 				'performerType'        => array(
 					'type' => 'string',
-					'enum' => array( 'Person', 'PerformingGroup', 'MusicGroup' ),
+					'enum' => EventSchemaProvider::PERFORMER_TYPES,
 				),
 				'organizer'            => $string,
 				'organizerType'        => $string,
@@ -1189,7 +1298,7 @@ class EventUpdateAbilities {
 				),
 				'eventStatus'          => array(
 					'type' => 'string',
-					'enum' => array( 'EventScheduled', 'EventPostponed', 'EventCancelled', 'EventRescheduled' ),
+					'enum' => EventSchemaProvider::EVENT_STATUSES,
 				),
 				'previousStartDate'    => $string,
 				'eventType'            => array(

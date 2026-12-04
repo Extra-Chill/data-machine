@@ -70,8 +70,17 @@ class UpdateEventCommand {
 	 * [--price=<price>]
 	 * : Ticket price (e.g., "$25" or "$20 adv / $25 door").
 	 *
+	 * [--price-currency=<code>]
+	 * : ISO 4217 currency code for the price (e.g., USD).
+	 *
 	 * [--ticket-url=<url>]
 	 * : URL to purchase tickets.
+	 *
+	 * [--offer-availability=<availability>]
+	 * : Ticket availability (schema.org ItemAvailability), e.g. InStock, SoldOut, PreOrder, LimitedAvailability.
+	 *
+	 * [--valid-from=<datetime>]
+	 * : Date and time tickets go on sale (ISO-8601).
 	 *
 	 * [--performer=<name>]
 	 * : Performer name.
@@ -79,8 +88,20 @@ class UpdateEventCommand {
 	 * [--performer-type=<type>]
 	 * : Performer type: Person, PerformingGroup, or MusicGroup.
 	 *
+	 * [--organizer=<name>]
+	 * : Event organizer or promoter name.
+	 *
+	 * [--organizer-type=<type>]
+	 * : Organizer type: Person or Organization.
+	 *
+	 * [--organizer-url=<url>]
+	 * : Website URL of the event organizer.
+	 *
 	 * [--event-status=<status>]
 	 * : Event status: EventScheduled, EventPostponed, EventCancelled, or EventRescheduled.
+	 *
+	 * [--previous-start-date=<date>]
+	 * : Original start date of a postponed or rescheduled event.
 	 *
 	 * [--event-type=<type>]
 	 * : Event format. Must be a value from the event_type vocabulary.
