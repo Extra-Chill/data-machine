@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.225.0] - 2026-12-04
+
+### Changed
+- remove 25 unconsumed core filters and actions
+
+### Fixed
+- converge pending-actions retired columns from live table state
+
 ## [0.224.0] - 2026-12-04
 
 ### Changed
