@@ -63,7 +63,6 @@ require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Blocks/EventDetails/add-to-ca
 // host list, consumed by the ticket URL unwrapper below and the JS-gated
 // ticket button surfaces (issue #816). Must load before event-dates-sync.php.
 require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/affiliate-links.php';
-require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/AffiliateRedirectShape.php';
 
 // Canonical ticket-URL storage + resolve-time affiliate wrapper assembly
 // config (issue #818). Depends on affiliate-links.php; must load before
@@ -71,10 +70,8 @@ require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/AffiliateRedirectShape.p
 require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/ticket-destination.php';
 
 // Load event dates sync (monitors Event Details block saves → datamachine_event_dates table).
-require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/EventSpanGuard.php';
 require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/event-dates-sync.php';
 require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/term-classification-policy.php';
-require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/EventDatesTable.php';
 
 // Rewrites legacy inline affiliate ticket-link anchors in post_content into
 // the same JS-gated form as the Event Details block's ticket button. Covers
@@ -152,8 +149,6 @@ add_action( 'plugins_loaded', function () {
 		return;
 	}
 
-	require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Cli/AgentsMdSection.php';
-
 	$wp = 'wp --url=' . untrailingslashit( home_url() ) . ' --allow-root --path=' . ABSPATH;
 
 	\DataMachine\Engine\AI\SectionRegistry::register( 'AGENTS.md', 'data-machine-events', 55, function () use ( $wp ) {
@@ -167,14 +162,9 @@ add_action( 'plugins_loaded', function () {
 
 // WP-CLI commands registered from the single-source-of-truth command map.
 if ( defined( 'WP_CLI' ) ) {
-	require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Cli/CommandRegistry.php';
-
-	foreach ( \DataMachineEvents\Cli\CommandRegistry::map() as $command => $entry ) {
-		if ( is_readable( $entry['file'] ) ) {
-			require_once $entry['file'];
-		}
-		if ( class_exists( $entry['class'] ) ) {
-			\WP_CLI::add_command( $command, $entry['class'] );
+	foreach ( \DataMachineEvents\Cli\CommandRegistry::map() as $command => $class ) {
+		if ( class_exists( $class ) ) {
+			\WP_CLI::add_command( $command, $class );
 		}
 	}
 }
@@ -281,8 +271,6 @@ class DATAMACHINE_Events {
 	 * Attach lightweight ability registrations before the lazy registries fire.
 	 */
 	private function register_ability_hooks(): void {
-		require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/AbilityCategories.php';
-		require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/AbilityPermissions.php';
 		\DataMachineEvents\Abilities\AbilityCategories::ensure_registered();
 
 		$ability_classes = array(
@@ -340,7 +328,11 @@ class DATAMACHINE_Events {
 		}
 
 		$this->load_event_import_handlers();
-		$this->load_upsert_handlers();
+
+		// Registers handler filters at load time.
+		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Steps/Upsert/Events/EventUpsertFilters.php' ) ) {
+			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Steps/Upsert/Events/EventUpsertFilters.php';
+		}
 
 		// Instantiate EventUpsert handler
 		if ( class_exists( 'DataMachineEvents\\Steps\\Upsert\\Events\\EventUpsert' ) ) {
@@ -359,8 +351,7 @@ class DATAMACHINE_Events {
 		// template registry. Consumers (e.g. extrachill-multisite) trigger
 		// the actual rendering via datamachine/render-image-template — this
 		// plugin only owns the layout, not the orchestration.
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Templates/EventOgCardTemplate.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Templates/EventOgCardTemplate.php';
+		if ( class_exists( \DataMachineEvents\Templates\EventOgCardTemplate::class ) ) {
 			add_filter(
 				'datamachine/image_generation/templates',
 				function ( array $templates ): array {
@@ -371,200 +362,46 @@ class DATAMACHINE_Events {
 		}
 
 		// Register ability categories first — must happen before any ability registration.
-		require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/AbilityCategories.php';
 		\DataMachineEvents\Abilities\AbilityCategories::ensure_registered();
 
-		// Shared permission callbacks. Must load before any ability that
-		// references AbilityPermissions::canWrite()/canRead().
-		require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/AbilityPermissions.php';
-
 		// Load abilities - self-register ability + tool
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventScraperTest.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventScraperTest.php';
-			new \DataMachineEvents\Abilities\EventScraperTest();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TimezoneAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TimezoneAbilities.php';
-			new \DataMachineEvents\Abilities\TimezoneAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventQueryAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventQueryAbilities.php';
-			new \DataMachineEvents\Abilities\EventQueryAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventHealthAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventHealthAbilities.php';
-			new \DataMachineEvents\Abilities\EventHealthAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventUpdateAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventUpdateAbilities.php';
-			new \DataMachineEvents\Abilities\EventUpdateAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventUpsertAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventUpsertAbilities.php';
-			new \DataMachineEvents\Abilities\EventUpsertAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/MoveEventAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/MoveEventAbilities.php';
-			new \DataMachineEvents\Abilities\MoveEventAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/DeleteEventAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/DeleteEventAbilities.php';
-			new \DataMachineEvents\Abilities\DeleteEventAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/BatchTimeFixAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/BatchTimeFixAbilities.php';
-			new \DataMachineEvents\Abilities\BatchTimeFixAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EncodingFixAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EncodingFixAbilities.php';
-			new \DataMachineEvents\Abilities\EncodingFixAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/VenueAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/VenueAbilities.php';
-			new \DataMachineEvents\Abilities\VenueAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/VenueMapAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/VenueMapAbilities.php';
-			new \DataMachineEvents\Abilities\VenueMapAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/GetEventAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/GetEventAbilities.php';
-			new \DataMachineEvents\Abilities\GetEventAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/CalendarAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/CalendarAbilities.php';
-			new \DataMachineEvents\Abilities\CalendarAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TicketUrlResyncAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TicketUrlResyncAbilities.php';
-			new \DataMachineEvents\Abilities\TicketUrlResyncAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/AffiliateRedirectRepairAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/AffiliateRedirectRepairAbilities.php';
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/SeriesEndRepairAbilities.php';
-			new \DataMachineEvents\Abilities\AffiliateRedirectRepairAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TitleNoiseRepairAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TitleNoiseRepairAbilities.php';
-			new \DataMachineEvents\Abilities\TitleNoiseRepairAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/BlockAttributeJsonRepairAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/BlockAttributeJsonRepairAbilities.php';
-			new \DataMachineEvents\Abilities\BlockAttributeJsonRepairAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/ResolveTicketDestinationAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/ResolveTicketDestinationAbilities.php';
-			new \DataMachineEvents\Abilities\ResolveTicketDestinationAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TicketUrlCanonicalBackfillAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TicketUrlCanonicalBackfillAbilities.php';
-			new \DataMachineEvents\Abilities\TicketUrlCanonicalBackfillAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/BatchActionRecoveryAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/BatchActionRecoveryAbilities.php';
-			new \DataMachineEvents\Abilities\BatchActionRecoveryAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TicketmasterTest.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TicketmasterTest.php';
-			new \DataMachineEvents\Abilities\TicketmasterTest();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TicketmasterAttractionAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/TicketmasterAttractionAbilities.php';
-			new \DataMachineEvents\Abilities\TicketmasterAttractionAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/DiceFmTest.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/DiceFmTest.php';
-			new \DataMachineEvents\Abilities\DiceFmTest();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/SongkickTest.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/SongkickTest.php';
-			new \DataMachineEvents\Abilities\SongkickTest();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/GeocodingAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/GeocodingAbilities.php';
-			new \DataMachineEvents\Abilities\GeocodingAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/VenueStatsAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/VenueStatsAbilities.php';
-			new \DataMachineEvents\Abilities\VenueStatsAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/FilterAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/FilterAbilities.php';
-			new \DataMachineEvents\Abilities\FilterAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventQualityAuditAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventQualityAuditAbilities.php';
-			new \DataMachineEvents\Abilities\EventQualityAuditAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/SettingsAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/SettingsAbilities.php';
-			new \DataMachineEvents\Abilities\SettingsAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/DuplicateDetectionAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/DuplicateDetectionAbilities.php';
-			new \DataMachineEvents\Abilities\DuplicateDetectionAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/UpcomingCountAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/UpcomingCountAbilities.php';
-			new \DataMachineEvents\Abilities\UpcomingCountAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventDateQueryAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventDateQueryAbilities.php';
-			new \DataMachineEvents\Abilities\EventDateQueryAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventsByTermAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/EventsByTermAbilities.php';
-			new \DataMachineEvents\Abilities\EventsByTermAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/MergedBillDetectAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/MergedBillDetectAbilities.php';
-			new \DataMachineEvents\Abilities\MergedBillDetectAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/MergeEventPostsAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/MergeEventPostsAbilities.php';
-			new \DataMachineEvents\Abilities\MergeEventPostsAbilities();
-		}
-
-		if ( file_exists( DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/MergedBillDecideAbilities.php' ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Abilities/MergedBillDecideAbilities.php';
-			new \DataMachineEvents\Abilities\MergedBillDecideAbilities();
-		}
-
+		new \DataMachineEvents\Abilities\EventScraperTest();
+		new \DataMachineEvents\Abilities\TimezoneAbilities();
+		new \DataMachineEvents\Abilities\EventQueryAbilities();
+		new \DataMachineEvents\Abilities\EventHealthAbilities();
+		new \DataMachineEvents\Abilities\EventUpdateAbilities();
+		new \DataMachineEvents\Abilities\EventUpsertAbilities();
+		new \DataMachineEvents\Abilities\MoveEventAbilities();
+		new \DataMachineEvents\Abilities\DeleteEventAbilities();
+		new \DataMachineEvents\Abilities\BatchTimeFixAbilities();
+		new \DataMachineEvents\Abilities\EncodingFixAbilities();
+		new \DataMachineEvents\Abilities\VenueAbilities();
+		new \DataMachineEvents\Abilities\VenueMapAbilities();
+		new \DataMachineEvents\Abilities\GetEventAbilities();
+		new \DataMachineEvents\Abilities\CalendarAbilities();
+		new \DataMachineEvents\Abilities\TicketUrlResyncAbilities();
+		new \DataMachineEvents\Abilities\AffiliateRedirectRepairAbilities();
+		new \DataMachineEvents\Abilities\TitleNoiseRepairAbilities();
+		new \DataMachineEvents\Abilities\BlockAttributeJsonRepairAbilities();
+		new \DataMachineEvents\Abilities\ResolveTicketDestinationAbilities();
+		new \DataMachineEvents\Abilities\TicketUrlCanonicalBackfillAbilities();
+		new \DataMachineEvents\Abilities\BatchActionRecoveryAbilities();
+		new \DataMachineEvents\Abilities\TicketmasterTest();
+		new \DataMachineEvents\Abilities\TicketmasterAttractionAbilities();
+		new \DataMachineEvents\Abilities\DiceFmTest();
+		new \DataMachineEvents\Abilities\SongkickTest();
+		new \DataMachineEvents\Abilities\GeocodingAbilities();
+		new \DataMachineEvents\Abilities\VenueStatsAbilities();
+		new \DataMachineEvents\Abilities\FilterAbilities();
+		new \DataMachineEvents\Abilities\EventQualityAuditAbilities();
+		new \DataMachineEvents\Abilities\SettingsAbilities();
+		new \DataMachineEvents\Abilities\DuplicateDetectionAbilities();
+		new \DataMachineEvents\Abilities\UpcomingCountAbilities();
+		new \DataMachineEvents\Abilities\EventDateQueryAbilities();
+		new \DataMachineEvents\Abilities\EventsByTermAbilities();
+		new \DataMachineEvents\Abilities\MergedBillDetectAbilities();
+		new \DataMachineEvents\Abilities\MergeEventPostsAbilities();
+		new \DataMachineEvents\Abilities\MergedBillDecideAbilities();
 		// Recurring resolver hook — queues merged-bill candidates and announces
 		// them for an agent to resolve through the merged-bill abilities.
 		// Registered at init so the hook fires once Action Scheduler is ready.
@@ -636,23 +473,6 @@ class DATAMACHINE_Events {
 		foreach ( $handlers as $handler_class ) {
 			if ( class_exists( $handler_class ) ) {
 				new $handler_class();
-			}
-		}
-	}
-
-	private function load_upsert_handlers() {
-		$upsert_handler_path = DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Steps/Upsert/Events/';
-		if ( is_dir( $upsert_handler_path ) ) {
-			// Load Filters
-			$filter_files = glob( $upsert_handler_path . '*Filters.php' );
-			if ( false === $filter_files ) {
-				$filter_files = array();
-			}
-
-			foreach ( $filter_files as $file ) {
-				if ( file_exists( $file ) ) {
-					require_once $file;
-				}
 			}
 		}
 	}

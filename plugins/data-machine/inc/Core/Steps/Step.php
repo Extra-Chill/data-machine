@@ -19,10 +19,6 @@ if ( ! defined('ABSPATH') ) {
 	exit;
 }
 
-if ( ! class_exists( StepTypeMetadata::class ) ) {
-	require_once __DIR__ . '/StepTypeMetadata.php';
-}
-
 abstract class Step {
 
 

@@ -13,6 +13,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 require_once __DIR__ . '/smoke-wp-stubs.php';
 
+require_once dirname( __DIR__ ) . '/inc/Core/Steps/StepTypeMetadata.php';
+require_once dirname( __DIR__ ) . '/inc/Core/StepResult.php';
 require_once dirname( __DIR__ ) . '/inc/Core/StepExecutionResult.php';
 
 use DataMachine\Core\StepExecutionResult;

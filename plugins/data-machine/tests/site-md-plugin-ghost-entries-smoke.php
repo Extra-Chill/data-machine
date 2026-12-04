@@ -104,6 +104,7 @@ function assert_true( bool $condition, string $message ): void {
 	fwrite( STDOUT, "PASS: {$message}\n" );
 }
 
+require_once dirname( __DIR__ ) . '/inc/Core/ActionScheduler/GroupRegistrar.php';
 require_once dirname( __DIR__ ) . '/inc/setup/site-md.php';
 
 // A new session can recompose shared instructions while another session is

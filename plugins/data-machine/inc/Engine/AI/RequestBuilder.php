@@ -18,11 +18,6 @@ use DataMachine\Engine\AI\Directives\DirectivePolicyResolver;
 
 defined( 'ABSPATH' ) || exit;
 
-if ( ! class_exists( WpAiClientCache::class, false ) ) {
-	require_once __DIR__ . '/WpAiClientCache.php';
-}
-require_once __DIR__ . '/DefaultOptionsHttpTransporter.php';
-
 class RequestBuilder {
 
 	/**

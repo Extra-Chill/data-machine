@@ -14,10 +14,6 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 }
 
 require_once __DIR__ . '/vendor/autoload.php';
-require_once __DIR__ . '/inc/Abilities/Media/ImageGenerationAbilities.php';
-require_once __DIR__ . '/inc/Abilities/SettingsAbilities.php';
-require_once __DIR__ . '/inc/Core/ActionScheduler/GroupRegistrar.php';
-require_once __DIR__ . '/inc/Core/NetworkSettings.php';
 
 if ( is_multisite() ) {
 	// Clean up every subsite on the network.

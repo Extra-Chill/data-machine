@@ -40,6 +40,7 @@ require_once $root . '/inc/Engine/AI/PromptBuilder.php';
 require_once $root . '/inc/Engine/AI/ToolSchemaNormalizer.php';
 require_once $root . '/inc/Engine/AI/RequestMetadata.php';
 require_once $root . '/inc/Core/PluginSettings.php';
+require_once $root . '/inc/Engine/AI/WpAiClientCache.php';
 require_once $root . '/inc/Engine/AI/WpAiClientProviderAdmin.php';
 require_once $root . '/inc/Engine/AI/RequestBuilder.php';
 

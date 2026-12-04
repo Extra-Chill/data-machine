@@ -33,6 +33,7 @@ namespace {
 		return false;
 	}
 
+	require_once dirname( __DIR__ ) . '/inc/Core/ActionScheduler/GroupRegistrar.php';
 	require_once dirname( __DIR__ ) . '/inc/setup/agents-md.php';
 
 	datamachine_register_agents_md_sections();

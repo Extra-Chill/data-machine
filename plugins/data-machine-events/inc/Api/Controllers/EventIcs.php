@@ -60,10 +60,6 @@ class EventIcs {
 			);
 		}
 
-		if ( ! class_exists( IcsBuilder::class ) ) {
-			require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/EventActions/IcsBuilder.php';
-		}
-
 		$body = IcsBuilder::build( $post_id );
 		if ( '' === $body ) {
 			return new WP_Error(

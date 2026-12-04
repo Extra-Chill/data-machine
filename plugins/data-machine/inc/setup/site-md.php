@@ -14,8 +14,6 @@
 
 defined( 'ABSPATH' ) || exit;
 
-require_once dirname( __DIR__ ) . '/Core/ActionScheduler/GroupRegistrar.php';
-
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
 use DataMachine\Engine\AI\SectionRegistry;
 

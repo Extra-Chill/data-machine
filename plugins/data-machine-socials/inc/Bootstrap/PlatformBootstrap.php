@@ -186,7 +186,6 @@ final class PlatformBootstrap {
 
 				$command_map   = CommandRegistry::map();
 				$command_class = $command_map[ $command ];
-				require_once CommandRegistry::file_for_class( $command_class );
 				\WP_CLI::add_command( $command, $command_class );
 
 				return true;
