@@ -108,6 +108,61 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_gallery_renders_two_column_core_gallery_and_replaces_on_reset(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$event  = $this->makeEvent();
+		$first  = $this->makeImage();
+		$second = $this->makeImage();
+		$third  = $this->makeImage();
+
+		$result = $this->ability->executeUpdateEvent( array( 'event' => $event, 'description' => '<p>Doors at 7.</p>', 'gallery' => array( $first, $second ) ) );
+		$this->assertSame( 'updated', $result['results'][0]['status'] );
+		$this->assertSame( array( 'description', 'gallery' ), $result['results'][0]['updated_fields'] );
+
+		$content = get_post( $event )->post_content;
+		$inner   = parse_blocks( $content )[0]['innerBlocks'];
+		$this->assertSame( array( 'core/paragraph', 'core/gallery' ), array_column( $inner, 'blockName' ) );
+		$this->assertSame( array( 'columns' => 2, 'linkTo' => 'media' ), $inner[1]['attrs'] );
+		$this->assertSame( array( $first, $second ), array_map( static fn( $b ) => $b['attrs']['id'], $inner[1]['innerBlocks'] ) );
+		$this->assertSame( array( 'core/image', 'core/image' ), array_column( $inner[1]['innerBlocks'], 'blockName' ) );
+		$this->assertStringContainsString( 'columns-2', $content );
+		$this->assertStringContainsString( 'wp-image-' . $first, $content );
+		$this->assertStringNotContainsString( 'width:', $content );
+
+		// Re-setting replaces the gallery rather than appending a second one.
+		$result = $this->ability->executeUpdateEvent( array( 'event' => $event, 'gallery' => array( $third ) ) );
+		$this->assertSame( array( 'gallery' ), $result['results'][0]['updated_fields'] );
+		$inner = parse_blocks( get_post( $event )->post_content )[0]['innerBlocks'];
+		$this->assertSame( array( 'core/paragraph', 'core/gallery' ), array_column( $inner, 'blockName' ) );
+		$this->assertSame( array( $third ), array_map( static fn( $b ) => $b['attrs']['id'], $inner[1]['innerBlocks'] ) );
+
+		// Same gallery again is a no-op.
+		$result = $this->ability->executeUpdateEvent( array( 'event' => $event, 'gallery' => array( $third ) ) );
+		$this->assertSame( 'no_change', $result['results'][0]['status'] );
+
+		// Updating only the description keeps the existing gallery.
+		$this->ability->executeUpdateEvent( array( 'event' => $event, 'description' => '<p>Doors at 8.</p>' ) );
+		$inner = parse_blocks( get_post( $event )->post_content )[0]['innerBlocks'];
+		$this->assertSame( array( 'core/paragraph', 'core/gallery' ), array_column( $inner, 'blockName' ) );
+		$this->assertStringContainsString( 'Doors at 8.', $inner[0]['innerHTML'] );
+
+		// An empty array removes the gallery and keeps the description.
+		$this->ability->executeUpdateEvent( array( 'event' => $event, 'gallery' => array() ) );
+		$inner = parse_blocks( get_post( $event )->post_content )[0]['innerBlocks'];
+		$this->assertSame( array( 'core/paragraph' ), array_column( $inner, 'blockName' ) );
+	}
+
+	public function test_gallery_rejects_non_images_without_writing(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$event   = $this->makeEvent();
+		$before  = get_post( $event )->post_content;
+		foreach ( array( array( $event ), array( PHP_INT_MAX ), 'nope' ) as $invalid ) {
+			$result = $this->ability->executeUpdateEvent( array( 'event' => $event, 'gallery' => $invalid ) );
+			$this->assertSame( 'failed', $result['results'][0]['status'] );
+			$this->assertSame( $before, get_post( $event )->post_content );
+		}
+	}
+
 	public function test_listing_fields_require_event_edit_permission(): void {
 		$event = $this->makeEvent();
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
