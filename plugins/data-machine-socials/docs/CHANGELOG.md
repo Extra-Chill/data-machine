@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.41.0] - 2026-12-04
+
+### Changed
+- remove 8 unconsumed hooks from business, events and socials
+
 ## [0.40.0] - 2026-12-04
 
 ### Changed
