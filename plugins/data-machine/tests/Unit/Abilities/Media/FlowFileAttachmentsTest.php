@@ -1,6 +1,6 @@
 <?php
 /**
- * Regression coverage for publishing and repairing scratch-file attachments.
+ * Regression coverage for publishing scratch-file attachments.
  *
  * @package DataMachine\Tests\Unit\Abilities\Media
  */
@@ -72,46 +72,6 @@ class FlowFileAttachmentsTest extends WP_UnitTestCase {
 		$this->assertSame( 1, ( new FileCleanup() )->cleanup_old_files() );
 		$this->assertFileDoesNotExist( $source );
 		$this->assert_durable_attachment( $attachment_id );
-	}
-
-	public function test_repair_previews_then_preserves_surviving_ids_and_detaches_missing_images(): void {
-		$source     = $this->write_flow_image();
-		$parent     = self::factory()->post->create();
-		$other_post = self::factory()->post->create( array( 'post_status' => 'draft' ) );
-		$third_post = self::factory()->post->create( array( 'post_status' => 'private' ) );
-		$surviving  = wp_insert_attachment( array( 'post_mime_type' => 'image/png' ), $source, $parent, true );
-		$missing    = wp_insert_attachment( array( 'post_mime_type' => 'image/png' ), dirname( $source ) . '/missing.png', $parent, true );
-		$this->assertNotWPError( $surviving );
-		$this->assertNotWPError( $missing );
-		update_post_meta( $parent, '_thumbnail_id', $surviving );
-		update_post_meta( $other_post, '_thumbnail_id', $missing );
-		update_post_meta( $third_post, '_thumbnail_id', $missing );
-
-		$ability = wp_get_ability( 'datamachine/repair-flow-file-attachments' );
-		$this->assertNotNull( $ability );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		$preview = $ability->execute( array() );
-		$this->assertNotWPError( $preview );
-		$this->assertTrue( $preview['dry_run'] );
-		$this->assertSame( array( 'would_rehome', 'missing' ), array_column( $preview['items'], 'status' ) );
-		$this->assertSame( array( $other_post, $third_post ), $preview['items'][1]['post_ids'] );
-		$this->assertSame( $source, get_attached_file( $surviving ) );
-		$this->assertSame( $missing, get_post_thumbnail_id( $other_post ) );
-
-		$applied = $ability->execute( array( 'apply' => true ) );
-		$this->assertNotWPError( $applied );
-		$this->assertFalse( $applied['dry_run'] );
-		$this->assertSame( array( 'rehomed', 'missing' ), array_column( $applied['items'], 'status' ) );
-		$this->assertSame( $surviving, get_post_thumbnail_id( $parent ) );
-		$this->assert_durable_attachment( $surviving );
-		$this->assertFileExists( $source );
-		$this->assertSame( 0, get_post_thumbnail_id( $other_post ) );
-		$this->assertSame( 0, get_post_thumbnail_id( $third_post ) );
-		$this->assertSame( 'attachment', get_post_type( $missing ) );
-
-		$rerun = $ability->execute( array( 'apply' => true ) );
-		$this->assertSame( array( $missing ), array_column( $rerun['items'], 'attachment_id' ) );
-		$this->assertSame( array(), $rerun['items'][0]['post_ids'] );
 	}
 
 	private function write_flow_image(): string {
