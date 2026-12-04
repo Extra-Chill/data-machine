@@ -46,10 +46,23 @@ class EventSchemaProvider {
 		'Organization',
 	);
 
+	/**
+	 * Schema.org ItemAvailability values. Offers render the stored value as
+	 * `https://schema.org/<value>`, so every entry must be a real member.
+	 */
 	public const OFFER_AVAILABILITY = array(
 		'InStock',
 		'SoldOut',
 		'PreOrder',
+		'PreSale',
+		'LimitedAvailability',
+		'OutOfStock',
+		'Discontinued',
+		'BackOrder',
+		'OnlineOnly',
+		'InStoreOnly',
+		'MadeToOrder',
+		'Reserved',
 	);
 
 	/**
