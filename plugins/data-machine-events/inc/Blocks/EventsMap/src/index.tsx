@@ -127,10 +127,8 @@ registerBlockType< MapAttributes >( 'data-machine-events/events-map', {
 							justifyContent: 'center',
 						} }
 					>
-						<span style={ { fontSize: '48px' } }>🗺️</span>
 						<span
 							style={ {
-								marginLeft: '12px',
 								color: '#6b7280',
 							} }
 						>

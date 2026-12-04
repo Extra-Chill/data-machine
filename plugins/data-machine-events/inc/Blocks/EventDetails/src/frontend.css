@@ -276,12 +276,19 @@
     display: none;
 }
 
-/* Custom emoji marker styling */
-.emoji-marker {
+/* Custom SVG pin marker styling */
+.venue-pin-marker {
     background: none;
     border: none;
-    text-align: center;
     line-height: 1;
+}
+
+.venue-pin-marker svg {
+    display: block;
+    width: 32px;
+    height: 32px;
+    max-width: none;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
 }
 
 .venue-map-attribution {

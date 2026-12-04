@@ -149,10 +149,19 @@ export function buildChronologicalRoutePopupHtml( venue: Venue ): string {
 	return html;
 }
 
+/**
+ * Inline SVG map pin. Self-contained (explicit size + fills) so it renders
+ * identically regardless of theme CSS, and is never rewritten by WordPress
+ * core's emoji replacement. Tip sits at the bottom-center of the 28px box,
+ * matching iconAnchor below.
+ */
+export const VENUE_PIN_SVG =
+	'<svg class="venue-pin" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1C7.6 1 4 4.5 4 8.9 4 14.8 12 23 12 23s8-8.2 8-14.1C20 4.5 16.4 1 12 1z" fill="#e11d48" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="9" r="3" fill="#fff"/></svg>';
+
 export function createVenueIcon(): L.DivIcon {
 	return L.divIcon( {
-		html: '<span style="font-size: 28px; line-height: 1; display: block;">📍</span>',
-		className: 'emoji-marker',
+		html: VENUE_PIN_SVG,
+		className: 'venue-pin-marker',
 		iconSize: [ 28, 28 ],
 		iconAnchor: [ 14, 28 ],
 		popupAnchor: [ 0, -28 ],

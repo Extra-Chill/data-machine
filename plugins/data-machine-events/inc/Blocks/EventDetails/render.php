@@ -212,7 +212,7 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 	<div class="event-info-grid">
 		<?php if ( $start_datetime ) : ?>
 			<div class="event-date-time">
-				<?php // Date-neutral dashicon (dashicons is a dependency of data-machine-events-root). The 📅 emoji renders as a page reading "JUL 17" (#890). ?>
+				<?php // Date-neutral dashicon (dashicons is a dependency of data-machine-events-root). A calendar emoji renders as a page reading "JUL 17" (#890). ?>
 				<span class="icon dashicons dashicons-calendar-alt" aria-hidden="true"></span>
 				<span class="text">
 					<?php echo esc_html( date_i18n( get_option( 'date_format' ), strtotime( $start_datetime ) ) ); ?>
@@ -242,7 +242,7 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 
 		<?php if ( $venue ) : ?>
 			<div class="event-venue">
-				<span class="icon">📍</span>
+				<span class="icon dashicons dashicons-location" aria-hidden="true"></span>
 				<span class="text">
 					<?php echo esc_html( $venue_label ); ?>
 					<?php if ( $address ) : ?>
@@ -265,7 +265,7 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 		ob_start();
 		?>
 			<?php if ( $price ) : ?>
-				<span class="icon">💰</span>
+				<span class="icon dashicons dashicons-tickets-alt" aria-hidden="true"></span>
 				<span class="text"><?php echo esc_html( $price ); ?></span>
 			<?php endif; ?>
 			<?php

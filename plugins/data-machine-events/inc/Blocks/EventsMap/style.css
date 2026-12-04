@@ -18,34 +18,20 @@
 	z-index: 1;
 }
 
-.data-machine-events-map .emoji-marker {
+.data-machine-events-map .venue-pin-marker {
 	background: none;
 	border: none;
 }
 
-/* Emoji pin sizing must be self-contained, not dependent on ambient CSS.
-   The marker is an L.divIcon whose glyph size comes from an inline
-   `font-size` on its inner <span>. WordPress core's emoji feature rewrites
-   the literal 📍 into an <img class="emoji">, and themes that don't ship
-   the core `img.emoji { width: 1em; height: 1em }` clamp (or that load it
-   in a context the dynamically-injected Leaflet marker never inherits) let
-   that <img> render at its intrinsic size — a giant pin. Pin the glyph box
-   to the divIcon's iconSize (28px) here so the marker is correct regardless
-   of theme, emoji replacement, or wrapper layout. */
-.data-machine-events-map .emoji-marker span {
+/* The venue pin is an inline SVG with explicit width/height; pin the box to
+   the divIcon's iconSize (28px) so theme `svg { max-width / height: auto }`
+   rules can't distort it. */
+.data-machine-events-map .venue-pin-marker svg {
 	display: block;
 	width: 28px;
 	height: 28px;
-	font-size: 28px;
-	line-height: 1;
-}
-
-.data-machine-events-map .emoji-marker img {
-	width: 28px;
-	height: 28px;
 	max-width: none;
-	margin: 0;
-	vertical-align: top;
+	filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
 }
 
 /* ---------- Collapsible (opt-in) ---------- */
@@ -59,7 +45,7 @@
 }
 
 /* Toggle is a real <button> — keyboard operable, accessible. Styled as a
-   slim bar; collapsed state gets an accent tint + pin glyph so "Show map"
+   slim bar; collapsed state gets an accent tint so "Show map"
    reads as an intentional affordance (the map itself stays fully hidden). */
 .data-machine-events-map-toggle {
 	display: inline-flex;
@@ -100,14 +86,6 @@
 
 .data-machine-events-map-collapsible.is-collapsed .data-machine-events-map-toggle::before {
 	transform: rotate(-90deg);
-}
-
-/* A map-pin glyph after the label so the toggle reads as a clear "there's a
-   map here" affordance — no asset, stays vendor-neutral. */
-.data-machine-events-map-toggle::after {
-	content: "\1F4CD"; /* 📍 */
-	font-size: 0.9375em;
-	line-height: 1;
 }
 
 /* Collapsed state: tint the bar with the accent color so the "Show map"

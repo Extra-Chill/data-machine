@@ -4,7 +4,12 @@
 import { registerBlockType } from '@wordpress/blocks';
 import { __ } from '@wordpress/i18n';
 import { InspectorControls, useBlockProps } from '@wordpress/block-editor';
-import { PanelBody, SelectControl, ToggleControl } from '@wordpress/components';
+import {
+	Dashicon,
+	PanelBody,
+	SelectControl,
+	ToggleControl,
+} from '@wordpress/components';
 
 interface CalendarBlockAttributes {
 	defaultView: string;
@@ -135,7 +140,7 @@ registerBlockType( 'data-machine-events/calendar', {
 				<div { ...blockProps }>
 					<div className="data-machine-events-calendar-placeholder">
 						<div className="data-machine-events-calendar-icon">
-							{ '\uD83D\uDCC5' }
+							<Dashicon icon="calendar-alt" size={ 48 } />
 						</div>
 						<h3>
 							{ __(
