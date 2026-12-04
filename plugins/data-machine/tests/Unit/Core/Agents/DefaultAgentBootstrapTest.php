@@ -75,7 +75,7 @@ class DefaultAgentBootstrapTest extends WP_UnitTestCase {
 		);
 		$slug = sanitize_title( get_userdata( $this->default_user_id )->user_login );
 
-		foreach ( array( 'Example Works' => 'Example Works', '' => 'Site Agent' ) as $site_name => $expected ) {
+		foreach ( array( 'Example Works' => 'Example Works Agent', '' => 'Site Agent' ) as $site_name => $expected ) {
 			update_option( 'blogname', $site_name );
 			\WP_Agents_Registry::reset_for_tests();
 			\WP_Agents_Registry::init();
