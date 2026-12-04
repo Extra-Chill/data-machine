@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.223.0] - 2026-12-04
+
+### Changed
+- drop PendingActionStore numeric principal columns
+
 ## [0.222.5] - 2026-12-04
 
 ### Changed
