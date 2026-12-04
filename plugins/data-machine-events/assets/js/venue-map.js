@@ -2,8 +2,8 @@
  * Venue Map Display with Leaflet.js
  *
  * Initializes interactive OpenStreetMap displays for venue locations
- * in Event Details blocks. Uses 📍 emoji marker for consistency with
- * venue card icon.
+ * in Event Details blocks. Uses an inline SVG pin marker (no emoji glyph,
+ * so WordPress emoji replacement and theme font stacks can't affect it).
  *
  * @package
  * @since 1.0.0
@@ -92,17 +92,17 @@
                 minZoom: 10
             }).addTo(map);
 
-            // Create custom emoji marker icon
-            const emojiIcon = window.L.divIcon({
-                html: '<span style="font-size: 32px; line-height: 1; display: block;">📍</span>',
-                className: 'emoji-marker',
+            // Create custom SVG pin marker icon
+            const pinIcon = window.L.divIcon({
+                html: '<svg class="venue-pin" width="32" height="32" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1C7.6 1 4 4.5 4 8.9 4 14.8 12 23 12 23s8-8.2 8-14.1C20 4.5 16.4 1 12 1z" fill="#e11d48" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="9" r="3" fill="#fff"/></svg>',
+                className: 'venue-pin-marker',
                 iconSize: [32, 32],
                 iconAnchor: [16, 32], // Point of the icon which will correspond to marker's location
                 popupAnchor: [0, -32] // Point from which the popup should open relative to the iconAnchor
             });
 
-            // Add marker with emoji icon
-            const marker = window.L.marker([lat, lon], { icon: emojiIcon }).addTo(map);
+            // Add marker with SVG pin icon
+            const marker = window.L.marker([lat, lon], { icon: pinIcon }).addTo(map);
 
             // Create popup content
             let popupContent = `<div class="venue-popup"><strong>${escapeHtml(venueName)}</strong>`;
