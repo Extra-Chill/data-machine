@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.110.1] - 2026-12-04
+
+### Fixed
+- keep ticket URL identity params and require venue+date for ticket-URL dedup
+
 ## [0.110.0] - 2026-12-04
 
 ### Added
