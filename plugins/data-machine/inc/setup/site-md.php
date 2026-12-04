@@ -113,7 +113,9 @@ function datamachine_site_section_header(): string {
 	$lines[] = '';
 	// Shared instructions are reread between model steps. Keep generation-time
 	// metadata out of the prompt so unchanged site facts retain identical bytes.
-	$lines[] = 'Active plugin data comes from WordPress runtime state; refresh with `wp datamachine memory compose SITE.md` and compare with `wp plugin list --status=active` when auditing freshness.';
+	// SITE.md is stored once and read by every runtime attached to the site, each with its own
+	// WP-CLI command, so it states facts and leaves commands to the runtime's AGENTS.md.
+	$lines[] = 'Active plugin data comes from WordPress runtime state and regenerates when plugins change; compare with the live active plugin list when auditing freshness.';
 
 	return implode( "\n", $lines );
 }
