@@ -111,21 +111,21 @@ class PendingActionStoreTest extends WP_UnitTestCase {
 	public function test_convergence_drops_retired_columns_whenever_present(): void {
 		global $wpdb;
 
-		$table = PendingActionStore::get_table_name();
-		foreach ( PendingActionStore::RETIRED_COLUMNS as $column ) {
+		$table   = PendingActionStore::get_table_name();
+		$retired = array( 'agent_id', 'created_by', 'resolved_by' );
+		foreach ( $retired as $column ) {
 			if ( false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN %i bigint(20) unsigned NULL', $table, $column ) ) ) {
 				$this->markTestSkipped( 'The test database cannot add the retired columns: ' . $wpdb->last_error );
 			}
 		}
 		$this->assertFalse( ActivationServiceProvider::validate_current_schema(), 'A table carrying retired columns is not converged.' );
 
-		PendingActionStore::create_table();
+		$this->assertTrue( ActivationServiceProvider::ensure_all_tables() );
 
 		$columns = $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) );
-		foreach ( PendingActionStore::RETIRED_COLUMNS as $column ) {
+		foreach ( $retired as $column ) {
 			$this->assertNotContains( $column, $columns );
 		}
-		$this->assertTrue( ActivationServiceProvider::validate_current_schema() );
 	}
 
 	private function create( ?string $creator, ?string $agent ): string {
