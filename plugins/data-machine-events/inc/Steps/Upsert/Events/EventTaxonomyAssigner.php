@@ -22,6 +22,7 @@ use DataMachineEvents\Steps\Upsert\Events\Promoter;
 use DataMachineEvents\Core\VenueParameterProvider;
 use DataMachineEvents\Core\Promoter_Taxonomy;
 use DataMachineEvents\Core\Venue_Taxonomy;
+use DataMachineEvents\Core\ArtistTermMatcher;
 use DataMachineEvents\Core\VenueSourceAliases;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
 use DataMachineEvents\Core\TextNormalization;
@@ -47,6 +48,11 @@ class EventTaxonomyAssigner {
 	 * A string is treated as a billed lineup and split with splitLineup().
 	 * Array elements are already individual artists and are not split.
 	 *
+	 * A name with no exact term that matches an existing artist by case,
+	 * entities, or parenthetical alias ("Prince Quail" vs "Claire Solomon
+	 * (Prince Quail)") resolves to that term's ID, so no duplicate is created
+	 * (see ArtistTermMatcher).
+	 *
 	 * @param string|array $artists Artist names or term IDs.
 	 * @return array Normalized artist identifiers.
 	 */
@@ -68,7 +74,8 @@ class EventTaxonomyAssigner {
 					}
 				}
 
-				return $name;
+				$variant_id = ArtistTermMatcher::findVariantTermId( $name );
+				return $variant_id > 0 ? $variant_id : $name;
 			},
 			$artists
 		);

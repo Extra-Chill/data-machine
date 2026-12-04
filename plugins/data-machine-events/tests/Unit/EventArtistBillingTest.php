@@ -52,6 +52,19 @@ class EventArtistBillingTest extends EventUpsertTestCase {
 		$this->assertSame( $values, ( new EventTaxonomyAssigner() )->normalizeArtists( $values ) );
 	}
 
+	public function test_performer_resolves_to_existing_parenthetical_artist(): void {
+		$alias    = 'Prince Quail ' . uniqid();
+		$existing = 'Claire Solomon (' . $alias . ')';
+		$this->assertNotWPError( wp_insert_term( $existing, 'artist' ) );
+		$this->assert_artist_upsert( $alias, $existing );
+		$this->assertEmpty( term_exists( $alias, 'artist' ) );
+	}
+
+	public function test_unmatched_performer_still_creates_term(): void {
+		$name = 'Brand New Performer ' . uniqid();
+		$this->assert_artist_upsert( $name, $name );
+	}
+
 	private function assert_artist_upsert( string $input, string $expected, string $field = 'performer' ): void {
 		$result = $this->invoke_upsert(
 			array(
