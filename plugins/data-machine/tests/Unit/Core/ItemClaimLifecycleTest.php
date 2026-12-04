@@ -18,6 +18,7 @@ use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\Database\TrackedItems\TrackedItems;
 use DataMachine\Core\ExecutionContext;
 use DataMachine\Core\JobStatus;
+use DataMachine\Core\PluginSettings;
 use DataMachine\Core\RunMetrics;
 use DataMachine\Core\Steps\Fetch\Tools\FetchItemDispositionTool;
 use DataMachine\Engine\Actions\Handlers\FailJobHandler;
@@ -37,7 +38,7 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 	private int $admin_id;
 	private ?Closure $schedule_failure_filter   = null;
 	private ?Closure $wp_schedule_failure_filter = null;
-	private ?Closure $chunk_size_filter         = null;
+	private ?array $original_settings           = null;
 	private ?Closure $tracked_handler_filter    = null;
 	private ?Closure $completion_handler_filter = null;
 	private ?Closure $reconciliation_claim_filter = null;
@@ -67,8 +68,9 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		if ( null !== $this->wp_schedule_failure_filter ) {
 			remove_filter( 'pre_schedule_event', $this->wp_schedule_failure_filter );
 		}
-		if ( null !== $this->chunk_size_filter ) {
-			remove_filter( 'datamachine_batch_chunk_size', $this->chunk_size_filter );
+		if ( null !== $this->original_settings ) {
+			update_option( 'datamachine_settings', $this->original_settings );
+			PluginSettings::clearCache();
 		}
 		if ( null !== $this->completion_handler_filter ) {
 			remove_filter( 'datamachine_item_claim_completion_handlers', $this->completion_handler_filter );
@@ -88,6 +90,17 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$this->deleteTestRows();
 		wp_set_current_user( 0 );
 		parent::tear_down();
+	}
+
+	private function setChunkSize( int $size ): void {
+		$settings                = get_option( 'datamachine_settings', array() );
+		$settings                = is_array( $settings ) ? $settings : array();
+		$this->original_settings = $settings;
+		$tuning                  = is_array( $settings['queue_tuning'] ?? null ) ? $settings['queue_tuning'] : array();
+		$tuning['chunk_size']    = $size;
+		$settings['queue_tuning'] = $tuning;
+		update_option( 'datamachine_settings', $settings );
+		PluginSettings::clearCache();
 	}
 
 	public function test_two_flow_steps_race_one_shared_identity(): void {
@@ -604,18 +617,16 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$job_id = $this->createJobWithClaim( array(), true );
 		$claim  = $this->claim( 'exhausted-id', $job_id, 'exhausted-revision' );
 		datamachine_set_engine_data( $job_id, array( ProcessedItems::CLAIM_METADATA_KEY => $claim ) );
-		$retryable = static fn() => true;
-		$policy    = static function ( array $resolved ): array {
+		$policy = static function ( array $resolved ): array {
+			$resolved['retryable']    = true;
 			$resolved['max_attempts'] = 1;
 			return $resolved;
 		};
-		add_filter( 'datamachine_job_error_retryable', $retryable );
 		add_filter( 'datamachine_job_retry_policy', $policy );
 
 		try {
 			$this->assertTrue( FailJobHandler::handle( $job_id, 'retryable-test', array( 'flow_step_id' => 'step-1' ) ) );
 		} finally {
-			remove_filter( 'datamachine_job_error_retryable', $retryable );
 			remove_filter( 'datamachine_job_retry_policy', $policy );
 		}
 
@@ -691,8 +702,7 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$second    = $this->claim( 'cancel-race-b', $parent_id, 'revision-b' );
 		$third     = $this->claim( 'cancel-race-c', $parent_id, 'revision-c' );
 		$fourth    = $this->claim( 'cancel-race-d', $parent_id, 'revision-d' );
-		$this->chunk_size_filter = static fn() => 2;
-		add_filter( 'datamachine_batch_chunk_size', $this->chunk_size_filter );
+		$this->setChunkSize( 2 );
 		BatchScheduler::start(
 			$parent_id,
 			'test_batch_hook',
@@ -747,7 +757,7 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		$parent_id = $this->createJobWithClaim( array(), true );
 		$first     = $this->claim( 'later-a', $parent_id, 'revision-a' );
 		$second    = $this->claim( 'later-b', $parent_id, 'revision-b' );
-		$this->chunk_size_filter       = static fn() => 1;
+		$this->setChunkSize( 1 );
 		$this->schedule_failure_filter = static function ( $pre, $timestamp, $hook, array $args ) use ( $parent_id ) {
 			unset( $timestamp );
 			return 'test_batch_hook' === $hook
@@ -762,7 +772,6 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 				? new \WP_Error( 'test_schedule_failure' )
 				: $pre;
 		};
-		add_filter( 'datamachine_batch_chunk_size', $this->chunk_size_filter );
 		add_filter( 'pre_as_schedule_single_action', $this->schedule_failure_filter, 10, 4 );
 		add_filter( 'pre_schedule_event', $this->wp_schedule_failure_filter, 10, 2 );
 

@@ -78,7 +78,6 @@ class ResolvePendingActionGrantTest extends WP_UnitTestCase {
 		}
 		$principal = static fn(): ?WP_Agent_Execution_Principal => PermissionHelper::get_execution_principal();
 		add_filter( 'agents_api_execution_principal', $principal );
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 		add_filter( 'datamachine_pending_action_handlers', $handlers );
 
 		try {
@@ -106,7 +105,6 @@ class ResolvePendingActionGrantTest extends WP_UnitTestCase {
 			}
 		} finally {
 			remove_filter( 'datamachine_pending_action_handlers', $handlers );
-			remove_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 			remove_filter( 'agents_api_execution_principal', $principal );
 			PermissionHelper::clear_agent_context();
 			wp_set_current_user( 0 );

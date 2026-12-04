@@ -284,20 +284,22 @@ class FlowCreationAtomicityTest extends WP_UnitTestCase {
 			array( 'atomic_fetch' => array( 'url' => 'https://example.com/events' ) )
 		);
 		HandlerAbilities::clearSiteDefaultsCache();
-		$reject_default = static function ( $flow_config ) {
-			foreach ( $flow_config as $step_config ) {
-				if ( in_array( 'atomic_fetch', $step_config['handler_slugs'] ?? array(), true ) ) {
-					return new \WP_Error( 'default_write_failed', 'Forced site-default write failure' );
-				}
+		global $wpdb;
+		$flows_table    = $wpdb->prefix . 'datamachine_flows';
+		$reject_default = static function ( $query ) use ( $flows_table ) {
+			if ( str_starts_with( ltrim( $query ), 'UPDATE' ) && str_contains( $query, $flows_table ) && str_contains( $query, 'atomic_fetch' ) ) {
+				return 'UPDATE datamachine_forced_flow_write_failure SET flow_config = 1';
 			}
-			return $flow_config;
+			return $query;
 		};
-		add_filter( 'datamachine_flow_config_pre_save', $reject_default );
-		$before = $this->flowCount();
+		add_filter( 'query', $reject_default );
+		$suppressed = $wpdb->suppress_errors( true );
+		$before     = $this->flowCount();
 
 		$result = wp_get_ability( 'datamachine/create-flow' )->execute( $this->validInput( 'Default Failure Flow' ) );
 
-		remove_filter( 'datamachine_flow_config_pre_save', $reject_default );
+		remove_filter( 'query', $reject_default );
+		$wpdb->suppress_errors( $suppressed );
 		$this->assertWPError( $result );
 		$this->assertSame( 'flow_creation_failed', $result->get_error_code() );
 		$this->assertStringContainsString( 'Failed to update handler configuration', $result->get_error_message() );

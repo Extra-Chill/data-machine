@@ -685,13 +685,9 @@ class RequestBuilder {
 	/**
 	 * Resolve the request timeout Data Machine applies to wp-ai-client calls.
 	 *
-	 * @param string $mode     Execution mode.
-	 * @param string $provider Provider identifier.
-	 * @param string $model    Model identifier.
-	 * @param array  $payload  Step payload.
 	 * @return float Timeout in seconds.
 	 */
-	private static function wpAiClientRequestTimeout( string $mode, string $provider, string $model, array $payload ): float {
+	private static function wpAiClientRequestTimeout(): float {
 		$setting_default = PluginSettings::get(
 			'wp_ai_client_request_timeout',
 			PluginSettings::DEFAULT_WP_AI_CLIENT_REQUEST_TIMEOUT
@@ -700,37 +696,19 @@ class RequestBuilder {
 			$setting_default = PluginSettings::DEFAULT_WP_AI_CLIENT_REQUEST_TIMEOUT;
 		}
 
-		$default_timeout = max(
+		return max(
 			0.0,
 			min( PluginSettings::MAX_WP_AI_CLIENT_REQUEST_TIMEOUT, (float) $setting_default )
 		);
-		$timeout         = apply_filters(
-			'datamachine_wp_ai_client_request_timeout',
-			$default_timeout,
-			$mode,
-			$provider,
-			$model,
-			$payload
-		);
-
-		if ( ! is_numeric( $timeout ) ) {
-			return $default_timeout;
-		}
-
-		return max( 0.0, (float) $timeout );
 	}
 
 	/**
 	 * Resolve the connection timeout Data Machine applies to wp-ai-client calls.
 	 *
-	 * @param string $mode            Execution mode.
-	 * @param string $provider        Provider identifier.
-	 * @param string $model           Model identifier.
-	 * @param array  $payload         Step payload.
-	 * @param float  $request_timeout Resolved full request timeout in seconds.
+	 * @param float $request_timeout Resolved full request timeout in seconds.
 	 * @return float Timeout in seconds.
 	 */
-	private static function wpAiClientConnectTimeout( string $mode, string $provider, string $model, array $payload, float $request_timeout ): float {
+	private static function wpAiClientConnectTimeout( float $request_timeout ): float {
 		$setting_default = PluginSettings::get(
 			'wp_ai_client_connect_timeout',
 			PluginSettings::DEFAULT_WP_AI_CLIENT_CONNECT_TIMEOUT
@@ -739,28 +717,13 @@ class RequestBuilder {
 			$setting_default = PluginSettings::DEFAULT_WP_AI_CLIENT_CONNECT_TIMEOUT;
 		}
 
-		$default_timeout = min(
+		return min(
 			max(
 				0.0,
 				min( PluginSettings::MAX_WP_AI_CLIENT_CONNECT_TIMEOUT, (float) $setting_default )
 			),
 			$request_timeout
 		);
-		$timeout         = apply_filters(
-			'datamachine_wp_ai_client_connect_timeout',
-			$default_timeout,
-			$mode,
-			$provider,
-			$model,
-			$payload,
-			$request_timeout
-		);
-
-		if ( ! is_numeric( $timeout ) ) {
-			return $default_timeout;
-		}
-
-		return max( 0.0, (float) $timeout );
 	}
 
 	/**
@@ -773,8 +736,8 @@ class RequestBuilder {
 	 * @return array<string,mixed> Resolved transport profile for logging and inspection.
 	 */
 	public static function wpAiClientTransportProfile( string $mode, string $provider, string $model, array $payload ): array {
-		$request_timeout = self::wpAiClientRequestTimeout( $mode, $provider, $model, $payload );
-		$connect_timeout = self::wpAiClientConnectTimeout( $mode, $provider, $model, $payload, $request_timeout );
+		$request_timeout = self::wpAiClientRequestTimeout();
+		$connect_timeout = self::wpAiClientConnectTimeout( $request_timeout );
 
 		return array(
 			'mode'                            => $mode,

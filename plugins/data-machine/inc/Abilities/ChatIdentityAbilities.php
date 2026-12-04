@@ -213,7 +213,7 @@ class ChatIdentityAbilities {
 			return true;
 		}
 
-		return defined( 'WP_CLI' ) && WP_CLI && (bool) apply_filters( 'datamachine_cli_bypass_permissions', true );
+		return defined( 'WP_CLI' ) && WP_CLI;
 	}
 
 	public static function link( array $input ): array|\WP_Error {

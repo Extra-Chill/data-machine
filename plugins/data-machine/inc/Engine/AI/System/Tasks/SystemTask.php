@@ -539,18 +539,7 @@ abstract class SystemTask {
 	 * @since 0.41.0
 	 */
 	protected function buildPromptFromTemplate( string $prompt_key, array $variables = array() ): string {
-		$template  = $this->resolvePrompt( $prompt_key );
-		$task_type = $this->getTaskType();
-
-		/**
-		 * Filter prompt template variables before interpolation.
-		 *
-		 * @since 0.44.0
-		 * @param array  $variables  Key-value pairs of variable_name => value.
-		 * @param string $task_type  The system task type.
-		 * @param string $prompt_key The prompt key within the task.
-		 */
-		$variables = apply_filters( 'datamachine_task_prompt_variables', $variables, $task_type, $prompt_key );
+		$template = $this->resolvePrompt( $prompt_key );
 
 		return $this->interpolatePrompt( $template, $variables );
 	}

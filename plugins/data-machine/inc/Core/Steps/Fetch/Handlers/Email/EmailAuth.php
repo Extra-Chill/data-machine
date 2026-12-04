@@ -168,20 +168,20 @@ class EmailAuth extends BaseAuthProvider {
 		$user_id  = $trusted && isset( $context['user_id'] ) ? absint( $context['user_id'] ) : ( class_exists( PermissionHelper::class ) ? absint( PermissionHelper::acting_user_id() ) : 0 );
 
 		if ( ! preg_match( '/^[a-z0-9][a-z0-9._-]*$/', $account ) ) {
-			return $this->audit_error( 'auth_ref_invalid', $ref, $operations, $context, $agent_id, $user_id );
+			return $this->resolution_error( 'auth_ref_invalid', $ref );
 		}
 
 		if ( 'default' === $account ) {
 			if ( ! $this->can_use_default( $context, $agent_id, $user_id ) ) {
-				return $this->audit_error( 'email_mailbox_forbidden', $ref, $operations, $context, $agent_id, $user_id );
+				return $this->resolution_error( 'email_mailbox_forbidden', $ref );
 			}
 			$credentials   = $this->get_config();
 			$decrypt_error = $this->get_last_decryption_error();
 			if ( null !== $decrypt_error ) {
-				return $this->decryption_failed_error( $decrypt_error, $ref, $operations, $context, $agent_id, $user_id );
+				return $this->decryption_failed_error( $decrypt_error, $ref );
 			}
 			if ( ! $this->valid_credentials( $credentials ) ) {
-				return $this->audit_error( 'auth_ref_unresolved', $ref, $operations, $context, $agent_id, $user_id );
+				return $this->resolution_error( 'auth_ref_unresolved', $ref );
 			}
 			$resolved = array(
 				'ref'         => $ref,
@@ -191,7 +191,6 @@ class EmailAuth extends BaseAuthProvider {
 				),
 				'credentials' => $credentials,
 			);
-			$this->audit( $resolved, $operations, $context, $agent_id, $user_id, 'allowed' );
 			return $resolved;
 		}
 
@@ -204,9 +203,9 @@ class EmailAuth extends BaseAuthProvider {
 			}
 			$decrypt_error = $this->get_last_decryption_error();
 			if ( null !== $decrypt_error && ! empty( $matches ) ) {
-				return $this->decryption_failed_error( $decrypt_error, $ref, $operations, $context, $agent_id, $user_id );
+				return $this->decryption_failed_error( $decrypt_error, $ref );
 			}
-			return $this->audit_error( $code, $ref, $operations, $context, $agent_id, $user_id );
+			return $this->resolution_error( $code, $ref );
 		}
 
 		$resolved = array(
@@ -217,7 +216,6 @@ class EmailAuth extends BaseAuthProvider {
 			),
 			'credentials' => $allowed[0]['account'],
 		);
-		$this->audit( $resolved, $operations, $context, $agent_id, $user_id, 'allowed' );
 		return $resolved;
 	}
 
@@ -379,18 +377,7 @@ class EmailAuth extends BaseAuthProvider {
 		return ! empty( $credentials['imap_host'] ) && ! empty( $credentials['imap_user'] ) && ! empty( $credentials['imap_password'] );
 	}
 
-	private function audit_error( string $code, string $ref, string|array $operations, array $context, int $agent_id, int $user_id ): \WP_Error {
-		$this->audit(
-			array(
-				'ref'   => $ref,
-				'owner' => null,
-			),
-			$operations,
-			$context,
-			$agent_id,
-			$user_id,
-			'denied'
-		);
+	private function resolution_error( string $code, string $ref ): \WP_Error {
 		return new \WP_Error(
 			$code,
 			sprintf(
@@ -408,18 +395,7 @@ class EmailAuth extends BaseAuthProvider {
 	 * Reported locally with no network attempt, so a rotated auth salt is
 	 * diagnosable instead of surfacing as a remote IMAP authentication failure.
 	 */
-	private function decryption_failed_error( \WP_Error $error, string $ref, string|array $operations, array $context, int $agent_id, int $user_id ): \WP_Error {
-		$this->audit(
-			array(
-				'ref'   => $ref,
-				'owner' => null,
-			),
-			$operations,
-			$context,
-			$agent_id,
-			$user_id,
-			'denied'
-		);
+	private function decryption_failed_error( \WP_Error $error, string $ref ): \WP_Error {
 		return new \WP_Error(
 			$error->get_error_code(),
 			sprintf(
@@ -430,39 +406,6 @@ class EmailAuth extends BaseAuthProvider {
 			),
 			array( 'status' => 403 )
 		);
-	}
-
-	private function audit( array $mailbox, string|array $operations, array $context, int $agent_id, int $user_id, string $result ): void {
-		// Permission-callback preflights (EmailMailboxPermission::authorizeMailboxRef())
-		// re-resolve the same ref that execute() resolves moments later. Skip the audit
-		// entry on the preflight pass so each real operation produces exactly one record
-		// instead of a duplicate "checked" entry ahead of it.
-		if ( ! empty( $context['_skip_audit'] ) ) {
-			return;
-		}
-
-		$acting_principal = $agent_id > 0
-			? array(
-				'type' => 'agent',
-				'id'   => $agent_id,
-			)
-			: array(
-				'type' => 'user',
-				'id'   => $user_id,
-			);
-		$metadata         = array(
-			'mailbox_ref'      => $mailbox['ref'],
-			'owner_principal'  => $mailbox['owner'],
-			'acting_principal' => $acting_principal,
-			'operation'        => array_values( (array) $operations ),
-			'result'           => $result,
-		);
-		foreach ( array( 'flow_id', 'pipeline_id', 'flow_step_id', 'job_id' ) as $key ) {
-			if ( isset( $context[ $key ] ) ) {
-				$metadata[ $key ] = $context[ $key ];
-			}
-		}
-		do_action( 'datamachine_email_operation_audit', $metadata );
 	}
 
 	/**

@@ -27,5 +27,3 @@ The task list and prompt abilities require `PermissionHelper::can( 'manage_setti
 | `datamachine/set-system-task-prompt` | `PUT /system/tasks/prompts/{task_type}/{prompt_key}` | `task_type`, `prompt_key`, `prompt` | Save a non-empty override. |
 | `datamachine/reset-system-task-prompt` | `DELETE /system/tasks/prompts/{task_type}/{prompt_key}` | `task_type`, `prompt_key` | Remove the override; returns the `default` now in effect. |
 | `datamachine/system-health-check` | `GET /system/status` (static payload) | optional `types`, `options` | Health diagnostics. The retired status route only echoed the plugin version. |
-
-The `datamachine_task_prompt_variable_definitions` filter still decorates the `variables` returned by `list-system-task-prompts`.

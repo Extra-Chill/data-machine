@@ -137,7 +137,7 @@ class AgentBundler {
 		}
 
 		$agent_id        = (int) $agent['agent_id'];
-		$export_manifest = self::resolve_export_manifest( $agent_id, $context );
+		$export_manifest = self::resolve_export_manifest( $context );
 		$handler_auth    = (string) $export_manifest['handler_auth'];
 		$profile         = (string) ( $context['profile'] ?? 'share' );
 
@@ -491,7 +491,7 @@ class AgentBundler {
 		return AuthRefHandlerConfig::project_for_export( $configs, $context );
 	}
 
-	private static function resolve_export_manifest( int $agent_id, array $context ): array {
+	private static function resolve_export_manifest( array $context ): array {
 		$profile = (string) ( $context['profile'] ?? 'share' );
 		$default = array(
 			'soul'         => true,
@@ -529,22 +529,7 @@ class AgentBundler {
 			$default = array_merge( $default, $profiles[ $profile ] );
 		}
 
-		$context['profile'] = '' !== $profile ? $profile : null;
-		$manifest           = apply_filters( 'datamachine_agent_export_manifest', $default, $agent_id, $context );
-		if ( ! is_array( $manifest ) ) {
-			$manifest = $default;
-		}
-
-		$manifest = array_merge( $default, $manifest );
-		if ( ! in_array( $manifest['handler_auth'], array( 'refs', 'full', 'omit' ), true ) ) {
-			$manifest['handler_auth'] = 'refs';
-		}
-
-		foreach ( array( 'soul', 'memory', 'user', 'daily_memory', 'agent_config', 'pipelines', 'flows' ) as $flag ) {
-			$manifest[ $flag ] = ! empty( $manifest[ $flag ] );
-		}
-
-		return $manifest;
+		return $default;
 	}
 
 	/**

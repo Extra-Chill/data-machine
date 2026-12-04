@@ -118,9 +118,7 @@ class MetaDescriptionCommand extends BaseCommand {
 	 *
 	 * [--post_type=<type>]
 	 * : Post type to batch process (used when --post_id is not set). When
-	 * omitted, batch discovery spans every post type registered via the
-	 * `datamachine_post_types_for_meta_description` filter (defaults to
-	 * `post` and `page`).
+	 * omitted, batch discovery spans `post` and `page`.
 	 *
 	 * [--limit=<number>]
 	 * : Maximum posts to queue in batch mode.

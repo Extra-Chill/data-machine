@@ -31,7 +31,6 @@ namespace DataMachine\Abilities {
 namespace {
 	define( 'ABSPATH', __DIR__ . '/' );
 	$GLOBALS['named_mailbox_options'] = array();
-	$GLOBALS['named_mailbox_audit']   = array();
 	$GLOBALS['named_mailbox_option_updates'] = array();
 
 	class WP_Error {
@@ -48,11 +47,7 @@ namespace {
 	function update_site_option( string $name, $value ): bool { $GLOBALS['named_mailbox_options'][ $name ] = $value; $GLOBALS['named_mailbox_option_updates'][] = $value; return true; }
 	function wp_salt( string $scheme = 'auth' ): string { return 'named-mailbox-test-salt-' . $scheme; }
 	function apply_filters( string $hook, $value ) { return $value; }
-	function do_action( string $hook, ...$args ): void {
-		if ( 'datamachine_email_operation_audit' === $hook ) {
-			$GLOBALS['named_mailbox_audit'][] = $args[0];
-		}
-	}
+	function do_action( string $hook, ...$args ): void {}
 
 	require_once __DIR__ . '/../inc/Core/OAuth/BaseAuthProvider.php';
 	require_once __DIR__ . '/../inc/Core/Steps/Fetch/Handlers/Email/EmailAuth.php';
@@ -117,7 +112,6 @@ namespace {
 
 	$raw = get_site_option( 'datamachine_auth_data', array() );
 	$assert( str_starts_with( $raw['email_imap']['principals']['user:42']['accounts']['personal']['imap_password'], 'dm:enc:v1:' ), 'IMAP passwords are encrypted at rest' );
-	$assert( ! str_contains( json_encode( $GLOBALS['named_mailbox_audit'] ), 'secret-' ), 'audit metadata contains no credentials' );
 	$assert( array( 'folder' => 'INBOX' ) === $auth->strip_auth_config_secrets( array_merge( $credentials( 'redact@example.test' ), array( 'folder' => 'INBOX' ) ) ), 'export redacts the complete connection identity' );
 
 	if ( $failures ) {

@@ -292,7 +292,7 @@ class AgentAuthorize {
 			exit;
 		}
 
-		$scope_presets = $this->get_scope_presets( $agent, $redirect_uri );
+		$scope_presets = $this->get_scope_presets();
 		if ( '' === $scope_key ) {
 			$scope_key = $this->get_default_scope_key( $agent, $redirect_uri, $scope_presets );
 		}
@@ -303,40 +303,6 @@ class AgentAuthorize {
 		}
 
 		$scope_payload = $this->scope_payload_from_preset( $scope_key, $scope_presets[ $scope_key ] );
-
-		/**
-		 * Filter: Allow extensions to intercept the authorize flow before token minting.
-		 *
-		 * Return null to proceed with default token minting. Return a WP_Error to
-		 * abort. Return a string URL to redirect immediately (for PKCE auth code flow).
-		 *
-		 * @since 0.64.0
-		 *
-		 * @param string|null       $redirect_url  null to proceed, or URL to redirect to.
-		 * @param array             $agent         Agent row (agent_id, agent_slug, agent_name, owner_id, agent_config).
-		 * @param int               $user_id       Authorizing WordPress user ID.
-		 * @param string            $redirect_uri  The redirect_uri from the request.
-		 * @param string            $label         Token label.
-		 * @param \WP_REST_Request  $request       Full request object (access to all POST params).
-		 */
-		$redirect_override = apply_filters(
-			'datamachine_agent_authorize_pre_token',
-			null,
-			$agent,
-			$user_id,
-			$redirect_uri,
-			$label,
-			$request
-		);
-
-		if ( null !== $redirect_override ) {
-			if ( is_wp_error( $redirect_override ) ) {
-				$this->redirect_to_allowed_external_uri( add_query_arg( 'error', $redirect_override->get_error_code(), $redirect_uri ) );
-				exit;
-			}
-			$this->redirect_to_allowed_external_uri( $redirect_override );
-			exit;
-		}
 
 		// Mint token.
 		$tokens_repo = new AgentTokens();
@@ -554,16 +520,14 @@ class AgentAuthorize {
 	}
 
 	/**
-	 * Return filterable approve-time scope presets.
+	 * Return approve-time scope presets.
 	 *
 	 * Null capabilities on the full preset intentionally preserve the existing
 	 * owner-ceiling behavior for users who do not change the selection.
 	 *
-	 * @param array  $agent        Agent row.
-	 * @param string $redirect_uri Redirect URI being authorized.
 	 * @return array<string,array<string,mixed>>
 	 */
-	private function get_scope_presets( array $agent, string $redirect_uri ): array {
+	private function get_scope_presets(): array {
 		$presets = array(
 			'read_only'            => array(
 				'label'              => __( 'Read-only', 'data-machine' ),
@@ -599,39 +563,7 @@ class AgentAuthorize {
 			),
 		);
 
-		/**
-		 * Filter approve-time agent token scope presets.
-		 *
-		 * Each preset may define label, description, ability_categories,
-		 * ability_allow, ability_deny, and capabilities. A null capabilities value
-		 * means unrestricted owner ceiling for backwards compatibility.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param array<string,array<string,mixed>> $presets      Scope presets keyed by slug.
-		 * @param array                            $agent        Agent row.
-		 * @param string                           $redirect_uri Redirect URI being authorized.
-		 */
-		$presets = apply_filters( 'datamachine_agent_scope_presets', $presets, $agent, $redirect_uri );
-
-		$normalized = array();
-		foreach ( (array) $presets as $key => $preset ) {
-			$key = sanitize_key( (string) $key );
-			if ( '' === $key || ! is_array( $preset ) ) {
-				continue;
-			}
-
-			$normalized[ $key ] = array(
-				'label'              => sanitize_text_field( (string) ( $preset['label'] ?? $key ) ),
-				'description'        => sanitize_text_field( (string) ( $preset['description'] ?? '' ) ),
-				'ability_categories' => $this->normalize_string_list( $preset['ability_categories'] ?? array() ),
-				'ability_allow'      => $this->normalize_string_list( $preset['ability_allow'] ?? array() ),
-				'ability_deny'       => $this->normalize_string_list( $preset['ability_deny'] ?? array() ),
-				'capabilities'       => array_key_exists( 'capabilities', $preset ) && null === $preset['capabilities'] ? null : $this->normalize_string_list( $preset['capabilities'] ?? array() ),
-			);
-		}
-
-		return $normalized;
+		return $presets;
 	}
 
 	/**
@@ -717,7 +649,7 @@ class AgentAuthorize {
 
 		$parsed_uri  = wp_parse_url( $redirect_uri );
 		$uri_display = esc_html( ( $parsed_uri['host'] ?? '' ) . ( isset( $parsed_uri['port'] ) ? ':' . $parsed_uri['port'] : '' ) );
-		$presets     = $this->get_scope_presets( $agent, $redirect_uri );
+		$presets     = $this->get_scope_presets();
 		$default_key = $this->get_default_scope_key( $agent, $redirect_uri, $presets );
 
 		$scope_options = '';

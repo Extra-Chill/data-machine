@@ -88,8 +88,7 @@ class WakeBriefingTask extends SystemTask {
 	/**
 	 * How many days the AUTH_KEY/AUTH_SALT advisory stays in the briefing
 	 * after first detection. A permanent condition must not become permanent
-	 * noise in a digest whose whole value is that it stays quiet. Filterable;
-	 * 0 keeps the advisory indefinitely.
+	 * noise in a digest whose whole value is that it stays quiet.
 	 */
 	private const SALT_ADVISORY_DAYS = 7;
 
@@ -916,15 +915,7 @@ class WakeBriefingTask extends SystemTask {
 			update_site_option( self::SALT_ADVISORY_FIRST_SEEN_OPTION, $first_seen );
 		}
 
-		/**
-		 * Filter how many days the AUTH_KEY/AUTH_SALT advisory stays fresh in
-		 * the briefing after first detection. 0 keeps it indefinitely.
-		 *
-		 * @param int $days Default 7.
-		 */
-		$days = (int) apply_filters( 'datamachine_wake_briefing_salt_advisory_days', self::SALT_ADVISORY_DAYS );
-
-		if ( $days > 0 && ( time() - $first_seen ) > ( $days * DAY_IN_SECONDS ) ) {
+		if ( ( time() - $first_seen ) > ( self::SALT_ADVISORY_DAYS * DAY_IN_SECONDS ) ) {
 			return '';
 		}
 

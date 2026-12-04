@@ -79,7 +79,7 @@ trait EmailMailboxPermission {
 			return true;
 		}
 
-		$resolved = $auth->resolve_mailbox( $ref, $operation, array( '_skip_audit' => true ) );
+		$resolved = $auth->resolve_mailbox( $ref, $operation );
 		if ( ! is_wp_error( $resolved ) ) {
 			return true;
 		}

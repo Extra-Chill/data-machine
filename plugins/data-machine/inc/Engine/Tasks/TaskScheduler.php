@@ -308,8 +308,7 @@ class TaskScheduler {
 	 *
 	 * Per-call chunk-size override is no longer accepted — chunking is
 	 * controlled by the queue_tuning settings group (settable globally
-	 * via Settings → General → Queue Performance, and overridable per
-	 * context via the datamachine_batch_chunk_size filter).
+	 * via Settings → General → Queue Performance).
 	 *
 	 * @param string $taskType   Task type identifier (must be registered).
 	 * @param array  $itemParams Array of parameter arrays, one per task.
@@ -335,7 +334,7 @@ class TaskScheduler {
 			return false;
 		}
 
-		$chunk_size = BatchScheduler::chunkSize( self::BATCH_CONTEXT );
+		$chunk_size = BatchScheduler::chunkSize();
 
 		// Caller-supplied parent_job_id (e.g. a fan-out system task that
 		// scheduled this batch) — children stamp this so the originating

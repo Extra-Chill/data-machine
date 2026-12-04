@@ -128,15 +128,6 @@ $memory_files = $resolver->filter( $memory_files, array(
 
 Reads and validates the policy from an agent's `agent_config`. Returns `null` for invalid, missing, or no-op (`mode=default` / `mode=deny` with empty list) policies.
 
-## Extensibility
-
-Two filters, one per resolution path:
-
-- `datamachine_resolved_memory_files` — fires at the end of `resolveRegistered()`. Receives `( $files, $context_type, $context )`.
-- `datamachine_resolved_scoped_memory_files` — fires at the end of `filter()`. Receives `( $filenames, $context )`.
-
-Use these to inject cross-cutting policy logic (org-wide deny lists, environment-specific overrides, etc.) without touching `agent_config`.
-
 ## Context constants
 
 Match `ToolPolicyResolver` for consistency across the policy layer:

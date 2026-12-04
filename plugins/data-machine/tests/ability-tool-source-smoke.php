@@ -371,18 +371,6 @@ add_filter(
 	2
 );
 
-add_filter(
-	'datamachine_ability_tool_definition',
-	static function ( array $tool, string $tool_name ): array {
-		if ( 'summarize_demo' === $tool_name ) {
-			$tool['description'] = 'Model-facing summary override.';
-		}
-		return $tool;
-	},
-	10,
-	2
-);
-
 echo "\n[1] ability metadata becomes a model-facing tool declaration:\n";
 $source = new AbilityToolSource( new AbilityToolSourceSmokeManager() );
 $tools  = $source( array( 'system' ), array( 'allow_only' => array( 'summarize_demo' ) ) );
@@ -397,7 +385,7 @@ assert_ability_tool_source_equals( 'demo/summarize', $tools['summarize_demo']['a
 assert_ability_tool_source_equals( 'demo/summarize', $tools['summarize_demo']['execution_ability'] ?? '', 'generated tool declares explicit direct-execution ability marker', $failures, $passes );
 assert_ability_tool_source_equals( 'Summarize Demo', $tools['summarize_demo']['label'] ?? '', 'generated tool carries ability label', $failures, $passes );
 assert_ability_tool_source_equals( 'demo-category', $tools['summarize_demo']['ability_category'] ?? '', 'generated tool carries ability category', $failures, $passes );
-assert_ability_tool_source_equals( 'Model-facing summary override.', $tools['summarize_demo']['description'] ?? '', 'definition filter can override model-facing description', $failures, $passes );
+assert_ability_tool_source_equals( 'Summarize a demo payload.', $tools['summarize_demo']['description'] ?? '', 'generated tool carries ability description', $failures, $passes );
 assert_ability_tool_source_equals( array( 'message' ), $tools['summarize_demo']['parameters']['required'] ?? array(), 'generated parameters come from ability input schema', $failures, $passes );
 assert_ability_tool_source_equals( 'object', $tools['summarize_demo']['parameters']['type'] ?? '', 'ability input schema is normalized to root object schema', $failures, $passes );
 assert_ability_tool_source_equals( true, $tools['summarize_demo']['annotations']['readonly'] ?? false, 'generated tool carries ability annotations', $failures, $passes );

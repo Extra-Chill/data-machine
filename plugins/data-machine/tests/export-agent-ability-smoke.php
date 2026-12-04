@@ -123,23 +123,11 @@ function export_agent_ability_private( string $method, array $args = array() ) {
 
 echo "=== Export Agent Ability Smoke ===\n";
 
-echo "\n[1] Export manifest profiles and filter contract\n";
-$seen_filter = false;
-add_filter(
-	'datamachine_agent_export_manifest',
-	function ( array $manifest, int $agent_id, array $context ) use ( &$seen_filter ) {
-		$seen_filter = 42 === $agent_id && 'fork' === ( $context['profile'] ?? '' );
-		$manifest['soul'] = false;
-		return $manifest;
-	},
-	10,
-	3
-);
-$fork_manifest = export_agent_private( 'resolve_export_manifest', array( 42, array( 'profile' => 'fork' ) ) );
-$assert( 'manifest filter fires with profile context', $seen_filter );
+echo "\n[1] Export manifest profiles\n";
+$fork_manifest = export_agent_private( 'resolve_export_manifest', array( array( 'profile' => 'fork' ) ) );
 $assert( 'fork profile omits handler auth', 'omit' === $fork_manifest['handler_auth'] );
-$assert( 'filter return participates in resolved manifest', false === $fork_manifest['soul'] );
-$backup_manifest = export_agent_private( 'resolve_export_manifest', array( 42, array( 'profile' => 'backup' ) ) );
+$assert( 'fork profile keeps soul', true === $fork_manifest['soul'] );
+$backup_manifest = export_agent_private( 'resolve_export_manifest', array( array( 'profile' => 'backup' ) ) );
 $assert( 'backup profile includes memory', true === $backup_manifest['memory'] );
 $assert( 'backup profile keeps full handler auth', 'full' === $backup_manifest['handler_auth'] );
 
@@ -220,14 +208,12 @@ if ( class_exists( 'ZipArchive' ) && method_exists( 'ZipArchive', 'setMtimeName'
 echo "\n[5] Ability and CLI route through value-object exporter\n";
 $ability_source = file_get_contents( __DIR__ . '/../inc/Abilities/AgentAbilities.php' ) ?: '';
 $cli_source     = file_get_contents( __DIR__ . '/../inc/Cli/Commands/AgentsCommand.php' ) ?: '';
-$bundler_source = file_get_contents( __DIR__ . '/../inc/Core/Agents/AgentBundler.php' ) ?: '';
 $assert( 'ability registers datamachine/export-agent', str_contains( $ability_source, "'datamachine/export-agent'" ) );
 $assert( 'ability calls AgentBundler export_directory_object', str_contains( $ability_source, 'export_directory_object' ) );
 $assert( 'ability writes AgentBundleDirectory directly', str_contains( $ability_source, '$directory->write( $destination )' ) );
 $assert( 'CLI export calls generic ability', str_contains( $cli_source, 'AgentAbilities::exportAgent' ) );
 $assert( 'ability exposes reproducible export input', str_contains( $ability_source, "'reproducible'" ) );
 $assert( 'CLI exposes reproducible export flag', str_contains( $cli_source, '[--reproducible]' ) );
-$assert( 'bundler applies datamachine_agent_export_manifest once', 1 === substr_count( $bundler_source, 'datamachine_agent_export_manifest' ) );
 
 echo "\nAssertions: {$assertions}\n";
 if ( $failures > 0 ) {

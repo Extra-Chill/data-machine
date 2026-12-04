@@ -211,7 +211,6 @@ Runtime tests can control or observe execution through stable hooks and payload 
 
 - `datamachine_wp_ai_client_text_result` short-circuits provider dispatch and may return `WP_Error`, `GenerativeAiResult`, or compact array data for test doubles.
 - `datamachine_wp_ai_client_availability` overrides wp-ai-client availability checks.
-- `datamachine_wp_ai_client_request_timeout` and `datamachine_wp_ai_client_connect_timeout` control timeout profiles.
 - `event_sink` in the payload receives loop events through `LoopEventSinkInterface`.
 - `transcript_persister`, `transcript_lock`, `transcript_session_id`, and `transcript_lock_ttl` exercise transcript persistence and locking.
 

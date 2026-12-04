@@ -73,20 +73,14 @@ class EmailAuthTest extends WP_UnitTestCase {
 		$this->assertWPError( $this->auth->resolve_mailbox_for_principal( 'default', 'read', array( 'agent_id' => 404 ) ) );
 	}
 
-	public function test_missing_named_mailbox_never_falls_back_and_audit_is_secret_free(): void {
+	public function test_missing_named_mailbox_never_falls_back(): void {
 		$this->auth->save_config( $this->credentials( 'default@example.test' ) );
-		$audit = array();
-		add_action( 'datamachine_email_operation_audit', static function ( array $metadata ) use ( &$audit ): void {
-			$audit[] = $metadata;
-		} );
 
 		$result = $this->auth->resolve_mailbox_for_principal( 'missing', 'read', array( 'agent_id' => 303, 'flow_id' => 9, 'job_id' => 10 ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'email_imap:missing', $audit[0]['mailbox_ref'] );
-		$this->assertSame( array( 'type' => 'agent', 'id' => 303 ), $audit[0]['acting_principal'] );
-		$this->assertSame( 9, $audit[0]['flow_id'] );
-		$this->assertStringNotContainsString( 'mail-secret', wp_json_encode( $audit ) );
+		$this->assertSame( 'auth_ref_unresolved', $result->get_error_code() );
+		$this->assertStringNotContainsString( 'mail-secret', wp_json_encode( $result->get_error_data() ) . $result->get_error_message() );
 	}
 
 	public function test_imap_password_is_encrypted_and_export_redacts_connection_identity(): void {

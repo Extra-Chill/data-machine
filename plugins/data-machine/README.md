@@ -297,7 +297,7 @@ Data Machine's runtime seam uses Agents API vocabulary but keeps Data Machine pr
 - `RequestBuilder::build()` returns `WordPress\AiClient\Results\DTO\GenerativeAiResult` or `WP_Error`; the old `success/data/error` array shape is historical.
 - Message storage and runtime results use Agents API message envelopes; provider-specific message shapes are projections at the wp-ai-client boundary.
 
-Runtime tests and host integrations can use stable hooks such as `datamachine_wp_ai_client_text_result`, `datamachine_wp_ai_client_availability`, `datamachine_wp_ai_client_request_timeout`, and `datamachine_wp_ai_client_connect_timeout` to replace provider dispatch or inspect transport behavior without replacing the Agents API substrate.
+Runtime tests and host integrations can use stable hooks such as `datamachine_wp_ai_client_text_result`, and `datamachine_wp_ai_client_availability` to replace provider dispatch or inspect transport behavior without replacing the Agents API substrate.
 
 See [`docs/core-system/ai-conversation-loop.md`](docs/core-system/ai-conversation-loop.md), [`docs/core-system/request-builder.md`](docs/core-system/request-builder.md), and [`docs/core-system/ai-message-envelope.md`](docs/core-system/ai-message-envelope.md) for the full runtime contract.
 

@@ -232,7 +232,7 @@ try {
 }
 prompt_artifact_assert( 'invalid artifact IDs fail clearly', $threw );
 
-echo "\n[2] System task prompt registry preserves current behaviour and adds filter seam\n";
+echo "\n[2] System task prompt registry preserves current behaviour\n";
 $task     = new FixturePromptTask();
 $resolved = $task->exposeResolvePrompt( 'generate' );
 prompt_artifact_assert_equals( 'default prompt resolves through artifact registry', 'Write about {{topic}}.', $resolved );
@@ -240,21 +240,6 @@ prompt_artifact_assert_equals( 'default prompt resolves through artifact registr
 SystemTask::setPromptOverride( 'fixture_generation', 'generate', 'Override {{topic}}.' );
 prompt_artifact_assert_equals( 'local override still wins', 'Override {{topic}}.', $task->exposeResolvePrompt( 'generate' ) );
 SystemTask::setPromptOverride( 'fixture_generation', 'generate', '' );
-
-add_filter(
-	'datamachine_system_task_effective_prompt',
-	static function ( array $resolved, string $task_type, string $prompt_key, ?PromptArtifact $artifact = null, ?string $override = null ): array {
-		unset( $artifact, $override );
-		if ( 'fixture_generation' === $task_type && 'generate' === $prompt_key ) {
-			$resolved['content'] = 'Filtered artifact prompt.';
-			$resolved['source']  = 'filter';
-		}
-		return $resolved;
-	},
-	10,
-	5
-);
-prompt_artifact_assert_equals( 'filter can replace effective prompt deterministically', 'Filtered artifact prompt.', $task->exposeResolvePrompt( 'generate' ) );
 
 $definition_artifact = SystemTaskPromptRegistry::artifact_from_definition( 'fixture_generation', 'generate', $task->getPromptDefinitions()['generate'] );
 prompt_artifact_assert( 'definition produces a prompt artifact', $definition_artifact instanceof PromptArtifact );
@@ -275,8 +260,8 @@ $prompt_list_response = SystemTaskAbilities::listPrompts();
 $prompt_row           = $prompt_list_response['prompts'][0] ?? array();
 prompt_artifact_assert_equals( 'prompt list ability exposes artifact ID', 'system-task:fixture_generation:generate', $prompt_row['artifact_id'] ?? null );
 prompt_artifact_assert_equals( 'prompt list ability exposes artifact version', '2026.04.28', $prompt_row['artifact_version'] ?? null );
-prompt_artifact_assert_equals( 'prompt list ability exposes filtered effective source', 'filter', $prompt_row['effective_source'] ?? null );
-prompt_artifact_assert_equals( 'prompt list ability hash matches effective content', hash( 'sha256', 'Filtered artifact prompt.' ), $prompt_row['effective_hash'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability exposes artifact effective source', 'artifact', $prompt_row['effective_source'] ?? null );
+prompt_artifact_assert_equals( 'prompt list ability hash matches effective content', hash( 'sha256', 'Write about {{topic}}.' ), $prompt_row['effective_hash'] ?? null );
 prompt_artifact_assert_equals( 'prompt list ability exposes artifact source path', 'system-tasks/fixture_generation/generate.md', $prompt_row['artifact_source_path'] ?? null );
 prompt_artifact_assert_equals( 'prompt list ability exposes default artifact hash', hash( 'sha256', 'Write about {{topic}}.' ), $prompt_row['artifact_hash'] ?? null );
 

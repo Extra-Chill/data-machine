@@ -166,10 +166,7 @@ class CoreMemoryFilesDirective implements DirectiveInterface {
 	 * @return WP_Agent_Context_Item[] Items that should be injected, preserving original order.
 	 */
 	private static function resolve_context_conflicts( array $items, array $payload ): array {
-		$resolver    = apply_filters( 'datamachine_context_conflict_resolver', new WP_Agent_Default_Context_Conflict_Resolver(), $payload );
-		$resolutions = $resolver instanceof \AgentsAPI\AI\Context\WP_Agent_Context_Conflict_Resolver
-			? $resolver->resolve( $items, $payload )
-			: array();
+		$resolutions = ( new WP_Agent_Default_Context_Conflict_Resolver() )->resolve( $items, $payload );
 
 		$rejected = array();
 		foreach ( $resolutions as $resolution ) {

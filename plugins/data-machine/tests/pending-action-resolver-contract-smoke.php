@@ -783,7 +783,6 @@ if ( ! function_exists( 'user_can' ) ) {
 	}
 }
 define( 'WP_CLI', true );
-add_filter( 'datamachine_cli_bypass_permissions', static fn() => false );
 new UserSessionAgentContext();
 unset( $GLOBALS['datamachine_tests_rest_request'] );
 
@@ -811,7 +810,8 @@ foreach ( array( 'ability', 'cli' ) as $transport ) {
 			if ( 'cli' === $transport && $context_wide ) {
 				continue;
 			}
-			$expected = $GLOBALS['__resolver_manage'] && $wide;
+			// WP-CLI is a trusted operator context, so only the explicit operator-wide flag decides.
+			$expected = $wide;
 			$id = 'act_system_' . $transport . '_' . $decision . '_' . $scenario;
 			PendingActionStore::store( $id, array(
 				'kind' => 'contract_kind',
@@ -843,7 +843,7 @@ foreach ( array( 'ability', 'cli' ) as $transport ) {
 					resolver_smoke_assert( true === ( $json['success'] ?? false ) && $decision === ( $json['decision'] ?? null ), 'CLI JSON reports successful ' . $decision, $failures, $passes );
 				}
 			}
-			resolver_smoke_assert( $expected === $success, "$transport $decision $scenario enforces explicit manager-only system-action resolution", $failures, $passes );
+			resolver_smoke_assert( $expected === $success, "$transport $decision $scenario requires explicit operator-wide system-action resolution", $failures, $passes );
 			if ( ! $expected ) {
 				resolver_smoke_assert( null !== PendingActionStore::get( $id ) && $calls_before === count( $handler_calls ), 'refused resolution leaves action pending and never calls handler', $failures, $passes );
 			}
