@@ -76,8 +76,8 @@ class BatchCommand extends BaseCommand {
 				$status = 'cancelled';
 			}
 
-			$total     = $engine_data['total'] ?? 0;
-			$scheduled = $engine_data['tasks_scheduled'] ?? 0;
+			$total     = (int) ( $engine_data['batch_total'] ?? 0 );
+			$scheduled = (int) ( $engine_data['batch_scheduled'] ?? 0 );
 			$progress  = $total > 0 ? round( ( $scheduled / $total ) * 100 ) : 0;
 
 			$rows[] = array(

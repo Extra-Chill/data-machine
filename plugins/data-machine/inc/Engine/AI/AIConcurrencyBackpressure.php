@@ -80,9 +80,6 @@ class AIConcurrencyBackpressure {
 	 * here collapses owner retries and replays onto the existing action, and
 	 * beginGeneration() execution-fences any residual duplicate.
 	 *
-	 * The lookup is group-agnostic so continuations still pending in legacy
-	 * per-generation groups are found and reused.
-	 *
 	 * @return array{success:bool,action_id:int,action_status:string,reused:bool,attempts:int,retryable:bool,error_message:string}
 	 */
 	public static function scheduleContinuation( int $timestamp, array $args ): array {
@@ -317,8 +314,7 @@ class AIConcurrencyBackpressure {
 	 * cancel the predecessor, then repoint ownership) instead of mutating the
 	 * existing action's scheduled date, because the Action Scheduler store has
 	 * no scheduled-date update API. Uniqueness stays consistent: the
-	 * replacement reuses the exact same args in the stable continuation group
-	 * (a predecessor in a legacy per-generation group moves over), ownership
+	 * replacement reuses the exact same args in the stable continuation group, ownership
 	 * is fenced by the previous action ID, and even a transient two-live-actions
 	 * window is execution-fenced by beginGeneration().
 	 *
@@ -592,8 +588,7 @@ class AIConcurrencyBackpressure {
 	/**
 	 * Find a pending or running continuation with these exact args.
 	 *
-	 * Deliberately not group-scoped: matches both the stable RESUME_GROUP and
-	 * legacy per-generation groups still holding in-flight actions.
+	 * Scoped to the stable RESUME_GROUP.
 	 *
 	 * @return array{action_id:int,status:string}
 	 */
@@ -603,6 +598,7 @@ class AIConcurrencyBackpressure {
 				array(
 					'hook'     => self::RESUME_HOOK,
 					'args'     => $args,
+					'group'    => self::RESUME_GROUP,
 					'status'   => $status,
 					'per_page' => 1,
 				),

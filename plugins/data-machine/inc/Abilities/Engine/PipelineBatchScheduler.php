@@ -64,9 +64,9 @@ class PipelineBatchScheduler {
 	/**
 	 * Fan out DataPackets into child jobs.
 	 *
-	 * Records the engine_snapshot on the parent's batch_state so each
-	 * subsequently-scheduled chunk has the data it needs to spawn a
-	 * pipeline-shaped child without re-reading the parent's full state.
+	 * Records next_flow_step_id on the parent's batch_state; each
+	 * subsequently-scheduled chunk reads the parent's engine_data to spawn
+	 * pipeline-shaped children.
 	 *
 	 * @param int    $parent_job_id     The current job ID (becomes the parent).
 	 * @param string $next_flow_step_id The next step to execute on each child.
@@ -98,19 +98,7 @@ class PipelineBatchScheduler {
 			$this->db_jobs->complete_job( $parent_job_id, JobStatus::failed( 'batch_schedule_failed' )->toString() );
 		}
 
-		// Surface next_flow_step_id at the top level for legacy consumers
-		// that read it without descending into batch_state. Parity with
-		// the pre-extraction shape.
 		try {
-			EngineData::mutate(
-				$parent_job_id,
-				static function ( array $current ) use ( $next_flow_step_id ): array {
-					$current['next_flow_step_id'] = $next_flow_step_id;
-					return $current;
-				},
-				'pipeline_batch_metadata'
-			);
-
 			do_action(
 			'datamachine_log',
 			'info',
@@ -269,7 +257,7 @@ class PipelineBatchScheduler {
 	 * contract; we forward to the existing createChildJob().
 	 *
 	 * @param array $single_packet  A single DataPacket array.
-	 * @param array $extra          Per-batch state (next_flow_step_id; legacy may include engine_snapshot).
+	 * @param array $extra          Per-batch state (next_flow_step_id).
 	 * @param int   $parent_job_id  Parent job ID.
 	 * @return int|false Child job ID or false on failure.
 	 */
@@ -278,7 +266,7 @@ class PipelineBatchScheduler {
 			$parent_job_id,
 			(string) ( $extra['next_flow_step_id'] ?? '' ),
 			$single_packet,
-			is_array( $extra['engine_snapshot'] ?? null ) ? $extra['engine_snapshot'] : datamachine_get_engine_data( $parent_job_id ),
+			datamachine_get_engine_data( $parent_job_id ),
 			$item_index,
 			$payload_checksum
 		);
@@ -479,7 +467,6 @@ class PipelineBatchScheduler {
 			$engine_snapshot['batch_offset'],
 			$engine_snapshot['batch_schedule_failed'],
 			$engine_snapshot['batch_results'],
-			$engine_snapshot['next_flow_step_id'],
 			$engine_snapshot['packet_fanout_transfer'],
 			$engine_snapshot['cancelled'],
 			$engine_snapshot['cancelled_at']
