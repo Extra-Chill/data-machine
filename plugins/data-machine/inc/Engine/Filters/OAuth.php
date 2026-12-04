@@ -52,27 +52,6 @@ function datamachine_register_oauth_system() {
 				wp_die( esc_html( 'Unknown OAuth provider.' ) );
 			}
 
-			/**
-			 * Filters whether the current request is authorized to handle an OAuth callback.
-			 *
-			 * This filter is the PRIMARY AUTHORIZATION GATE for OAuth callback handling.
-			 * Returning `true` allows the current request to execute the full OAuth callback
-			 * flow for the given provider, which may write credentials to site options.
-			 *
-			 * WARNING: Providers MUST validate authorization specific to their use case
-			 * (e.g. nonce in state param, ownership of the resource being connected).
-			 * Do not blanket-return `true` without additional provider-level checks.
-			 *
-			 * The filter fires BEFORE provider lookup so that unknown-slug requests
-			 * receive a 404 (not a 403) regardless of authorization state.
-			 *
-			 * @since 0.88.0
-			 *
-			 * @param bool   $can_handle     Whether the current user can handle the callback.
-			 *                               Default: current_user_can( 'manage_options' ).
-			 * @param string $provider_slug  The provider slug from the URL (e.g. 'instagram', 'twitter').
-			 * @param array  $request_params The raw $_GET parameters for the callback request.
-			 */
 			$request_params = array_merge(
 				$_GET, // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth state is verified before agent callback authorization.
 				$_POST // phpcs:ignore WordPress.Security.NonceVerification.Missing -- OAuth state is verified before agent callback authorization.
@@ -87,13 +66,6 @@ function datamachine_register_oauth_system() {
 					$can_handle = $is_implicit_initial_request || datamachine_oauth_can_handle_agent_scoped_callback( $auth_instance, $request_params );
 				}
 			}
-
-			$can_handle = apply_filters(
-				'datamachine_oauth_can_handle_callback',
-				$can_handle,
-				$provider,
-				$request_params
-			);
 
 			if ( ! $can_handle ) {
 				wp_die(

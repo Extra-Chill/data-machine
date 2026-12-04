@@ -86,10 +86,6 @@ class MemoryPolicyResolver {
 			$files = array_diff_key( $files, array_flip( array_map( 'sanitize_file_name', $deny ) ) );
 		}
 
-		// 5. Allow external filtering of the resolved registered set.
-		$filter_mode = 1 === count( $modes ) ? $modes[0] : $modes;
-		$files       = apply_filters( 'datamachine_resolved_memory_files', $files, $filter_mode, $args );
-
 		return $files;
 	}
 
@@ -160,19 +156,7 @@ class MemoryPolicyResolver {
 			);
 		}
 
-		/**
-		 * Filter the filtered explicit-list memory filenames.
-		 *
-		 * Fires for pipeline- and flow-scoped memory file lists after
-		 * the per-agent MemoryPolicy is applied. The registered-file
-		 * path fires `datamachine_resolved_memory_files` instead.
-		 *
-		 * @since 0.67.0
-		 *
-		 * @param string[] $filenames Filtered filenames.
-		 * @param array    $context   Resolution context.
-		 */
-		return apply_filters( 'datamachine_resolved_scoped_memory_files', $filenames, $context );
+		return $filenames;
 	}
 
 	/**

@@ -2247,51 +2247,19 @@ class AgentAbilities {
 			$agents_repo = new Agents();
 			$existing    = $agents_repo->get_by_owner_id( $owner_id );
 
-			/**
-			 * Filter the maximum number of agents a non-admin user can create.
-			 *
-			 * @since 0.52.0
-			 *
-			 * @param int $limit    Maximum agents per user. Default 1.
-			 * @param int $owner_id The user creating the agent.
-			 */
-			$max_agents = (int) apply_filters( 'datamachine_max_agents_per_user', 1, $owner_id );
-
-			if ( $existing && $max_agents <= 1 ) {
+			if ( $existing ) {
 				return new \WP_Error(
 					'agent_limit_reached',
 					sprintf(
-						'You already have an agent ("%s"). Non-admin users are limited to %d agent.',
-						$existing['agent_name'],
-						$max_agents
+						'You already have an agent ("%s"). Non-admin users are limited to 1 agent.',
+						$existing['agent_name']
 					),
 					array(
 						'status'   => 409,
 						'owner_id' => $owner_id,
-						'limit'    => $max_agents,
+						'limit'    => 1,
 					)
 				);
-			}
-
-			// For limits > 1, count all agents owned by this user.
-			if ( $max_agents > 1 ) {
-				$owned = $agents_repo->get_all_by_owner_id( $owner_id );
-
-				if ( count( $owned ) >= $max_agents ) {
-					return new \WP_Error(
-						'agent_limit_reached',
-						sprintf(
-							'You already have %d agent(s). Non-admin users are limited to %d.',
-							count( $owned ),
-							$max_agents
-						),
-						array(
-							'status'   => 409,
-							'owner_id' => $owner_id,
-							'limit'    => $max_agents,
-						)
-					);
-				}
 			}
 		}
 

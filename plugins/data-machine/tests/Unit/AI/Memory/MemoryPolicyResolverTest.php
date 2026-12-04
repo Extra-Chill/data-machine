@@ -109,8 +109,6 @@ class MemoryPolicyResolverTest extends WP_UnitTestCase {
 		datamachine_register_default_memory_files();
 		\DataMachine\Core\Bootstrap\HostIntegrationServiceProvider::register_agent_modes();
 
-		remove_all_filters( 'datamachine_resolved_memory_files' );
-		remove_all_filters( 'datamachine_resolved_scoped_memory_files' );
 		parent::tear_down();
 	}
 
@@ -399,57 +397,6 @@ class MemoryPolicyResolverTest extends WP_UnitTestCase {
 	}
 
 	// ============================================
-	// datamachine_resolved_memory_files filter
-	// ============================================
-
-	public function test_resolved_filter_fires_with_mode_and_files(): void {
-		$captured = null;
-		add_filter(
-			'datamachine_resolved_memory_files',
-			function ( $files, $mode, $args ) use ( &$captured ) {
-				$captured = array(
-					'files' => $files,
-					'mode'  => $mode,
-					'args'  => $args,
-				);
-				return $files;
-			},
-			10,
-			3
-		);
-
-		$this->resolver->resolveRegistered(
-			array(
-				'mode'     => 'editor',
-				'agent_id' => 0,
-			)
-		);
-
-		$this->assertNotNull( $captured );
-		$this->assertSame( 'editor', $captured['mode'] );
-		$this->assertArrayHasKey( 'SOUL.md', $captured['files'] );
-	}
-
-	public function test_resolved_filter_can_mutate_output(): void {
-		add_filter(
-			'datamachine_resolved_memory_files',
-			function ( $files ) {
-				unset( $files['SOUL.md'] );
-				return $files;
-			}
-		);
-
-		$files = $this->resolver->resolveRegistered(
-			array(
-				'mode' => 'editor',
-			)
-		);
-
-		$this->assertArrayNotHasKey( 'SOUL.md', $files );
-		$this->assertArrayHasKey( 'MEMORY.md', $files );
-	}
-
-	// ============================================
 	// filter() — scoped filename lists (pipeline/flow)
 	// ============================================
 
@@ -515,31 +462,6 @@ class MemoryPolicyResolverTest extends WP_UnitTestCase {
 		);
 
 		$this->assertSame( array( 'seo-checklist.md' ), $out );
-	}
-
-	public function test_scoped_filter_fires_for_filter_method(): void {
-		$captured = null;
-		add_filter(
-			'datamachine_resolved_scoped_memory_files',
-			function ( $filenames, $args ) use ( &$captured ) {
-				$captured = array(
-					'filenames' => $filenames,
-					'args'      => $args,
-				);
-				return $filenames;
-			},
-			10,
-			2
-		);
-
-		$this->resolver->filter(
-			array( 'a.md' ),
-			array( 'scope' => 'pipeline' )
-		);
-
-		$this->assertNotNull( $captured );
-		$this->assertSame( array( 'a.md' ), $captured['filenames'] );
-		$this->assertSame( 'pipeline', $captured['args']['scope'] );
 	}
 
 	// ============================================

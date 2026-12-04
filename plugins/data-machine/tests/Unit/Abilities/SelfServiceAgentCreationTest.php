@@ -8,7 +8,7 @@
  *
  * - `datamachine_create_own_agent` gate: non-admins can create, but only
  *   for themselves (owner_id is force-rewritten to the acting user).
- * - Per-user limit via `datamachine_max_agents_per_user` filter (default 1).
+ * - Per-user limit of 1 agent for non-admins.
  * - Owner access is bootstrapped on the access table.
  *
  * @package DataMachine\Tests\Unit\Abilities
@@ -31,7 +31,6 @@ class SelfServiceAgentCreationTest extends WP_UnitTestCase {
 	public function set_up(): void {
 		parent::set_up();
 		datamachine_register_capabilities();
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 
 		$this->admin_id      = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		$this->subscriber_id = self::factory()->user->create( array( 'role' => 'subscriber' ) );
@@ -46,10 +45,6 @@ class SelfServiceAgentCreationTest extends WP_UnitTestCase {
 		$wpdb->query( "DELETE FROM {$wpdb->base_prefix}datamachine_agents" );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		$wpdb->query( "DELETE FROM {$wpdb->base_prefix}datamachine_agent_access" );
-
-		// Remove any filters a test may have added.
-		remove_all_filters( 'datamachine_max_agents_per_user' );
-		remove_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 
 		parent::tear_down();
 	}
@@ -117,51 +112,6 @@ class SelfServiceAgentCreationTest extends WP_UnitTestCase {
 		$this->assertInstanceOf( \WP_Error::class, $second );
 		$this->assertStringContainsString( 'already have an agent', $second->get_error_message() );
 		$this->assertStringContainsString( 'first-bot', $second->get_error_message() );
-	}
-
-	/**
-	 * The `datamachine_max_agents_per_user` filter can raise the limit. This
-	 * is the extension seam downstream plugins (e.g. artist platform) use to
-	 * grant higher limits to specific roles/users.
-	 */
-	public function test_non_admin_limit_is_filterable(): void {
-		add_filter( 'datamachine_max_agents_per_user', static fn() => 3 );
-
-		wp_set_current_user( $this->subscriber_id );
-
-		$a = AgentAbilities::createAgent( array( 'agent_slug' => 'bot-a' ) );
-		$b = AgentAbilities::createAgent( array( 'agent_slug' => 'bot-b' ) );
-		$c = AgentAbilities::createAgent( array( 'agent_slug' => 'bot-c' ) );
-		$d = AgentAbilities::createAgent( array( 'agent_slug' => 'bot-d' ) );
-
-		$this->assertTrue( $a['success'] );
-		$this->assertTrue( $b['success'] );
-		$this->assertTrue( $c['success'] );
-		$this->assertInstanceOf( \WP_Error::class, $d, 'The 4th creation must be rejected with limit=3' );
-		$this->assertStringContainsString( '3', $d->get_error_message() );
-	}
-
-	/**
-	 * The filter receives the owner_id so per-user/per-role decisions are
-	 * possible (e.g. grant higher limits to subscribers matching a condition).
-	 */
-	public function test_limit_filter_receives_owner_id(): void {
-		$captured_owner_id = 0;
-
-		add_filter(
-			'datamachine_max_agents_per_user',
-			function ( $limit, $owner_id ) use ( &$captured_owner_id ) {
-				$captured_owner_id = $owner_id;
-				return $limit;
-			},
-			10,
-			2
-		);
-
-		wp_set_current_user( $this->subscriber_id );
-		AgentAbilities::createAgent( array( 'agent_slug' => 'observed' ) );
-
-		$this->assertSame( $this->subscriber_id, $captured_owner_id );
 	}
 
 	/**

@@ -58,7 +58,6 @@ class LogAbilitiesTest extends WP_UnitTestCase {
 
 	public function testWrite_toLog_withoutPermissions_returnsPermissionDenied(): void {
 		wp_set_current_user(0);
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 
 		$ability = wp_get_ability('datamachine/write-to-log');
 		$result = $ability->execute([
@@ -122,7 +121,6 @@ class LogAbilitiesTest extends WP_UnitTestCase {
 
 	public function testClearLogs_withoutPermissions_returnsPermissionDenied(): void {
 		wp_set_current_user(0);
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 
 		$ability = wp_get_ability('datamachine/clear-logs');
 		$result = $ability->execute([]);

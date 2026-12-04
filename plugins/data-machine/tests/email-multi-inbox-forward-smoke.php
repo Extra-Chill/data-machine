@@ -14,9 +14,13 @@ namespace {
 	}
 	define( 'ABSPATH', rtrim( $datamachine_core_root, '/' ) . '/' );
 	define( 'WPINC', 'wp-includes' );
-	foreach ( array( 'Exception', 'PHPMailer', 'SMTP' ) as $class ) {
+	foreach ( array( 'Exception', 'PHPMailer' ) as $class ) {
 		require_once ABSPATH . WPINC . '/PHPMailer/' . $class . '.php';
 	}
+	// Load the real SMTP client under another name so the fixture peer below can
+	// take its place: PHPMailer instantiates `SMTP` from its own namespace.
+	// phpcs:ignore Squiz.PHP.Eval.Discouraged -- Test fixture renames the real SMTP class.
+	eval( '?>' . str_replace( 'class SMTP', 'class RealSMTP', (string) file_get_contents( ABSPATH . WPINC . '/PHPMailer/SMTP.php' ) ) );
 	foreach ( array( 'FT_UID' => 1, 'FT_PEEK' => 2 ) as $constant => $value ) {
 		if ( ! defined( $constant ) ) { define( $constant, $value ); }
 	}
@@ -63,8 +67,8 @@ namespace DataMachine\Abilities\Email {
 	function imap_append( mixed $connection, string $folder, string $raw, string $flags ): bool { $GLOBALS['sent_copies'][] = array( $folder, $raw ); return true; }
 }
 
-namespace {
-	class TestSMTP extends \PHPMailer\PHPMailer\SMTP {
+namespace PHPMailer\PHPMailer {
+	class SMTP extends RealSMTP {
 		public static array $messages = array();
 		public static array $auth = array();
 		private bool $active = false;
@@ -80,6 +84,10 @@ namespace {
 		public function close() { $this->active = false; }
 		public function getLastTransactionID() { return 'fixture-transaction'; }
 	}
+}
+
+namespace {
+	class_alias( \PHPMailer\PHPMailer\SMTP::class, 'TestSMTP' );
 	$GLOBALS['options'] = array(); $GLOBALS['registered_abilities'] = array(); $GLOBALS['closed'] = 0; $GLOBALS['fetch_flags'] = array(); $GLOBALS['sent_copies'] = array();
 	function get_site_option( string $name, mixed $default = false ): mixed { return $GLOBALS['options'][ $name ] ?? $default; }
 	function update_site_option( string $name, mixed $value ): bool { $GLOBALS['options'][ $name ] = $value; return true; }
@@ -94,7 +102,7 @@ namespace {
 	function get_current_user_id(): int { return \DataMachine\Abilities\PermissionHelper::$user; }
 	function user_can( int $id, string $capability ): bool { return 1 === $id; }
 	function apply_filters( string $name, mixed $value, mixed ...$args ): mixed { return 'datamachine_auth_providers' === $name ? array( 'email_imap' => new \DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth() ) : $value; }
-	function do_action( string $name, mixed ...$args ): void { if ( 'datamachine_email_phpmailer_init' === $name ) { $args[0]->setSMTPInstance( new TestSMTP() ); } }
+	function do_action( string $name, mixed ...$args ): void {}
 	function __( string $value, string $domain = '' ): string { return $value; }
 	function esc_html( string $value ): string { return htmlspecialchars( $value, ENT_QUOTES, 'UTF-8' ); }
 	function wp_json_encode( mixed $value, int $flags = 0 ): string|false { return json_encode( $value, $flags ); }

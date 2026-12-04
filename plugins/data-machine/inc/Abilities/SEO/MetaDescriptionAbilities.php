@@ -51,7 +51,7 @@ class MetaDescriptionAbilities {
 							),
 							'post_type' => array(
 								'type'        => 'string',
-								'description' => 'Post type to batch process (e.g. "post", "page"). When omitted in batch mode, discovery spans every post type registered via the datamachine_post_types_for_meta_description filter.',
+								'description' => 'Post type to batch process (e.g. "post", "page"). When omitted in batch mode, discovery spans posts and pages.',
 							),
 							'limit'     => array(
 								'type'        => 'integer',
@@ -165,11 +165,10 @@ class MetaDescriptionAbilities {
 			$eligible = array( $post_id );
 		} else {
 			// Batch mode — find posts missing excerpts. When no explicit
-			// post_type is provided, discover across every eligible post
-			// type registered via datamachine_post_types_for_meta_description.
+			// post_type is provided, discover across posts and pages.
 			$post_types = '' !== $post_type
 				? array( $post_type )
-				: self::getEligiblePostTypes();
+				: array( 'post', 'page' );
 			$eligible   = self::findPostsMissingExcerpt( $post_types, $limit, $force );
 		}
 
@@ -263,40 +262,10 @@ class MetaDescriptionAbilities {
 	}
 
 	/**
-	 * Get post types eligible for meta description generation.
-	 *
-	 * Plugins register custom post types via the
-	 * 'datamachine_post_types_for_meta_description' filter so they
-	 * appear in batch discovery alongside the defaults.
-	 *
-	 * @return string[] Array of post type slugs.
-	 */
-	public static function getEligiblePostTypes(): array {
-		/**
-		 * Filter the post types eligible for meta description generation.
-		 *
-		 * @param string[] $post_types Default: ['post', 'page'].
-		 */
-		$post_types = apply_filters(
-			'datamachine_post_types_for_meta_description',
-			array( 'post', 'page' )
-		);
-
-		if ( ! is_array( $post_types ) ) {
-			return array( 'post', 'page' );
-		}
-
-		$post_types = array_values( array_unique( array_filter( array_map( 'sanitize_key', $post_types ) ) ) );
-
-		return ! empty( $post_types ) ? $post_types : array( 'post', 'page' );
-	}
-
-	/**
 	 * Find published posts missing a post_excerpt.
 	 *
 	 * Accepts either a single post type slug or an array of slugs so that
-	 * batch discovery can span every post type registered through
-	 * {@see self::getEligiblePostTypes()}.
+	 * batch discovery can span several post types.
 	 *
 	 * @param string|string[] $post_types Post type slug(s) to query.
 	 * @param int             $limit      Maximum results.

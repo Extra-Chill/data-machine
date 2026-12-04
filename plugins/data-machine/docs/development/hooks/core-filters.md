@@ -1026,18 +1026,6 @@ add_filter(
 
 With this filter and a `DATAMACHINE_A8C_GHE_TOKEN` env var (or PHP constant) configured, `wp datamachine agents install https://github.a8c.com/team/brain/archive/refs/heads/main.zip` succeeds without any per-call flag. See [Agent Bundles → Authenticated Bundle Sources](../../core-system/agent-bundles.md#authenticated-bundle-sources) for end-to-end examples.
 
-### `datamachine_agent_export_manifest`
-
-**Purpose**: Adjust the export profile (`soul`, `memory`, `user`, `daily_memory`, `agent_config`, `pipelines`, `flows`, `handler_auth`) used by `AgentBundler::export_directory_object()`. Passed through `share`, `backup`, and `fork` profile defaults before this filter runs.
-
-**Parameters**:
-
-- `$manifest` (array) - Resolved profile flags.
-- `$agent_id` (int) - Agent ID being exported.
-- `$context` (array) - Caller-supplied context (e.g. `profile`, `agent_id`, `flow_id`).
-
-**Return**: Manifest array. `handler_auth` is normalized to one of `refs`, `full`, `omit`.
-
 ### `datamachine_agent_bundle_artifact_types`
 
 **Purpose**: Register additional artifact type slugs known to the bundle runtime. Plugins extend this when they define their own `artifact_type` for hashing/diffing through `BundleSchema`.

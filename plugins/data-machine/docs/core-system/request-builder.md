@@ -200,14 +200,12 @@ Request timeout:
 - Setting: `wp_ai_client_request_timeout`.
 - Default: `PluginSettings::DEFAULT_WP_AI_CLIENT_REQUEST_TIMEOUT`.
 - Max clamp: `PluginSettings::MAX_WP_AI_CLIENT_REQUEST_TIMEOUT`.
-- Filter: `datamachine_wp_ai_client_request_timeout`.
 
 Connect timeout:
 
 - Setting: `wp_ai_client_connect_timeout`.
 - Default: `PluginSettings::DEFAULT_WP_AI_CLIENT_CONNECT_TIMEOUT`.
 - Max clamp: `PluginSettings::MAX_WP_AI_CLIENT_CONNECT_TIMEOUT`.
-- Filter: `datamachine_wp_ai_client_connect_timeout`.
 - Never exceeds the request timeout.
 
 The resolved profile is added to `request_metadata['transport']`:
@@ -237,8 +235,6 @@ Stable test and integration hooks:
 
 - `datamachine_wp_ai_client_text_result` may short-circuit dispatch. Return `WP_Error`, `GenerativeAiResult`, or compact array data.
 - `datamachine_wp_ai_client_availability` may return `true` to force availability or a string to force an unavailable reason.
-- `datamachine_wp_ai_client_request_timeout` customizes request timeout.
-- `datamachine_wp_ai_client_connect_timeout` customizes connect timeout.
 - `datamachine_directives` registers directive classes for prompt assembly.
 
 Representative tests:

@@ -17,13 +17,11 @@ class PublicContentReadAbilitiesTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 	}
 
 	public function tear_down(): void {
 		wp_set_current_user( 0 );
-		remove_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 		parent::tear_down();
 	}
 

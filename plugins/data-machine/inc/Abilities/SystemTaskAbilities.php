@@ -235,29 +235,10 @@ class SystemTaskAbilities {
 			}
 
 			foreach ( $task->getPromptDefinitions() as $prompt_key => $definition ) {
-				/**
-				 * Filter prompt variable definitions for the admin UI.
-				 *
-				 * Allows site code that registers runtime variables via
-				 * `datamachine_task_prompt_variables` to also declare them
-				 * here so the UI shows them as available placeholders.
-				 *
-				 * @since 0.44.0
-				 * @param array  $variables  Variable name => description map.
-				 * @param string $task_type  The system task type.
-				 * @param string $prompt_key The prompt key within the task.
-				 */
-				$variables = apply_filters(
-					'datamachine_task_prompt_variable_definitions',
-					$definition['variables'],
-					$task_type,
-					$prompt_key
-				);
-
 				$prompts[] = self::formatPrompt(
 					$task_type,
 					$prompt_key,
-					array_merge( $definition, array( 'variables' => $variables ) ),
+					$definition,
 					self::overrideFor( $overrides, $task_type, $prompt_key )
 				);
 			}

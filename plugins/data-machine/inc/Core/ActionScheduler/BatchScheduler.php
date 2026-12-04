@@ -75,15 +75,11 @@ class BatchScheduler {
 	/**
 	 * Resolve the configured chunk size.
 	 *
-	 * Reads queue_tuning.chunk_size and runs it through the
-	 * `datamachine_batch_chunk_size` filter so consumers can override
-	 * per-context (e.g. a pipeline could request smaller chunks for a
-	 * memory-heavy step).
+	 * Reads queue_tuning.chunk_size.
 	 *
-	 * @param string $context Consumer context, e.g. 'pipeline' or 'task'.
 	 * @return int Chunk size, clamped to >= 1.
 	 */
-	public static function chunkSize( string $context = '' ): int {
+	public static function chunkSize(): int {
 		$tuning = PluginSettings::get( 'queue_tuning', array() );
 		$size   = isset( $tuning['chunk_size'] ) ? absint( $tuning['chunk_size'] ) : self::DEFAULT_CHUNK_SIZE;
 
@@ -91,13 +87,7 @@ class BatchScheduler {
 			$size = self::DEFAULT_CHUNK_SIZE;
 		}
 
-		/**
-		 * Filter the chunk size for batch fan-out.
-		 *
-		 * @param int    $size    The resolved chunk size.
-		 * @param string $context Consumer context ('pipeline', 'task', or custom).
-		 */
-		return (int) apply_filters( 'datamachine_batch_chunk_size', $size, $context );
+		return $size;
 	}
 
 	/**
@@ -138,7 +128,7 @@ class BatchScheduler {
 	 * @param string $hook          Action Scheduler hook name to fire for each chunk.
 	 * @param array  $items         Raw work items. Shape is consumer-defined.
 	 * @param array  $extra         Lightweight per-batch state cloned to chunks.
-	 * @param string $context       Consumer context, used for chunk-size/delay filter dispatch.
+	 * @param string $context       Consumer context recorded in batch state.
 	 * @param string $completion_strategy Declared parent-completion strategy.
 	 * @return array{parent_job_id:int,total:int,chunk_size:int,action_id:int,scheduled:bool,adopted:bool} Batch summary.
 	 */
@@ -156,7 +146,7 @@ class BatchScheduler {
 		);
 		$items            = array_map( array( DataPacketStore::class, 'reference_packet_collections_in_value' ), $items );
 		$total            = count( $items );
-		$chunk_size       = self::chunkSize( $context );
+		$chunk_size       = self::chunkSize();
 		if ( 0 === $total ) {
 			return self::startResult( $parent_job_id, 0, $chunk_size );
 		}
@@ -417,7 +407,7 @@ class BatchScheduler {
 		}
 
 		$offset      = null === $expected_offset ? (int) ( $state['offset'] ?? 0 ) : $expected_offset;
-		$chunk_size  = max( 1, (int) ( $parent_engine['batch_chunk_size'] ?? self::chunkSize( $context ) ) );
+		$chunk_size  = max( 1, (int) ( $parent_engine['batch_chunk_size'] ?? self::chunkSize() ) );
 		$lease       = (int) BatchItems::DEFAULT_LEASE_SECONDS;
 		$rows        = $repository->claim_chunk(
 			$parent_job_id,

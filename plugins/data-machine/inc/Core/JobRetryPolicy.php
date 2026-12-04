@@ -211,18 +211,6 @@ class JobRetryPolicy {
 		$retry_class = self::classifyFailure( $reason, $context_data );
 		$retryable   = self::isRetryableFailure( $reason, $context_data );
 
-		/**
-		 * Filter whether a job failure is retryable.
-		 *
-		 * @param bool   $retryable    Current retryable decision.
-		 * @param int    $job_id       Job ID.
-		 * @param string $reason       Failure reason.
-		 * @param array  $context_data Failure context.
-		 * @param array  $engine_data  Job engine data.
-		 * @param array  $job          Job row.
-		 */
-		$retryable = (bool) apply_filters( 'datamachine_job_error_retryable', $retryable, $job_id, $reason, $context_data, $engine_data, $job );
-
 		$policy = array(
 			'retryable'    => $retryable,
 			'max_attempts' => self::DEFAULT_MAX_ATTEMPTS,

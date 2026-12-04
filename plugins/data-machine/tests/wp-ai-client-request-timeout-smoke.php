@@ -215,32 +215,10 @@ function timeout_smoke_filter_count( string $tag ): int {
 	return $count;
 }
 
-$timeout_context         = null;
-$connect_timeout_context = null;
 $GLOBALS['datamachine_test_wp_ai_client_model_with_request_options'] = true;
 $GLOBALS['datamachine_timeout_test_settings'] = array(
 	'wp_ai_client_connect_timeout' => 25.0,
 	'wp_ai_client_request_timeout' => 180.0,
-);
-
-add_filter(
-	'datamachine_wp_ai_client_request_timeout',
-	function ( float $timeout, string $mode, string $provider, string $model, array $payload ) use ( &$timeout_context ): float {
-		$timeout_context = compact( 'timeout', 'mode', 'provider', 'model', 'payload' );
-		return 240.0;
-	},
-	10,
-	5
-);
-
-add_filter(
-	'datamachine_wp_ai_client_connect_timeout',
-	function ( float $timeout, string $mode, string $provider, string $model, array $payload, float $request_timeout ) use ( &$connect_timeout_context ): float {
-		$connect_timeout_context = compact( 'timeout', 'mode', 'provider', 'model', 'payload', 'request_timeout' );
-		return 120.0;
-	},
-	10,
-	6
 );
 
 $request_metadata = null;
@@ -271,28 +249,19 @@ assert_timeout_smoke( ! is_wp_error( $result ), 'RequestBuilder dispatch succeed
 if ( is_wp_error( $result ) ) {
 	fwrite( STDERR, $result->get_error_message() . PHP_EOL );
 }
-assert_timeout_smoke( 240.0 === ( TimeoutPromptBuilderDouble::$captured_request['timeout'] ?? null ), 'Data Machine applies scoped wp-ai-client request timeout' );
-assert_timeout_smoke( 180.0 === ( $timeout_context['timeout'] ?? null ), 'Data Machine timeout filter receives configured request timeout default' );
-assert_timeout_smoke( 'pipeline' === ( $timeout_context['mode'] ?? null ), 'Data Machine timeout filter receives execution mode' );
-assert_timeout_smoke( 'openai' === ( $timeout_context['provider'] ?? null ), 'Data Machine timeout filter receives provider' );
-assert_timeout_smoke( 'gpt-smoke' === ( $timeout_context['model'] ?? null ), 'Data Machine timeout filter receives model' );
+assert_timeout_smoke( 180.0 === ( TimeoutPromptBuilderDouble::$captured_request['timeout'] ?? null ), 'Data Machine applies scoped wp-ai-client request timeout' );
 
 $captured_model           = TimeoutPromptBuilderDouble::$captured_request['model'] ?? null;
 $captured_request_options = is_object( $captured_model ) && method_exists( $captured_model, 'getRequestOptions' ) ? $captured_model->getRequestOptions() : null;
 assert_timeout_smoke( $captured_request_options instanceof \WordPress\AiClient\Providers\Http\DTO\RequestOptions, 'Data Machine applies wp-ai-client RequestOptions to API-based models' );
-assert_timeout_smoke( 240.0 === $captured_request_options?->getTimeout(), 'Data Machine sets RequestOptions timeout from scoped request timeout' );
-assert_timeout_smoke( 120.0 === $captured_request_options?->getConnectTimeout(), 'Data Machine sets RequestOptions connect timeout from scoped connect timeout' );
+assert_timeout_smoke( 180.0 === $captured_request_options?->getTimeout(), 'Data Machine sets RequestOptions timeout from scoped request timeout' );
+assert_timeout_smoke( 25.0 === $captured_request_options?->getConnectTimeout(), 'Data Machine sets RequestOptions connect timeout from scoped connect timeout' );
 
 $captured_builder_request_options = TimeoutPromptBuilderDouble::$captured_request['request_options'] ?? null;
 assert_timeout_smoke( $captured_builder_request_options instanceof \WordPress\AiClient\Providers\Http\DTO\RequestOptions, 'Data Machine applies wp-ai-client RequestOptions to PromptBuilder' );
-assert_timeout_smoke( 240.0 === $captured_builder_request_options?->getTimeout(), 'Data Machine sets PromptBuilder RequestOptions timeout from scoped request timeout' );
-assert_timeout_smoke( 120.0 === $captured_builder_request_options?->getConnectTimeout(), 'Data Machine sets PromptBuilder RequestOptions connect timeout from scoped connect timeout' );
+assert_timeout_smoke( 180.0 === $captured_builder_request_options?->getTimeout(), 'Data Machine sets PromptBuilder RequestOptions timeout from scoped request timeout' );
+assert_timeout_smoke( 25.0 === $captured_builder_request_options?->getConnectTimeout(), 'Data Machine sets PromptBuilder RequestOptions connect timeout from scoped connect timeout' );
 
-assert_timeout_smoke( 25.0 === ( $connect_timeout_context['timeout'] ?? null ), 'Data Machine connect timeout filter receives configured connect timeout default' );
-assert_timeout_smoke( 240.0 === ( $connect_timeout_context['request_timeout'] ?? null ), 'Data Machine connect timeout filter receives resolved request timeout' );
-assert_timeout_smoke( 'pipeline' === ( $connect_timeout_context['mode'] ?? null ), 'Data Machine connect timeout filter receives execution mode' );
-assert_timeout_smoke( 'openai' === ( $connect_timeout_context['provider'] ?? null ), 'Data Machine connect timeout filter receives provider' );
-assert_timeout_smoke( 'gpt-smoke' === ( $connect_timeout_context['model'] ?? null ), 'Data Machine connect timeout filter receives model' );
 
 $captured_history = TimeoutPromptBuilderDouble::$captured_request['history'] ?? array();
 $captured_prompt  = TimeoutPromptBuilderDouble::$captured_request['prompt'] ?? null;
@@ -302,8 +271,8 @@ assert_timeout_smoke( 'continue' === $captured_prompt, 'Data Machine passes late
 assert_timeout_smoke( 1 === ( TimeoutPromptBuilderDouble::$captured_request['curl_filter_count'] ?? null ), 'Data Machine scopes cURL low-speed settings during wp-ai-client dispatch' );
 
 $transport = $request_metadata['transport'] ?? array();
-assert_timeout_smoke( 240.0 === ( $transport['request_timeout'] ?? null ), 'Request metadata includes resolved request timeout' );
-assert_timeout_smoke( 120.0 === ( $transport['connect_timeout'] ?? null ), 'Request metadata includes resolved connect timeout' );
+assert_timeout_smoke( 180.0 === ( $transport['request_timeout'] ?? null ), 'Request metadata includes resolved request timeout' );
+assert_timeout_smoke( 25.0 === ( $transport['connect_timeout'] ?? null ), 'Request metadata includes resolved connect timeout' );
 assert_timeout_smoke( true === ( $transport['request_options_class_available'] ?? null ), 'Request metadata includes RequestOptions availability' );
 assert_timeout_smoke( true === ( $transport['request_options_used'] ?? null ), 'Request metadata includes RequestOptions usage' );
 assert_timeout_smoke( true === ( $transport['curl_hook_installed'] ?? null ), 'Request metadata includes cURL hook installation state' );
@@ -317,8 +286,8 @@ $transport_logs = array_values(
 );
 assert_timeout_smoke( 1 === count( $transport_logs ), 'Data Machine logs resolved AI transport profile before dispatch' );
 $transport_log_context = $transport_logs[0][1][2] ?? array();
-assert_timeout_smoke( 240.0 === ( $transport_log_context['request_timeout'] ?? null ), 'Transport log includes resolved request timeout' );
-assert_timeout_smoke( 120.0 === ( $transport_log_context['connect_timeout'] ?? null ), 'Transport log includes resolved connect timeout' );
+assert_timeout_smoke( 180.0 === ( $transport_log_context['request_timeout'] ?? null ), 'Transport log includes resolved request timeout' );
+assert_timeout_smoke( 25.0 === ( $transport_log_context['connect_timeout'] ?? null ), 'Transport log includes resolved connect timeout' );
 
 $request_builder_source = file_get_contents( __DIR__ . '/../inc/Engine/AI/RequestBuilder.php' );
 assert_timeout_smoke( is_string( $request_builder_source ) && str_contains( $request_builder_source, 'CURLOPT_CONNECTTIMEOUT' ), 'Data Machine scopes cURL connect timeout during wp-ai-client dispatch' );

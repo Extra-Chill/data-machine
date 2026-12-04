@@ -156,13 +156,6 @@ final class ForwardEmailAbility {
 			$sent_folder = $config['sent_folder'] ?? 'Sent';
 			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Sent-copy failure is reported separately from successful delivery.
 			$sent_copy = ! preg_match( '/[\r\n\x00{}]/', $sent_folder ) && @imap_append( $connection, $prefix . $sent_folder, $result['raw_message'], '\\Seen' );
-			do_action( 'datamachine_email_operation_audit', array(
-				'mailbox_ref'     => $mailbox['ref'],
-				'owner_principal' => $mailbox['owner'],
-				'operation'       => array( 'read', 'send' ),
-				'result'          => 'forwarded',
-				'message_id'      => $result['message_id'],
-			) );
 			return array(
 				'success'           => true,
 				'auth_ref'          => $mailbox['ref'],

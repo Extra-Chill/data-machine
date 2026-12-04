@@ -454,7 +454,6 @@ class PostQueryAbilitiesTest extends WP_UnitTestCase {
 
 	public function test_permission_callback_without_permissions(): void {
 		wp_set_current_user( 0 );
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 
 		$ability = wp_get_ability( 'datamachine/query-posts' );
 		$this->assertNotNull( $ability );

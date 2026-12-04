@@ -62,7 +62,6 @@ final class MailboxTransport {
 					$mailer->addCustomHeader( $header, $options[ $header ] );
 				}
 			}
-			do_action( 'datamachine_email_phpmailer_init', $mailer );
 			if ( ! $mailer->send() ) {
 				return new \WP_Error( 'email_smtp_failed', 'SMTP delivery failed. Check the destination before retrying.' );
 			}

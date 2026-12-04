@@ -132,11 +132,9 @@ class ScheduledPublishAbilityTest extends WP_UnitTestCase {
 
 	public function test_requires_publish_permission(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 
 		$result = $this->schedule();
 
-		remove_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 		$this->assertWPError( $result );
 		$this->assertCount( 0, $this->pending_jobs() );
 	}

@@ -434,7 +434,7 @@ $durable_fact = SelfMemoryWritePolicy::execute(
 );
 memory_policy_assert( false === $durable_fact['success'] && 'durable_fact_denied' === $durable_fact['error_code'], 'durable fact writes are rejected' );
 
-echo "\n[3] Bundle-owned section overwrites are staged with redacted PendingAction preview\n";
+echo "\n[3] Approval-gated section overwrites are staged with redacted PendingAction preview\n";
 
 // The host-smoke backend provides a real $wpdb but does not run the plugin's
 // deferred migrations, so the durable pending-actions table is absent while
@@ -456,16 +456,6 @@ if ( function_exists( 'wp_set_current_user' ) && function_exists( 'get_users' ) 
 	}
 }
 
-add_filter(
-	'datamachine_memory_section_artifact',
-	static function ( $_artifact, array $context ) use ( $artifact ) {
-		unset( $_artifact );
-		return 'Source quirks' === $context['section'] ? $artifact : null;
-	},
-	10,
-	2
-);
-
 $staged = SelfMemoryWritePolicy::execute(
 	array(
 		'section'      => 'Source quirks',
@@ -473,9 +463,10 @@ $staged = SelfMemoryWritePolicy::execute(
 		'content'      => 'token=super-secret-value should not appear in preview.',
 		'mode'         => 'set',
 		'reason'       => 'Bundle seed needs local approval before overwrite.',
+		'requires_approval' => true,
 	)
 );
-memory_policy_assert( true === $staged['staged'], 'bundle-owned overwrite is staged instead of applied' );
+memory_policy_assert( true === $staged['staged'], 'approval-gated overwrite is staged instead of applied' );
 memory_policy_assert( ! str_contains( $store->files[ $scope_key ], 'super-secret-value' ), 'staged overwrite does not mutate memory immediately' );
 $staged_preview = $staged['payload']['preview'] ?? array();
 memory_policy_assert( str_contains( $staged_preview['diff'] ?? '', '[redacted]' ), 'preview diff redacts secret-like values' );
@@ -491,6 +482,7 @@ $security_staged = SelfMemoryWritePolicy::execute(
 		'section_type' => 'source_quirk',
 		'content'      => 'Receipt-protected memory content.',
 		'mode'         => 'set',
+		'requires_approval' => true,
 	)
 );
 $security_claim = PendingActionStore::claim_for_resolution( $security_staged['action_id'], 'memory-security-smoke' );
@@ -542,6 +534,7 @@ $rejectable    = SelfMemoryWritePolicy::execute(
 		'section_type' => 'source_quirk',
 		'content'      => 'Rejected content.',
 		'mode'         => 'set',
+		'requires_approval' => true,
 	)
 );
 $rejected = ResolvePendingActionAbility::execute(

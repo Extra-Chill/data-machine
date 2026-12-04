@@ -333,16 +333,6 @@ namespace {
 		(int) get_site_option( 'datamachine_wake_briefing_salt_advisory_first_seen', 0 ) > 0
 	);
 
-	// The window is filterable: 0 keeps the advisory indefinitely.
-	wake_set_filter( 'datamachine_wake_briefing_salt_advisory_days', 0 );
-	$signals = $invoke( 'getCredentialSignals' );
-	wake_assert(
-		'advisory: days=0 filter keeps the advisory despite its age',
-		1 === count( array_filter( $signals, static fn( $l ) => str_contains( (string) $l, 'AUTH_KEY/AUTH_SALT' ) ) ),
-		'got: ' . json_encode( $signals )
-	);
-	wake_clear_filters();
-
 	// No credentials at risk => advisory disappears and the marker resets.
 	update_site_option( 'datamachine_auth_data', array() );
 	$fresh_task();

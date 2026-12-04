@@ -85,11 +85,6 @@ final class SelfMemoryWritePolicy {
 			return self::deny( sprintf( 'File %s is not editable through self-memory writes.', $file ), 'memory_file_not_editable' );
 		}
 
-		$artifact = self::memory_section_artifact( $target_agent_id, $file, $section, $section_type, $input );
-		if ( $artifact && $artifact->is_bundle_owned() ) {
-			return MemorySectionPendingAction::stage( self::stage_args( $input, $target_agent_id, $file, $section, $section_type, $content, $mode, 'bundle_upgrade' ) );
-		}
-
 		if ( ! empty( $input['requires_approval'] ) ) {
 			return MemorySectionPendingAction::stage( self::stage_args( $input, $target_agent_id, $file, $section, $section_type, $content, $mode, 'runtime_agent' ) );
 		}
@@ -107,26 +102,6 @@ final class SelfMemoryWritePolicy {
 				'owner'        => MemorySectionArtifact::OWNER_RUNTIME,
 			)
 		);
-	}
-
-	private static function memory_section_artifact( int $agent_id, string $file, string $section, string $section_type, array $input ): ?MemorySectionArtifact {
-		$artifact = apply_filters(
-			'datamachine_memory_section_artifact',
-			null,
-			array(
-				'agent_id'     => $agent_id,
-				'file'         => $file,
-				'section'      => $section,
-				'section_type' => $section_type,
-				'input'        => $input,
-			)
-		);
-
-		if ( $artifact instanceof MemorySectionArtifact ) {
-			return $artifact;
-		}
-
-		return is_array( $artifact ) ? MemorySectionArtifact::from_array( $artifact ) : null;
 	}
 
 	private static function stage_args( array $input, int $agent_id, string $file, string $section, string $section_type, string $content, string $mode, string $source ): array {

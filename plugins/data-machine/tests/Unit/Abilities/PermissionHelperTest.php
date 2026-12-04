@@ -24,7 +24,6 @@ class PermissionHelperTest extends WP_UnitTestCase {
 	 */
 	public function tear_down(): void {
 		PermissionHelper::clear_agent_context();
-		remove_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 		wp_set_current_user( 0 );
 
 		// Ensure authenticated context is always reset.

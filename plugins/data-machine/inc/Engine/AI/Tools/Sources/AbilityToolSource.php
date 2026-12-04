@@ -110,7 +110,7 @@ final class AbilityToolSource {
 				continue;
 			}
 
-			$tool = $this->buildToolDefinition( $tool_name, $declaration, $registry, $args );
+			$tool = $this->buildToolDefinition( $tool_name, $declaration, $registry );
 			if ( empty( $tool ) ) {
 				$rejections[ $tool_name ] = $this->rejection( $tool_name, 'invalid_projection', array( 'ability' => $ability_slug ) );
 				continue;
@@ -207,29 +207,13 @@ final class AbilityToolSource {
 	 * @param string $tool_name   Tool name.
 	 * @param array  $declaration Ability tool declaration.
 	 * @param object $registry    WP_Abilities_Registry instance.
-	 * @param array  $args        Resolution args.
 	 * @return array<string,mixed>
 	 */
-	private function buildToolDefinition( string $tool_name, array $declaration, object $registry, array $args ): array {
+	private function buildToolDefinition( string $tool_name, array $declaration, object $registry ): array {
 		$tool = AbilityToolAdapter::declaration( $tool_name, $declaration, $registry );
 		if ( empty( $tool ) ) {
 			return array();
 		}
-
-		/**
-		 * Filter a generated ability-backed tool declaration before policy handling.
-		 *
-		 * @param array  $tool         Generated tool declaration.
-		 * @param string $tool_name    Model-facing tool name.
-		 * @param string $ability_slug Registered primary ability slug.
-		 * @param object $ability      Registered primary WP_Ability instance.
-		 * @param array  $declaration  Raw ability tool projection declaration.
-		 * @param array  $args         Tool resolution args.
-		 */
-		$ability_slug = (string) ( $tool['ability'] ?? '' );
-		$ability      = '' !== $ability_slug ? $registry->get_registered( $ability_slug ) : null;
-		$filtered = apply_filters( 'datamachine_ability_tool_definition', $tool, $tool_name, $ability_slug, $ability, $declaration, $args );
-		$tool     = is_array( $filtered ) ? $filtered : $tool;
 
 		if ( ! is_array( $tool['parameters'] ?? null ) ) {
 			$tool['parameters'] = array();

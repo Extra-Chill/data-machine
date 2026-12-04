@@ -15,12 +15,10 @@ final class PublishAuthorizationTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 		wp_set_current_user( 0 );
 	}
 
 	public function tear_down(): void {
-		remove_all_filters( 'datamachine_cli_bypass_permissions' );
 		remove_all_filters( 'datamachine_socials_user_can' );
 		wp_set_current_user( 0 );
 		parent::tear_down();

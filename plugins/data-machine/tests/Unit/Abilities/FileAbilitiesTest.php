@@ -244,7 +244,6 @@ class FileAbilitiesTest extends WP_UnitTestCase {
 
 	public function test_permission_callback_denies_unauthenticated(): void {
 		wp_set_current_user( 0 );
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 
 		$ability = wp_get_ability( 'datamachine/list-flow-files' );
 		$this->assertNotNull( $ability );

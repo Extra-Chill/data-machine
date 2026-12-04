@@ -22,7 +22,6 @@ class InstagramReadAbilityTest extends WP_UnitTestCase {
 	public function set_up(): void {
 		parent::set_up();
 		delete_site_option( 'datamachine_auth_data' );
-		add_filter( 'datamachine_cli_bypass_permissions', '__return_false' );
 		wp_set_current_user( 0 );
 
 		$this->auth = new InstagramAuth();
@@ -40,7 +39,6 @@ class InstagramReadAbilityTest extends WP_UnitTestCase {
 	public function tear_down(): void {
 		remove_all_filters( 'pre_http_request' );
 		remove_all_filters( 'datamachine_auth_providers' );
-		remove_all_filters( 'datamachine_cli_bypass_permissions' );
 		remove_all_filters( 'datamachine_socials_user_can' );
 		\DataMachine\Abilities\AuthAbilities::clearCache();
 		delete_site_option( 'datamachine_auth_data' );
