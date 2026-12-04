@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.222.5] - 2026-12-04
+
+### Changed
+- Scope injectable-files to the caller's active agent by default
+
 ## [0.222.4] - 2026-12-04
 
 ### Changed
