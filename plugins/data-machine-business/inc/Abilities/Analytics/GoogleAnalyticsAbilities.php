@@ -30,7 +30,7 @@ class GoogleAnalyticsAbilities {
 	 *
 	 * @var string
 	 */
-	const CONFIG_OPTION = 'datamachine_' . 'ga_config';
+	const CONFIG_OPTION = 'datamachine_ga_config';
 
 	/** OAuth scope this ability requests. */
 	const SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';

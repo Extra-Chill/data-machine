@@ -19,14 +19,14 @@ A Cloudflare provider, starting with Turnstile widget read + hostname management
 
 - Purpose: authenticates requests to the Cloudflare API (`api.cloudflare.com/client/v4`)
 - Source: Cloudflare dashboard -> My Profile -> API Tokens -> Create Token, scoped to **Account -> Turnstile -> Edit** (least privilege for this integration)
-- Storage: the network option named by `CloudflareTurnstileAbilities::CONFIG_OPTION`
+- Storage: the `datamachine_cloudflare_config` network option
 
 The token is never logged, echoed, or committed. This is a network option (`get_site_option`/`update_site_option`), not a per-site option, so WP-CLI's built-in `wp option` command (which targets `wp_options`) does not apply — set it with `wp eval`:
 
 ```bash
 wp eval '
 update_site_option(
-    \DataMachineBusiness\Abilities\Cloudflare\CloudflareTurnstileAbilities::CONFIG_OPTION,
+    "datamachine_cloudflare_config",
     array(
         "api_token"  => "your-cloudflare-api-token",
         "account_id" => "your-cloudflare-account-id",
@@ -35,7 +35,7 @@ update_site_option(
 '
 ```
 
-Missing configuration returns a clear error naming the option: `Cloudflare is not configured. Set the "<option>" network option with api_token and account_id.`
+Missing configuration returns a clear error naming the option: `Cloudflare is not configured. Set the "datamachine_cloudflare_config" network option with api_token and account_id.`
 
 ## Actions
 
@@ -114,7 +114,7 @@ array(
 
 ## Error Messages
 
-- Missing config: `Cloudflare is not configured. Set the "<option>" network option with api_token and account_id.` (`<option>` is `CloudflareTurnstileAbilities::CONFIG_OPTION`.)
+- Missing config: `Cloudflare is not configured. Set the "datamachine_cloudflare_config" network option with api_token and account_id.`
 - Invalid hostname: `Invalid hostname "https://example.com". Hostnames must not include a scheme, path, or wildcard.`
 - Cloudflare API error: the response's `errors[]` messages, joined and surfaced directly (e.g. `Invalid request headers (code 6003)`).
 - Unparseable response: `Cloudflare API returned an unparseable response.`

@@ -33,7 +33,7 @@ class CloudflareTurnstileAbilities {
 	 *
 	 * @var string
 	 */
-	public const CONFIG_OPTION = 'datamachine_' . 'cloudflare_config';
+	public const CONFIG_OPTION = 'datamachine_cloudflare_config';
 
 	/**
 	 * Cloudflare API v4 base URL.

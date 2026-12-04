@@ -35,7 +35,7 @@ class HetznerAbilities {
 	 *
 	 * @var string
 	 */
-	public const CONFIG_OPTION = 'datamachine_' . 'hetzner_config';
+	public const CONFIG_OPTION = 'datamachine_hetzner_config';
 
 	/**
 	 * Hetzner Cloud API base URL.

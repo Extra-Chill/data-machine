@@ -41,7 +41,7 @@ class SendyAbilities {
 	 *
 	 * @var string
 	 */
-	public const CONFIG_OPTION = 'datamachine_' . 'sendy_config';
+	public const CONFIG_OPTION = 'datamachine_sendy_config';
 
 	/**
 	 * Guards against double registration.

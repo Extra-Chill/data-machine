@@ -30,7 +30,7 @@ class GoogleServiceAccountAuth extends BaseServiceAccountProvider {
 	/**
 	 * Default legacy option the credential is read from.
 	 */
-	public const LEGACY_CONFIG_OPTION = 'datamachine_' . 'ga_config';
+	public const LEGACY_CONFIG_OPTION = 'datamachine_ga_config';
 
 	/**
 	 * Legacy option this instance falls back to.

@@ -107,7 +107,7 @@ The plugin registers the following WordPress abilities. Management-oriented abil
 
 ### Hetzner Cloud
 
-Read-only. See [docs/hetzner.md](docs/hetzner.md) for setup (read-only project token in the network option named by `HetznerAbilities::CONFIG_OPTION`).
+Read-only. See [docs/hetzner.md](docs/hetzner.md) for setup (read-only project token in the `datamachine_hetzner_config` network option).
 
 | Ability | Purpose |
 |---|---|
@@ -369,9 +369,9 @@ Join Amazon Associates, create Amazon Creators API credentials, and configure th
 
 `datamachine/sendy-send-campaign` sends a **new** campaign; it cannot send an existing draft. It accepts the push content/sender fields, optional `title`, target ID arrays and scheduling fields. It uses the same configuration and management permission as push, is destructive/non-idempotent, and is not exposed in REST. See [Sendy sending and scheduling](docs/sendy.md) for the contract.
 
-Campaign abilities resolve credentials from the DMB-owned network option named by `SendyAbilities::CONFIG_OPTION`. Configure `api_key` and `sendy_url` for campaign create/update, plus a `db` array containing `host`, `user`, `pass`, `name`, and optional `port` for list/get/delete. List and get need read access; delete also needs permission to delete draft rows. Credentials are never accepted or returned by the campaign abilities; consumers supply only campaign content, sender identity, IDs, and filters. Consumer-specific list and brand IDs remain consumer policy.
+Campaign abilities resolve credentials from the DMB-owned `datamachine_sendy_config` network option. Configure `api_key` and `sendy_url` for campaign create/update, plus a `db` array containing `host`, `user`, `pass`, `name`, and optional `port` for list/get/delete. List and get need read access; delete also needs permission to delete draft rows. Credentials are never accepted or returned by the campaign abilities; consumers supply only campaign content, sender identity, IDs, and filters. Consumer-specific list and brand IDs remain consumer policy.
 
-That network option is the single source of truth for Sendy credentials. Every Sendy ability, including `sendy-subscribe` and `sendy-metrics`, resolves it internally; no ability accepts a `config` input, and a supplied one is ignored. Like the other DMB integrations, the connection is set with the network option, e.g. `wp site option patch insert "$(wp eval 'echo \DataMachineBusiness\Abilities\Sendy\SendyAbilities::CONFIG_OPTION;')" api_key <key>`.
+`datamachine_sendy_config` is the single source of truth for Sendy credentials. Every Sendy ability, including `sendy-subscribe` and `sendy-metrics`, resolves it internally; no ability accepts a `config` input, and a supplied one is ignored. Like the other DMB integrations, the connection is set with the network option, e.g. `wp site option patch insert datamachine_sendy_config api_key <key>`.
 
 The older subscribe and metrics abilities retain their config input for existing public subscription and analytics consumers. Their migration to integration-owned configuration is separate from the credential-free campaign surface.
 
@@ -385,7 +385,7 @@ Dimensional reports are source-native Mediavine aggregates. In particular, `sour
 
 ### Cloudflare Turnstile
 
-Create an API token scoped to **Account -> Turnstile -> Edit** and store it, plus the account ID, in the network option named by `CloudflareTurnstileAbilities::CONFIG_OPTION`. Reads work immediately; the domain-update ability writes only when called with `apply=true` (CLI: `--apply`) and is scoped no wider than Turnstile widget configuration. See [Cloudflare Turnstile](docs/cloudflare-turnstile.md).
+Create an API token scoped to **Account -> Turnstile -> Edit** and store it, plus the account ID, in the `datamachine_cloudflare_config` network option. Reads work immediately; the domain-update ability writes only when called with `apply=true` (CLI: `--apply`) and is scoped no wider than Turnstile widget configuration. See [Cloudflare Turnstile](docs/cloudflare-turnstile.md).
 
 ## Content Analytics Notes
 

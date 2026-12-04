@@ -16,7 +16,7 @@ There is no REST route; the ability is not exposed over REST. Use the AI tool, t
 
 Existing GA4 installations do not need a migration step. Data Machine Business uses the same stored configuration keys as the former core implementation:
 
-- `GoogleAnalyticsAbilities::CONFIG_OPTION` (network option) for service account JSON and property ID
+- `datamachine_ga_config` (network option) for service account JSON and property ID
 - `datamachine_ga_access_token` for the cached access token transient
 
 ## Supported Actions
