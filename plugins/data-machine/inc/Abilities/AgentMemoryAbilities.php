@@ -14,7 +14,9 @@ namespace DataMachine\Abilities;
 
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\FilesRepository\AgentMemory;
+use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Engine\AI\DataMachineAgentConsentPolicy;
 use DataMachine\Engine\AI\Memory\MemorySectionPendingAction;
 use DataMachine\Engine\AI\Memory\SelfMemoryWritePolicy;
@@ -627,9 +629,43 @@ class AgentMemoryAbilities {
 			$agent_id = self::resolvePrincipalAgentId( $principal->effective_agent_id );
 		}
 
-		// Self-scoped (non-operator) callers that omit user_id target their own file.
-		if ( null === $principal && $user_scoped && $user_id <= 0 && ! PermissionHelper::can_manage() ) {
-			$user_id = PermissionHelper::acting_user_id();
+		if ( null === $principal && $user_scoped && ! PermissionHelper::can_manage() ) {
+			$acting_user_id = PermissionHelper::acting_user_id();
+
+			// Non-operators may only touch their own user-scoped files.
+			if ( $requested_user_id > 0 && $requested_user_id !== $acting_user_id ) {
+				return new \WP_Error(
+					'memory_user_scope_mismatch',
+					sprintf(
+						'Refusing to access %s for user %d: the acting user is %d.',
+						$filename,
+						$requested_user_id,
+						$acting_user_id
+					),
+					array( 'status' => 403 )
+				);
+			}
+
+			// Self-scoped callers that omit user_id target their own file.
+			$user_id = $acting_user_id;
+		}
+
+		if ( null === $principal && \DataMachine\Engine\AI\MemoryFileRegistry::LAYER_PRINCIPAL === $layer && $user_id > 0 ) {
+			if ( $agent_id <= 0 ) {
+				// User-authenticated REST/MCP calls carry no principal; resolve the
+				// agent the user works with instead of failing (#4263).
+				$resolved_agent = self::resolveUserAgentId( $user_id );
+				if ( is_wp_error( $resolved_agent ) ) {
+					return $resolved_agent;
+				}
+				$agent_id = $resolved_agent;
+			} elseif ( ! PermissionHelper::can_manage() && ! self::userCanAccessAgent( $user_id, $agent_id ) ) {
+				return new \WP_Error(
+					'memory_agent_access_denied',
+					sprintf( 'User %d has no access to agent %d.', $user_id, $agent_id ),
+					array( 'status' => 403 )
+				);
+			}
 		}
 
 		if ( \DataMachine\Engine\AI\MemoryFileRegistry::LAYER_PRINCIPAL === $layer && ( $user_id <= 0 || $agent_id <= 0 ) ) {
@@ -641,6 +677,72 @@ class AgentMemoryAbilities {
 		}
 
 		return new AgentMemory( $user_id, $agent_id, $filename );
+	}
+
+	/**
+	 * Resolve the agent whose principal memory a user addresses when no agent is given.
+	 *
+	 * Order: the acting agent (agent token context), the single agent the user
+	 * owns, the single agent the user owns or holds an access grant to, then
+	 * the site's default agent when the user can access it. Never returns an
+	 * agent the user cannot access.
+	 *
+	 * @param int $user_id WordPress user whose memory is addressed.
+	 * @return int|\WP_Error Agent ID, or principal_memory_scope_unavailable when
+	 *                       no single accessible agent can be chosen.
+	 */
+	public static function resolveUserAgentId( int $user_id ): int|\WP_Error {
+		$acting_agent_id = (int) ( PermissionHelper::get_acting_agent_id() ?? 0 );
+		if ( $acting_agent_id > 0 ) {
+			return $acting_agent_id;
+		}
+
+		$accessible = array();
+		if ( $user_id > 0 ) {
+			$owned = array_map(
+				static fn( array $agent ): int => (int) ( $agent['agent_id'] ?? 0 ),
+				( new Agents() )->get_all_by_owner_id( $user_id )
+			);
+			$owned = array_values( array_unique( array_filter( $owned ) ) );
+			if ( 1 === count( $owned ) ) {
+				return $owned[0];
+			}
+
+			$granted    = array_map( 'intval', ( new AgentAccess() )->get_agent_ids_for_user( $user_id, 'viewer' ) );
+			$accessible = array_values( array_unique( array_filter( array_merge( $owned, $granted ) ) ) );
+			if ( 1 === count( $accessible ) ) {
+				return $accessible[0];
+			}
+
+			$default_agent    = ( new Agents() )->get_by_owner_id( DirectoryManager::get_default_agent_user_id() );
+			$default_agent_id = (int) ( $default_agent['agent_id'] ?? 0 );
+			if ( $default_agent_id > 0 && in_array( $default_agent_id, $accessible, true ) ) {
+				return $default_agent_id;
+			}
+		}
+
+		$message = empty( $accessible )
+			? sprintf( 'Principal memory requires an effective agent, and user %d has no accessible agent. Pass agent_id for an agent this user can access.', $user_id )
+			: sprintf( 'Principal memory requires an effective agent, and user %d can access several agents (%s). Pass agent_id to choose one.', $user_id, implode( ', ', $accessible ) );
+
+		return new \WP_Error(
+			'principal_memory_scope_unavailable',
+			$message,
+			array(
+				'status'               => 403,
+				'accessible_agent_ids' => $accessible,
+			)
+		);
+	}
+
+	/** Whether a user owns or holds an access grant to an agent. */
+	private static function userCanAccessAgent( int $user_id, int $agent_id ): bool {
+		$agent = ( new Agents() )->get_agent( $agent_id );
+		if ( null === $agent ) {
+			return false;
+		}
+
+		return (int) ( $agent['owner_id'] ?? 0 ) === $user_id || ( new AgentAccess() )->user_can_access( $agent_id, $user_id );
 	}
 
 	/**
