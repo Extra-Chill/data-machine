@@ -19,6 +19,17 @@
 
 declare( strict_types=1 );
 
+namespace DataMachine\Engine\AI\System\Tasks {
+	// Deterministic disk probe for the fixed disk-pressure thresholds:
+	// $GLOBALS['__wake_disk'] = array( free_bytes, total_bytes ).
+	function disk_free_space( string $directory ) {
+		return isset( $GLOBALS['__wake_disk'] ) ? $GLOBALS['__wake_disk'][0] : \disk_free_space( $directory );
+	}
+	function disk_total_space( string $directory ) {
+		return isset( $GLOBALS['__wake_disk'] ) ? $GLOBALS['__wake_disk'][1] : \disk_total_space( $directory );
+	}
+}
+
 namespace {
 
 	use DataMachine\Engine\AI\System\Tasks\WakeBriefingTask;
@@ -163,31 +174,38 @@ namespace {
 	@unlink( $log );
 
 	// -----------------------------------------------------------------------
-	// 2. Disk pressure (real filesystem, filter-driven thresholds).
+	// 2. Disk pressure (stubbed disk probe, fixed 15% / 20 GB thresholds).
 	// -----------------------------------------------------------------------
 
 	wake_clear_filters();
 
-	// Force a trigger: demand 100% free (impossible) => always over the bar.
-	wake_set_filter( 'datamachine_wake_briefing_disk_min_free_pct', 1.0 );
-	wake_set_filter( 'datamachine_wake_briefing_disk_min_free_bytes', 0.0 );
-	$disk_line = $invoke( 'getDiskPressure' );
+	// Under the 15% bar: 100 GB free of 1 TB (10%).
+	$GLOBALS['__wake_disk'] = array( 100000000000.0, 1000000000000.0 );
+	$disk_line              = $invoke( 'getDiskPressure' );
 	wake_assert(
-		'disk: emits a "% full" line when free space is under the pct bar',
-		is_string( $disk_line ) && str_contains( $disk_line, 'Disk ' ) && str_contains( $disk_line, 'full' ),
+		'disk: emits a "% full" line when free space is under the 15% bar',
+		is_string( $disk_line ) && str_contains( $disk_line, 'Disk 90% full' ),
 		"got: {$disk_line}"
 	);
 
-	// Force healthy: demand 0% free and 0 free bytes => never over the bar.
-	wake_clear_filters();
-	wake_set_filter( 'datamachine_wake_briefing_disk_min_free_pct', 0.0 );
-	wake_set_filter( 'datamachine_wake_briefing_disk_min_free_bytes', 0.0 );
-	$disk_empty = $invoke( 'getDiskPressure' );
+	// Under the 20 GB bar: 10 GB free of 40 GB (25%).
+	$GLOBALS['__wake_disk'] = array( 10000000000.0, 40000000000.0 );
+	$disk_bytes             = $invoke( 'getDiskPressure' );
+	wake_assert(
+		'disk: emits a line when free bytes are under the 20 GB bar',
+		is_string( $disk_bytes ) && str_contains( $disk_bytes, 'Disk 75% full' ),
+		"got: {$disk_bytes}"
+	);
+
+	// Healthy: 500 GB free of 1 TB clears both bars.
+	$GLOBALS['__wake_disk'] = array( 500000000000.0, 1000000000000.0 );
+	$disk_empty             = $invoke( 'getDiskPressure' );
 	wake_assert(
 		'disk: empty when free space clears both thresholds',
 		'' === $disk_empty,
 		"got: {$disk_empty}"
 	);
+	unset( $GLOBALS['__wake_disk'] );
 
 	// -----------------------------------------------------------------------
 	// 3. Action Scheduler bloat (fake $wpdb information_schema read).
@@ -271,11 +289,20 @@ namespace {
 		"got: {$as_empty}"
 	);
 
-	// Row ceiling alone (rows over, bytes under) still triggers via filter.
-	wake_set_filter( 'datamachine_wake_briefing_as_max_rows', 500 );
+	// Row ceiling alone (rows over 1M, bytes under 2 GB) still triggers.
+	$fake_wpdb->stats = array(
+		'wp_actionscheduler_actions' => array(
+			'n'     => 1500000,
+			'bytes' => 500000000,
+		),
+		'wp_actionscheduler_logs'    => array(
+			'n'     => 2000,
+			'bytes' => 700000,
+		),
+	);
 	$as_rowtrip = $invoke( 'getActionSchedulerBloat' );
 	wake_assert(
-		'AS bloat: row ceiling is filterable and trips independently of bytes',
+		'AS bloat: row ceiling trips independently of bytes',
 		is_string( $as_rowtrip ) && str_contains( $as_rowtrip, 'Action Scheduler bloat' ),
 		"got: {$as_rowtrip}"
 	);

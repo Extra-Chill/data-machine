@@ -273,17 +273,6 @@ class RetentionCommand extends BaseCommand {
 				RetentionCleanup::actionSchedulerMaxRuntimeSeconds()
 			)
 		);
-
-		if ( RetentionCleanup::actionSchedulerOptimizeEnabled() ) {
-			WP_CLI::log(
-				sprintf(
-					'OPTIMIZE TABLE:  enabled (threshold %d rows deleted)',
-					RetentionCleanup::actionSchedulerOptimizeThreshold()
-				)
-			);
-		} else {
-			WP_CLI::log( 'OPTIMIZE TABLE:  disabled (filter datamachine_retention_optimize_tables)' );
-		}
 	}
 
 	/**
@@ -291,7 +280,7 @@ class RetentionCommand extends BaseCommand {
 	 * terminal window, and the reclaimable blob bytes a shed pass would free.
 	 *
 	 * engine_data shedding runs asynchronously via a scheduled SystemTask, so
-	 * the actual jobs-updated / OPTIMIZE outcome is logged via `datamachine_log`
+	 * the actual jobs-updated outcome is logged via `datamachine_log`
 	 * (and stored on the job result) when the task runs. This summary makes the
 	 * planned behaviour visible from the CLI.
 	 */
@@ -302,11 +291,6 @@ class RetentionCommand extends BaseCommand {
 		WP_CLI::log( WP_CLI::colorize( '%BTerminal-job engine_data shedding%n' ) );
 		WP_CLI::log( '' );
 
-		if ( $days <= 0 ) {
-			WP_CLI::log( 'Shedding:        disabled (filter datamachine_engine_data_terminal_max_age_days)' );
-			return;
-		}
-
 		$eligible    = RetentionCleanup::countEngineDataTerminalJobs();
 		$reclaimable = RetentionCleanup::countEngineDataReclaimableBytes();
 
@@ -314,17 +298,6 @@ class RetentionCommand extends BaseCommand {
 		WP_CLI::log( sprintf( 'Eligible jobs:   %d (row kept, engine_data blob shed)', $eligible ) );
 		WP_CLI::log( sprintf( 'Reclaimable:     %.1f MB of engine_data blob', $reclaimable / 1024 / 1024 ) );
 		WP_CLI::log( sprintf( 'Batch size:      %d rows/iteration', RetentionCleanup::actionSchedulerBatchSize() ) );
-
-		if ( RetentionCleanup::actionSchedulerOptimizeEnabled() ) {
-			WP_CLI::log(
-				sprintf(
-					'OPTIMIZE TABLE:  enabled (threshold %d rows changed)',
-					RetentionCleanup::actionSchedulerOptimizeThreshold()
-				)
-			);
-		} else {
-			WP_CLI::log( 'OPTIMIZE TABLE:  disabled (filter datamachine_retention_optimize_tables)' );
-		}
 	}
 
 	/**
@@ -440,7 +413,7 @@ class RetentionCommand extends BaseCommand {
 			),
 			'Terminal engine_data' => array(
 				'retention' => $this->format_days( RetentionCleanup::engineDataTerminalMaxAgeDays() ),
-				'filter'    => 'datamachine_engine_data_terminal_max_age_days',
+				'filter'    => '—',
 			),
 			'Pipeline logs'        => array(
 				'retention' => apply_filters( 'datamachine_log_max_age_days', 7 ) . ' days',
@@ -451,8 +424,7 @@ class RetentionCommand extends BaseCommand {
 				'filter'    => 'datamachine_processed_items_max_age_days',
 			),
 			'AS actions'           => array(
-				'retention' => apply_filters( 'datamachine_as_actions_max_age_days', 7 ) . ' days'
-					. ( empty( RetentionCleanup::actionSchedulerHookMaxAgeDays() ) ? '' : ' (+per-hook)' ),
+				'retention' => apply_filters( 'datamachine_as_actions_max_age_days', 7 ) . ' days (+per-hook)',
 				'filter'    => 'datamachine_as_actions_max_age_days',
 			),
 			'Stale claims'         => array(
@@ -469,7 +441,7 @@ class RetentionCommand extends BaseCommand {
 			),
 			'DataPacket store'     => array(
 				'retention' => RetentionCleanup::packetStoreMaxAgeDays() . ' days, unreferenced only',
-				'filter'    => 'datamachine_packet_store_max_age_days',
+				'filter'    => '—',
 			),
 		);
 	}

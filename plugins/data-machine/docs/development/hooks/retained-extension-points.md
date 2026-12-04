@@ -9,11 +9,6 @@ These audited hooks remain supported even though the audit found no production c
 - `datamachine_agent_export_manifest` — Export integrations can include a portable manifest for a custom agent definition.
 - `datamachine_agent_scope_presets` — Authorization hosts can expose application-specific scopes in the consent chooser.
 - `datamachine_analytics_default_hostname` — Multisite analytics integrations can derive the reporting hostname for the current site.
-- `datamachine_as_actions_hook_max_age_days` — Operators can set retention by scheduled hook to match its audit requirements.
-- `datamachine_as_actions_hook_max_rows` — Operators can cap high-volume scheduled hook histories independently.
-- `datamachine_as_actions_max_age_days` — Operators can control how long to retain general scheduler history.
-- `datamachine_as_live_job_evidence_max_age_days` — Operators can choose how long to preserve scheduler evidence for live jobs.
-- `datamachine_as_table_size_threshold` — Operators can tune scheduler size alerts to the capacity of their database.
 - `datamachine_batch_chunk_size` — Batch integrations can tune chunk sizes for rate-limited or costly handlers.
 - `datamachine_bundle_run_artifact_egress_targets` — Artifact integrations can register additional destination types for portable runs.
 - `datamachine_bundle_source_auth_resolvers` — Integrations can supply credential resolvers for private bundle sources.
@@ -22,57 +17,37 @@ These audited hooks remain supported even though the audit found no production c
 - `datamachine_bundle_upgrade_apply_artifact` — Bundled extensions can apply custom artifact upgrades alongside core artifacts.
 - `datamachine_cli_bypass_permissions` — Administrators can require ordinary capability checks for CLI automation.
 - `datamachine_cloudflare_config` — Hosts can provision Cloudflare credentials from a secret store instead of the database.
-- `datamachine_completed_jobs_max_age_days` — Operators can set a retention period for completed job history.
 - `datamachine_context_conflict_resolver` — Hosts can supply a domain-specific resolver for conflicting context items.
 - `datamachine_daily_memory_storage` — Hosts can implement the daily memory storage interface with their own backend.
 - `datamachine_email_operation_audit` — Mail administrators can forward operation metadata to an audit sink without exposing message bodies.
 - `datamachine_email_phpmailer_init` — Hosts can configure the isolated PHPMailer instance without changing site-wide mail delivery.
-- `datamachine_engine_data_terminal_max_age_days` — Operators can tune or disable the removal of terminal engine payloads.
 - `datamachine_events_is_human_owned_event` — Editorial integrations can protect imported events that have entered a human-owned workflow.
-- `datamachine_failed_jobs_max_age_days` — Operators can preserve failed jobs longer to meet incident response needs.
 - `datamachine_flow_config_pre_save` — Flow extensions can normalize or reject configuration before it is persisted.
 - `datamachine_ga_config` — Hosts can provision Analytics credentials and site mappings outside the database.
 - `datamachine_hetzner_config` — Hosts can provision Hetzner credentials from a secret store instead of the database.
 - `datamachine_job_artifact_ref_content` — Custom artifact backends can resolve content for authorized readers.
 - `datamachine_job_artifact_ref_export_url` — Artifact stores can provide portable URLs for exported references.
 - `datamachine_job_artifact_ref_signed_url` — Private artifact stores can issue short-lived URLs for authorized downloads.
-- `datamachine_job_artifacts_cleanup_batch_size` — Operators can bound artifact deletions per pass on slow storage.
 - `datamachine_job_error_retryable` — Integrations can classify their provider-specific failures for retry.
-- `datamachine_log_max_age_days` — Operators can select a log retention period for their compliance needs.
 - `datamachine_max_agents_per_user` — Hosts can license or provision different agent quotas per user.
 - `datamachine_mediavine_default_site_id` — Multisite publishers can select a reporting account by site.
 - `datamachine_memory_section_artifact` — Memory integrations can represent custom section types as portable artifacts.
 - `datamachine_oauth_callback_url` — OAuth integrations can direct callbacks through an installation-specific URL.
 - `datamachine_oauth_can_handle_callback` — OAuth integrations can enforce provider-specific callback authorization policies.
-- `datamachine_packet_store_batch_size` — Operators can bound packet deletions per pass to control database load.
-- `datamachine_packet_store_max_age_days` — Operators can tune packet retention for their recovery window.
-- `datamachine_packet_store_reference_scan_max_rows` — Operators can cap the reference scan and have cleanup fail closed on large tables.
 - `datamachine_persisted_agent_description_sources` — Hosts can supply agent descriptions from their own persisted data.
 - `datamachine_persisted_agent_metadata_projectors` — Integrations can expose their stored agent metadata to the registry.
 - `datamachine_post_types_for_meta_description` — Plugins can opt their custom content types into description generation.
-- `datamachine_processed_items_max_age_days` — Operators can choose the window in which processed items are deduplicated.
 - `datamachine_resolve_oauth_account_for_user` — Hosts can map WordPress users to accounts in their external OAuth identity system.
 - `datamachine_resolved_memory_files` — Memory extensions can supply a different set of files for legacy memory modes.
 - `datamachine_resolved_scoped_memory_files` — Memory extensions can supply scope-aware memory file lists.
-- `datamachine_retention_batch_size` — Operators can limit deletion batch size to control database load.
-- `datamachine_retention_optimize_tables` — Operators can opt into table rebuilds when they can schedule the resulting database load.
-- `datamachine_retention_optimize_threshold` — Operators can require a minimum deletion count before rebuilding a table.
 - `datamachine_runtime_tool_declaration_sets` — Runtime integrations can advertise their tool declarations to an agent host.
 - `datamachine_runtime_tool_result` — Host integrations can fulfill delegated runtime tool requests outside the local executor.
 - `datamachine_sendy_config` — Hosts can provision Sendy credentials from a secret store instead of the database.
 - `datamachine_should_load_full_runtime` — Integrations can opt a frontend route into the full runtime when making direct calls.
 - `datamachine_socials_delegated_cross_post_execution_owner` — Multisite hosts can route delegated publication to the site and account that own execution.
-- `datamachine_source_aggregate_page_callback` — Integrations can supply an executor for a custom aggregate source type.
-- `datamachine_source_inventory_page_callback` — Integrations can supply a scanner for a custom inventory source type.
 - `datamachine_system_task_effective_prompt` — Task integrations can customize the effective prompt after resolving prompt artifacts.
-- `datamachine_table_auto_reclaim_max_live_bytes` — Operators can prevent automatic rebuilds of large live tables.
-- `datamachine_table_free_bytes_threshold` — Operators can set the absolute free-space threshold for table reclamation.
-- `datamachine_table_free_ratio_threshold` — Operators can set the relative free-space threshold for table reclamation.
 - `datamachine_task_prompt_variable_definitions` — Extensions can describe their prompt variables in the prompt editor.
 - `datamachine_task_prompt_variables` — Extensions can render system task prompts with domain-specific variables.
-- `datamachine_wake_briefing_as_max_rows` — Operators can cap the scheduler scan on hosts with large action histories.
-- `datamachine_wake_briefing_disk_min_free_bytes` — Operators can set a minimum free-space requirement appropriate to their disk workload.
-- `datamachine_wake_briefing_disk_min_free_pct` — Operators can set a disk alert threshold appropriate to their capacity.
 - `datamachine_wake_briefing_salt_advisory_days` — Hosts can set their own credential rotation advisory window.
 - `datamachine_webhook_verifier_modes` — Webhook integrations can register custom authentication schemes.
 - `datamachine_wp_ai_client_availability` — Hosts with a custom AI transport can declare provider readiness independently of the native registry.
@@ -80,3 +55,20 @@ These audited hooks remain supported even though the audit found no production c
 - `datamachine_wp_ai_client_image_file` — Hosts can supply generated media through a private inference service instead of the native image transport.
 - `datamachine_wp_ai_client_request_timeout` — Hosts can set a request deadline appropriate to their AI provider and infrastructure.
 - `datamachine_wp_ai_client_text_result` — Hosts can route text requests through a managed inference transport while preserving the native result contract.
+
+## Consumed extension points
+
+These hooks have production consumers and stay supported for them.
+
+Retention windows filtered by `extrachill-events`:
+
+- `datamachine_as_actions_max_age_days` — Operators can control how long to retain general scheduler history.
+- `datamachine_log_max_age_days` — Operators can select a log retention period for their compliance needs.
+- `datamachine_completed_jobs_max_age_days` — Operators can set a retention period for completed job history.
+- `datamachine_failed_jobs_max_age_days` — Operators can preserve failed jobs longer to meet incident response needs.
+- `datamachine_processed_items_max_age_days` — Operators can choose the window in which processed items are deduplicated.
+
+Source callbacks filtered by `data-machine-code`:
+
+- `datamachine_source_aggregate_page_callback` — Integrations can supply an executor for a custom aggregate source type.
+- `datamachine_source_inventory_page_callback` — Integrations can supply a scanner for a custom inventory source type.

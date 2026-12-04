@@ -22,6 +22,17 @@
 
 declare( strict_types=1 );
 
+namespace DataMachine\Engine\AI\System\Tasks {
+	// Deterministic disk probe for the fixed disk-pressure thresholds:
+	// $GLOBALS['__wake_disk'] = array( free_bytes, total_bytes ).
+	function disk_free_space( string $directory ) {
+		return isset( $GLOBALS['__wake_disk'] ) ? $GLOBALS['__wake_disk'][0] : \disk_free_space( $directory );
+	}
+	function disk_total_space( string $directory ) {
+		return isset( $GLOBALS['__wake_disk'] ) ? $GLOBALS['__wake_disk'][1] : \disk_total_space( $directory );
+	}
+}
+
 namespace {
 
 	use DataMachine\Core\OAuth\BaseAuthProvider;
@@ -405,9 +416,8 @@ namespace {
 		}
 	};
 
-	// Keep the other gatherers quiet: healthy disk thresholds, no debug.log.
-	wake_set_filter( 'datamachine_wake_briefing_disk_min_free_pct', 0.0 );
-	wake_set_filter( 'datamachine_wake_briefing_disk_min_free_bytes', 0.0 );
+	// Keep the other gatherers quiet: healthy disk, no debug.log.
+	$GLOBALS['__wake_disk'] = array( 500000000000.0, 1000000000000.0 );
 	$prev_error_log = ini_get( 'error_log' );
 	ini_set( 'error_log', '/nonexistent/wake-credential/nope.log' );
 
