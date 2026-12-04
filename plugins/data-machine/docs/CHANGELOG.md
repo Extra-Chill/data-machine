@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.224.0] - 2026-12-04
+
+### Changed
+- remove 18 unconsumed retention and wake-briefing tuning filters
+
 ## [0.223.0] - 2026-12-04
 
 ### Changed
