@@ -66,6 +66,24 @@ class DefaultAgentBootstrapTest extends WP_UnitTestCase {
 		$this->assertFileExists( $rules_file );
 	}
 
+	public function test_default_admin_agent_is_named_after_the_site_not_its_owner(): void {
+		wp_update_user(
+			array(
+				'ID'           => $this->default_user_id,
+				'display_name' => 'Jane Owner',
+			)
+		);
+		$slug = sanitize_title( get_userdata( $this->default_user_id )->user_login );
+
+		foreach ( array( 'Example Works' => 'Example Works', '' => 'Site Agent' ) as $site_name => $expected ) {
+			update_option( 'blogname', $site_name );
+			\WP_Agents_Registry::reset_for_tests();
+			\WP_Agents_Registry::init();
+
+			$this->assertSame( $expected, wp_get_agent( $slug )->get_label() );
+		}
+	}
+
 	public function test_system_context_does_not_provision_an_agent(): void {
 		$context = datamachine_resolve_system_agent_context();
 
