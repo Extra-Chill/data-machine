@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.37.0] - 2026-12-04
+
+### Changed
+- remove 8 unconsumed hooks from business, events and socials
+
 ## [0.36.0] - 2026-12-02
 
 ### Changed
