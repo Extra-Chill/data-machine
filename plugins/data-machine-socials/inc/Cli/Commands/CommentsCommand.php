@@ -101,6 +101,8 @@ class CommentsCommand {
 	 *     wp datamachine-socials comments list instagram 17891234567890 --has-mentions --format=json
 	 *     wp datamachine-socials comments list instagram 17891234567890 --exclude=extrachill,botaccount
 	 *     wp datamachine-socials comments list instagram 17891234567890 --format=count
+	 *
+	 * @subcommand list
 	 */
 	public function list_( $args, $assoc_args ) {
 		$platform = $args[0] ?? '';
@@ -173,7 +175,7 @@ class CommentsCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( array(
+			WP_CLI::log( (string) wp_json_encode( array(
 				'platform' => $platform,
 				'media_id' => $media_id,
 				'total'    => $total,
@@ -285,12 +287,13 @@ class CommentsCommand {
 	 * Get an ability by slug, or exit with error.
 	 *
 	 * @param string $slug Ability slug.
-	 * @return object Ability instance.
+	 * @return \WP_Ability Ability instance.
 	 */
 	private function get_ability( string $slug ) {
 		$ability = wp_get_ability( $slug );
-		if ( ! $ability ) {
+		if ( ! $ability instanceof \WP_Ability ) {
 			WP_CLI::error( "{$slug} ability not registered." );
+			exit( 1 ); // WP_CLI::error() already exited; this narrows the return type.
 		}
 
 		return $ability;

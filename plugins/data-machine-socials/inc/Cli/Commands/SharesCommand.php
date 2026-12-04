@@ -57,6 +57,8 @@ class SharesCommand {
 	 *     wp datamachine-socials shares list 42
 	 *     wp datamachine-socials shares list 42 --platform=instagram
 	 *     wp datamachine-socials shares list 42 --format=json
+	 *
+	 * @subcommand list
 	 */
 	public function list_( $args, $assoc_args ) {
 		$post_id  = intval( $args[0] );
@@ -79,7 +81,7 @@ class SharesCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $shares, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $shares, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 

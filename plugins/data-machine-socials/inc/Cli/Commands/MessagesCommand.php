@@ -90,6 +90,8 @@ class MessagesCommand {
 	 *
 	 *     wp datamachine-socials messages list instagram
 	 *     wp datamachine-socials messages list instagram --limit=10 --format=json
+	 *
+	 * @subcommand list
 	 */
 	public function list_( $args, $assoc_args ) {
 		$platform = $args[0] ?? '';
@@ -136,7 +138,7 @@ class MessagesCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( array(
+			WP_CLI::log( (string) wp_json_encode( array(
 				'platform'      => $platform,
 				'count'         => $count,
 				'conversations' => $conversations,
@@ -227,7 +229,7 @@ class MessagesCommand {
 		$format = $assoc_args['format'] ?? 'table';
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( array(
+			WP_CLI::log( (string) wp_json_encode( array(
 				'platform'        => $platform,
 				'conversation_id' => $conversation_id,
 				'count'           => $count,
@@ -316,12 +318,13 @@ class MessagesCommand {
 	 * Get an ability by slug, or exit with error.
 	 *
 	 * @param string $slug Ability slug.
-	 * @return object Ability instance.
+	 * @return \WP_Ability Ability instance.
 	 */
 	private function get_ability( string $slug ) {
 		$ability = wp_get_ability( $slug );
-		if ( ! $ability ) {
+		if ( ! $ability instanceof \WP_Ability ) {
 			WP_CLI::error( "{$slug} ability not registered." );
+			exit( 1 ); // WP_CLI::error() already exited; this narrows the return type.
 		}
 
 		return $ability;
