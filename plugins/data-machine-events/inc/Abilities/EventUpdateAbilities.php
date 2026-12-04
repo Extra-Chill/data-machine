@@ -1333,7 +1333,19 @@ class EventUpdateAbilities {
 		}
 
 		if ( array_key_exists( 'gallery', $event_update ) ) {
-			$gallery = $event_update['gallery'] ? array( self::buildGalleryBlock( $event_update['gallery'] ) ) : array();
+			$existing_galleries = array_values( array_filter( $existing, $is_gallery ) );
+			$existing_ids       = 1 === count( $existing_galleries )
+				? array_map( static fn( $image ): int => (int) ( $image['attrs']['id'] ?? 0 ), $existing_galleries[0]['innerBlocks'] ?? array() )
+				: null;
+			if ( ! $event_update['gallery'] ) {
+				$gallery = array();
+			} elseif ( $existing_ids === $event_update['gallery'] && 2 === (int) ( $existing_galleries[0]['attrs']['columns'] ?? 0 ) ) {
+				// Same images: keep the stored block so a repeat call is a no-op
+				// even after save filters normalized its markup.
+				$gallery = $existing_galleries;
+			} else {
+				$gallery = array( self::buildGalleryBlock( $event_update['gallery'] ) );
+			}
 		} else {
 			$gallery = array_values( array_filter( $existing, $is_gallery ) );
 		}
