@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.109.1] - 2026-12-04
+
+### Fixed
+- remove emojis from frontend UI
+
 ## [0.109.0] - 2026-12-04
 
 ### Changed
