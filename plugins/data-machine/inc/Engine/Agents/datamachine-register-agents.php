@@ -155,11 +155,17 @@ function datamachine_register_default_admin_agent(): void {
 		}
 	}
 
+	// The agent is named after the site, not the person who owns it: its SOUL.md tells it
+	// "You are {name}", so a person's name would have it introduce itself as that person.
+	$site_name = trim( wp_strip_all_tags( (string) get_bloginfo( 'name' ) ) );
+	/* translators: %s: site title. */
+	$label = '' !== $site_name ? sprintf( __( '%s Agent', 'data-machine' ), $site_name ) : '';
+
 	// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
 	wp_register_agent(
 		$slug,
 		array(
-			'label'          => (string) $user->display_name,
+			'label'          => '' !== $label ? $label : __( 'Site Agent', 'data-machine' ),
 			'description'    => __( 'Default site administrator agent.', 'data-machine' ),
 			'owner_resolver' => static fn() => $default_user_id,
 			'default_config' => $default_config,
