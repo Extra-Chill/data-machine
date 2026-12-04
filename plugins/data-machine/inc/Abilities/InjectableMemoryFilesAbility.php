@@ -51,7 +51,7 @@ class InjectableMemoryFilesAbility {
 						'properties' => array(
 							'agent_id'        => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
-								'description' => 'Agent ID. Takes priority over user_id when provided.',
+								'description' => 'Agent ID. Takes priority over user_id when provided. Without agent_id or user_id, the calling user\'s active agent.',
 							),
 							'user_id'         => array(
 								'type'        => 'integer',
@@ -107,12 +107,25 @@ class InjectableMemoryFilesAbility {
 	 * the same way as AgentMemoryAbilities::getMemory for the same scope, so a
 	 * consumer gets the whole context in one call.
 	 *
+	 * Without agent_id or user_id, the scope is the calling user's active
+	 * agent, as datamachine/get-active-agent resolves it.
+	 *
 	 * @param array $input Input parameters.
 	 * @return array{success: bool, files: array<int, array{filename: string, layer: string, path: string, priority: int, content?: string}>}|\WP_Error
 	 */
 	public static function listInjectableFiles( array $input ): array|\WP_Error {
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 		$user_id  = (int) ( $input['user_id'] ?? 0 );
+		if ( 0 === $agent_id && 0 === $user_id ) {
+			$active = AgentAbilities::getActiveAgent( array() );
+			if ( is_wp_error( $active ) ) {
+				return $active;
+			}
+			if ( is_array( $active['agent'] ?? null ) ) {
+				$agent_id = (int) $active['agent']['agent_id'];
+				$user_id  = (int) $active['agent']['owner_id'];
+			}
+		}
 
 		$injection_contexts = array(
 			MemoryFileRegistry::INJECTION_AGENT_IDENTITY,
@@ -150,7 +163,7 @@ class InjectableMemoryFilesAbility {
 				$read = AgentMemoryAbilities::getMemory(
 					array(
 						'file'     => $filename,
-						'agent_id' => $input['agent_id'] ?? null,
+						'agent_id' => $agent_id > 0 ? $agent_id : null,
 						'user_id'  => $user_id,
 					)
 				);
