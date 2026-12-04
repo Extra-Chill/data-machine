@@ -64,6 +64,9 @@ class UpdateEventCommand {
 	 * [--description=<description>]
 	 * : Event description (HTML allowed).
 	 *
+	 * [--gallery=<json>]
+	 * : JSON array of image attachment IDs rendered as a 2-column gallery after the description (replaces any existing gallery; [] removes it).
+	 *
 	 * [--price=<price>]
 	 * : Ticket price (e.g., "$25" or "$20 adv / $25 door").
 	 *
@@ -92,6 +95,7 @@ class UpdateEventCommand {
 	 *
 	 *     wp data-machine-events update-event 123 --start-time=20:00
 	 *     wp data-machine-events update-event 123,456 --venue="The Pour House"
+	 *     wp data-machine-events update-event 123 --gallery='[456,457]'
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Named arguments.
@@ -216,7 +220,7 @@ class UpdateEventCommand {
 			$value = $assoc_args[ $flag ];
 
 			// Parse JSON for array fields
-			if ( in_array( $field, array( 'occurrenceDates', 'artists' ), true ) && is_string( $value ) ) {
+			if ( in_array( $field, array( 'occurrenceDates', 'artists', 'gallery' ), true ) && is_string( $value ) ) {
 				$decoded = json_decode( $value, true );
 				if ( is_array( $decoded ) ) {
 					$value = $decoded;

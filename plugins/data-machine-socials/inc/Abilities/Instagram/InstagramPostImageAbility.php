@@ -37,7 +37,7 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 		$this->registerAbility( function () {
 			wp_register_ability( 'datamachine-socials/instagram-post-image', array(
 				'label'               => __( 'Instagram post image', 'data-machine-socials' ),
-				'description'         => __( 'View the image of a public Business/Creator Instagram post (flyers, lineups, tour dates). Pass the post URL or shortcode; returns the image itself plus caption and slide_count. For carousels, call again with `slide` to view other slides. Video/reel posts return the thumbnail.', 'data-machine-socials' ),
+				'description'         => __( 'View the image of a public Business/Creator Instagram post (flyers, lineups, tour dates). Pass the post URL or shortcode; returns the image itself plus caption and slide_count. For carousels, call again with an integer `slide` to view another slide, or pass `slide: "all"` to list every slide (index, url, media_type, width/height when Instagram reports them) in one call without downloading images. Video/reel posts and video slides return the thumbnail.', 'data-machine-socials' ),
 				'category'            => 'datamachine-socials',
 				'input_schema'        => array(
 					'type'       => 'object',
@@ -52,10 +52,18 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 							'description' => 'Optional owner handle. Resolved from the URL or public post page when omitted.',
 						),
 						'slide'    => array(
-							'type'        => 'integer',
-							'minimum'     => 0,
+							'anyOf'       => array(
+								array(
+									'type'    => 'integer',
+									'minimum' => 0,
+								),
+								array(
+									'type' => 'string',
+									'enum' => array( 'all' ),
+								),
+							),
 							'default'     => 0,
-							'description' => '0-based carousel slide index.',
+							'description' => '0-based carousel slide index, or "all" to return every slide\'s URL and metadata in one call.',
 						),
 					),
 				),
@@ -75,6 +83,20 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 						'permalink'    => array( 'type' => 'string' ),
 						'caption'      => array( 'type' => 'string' ),
 						'username'     => array( 'type' => 'string' ),
+						'slides'       => array(
+							'type'        => 'array',
+							'description' => 'Only with slide "all": every slide in order.',
+							'items'       => array(
+								'type'       => 'object',
+								'properties' => array(
+									'index'      => array( 'type' => 'integer' ),
+									'url'        => array( 'type' => 'string' ),
+									'media_type' => array( 'type' => 'string' ),
+									'width'      => array( 'type' => 'integer' ),
+									'height'     => array( 'type' => 'integer' ),
+								),
+							),
+						),
 					),
 				),
 				'execute_callback'    => array( $this, 'execute' ),
@@ -176,12 +198,49 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 		);
 	}
 
+	/**
+	 * List every slide of a post. Video slides (and video/reel posts) resolve to
+	 * their thumbnail. Width/height are included only when Instagram reports them.
+	 *
+	 * @return array<int,array{index:int,url:string,media_type:string,width?:int,height?:int}>|\WP_Error
+	 */
+	public static function selectAllSlides( array $post ) {
+		$type  = (string) ( $post['media_type'] ?? '' );
+		$items = 'CAROUSEL_ALBUM' === $type ? array_values( $post['children']['data'] ?? array() ) : array( $post );
+		if ( ! $items ) {
+			return new \WP_Error( 'instagram_no_image', 'Instagram returned no slides for this carousel.' );
+		}
+		$slides = array();
+		foreach ( $items as $index => $item ) {
+			$item_type = (string) ( $item['media_type'] ?? '' );
+			// Same rule as selectImage(): carousel children fall back to media_url
+			// unless they are video; standalone posts use media_url only for images.
+			$use_media = 'CAROUSEL_ALBUM' === $type ? 'VIDEO' !== $item_type : 'IMAGE' === $item_type;
+			$url       = $use_media ? ( $item['media_url'] ?? '' ) : ( $item['thumbnail_url'] ?? '' );
+			$slide     = array(
+				'index'      => (int) $index,
+				'url'        => (string) $url,
+				'media_type' => $item_type,
+			);
+			if ( ! empty( $item['width'] ) && ! empty( $item['height'] ) ) {
+				$slide['width']  = (int) $item['width'];
+				$slide['height'] = (int) $item['height'];
+			}
+			$slides[] = $slide;
+		}
+		if ( ! array_filter( array_column( $slides, 'url' ) ) ) {
+			return new \WP_Error( 'instagram_no_image', 'Instagram returned no image for this post.' );
+		}
+		return $slides;
+	}
+
 	public function execute( array $input ): array|\WP_Error {
 		$parsed = self::parseInput( (string) ( $input['url'] ?? '' ) );
 		if ( ! $parsed ) {
 			return new \WP_Error( 'invalid_param', 'Provide an Instagram post URL (instagram.com/p/…, /reel/…, /tv/…) or shortcode.' );
 		}
-		$slide = max( 0, (int) ( $input['slide'] ?? 0 ) );
+		$all   = is_string( $input['slide'] ?? null ) && 'all' === strtolower( trim( $input['slide'] ) );
+		$slide = $all ? 0 : max( 0, (int) ( $input['slide'] ?? 0 ) );
 
 		$username = InstagramAccountSettings::normalizeUsername( (string) ( $input['username'] ?? '' ) );
 		if ( ! $username ) {
@@ -194,6 +253,21 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 		$post = $this->findPost( $username, $parsed['shortcode'] );
 		if ( is_wp_error( $post ) ) {
 			return $post;
+		}
+
+		if ( $all ) {
+			$slides = self::selectAllSlides( $post );
+			if ( is_wp_error( $slides ) ) {
+				return $slides;
+			}
+			return array(
+				'slides'      => $slides,
+				'slide_count' => count( $slides ),
+				'media_type'  => (string) ( $post['media_type'] ?? '' ),
+				'permalink'   => (string) ( $post['permalink'] ?? '' ),
+				'caption'     => (string) ( $post['caption'] ?? '' ),
+				'username'    => $username,
+			);
 		}
 
 		$selected = self::selectImage( $post, $slide );

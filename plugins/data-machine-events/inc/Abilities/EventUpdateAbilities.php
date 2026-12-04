@@ -122,6 +122,14 @@ class EventUpdateAbilities {
 								'type'        => 'string',
 								'description' => 'Event description (HTML allowed)',
 							),
+							'gallery'         => array(
+								'type'        => 'array',
+								'items'       => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
+								'description' => 'Image attachment IDs rendered as a 2-column core/gallery after the description; replaces any existing gallery, an empty array removes it',
+							),
 							'price'           => array(
 								'type'        => 'string',
 								'description' => 'Ticket price (e.g., "$25" or "$20 adv / $25 door")',
@@ -391,7 +399,7 @@ class EventUpdateAbilities {
 		if ( ! empty( $parameters['event'] ) ) {
 			$single_update = array( 'event' => (int) $parameters['event'] );
 
-			foreach ( array_merge( self::UPDATABLE_FIELDS, array( 'title', 'featuredImage', 'artists' ) ) as $field ) {
+			foreach ( array_merge( self::UPDATABLE_FIELDS, array( 'title', 'featuredImage', 'artists', 'gallery' ) ) as $field ) {
 				if ( array_key_exists( $field, $parameters ) ) {
 					$single_update[ $field ] = $parameters[ $field ];
 				}
@@ -470,6 +478,14 @@ class EventUpdateAbilities {
 			}
 		}
 
+		if ( array_key_exists( 'gallery', $event_update ) ) {
+			$gallery = $this->validateGalleryImages( $event_update['gallery'] );
+			if ( is_wp_error( $gallery ) ) {
+				return $this->updateErrorResult( $post, $gallery );
+			}
+			$event_update['gallery'] = $gallery;
+		}
+
 		$venue_requested = array_key_exists( 'venue', $event_update );
 		if ( ! is_array( $this->source_context ) && $venue_requested && count( $event_update ) > 2 ) {
 			return $this->updateErrorResult(
@@ -509,12 +525,15 @@ class EventUpdateAbilities {
 		$existing_attrs = $blocks[ $block_index ]['attrs'] ?? array();
 		$new_attrs      = $this->buildUpdatedAttributes( $existing_attrs, $event_update, $updated_fields );
 
-		if ( array_key_exists( 'description', $event_update ) ) {
-			$description_value = $event_update['description'] ?? '';
-			$inner_blocks      = $this->generateDescriptionInnerBlocks( $description_value );
-			if ( ( $blocks[ $block_index ]['innerBlocks'] ?? array() ) !== $inner_blocks ) {
+		if ( array_key_exists( 'description', $event_update ) || array_key_exists( 'gallery', $event_update ) ) {
+			$existing_inner = $blocks[ $block_index ]['innerBlocks'] ?? array();
+			$inner_blocks   = $this->buildDescriptionAndGalleryInnerBlocks( $existing_inner, $event_update );
+			if ( $existing_inner !== $inner_blocks ) {
 				$this->updateBlockInnerBlocks( $blocks[ $block_index ], $inner_blocks );
-				$updated_fields[] = 'description';
+				$updated_fields[] = array_key_exists( 'description', $event_update ) ? 'description' : 'gallery';
+				if ( array_key_exists( 'description', $event_update ) && array_key_exists( 'gallery', $event_update ) ) {
+					$updated_fields[] = 'gallery';
+				}
 			}
 		}
 
@@ -1264,6 +1283,118 @@ class EventUpdateAbilities {
 		}
 
 		return $blocks;
+	}
+
+	/**
+	 * Validate gallery attachment IDs: readable image attachments, de-duplicated, order kept.
+	 *
+	 * @param mixed $gallery Raw gallery input.
+	 * @return int[]|\WP_Error
+	 */
+	private function validateGalleryImages( $gallery ) {
+		if ( ! is_array( $gallery ) ) {
+			return new \WP_Error( 'invalid_gallery', 'Gallery must be an array of image attachment IDs.', array( 'status' => 400 ) );
+		}
+		$ids = array();
+		foreach ( $gallery as $raw_id ) {
+			$image_id = filter_var( $raw_id, FILTER_VALIDATE_INT );
+			$image    = $image_id ? get_post( $image_id ) : null;
+			if ( ! $image || 'attachment' !== $image->post_type || ! wp_attachment_is_image( $image_id ) ) {
+				return new \WP_Error( 'invalid_gallery_image', 'Every gallery item must be an existing image attachment ID.', array( 'status' => 400 ) );
+			}
+			if ( ! current_user_can( 'read_post', $image_id ) ) {
+				return new \WP_Error( 'gallery_image_forbidden', 'You cannot read this attachment.', array( 'status' => 403 ) );
+			}
+			$ids[] = (int) $image_id;
+		}
+		return array_values( array_unique( $ids ) );
+	}
+
+	/**
+	 * Compose the event-details inner blocks from a description and/or gallery update.
+	 *
+	 * Description paragraphs come from generateDescriptionInnerBlocks(); when the
+	 * description is not being updated the existing non-gallery blocks are kept.
+	 * The gallery always sits after the description: a new `gallery` replaces
+	 * every existing core/gallery block (an empty array removes it), otherwise
+	 * the existing gallery is carried over.
+	 *
+	 * @param array $existing     Current inner blocks.
+	 * @param array $event_update Validated update payload.
+	 * @return array
+	 */
+	private function buildDescriptionAndGalleryInnerBlocks( array $existing, array $event_update ): array {
+		$is_gallery = static fn( $block ): bool => 'core/gallery' === ( $block['blockName'] ?? null );
+
+		if ( array_key_exists( 'description', $event_update ) ) {
+			$content = $this->generateDescriptionInnerBlocks( (string) ( $event_update['description'] ?? '' ) );
+		} else {
+			$content = array_values( array_filter( $existing, static fn( $block ): bool => ! $is_gallery( $block ) ) );
+		}
+
+		if ( array_key_exists( 'gallery', $event_update ) ) {
+			$existing_galleries = array_values( array_filter( $existing, $is_gallery ) );
+			$existing_ids       = 1 === count( $existing_galleries )
+				? array_map( static fn( $image ): int => (int) ( $image['attrs']['id'] ?? 0 ), $existing_galleries[0]['innerBlocks'] ?? array() )
+				: null;
+			if ( ! $event_update['gallery'] ) {
+				$gallery = array();
+			} elseif ( $existing_ids === $event_update['gallery'] && 2 === (int) ( $existing_galleries[0]['attrs']['columns'] ?? 0 ) ) {
+				// Same images: keep the stored block so a repeat call is a no-op
+				// even after save filters normalized its markup.
+				$gallery = $existing_galleries;
+			} else {
+				$gallery = array( self::buildGalleryBlock( $event_update['gallery'] ) );
+			}
+		} else {
+			$gallery = array_values( array_filter( $existing, $is_gallery ) );
+		}
+
+		return array_merge( $content, $gallery );
+	}
+
+	/**
+	 * Build a parsed core/gallery block (2 columns, linked to the media file)
+	 * containing one core/image inner block per attachment.
+	 *
+	 * @param int[] $attachment_ids Image attachment IDs.
+	 * @return array Parsed block structure.
+	 */
+	public static function buildGalleryBlock( array $attachment_ids ): array {
+		$images = array();
+		foreach ( $attachment_ids as $attachment_id ) {
+			$attachment_id = (int) $attachment_id;
+			$full          = (string) wp_get_attachment_url( $attachment_id );
+			$large         = wp_get_attachment_image_src( $attachment_id, 'large' );
+			$src           = is_array( $large ) && ! empty( $large[0] ) ? (string) $large[0] : $full;
+			$alt           = trim( wp_strip_all_tags( (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) ) );
+			$html          = '<figure class="wp-block-image size-large"><a href="' . esc_url( $full ) . '"><img src="' . esc_url( $src ) . '" alt="' . esc_attr( $alt ) . '" class="wp-image-' . $attachment_id . '"/></a></figure>';
+			$images[]      = array(
+				'blockName'    => 'core/image',
+				'attrs'        => array(
+					'id'              => $attachment_id,
+					'sizeSlug'        => 'large',
+					'linkDestination' => 'media',
+				),
+				'innerBlocks'  => array(),
+				'innerHTML'    => $html,
+				'innerContent' => array( $html ),
+			);
+		}
+
+		$open  = '<figure class="wp-block-gallery has-nested-images columns-2 is-cropped">';
+		$close = '</figure>';
+
+		return array(
+			'blockName'    => 'core/gallery',
+			'attrs'        => array(
+				'columns' => 2,
+				'linkTo'  => 'media',
+			),
+			'innerBlocks'  => $images,
+			'innerHTML'    => $open . $close,
+			'innerContent' => array_merge( array( $open ), array_fill( 0, count( $images ), null ), array( $close ) ),
+		);
 	}
 
 	/**
