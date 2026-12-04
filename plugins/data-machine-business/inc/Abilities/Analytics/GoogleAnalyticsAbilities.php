@@ -2143,10 +2143,6 @@ class GoogleAnalyticsAbilities {
 	/**
 	 * Get stored configuration.
 	 *
-	 * Same site-option-plus-filter shape as SendyAbilities::get_campaign_config()
-	 * — deployments may override any key (including default_country_cohort)
-	 * through the filter instead of persisting it in the network option.
-	 *
 	 * @return array Keys include service_account_json, property_id, and the
 	 *               optional default_country_cohort — a comma-separated
 	 *               ISO-3166-1 alpha-2 cohort (e.g. "US,CA,GB") applied to every
@@ -2155,14 +2151,6 @@ class GoogleAnalyticsAbilities {
 	 */
 	public static function get_config(): array {
 		$config = get_site_option( self::CONFIG_OPTION, array() );
-		$config = is_array( $config ) ? $config : array();
-
-		/**
-		 * Filter the canonical Google Analytics configuration.
-		 *
-		 * @param array $config Keys: service_account_json, property_id, and
-		 *                      optional default_country_cohort.
-		 */
-		return apply_filters( 'datamachine_ga_config', $config );
+		return is_array( $config ) ? $config : array();
 	}
 }

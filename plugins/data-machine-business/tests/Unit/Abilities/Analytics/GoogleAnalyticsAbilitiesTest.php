@@ -298,7 +298,7 @@ class GoogleAnalyticsAbilitiesTest extends WP_UnitTestCase {
 	/**
 	 * Default-cohort resolution (#140 Part 3): an explicit --country always
 	 * wins, "all" opts out even with a default configured, and an unset input
-	 * falls back to the configured datamachine_ga_config default_country_cohort.
+	 * falls back to the configured default_country_cohort.
 	 *
 	 * @dataProvider default_country_cohort_cases
 	 */

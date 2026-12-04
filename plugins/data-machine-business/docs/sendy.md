@@ -12,7 +12,7 @@ To schedule, supply both `schedule_date_time` (`Y-m-d H:i`, future, five-minute 
 
 ## Configuration and safety
 
-Like push, this ability resolves credentials internally from the `datamachine_sendy_config` network option/filter. No credentials or config input are accepted. It uses the same management permission gate as push, with `destructive: true`, `idempotent: false`, `readonly: false`, and `show_in_rest: false`. Consumers own confirmation, audience policy, and duplicate-send guards; do not automatically retry a send after an uncertain transport outcome.
+Like push, this ability resolves credentials internally from the `datamachine_sendy_config` network option. No credentials or config input are accepted. It uses the same management permission gate as push, with `destructive: true`, `idempotent: false`, `readonly: false`, and `show_in_rest: false`. Consumers own confirmation, audience policy, and duplicate-send guards; do not automatically retry a send after an uncertain transport outcome.
 
 ## Output
 

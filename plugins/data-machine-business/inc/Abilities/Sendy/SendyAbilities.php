@@ -5,9 +5,8 @@
  * Generic abilities for the Sendy email-marketing service — a sibling to the
  * Slack, Discord, and Google integrations in this plugin.
  *
- * Every Sendy ability resolves its connection from one place: the
- * `datamachine_sendy_config` network option (filterable via
- * `datamachine_sendy_config`). Credentials never cross the public ability
+ * Every Sendy ability resolves its connection from one place: the network
+ * option named by CONFIG_OPTION. Credentials never cross the public ability
  * boundary; consumers own only content, sender identity, and list IDs. The mechanics live in
  * {@see \DataMachineBusiness\Sendy\SendyClient}.
  *
@@ -468,22 +467,13 @@ class SendyAbilities {
 	/**
 	 * Resolve the canonical Sendy configuration used by every Sendy ability.
 	 *
-	 * Deployments may provide secrets through the filter instead of persisting
-	 * them in the network option. The filter remains owned by this integration;
-	 * consumers never pass credentials through an ability input.
+	 * Consumers never pass credentials through an ability input.
 	 *
-	 * @return array
+	 * @return array Keys: api_key, sendy_url, and optional db.
 	 */
 	public static function get_campaign_config(): array {
 		$config = get_site_option( self::CONFIG_OPTION, array() );
-		$config = is_array( $config ) ? $config : array();
-
-		/**
-		 * Filter the canonical Sendy connection configuration.
-		 *
-		 * @param array $config Keys: api_key, sendy_url, and optional db.
-		 */
-		return apply_filters( 'datamachine_sendy_config', $config );
+		return is_array( $config ) ? $config : array();
 	}
 
 	/**
@@ -497,7 +487,11 @@ class SendyAbilities {
 		if ( empty( $config ) ) {
 			return new \WP_Error(
 				'sendy_provider_unavailable',
-				__( 'The Sendy provider is not configured. Set the datamachine_sendy_config network option.', 'data-machine-business' )
+				sprintf(
+					/* translators: %s: network option name. */
+					__( 'The Sendy provider is not configured. Set the %s network option.', 'data-machine-business' ),
+					self::CONFIG_OPTION
+				)
 			);
 		}
 
@@ -505,7 +499,11 @@ class SendyAbilities {
 			if ( empty( $config['api_key'] ) || empty( $config['sendy_url'] ) ) {
 				return new \WP_Error(
 					'sendy_config_incomplete',
-					__( 'The Sendy API configuration requires api_key and sendy_url in the datamachine_sendy_config network option.', 'data-machine-business' )
+					sprintf(
+						/* translators: %s: network option name. */
+						__( 'The Sendy API configuration requires api_key and sendy_url in the %s network option.', 'data-machine-business' ),
+						self::CONFIG_OPTION
+					)
 				);
 			}
 

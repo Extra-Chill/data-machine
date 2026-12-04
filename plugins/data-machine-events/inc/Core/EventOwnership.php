@@ -15,7 +15,6 @@
  *  3. It carries the upsert's submission provenance
  *     (`_datamachine_submitted_by`, `_datamachine_submitter_email`,
  *     `_datamachine_submitter_name`)                          → owned.
- * The `datamachine_events_is_human_owned_event` filter has the final say.
  *
  * The explicit flag is written only at interactive write points — the block
  * editor / REST update of the event post type, the classic editor and quick
@@ -104,17 +103,7 @@ class EventOwnership {
 			}
 		}
 
-		/**
-		 * Filters whether an event is human-owned.
-		 *
-		 * Human-owned events are protected from import overwrites: a matching
-		 * import only fills empty fields. Consumers can mark events they know
-		 * a person owns (or hand events back to the importer).
-		 *
-		 * @param bool $owned   Whether the event is human-owned.
-		 * @param int  $post_id Event post ID.
-		 */
-		return (bool) apply_filters( 'datamachine_events_is_human_owned_event', $owned, $post_id );
+		return $owned;
 	}
 
 	/**

@@ -179,7 +179,7 @@ class ContentFlagsAbility {
 							),
 							'hostname' => array(
 								'type'        => 'string',
-								'description' => 'Hostname whose pages map to this blog\'s posts. Required unless a consumer registers a default via the datamachine_analytics_default_hostname filter.',
+								'description' => 'Hostname whose pages map to this blog\'s posts. Required.',
 							),
 						),
 					),
@@ -240,9 +240,8 @@ class ContentFlagsAbility {
 		// post that had ANY traffic — the demand flag carries its own session
 		// gate (>=10), so the ranking-honesty gate content-performance uses (>=5)
 		// is not what we want here.
-		// hostname is passed straight through (possibly absent); audit() resolves
-		// it via input -> datamachine_analytics_default_hostname filter and
-		// returns a clear error when neither supplies a host.
+		// hostname is passed straight through (possibly absent); audit()
+		// returns a clear error when it is missing.
 		$performance = ContentPerformanceAbility::audit(
 			array(
 				'category'     => $category,

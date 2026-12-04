@@ -230,7 +230,7 @@ class HetznerAbilitiesTest extends WP_UnitTestCase {
 		) as $result ) {
 			$this->assertWPError( $result );
 			$this->assertSame( 'not_configured', $result->get_error_code() );
-			$this->assertStringContainsString( 'datamachine_hetzner_config', $result->get_error_message() );
+			$this->assertStringContainsString( HetznerAbilities::CONFIG_OPTION, $result->get_error_message() );
 		}
 
 		$this->assertEmpty( $this->requests, 'missing config never touches HTTP' );

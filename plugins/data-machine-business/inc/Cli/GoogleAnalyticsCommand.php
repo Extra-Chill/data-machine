@@ -85,7 +85,7 @@ class GoogleAnalyticsCommand extends BaseCommand {
 	 * : Scope to a country cohort by ISO-3166-1 alpha-2 code(s), comma-separated
 	 * for multiple (e.g. US or US,CA,GB). Works on every action, including
 	 * aggregate_report. Pass "all" to explicitly opt out of the configured
-	 * default cohort (see datamachine_ga_config's default_country_cohort).
+	 * default cohort (default_country_cohort in the GA config network option).
 	 *
 	 * [--sort-by=<field>]
 	 * : Sort results by this metric or dimension field name. Fixed actions only;

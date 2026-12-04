@@ -31,22 +31,13 @@ Everything here is a `GET` against the Hetzner Cloud API (`https://api.hetzner.c
 
 ### 2. Store it in the network option
 
-Credentials live in the network option `datamachine_hetzner_config` as `{"api_token": "..."}`:
+Credentials live in the `datamachine_hetzner_config` network option as `{"api_token": "..."}`:
 
 ```bash
 wp site option update datamachine_hetzner_config '{"api_token":"YOUR_READ_ONLY_TOKEN"}' --format=json
 ```
 
 On a multisite install, add `--url=<main-site>` if WP-CLI does not target the network by default. The integration also accepts the option stored as a JSON string.
-
-Deployments can inject the token without persisting it by using the `datamachine_hetzner_config` filter:
-
-```php
-add_filter( 'datamachine_hetzner_config', function ( array $config ): array {
-	$config['api_token'] = getenv( 'HETZNER_API_TOKEN' ) ?: ( $config['api_token'] ?? '' );
-	return $config;
-} );
-```
 
 The token is sent only in the `Authorization: Bearer` header. It is never returned in ability output, printed by the CLI, or logged. Error messages are scrubbed of it as a precaution.
 

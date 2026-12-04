@@ -462,8 +462,7 @@ if ( ! function_exists( 'data_machine_events_is_human_owned_event' ) ) {
 	 *
 	 * Imports that match a human-owned event only fill its empty fields; they
 	 * never replace its title, content, featured image, or venue, promoter,
-	 * location, and event-type terms. Filterable through
-	 * `datamachine_events_is_human_owned_event`.
+	 * location, and event-type terms.
 	 *
 	 * @param int $post_id Event post ID.
 	 * @return bool

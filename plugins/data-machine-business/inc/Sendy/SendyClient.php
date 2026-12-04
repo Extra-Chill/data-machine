@@ -20,6 +20,8 @@
 
 namespace DataMachineBusiness\Sendy;
 
+use DataMachineBusiness\Abilities\Sendy\SendyAbilities;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -500,7 +502,7 @@ class SendyClient {
 		if ( is_wp_error( $db ) ) {
 			return new \WP_Error(
 				'sendy_db_not_configured',
-				'Updating an existing Sendy campaign requires Sendy database credentials in datamachine_sendy_config.'
+				'Updating an existing Sendy campaign requires Sendy database credentials in ' . SendyAbilities::CONFIG_OPTION . '.'
 			);
 		}
 
