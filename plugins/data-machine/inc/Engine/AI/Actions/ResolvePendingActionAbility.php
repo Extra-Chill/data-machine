@@ -577,7 +577,7 @@ class ResolvePendingActionAbility {
 				continue;
 			}
 
-			if ( ! self::grantMatchesAgent( $grant, (int) ( $payload['agent_id'] ?? 0 ) ) ) {
+			if ( ! self::grantMatchesAgent( $grant, PendingActionStore::principal_id( $payload['agent'] ?? null, 'agent' ) ) ) {
 				continue;
 			}
 

@@ -108,6 +108,7 @@ require_once __DIR__ . '/agents-api-loader.php';
 datamachine_tests_require_agents_api();
 require_once dirname( __DIR__ ) . '/inc/Abilities/PermissionHelper.php';
 require_once dirname( __DIR__ ) . '/inc/Core/Workspace/WordPressWorkspaceScope.php';
+require_once dirname( __DIR__ ) . '/inc/Engine/AI/Actions/PendingActionStore.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/AI/Actions/PendingActionScope.php';
 
 use DataMachine\Engine\AI\Actions\PendingActionScope;
@@ -132,11 +133,11 @@ $scoped = PendingActionScope::filters( array( 'status' => 'pending' ) );
 pending_action_scope_assert( is_array( $scoped ), 'default scope returns filters', $failures, $passes );
 pending_action_scope_assert( 'site' === ( $scoped['workspace_type'] ?? null ), 'default scope includes workspace type', $failures, $passes );
 pending_action_scope_assert( 'https://scope.example' === ( $scoped['workspace_id'] ?? null ), 'default scope includes workspace ID', $failures, $passes );
-pending_action_scope_assert( 123 === ( $scoped['owner_user_id'] ?? null ), 'default scope includes owner user ID', $failures, $passes );
+pending_action_scope_assert( 'user:123' === ( $scoped['owner'] ?? null ), 'default scope includes canonical owner principal', $failures, $passes );
 
-$conflicting = PendingActionScope::filters( array( 'created_by' => 999, 'creator' => 'user:999' ) );
-pending_action_scope_assert( 123 === ( $conflicting['owner_user_id'] ?? null ), 'normal callers cannot widen owner filters', $failures, $passes );
-pending_action_scope_assert( ! isset( $conflicting['created_by'], $conflicting['creator'] ), 'normal caller owner filters use scoped OR matching', $failures, $passes );
+$conflicting = PendingActionScope::filters( array( 'creator' => 'user:999' ) );
+pending_action_scope_assert( 'user:123' === ( $conflicting['owner'] ?? null ), 'normal callers cannot widen owner filters', $failures, $passes );
+pending_action_scope_assert( ! isset( $conflicting['creator'] ), 'normal caller creator filter is replaced by the owner scope', $failures, $passes );
 
 $session_scoped = PendingActionScope::filters( array( 'context' => array( 'session_id' => 'sess_123' ) ) );
 pending_action_scope_assert( 'sess_123' === ( $session_scoped['context']['session_id'] ?? null ), 'session context narrows scoped filters', $failures, $passes );
@@ -144,8 +145,7 @@ pending_action_scope_assert( 'sess_123' === ( $session_scoped['context']['sessio
 add_filter(
 	'datamachine_pending_action_current_scope',
 	static function ( array $scope ): array {
-		$scope['agent_id'] = 456;
-		$scope['agent']    = 'agent:456';
+		$scope['agent'] = 'agent:456';
 		return $scope;
 	},
 	10,
@@ -153,37 +153,33 @@ add_filter(
 );
 
 $agent_scoped = PendingActionScope::filters( array() );
-pending_action_scope_assert( 456 === ( $agent_scoped['agent_scope']['agent_id'] ?? null ), 'agent scope includes agent ID', $failures, $passes );
-pending_action_scope_assert( 'agent:456' === ( $agent_scoped['agent_scope']['agent'] ?? null ), 'agent scope includes agent principal', $failures, $passes );
+pending_action_scope_assert( 'agent:456' === ( $agent_scoped['agent_scope'] ?? null ), 'agent scope carries the canonical agent principal', $failures, $passes );
 
 $matching_payload = array(
-	'workspace'  => array(
+	'workspace' => array(
 		'workspace_type' => 'site',
 		'workspace_id'   => 'https://scope.example',
 	),
-	'created_by' => 123,
-	'creator'    => 'user:123',
-	'agent_id'   => 456,
-	'agent'      => 'agent:456',
-	'context'    => array( 'session_id' => 'sess_123' ),
+	'creator'   => 'user:123',
+	'agent'     => 'agent:456',
+	'context'   => array( 'session_id' => 'sess_123' ),
 );
 pending_action_scope_assert( PendingActionScope::can_access_payload( $matching_payload, array( 'context' => array( 'session_id' => 'sess_123' ) ) ), 'matching owner/agent/workspace/session payload is visible', $failures, $passes );
 
-$other_owner_payload               = $matching_payload;
-$other_owner_payload['created_by'] = 999;
-$other_owner_payload['creator']    = 'user:999';
+$other_owner_payload            = $matching_payload;
+$other_owner_payload['creator'] = 'user:999';
 pending_action_scope_assert( ! PendingActionScope::can_access_payload( $other_owner_payload, array( 'context' => array( 'session_id' => 'sess_123' ) ) ), 'other owner payload is hidden', $failures, $passes );
 
 $other_workspace_payload                                  = $matching_payload;
 $other_workspace_payload['workspace']['workspace_id']     = 'https://other.example';
 pending_action_scope_assert( ! PendingActionScope::can_access_payload( $other_workspace_payload, array( 'context' => array( 'session_id' => 'sess_123' ) ) ), 'other workspace payload is hidden', $failures, $passes );
 
-$operator_denied = PendingActionScope::filters( array( 'operator_wide' => true, 'created_by' => 999 ) );
+$operator_denied = PendingActionScope::filters( array( 'operator_wide' => true, 'creator' => 'user:999' ) );
 pending_action_scope_assert( $operator_denied instanceof WP_Error, 'operator-wide filters require explicit permission', $failures, $passes );
 
 $GLOBALS['__pending_action_scope_manage'] = true;
-$operator_allowed                         = PendingActionScope::filters( array( 'operator_wide' => true, 'created_by' => 999 ) );
-pending_action_scope_assert( is_array( $operator_allowed ) && 999 === ( $operator_allowed['created_by'] ?? null ), 'operator-wide filters preserve explicit operator query', $failures, $passes );
+$operator_allowed                         = PendingActionScope::filters( array( 'operator_wide' => true, 'creator' => 'user:999' ) );
+pending_action_scope_assert( is_array( $operator_allowed ) && 'user:999' === ( $operator_allowed['creator'] ?? null ), 'operator-wide filters preserve explicit operator query', $failures, $passes );
 pending_action_scope_assert( PendingActionScope::can_access_payload( $other_workspace_payload, array( 'operator_wide' => true ) ), 'operator-wide payload access is explicit', $failures, $passes );
 
 if ( ! empty( $failures ) ) {

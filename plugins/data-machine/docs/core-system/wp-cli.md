@@ -471,7 +471,7 @@ wp datamachine pending-actions summary
 wp datamachine pending-actions summary --status=pending --format=json
 ```
 
-**Options**: `--status`, `--kind`, `--agent_id`, `--created_by`, `--limit`, `--offset`, `--format`
+**Options**: `--status`, `--kind`, `--agent`, `--creator`, `--agent_id` (converted to `agent:N`), `--user_id` (converted to `user:N`), `--limit`, `--offset`, `--format`
 
 ### datamachine image
 

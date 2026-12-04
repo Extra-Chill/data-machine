@@ -21,10 +21,15 @@
  *       'summary'       => 'Post to Instagram: "NEW EP 🎸"',
  *       'preview_data'  => array( ... ),  // UI-oriented preview payload
  *       'apply_input'   => array( ... ),  // replayable handler input
- *       'created_by'    => 123,            // user_id (or 0 if anonymous)
- *       'agent_id'      => 7,              // acting agent, if any
+ *       'creator'       => 'user:123',     // canonical creator principal, if any
+ *       'agent'         => 'agent:7',      // canonical acting agent principal, if any
  *       'context'       => array( ... ),   // free-form (session_id, bridge_app, etc.)
  *   )
+ *
+ * Principals are stored only as canonical strings (`agent`, `creator`,
+ * `resolver`). Callers holding numeric ids convert them once with
+ * user_principal() / agent_principal(), and consumers that still need a
+ * numeric id derive it from the canonical string with principal_id().
  *
  * Uses durable WordPress database storage in normal runtime. Pure-PHP smoke
  * tests and explicitly opted-in pre-table boot can fall back to transient
@@ -69,6 +74,20 @@ class PendingActionStore {
 	private const CONSUME_FENCE_PREFIX = 'datamachine_pa_consume_';
 
 	/**
+	 * Pending-actions table schema version and the per-site option recording it.
+	 *
+	 * Version 2 drops the numeric principal columns that duplicated the
+	 * canonical `agent`, `creator`, and `resolver` strings.
+	 */
+	public const SCHEMA_VERSION        = 2;
+	public const SCHEMA_VERSION_OPTION = 'datamachine_pending_actions_schema';
+
+	/**
+	 * Numeric principal columns (and same-named indexes) dropped by the version 2 migration.
+	 */
+	private const MIGRATION_DROPPED_PRINCIPAL_COLUMNS = array( 'agent_id', 'created_by', 'resolved_by' );
+
+	/**
 	 * Agents API store contract singleton.
 	 *
 	 * @var WP_Agent_Pending_Action_Store|null
@@ -92,11 +111,9 @@ class PendingActionStore {
 			summary text NOT NULL,
 			preview_data longtext NULL,
 			apply_input longtext NULL,
-			agent_id bigint(20) unsigned NULL,
 			agent varchar(191) NULL,
 			workspace_type varchar(100) NULL,
 			workspace_id varchar(191) NULL,
-			created_by bigint(20) unsigned NULL,
 			creator varchar(191) NULL,
 			context longtext NULL,
 			metadata longtext NULL,
@@ -104,7 +121,6 @@ class PendingActionStore {
 			created_at datetime NOT NULL,
 			expires_at datetime NULL,
 			resolved_at datetime NULL,
-			resolved_by bigint(20) unsigned NULL,
 			resolver varchar(191) NULL,
 			resolution_result longtext NULL,
 			resolution_error text NULL,
@@ -117,9 +133,7 @@ class PendingActionStore {
 			KEY workspace (workspace_type, workspace_id),
 			KEY status (status),
 			KEY kind (kind),
-			KEY agent_id (agent_id),
 			KEY agent (agent),
-			KEY created_by (created_by),
 			KEY creator (creator),
 			KEY resolver (resolver),
 			KEY expires_at (expires_at),
@@ -127,6 +141,88 @@ class PendingActionStore {
 		) {$charset_collate};";
 
 		dbDelta( $sql );
+
+		self::maybe_migrate_schema( $table_name );
+	}
+
+	/**
+	 * Run version-gated schema migrations dbDelta cannot express.
+	 *
+	 * dbDelta never drops columns, so version 2 drops the retired numeric
+	 * principal columns and their indexes explicitly, once per site.
+	 *
+	 * @param string $table_name Prefixed pending-actions table name.
+	 * @throws \RuntimeException When an index or column drop fails.
+	 */
+	private static function maybe_migrate_schema( string $table_name ): void {
+		if ( (int) get_option( self::SCHEMA_VERSION_OPTION, 0 ) >= self::SCHEMA_VERSION ) {
+			return;
+		}
+
+		self::drop_numeric_principal_columns( $table_name );
+		update_option( self::SCHEMA_VERSION_OPTION, self::SCHEMA_VERSION, true );
+	}
+
+	/**
+	 * Drop the retired numeric principal columns and indexes when present.
+	 *
+	 * @param string $table_name Prefixed pending-actions table name.
+	 * @throws \RuntimeException When an index or column drop fails.
+	 */
+	private static function drop_numeric_principal_columns( string $table_name ): void {
+		global $wpdb;
+
+		if ( ! \DataMachine\Core\Database\BaseRepository::database_table_exists( $table_name, $wpdb ) ) {
+			return;
+		}
+
+		$column_rows = $wpdb->get_results( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table_name ), ARRAY_A );
+		if ( ! is_array( $column_rows ) || ! empty( $wpdb->last_error ) ) {
+			throw new \RuntimeException( sprintf( 'Failed to inspect columns on %s: %s', esc_html( $table_name ), esc_html( (string) $wpdb->last_error ) ) );
+		}
+		$columns = array_map( static fn( array $row ): string => (string) ( $row['Field'] ?? $row['field'] ?? '' ), $column_rows );
+
+		foreach ( self::MIGRATION_DROPPED_PRINCIPAL_COLUMNS as $column ) {
+			\DataMachine\Core\Database\BaseRepository::drop_index( $table_name, $column, $wpdb );
+
+			if ( ! in_array( $column, $columns, true ) ) {
+				continue;
+			}
+
+			if ( false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN %i', $table_name, $column ) ) ) {
+				throw new \RuntimeException( sprintf( 'Failed to drop column %s: %s', esc_html( $column ), esc_html( (string) $wpdb->last_error ) ) );
+			}
+		}
+	}
+
+	/**
+	 * Canonical principal for a WordPress user id, or null for non-positive ids.
+	 */
+	public static function user_principal( int $user_id ): ?string {
+		return $user_id > 0 ? 'user:' . $user_id : null;
+	}
+
+	/**
+	 * Canonical principal for a Data Machine agent id, or null for non-positive ids.
+	 */
+	public static function agent_principal( int $agent_id ): ?string {
+		return $agent_id > 0 ? 'agent:' . $agent_id : null;
+	}
+
+	/**
+	 * Numeric id carried by a canonical principal such as `user:7` or `agent:3`.
+	 *
+	 * @param mixed  $principal Canonical principal string.
+	 * @param string $type      Expected principal type (`user` or `agent`).
+	 * @return int Positive id, or 0 when the principal is absent or of another type.
+	 */
+	public static function principal_id( $principal, string $type ): int {
+		if ( ! is_string( $principal ) ) {
+			return 0;
+		}
+
+		$match = array();
+		return preg_match( '/^' . preg_quote( $type, '/' ) . ':(\d+)$/', trim( $principal ), $match ) ? (int) $match[1] : 0;
 	}
 
 	/**
@@ -210,19 +306,16 @@ class PendingActionStore {
 			'summary'             => (string) ( $payload['summary'] ?? '' ),
 			'preview_data'        => self::encode_json( $payload['preview_data'] ?? array() ),
 			'apply_input'         => self::encode_json( $payload['apply_input'] ?? array() ),
-			'agent_id'            => self::nullable_positive_int( $payload['agent_id'] ?? null ),
-			'agent'               => self::nullable_string( $payload['agent'] ?? ( isset( $payload['agent_id'] ) && (int) $payload['agent_id'] > 0 ? 'agent:' . (int) $payload['agent_id'] : null ) ),
+			'agent'               => self::nullable_string( $payload['agent'] ?? null ),
 			'workspace_type'      => self::nullable_string( $payload['workspace']['workspace_type'] ?? null ),
 			'workspace_id'        => self::nullable_string( $payload['workspace']['workspace_id'] ?? null ),
-			'created_by'          => self::nullable_positive_int( $payload['created_by'] ?? null ),
-			'creator'             => self::nullable_string( $payload['creator'] ?? ( isset( $payload['created_by'] ) && (int) $payload['created_by'] > 0 ? 'user:' . (int) $payload['created_by'] : null ) ),
+			'creator'             => self::nullable_string( $payload['creator'] ?? null ),
 			'context'             => self::encode_json( $payload['context'] ?? array() ),
 			'metadata'            => self::encode_json( $payload['metadata'] ?? array() ),
 			'status'              => WP_Agent_Pending_Action_Status::PENDING,
 			'created_at'          => gmdate( 'Y-m-d H:i:s', $created_at ),
 			'expires_at'          => $expires_at > 0 ? gmdate( 'Y-m-d H:i:s', $expires_at ) : null,
 			'resolved_at'         => null,
-			'resolved_by'         => null,
 			'resolver'            => null,
 			'resolution_result'   => null,
 			'resolution_error'    => null,
@@ -233,7 +326,7 @@ class PendingActionStore {
 			'receipt_evidence'    => null,
 		);
 
-		$formats = array( '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' );
+		$formats = array_fill( 0, count( $row ), '%s' );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 		$stored = $wpdb->replace( self::get_table_name(), $row, $formats );
@@ -359,14 +452,13 @@ class PendingActionStore {
 			array(
 				'status'              => $status,
 				'resolved_at'         => current_time( 'mysql', true ),
-				'resolved_by'         => get_current_user_id(),
 				'resolver'            => self::nullable_string( $resolver ?? self::current_resolver() ),
 				'resolution_result'   => self::encode_json( $result ),
 				'resolution_error'    => $error,
 				'resolution_metadata' => self::encode_json( $metadata ),
 			),
 			array( 'action_id' => $action_id ),
-			array( '%s', '%s', '%d', '%s', '%s', '%s', '%s' ),
+			array( '%s', '%s', '%s', '%s', '%s', '%s' ),
 			array( '%s' )
 		);
 
@@ -487,7 +579,6 @@ class PendingActionStore {
 			$payload['status']              = $status;
 			$payload['resolved_at']         = $resolved_at;
 			$payload['resolved_at_iso']     = gmdate( 'c', $resolved_at );
-			$payload['resolved_by']         = get_current_user_id();
 			$payload['resolver']            = self::nullable_string( $resolver ?? self::current_resolver() );
 			$payload['resolution_result']   = $result;
 			$payload['resolution_error']    = $error;
@@ -520,12 +611,11 @@ class PendingActionStore {
 		$updated = $wpdb->update( self::get_table_name(), array(
 			'status'              => $status,
 			'resolved_at'         => current_time( 'mysql', true ),
-			'resolved_by'         => get_current_user_id(),
 			'resolver'            => self::nullable_string( $resolver ?? self::current_resolver() ),
 			'resolution_result'   => self::encode_json( $result ),
 			'resolution_error'    => $error,
 			'resolution_metadata' => self::encode_json( $metadata ),
-		), $where, array( '%s', '%s', '%d', '%s', '%s', '%s', '%s' ), array( '%s', '%s', '%s' ) );
+		), $where, array( '%s', '%s', '%s', '%s', '%s', '%s' ), array( '%s', '%s', '%s' ) );
 		if ( 1 === $updated && in_array( $status, array( WP_Agent_Pending_Action_Status::ACCEPTED, WP_Agent_Pending_Action_Status::REJECTED ), true ) ) {
 			$action = self::get_action( $action_id, true );
 			if ( null !== $action ) {
@@ -557,9 +647,7 @@ class PendingActionStore {
 		self::add_filter_clause( $where, $args, $filters, 'workspace_type', 'workspace_type', '%s' );
 		self::add_filter_clause( $where, $args, $filters, 'workspace_id', 'workspace_id', '%s' );
 		self::add_filter_clause( $where, $args, $filters, 'kind', 'kind', '%s' );
-		self::add_filter_clause( $where, $args, $filters, 'agent_id', 'agent_id', '%d' );
 		self::add_filter_clause( $where, $args, $filters, 'agent', 'agent', '%s' );
-		self::add_filter_clause( $where, $args, $filters, 'created_by', 'created_by', '%d' );
 		self::add_filter_clause( $where, $args, $filters, 'creator', 'creator', '%s' );
 		self::add_filter_clause( $where, $args, $filters, 'resolver', 'resolver', '%s' );
 		self::add_owner_scope_clause( $where, $args, $filters );
@@ -619,7 +707,7 @@ class PendingActionStore {
 				'total'                    => 0,
 				'by_status'                => array(),
 				'by_kind'                  => array(),
-				'by_agent_id'              => array(),
+				'by_agent'                 => array(),
 				'by_context'               => array(),
 				'by_context_total'         => 0,
 				'by_context_shown'         => 0,
@@ -640,9 +728,7 @@ class PendingActionStore {
 		self::add_filter_clause( $where, $args, $filters, 'workspace_type', 'workspace_type', '%s' );
 		self::add_filter_clause( $where, $args, $filters, 'workspace_id', 'workspace_id', '%s' );
 		self::add_filter_clause( $where, $args, $filters, 'kind', 'kind', '%s' );
-		self::add_filter_clause( $where, $args, $filters, 'agent_id', 'agent_id', '%d' );
 		self::add_filter_clause( $where, $args, $filters, 'agent', 'agent', '%s' );
-		self::add_filter_clause( $where, $args, $filters, 'created_by', 'created_by', '%d' );
 		self::add_filter_clause( $where, $args, $filters, 'creator', 'creator', '%s' );
 		self::add_filter_clause( $where, $args, $filters, 'resolver', 'resolver', '%s' );
 		self::add_owner_scope_clause( $where, $args, $filters );
@@ -670,7 +756,7 @@ class PendingActionStore {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Filter helpers emit fixed predicates with matching prepared values.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				sprintf( 'SELECT status, kind, agent_id, context FROM %%i WHERE %s', implode( ' AND ', $where ) ),
+				sprintf( 'SELECT status, kind, agent, context FROM %%i WHERE %s', implode( ' AND ', $where ) ),
 				...$prepare_args
 			),
 			ARRAY_A
@@ -683,7 +769,7 @@ class PendingActionStore {
 			'total'                    => count( (array) $rows ),
 			'by_status'                => array(),
 			'by_kind'                  => array(),
-			'by_agent_id'              => array(),
+			'by_agent'                 => array(),
 			'by_context'               => array(),
 			'by_context_total'         => 0,
 			'by_context_shown'         => 0,
@@ -695,7 +781,7 @@ class PendingActionStore {
 		foreach ( (array) $rows as $row ) {
 			self::increment_summary_bucket( $summary['by_status'], (string) ( $row['status'] ?? '' ) );
 			self::increment_summary_bucket( $summary['by_kind'], (string) ( $row['kind'] ?? '' ) );
-			self::increment_summary_bucket( $summary['by_agent_id'], (string) ( $row['agent_id'] ?? '0' ) );
+			self::increment_summary_bucket( $summary['by_agent'], (string) ( $row['agent'] ?? '' ) );
 
 			$context = self::decode_json( $row['context'] ?? null );
 			$context = is_array( $context ) ? $context : array();
@@ -707,7 +793,7 @@ class PendingActionStore {
 
 		self::sort_summary_bucket( $summary['by_status'] );
 		self::sort_summary_bucket( $summary['by_kind'] );
-		self::sort_summary_bucket( $summary['by_agent_id'] );
+		self::sort_summary_bucket( $summary['by_agent'] );
 		self::sort_summary_bucket( $summary['by_context'] );
 
 		$context_total                       = count( $summary['by_context'] );
@@ -894,13 +980,11 @@ class PendingActionStore {
 			'preview_data'        => self::decode_json( $row['preview_data'] ?? null ),
 			'apply_input'         => self::decode_json( $row['apply_input'] ?? null ),
 			'resolver_grants'     => $grants,
-			'agent_id'            => isset( $row['agent_id'] ) ? (int) $row['agent_id'] : 0,
 			'agent'               => isset( $row['agent'] ) ? (string) $row['agent'] : null,
 			'workspace'           => ! empty( $row['workspace_type'] ) && ! empty( $row['workspace_id'] ) ? array(
 				'workspace_type' => (string) $row['workspace_type'],
 				'workspace_id'   => (string) $row['workspace_id'],
 			) : null,
-			'created_by'          => isset( $row['created_by'] ) ? (int) $row['created_by'] : 0,
 			'creator'             => isset( $row['creator'] ) ? (string) $row['creator'] : null,
 			'context'             => self::decode_json( $row['context'] ?? null ),
 			'metadata'            => $metadata,
@@ -911,7 +995,6 @@ class PendingActionStore {
 			'expires_at_iso'      => $expires_at > 0 ? gmdate( 'c', $expires_at ) : null,
 			'resolved_at'         => self::mysql_to_timestamp( (string) ( $row['resolved_at'] ?? '' ) ),
 			'resolved_at_iso'     => self::mysql_to_timestamp( (string) ( $row['resolved_at'] ?? '' ) ) > 0 ? gmdate( 'c', self::mysql_to_timestamp( (string) ( $row['resolved_at'] ?? '' ) ) ) : null,
-			'resolved_by'         => isset( $row['resolved_by'] ) ? (int) $row['resolved_by'] : 0,
 			'resolver'            => isset( $row['resolver'] ) ? (string) $row['resolver'] : null,
 			'resolution_result'   => self::decode_json( $row['resolution_result'] ?? null ),
 			'resolution_error'    => isset( $row['resolution_error'] ) ? (string) $row['resolution_error'] : null,
@@ -1076,8 +1159,6 @@ class PendingActionStore {
 			'workspace'           => $data['workspace'],
 			'agent'               => $data['agent'],
 			'creator'             => $data['creator'],
-			'agent_id'            => $metadata['datamachine']['agent_id'] ?? null,
-			'created_by'          => $metadata['datamachine']['created_by'] ?? null,
 			'context'             => $metadata['datamachine']['context'] ?? array(),
 			'resolver_grants'     => $metadata['datamachine']['resolver_grants'] ?? array(),
 			'metadata'            => $metadata,
@@ -1103,8 +1184,6 @@ class PendingActionStore {
 		$metadata['datamachine'] = array_merge(
 			isset( $metadata['datamachine'] ) && is_array( $metadata['datamachine'] ) ? $metadata['datamachine'] : array(),
 			array(
-				'agent_id'        => $payload['agent_id'] ?? 0,
-				'created_by'      => $payload['created_by'] ?? 0,
 				'context'         => $payload['context'] ?? array(),
 				'resolver_grants' => $payload['resolver_grants'] ?? array(),
 			)
@@ -1117,8 +1196,8 @@ class PendingActionStore {
 			'preview'             => $payload['preview'] ?? $payload['preview_data'] ?? array(),
 			'apply_input'         => $payload['apply_input'] ?? array(),
 			'workspace'           => $payload['workspace'] ?? null,
-			'agent'               => $payload['agent'] ?? ( ! empty( $payload['agent_id'] ) ? 'agent:' . (int) $payload['agent_id'] : null ),
-			'creator'             => $payload['creator'] ?? ( ! empty( $payload['created_by'] ) ? 'user:' . (int) $payload['created_by'] : null ),
+			'agent'               => $payload['agent'] ?? null,
+			'creator'             => $payload['creator'] ?? null,
 			'status'              => (string) ( $payload['status'] ?? WP_Agent_Pending_Action_Status::PENDING ),
 			'created_at'          => $created_at,
 			'expires_at'          => $expires_at,
@@ -1189,59 +1268,39 @@ class PendingActionStore {
 	}
 
 	/**
-	 * Add an owner scope that matches either legacy numeric or canonical principal columns.
+	 * Add a mandatory owner scope on the canonical `creator` column.
 	 *
-	 * @param array<int,string> $where   SQL where clauses.
-	 * @param array<int,mixed>  $args    SQL prepare args.
+	 * The filter carries the owner's canonical principal (`user:N`).
+	 *
+	 * @param array<int,string>   $where   SQL where clauses.
+	 * @param array<int,mixed>    $args    SQL prepare args.
 	 * @param array<string,mixed> $filters Query filters.
 	 */
 	private static function add_owner_scope_clause( array &$where, array &$args, array $filters ): void {
-		if ( empty( $filters['owner_user_id'] ) ) {
+		$owner = isset( $filters['owner'] ) ? trim( (string) $filters['owner'] ) : '';
+		if ( '' === $owner ) {
 			return;
 		}
 
-		$owner_user_id = (int) $filters['owner_user_id'];
-		if ( $owner_user_id <= 0 ) {
-			return;
-		}
-
-		$where[] = '(created_by = %d OR creator = %s)';
-		$args[]  = $owner_user_id;
-		$args[]  = 'user:' . $owner_user_id;
+		$where[] = 'creator = %s';
+		$args[]  = $owner;
 	}
 
 	/**
-	 * Add an agent scope that matches either legacy numeric or canonical principal columns.
+	 * Add a mandatory agent scope on the canonical `agent` column.
 	 *
-	 * @param array<int,string> $where   SQL where clauses.
-	 * @param array<int,mixed>  $args    SQL prepare args.
+	 * @param array<int,string>   $where   SQL where clauses.
+	 * @param array<int,mixed>    $args    SQL prepare args.
 	 * @param array<string,mixed> $filters Query filters.
 	 */
 	private static function add_agent_scope_clause( array &$where, array &$args, array $filters ): void {
-		if ( empty( $filters['agent_scope'] ) || ! is_array( $filters['agent_scope'] ) ) {
+		$agent = isset( $filters['agent_scope'] ) && is_scalar( $filters['agent_scope'] ) ? trim( (string) $filters['agent_scope'] ) : '';
+		if ( '' === $agent ) {
 			return;
 		}
 
-		$agent_id = isset( $filters['agent_scope']['agent_id'] ) ? (int) $filters['agent_scope']['agent_id'] : 0;
-		$agent    = isset( $filters['agent_scope']['agent'] ) ? trim( (string) $filters['agent_scope']['agent'] ) : '';
-
-		if ( $agent_id > 0 && '' !== $agent ) {
-			$where[] = '(agent_id = %d OR agent = %s)';
-			$args[]  = $agent_id;
-			$args[]  = $agent;
-			return;
-		}
-
-		if ( $agent_id > 0 ) {
-			$where[] = 'agent_id = %d';
-			$args[]  = $agent_id;
-			return;
-		}
-
-		if ( '' !== $agent ) {
-			$where[] = 'agent = %s';
-			$args[]  = $agent;
-		}
+		$where[] = 'agent = %s';
+		$args[]  = $agent;
 	}
 
 	/**
@@ -1336,14 +1395,6 @@ class PendingActionStore {
 	}
 
 	/**
-	 * Normalize nullable IDs.
-	 */
-	private static function nullable_positive_int( $value ): ?int {
-		$value = (int) $value;
-		return $value > 0 ? $value : null;
-	}
-
-	/**
 	 * Normalize terminal status values.
 	 */
 	private static function normalize_status( string $status ): string {
@@ -1370,8 +1421,7 @@ class PendingActionStore {
 	 * Return the current resolver audit identifier.
 	 */
 	private static function current_resolver(): string {
-		$user_id = get_current_user_id();
-		return $user_id > 0 ? 'user:' . $user_id : 'system:anonymous';
+		return self::user_principal( get_current_user_id() ) ?? 'system:anonymous';
 	}
 
 	/**

@@ -45,7 +45,8 @@ record yourself. Source:
 
 Other supported arguments include `agent_id`, `user_id` (defaults to the current
 user), `context`, `metadata`, `action_id`, `expires_at`, and `authorization`.
-The helper records agent/creator identities from the supplied IDs. It returns
+The helper converts the supplied IDs once into the canonical `agent` (`agent:N`)
+and `creator` (`user:N`) principals; numeric IDs are not stored. It returns
 the canonical Agents API `approval_required` envelope plus top-level
 `staged => true` and `action_id`. The envelope's `payload` carries `action_id`,
 `kind`, `summary`, `preview`, `apply_input`, identities, workspace, metadata,
@@ -258,6 +259,20 @@ The resolved hook receives the same canonical value-object signature as `WP_Agen
 - REST (abilities runner): `POST /wp-abilities/v1/abilities/{ability}/run`
 - REST: `GET /datamachine/v1/actions/resolve-by-token?t={token}`
 - CLI: `wp datamachine pending-actions list|get|summary`
+
+### Principal storage
+
+`datamachine_pending_actions` stores principals only in the canonical string
+columns `agent`, `creator`, and `resolver` (for example `agent:7`, `user:12`,
+`token:3`). The retired numeric `agent_id`, `created_by`, and `resolved_by`
+columns and their indexes are dropped once per site by the schema version 2
+migration (`datamachine_pending_actions_schema` option). Rows, payloads, and
+summaries expose only the canonical fields; `summary` buckets agents under
+`by_agent`. Convert numeric IDs at the boundary with
+`PendingActionStore::user_principal()` / `agent_principal()`, and derive a
+numeric ID from a principal with `PendingActionStore::principal_id()`. List and
+summary surfaces accept `agent`/`creator` principals, plus `agent_id`/`user_id`
+conveniences that are converted to principals before querying.
 
 `PendingActionStore::get()` remains the live-pending lookup used by legacy callers. Resolved rows are retained for audit and are available through inspect/list/get surfaces.
 

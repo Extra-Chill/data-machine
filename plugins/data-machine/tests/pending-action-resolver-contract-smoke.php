@@ -348,7 +348,6 @@ PendingActionStore::store(
 		'kind'        => 'contract_kind',
 		'summary'     => 'Apply contract handler.',
 		'apply_input' => array( 'target' => 'diff-123' ),
-		'created_by'  => 123,
 		'creator'     => 'user:123',
 	)
 );
@@ -405,7 +404,6 @@ PendingActionStore::store(
 		'kind'        => 'contract_kind',
 		'summary'     => 'Apply canonical ability.',
 		'apply_input' => array( 'target' => 'diff-canonical' ),
-		'created_by'  => 123,
 		'creator'     => 'user:123',
 	)
 );
@@ -431,7 +429,6 @@ PendingActionStore::store(
 		'kind'        => 'contract_kind',
 		'summary'     => 'Apply alias ability.',
 		'apply_input' => array( 'target' => 'diff-alias' ),
-		'created_by'  => 123,
 		'creator'     => 'user:123',
 	)
 );
@@ -494,7 +491,6 @@ PendingActionStore::store(
 		'kind'        => 'legacy_kind',
 		'summary'     => 'Ungrant agent acceptance.',
 		'apply_input' => array( 'target' => 'diff-ungranted' ),
-		'created_by'  => 123,
 		'creator'     => 'user:123',
 	)
 );
@@ -517,7 +513,6 @@ PendingActionStore::store(
 		'kind'            => 'legacy_kind',
 		'summary'         => 'Grant agent acceptance.',
 		'apply_input'     => array( 'target' => 'diff-agent-granted' ),
-		'created_by'      => 123,
 		'creator'         => 'user:123',
 		'resolver_grants' => array(
 			array(
@@ -548,7 +543,6 @@ PendingActionStore::store(
 		'kind'            => 'legacy_kind',
 		'summary'         => 'Grant system rejection only.',
 		'apply_input'     => array( 'target' => 'diff-rejection-only' ),
-		'created_by'      => 123,
 		'creator'         => 'user:123',
 		'resolver_grants' => array(
 			array(
@@ -577,7 +571,6 @@ PendingActionStore::store(
 		'kind'            => 'legacy_kind',
 		'summary'         => 'Reject legacy handler.',
 		'apply_input'     => array( 'target' => 'diff-456' ),
-		'created_by'      => 123,
 		'creator'         => 'user:123',
 		'resolver_grants' => array(
 			array(
@@ -637,7 +630,6 @@ PendingActionStore::store(
 		'kind'        => 'denied_kind',
 		'summary'     => 'Denied contract handler.',
 		'apply_input' => array( 'target' => 'diff-789' ),
-		'created_by'  => 123,
 		'creator'     => 'user:123',
 	)
 );
@@ -685,7 +677,6 @@ PendingActionStore::store(
 		'kind'        => 'scoped_out_kind',
 		'summary'     => 'Scoped-out handler.',
 		'apply_input' => array( 'target' => 'diff-000' ),
-		'created_by'  => 999,
 		'creator'     => 'user:999',
 	)
 );
@@ -825,7 +816,6 @@ foreach ( array( 'ability', 'cli' ) as $transport ) {
 			PendingActionStore::store( $id, array(
 				'kind' => 'contract_kind',
 				'summary' => 'System-created action regression #3668.',
-				'created_by' => 0,
 				'creator' => null,
 				'agent' => null,
 				'apply_input' => array( 'target' => 'system-action' ),

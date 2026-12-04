@@ -325,8 +325,6 @@ datamachine_signed_assert( is_wp_error( $live_consume_result ) && $live_consume_
 		'summary'      => 'Signed URL smoke action',
 		'preview_data' => array( 'title' => 'Preview' ),
 		'apply_input'  => array( 'value' => 42 ),
-		'created_by'   => 0,
-		'agent_id'     => 0,
 		'context'      => array(),
 		'metadata'     => array( 'datamachine' => array( 'authorization' => array( 'operation' => 'signed_smoke', 'target' => array( 'action' => 'signed' ) ) ) ),
 	)
@@ -401,8 +399,7 @@ datamachine_signed_assert( false === \DataMachine\Engine\AI\Actions\PendingActio
 		'kind'        => 'signed_smoke',
 		'summary'     => 'Action owned by another user',
 		'apply_input' => array( 'value' => 1 ),
-		'created_by'  => 5,
-		'agent_id'    => 0,
+		'creator'     => 'user:5',
 		'context'     => array(),
 	)
 );
