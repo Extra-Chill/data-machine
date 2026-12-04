@@ -7,7 +7,7 @@
  * Pins the bloat fix: retention nulls the heavy engine_data blob on TERMINAL
  * jobs older than a short window while KEEPING the row, leaves fresh /
  * non-terminal jobs untouched, batches the UPDATE by id (bounded LIMIT,
- * iteration + wall-clock caps), reuses the opt-in OPTIMIZE path, and the
+ * iteration + wall-clock caps), never rebuilds tables itself, and the
  * dry-run/count path reads without mutating. Also pins that the handler_slug
  * slice is promoted out of engine_data (so handler summaries survive the
  * shed) by exercising Jobs::extract_handler_slug via reflection.
@@ -36,20 +36,8 @@ namespace {
 	$failed = 0;
 	$total  = 0;
 
-	// Filter override registry. Works in both the pure-PHP path (shimmed
-	// apply_filters reads it) and under real WordPress (a single real
-	// add_filter per hook returns the latest registered override). Keeping
-	// the registry keyed by hook lets eds_set_filter() change the value
-	// repeatedly without stacking duplicate WP callbacks.
-	$GLOBALS['__retention_filters'] = array();
-
-	$using_real_wp = function_exists( 'apply_filters' ) && function_exists( 'add_filter' );
-
 	if ( ! function_exists( 'apply_filters' ) ) {
 		function apply_filters( string $hook, $value ) {
-			if ( array_key_exists( $hook, $GLOBALS['__retention_filters'] ) ) {
-				return $GLOBALS['__retention_filters'][ $hook ];
-			}
 			return $value;
 		}
 	}
@@ -62,27 +50,6 @@ namespace {
 	if ( ! function_exists( 'sanitize_key' ) ) {
 		function sanitize_key( $key ) {
 			return strtolower( preg_replace( '/[^a-z0-9_\-]/', '', (string) $key ) );
-		}
-	}
-
-	$GLOBALS['__retention_real_wp']       = $using_real_wp;
-	$GLOBALS['__retention_bound_filters'] = array();
-
-	function eds_set_filter( string $hook, $value ): void {
-		$GLOBALS['__retention_filters'][ $hook ] = $value;
-
-		// Under real WordPress, bind one persistent callback per hook that
-		// always returns the current registry value (so repeated set calls
-		// just update the registry, never stack callbacks).
-		if ( ! empty( $GLOBALS['__retention_real_wp'] ) && empty( $GLOBALS['__retention_bound_filters'][ $hook ] ) ) {
-			add_filter(
-				$hook,
-				static function () use ( $hook ) {
-					return $GLOBALS['__retention_filters'][ $hook ];
-				},
-				99
-			);
-			$GLOBALS['__retention_bound_filters'][ $hook ] = true;
 		}
 	}
 
@@ -111,8 +78,8 @@ namespace {
 	$task     = file_get_contents( $root . '/inc/Engine/AI/System/Tasks/Retention/RetentionEngineDataTask.php' ) ?: '';
 
 	assert_eds(
-		'window is filterable via datamachine_engine_data_terminal_max_age_days',
-		str_contains( $cleanup, "apply_filters( 'datamachine_engine_data_terminal_max_age_days'" )
+		'window is fixed at 1 day',
+		str_contains( $cleanup, 'ENGINE_DATA_TERMINAL_MAX_AGE_DAYS = 1.0;' )
 	);
 	assert_eds(
 		'shed UPDATE nulls engine_data via bounded selected IDs',
@@ -130,8 +97,8 @@ namespace {
 			&& str_contains( $cleanup, 'self::actionSchedulerMaxRuntimeSeconds()' )
 	);
 	assert_eds(
-		'shed reuses the generic opt-in OPTIMIZE path (no second mechanism)',
-		str_contains( $cleanup, 'self::maybeOptimizeTables(' )
+		'shed never rebuilds tables (reclaim is a separate task)',
+		! str_contains( $cleanup, 'maybeOptimizeTables' )
 			&& ! str_contains( $cleanup, 'maybeOptimizeActionSchedulerTables' )
 	);
 	assert_eds(
@@ -282,7 +249,7 @@ namespace {
 		}
 	};
 
-	// Seed: 2500 terminal jobs older than the 1-day window (blob present), 5
+	// Seed: 60000 terminal jobs older than the 1-day window (blob present), 5
 	// terminal jobs within the window (must keep blob), 10 in-flight jobs with
 	// no completed_at (must keep blob).
 	$now      = time();
@@ -291,7 +258,7 @@ namespace {
 	$jid      = 1;
 	$blob     = str_repeat( 'x', 4096 );
 
-	for ( $i = 0; $i < 2500; $i++ ) {
+	for ( $i = 0; $i < 60000; $i++ ) {
 		$fake_wpdb->jobs[ $jid ] = array(
 			'job_id'       => $jid,
 			'source'       => 'direct',
@@ -325,13 +292,13 @@ namespace {
 	$eligible_before = RetentionCleanup::countEngineDataTerminalJobs();
 	$reclaimable     = RetentionCleanup::countEngineDataReclaimableBytes();
 	assert_eds(
-		'count covers only old terminal jobs with a blob (2500)',
-		2500 === $eligible_before,
+		'count covers only old terminal jobs with a blob (60000)',
+		60000 === $eligible_before,
 		"got {$eligible_before}"
 	);
 	assert_eds(
-		'reclaimable bytes sum the eligible blobs (2500 * 4096)',
-		( 2500 * 4096 ) === $reclaimable,
+		'reclaimable bytes sum the eligible blobs (60000 * 4096)',
+		( 60000 * 4096 ) === $reclaimable,
 		"got {$reclaimable}"
 	);
 	assert_eds(
@@ -339,8 +306,7 @@ namespace {
 		0 === $fake_wpdb->update_queries
 	);
 
-	// Force the batching loop to iterate (clamp tiny batch to 1000 floor).
-	eds_set_filter( 'datamachine_retention_batch_size', 1 );
+	// 60000 eligible rows force the 25000-row batching loop to iterate.
 	$result = RetentionCleanup::cleanupEngineData();
 
 	assert_eds(
@@ -349,13 +315,13 @@ namespace {
 		"update_queries={$fake_wpdb->update_queries}"
 	);
 	assert_eds(
-		'every UPDATE was bounded by the batch size (<=1000)',
-		! empty( $fake_wpdb->batch_sizes ) && max( $fake_wpdb->batch_sizes ) <= 1000
+		'every UPDATE was bounded by the batch size (<=25000)',
+		! empty( $fake_wpdb->batch_sizes ) && max( $fake_wpdb->batch_sizes ) <= 25000
 	);
 	assert_eds(
 		'result reports jobs updated + batch metadata',
-		2500 === $result['updated']
-			&& 1000 === $result['batch_size']
+		60000 === $result['updated']
+			&& 25000 === $result['batch_size']
 			&& isset( $result['iterations'] )
 			&& false === $result['hit_limit'],
 		"updated={$result['updated']}"
@@ -365,8 +331,8 @@ namespace {
 	$kept = array_filter( $fake_wpdb->jobs, static fn( $r ) => null !== $r['engine_data'] );
 	$rows = count( $fake_wpdb->jobs );
 	assert_eds(
-		'all old terminal jobs had engine_data shed (2500)',
-		2500 === count( $shed )
+		'all old terminal jobs had engine_data shed (60000)',
+		60000 === count( $shed )
 	);
 	assert_eds(
 		'fresh + in-flight jobs kept engine_data (15)',
@@ -374,23 +340,21 @@ namespace {
 	);
 	assert_eds(
 		'shedding keeps the row (no jobs deleted)',
-		2515 === $rows,
+		60015 === $rows,
 		"rows={$rows}"
 	);
 
-	// OPTIMIZE is opt-in: default off => no rebuild.
 	assert_eds(
-		'OPTIMIZE TABLE not run when filter is off (default)',
-		0 === $fake_wpdb->optimize_calls && array() === $result['optimized']
+		'shed pass never runs OPTIMIZE TABLE',
+		0 === $fake_wpdb->optimize_calls && ! isset( $result['optimized'] )
 	);
 
-	// Disabled window => no-op.
+	// Nothing left to shed => no further UPDATEs.
 	$fake_wpdb->update_queries = 0;
-	eds_set_filter( 'datamachine_engine_data_terminal_max_age_days', 0 );
-	$disabled = RetentionCleanup::cleanupEngineData();
+	$again                     = RetentionCleanup::cleanupEngineData();
 	assert_eds(
-		'window of 0 disables shedding entirely',
-		0 === $disabled['updated']
+		'a second pass finds nothing left to shed',
+		0 === $again['updated']
 			&& 0 === $fake_wpdb->update_queries
 			&& 0 === RetentionCleanup::countEngineDataTerminalJobs()
 	);

@@ -37,6 +37,17 @@
 
 declare( strict_types=1 );
 
+namespace DataMachine\Engine\AI\System\Tasks {
+	// Deterministic disk probe for the fixed disk-pressure thresholds:
+	// $GLOBALS['__wake_disk'] = array( free_bytes, total_bytes ).
+	function disk_free_space( string $directory ) {
+		return isset( $GLOBALS['__wake_disk'] ) ? $GLOBALS['__wake_disk'][0] : \disk_free_space( $directory );
+	}
+	function disk_total_space( string $directory ) {
+		return isset( $GLOBALS['__wake_disk'] ) ? $GLOBALS['__wake_disk'][1] : \disk_total_space( $directory );
+	}
+}
+
 namespace {
 
 	use DataMachine\Engine\AI\System\Tasks\WakeBriefingTask;
@@ -116,9 +127,8 @@ namespace {
 		$GLOBALS['__wake_filters'][ $hook ] = $value;
 	}
 
-	// Force disk pressure permanently quiet — this fixture is about fatals.
-	wake_set_filter( 'datamachine_wake_briefing_disk_min_free_pct', 0.0 );
-	wake_set_filter( 'datamachine_wake_briefing_disk_min_free_bytes', 0.0 );
+	// Report a healthy disk so disk pressure stays quiet — this fixture is about fatals.
+	$GLOBALS['__wake_disk'] = array( 500000000000.0, 1000000000000.0 );
 
 	$failed = 0;
 	$total  = 0;

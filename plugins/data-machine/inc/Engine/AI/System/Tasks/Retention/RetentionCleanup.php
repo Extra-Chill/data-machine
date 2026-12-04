@@ -52,6 +52,36 @@ class RetentionCleanup {
 	/** Rows read per reference-scan query. */
 	private const PACKET_STORE_REFERENCE_PAGE = 200;
 
+	/** Packet files examined per sweep run; the cursor resumes the next run. */
+	private const PACKET_STORE_BATCH_SIZE = 25000;
+
+	/** Most reference rows one packet-store reference scan may read before failing closed. */
+	private const PACKET_STORE_REFERENCE_SCAN_MAX_ROWS = 100000;
+
+	/** Days after a job goes terminal before its engine_data is shed. */
+	private const ENGINE_DATA_TERMINAL_MAX_AGE_DAYS = 1.0;
+
+	/** Ceiling, in days, on keeping failed step actions for live jobs. */
+	private const LIVE_JOB_EVIDENCE_MAX_AGE_DAYS = 7.0;
+
+	/** Rows deleted or updated per batched retention query. */
+	private const BATCH_SIZE = 25000;
+
+	/** Action Scheduler table row count above which the bloat guardrail warns. */
+	private const AS_TABLE_SIZE_THRESHOLD = 1000000;
+
+	/** Allocated free bytes at which an owned table is considered bloated (1 GiB). */
+	private const TABLE_FREE_BYTES_THRESHOLD = 1073741824;
+
+	/** Free-space ratio at which an owned table is considered bloated. */
+	private const TABLE_FREE_RATIO_THRESHOLD = 0.5;
+
+	/** Largest live table size automatic reclaim will rebuild (4 GiB). */
+	private const AUTO_RECLAIM_MAX_LIVE_BYTES = 4294967296;
+
+	/** Job directories examined per job artifact cleanup run. */
+	private const JOB_ARTIFACTS_CLEANUP_BATCH_SIZE = 100000;
+
 	/**
 	 * Most action IDs a single retention window will exclude from re-selection.
 	 *
@@ -93,15 +123,12 @@ class RetentionCleanup {
 	 * stats/history/dedup. The longer whole-row deletion windows
 	 * (completedJobsMaxAgeDays / failedJobsMaxAgeDays) are untouched.
 	 *
-	 * Fractional days are allowed so operators can express sub-day windows
-	 * (e.g. `0.25` for 6h). Default is 1 day. A value of `0` (or less) disables
-	 * engine_data shedding entirely.
+	 * The window is fixed at 1 day.
 	 *
-	 * @return float Window in days (>= 0; 0 disables shedding).
+	 * @return float Window in days.
 	 */
 	public static function engineDataTerminalMaxAgeDays(): float {
-		$days = (float) apply_filters( 'datamachine_engine_data_terminal_max_age_days', 1.0 );
-		return $days > 0 ? $days : 0.0;
+		return self::ENGINE_DATA_TERMINAL_MAX_AGE_DAYS;
 	}
 
 	public static function logsMaxAgeDays(): int {
@@ -126,9 +153,7 @@ class RetentionCleanup {
 	 * pruned regardless of the job's status.
 	 */
 	public static function liveJobEvidenceMaxAgeDays(): float {
-		$days = (float) apply_filters( 'datamachine_as_live_job_evidence_max_age_days', 7 );
-
-		return $days > 0 ? $days : 7.0;
+		return self::LIVE_JOB_EVIDENCE_MAX_AGE_DAYS;
 	}
 
 	/**
@@ -148,14 +173,13 @@ class RetentionCleanup {
 	 * after a few hours. Pruning them on a much shorter window than the global
 	 * default keeps the Action Scheduler tables from ballooning between runs.
 	 *
-	 * Returns a map of `hook => max_age_days`. A value of `0` (or less) means
-	 * "fall back to the global window" for that hook. Fractional days are
-	 * allowed so operators can express sub-day windows (e.g. `0.25` for 6h).
+	 * Returns a map of `hook => max_age_days`; hooks not listed use the global
+	 * window. Fractional days express sub-day windows.
 	 *
 	 * @return array<string, float> Map of hook name to max age in days.
 	 */
 	public static function actionSchedulerHookMaxAgeDays(): array {
-		$defaults = array(
+		return array(
 			// Completed step-execution actions are pure fan-out noise almost
 			// immediately; at tens of completions per second even a few hours
 			// is millions of rows. Prune them within ~1h to cap steady-state
@@ -165,26 +189,6 @@ class RetentionCleanup {
 			'datamachine_resume_ai_step'       => 1 / 24,
 			'datamachine_pipeline_batch_chunk' => 1 / 24,
 		);
-
-		$overrides = apply_filters( 'datamachine_as_actions_hook_max_age_days', $defaults );
-
-		if ( ! is_array( $overrides ) ) {
-			return array();
-		}
-
-		$normalized = array();
-		foreach ( $overrides as $hook => $days ) {
-			if ( ! is_string( $hook ) || '' === $hook ) {
-				continue;
-			}
-
-			$days = (float) $days;
-			if ( $days > 0 ) {
-				$normalized[ $hook ] = $days;
-			}
-		}
-
-		return $normalized;
 	}
 
 	/**
@@ -198,15 +202,13 @@ class RetentionCleanup {
 	 * hook beyond the cap regardless of their age, so the table is physically
 	 * bounded by generation-rate spikes.
 	 *
-	 * Returns a map of `hook => max_rows`. A value of `0` (or less) disables
-	 * the ceiling for that hook (age windows still apply). Defaults cap the
-	 * known high-churn step-execution hook; operators can tune or extend via
-	 * the filter.
+	 * Returns a map of `hook => max_rows` capping the known high-churn
+	 * step-execution hooks; hooks not listed are bounded by age windows only.
 	 *
 	 * @return array<string, int> Map of hook name to max retained completed rows.
 	 */
 	public static function actionSchedulerHookMaxRows(): array {
-		$defaults = array(
+		return array(
 			// Keep at most ~100k completed step-execution rows. At tens of
 			// completions/second this is well under an hour of history — more
 			// than enough for diagnostics — while guaranteeing the table can
@@ -215,26 +217,6 @@ class RetentionCleanup {
 			'datamachine_resume_ai_step'       => 100000,
 			'datamachine_pipeline_batch_chunk' => 100000,
 		);
-
-		$overrides = apply_filters( 'datamachine_as_actions_hook_max_rows', $defaults );
-
-		if ( ! is_array( $overrides ) ) {
-			return array();
-		}
-
-		$normalized = array();
-		foreach ( $overrides as $hook => $max_rows ) {
-			if ( ! is_string( $hook ) || '' === $hook ) {
-				continue;
-			}
-
-			$max_rows = (int) $max_rows;
-			if ( $max_rows > 0 ) {
-				$normalized[ $hook ] = $max_rows;
-			}
-		}
-
-		return $normalized;
 	}
 
 	/**
@@ -244,18 +226,10 @@ class RetentionCleanup {
 	 * multi-million-row Action Scheduler tables where a single unbounded
 	 * DELETE would lock and time out.
 	 *
-	 * @return int Batch size (clamped to a sane floor/ceiling).
+	 * @return int Batch size.
 	 */
 	public static function actionSchedulerBatchSize(): int {
-		$size = (int) apply_filters( 'datamachine_retention_batch_size', 25000 );
-
-		if ( $size < 1000 ) {
-			$size = 1000;
-		} elseif ( $size > 100000 ) {
-			$size = 100000;
-		}
-
-		return $size;
+		return self::BATCH_SIZE;
 	}
 
 	/**
@@ -285,34 +259,6 @@ class RetentionCleanup {
 	}
 
 	/**
-	 * Whether to run OPTIMIZE TABLE after a meaningful cleanup pass.
-	 *
-	 * InnoDB does not return space freed by DELETE to the OS; only a table
-	 * rebuild (OPTIMIZE TABLE) shrinks the per-table `.ibd` file. Because
-	 * OPTIMIZE rebuilds the table (locking + temp space), it is opt-in and
-	 * additionally gated by a row-count threshold so it only runs when a pass
-	 * deleted enough rows to be worth the rebuild cost.
-	 *
-	 * @return bool True when OPTIMIZE TABLE is enabled.
-	 */
-	public static function actionSchedulerOptimizeEnabled(): bool {
-		return (bool) apply_filters( 'datamachine_retention_optimize_tables', false );
-	}
-
-	/**
-	 * Minimum rows deleted from a table before OPTIMIZE TABLE is considered.
-	 *
-	 * Even when optimization is enabled, skip the rebuild for small deletions
-	 * where the reclaimed space does not justify the lock/temp-space cost.
-	 *
-	 * @return int Row-count threshold (always >= 1).
-	 */
-	public static function actionSchedulerOptimizeThreshold(): int {
-		$threshold = (int) apply_filters( 'datamachine_retention_optimize_threshold', 100000 );
-		return $threshold > 0 ? $threshold : 100000;
-	}
-
-	/**
 	 * Row-count threshold above which an Action Scheduler table is flagged.
 	 *
 	 * A bloat guardrail: when either `actionscheduler_actions` or
@@ -322,13 +268,12 @@ class RetentionCleanup {
 	 * how blog 7 reached a 30GB / 25M-row actions table while daily retention
 	 * was running but could not keep up with a runaway producer.
 	 *
-	 * Default is 1,000,000 rows. A value of `0` (or less) disables the check.
+	 * The threshold is fixed at 1,000,000 rows.
 	 *
-	 * @return int Row-count threshold (>= 0; 0 disables the guardrail).
+	 * @return int Row-count threshold.
 	 */
 	public static function actionSchedulerTableSizeThreshold(): int {
-		$threshold = (int) apply_filters( 'datamachine_as_table_size_threshold', 1000000 );
-		return $threshold > 0 ? $threshold : 0;
+		return self::AS_TABLE_SIZE_THRESHOLD;
 	}
 
 	/**
@@ -351,11 +296,11 @@ class RetentionCleanup {
 	}
 
 	public static function tableFreeBytesThreshold(): int {
-		return max( 0, (int) apply_filters( 'datamachine_table_free_bytes_threshold', 1024 * 1024 * 1024 ) );
+		return self::TABLE_FREE_BYTES_THRESHOLD;
 	}
 
 	public static function tableFreeRatioThreshold(): float {
-		return max( 0.0, (float) apply_filters( 'datamachine_table_free_ratio_threshold', 0.5 ) );
+		return self::TABLE_FREE_RATIO_THRESHOLD;
 	}
 
 	/**
@@ -481,10 +426,10 @@ class RetentionCleanup {
 	 *
 	 * OPTIMIZE on InnoDB is an online rebuild, but its I/O and temporary disk
 	 * scale with live size. Larger tables stay on the explicit operator path
-	 * (`wp datamachine retention optimize`). `0` disables the cap.
+	 * (`wp datamachine retention optimize`).
 	 */
 	public static function autoReclaimMaxLiveBytes(): int {
-		return max( 0, (int) apply_filters( 'datamachine_table_auto_reclaim_max_live_bytes', 4 * 1024 * 1024 * 1024 ) );
+		return self::AUTO_RECLAIM_MAX_LIVE_BYTES;
 	}
 
 	/**
@@ -516,7 +461,7 @@ class RetentionCleanup {
 			if ( $free < $absolute || $share < $ratio ) {
 				continue;
 			}
-			if ( $max_live > 0 && $live > $max_live ) {
+			if ( $live > $max_live ) {
 				continue;
 			}
 			$candidates[ $table ] = $data;
@@ -631,9 +576,8 @@ class RetentionCleanup {
 	 * Read-only row estimates for the Action Scheduler tables.
 	 *
 	 * Pure read with no side effects — safe for health/diagnostic surfaces.
-	 * Returns the per-table counts plus a `breached` flag against the configured
-	 * threshold. When the threshold is disabled (`<= 0`) `breached` is always
-	 * false but the live counts are still returned for reporting.
+	 * Returns the per-table counts plus a `breached` flag against the fixed
+	 * threshold. `enabled` is always true.
 	 *
 	 * InnoDB cannot answer `COUNT(*)` from metadata, so exact counts require a
 	 * full index scan. Use information_schema estimates instead: this guardrail
@@ -672,10 +616,10 @@ class RetentionCleanup {
 			);
 		}
 
-		$breached = $threshold > 0 && ( $actions_rows > $threshold || $logs_rows > $threshold );
+		$breached = $actions_rows > $threshold || $logs_rows > $threshold;
 
 		return array(
-			'enabled'   => $threshold > 0,
+			'enabled'   => true,
 			'threshold' => $threshold,
 			'actions'   => $actions_rows,
 			'logs'      => $logs_rows,
@@ -689,23 +633,12 @@ class RetentionCleanup {
 	 * Counts rows in the actions and logs tables and logs a `warning` for each
 	 * one over `actionSchedulerTableSizeThreshold()`. Returns the per-table
 	 * counts and a `breached` flag so callers (the AS retention task) can react
-	 * — e.g. enqueue an immediate catch-up pass. Skipped entirely when the
-	 * threshold is disabled.
+	 * — e.g. enqueue an immediate catch-up pass.
 	 *
 	 * @return array{enabled: bool, threshold: int, actions: int, logs: int, breached: bool}
 	 */
 	public static function checkActionSchedulerTableSizes(): array {
-		$threshold = self::actionSchedulerTableSizeThreshold();
-		if ( $threshold <= 0 ) {
-			return array(
-				'enabled'   => false,
-				'threshold' => 0,
-				'actions'   => 0,
-				'logs'      => 0,
-				'breached'  => false,
-			);
-		}
-
+		$threshold    = self::actionSchedulerTableSizeThreshold();
 		$sizes        = self::actionSchedulerTableSizes();
 		$actions_rows = $sizes['actions'];
 		$logs_rows    = $sizes['logs'];
@@ -828,7 +761,7 @@ class RetentionCleanup {
 	 *
 	 * Terminal == `completed_at` is set (every final status path stamps it).
 	 * Eligible == still carrying a non-empty engine_data blob older than the
-	 * short terminal window. Returns 0 when shedding is disabled.
+	 * short terminal window.
 	 *
 	 * @return int Eligible job count.
 	 */
@@ -836,9 +769,6 @@ class RetentionCleanup {
 		global $wpdb;
 
 		$days = self::engineDataTerminalMaxAgeDays();
-		if ( $days <= 0 ) {
-			return 0;
-		}
 
 		$table  = $wpdb->prefix . 'datamachine_jobs';
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - (int) round( $days * DAY_IN_SECONDS ) );
@@ -867,9 +797,6 @@ class RetentionCleanup {
 		global $wpdb;
 
 		$days = self::engineDataTerminalMaxAgeDays();
-		if ( $days <= 0 ) {
-			return 0;
-		}
 
 		if ( class_exists( BaseRepository::class ) && BaseRepository::is_sqlite() ) {
 			return 0;
@@ -901,8 +828,8 @@ class RetentionCleanup {
 	 * The UPDATE is batched by id (bounded LIMIT per pass, shared iteration +
 	 * wall-clock caps) so it never locks or times out on a multi-hundred-K-row
 	 * table — the same batching contract #2617 introduced for AS deletes. Disk
-	 * reclaim reuses the opt-in OPTIMIZE path (an UPDATE frees space inside the
-	 * tablespace but not to the OS without a rebuild).
+	 * reclaim is handled separately by reclaimTableSpace() (an UPDATE frees
+	 * space inside the tablespace but not to the OS without a rebuild).
 	 *
 	 * @return array Result summary.
 	 */
@@ -910,16 +837,6 @@ class RetentionCleanup {
 		global $wpdb;
 
 		$days = self::engineDataTerminalMaxAgeDays();
-		if ( $days <= 0 ) {
-			return array(
-				'updated'      => 0,
-				'max_age_days' => 0,
-				'batch_size'   => 0,
-				'iterations'   => 0,
-				'hit_limit'    => false,
-				'optimized'    => array(),
-			);
-		}
 
 		$table          = $wpdb->prefix . 'datamachine_jobs';
 		$cutoff         = gmdate( 'Y-m-d H:i:s', time() - (int) round( $days * DAY_IN_SECONDS ) );
@@ -974,8 +891,6 @@ class RetentionCleanup {
 			$updated += $affected;
 		} while ( $affected > 0 );
 
-		$optimized = self::maybeOptimizeTables( array( $table => $updated ) );
-
 		if ( $updated > 0 || $hit_limit ) {
 			self::log(
 				'Scheduled cleanup: shed engine_data from terminal jobs',
@@ -985,7 +900,6 @@ class RetentionCleanup {
 					'batch_size'   => $batch_size,
 					'iterations'   => $iterations,
 					'hit_limit'    => $hit_limit,
-					'optimized'    => $optimized,
 				)
 			);
 		}
@@ -996,7 +910,6 @@ class RetentionCleanup {
 			'batch_size'   => $batch_size,
 			'iterations'   => $iterations,
 			'hit_limit'    => $hit_limit,
-			'optimized'    => $optimized,
 		);
 	}
 
@@ -1209,16 +1122,6 @@ class RetentionCleanup {
 
 		$total_deleted = $logs_deleted + $actions_deleted;
 
-		// InnoDB never returns DELETE-freed space to the OS; only a table
-		// rebuild does. Optionally OPTIMIZE the tables when a pass deleted
-		// enough rows to justify the lock/temp-space cost.
-		$optimized = self::maybeOptimizeTables(
-			array(
-				$actions_table => $actions_deleted,
-				$logs_table    => $logs_deleted,
-			)
-		);
-
 		if ( $total_deleted > 0 || $hit_limit || $retained > 0 ) {
 			self::log(
 				'Scheduled cleanup: deleted old Action Scheduler actions and logs',
@@ -1232,7 +1135,6 @@ class RetentionCleanup {
 					'batch_size'              => $batch_size,
 					'iterations'              => $iterations_used,
 					'hit_limit'               => $hit_limit,
-					'optimized'               => $optimized,
 				)
 			);
 		}
@@ -1254,7 +1156,6 @@ class RetentionCleanup {
 			'batch_size'              => $batch_size,
 			'iterations'              => $iterations_used,
 			'hit_limit'               => $hit_limit,
-			'optimized'               => $optimized,
 			'table_sizes'             => $table_sizes,
 		);
 	}
@@ -1685,57 +1586,6 @@ class RetentionCleanup {
 	}
 
 	/**
-	 * Optionally OPTIMIZE tables after a cleanup pass to reclaim disk.
-	 *
-	 * Generic across cleanup passes (Action Scheduler deletes, engine_data
-	 * shedding) — InnoDB never returns DELETE/UPDATE-freed space to the OS;
-	 * only a table rebuild does. Opt-in (`datamachine_retention_optimize_tables`,
-	 * default off) and gated by a per-table row-count threshold so the rebuild
-	 * only runs when enough rows changed to justify the lock/temp-space cost.
-	 * Skipped entirely on SQLite.
-	 *
-	 * @param array<string, int> $tables_affected Map of table name => rows changed.
-	 * @return array<int, string> Names of tables that were optimized.
-	 */
-	private static function maybeOptimizeTables( array $tables_affected ): array {
-		global $wpdb;
-
-		if ( ! self::actionSchedulerOptimizeEnabled() ) {
-			return array();
-		}
-
-		if ( class_exists( BaseRepository::class ) && BaseRepository::is_sqlite() ) {
-			return array();
-		}
-
-		$threshold = self::actionSchedulerOptimizeThreshold();
-		$optimized = array();
-		$owned     = array_values( self::ownedTableNames() );
-
-		foreach ( $tables_affected as $table => $affected ) {
-			if ( ! in_array( $table, $owned, true ) || (int) $affected < $threshold ) {
-				continue;
-			}
-
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange
-			$wpdb->query( $wpdb->prepare( 'OPTIMIZE TABLE %i', $table ) );
-			$optimized[] = $table;
-		}
-
-		if ( ! empty( $optimized ) ) {
-			self::log(
-				'Scheduled cleanup: optimized tables to reclaim disk',
-				array(
-					'tables_optimized' => $optimized,
-					'threshold'        => $threshold,
-				)
-			);
-		}
-
-		return $optimized;
-	}
-
-	/**
 	 * Age floor, in days, before an unreferenced packet-store file may be deleted.
 	 *
 	 * The DataPacket store is content-addressed and deduplicated, so a file can
@@ -1746,29 +1596,12 @@ class RetentionCleanup {
 	 *
 	 * The default is the longest whole-row job retention window plus a
 	 * margin, so by the time a packet ages out every terminal job that could
-	 * have referenced it has already been purged. The filter can widen the
-	 * floor freely but can never lower it to or below the longest job
-	 * retention window (see packetStoreMinimumAgeDays()).
+	 * have referenced it has already been purged.
 	 *
 	 * @return int Age floor in days.
 	 */
 	public static function packetStoreMaxAgeDays(): int {
-		$default = max( self::completedJobsMaxAgeDays(), self::failedJobsMaxAgeDays() ) + self::PACKET_STORE_MARGIN_DAYS;
-		$days    = (int) apply_filters( 'datamachine_packet_store_max_age_days', $default );
-
-		return max( $days, self::packetStoreMinimumAgeDays() );
-	}
-
-	/**
-	 * Hard lower bound for the packet-store age floor.
-	 *
-	 * Strictly longer than every whole-row job retention window, so the age
-	 * floor alone already outlives any terminal job row.
-	 *
-	 * @return int Minimum age floor in days.
-	 */
-	public static function packetStoreMinimumAgeDays(): int {
-		return max( self::completedJobsMaxAgeDays(), self::failedJobsMaxAgeDays() ) + 1;
+		return max( self::completedJobsMaxAgeDays(), self::failedJobsMaxAgeDays() ) + self::PACKET_STORE_MARGIN_DAYS;
 	}
 
 	/**
@@ -1777,12 +1610,10 @@ class RetentionCleanup {
 	 * Bounds stat() work per run; the stored cursor resumes the next run where
 	 * this one stopped, so a large backlog drains across many runs.
 	 *
-	 * @return int Files per run (clamped to [100, 500000]).
+	 * @return int Files per run.
 	 */
 	public static function packetStoreBatchSize(): int {
-		$size = (int) apply_filters( 'datamachine_packet_store_batch_size', 25000 );
-
-		return min( 500000, max( 100, $size ) );
+		return self::PACKET_STORE_BATCH_SIZE;
 	}
 
 	/**
@@ -1791,12 +1622,10 @@ class RetentionCleanup {
 	 * Past this the scan gives up and the sweep deletes nothing that run:
 	 * an incomplete protected set must never be treated as complete.
 	 *
-	 * @return int Row cap (>= 1).
+	 * @return int Row cap.
 	 */
 	public static function packetStoreReferenceScanMaxRows(): int {
-		$rows = (int) apply_filters( 'datamachine_packet_store_reference_scan_max_rows', 100000 );
-
-		return $rows > 0 ? $rows : 100000;
+		return self::PACKET_STORE_REFERENCE_SCAN_MAX_ROWS;
 	}
 
 	/**
@@ -2319,8 +2148,7 @@ class RetentionCleanup {
 	 * write several thousand job directories per day) while staying bounded.
 	 */
 	public static function jobArtifactsCleanupBatchSize(): int {
-		$size = (int) apply_filters( 'datamachine_job_artifacts_cleanup_batch_size', 100000 );
-		return $size > 0 ? $size : 100000;
+		return self::JOB_ARTIFACTS_CLEANUP_BATCH_SIZE;
 	}
 
 	/**

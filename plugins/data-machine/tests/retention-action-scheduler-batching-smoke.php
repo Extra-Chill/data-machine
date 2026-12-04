@@ -6,9 +6,9 @@
  *
  * Pins the bloat fix: cleanup deletes in bounded batches via delete-by-id
  * subqueries (not a single unbounded DELETE), applies per-hook max-age
- * overrides, honours iteration / wall-clock safety caps, and gates
- * OPTIMIZE TABLE behind an opt-in filter + row-count threshold. Also proves
- * the count/dry-run path reads without deleting.
+ * overrides and row-count ceilings, honours iteration / wall-clock safety
+ * caps, and never rebuilds tables from a cleanup pass. Also proves the
+ * count/dry-run path reads without deleting.
  *
  * The functional half drives RetentionCleanup against an in-memory fake
  * $wpdb so the batching loop and per-hook windows execute for real.
@@ -37,47 +37,13 @@ namespace {
 	$failed = 0;
 	$total  = 0;
 
-	// Simple in-memory filter registry so apply_filters() returns overrides.
-	$GLOBALS['__retention_filters']          = array();
-	$GLOBALS['__retention_filter_callbacks'] = array();
-
 	if ( ! function_exists( 'apply_filters' ) ) {
 		function apply_filters( string $hook, $value ) {
-			if ( array_key_exists( $hook, $GLOBALS['__retention_filters'] ) ) {
-				return $GLOBALS['__retention_filters'][ $hook ];
-			}
 			return $value;
 		}
 	}
 	if ( ! function_exists( 'do_action' ) ) {
 		function do_action( ...$args ) {}
-	}
-
-	function retention_set_filter( string $hook, $value ): void {
-		$GLOBALS['__retention_filters'][ $hook ] = $value;
-
-		if ( ! function_exists( 'add_filter' ) ) {
-			return;
-		}
-
-		if ( isset( $GLOBALS['__retention_filter_callbacks'][ $hook ] ) ) {
-			remove_filter( $hook, $GLOBALS['__retention_filter_callbacks'][ $hook ], PHP_INT_MAX );
-		}
-
-		$callback = static fn() => $value;
-		add_filter( $hook, $callback, PHP_INT_MAX );
-		$GLOBALS['__retention_filter_callbacks'][ $hook ] = $callback;
-	}
-
-	function retention_reset_filters(): void {
-		if ( function_exists( 'remove_filter' ) ) {
-			foreach ( $GLOBALS['__retention_filter_callbacks'] as $hook => $callback ) {
-				remove_filter( $hook, $callback, PHP_INT_MAX );
-			}
-		}
-
-		$GLOBALS['__retention_filters']          = array();
-		$GLOBALS['__retention_filter_callbacks'] = array();
 	}
 
 	function assert_batching( string $name, bool $condition, string $detail = '' ): void {
@@ -117,21 +83,9 @@ namespace {
 			&& str_contains( $cleanup, 'DELETE FROM %i WHERE action_id IN ({$placeholders})' )
 	);
 	assert_batching(
-		'batch size is filterable',
-		str_contains( $cleanup, "apply_filters( 'datamachine_retention_batch_size'" )
-	);
-	assert_batching(
-		'per-hook max-age is filterable',
-		str_contains( $cleanup, "apply_filters( 'datamachine_as_actions_hook_max_age_days'" )
-	);
-	assert_batching(
 		'default per-hook override targets high-volume fan-out hooks',
 		(bool) preg_match( "/'datamachine_execute_step'\\s*=>\\s*1 \/ 24/", $cleanup )
 			&& (bool) preg_match( "/'datamachine_pipeline_batch_chunk'\\s*=>\\s*1 \/ 24/", $cleanup )
-	);
-	assert_batching(
-		'per-hook row-count ceiling is filterable',
-		str_contains( $cleanup, "apply_filters( 'datamachine_as_actions_hook_max_rows'" )
 	);
 	assert_batching(
 		'default row-count ceiling targets high-volume fan-out hooks',
@@ -153,13 +107,9 @@ namespace {
 		str_contains( $cleanup, 'enforceActionSchedulerRowCeilings' )
 	);
 	assert_batching(
-		'OPTIMIZE TABLE is opt-in via filter',
-		str_contains( $cleanup, "apply_filters( 'datamachine_retention_optimize_tables', false )" )
-	);
-	assert_batching(
-		'OPTIMIZE TABLE is row-count gated',
-		str_contains( $cleanup, "apply_filters( 'datamachine_retention_optimize_threshold'" )
-			&& str_contains( $cleanup, 'OPTIMIZE TABLE %i' )
+		'cleanup passes no longer rebuild tables; reclaim is the only OPTIMIZE path',
+		! str_contains( $cleanup, 'maybeOptimizeTables' )
+			&& 1 === substr_count( $cleanup, 'OPTIMIZE TABLE %i' )
 	);
 	assert_batching(
 		'CLI reports per-table Action Scheduler eligible rows',
@@ -385,9 +335,8 @@ namespace {
 		}
 	};
 
-	// Seed enough rows to force the batching loop to iterate past the 1000-row
-	// floor on batch size: 2500 old completed actions for each high-volume hook,
-	// 30 old "other" hook actions, plus fresh and active actions that must survive.
+	// Seed 2500 old completed actions for each high-volume hook, 30 old
+	// "other" hook actions, plus fresh and active actions that must survive.
 	$now       = time();
 	$seven_h   = gmdate( 'Y-m-d H:i:s', $now - ( 7 * 3600 ) );
 	$eight_day = gmdate( 'Y-m-d H:i:s', $now - ( 8 * DAY_IN_SECONDS ) );
@@ -520,26 +469,23 @@ namespace {
 		"got {$count_total}"
 	);
 
-	// Request a tiny batch size; the helper clamps it up to the 1000-row floor.
-	// With 2500 stale execute_step rows that still forces the loop to iterate.
-	retention_set_filter( 'datamachine_retention_batch_size', 1 );
 	$effective_batch = RetentionCleanup::actionSchedulerBatchSize();
 	assert_batching(
-		'batch size is clamped to a sane floor (>=1000)',
-		1000 === $effective_batch,
+		'batch size is fixed at 25000 rows',
+		25000 === $effective_batch,
 		"got {$effective_batch}"
 	);
 
 	$result = RetentionCleanup::cleanupActionSchedulerActions();
 
 	assert_batching(
-		'batched cleanup looped more than twice (multiple DELETE queries)',
+		'cleanup issues DELETE queries per retention window',
 		$fake_wpdb->delete_queries > 2,
 		"delete_queries={$fake_wpdb->delete_queries}"
 	);
 	assert_batching(
-		'every DELETE was bounded by the effective batch size (<=1000)',
-		! empty( $fake_wpdb->batch_sizes ) && max( $fake_wpdb->batch_sizes ) <= 1000
+		'every DELETE was bounded by the batch size (<=25000)',
+		! empty( $fake_wpdb->batch_sizes ) && max( $fake_wpdb->batch_sizes ) <= 25000
 	);
 
 	$surviving_execute_step = array_filter(
@@ -583,7 +529,7 @@ namespace {
 		'result reports per-table deletion counts + batch metadata',
 		5031 === $result['actions_deleted']
 			&& 5001 === $result['logs_deleted']
-			&& 1000 === $result['batch_size']
+			&& 25000 === $result['batch_size']
 			&& isset( $result['iterations'] )
 			&& false === $result['hit_limit'],
 		"actions={$result['actions_deleted']} logs={$result['logs_deleted']}"
@@ -600,39 +546,9 @@ namespace {
 			&& isset( $fake_wpdb->logs[ $non_datamachine_log_id ] )
 	);
 
-	// OPTIMIZE is opt-in: default off => no OPTIMIZE call.
 	assert_batching(
-		'OPTIMIZE TABLE not run when filter is off (default)',
-		0 === $fake_wpdb->optimize_calls && array() === $result['optimized']
-	);
-
-	// Opt-in OPTIMIZE: enable + low threshold, re-seed, prove it rebuilds tables.
-	$fake_wpdb->actions        = array();
-	$fake_wpdb->logs           = array();
-	$fake_wpdb->delete_queries = 0;
-	$fake_wpdb->optimize_calls = 0;
-	$fake_wpdb->batch_sizes    = array();
-	$oaid                      = 1;
-	for ( $i = 0; $i < 1200; $i++ ) {
-		$fake_wpdb->actions[ $oaid ] = array(
-			'action_id'        => $oaid,
-			'hook'             => 'datamachine_run_flow_now',
-			'status'           => 'complete',
-			'last_attempt_gmt' => $eight_day,
-		);
-		++$oaid;
-	}
-
-	retention_set_filter( 'datamachine_retention_optimize_tables', true );
-	retention_set_filter( 'datamachine_retention_optimize_threshold', 1000 );
-
-	$opt_result = RetentionCleanup::cleanupActionSchedulerActions();
-
-	assert_batching(
-		'OPTIMIZE TABLE runs once threshold met when enabled',
-		$fake_wpdb->optimize_calls >= 1
-			&& in_array( 'wp_actionscheduler_actions', $opt_result['optimized'], true ),
-		"optimize_calls={$fake_wpdb->optimize_calls}"
+		'cleanup pass never runs OPTIMIZE TABLE',
+		0 === $fake_wpdb->optimize_calls && ! isset( $result['optimized'] )
 	);
 
 	// -----------------------------------------------------------------------
@@ -646,23 +562,29 @@ namespace {
 	$fake_wpdb->optimize_calls = 0;
 	$fake_wpdb->batch_sizes    = array();
 
-	// Reset filters from the OPTIMIZE block, then cap pipeline chunks at 10 rows
-	// and disable the age window for it (large negative-ish window) so ONLY the
-	// ceiling can delete. Seed 25 fresh pipeline chunk rows with distinct, recent
-	// timestamps (within any age window) — 15 should be deleted by the ceiling,
-	// the 10 most-recent must survive.
-	retention_reset_filters();
-	retention_set_filter( 'datamachine_as_actions_hook_max_age_days', array( 'datamachine_pipeline_batch_chunk' => 3650.0 ) );
-	retention_set_filter( 'datamachine_as_actions_hook_max_rows', array( 'datamachine_pipeline_batch_chunk' => 10 ) );
-
-	$caid = 1;
+	// Seed pipeline chunk rows inside the 1h age window so ONLY the 100000-row
+	// ceiling can delete: 100001 recent rows plus 25 older (still in-window)
+	// rows. The deleters use strictly `< cutoff` and the cutoff is the
+	// timestamp AT offset $max_rows, so the boundary row survives: all
+	// 100001 recent rows are kept and the 25 older rows are deleted.
+	$recent_ts = gmdate( 'Y-m-d H:i:s', $now - 60 );
+	$older_ts  = gmdate( 'Y-m-d H:i:s', $now - 1800 );
+	$caid      = 1;
 	for ( $i = 0; $i < 25; $i++ ) {
-		// Distinct timestamps, all very recent (i seconds ago).
 		$fake_wpdb->actions[ $caid ] = array(
 			'action_id'        => $caid,
 			'hook'             => 'datamachine_pipeline_batch_chunk',
 			'status'           => 'complete',
-			'last_attempt_gmt' => gmdate( 'Y-m-d H:i:s', $now - ( 25 - $i ) ),
+			'last_attempt_gmt' => $older_ts,
+		);
+		++$caid;
+	}
+	for ( $i = 0; $i < 100001; $i++ ) {
+		$fake_wpdb->actions[ $caid ] = array(
+			'action_id'        => $caid,
+			'hook'             => 'datamachine_pipeline_batch_chunk',
+			'status'           => 'complete',
+			'last_attempt_gmt' => $recent_ts,
 		);
 		++$caid;
 	}
@@ -674,18 +596,15 @@ namespace {
 		static fn( $r ) => 'datamachine_pipeline_batch_chunk' === $r['hook']
 	);
 
-	// Boundary semantics: the deleters use strictly `< cutoff`, and the cutoff
-	// is the timestamp AT offset $max_rows. So the boundary row survives too —
-	// we keep $max_rows + 1 (never over-delete) and delete the rest. With 25
-	// rows and a cap of 10, that is 11 kept / 14 deleted.
 	assert_batching(
 		'row-count ceiling deletes rows beyond the cap despite age window',
-		11 === count( $surviving ),
+		100001 === count( $surviving )
+			&& array() === array_filter( $surviving, static fn( $r ) => $r['last_attempt_gmt'] === $older_ts ),
 		'surviving=' . count( $surviving )
 	);
 	assert_batching(
 		'ceiling kept the most-recent rows (oldest deleted first, boundary kept)',
-		14 === ( $ceiling_result['ceiling_actions_deleted'] ?? 0 ),
+		25 === ( $ceiling_result['ceiling_actions_deleted'] ?? 0 ),
 		'ceiling_deleted=' . ( $ceiling_result['ceiling_actions_deleted'] ?? 0 )
 	);
 
@@ -695,10 +614,6 @@ namespace {
 
 	$task = file_get_contents( $root . '/inc/Engine/AI/System/Tasks/Retention/RetentionActionSchedulerTask.php' ) ?: '';
 
-	assert_batching(
-		'guardrail threshold is filterable',
-		str_contains( $cleanup, "apply_filters( 'datamachine_as_table_size_threshold'" )
-	);
 	assert_batching(
 		'guardrail logs a warning when a table is over threshold',
 		str_contains( $cleanup, "'warning'," )
@@ -723,27 +638,18 @@ namespace {
 		str_contains( $task, '$hit_limit && $deleted > 0' )
 	);
 
-	// Functional: threshold filter clamps to 0 (disabled) and back.
-	retention_set_filter( 'datamachine_as_table_size_threshold', 0 );
+	// Functional: the fixed 1M-row threshold is always enforced.
 	assert_batching(
-		'threshold of 0 disables the guardrail',
-		0 === RetentionCleanup::actionSchedulerTableSizeThreshold()
+		'guardrail threshold is fixed at 1,000,000 rows',
+		1000000 === RetentionCleanup::actionSchedulerTableSizeThreshold()
 	);
-	retention_set_filter( 'datamachine_as_table_size_threshold', 5000 );
+	$fake_wpdb->actions = array();
+	$fake_wpdb->logs    = array();
+	$sizes              = RetentionCleanup::checkActionSchedulerTableSizes();
 	assert_batching(
-		'threshold is read from the filter',
-		5000 === RetentionCleanup::actionSchedulerTableSizeThreshold()
+		'guardrail is always enabled and not breached for small tables',
+		true === $sizes['enabled'] && false === $sizes['breached'] && 1000000 === $sizes['threshold']
 	);
-
-	// Functional: a disabled guardrail short-circuits without counting.
-	retention_set_filter( 'datamachine_as_table_size_threshold', 0 );
-	$disabled = RetentionCleanup::checkActionSchedulerTableSizes();
-	assert_batching(
-		'disabled guardrail returns enabled=false and breached=false',
-		false === $disabled['enabled'] && false === $disabled['breached']
-	);
-
-	retention_reset_filters();
 
 	if ( $failed > 0 ) {
 		echo "\nretention-action-scheduler-batching-smoke failed: {$failed}/{$total} assertions failed.\n";

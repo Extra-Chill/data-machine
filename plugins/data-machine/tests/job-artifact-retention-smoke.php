@@ -231,22 +231,16 @@ touch( $jobs_dir . '/301', time() - ( 40 * DAY_IN_SECONDS ) );
 $cleanup->cleanup_job_artifacts_batch( $scope, 30, 10, 300 );
 $assert( ! is_dir( $jobs_dir . '/301' ), 'stale empty job directory is removed' );
 
-// --- RetentionCleanup persists the cursor between runs ------------------------
-$GLOBALS['datamachine_test_filters']['datamachine_job_artifacts_cleanup_batch_size'] = static fn() => 1;
-update_option( RetentionCleanup::JOB_ARTIFACTS_CURSOR_OPTION, 0 );
+// --- RetentionCleanup resumes from and persists the cursor between runs -----
+update_option( RetentionCleanup::JOB_ARTIFACTS_CURSOR_OPTION, 400 );
+$write_artifact( 150, 'tool-trace.json', $legacy_tool_trace, 40 );
 $write_artifact( 401, 'tool-trace.json', $legacy_tool_trace, 40 );
 $run = RetentionCleanup::cleanupJobArtifacts();
-$assert( 1 === $run['dirs_scanned'] && 1 === $run['batch_size'], 'scheduled cleanup honors the batch-size filter' );
-$assert( (int) $run['next_cursor'] === (int) get_option( RetentionCleanup::JOB_ARTIFACTS_CURSOR_OPTION ), 'scheduled cleanup persists the resume cursor' );
-$first_cursor = (int) $run['next_cursor'];
-$run          = RetentionCleanup::cleanupJobArtifacts();
-$assert( (int) $run['cursor'] === $first_cursor && (int) $run['next_cursor'] > $first_cursor, 'next scheduled run resumes from the stored cursor' );
-unset( $GLOBALS['datamachine_test_filters']['datamachine_job_artifacts_cleanup_batch_size'] );
-for ( $i = 0; $i < 5 && ! ( $run['sweep_complete'] ?? false ); $i++ ) {
-	$run = RetentionCleanup::cleanupJobArtifacts();
-}
+$assert( 400 === (int) $run['cursor'] && 100000 === $run['batch_size'], 'scheduled cleanup resumes from the stored cursor with the fixed batch size' );
+$assert( ! is_dir( $jobs_dir . '/401' ) && is_dir( $jobs_dir . '/150' ), 'scheduled run only visits directories past the stored cursor' );
 $assert( true === $run['sweep_complete'] && 0 === (int) get_option( RetentionCleanup::JOB_ARTIFACTS_CURSOR_OPTION ), 'scheduled sweep completes and resets the stored cursor' );
-$assert( ! is_dir( $jobs_dir . '/401' ), 'scheduled cleanup deletes old unscoped tool traces' );
+$run = RetentionCleanup::cleanupJobArtifacts();
+$assert( 0 === (int) $run['cursor'] && ! is_dir( $jobs_dir . '/150' ), 'next scheduled run restarts from 0 and deletes old unscoped tool traces' );
 $assert( file_exists( $recent_trace ), 'scheduled cleanup keeps tool traces inside the window' );
 
 $remove_tree( $upload_dir );

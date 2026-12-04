@@ -23,9 +23,8 @@ namespace {
 		define( 'ABSPATH', __DIR__ . '/../' );
 	}
 
-	$GLOBALS['retention_reporting_filters'] = array();
 	function apply_filters( string $hook, $value ) {
-		return $GLOBALS['retention_reporting_filters'][ $hook ] ?? $value;
+		return $value;
 	}
 	function do_action( ...$args ): void {}
 
@@ -60,6 +59,8 @@ namespace {
 		public bool $restricted = false;
 		public int $optimize_calls = 0;
 		public int $free = 900;
+		public int $data = 100;
+		public int $index = 100;
 		public string $engine = 'InnoDB';
 
 		public function prepare( string $sql, ...$args ): array {
@@ -75,8 +76,8 @@ namespace {
 					'TABLE_NAME'    => 'wp_datamachine_jobs',
 					'ENGINE'        => $this->engine,
 					'TABLE_ROWS'    => 2,
-					'DATA_LENGTH'   => 100,
-					'INDEX_LENGTH'  => 100,
+					'DATA_LENGTH'   => $this->data,
+					'INDEX_LENGTH'  => $this->index,
 					'DATA_FREE'     => $this->free,
 				),
 			);
@@ -105,9 +106,18 @@ namespace {
 	assert_retention_reporting( 'low-row high-DATA_FREE table is reported', 2 === $jobs['rows'] && 900 === $jobs['allocated_free_bytes'] );
 	assert_retention_reporting( 'live bytes and reclaim ratio are reported', 200 === $jobs['live_bytes'] && 0.8181818181818182 === $jobs['reclaim_ratio'] );
 
-	$GLOBALS['retention_reporting_filters']['datamachine_table_free_bytes_threshold'] = 800;
-	$GLOBALS['retention_reporting_filters']['datamachine_table_free_ratio_threshold'] = 0.8;
-	$health = RetentionCleanup::tableBloatHealth();
+	// Fixed thresholds: 1 GiB free AND/OR 50% free; auto reclaim skips tables over 4 GiB live.
+	$gib = 1024 * 1024 * 1024;
+	assert_retention_reporting( 'free-bytes threshold is fixed at 1 GiB', $gib === RetentionCleanup::tableFreeBytesThreshold() );
+	assert_retention_reporting( 'free-ratio threshold is fixed at 50%', 0.5 === RetentionCleanup::tableFreeRatioThreshold() );
+	assert_retention_reporting( 'auto reclaim live-size cap is fixed at 4 GiB', 4 * $gib === RetentionCleanup::autoReclaimMaxLiveBytes() );
+
+	// 200 MiB live, 1.5 GiB free: both thresholds crossed.
+	$mib         = 1024 * 1024;
+	$wpdb->data  = 100 * $mib;
+	$wpdb->index = 100 * $mib;
+	$wpdb->free  = (int) ( 1.5 * $gib );
+	$health      = RetentionCleanup::tableBloatHealth();
 	assert_retention_reporting( 'threshold warning names exact table and command', 'warning' === $health['status'] && 'wp_datamachine_jobs' === $health['warnings'][0]['table'] && str_contains( $health['warnings'][0]['command'], '--tables=wp_datamachine_jobs --yes' ) );
 
 	$optimized = RetentionCleanup::optimizeOwnedTables( array( 'datamachine_jobs', 'wp_not_owned' ) );
@@ -115,19 +125,27 @@ namespace {
 	assert_retention_reporting( 'selected table allowlist rejects foreign table', isset( $optimized['rejected']['wp_not_owned'] ) );
 
 	// #3587: unattended reclaim requires BOTH thresholds and a bounded live size.
-	$wpdb->free           = 900;
+	// 3 GiB live, 1.5 GiB free: byte threshold crossed, ratio (33%) is not.
+	$wpdb->data           = 2 * $gib;
+	$wpdb->index          = $gib;
+	$wpdb->free           = (int) ( 1.5 * $gib );
 	$wpdb->optimize_calls = 0;
-	$GLOBALS['retention_reporting_filters']['datamachine_table_free_ratio_threshold'] = 0.9;
 	assert_retention_reporting( 'health still warns when only the byte threshold is crossed', 'warning' === RetentionCleanup::tableBloatHealth()['status'] );
 	$none = RetentionCleanup::reclaimTableSpace();
 	assert_retention_reporting( 'auto reclaim requires both thresholds, not either', array() === $none['optimized'] && 0 === $wpdb->optimize_calls );
 
-	$GLOBALS['retention_reporting_filters']['datamachine_table_free_ratio_threshold'] = 0.8;
-	$GLOBALS['retention_reporting_filters']['datamachine_table_auto_reclaim_max_live_bytes'] = 100;
-	$capped = RetentionCleanup::reclaimTableSpace();
+	// 5 GiB live, 6 GiB free: both thresholds crossed but over the live-size cap.
+	$wpdb->data  = 3 * $gib;
+	$wpdb->index = 2 * $gib;
+	$wpdb->free  = 6 * $gib;
+	$capped      = RetentionCleanup::reclaimTableSpace();
 	assert_retention_reporting( 'auto reclaim skips tables above the live-size cap', array() === $capped['optimized'] && 0 === $wpdb->optimize_calls );
 
-	$GLOBALS['retention_reporting_filters']['datamachine_table_auto_reclaim_max_live_bytes'] = 0;
+	// 200 MiB live, 1.5 GiB free again: a reclaim candidate.
+	$free_before  = (int) ( 1.5 * $gib );
+	$wpdb->data   = 100 * $mib;
+	$wpdb->index  = 100 * $mib;
+	$wpdb->free   = $free_before;
 	$wpdb->engine = 'MyISAM';
 	assert_retention_reporting( 'auto reclaim ignores non-InnoDB tables', 0 === RetentionCleanup::countAutoReclaimCandidates() );
 	$wpdb->engine = 'InnoDB';
@@ -135,7 +153,7 @@ namespace {
 	assert_retention_reporting( 'crossing both thresholds makes the table a candidate', 1 === RetentionCleanup::countAutoReclaimCandidates() );
 	$reclaimed = RetentionCleanup::reclaimTableSpace();
 	assert_retention_reporting( 'auto reclaim rebuilds the candidate once', array( 'wp_datamachine_jobs' ) === $reclaimed['optimized'] && 1 === $wpdb->optimize_calls );
-	assert_retention_reporting( 'auto reclaim reports reclaimed bytes per table and in total', 900 === $reclaimed['reclaimed_bytes'] && 900 === $reclaimed['tables']['wp_datamachine_jobs']['reclaimed_bytes'] && 0 === $reclaimed['tables']['wp_datamachine_jobs']['free_bytes_after'] );
+	assert_retention_reporting( 'auto reclaim reports reclaimed bytes per table and in total', $free_before === $reclaimed['reclaimed_bytes'] && $free_before === $reclaimed['tables']['wp_datamachine_jobs']['reclaimed_bytes'] && 0 === $reclaimed['tables']['wp_datamachine_jobs']['free_bytes_after'] );
 	$again = RetentionCleanup::reclaimTableSpace();
 	assert_retention_reporting( 'a reclaimed table is not rebuilt again', array() === $again['optimized'] && 1 === $wpdb->optimize_calls );
 

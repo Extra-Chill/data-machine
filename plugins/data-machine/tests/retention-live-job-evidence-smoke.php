@@ -102,6 +102,13 @@ namespace {
 			if ( str_contains( $sql, 'information_schema' ) ) {
 				return 0;
 			}
+			// SQLite cannot run the parenthesized per-arm LIMIT UNION of the
+			// row-ceiling probe. The fixture holds far fewer rows than the
+			// 100k ceiling, so the probe finds no cutoff, as MySQL would.
+			if ( str_contains( $sql, 'UNION ALL' ) ) {
+				$this->queries[] = $sql;
+				return null;
+			}
 			$this->queries[] = $sql;
 			$value           = $this->pdo->query( $sql )->fetchColumn();
 			return false === $value ? null : $value;
@@ -138,12 +145,6 @@ namespace {
 	$now             = time();
 	$ago             = static fn( int $seconds ): string => gmdate( 'Y-m-d H:i:s', $now - $seconds );
 
-	// Tests must not depend on the host defaults: row ceilings need UNION arms
-	// with per-arm LIMIT that SQLite lacks, and a 2-day evidence ceiling keeps
-	// the ceiling case distinct from the 7-day global window.
-	$GLOBALS['dm_filters']['datamachine_as_actions_hook_max_rows']          = array();
-	$GLOBALS['dm_filters']['datamachine_as_live_job_evidence_max_age_days'] = 2;
-
 	$wpdb->pdo->exec( 'CREATE TABLE wp_actionscheduler_actions (action_id INTEGER PRIMARY KEY, hook TEXT, status TEXT, scheduled_date_gmt TEXT, last_attempt_gmt TEXT, args TEXT, extended_args TEXT NULL, group_id INTEGER NOT NULL DEFAULT 0)' );
 	$wpdb->pdo->exec( 'CREATE TABLE wp_actionscheduler_logs (log_id INTEGER PRIMARY KEY AUTOINCREMENT, action_id INTEGER)' );
 	$wpdb->pdo->exec( 'CREATE TABLE wp_datamachine_jobs (job_id INTEGER PRIMARY KEY, status TEXT)' );
@@ -176,7 +177,7 @@ namespace {
 	$ai   = AIConcurrencyBackpressure::RESUME_HOOK;
 	$bat  = 'datamachine_pipeline_batch_chunk';
 
-	// Failed rows past the 1h window, inside the 2-day evidence ceiling.
+	// Failed rows past the 1h window, inside the 7-day evidence ceiling.
 	$processing_failed  = $insert( $exec, 'failed', $step( 1 ), $hours3 );
 	$completed_failed   = $insert( $exec, 'failed', $step( 2 ), $hours3 );
 	$pending_ai_failed  = $insert( $ai, 'failed', $step( 3 ), $hours3 );
@@ -194,7 +195,7 @@ namespace {
 	$processing_canceled = $insert( $exec, 'canceled', $step( 1 ), $hours3 );
 
 	// Older than the evidence ceiling: a stuck job cannot pin rows forever.
-	$ceiling_failed = $insert( $exec, 'failed', $step( 1 ), 3 * DAY_IN_SECONDS );
+	$ceiling_failed = $insert( $exec, 'failed', $step( 1 ), 8 * DAY_IN_SECONDS );
 
 	// Too fresh for the 1h window: untouched either way.
 	$fresh_failed = $insert( $exec, 'failed', $step( 2 ), 60 );
@@ -228,13 +229,7 @@ namespace {
 
 	echo "[3] the absolute ceiling releases rows a stuck job would pin\n";
 	assert_live( 'failed action older than the ceiling is pruned though its job is still processing', ! $has( $ceiling_failed ) );
-	assert_live( 'the ceiling is filterable and defaults to 7 days', 7.0 === ( function () {
-		$saved = $GLOBALS['dm_filters'];
-		unset( $GLOBALS['dm_filters']['datamachine_as_live_job_evidence_max_age_days'] );
-		$days                = RetentionCleanup::liveJobEvidenceMaxAgeDays();
-		$GLOBALS['dm_filters'] = $saved;
-		return $days;
-	} )() );
+	assert_live( 'the ceiling is fixed at 7 days', 7.0 === RetentionCleanup::liveJobEvidenceMaxAgeDays() );
 
 	echo "[4] counts and lookups\n";
 	assert_live( 'retained_for_live_jobs counts kept rows', 5 === $result['retained_for_live_jobs'], 'got ' . $result['retained_for_live_jobs'] );

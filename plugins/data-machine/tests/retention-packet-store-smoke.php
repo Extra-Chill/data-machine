@@ -10,7 +10,7 @@
  *    + batch-items schema (live engine_data, live data.json, batch payloads,
  *    a deduped packet shared by a live and a terminal job, fail-closed),
  *  - cleanupPacketStore() end-to-end (cursor + stats persistence),
- *  - the age-floor clamp above job retention,
+ *  - the age floor derived from job retention,
  *  - DataPacketStore::store() refreshing mtime on a dedupe hit.
  *
  * Run with: php tests/retention-packet-store-smoke.php
@@ -325,24 +325,15 @@ namespace {
 	$result          = RetentionCleanup::cleanupPacketStore();
 	assert_packet_retention( 'db error skips the run', true === $result['skipped'] && 0 === $result['deleted'] );
 	assert_packet_retention( 'db error deletes nothing', is_file( $paths[ $guard ] ) );
-
-	$GLOBALS['packet_smoke_filters']['datamachine_packet_store_reference_scan_max_rows'] = 1;
-	$wpdb->query( "INSERT INTO wp_datamachine_jobs VALUES (4, '3', '4', 'pending', NULL), (5, '3', '4', 'pending', NULL)" );
-	$result = RetentionCleanup::cleanupPacketStore();
-	assert_packet_retention( 'reference scan over the row cap skips the run', true === $result['skipped'] && is_file( $paths[ $guard ] ) );
-	unset( $GLOBALS['packet_smoke_filters']['datamachine_packet_store_reference_scan_max_rows'] );
+	assert_packet_retention( 'reference scan row cap is fixed at 100000', 100000 === RetentionCleanup::packetStoreReferenceScanMaxRows() );
 
 	// ------------------------------------------------------------------
 	echo "[5] age floor\n";
 	assert_packet_retention( 'default floor is job retention + 7 day margin', 21 === RetentionCleanup::packetStoreMaxAgeDays() );
-	$GLOBALS['packet_smoke_filters']['datamachine_packet_store_max_age_days'] = 3;
-	assert_packet_retention( 'filter cannot lower the floor to job retention', 15 === RetentionCleanup::packetStoreMaxAgeDays() );
-	$GLOBALS['packet_smoke_filters']['datamachine_packet_store_max_age_days'] = 60;
-	assert_packet_retention( 'filter can widen the floor', 60 === RetentionCleanup::packetStoreMaxAgeDays() );
-	unset( $GLOBALS['packet_smoke_filters']['datamachine_packet_store_max_age_days'] );
-	$GLOBALS['packet_smoke_filters']['datamachine_packet_store_batch_size'] = 5;
-	assert_packet_retention( 'batch size is clamped to a sane floor', 100 === RetentionCleanup::packetStoreBatchSize() );
-	unset( $GLOBALS['packet_smoke_filters']['datamachine_packet_store_batch_size'] );
+	$GLOBALS['packet_smoke_filters']['datamachine_failed_jobs_max_age_days'] = 30;
+	assert_packet_retention( 'floor follows the longest job retention window', 37 === RetentionCleanup::packetStoreMaxAgeDays() );
+	$GLOBALS['packet_smoke_filters']['datamachine_failed_jobs_max_age_days'] = 14;
+	assert_packet_retention( 'batch size is fixed at 25000 files per run', 25000 === RetentionCleanup::packetStoreBatchSize() );
 
 	// ------------------------------------------------------------------
 	echo "[6] DataPacketStore refreshes mtime on dedupe\n";

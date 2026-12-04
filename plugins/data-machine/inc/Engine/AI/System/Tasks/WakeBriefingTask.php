@@ -63,17 +63,17 @@ class WakeBriefingTask extends SystemTask {
 	private const REPEATED_FAILURE_THRESHOLD = 3;
 
 	/**
-	 * Default disk-pressure thresholds. Surface a disk line when free space
+	 * Disk-pressure thresholds. Surface a disk line when free space
 	 * crosses EITHER bar (whichever triggers first): below this fraction of
-	 * total, or below this many free bytes. Both are independently filterable.
+	 * total, or below this many free bytes.
 	 */
 	private const DISK_MIN_FREE_PCT   = 0.15;          // 15% free.
 	private const DISK_MIN_FREE_BYTES = 20000000000;   // 20 GB free.
 
 	/**
-	 * Default Action Scheduler bloat ceilings. Surface a line when either the
+	 * Action Scheduler bloat ceilings. Surface a line when either the
 	 * `actionscheduler_actions` or `actionscheduler_logs` table crosses EITHER
-	 * the row ceiling or the byte ceiling. Both are filterable.
+	 * the row ceiling or the byte ceiling.
 	 */
 	private const AS_MAX_ROWS  = 1000000;     // 1M rows.
 	private const AS_MAX_BYTES = 2000000000;  // 2 GB.
@@ -738,8 +738,8 @@ class WakeBriefingTask extends SystemTask {
 
 	/**
 	 * Disk pressure on the filesystem holding WordPress. One line when free
-	 * space crosses EITHER the percent floor or the byte floor. Both bars are
-	 * filterable. Fail-soft: returns '' if the filesystem can't be probed.
+	 * space crosses EITHER the percent floor or the byte floor.
+	 * Fail-soft: returns '' if the filesystem can't be probed.
 	 *
 	 * @return string Single line, or '' when disk is healthy.
 	 */
@@ -756,23 +756,9 @@ class WakeBriefingTask extends SystemTask {
 		$free  = (float) $free;
 		$total = (float) $total;
 
-		/**
-		 * Filter the disk-pressure minimum-free-fraction threshold.
-		 *
-		 * @param float $pct Default 0.15 (15%).
-		 */
-		$min_pct = (float) apply_filters( 'datamachine_wake_briefing_disk_min_free_pct', self::DISK_MIN_FREE_PCT );
-
-		/**
-		 * Filter the disk-pressure minimum-free-bytes threshold.
-		 *
-		 * @param float $bytes Default 20000000000 (20 GB).
-		 */
-		$min_bytes = (float) apply_filters( 'datamachine_wake_briefing_disk_min_free_bytes', (float) self::DISK_MIN_FREE_BYTES );
-
 		$free_fraction = $free / $total;
 
-		if ( $free_fraction >= $min_pct && $free >= $min_bytes ) {
+		if ( $free_fraction >= self::DISK_MIN_FREE_PCT && $free >= self::DISK_MIN_FREE_BYTES ) {
 			return '';
 		}
 
@@ -790,25 +776,14 @@ class WakeBriefingTask extends SystemTask {
 	 * `actionscheduler_actions` or `actionscheduler_logs` crosses EITHER the
 	 * row ceiling or the byte ceiling. Reads information_schema.TABLES (cheap;
 	 * row counts are approximate but plenty for a "this is runaway" alarm).
-	 * Both ceilings are filterable. Fail-soft: returns '' on any error.
+	 * Fail-soft: returns '' on any error.
 	 *
 	 * @return string Single line, or '' when both tables are within bounds.
 	 */
 	private function getActionSchedulerBloat(): string {
 		global $wpdb;
 
-		/**
-		 * Filter the Action Scheduler row-count ceiling.
-		 *
-		 * @param int $rows Default 1,000,000.
-		 */
-		$max_rows = (int) apply_filters( 'datamachine_wake_briefing_as_max_rows', self::AS_MAX_ROWS );
-
-		/**
-		 * Filter the Action Scheduler byte (data + index) ceiling.
-		 *
-		 * @param int $bytes Default 2,000,000,000 (2 GB).
-		 */
+		$max_rows  = self::AS_MAX_ROWS;
 		$max_bytes = (int) self::AS_MAX_BYTES;
 
 		$tables = array(
