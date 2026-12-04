@@ -197,8 +197,8 @@ final class AgentBundleCoreArtifactApply {
 		$bundle           = is_array( $context['bundle'] ?? null ) ? $context['bundle'] : array();
 		$bundle_slug      = (string) ( $bundle['bundle_slug'] ?? $config['datamachine_bundle']['bundle_slug'] ?? '' );
 		$version          = (string) ( $bundle['bundle_version'] ?? $config['datamachine_bundle']['bundle_version'] ?? '' );
-		$template_slug    = (string) ( $bundle['template_slug'] ?? $config['datamachine_bundle']['template_slug'] ?? '' );
-		$template_version = (string) ( $bundle['template_version'] ?? $config['datamachine_bundle']['template_version'] ?? '' );
+		$template_slug    = (string) ( $bundle['template_slug'] ?? $config['datamachine_bundle']['template_slug'] ?? $bundle_slug );
+		$template_version = (string) ( $bundle['template_version'] ?? $config['datamachine_bundle']['template_version'] ?? $version );
 		$source_ref       = (string) ( $bundle['source_ref'] ?? $config['datamachine_bundle']['source_ref'] ?? '' );
 		$source_revision  = (string) ( $bundle['source_revision'] ?? $config['datamachine_bundle']['source_revision'] ?? '' );
 		$type             = (string) ( $artifact['artifact_type'] ?? '' );
