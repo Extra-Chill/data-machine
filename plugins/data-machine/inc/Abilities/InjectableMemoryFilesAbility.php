@@ -44,7 +44,7 @@ class InjectableMemoryFilesAbility {
 				'datamachine/list-injectable-memory-files',
 				array(
 					'label'               => 'List Injectable Memory Files',
-					'description'         => 'List the memory files registered for injection for an agent, resolved to absolute on-disk paths plus layer metadata. Agnostic to how the list is consumed.',
+					'description'         => 'List the memory files registered for injection for an agent, resolved to absolute on-disk paths plus layer metadata, optionally with each file\'s content. Agnostic to how the list is consumed.',
 					'category'            => 'datamachine-memory',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -57,6 +57,11 @@ class InjectableMemoryFilesAbility {
 								'type'        => 'integer',
 								'description' => 'WordPress user ID for multi-agent scoping. Defaults to 0 (shared agent).',
 								'default'     => 0,
+							),
+							'include_content' => array(
+								'type'        => 'boolean',
+								'description' => 'Include each file\'s content, as datamachine/get-agent-memory returns it for the same scope.',
+								'default'     => false,
 							),
 						),
 					),
@@ -73,6 +78,7 @@ class InjectableMemoryFilesAbility {
 										'layer'    => array( 'type' => 'string' ),
 										'path'     => array( 'type' => 'string' ),
 										'priority' => array( 'type' => 'integer' ),
+										'content'  => array( 'type' => 'string' ),
 									),
 								),
 							),
@@ -97,10 +103,14 @@ class InjectableMemoryFilesAbility {
 	 * CoreMemoryFilesDirective would inject — then resolves each to an
 	 * absolute path and keeps only those that exist on disk.
 	 *
+	 * With include_content, each entry also carries the file's content, read
+	 * the same way as AgentMemoryAbilities::getMemory for the same scope, so a
+	 * consumer gets the whole context in one call.
+	 *
 	 * @param array $input Input parameters.
-	 * @return array{success: bool, files: array<int, array{filename: string, layer: string, path: string, priority: int}>}
+	 * @return array{success: bool, files: array<int, array{filename: string, layer: string, path: string, priority: int, content?: string}>}|\WP_Error
 	 */
-	public static function listInjectableFiles( array $input ): array {
+	public static function listInjectableFiles( array $input ): array|\WP_Error {
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 		$user_id  = (int) ( $input['user_id'] ?? 0 );
 
@@ -118,7 +128,8 @@ class InjectableMemoryFilesAbility {
 			$injection_contexts
 		);
 
-		$files = array();
+		$include_content = ! empty( $input['include_content'] );
+		$files           = array();
 		foreach ( $registered as $filename => $meta ) {
 			$layer  = $meta['layer'] ?? MemoryFileRegistry::LAYER_AGENT;
 			$memory = new AgentMemory( $user_id, $agent_id, $filename, $layer );
@@ -128,12 +139,28 @@ class InjectableMemoryFilesAbility {
 				continue;
 			}
 
-			$files[] = array(
+			$file = array(
 				'filename' => $filename,
 				'layer'    => $layer,
 				'path'     => $path,
 				'priority' => (int) ( $meta['priority'] ?? 50 ),
 			);
+
+			if ( $include_content ) {
+				$read = AgentMemoryAbilities::getMemory(
+					array(
+						'file'     => $filename,
+						'agent_id' => $input['agent_id'] ?? null,
+						'user_id'  => $user_id,
+					)
+				);
+				if ( is_wp_error( $read ) ) {
+					return $read;
+				}
+				$file['content'] = (string) ( $read['content'] ?? '' );
+			}
+
+			$files[] = $file;
 		}
 
 		// Stable order by registry priority (lower loads first), matching
