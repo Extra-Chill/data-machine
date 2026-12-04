@@ -120,6 +120,11 @@ class InstagramPostImageAbilityTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'url' ), $ability->get_input_schema()['required'] );
 		$this->assertTrue( $ability->get_meta()['show_in_rest'] );
 		$this->assertTrue( $ability->get_meta()['annotations']['readonly'] );
+		$slide_schema = $ability->get_input_schema()['properties']['slide'];
+		$this->assertTrue( rest_validate_value_from_schema( 2, $slide_schema, 'slide' ) );
+		$this->assertTrue( rest_validate_value_from_schema( 'all', $slide_schema, 'slide' ) );
+		$this->assertWPError( rest_validate_value_from_schema( 'some', $slide_schema, 'slide' ) );
+		$this->assertWPError( rest_validate_value_from_schema( -1, $slide_schema, 'slide' ) );
 
 		wp_set_current_user( 0 );
 		$this->assertFalse( ( new InstagramPostImageAbility() )->checkPermission() );
@@ -189,6 +194,47 @@ class InstagramPostImageAbilityTest extends WP_UnitTestCase {
 
 		$video_slide = $this->run_ability( array( 'url' => 'CAROU1', 'username' => 'venue', 'slide' => 1 ) );
 		$this->assertSame( self::CDN . 's1-thumb.jpg', $video_slide['url'] );
+	}
+
+	public function test_all_slides_returns_every_carousel_child_without_downloading(): void {
+		$carousel = $this->post( 'CAROU2', 'CAROUSEL_ALBUM', array(
+			'children' => array(
+				'data' => array(
+					array( 'media_type' => 'IMAGE', 'media_url' => self::CDN . 'a0.jpg', 'width' => 1080, 'height' => 1350 ),
+					array( 'media_type' => 'VIDEO', 'media_url' => self::CDN . 'a1.mp4', 'thumbnail_url' => self::CDN . 'a1-thumb.jpg' ),
+					array( 'media_type' => 'IMAGE', 'media_url' => self::CDN . 'a2.jpg' ),
+				),
+			),
+		) );
+		$this->mock( array( array( 'data' => array( $carousel ) ) ) );
+		$result = $this->run_ability( array( 'url' => 'CAROU2', 'username' => 'venue', 'slide' => 'all' ) );
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+		$this->assertSame( 3, $result['slide_count'] );
+		$this->assertSame( 'Lineup CAROU2', $result['caption'] );
+		$this->assertSame( 'CAROUSEL_ALBUM', $result['media_type'] );
+		$this->assertArrayNotHasKey( 'image_base64', $result );
+		$this->assertSame(
+			array(
+				array( 'index' => 0, 'url' => self::CDN . 'a0.jpg', 'media_type' => 'IMAGE', 'width' => 1080, 'height' => 1350 ),
+				array( 'index' => 1, 'url' => self::CDN . 'a1-thumb.jpg', 'media_type' => 'VIDEO' ),
+				array( 'index' => 2, 'url' => self::CDN . 'a2.jpg', 'media_type' => 'IMAGE' ),
+			),
+			$result['slides']
+		);
+		// Only the Graph lookup ran; no CDN downloads.
+		$this->assertCount( 1, $this->requested );
+	}
+
+	public function test_all_slides_single_image_and_video_posts(): void {
+		$image = InstagramPostImageAbility::selectAllSlides( $this->post( 'ONE001' ) );
+		$this->assertSame( array( array( 'index' => 0, 'url' => self::CDN . 'ONE001.jpg', 'media_type' => 'IMAGE' ) ), $image );
+
+		$video = InstagramPostImageAbility::selectAllSlides( $this->post( 'VID001', 'VIDEO' ) );
+		$this->assertSame( self::CDN . 'VID001-thumb.jpg', $video[0]['url'] );
+
+		$empty = InstagramPostImageAbility::selectAllSlides( $this->post( 'EMPTY1', 'CAROUSEL_ALBUM', array( 'children' => array( 'data' => array() ) ) ) );
+		$this->assertWPError( $empty );
+		$this->assertSame( 'instagram_no_image', $empty->get_error_code() );
 	}
 
 	public function test_out_of_range_slide_reports_slide_count(): void {
