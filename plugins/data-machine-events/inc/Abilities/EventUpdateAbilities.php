@@ -211,7 +211,7 @@ class EventUpdateAbilities {
 					'output_schema'       => array(
 						'type'       => 'object',
 						'properties' => array(
-							'results'           => array(
+							'results' => array(
 								'type'  => 'array',
 								'items' => array(
 									'type'       => 'object',
