@@ -49,11 +49,11 @@ class InjectableMemoryFilesAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
-							'agent_id' => array(
+							'agent_id'        => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
 								'description' => 'Agent ID. Takes priority over user_id when provided.',
 							),
-							'user_id'  => array(
+							'user_id'         => array(
 								'type'        => 'integer',
 								'description' => 'WordPress user ID for multi-agent scoping. Defaults to 0 (shared agent).',
 								'default'     => 0,
