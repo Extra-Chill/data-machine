@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.110.0] - 2026-12-04
+
+### Added
+- instagram-post-image slide "all", update-event gallery, artist alias matching
+
 ## [0.109.1] - 2026-12-04
 
 ### Fixed
