@@ -52,7 +52,6 @@ function datamachine_uninstall_site() {
 	delete_option( 'datamachine_agent_ping_callback_token' );
 	delete_option( 'datamachine_page_hook_suffixes' );
 	delete_option( 'datamachine_post_identity_reservations_schema' );
-	delete_option( 'datamachine_pending_actions_schema' );
 	delete_option( 'datamachine_schema_fingerprint' );
 	delete_option( 'datamachine_as_group_verified' );
 	delete_option( 'datamachine_agents_reconciled' );

@@ -265,8 +265,9 @@ The resolved hook receives the same canonical value-object signature as `WP_Agen
 `datamachine_pending_actions` stores principals only in the canonical string
 columns `agent`, `creator`, and `resolver` (for example `agent:7`, `user:12`,
 `token:3`). The retired numeric `agent_id`, `created_by`, and `resolved_by`
-columns and their indexes are dropped once per site by the schema version 2
-migration (`datamachine_pending_actions_schema` option). Rows, payloads, and
+columns and their indexes are dropped by schema convergence, and schema
+validation requires them absent, so a site whose table still carries them
+re-converges on its next request. Rows, payloads, and
 summaries expose only the canonical fields; `summary` buckets agents under
 `by_agent`. Convert numeric IDs at the boundary with
 `PendingActionStore::user_principal()` / `agent_principal()`, and derive a

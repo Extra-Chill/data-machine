@@ -8,6 +8,7 @@
 namespace DataMachine\Tests\Unit\Engine\AI\Actions;
 
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Status;
+use DataMachine\Core\Bootstrap\ActivationServiceProvider;
 use DataMachine\Engine\AI\Actions\PendingActionStore;
 use WP_UnitTestCase;
 
@@ -105,43 +106,26 @@ class PendingActionStoreTest extends WP_UnitTestCase {
 		$this->assertNotContains( 'agent_id', $columns );
 		$this->assertNotContains( 'created_by', $columns );
 		$this->assertNotContains( 'resolved_by', $columns );
-		$this->assertSame( PendingActionStore::SCHEMA_VERSION, (int) get_option( PendingActionStore::SCHEMA_VERSION_OPTION ) );
 	}
 
-	public function test_schema_migration_drops_numeric_principal_columns_once(): void {
+	public function test_convergence_drops_retired_columns_whenever_present(): void {
 		global $wpdb;
 
 		$table = PendingActionStore::get_table_name();
-		foreach ( array( 'agent_id', 'created_by', 'resolved_by' ) as $column ) {
+		foreach ( PendingActionStore::RETIRED_COLUMNS as $column ) {
 			if ( false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN %i bigint(20) unsigned NULL', $table, $column ) ) ) {
 				$this->markTestSkipped( 'The test database cannot add the retired columns: ' . $wpdb->last_error );
 			}
 		}
-		$this->assertContains( 'created_by', $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) ) );
+		$this->assertFalse( ActivationServiceProvider::validate_current_schema(), 'A table carrying retired columns is not converged.' );
 
-		delete_option( PendingActionStore::SCHEMA_VERSION_OPTION );
 		PendingActionStore::create_table();
 
 		$columns = $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) );
-		$this->assertNotContains( 'agent_id', $columns );
-		$this->assertNotContains( 'created_by', $columns );
-		$this->assertNotContains( 'resolved_by', $columns );
-		$this->assertSame( PendingActionStore::SCHEMA_VERSION, (int) get_option( PendingActionStore::SCHEMA_VERSION_OPTION ) );
-
-		$schema_changes = array();
-		$recorder       = static function ( string $query ) use ( &$schema_changes ): string {
-			if ( 1 === preg_match( '/^ALTER TABLE .*DROP/i', ltrim( $query ) ) ) {
-				$schema_changes[] = $query;
-			}
-			return $query;
-		};
-		add_filter( 'query', $recorder );
-		try {
-			PendingActionStore::create_table();
-		} finally {
-			remove_filter( 'query', $recorder );
+		foreach ( PendingActionStore::RETIRED_COLUMNS as $column ) {
+			$this->assertNotContains( $column, $columns );
 		}
-		$this->assertSame( array(), $schema_changes, 'The migration runs once per site.' );
+		$this->assertTrue( ActivationServiceProvider::validate_current_schema() );
 	}
 
 	private function create( ?string $creator, ?string $agent ): string {

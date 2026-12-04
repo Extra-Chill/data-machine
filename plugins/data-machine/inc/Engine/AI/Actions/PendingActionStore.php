@@ -74,18 +74,13 @@ class PendingActionStore {
 	private const CONSUME_FENCE_PREFIX = 'datamachine_pa_consume_';
 
 	/**
-	 * Pending-actions table schema version and the per-site option recording it.
+	 * Retired numeric principal columns (and same-named indexes).
 	 *
-	 * Version 2 drops the numeric principal columns that duplicated the
-	 * canonical `agent`, `creator`, and `resolver` strings.
+	 * They duplicated the canonical `agent`, `creator`, and `resolver` strings.
+	 * Schema validation requires them absent, so convergence keeps dropping
+	 * them until the live table matches.
 	 */
-	public const SCHEMA_VERSION        = 2;
-	public const SCHEMA_VERSION_OPTION = 'datamachine_pending_actions_schema';
-
-	/**
-	 * Numeric principal columns (and same-named indexes) dropped by the version 2 migration.
-	 */
-	private const MIGRATION_DROPPED_PRINCIPAL_COLUMNS = array( 'agent_id', 'created_by', 'resolved_by' );
+	public const RETIRED_COLUMNS = array( 'agent_id', 'created_by', 'resolved_by' );
 
 	/**
 	 * Agents API store contract singleton.
@@ -142,25 +137,8 @@ class PendingActionStore {
 
 		dbDelta( $sql );
 
-		self::maybe_migrate_schema( $table_name );
-	}
-
-	/**
-	 * Run version-gated schema migrations dbDelta cannot express.
-	 *
-	 * dbDelta never drops columns, so version 2 drops the retired numeric
-	 * principal columns and their indexes explicitly, once per site.
-	 *
-	 * @param string $table_name Prefixed pending-actions table name.
-	 * @throws \RuntimeException When an index or column drop fails.
-	 */
-	private static function maybe_migrate_schema( string $table_name ): void {
-		if ( (int) get_option( self::SCHEMA_VERSION_OPTION, 0 ) >= self::SCHEMA_VERSION ) {
-			return;
-		}
-
-		self::drop_numeric_principal_columns( $table_name );
-		update_option( self::SCHEMA_VERSION_OPTION, self::SCHEMA_VERSION, true );
+		// dbDelta never drops columns.
+		self::drop_retired_columns( $table_name );
 	}
 
 	/**
@@ -169,7 +147,7 @@ class PendingActionStore {
 	 * @param string $table_name Prefixed pending-actions table name.
 	 * @throws \RuntimeException When an index or column drop fails.
 	 */
-	private static function drop_numeric_principal_columns( string $table_name ): void {
+	private static function drop_retired_columns( string $table_name ): void {
 		global $wpdb;
 
 		if ( ! \DataMachine\Core\Database\BaseRepository::database_table_exists( $table_name, $wpdb ) ) {
@@ -182,7 +160,7 @@ class PendingActionStore {
 		}
 		$columns = array_map( static fn( array $row ): string => (string) ( $row['Field'] ?? $row['field'] ?? '' ), $column_rows );
 
-		foreach ( self::MIGRATION_DROPPED_PRINCIPAL_COLUMNS as $column ) {
+		foreach ( self::RETIRED_COLUMNS as $column ) {
 			\DataMachine\Core\Database\BaseRepository::drop_index( $table_name, $column, $wpdb );
 
 			if ( ! in_array( $column, $columns, true ) ) {

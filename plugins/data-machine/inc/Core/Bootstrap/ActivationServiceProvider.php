@@ -205,7 +205,7 @@ final class ActivationServiceProvider {
 	public static function schema_fingerprint(): string {
 		$parts = array( defined( 'DATAMACHINE_VERSION' ) ? (string) DATAMACHINE_VERSION : '' );
 		foreach ( self::current_schema_requirements() as $table_name => $required ) {
-			$parts[] = $table_name . ':' . implode( ',', $required['columns'] ) . ':' . implode( ',', $required['indexes'] );
+			$parts[] = $table_name . ':' . implode( ',', $required['columns'] ) . ':' . implode( ',', $required['indexes'] ) . ':' . implode( ',', $required['absent'] ?? array() );
 		}
 
 		return md5( implode( '|', $parts ) );
@@ -296,7 +296,7 @@ final class ActivationServiceProvider {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$column_rows = $wpdb->get_results( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table_name ), ARRAY_A );
 			$columns     = array_map( static fn( array $row ): string => (string) ( $row['Field'] ?? $row['field'] ?? '' ), is_array( $column_rows ) ? $column_rows : array() );
-			if ( ! empty( $wpdb->last_error ) || array_diff( $required['columns'], $columns ) ) {
+			if ( ! empty( $wpdb->last_error ) || array_diff( $required['columns'], $columns ) || array_intersect( $required['absent'] ?? array(), $columns ) ) {
 				return false;
 			}
 
@@ -388,6 +388,7 @@ final class ActivationServiceProvider {
 			$site . 'datamachine_pending_actions'  => array(
 				'columns' => array( 'action_id', 'kind', 'summary', 'preview_data', 'apply_input', 'agent', 'workspace_type', 'workspace_id', 'creator', 'context', 'metadata', 'status', 'created_at', 'expires_at', 'resolved_at', 'resolver', 'resolution_result', 'resolution_error', 'resolution_metadata', 'receipt_nonce', 'receipt_consumed_at', 'receipt_operation', 'receipt_evidence' ),
 				'indexes' => array( 'PRIMARY', 'workspace', 'status', 'kind', 'agent', 'creator', 'resolver', 'expires_at', 'created_at' ),
+				'absent'  => \DataMachine\Engine\AI\Actions\PendingActionStore::RETIRED_COLUMNS,
 			),
 		);
 	}
