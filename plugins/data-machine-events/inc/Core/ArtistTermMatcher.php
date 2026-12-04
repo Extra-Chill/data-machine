@@ -183,13 +183,11 @@ class ArtistTermMatcher {
 					'update_term_meta_cache' => false,
 				)
 			);
-			if ( is_wp_error( $found ) ) {
+			if ( ! is_array( $found ) ) {
 				continue;
 			}
 			foreach ( $found as $term ) {
-				if ( $term instanceof \WP_Term ) {
-					$terms[ (int) $term->term_id ] = $term;
-				}
+				$terms[ (int) $term->term_id ] = $term;
 			}
 		}
 		return array_values( $terms );
