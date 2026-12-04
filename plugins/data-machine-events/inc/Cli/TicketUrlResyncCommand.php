@@ -44,6 +44,12 @@ class TicketUrlResyncCommand {
 	 * [--limit=<number>]
 	 * : Maximum events to process. Default: all (-1).
 	 *
+	 * [--after-id=<id>]
+	 * : Batch mode: walk every event post with an ID greater than this cursor.
+	 *
+	 * [--batch-size=<number>]
+	 * : Batch mode: maximum event posts to inspect in this call. Default: 200.
+	 *
 	 * [--format=<format>]
 	 * : Output format (table or json). Default: table.
 	 *
@@ -60,6 +66,9 @@ class TicketUrlResyncCommand {
 	 *
 	 *     # Test with limited batch
 	 *     $ wp data-machine-events resync-ticket-urls --limit=50 --execute
+	 *
+	 *     # Recompute one batch of stored keys (#4264); repeat with the printed next_id
+	 *     $ wp data-machine-events resync-ticket-urls --after-id=0 --batch-size=500 --execute
 	 *
 	 *     # JSON output for scripting
 	 *     $ wp data-machine-events resync-ticket-urls --format=json
@@ -80,14 +89,18 @@ class TicketUrlResyncCommand {
 		$limit       = (int) ( $assoc_args['limit'] ?? self::DEFAULT_LIMIT );
 		$format      = $assoc_args['format'] ?? 'table';
 
-		$abilities = new TicketUrlResyncAbilities();
-		$result    = $abilities->executeResync(
-			array(
-				'dry_run'     => $dry_run,
-				'limit'       => $limit,
-				'future_only' => $future_only,
-			)
+		$input = array(
+			'dry_run'     => $dry_run,
+			'limit'       => $limit,
+			'future_only' => $future_only,
 		);
+		if ( isset( $assoc_args['after-id'] ) || isset( $assoc_args['batch-size'] ) ) {
+			$input['after_id']   = (int) ( $assoc_args['after-id'] ?? 0 );
+			$input['batch_size'] = (int) ( $assoc_args['batch-size'] ?? TicketUrlResyncAbilities::DEFAULT_BATCH_SIZE );
+		}
+
+		$abilities = new TicketUrlResyncAbilities();
+		$result    = $abilities->executeResync( $input );
 
 		if ( isset( $result['error'] ) ) {
 			\WP_CLI::error( $result['error'] );
@@ -117,6 +130,9 @@ class TicketUrlResyncCommand {
 		if ( empty( $changes ) ) {
 			\WP_CLI::log( 'No ticket URLs need updating.' );
 			\WP_CLI::log( "Skipped: {$result['skipped']}" );
+			if ( isset( $result['next_id'] ) ) {
+				\WP_CLI::log( sprintf( 'Next --after-id=%d (%s)', (int) $result['next_id'], ! empty( $result['done'] ) ? 'done' : 'more remain' ) );
+			}
 			return;
 		}
 
@@ -138,6 +154,10 @@ class TicketUrlResyncCommand {
 
 		\WP_CLI::log( '' );
 		\WP_CLI::success( $result['message'] );
+
+		if ( isset( $result['next_id'] ) ) {
+			\WP_CLI::log( sprintf( 'Next --after-id=%d (%s)', (int) $result['next_id'], ! empty( $result['done'] ) ? 'done' : 'more remain' ) );
+		}
 
 		if ( $dry_run && $result['updated'] > 0 ) {
 			\WP_CLI::log( '' );

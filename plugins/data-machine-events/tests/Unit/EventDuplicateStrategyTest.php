@@ -1006,6 +1006,104 @@ class EventDuplicateStrategyTest extends WP_UnitTestCase {
 		$this->cleanup( $term_id, $existing_post_id );
 	}
 
+	/**
+	 * #4264: a shared ticket key on the same date at a different venue term is
+	 * not a duplicate. This is the SUSTO / "Hardwired" overwrite: a Windjammer
+	 * import matched a Royal American event through a collapsed ticket key.
+	 */
+	public function test_same_ticket_key_same_date_different_venue_terms_is_not_duplicate(): void {
+		$ticket_url                     = 'https://whollyticket.com/paymentpage/payment.php?event_id=85262';
+		[ $term_id, $existing_post_id ] = $this->seedVenueWithEvent(
+			'SUSTO Residency (Ever Since I Lost My Mind)',
+			'2026-12-17 20:00:00',
+			'Royal American ' . uniqid(),
+			$ticket_url
+		);
+
+		$other = wp_insert_term( 'The Windjammer ' . uniqid(), 'venue' );
+		$this->assertNotWPError( $other );
+		$other_id = (int) $other['term_id'];
+		update_term_meta( $other_id, '_venue_address', '1008 Ocean Blvd' );
+		update_term_meta( $other_id, '_venue_city', 'Isle of Palms' );
+
+		$result = EventDuplicateStrategy::check(
+			array(
+				'title'   => 'Hardwired: A Tribute to Metallica',
+				'context' => array(
+					'venue'         => get_term( $other_id, 'venue' )->name,
+					'venue_term_id' => $other_id,
+					'startDate'     => '2026-12-17 20:00:00',
+					'ticketUrl'     => $ticket_url,
+				),
+			)
+		);
+
+		$this->assertNull( $result, 'A ticket key shared across venues must not merge events.' );
+
+		// Same venue term + same date + same ticket key still deduplicates.
+		$same_venue = EventDuplicateStrategy::check(
+			array(
+				'title'   => 'Different Source Title',
+				'context' => array(
+					'venue'         => get_term( $term_id, 'venue' )->name,
+					'venue_term_id' => $term_id,
+					'startDate'     => '2026-12-17 20:00:00',
+					'ticketUrl'     => $ticket_url,
+				),
+			)
+		);
+		$this->assertIsArray( $same_venue );
+		$this->assertSame( $existing_post_id, $same_venue['match']['post_id'] );
+		$this->assertStringContainsString( 'ticket_url_exact', $same_venue['reason'] );
+
+		wp_delete_term( $other_id, 'venue' );
+		$this->cleanup( $term_id, $existing_post_id );
+	}
+
+	/**
+	 * #4264: query-string event IDs keep same-venue, same-date shows apart, and
+	 * a legacy collapsed key (query stripped) never matches a real identity.
+	 */
+	public function test_query_string_event_ids_are_distinct_ticket_identities(): void {
+		$venue_name                     = 'Wholly Venue ' . uniqid();
+		[ $term_id, $existing_post_id ] = $this->seedVenueWithEvent(
+			'Early Residency Show',
+			'2026-12-18 18:00:00',
+			$venue_name,
+			'https://whollyticket.com/paymentpage/payment.php?event_id=85212'
+		);
+
+		$late = EventDuplicateStrategy::check(
+			array(
+				'title'   => 'Late Night Metal Tribute',
+				'context' => array(
+					'venue'         => $venue_name,
+					'venue_term_id' => $term_id,
+					'startDate'     => '2026-12-18 23:00:00',
+					'ticketUrl'     => 'https://whollyticket.com/paymentpage/payment.php?event_id=85262',
+				),
+			)
+		);
+		$this->assertNull( $late, 'Different event_id query params are different events.' );
+
+		// Pre-backfill rows still carry the collapsed key.
+		update_post_meta( $existing_post_id, EVENT_TICKET_URL_META_KEY, 'https://whollyticket.com/paymentpage/payment.php' );
+		$legacy = EventDuplicateStrategy::check(
+			array(
+				'title'   => 'Late Night Metal Tribute',
+				'context' => array(
+					'venue'         => $venue_name,
+					'venue_term_id' => $term_id,
+					'startDate'     => '2026-12-18 23:00:00',
+					'ticketUrl'     => 'https://whollyticket.com/paymentpage/payment.php?event_id=85262',
+				),
+			)
+		);
+		$this->assertNull( $legacy, 'A collapsed legacy key must not match a real query-string identity.' );
+
+		$this->cleanup( $term_id, $existing_post_id );
+	}
+
 	public function test_exact_ticket_identity_remains_authoritative_across_same_day_times(): void {
 		$venue_name                     = 'Authoritative Ticket Venue ' . uniqid();
 		$ticket_url                     = 'https://tickets.example.com/event/stable-' . uniqid();

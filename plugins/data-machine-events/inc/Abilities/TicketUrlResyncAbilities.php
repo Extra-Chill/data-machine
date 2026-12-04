@@ -3,7 +3,15 @@
  * Ticket URL Resync Abilities
  *
  * Re-normalizes ticket URL meta from block content to recover from
- * the v0.8.39 bug that stripped identity parameters from affiliate URLs.
+ * the v0.8.39 bug that stripped identity parameters from affiliate URLs,
+ * and from the pre-#4264 key shape that dropped every non-`u`/`e` query
+ * param (collapsing e.g. every Wholly Ticket `?event_id=` onto one key).
+ *
+ * Two modes:
+ * - Legacy: `limit` / `future_only` over the event-dates query (unchanged).
+ * - Batch: pass `after_id` and/or `batch_size` to walk every event post by
+ *   ascending ID with a resumable cursor. TicketUrlKeyMigration drives this
+ *   mode once on upgrade; the CLI exposes it via `--after-id`/`--batch-size`.
  *
  * `EVENT_TICKET_URL_META_KEY` (`_datamachine_ticket_url`) is a DEDUP
  * COMPARISON KEY, not a redirect-safe URL — see the docblock on
@@ -35,6 +43,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 class TicketUrlResyncAbilities {
 
 	private const DEFAULT_LIMIT = -1;
+
+	public const DEFAULT_BATCH_SIZE = 200;
 
 	private static bool $registered = false;
 
@@ -71,6 +81,14 @@ class TicketUrlResyncAbilities {
 								'description' => 'Only process events with future start dates (default: false)',
 								'default'     => false,
 							),
+							'after_id'    => array(
+								'type'        => 'integer',
+								'description' => 'Batch mode: process event posts with an ID greater than this cursor.',
+							),
+							'batch_size'  => array(
+								'type'        => 'integer',
+								'description' => 'Batch mode: maximum event posts to inspect in this call.',
+							),
 						),
 					),
 					'output_schema'       => array(
@@ -92,6 +110,8 @@ class TicketUrlResyncAbilities {
 								),
 							),
 							'message' => array( 'type' => 'string' ),
+							'next_id' => array( 'type' => 'integer' ),
+							'done'    => array( 'type' => 'boolean' ),
 						),
 					),
 					'execute_callback'    => array( $this, 'executeResync' ),
@@ -111,6 +131,14 @@ class TicketUrlResyncAbilities {
 	 * @return array Results with updated counts and change details
 	 */
 	public function executeResync( array $input ): array {
+		if ( isset( $input['after_id'] ) || isset( $input['batch_size'] ) ) {
+			return $this->resyncBatch(
+				absint( $input['after_id'] ?? 0 ),
+				absint( $input['batch_size'] ?? self::DEFAULT_BATCH_SIZE ),
+				(bool) ( $input['dry_run'] ?? true )
+			);
+		}
+
 		$dry_run     = $input['dry_run'] ?? true;
 		$limit       = (int) ( $input['limit'] ?? self::DEFAULT_LIMIT );
 		$future_only = $input['future_only'] ?? false;
@@ -130,30 +158,13 @@ class TicketUrlResyncAbilities {
 		$changes = array();
 
 		foreach ( $events as $event ) {
-			$ticket_url = $this->extractTicketUrl( $event->ID );
-
-			if ( empty( $ticket_url ) ) {
+			$change = $this->resyncEvent( $event, (bool) $dry_run );
+			if ( null === $change ) {
 				++$skipped;
 				continue;
 			}
-
-			$new_normalized = datamachine_normalize_ticket_url( $ticket_url );
-			$old_normalized = get_post_meta( $event->ID, EVENT_TICKET_URL_META_KEY, true );
-
-			if ( $new_normalized !== $old_normalized ) {
-				if ( ! $dry_run ) {
-					update_post_meta( $event->ID, EVENT_TICKET_URL_META_KEY, $new_normalized );
-				}
-				$changes[] = array(
-					'post_id' => $event->ID,
-					'title'   => $event->post_title,
-					'old'     => $old_normalized ? $old_normalized : '(empty)',
-					'new'     => $new_normalized,
-				);
-				++$updated;
-			} else {
-				++$skipped;
-			}
+			$changes[] = $change;
+			++$updated;
 		}
 
 		$message = $this->buildSummaryMessage( $dry_run, $updated, $skipped );
@@ -164,6 +175,90 @@ class TicketUrlResyncAbilities {
 			'skipped' => $skipped,
 			'changes' => $changes,
 			'message' => $message,
+		);
+	}
+
+	/**
+	 * Recompute stored ticket keys for one batch of event posts.
+	 *
+	 * Walks every event post (any status except auto-draft/inherit) by
+	 * ascending ID, so the cursor is stable while imports keep running.
+	 *
+	 * @param int  $after_id   Process posts with an ID greater than this.
+	 * @param int  $batch_size Maximum posts to inspect (1-1000).
+	 * @param bool $dry_run    Preview only.
+	 * @return array Result with updated/skipped counts, changes, next_id, and done.
+	 */
+	public function resyncBatch( int $after_id, int $batch_size, bool $dry_run ): array {
+		global $wpdb;
+
+		$batch_size = max( 1, min( 1000, $batch_size > 0 ? $batch_size : self::DEFAULT_BATCH_SIZE ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Cursor walk over IDs; WP_Query has no ID > cursor clause.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT ID FROM %i WHERE post_type = %s AND post_status NOT IN ('auto-draft', 'inherit') AND ID > %d ORDER BY ID ASC LIMIT %d",
+				$wpdb->posts,
+				Event_Post_Type::POST_TYPE,
+				$after_id,
+				$batch_size
+			)
+		);
+
+		$updated = 0;
+		$skipped = 0;
+		$changes = array();
+		$next_id = $after_id;
+		foreach ( array_map( 'intval', (array) $ids ) as $post_id ) {
+			$next_id = $post_id;
+			$event   = get_post( $post_id );
+			$change  = $event instanceof \WP_Post ? $this->resyncEvent( $event, $dry_run ) : null;
+			if ( null === $change ) {
+				++$skipped;
+				continue;
+			}
+			$changes[] = $change;
+			++$updated;
+		}
+
+		return array(
+			'dry_run' => $dry_run,
+			'updated' => $updated,
+			'skipped' => $skipped,
+			'changes' => $changes,
+			'message' => $this->buildSummaryMessage( $dry_run, $updated, $skipped ),
+			'next_id' => $next_id,
+			'done'    => count( (array) $ids ) < $batch_size,
+		);
+	}
+
+	/**
+	 * Recompute one event's stored ticket key from its block attribute.
+	 *
+	 * @param \WP_Post $event   Event post.
+	 * @param bool     $dry_run Preview only.
+	 * @return array|null Change row, or null when nothing changes.
+	 */
+	private function resyncEvent( \WP_Post $event, bool $dry_run ): ?array {
+		$ticket_url = $this->extractTicketUrl( $event->ID );
+		if ( empty( $ticket_url ) ) {
+			return null;
+		}
+
+		$new_normalized = datamachine_normalize_ticket_url( $ticket_url );
+		$old_normalized = (string) get_post_meta( $event->ID, EVENT_TICKET_URL_META_KEY, true );
+		if ( $new_normalized === $old_normalized ) {
+			return null;
+		}
+
+		if ( ! $dry_run ) {
+			update_post_meta( $event->ID, EVENT_TICKET_URL_META_KEY, $new_normalized );
+		}
+
+		return array(
+			'post_id' => $event->ID,
+			'title'   => $event->post_title,
+			'old'     => '' !== $old_normalized ? $old_normalized : '(empty)',
+			'new'     => $new_normalized,
 		);
 	}
 

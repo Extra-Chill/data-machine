@@ -44,11 +44,14 @@ class EventUpsertHumanOwnershipTest extends EventUpsertTestCase {
 	 * @param string $venue Venue name.
 	 * @return int Post ID.
 	 */
-	private function createHumanEvent( string $title, string $venue ): int {
-		$attrs   = array(
-			'startDate' => $this->date,
-			'startTime' => '20:00',
-			'venue'     => $venue,
+	private function createHumanEvent( string $title, string $venue, array $extra_attrs = array() ): int {
+		$attrs   = array_merge(
+			array(
+				'startDate' => $this->date,
+				'startTime' => '20:00',
+				'venue'     => $venue,
+			),
+			$extra_attrs
 		);
 		$content = '<!-- wp:data-machine-events/event-details ' . wp_json_encode( $attrs ) . ' -->' . "\n"
 			. '<div class="wp-block-data-machine-events-event-details">' . "\n"
@@ -184,6 +187,80 @@ class EventUpsertHumanOwnershipTest extends EventUpsertTestCase {
 		$this->assertSame( $title, get_post_field( 'post_title', $post_id ) );
 		$this->assertSame( $venue_ids, wp_get_object_terms( $post_id, 'venue', array( 'fields' => 'ids' ) ) );
 		$this->assertSame( $venue, $this->detailsAttrs( $post_id )['venue'] );
+	}
+
+	/**
+	 * #4264: an import that shares a human event's ticket URL and date but is
+	 * at another venue is a different show. It must create its own event and
+	 * leave the human event's title, venue, and date untouched (the SUSTO /
+	 * "Hardwired" overwrite).
+	 */
+	public function test_ticket_url_match_at_other_venue_never_touches_human_event(): void {
+		$ticket    = 'https://whollyticket.com/paymentpage/payment.php?event_id=85262';
+		$title     = 'SUSTO Residency ' . uniqid();
+		$venue     = 'Royal American ' . uniqid();
+		$post_id   = $this->createHumanEvent( $title, $venue, array( 'ticketUrl' => $ticket ) );
+		$venue_ids = wp_get_object_terms( $post_id, 'venue', array( 'fields' => 'ids' ) );
+
+		$result = $this->invoke_upsert(
+			$this->importParameters(
+				'Hardwired: A Tribute to Metallica ' . uniqid(),
+				'The Windjammer ' . uniqid(),
+				array(
+					'ticketUrl' => $ticket,
+					'startTime' => '21:00',
+				)
+			),
+			$this->importConfig()
+		);
+
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$this->assertNotSame( $post_id, $result['data']['post_id'], 'A ticket match at another venue must not resolve to the human event.' );
+		$this->assertSame( 'created', $result['data']['action'] );
+		$this->assertSame( $title, get_post_field( 'post_title', $post_id ) );
+		$this->assertSame( $venue_ids, wp_get_object_terms( $post_id, 'venue', array( 'fields' => 'ids' ) ) );
+		$attrs = $this->detailsAttrs( $post_id );
+		$this->assertSame( $this->date, $attrs['startDate'] );
+		$this->assertSame( '20:00', $attrs['startTime'] );
+		$this->assertSame( $venue, $attrs['venue'] );
+	}
+
+	/**
+	 * #4264 acceptance 4: a human-owned event matched by ticket URL keeps its
+	 * own title, venue term, and start date/time even when the import carries
+	 * different values for all three.
+	 */
+	public function test_ticket_url_match_keeps_human_title_venue_and_date(): void {
+		$ticket    = 'https://whollyticket.com/paymentpage/payment.php?event_id=85212';
+		$title     = 'SUSTO Residency Stringband ' . uniqid();
+		$venue     = 'Royal American Stage ' . uniqid();
+		$post_id   = $this->createHumanEvent( $title, $venue, array( 'ticketUrl' => $ticket ) );
+		$venue_ids = wp_get_object_terms( $post_id, 'venue', array( 'fields' => 'ids' ) );
+		$dates     = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
+
+		$result = $this->invoke_upsert(
+			$this->importParameters(
+				'Pigeons Playing Ping Pong ' . uniqid(),
+				$venue,
+				array(
+					'ticketUrl' => $ticket . '&utm_source=feed',
+					// Within EventIdentity's 2h same-day window, so it matches.
+					'startTime' => '21:30',
+				)
+			),
+			$this->importConfig()
+		);
+
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$this->assertSame( $post_id, $result['data']['post_id'] );
+		$this->assertTrue( $result['data']['fill_only'] );
+		$this->assertSame( $title, get_post_field( 'post_title', $post_id ) );
+		$this->assertSame( $venue_ids, wp_get_object_terms( $post_id, 'venue', array( 'fields' => 'ids' ) ) );
+		$attrs = $this->detailsAttrs( $post_id );
+		$this->assertSame( $this->date, $attrs['startDate'] );
+		$this->assertSame( '20:00', $attrs['startTime'] );
+		$this->assertSame( $venue, $attrs['venue'] );
+		$this->assertSame( $dates->start_datetime, \DataMachineEvents\Core\EventDatesTable::get( $post_id )->start_datetime );
 	}
 
 	/** Acceptance 2: import-created, never-edited events keep full-update behavior. */

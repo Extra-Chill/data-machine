@@ -7,7 +7,7 @@
  * Replaces the 4-method cascade in EventUpsert with date-scoped event queries.
  *
  * Main strategy cascade:
- * 1. Ticket URL + date (most reliable — stable platform identifier)
+ * 1. Ticket URL + date + venue agreement (stable platform identifier)
  * 2. Venue + date + fuzzy title (venue-scoped matching)
  * 3. Exact title + date (with venue confirmation)
  * 4. Date + fuzzy title fallback (with venue confirmation when available)
@@ -137,20 +137,27 @@ class EventDuplicateStrategy {
 			}
 		}
 
-		// Strategy 1: Ticket URL + date (most reliable).
-		if ( ! empty( $ticketUrl ) ) {
-			$match = self::findByTicketUrl( $ticketUrl, $date_only );
+		$venue_unsettled = in_array( $venue_identity['match_status'], array( 'ambiguous', 'conflict' ), true );
+
+		// Strategy 1: Ticket URL + date + venue agreement. A shared ticket key
+		// alone is never enough: platforms that carry the event ID in the query
+		// string used to collapse onto one key, and a ticket match then
+		// rewrote an unrelated event at another venue (#4264). An ambiguous or
+		// conflicting incoming venue cannot confirm agreement, so it skips the
+		// ticket strategy entirely.
+		if ( ! empty( $ticketUrl ) && ! $venue_unsettled ) {
+			$has_venue_claim = ! empty( trim( (string) $venue ) );
+			$match           = self::findByTicketUrl( $ticketUrl, $date_only, $venue_term, $has_venue_claim );
 			if ( $match ) {
 				return $match;
 			}
 		}
 
 		// An ambiguous or geographically conflicting venue name must not fall
-		// through to the later name-only confirmations. Ticket identity remains
-		// authoritative, but a different venue is never a duplicate by name —
-		// conflict candidates belong to a distinct venue that the upsert path
-		// will create (#806).
-		if ( in_array( $venue_identity['match_status'], array( 'ambiguous', 'conflict' ), true ) ) {
+		// through to the later name-only confirmations. A different venue is
+		// never a duplicate by name — conflict candidates belong to a distinct
+		// venue that the upsert path will create (#806).
+		if ( $venue_unsettled ) {
 			return null;
 		}
 
@@ -420,16 +427,22 @@ class EventDuplicateStrategy {
 	// -----------------------------------------------------------------------
 
 	/**
-	 * Find event by ticket URL on the same date.
+	 * Find event by ticket URL on the same date at the same venue.
 	 *
 	 * Strategy A: exact normalized URL match.
 	 * Strategy B: canonical ticket identity comparison (unwraps affiliate links).
 	 *
-	 * @param string $ticketUrl Ticket URL.
-	 * @param string $date_only Date in YYYY-MM-DD.
+	 * Candidates are already scoped to the same calendar date. A candidate
+	 * also has to agree on venue (see ticketMatchVenueAgrees()); otherwise the
+	 * shared ticket key is treated as coincidence, not identity (#4264).
+	 *
+	 * @param string        $ticketUrl       Ticket URL.
+	 * @param string        $date_only       Date in YYYY-MM-DD.
+	 * @param \WP_Term|null $venue_term      Resolved incoming venue term, if any.
+	 * @param bool          $has_venue_claim Whether the import named a venue at all.
 	 * @return array|null Duplicate result or null.
 	 */
-	private static function findByTicketUrl( string $ticketUrl, string $date_only ): ?array {
+	private static function findByTicketUrl( string $ticketUrl, string $date_only, ?\WP_Term $venue_term = null, bool $has_venue_claim = false ): ?array {
 		$normalized_url = datamachine_normalize_ticket_url( $ticketUrl );
 		if ( empty( $normalized_url ) ) {
 			return null;
@@ -444,17 +457,66 @@ class EventDuplicateStrategy {
 					continue;
 				}
 
+				$strategy = '';
 				if ( datamachine_normalize_ticket_url( $candidate_ticket_url ) === $normalized_url ) {
-					return self::duplicateResult( $post_id, 'ticket_url_exact' );
+					$strategy = 'ticket_url_exact';
+				} elseif ( '' !== $canonical_identity && datamachine_extract_ticket_identity( $candidate_ticket_url ) === $canonical_identity ) {
+					$strategy = 'ticket_url_canonical';
+				}
+				if ( '' === $strategy ) {
+					continue;
 				}
 
-				if ( '' !== $canonical_identity && datamachine_extract_ticket_identity( $candidate_ticket_url ) === $canonical_identity ) {
-					return self::duplicateResult( $post_id, 'ticket_url_canonical' );
+				if ( ! self::ticketMatchVenueAgrees( $post_id, $venue_term, $has_venue_claim ) ) {
+					do_action(
+						'datamachine_log',
+						'info',
+						'EventDuplicateStrategy: ticket URL matched an event at a different venue; not a duplicate',
+						array(
+							'post_id'    => $post_id,
+							'ticket_key' => $normalized_url,
+							'venue_term' => $venue_term ? (int) $venue_term->term_id : 0,
+						)
+					);
+					continue;
 				}
+
+				return self::duplicateResult( $post_id, $strategy );
 			}
 		}
 
 		return null;
+	}
+
+	/**
+	 * Whether a ticket-URL candidate is at the incoming event's venue.
+	 *
+	 * - Incoming venue resolved to a term: the candidate must carry that term
+	 *   (or carry no venue term at all, so there is nothing to disagree with).
+	 * - Incoming venue named but unresolved: the upsert will create a new venue
+	 *   term, so a candidate that already has a venue is at a different one.
+	 * - No incoming venue at all: ticket identity + date decides, as before.
+	 *
+	 * @param int           $post_id         Candidate event ID.
+	 * @param \WP_Term|null $venue_term      Resolved incoming venue term.
+	 * @param bool          $has_venue_claim Whether the import named a venue.
+	 * @return bool
+	 */
+	private static function ticketMatchVenueAgrees( int $post_id, ?\WP_Term $venue_term, bool $has_venue_claim ): bool {
+		if ( ! $venue_term && ! $has_venue_claim ) {
+			return true;
+		}
+
+		$candidate_venues = wp_get_object_terms( $post_id, 'venue', array( 'fields' => 'ids' ) );
+		if ( is_wp_error( $candidate_venues ) ) {
+			return false;
+		}
+		$candidate_venues = array_map( 'intval', $candidate_venues );
+		if ( empty( $candidate_venues ) ) {
+			return true;
+		}
+
+		return $venue_term && in_array( (int) $venue_term->term_id, $candidate_venues, true );
 	}
 
 	// -----------------------------------------------------------------------

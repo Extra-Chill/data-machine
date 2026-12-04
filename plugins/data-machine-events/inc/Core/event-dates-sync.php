@@ -17,14 +17,134 @@ namespace DataMachineEvents\Core;
 const EVENT_TICKET_URL_META_KEY = '_datamachine_ticket_url';
 
 /**
+ * Query parameters that only track a click and never identify an event.
+ *
+ * Everything not listed here (and not matching a TICKET_URL_TRACKING_PARAM_PREFIXES
+ * prefix) is treated as identity-bearing and kept in the ticket dedup key.
+ * Keep this list tight: dropping a real identity param collapses unrelated
+ * events onto one key (issue #4264), while keeping a stray tracking param only
+ * splits one event into two keys.
+ */
+const TICKET_URL_TRACKING_PARAMS = array(
+	'fbclid',
+	'gclid',
+	'gclsrc',
+	'dclid',
+	'gbraid',
+	'wbraid',
+	'msclkid',
+	'yclid',
+	'twclid',
+	'ttclid',
+	'igshid',
+	'li_fat_id',
+	'mc_cid',
+	'mc_eid',
+	'_ga',
+	'_gl',
+	'_hsenc',
+	'_hsmi',
+	'__hstc',
+	'__hssc',
+	'__hsfp',
+	'mkt_tok',
+	'ref',
+	'ref_src',
+	'aff',
+	'affid',
+	'aff_id',
+	'affiliate',
+	'affiliate_id',
+	'irclickid',
+	'irgwc',
+	'clickid',
+	'click_id',
+);
+
+/** Tracking query parameter prefixes (utm_source, pk_campaign, mtm_kwd, hsa_acc...). */
+const TICKET_URL_TRACKING_PARAM_PREFIXES = array( 'utm_', 'pk_', 'mtm_', 'hsa_' );
+
+/**
+ * Whether a query parameter name is a known tracking parameter.
+ *
+ * @param string $name Decoded parameter name.
+ * @return bool
+ */
+function datamachine_is_ticket_url_tracking_param( string $name ): bool {
+	$name = strtolower( $name );
+	if ( in_array( $name, TICKET_URL_TRACKING_PARAMS, true ) ) {
+		return true;
+	}
+	foreach ( TICKET_URL_TRACKING_PARAM_PREFIXES as $prefix ) {
+		if ( str_starts_with( $name, $prefix ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Build the stable, identity-bearing query string of a ticket URL.
+ *
+ * Drops tracking params and empty names, then sorts by name and value so
+ * parameter order never changes the key. Parsing is done by hand rather than
+ * with parse_str() so names containing '.' or '[]' survive verbatim, and the
+ * output is re-encoded with rawurlencode() (RFC 3986), which makes the
+ * function idempotent.
+ *
+ * @param string $query Raw query string (without '?').
+ * @return string Canonical query string (without '?'), or '' when nothing remains.
+ */
+function datamachine_ticket_url_identity_query( string $query ): string {
+	if ( '' === $query ) {
+		return '';
+	}
+
+	$pairs = array();
+	foreach ( explode( '&', $query ) as $segment ) {
+		if ( '' === $segment ) {
+			continue;
+		}
+		$parts = explode( '=', $segment, 2 );
+		$name  = urldecode( $parts[0] );
+		$value = isset( $parts[1] ) ? urldecode( $parts[1] ) : '';
+		if ( '' === trim( $name ) || datamachine_is_ticket_url_tracking_param( $name ) ) {
+			continue;
+		}
+		$pairs[] = array( $name, $value );
+	}
+
+	if ( empty( $pairs ) ) {
+		return '';
+	}
+
+	usort(
+		$pairs,
+		static fn( array $a, array $b ): int => array( $a[0], $a[1] ) <=> array( $b[0], $b[1] )
+	);
+
+	return implode(
+		'&',
+		array_map(
+			static fn( array $pair ): string => rawurlencode( $pair[0] ) . '=' . rawurlencode( $pair[1] ),
+			$pairs
+		)
+	);
+}
+
+/**
  * Normalize ticket URL for consistent duplicate detection
  *
- * Strips tracking query parameters (UTM, etc.) while preserving identity
- * parameters that contain unique ticket identifiers (affiliate redirect URLs).
+ * Strips tracking query parameters (UTM, click IDs, referral tags) and keeps
+ * every other query parameter, sorted, because many ticketing platforms carry
+ * the event identity in the query string (Wholly Ticket `?event_id=`, Showare
+ * `?evt=`, PatronManager `?e=`/`?id=`). Before #4264 every param except `u`
+ * and `e` was dropped, which collapsed hundreds of unrelated events per
+ * platform onto one key and let imports overwrite the wrong event.
  *
- * Identity parameters preserved:
- * - 'u' = redirect URL (Ticketmaster affiliate via evyy.net)
- * - 'e' = event ID (DoStuff, some redirect services)
+ * Affiliate redirect wrappers (see data_machine_events_is_affiliate_ticket_url())
+ * keep their historical shape: only the identity params `u` (redirect URL) and
+ * `e` (event ID) survive, so per-click sub-IDs never split a wrapper's key.
  *
  * The `_datamachine_ticket_url` meta this writes (`EVENT_TICKET_URL_META_KEY`)
  * is a DEDUP COMPARISON KEY, not a redirect-safe canonical URL — every
@@ -39,6 +159,7 @@ const EVENT_TICKET_URL_META_KEY = '_datamachine_ticket_url';
  *
  * @since 0.8.39  Original implementation (stripped all query params - bug)
  * @since 0.10.11 Fixed to preserve identity parameters for affiliate URLs
+ * @since 0.224.0 Keeps every non-tracking query param, sorted (#4264).
  *
  * @param string $url Raw ticket URL
  * @return string Normalized URL (scheme + host + path + identity params) — a
@@ -49,6 +170,9 @@ function datamachine_normalize_ticket_url( string $url ): string {
 		return '';
 	}
 
+	// `&amp;` / `\u0026` storage artifacts would otherwise split the query
+	// at the wrong boundary and produce a different key for the same URL.
+	$url    = datamachine_decode_stored_url_artifacts( $url );
 	$parsed = wp_parse_url( $url );
 	if ( ! $parsed || empty( $parsed['host'] ) ) {
 		return esc_url_raw( $url );
@@ -61,27 +185,42 @@ function datamachine_normalize_ticket_url( string $url ): string {
 		$normalized .= $parsed['path'];
 	}
 
-	// Preserve identity parameters for affiliate/redirect URLs
-	// These contain the actual unique ticket identifier
-	if ( ! empty( $parsed['query'] ) ) {
-		parse_str( $parsed['query'], $query_params );
-		$identity_params = array();
+	$query = datamachine_ticket_url_key_query( $url, (string) ( $parsed['query'] ?? '' ) );
 
-		// 'u' = redirect URL (Ticketmaster affiliate, evyy.net)
-		if ( ! empty( $query_params['u'] ) ) {
-			$identity_params['u'] = $query_params['u'];
-		}
-		// 'e' = event ID (DoStuff, some redirect services)
-		if ( ! empty( $query_params['e'] ) ) {
-			$identity_params['e'] = $query_params['e'];
-		}
+	return '' === $query ? rtrim( $normalized, '/' ) : rtrim( $normalized, '/' ) . '?' . $query;
+}
 
-		if ( ! empty( $identity_params ) ) {
-			$normalized .= '?' . http_build_query( $identity_params );
+/**
+ * Identity-bearing query string of a ticket URL for its dedup key.
+ *
+ * Affiliate redirect wrappers keep only their redirect/event identity params
+ * (`u`, `e`, `url`, `murl`, `destination`, in that order) so per-click
+ * sub-IDs never split one wrapper's key; this preserves the historical
+ * `?u=`/`?e=` key shape byte-for-byte. Every other URL keeps all non-tracking
+ * params, sorted (see datamachine_ticket_url_identity_query()).
+ *
+ * @param string $url   Full ticket URL (used for the affiliate-host check).
+ * @param string $query Raw query string (without '?').
+ * @return string Query string for the key (without '?'), or ''.
+ */
+function datamachine_ticket_url_key_query( string $url, string $query ): string {
+	if ( '' === $query ) {
+		return '';
+	}
+
+	if ( ! data_machine_events_is_affiliate_ticket_url( $url ) ) {
+		return datamachine_ticket_url_identity_query( $query );
+	}
+
+	parse_str( $query, $query_params );
+	$identity_params = array();
+	foreach ( array( 'u', 'e', 'url', 'murl', 'destination' ) as $param ) {
+		if ( ! empty( $query_params[ $param ] ) && is_string( $query_params[ $param ] ) ) {
+			$identity_params[ $param ] = $query_params[ $param ];
 		}
 	}
 
-	return rtrim( $normalized, '/' );
+	return empty( $identity_params ) ? '' : http_build_query( $identity_params );
 }
 
 /**
@@ -95,7 +234,8 @@ function datamachine_normalize_ticket_url( string $url ): string {
  *
  * Provider URLs with stable event IDs return an opaque provider identity so
  * source-generated title or lineup slugs do not fragment the same event. Other
- * URLs fall back to normalized scheme + host + path comparison.
+ * URLs fall back to normalized scheme + host + path plus their identity-bearing
+ * (non-tracking) query params, sorted (#4264).
  *
  * @param string $url Ticket URL (may be affiliate-wrapped or direct)
  * @return string Canonical ticket identity for dedup comparison
@@ -108,7 +248,6 @@ function datamachine_extract_ticket_identity( string $url ): string {
 	// Unwrap affiliate redirect URLs to get the canonical ticket URL.
 	$canonical = datamachine_unwrap_affiliate_url( $url );
 
-	// Normalize to scheme + host + path (strip query params for comparison)
 	$parsed = wp_parse_url( $canonical );
 	if ( ! $parsed || empty( $parsed['host'] ) ) {
 		return '';
@@ -140,7 +279,12 @@ function datamachine_extract_ticket_identity( string $url ): string {
 		$normalized .= $parsed['path'];
 	}
 
-	return rtrim( $normalized, '/' );
+	// Keep identity-bearing query params (Wholly Ticket `?event_id=`, Showare
+	// `?evt=`): stripping them made every event on such a platform share one
+	// identity and match each other as duplicates (#4264).
+	$query = datamachine_ticket_url_key_query( $canonical, (string) ( $parsed['query'] ?? '' ) );
+
+	return '' === $query ? rtrim( $normalized, '/' ) : rtrim( $normalized, '/' ) . '?' . $query;
 }
 
 /**
