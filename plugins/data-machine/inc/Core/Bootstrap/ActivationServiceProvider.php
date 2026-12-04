@@ -205,7 +205,7 @@ final class ActivationServiceProvider {
 	public static function schema_fingerprint(): string {
 		$parts = array( defined( 'DATAMACHINE_VERSION' ) ? (string) DATAMACHINE_VERSION : '' );
 		foreach ( self::current_schema_requirements() as $table_name => $required ) {
-			$parts[] = $table_name . ':' . implode( ',', $required['columns'] ) . ':' . implode( ',', $required['indexes'] );
+			$parts[] = $table_name . ':' . implode( ',', $required['columns'] ) . ':' . implode( ',', $required['indexes'] ) . ':' . implode( ',', $required['absent'] ?? array() );
 		}
 
 		return md5( implode( '|', $parts ) );
@@ -274,12 +274,46 @@ final class ActivationServiceProvider {
 			\DataMachine\Core\Database\RunMetadata\RunMetadata::create_table();
 
 			\DataMachine\Engine\AI\Actions\PendingActionStore::create_table();
+
+			self::drop_absent_columns();
 		} catch ( \Throwable $error ) {
 			do_action( 'datamachine_log', 'error', 'Data Machine schema convergence threw an exception', array( 'error' => $error->getMessage() ) );
 			return false;
 		}
 
 		return self::validate_current_schema();
+	}
+
+	/**
+	 * Drop columns the current schema requires absent (dbDelta never drops columns).
+	 *
+	 * Runs on every convergence and reads the live table, so a column that a
+	 * stale worker re-added is dropped again on the next convergence.
+	 *
+	 * @throws \RuntimeException When a column or index drop fails.
+	 */
+	private static function drop_absent_columns(): void {
+		global $wpdb;
+
+		foreach ( self::current_schema_requirements() as $table_name => $required ) {
+			if ( empty( $required['absent'] ) || ! \DataMachine\Core\Database\BaseRepository::database_table_exists( $table_name, $wpdb ) ) {
+				continue;
+			}
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$column_rows = $wpdb->get_results( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table_name ), ARRAY_A );
+			$columns     = array_map( static fn( array $row ): string => (string) ( $row['Field'] ?? $row['field'] ?? '' ), is_array( $column_rows ) ? $column_rows : array() );
+
+			foreach ( array_intersect( $required['absent'], $columns ) as $column ) {
+				// SQLite refuses to drop an indexed column; each retired column has a same-named index.
+				\DataMachine\Core\Database\BaseRepository::drop_index( $table_name, $column, $wpdb );
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange -- Retires a column the current schema requires absent.
+				if ( false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN %i', $table_name, $column ) ) ) {
+					throw new \RuntimeException( sprintf( 'Failed to drop column %s from %s: %s', esc_html( $column ), esc_html( $table_name ), esc_html( (string) $wpdb->last_error ) ) );
+				}
+			}
+		}
 	}
 
 	/**
@@ -296,7 +330,7 @@ final class ActivationServiceProvider {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$column_rows = $wpdb->get_results( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table_name ), ARRAY_A );
 			$columns     = array_map( static fn( array $row ): string => (string) ( $row['Field'] ?? $row['field'] ?? '' ), is_array( $column_rows ) ? $column_rows : array() );
-			if ( ! empty( $wpdb->last_error ) || array_diff( $required['columns'], $columns ) ) {
+			if ( ! empty( $wpdb->last_error ) || array_diff( $required['columns'], $columns ) || array_intersect( $required['absent'] ?? array(), $columns ) ) {
 				return false;
 			}
 
@@ -311,7 +345,7 @@ final class ActivationServiceProvider {
 		return true;
 	}
 
-	/** @return array<string,array{columns:string[],indexes:string[]}> */
+	/** @return array<string,array{columns:string[],indexes:string[],absent?:string[]}> */
 	public static function current_schema_requirements(): array {
 		global $wpdb;
 
@@ -341,7 +375,7 @@ final class ActivationServiceProvider {
 	 * Site-scoped schema used by both installer validation and site deletion.
 	 *
 	 * @param string $site Site table prefix.
-	 * @return array<string,array{columns:string[],indexes:string[]}>
+	 * @return array<string,array{columns:string[],indexes:string[],absent?:string[]}>
 	 */
 	private static function site_schema_requirements( string $site ): array {
 		return array(
@@ -388,6 +422,8 @@ final class ActivationServiceProvider {
 			$site . 'datamachine_pending_actions'  => array(
 				'columns' => array( 'action_id', 'kind', 'summary', 'preview_data', 'apply_input', 'agent', 'workspace_type', 'workspace_id', 'creator', 'context', 'metadata', 'status', 'created_at', 'expires_at', 'resolved_at', 'resolver', 'resolution_result', 'resolution_error', 'resolution_metadata', 'receipt_nonce', 'receipt_consumed_at', 'receipt_operation', 'receipt_evidence' ),
 				'indexes' => array( 'PRIMARY', 'workspace', 'status', 'kind', 'agent', 'creator', 'resolver', 'expires_at', 'created_at' ),
+				// Numeric principals duplicated the canonical agent/creator/resolver strings.
+				'absent'  => array( 'agent_id', 'created_by', 'resolved_by' ),
 			),
 		);
 	}

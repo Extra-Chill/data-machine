@@ -74,20 +74,6 @@ class PendingActionStore {
 	private const CONSUME_FENCE_PREFIX = 'datamachine_pa_consume_';
 
 	/**
-	 * Pending-actions table schema version and the per-site option recording it.
-	 *
-	 * Version 2 drops the numeric principal columns that duplicated the
-	 * canonical `agent`, `creator`, and `resolver` strings.
-	 */
-	public const SCHEMA_VERSION        = 2;
-	public const SCHEMA_VERSION_OPTION = 'datamachine_pending_actions_schema';
-
-	/**
-	 * Numeric principal columns (and same-named indexes) dropped by the version 2 migration.
-	 */
-	private const MIGRATION_DROPPED_PRINCIPAL_COLUMNS = array( 'agent_id', 'created_by', 'resolved_by' );
-
-	/**
 	 * Agents API store contract singleton.
 	 *
 	 * @var WP_Agent_Pending_Action_Store|null
@@ -141,58 +127,6 @@ class PendingActionStore {
 		) {$charset_collate};";
 
 		dbDelta( $sql );
-
-		self::maybe_migrate_schema( $table_name );
-	}
-
-	/**
-	 * Run version-gated schema migrations dbDelta cannot express.
-	 *
-	 * dbDelta never drops columns, so version 2 drops the retired numeric
-	 * principal columns and their indexes explicitly, once per site.
-	 *
-	 * @param string $table_name Prefixed pending-actions table name.
-	 * @throws \RuntimeException When an index or column drop fails.
-	 */
-	private static function maybe_migrate_schema( string $table_name ): void {
-		if ( (int) get_option( self::SCHEMA_VERSION_OPTION, 0 ) >= self::SCHEMA_VERSION ) {
-			return;
-		}
-
-		self::drop_numeric_principal_columns( $table_name );
-		update_option( self::SCHEMA_VERSION_OPTION, self::SCHEMA_VERSION, true );
-	}
-
-	/**
-	 * Drop the retired numeric principal columns and indexes when present.
-	 *
-	 * @param string $table_name Prefixed pending-actions table name.
-	 * @throws \RuntimeException When an index or column drop fails.
-	 */
-	private static function drop_numeric_principal_columns( string $table_name ): void {
-		global $wpdb;
-
-		if ( ! \DataMachine\Core\Database\BaseRepository::database_table_exists( $table_name, $wpdb ) ) {
-			return;
-		}
-
-		$column_rows = $wpdb->get_results( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table_name ), ARRAY_A );
-		if ( ! is_array( $column_rows ) || ! empty( $wpdb->last_error ) ) {
-			throw new \RuntimeException( sprintf( 'Failed to inspect columns on %s: %s', esc_html( $table_name ), esc_html( (string) $wpdb->last_error ) ) );
-		}
-		$columns = array_map( static fn( array $row ): string => (string) ( $row['Field'] ?? $row['field'] ?? '' ), $column_rows );
-
-		foreach ( self::MIGRATION_DROPPED_PRINCIPAL_COLUMNS as $column ) {
-			\DataMachine\Core\Database\BaseRepository::drop_index( $table_name, $column, $wpdb );
-
-			if ( ! in_array( $column, $columns, true ) ) {
-				continue;
-			}
-
-			if ( false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN %i', $table_name, $column ) ) ) {
-				throw new \RuntimeException( sprintf( 'Failed to drop column %s: %s', esc_html( $column ), esc_html( (string) $wpdb->last_error ) ) );
-			}
-		}
 	}
 
 	/**
@@ -307,11 +241,11 @@ class PendingActionStore {
 			'preview_data'        => self::encode_json( $payload['preview_data'] ?? array() ),
 			'apply_input'         => self::encode_json( $payload['apply_input'] ?? array() ),
 			'agent'               => self::nullable_string( $payload['agent'] ?? null ),
-			'workspace_type'      => self::nullable_string( $payload['workspace']['workspace_type'] ?? null ),
-			'workspace_id'        => self::nullable_string( $payload['workspace']['workspace_id'] ?? null ),
+			'workspace_type'      => self::nullable_string( $payload['workspace']['workspace_type'] ),
+			'workspace_id'        => self::nullable_string( $payload['workspace']['workspace_id'] ),
 			'creator'             => self::nullable_string( $payload['creator'] ?? null ),
-			'context'             => self::encode_json( $payload['context'] ?? array() ),
-			'metadata'            => self::encode_json( $payload['metadata'] ?? array() ),
+			'context'             => self::encode_json( $payload['context'] ),
+			'metadata'            => self::encode_json( $payload['metadata'] ),
 			'status'              => WP_Agent_Pending_Action_Status::PENDING,
 			'created_at'          => gmdate( 'Y-m-d H:i:s', $created_at ),
 			'expires_at'          => $expires_at > 0 ? gmdate( 'Y-m-d H:i:s', $expires_at ) : null,
@@ -379,12 +313,7 @@ class PendingActionStore {
 			}
 		}
 
-		$payload = self::row_to_payload( $row );
-		if ( ! is_array( $payload ) ) {
-			return null;
-		}
-
-		return $payload;
+		return self::row_to_payload( $row );
 	}
 
 	/**
