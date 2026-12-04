@@ -670,6 +670,9 @@ class MemoryCommand extends BaseCommand {
 	 * [--agent=<slug>]
 	 * : Agent slug or numeric ID. Defaults to the effective context.
 	 *
+	 * [--with-content]
+	 * : Include each file's content, as `memory read` returns it.
+	 *
 	 * [--format=<format>]
 	 * : Output format.
 	 * ---
@@ -683,6 +686,9 @@ class MemoryCommand extends BaseCommand {
 	 *
 	 * ## EXAMPLES
 	 *
+	 *     # List injectable files with their content in one call
+	 *     wp datamachine memory injectable-files --with-content --format=json
+	 *
 	 *     # List injectable files for an agent as JSON
 	 *     wp datamachine memory injectable-files --agent=content-agent --format=json
 	 *
@@ -695,7 +701,12 @@ class MemoryCommand extends BaseCommand {
 	 * @param array $assoc_args Associative arguments.
 	 */
 	public function injectable_files( array $args, array $assoc_args ): void {
-		$result = AbilityRunner::execute( 'datamachine/list-injectable-memory-files', $this->resolveMemoryScoping( $assoc_args ) );
+		$with_content = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'with-content', false );
+		$input        = $this->resolveMemoryScoping( $assoc_args );
+		if ( $with_content ) {
+			$input['include_content'] = true;
+		}
+		$result = AbilityRunner::execute( 'datamachine/list-injectable-memory-files', $input );
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
@@ -713,7 +724,11 @@ class MemoryCommand extends BaseCommand {
 			return;
 		}
 
-		WP_CLI\Utils\format_items( $format, $files, array( 'filename', 'layer', 'priority', 'path' ) );
+		$fields = array( 'filename', 'layer', 'priority', 'path' );
+		if ( $with_content ) {
+			$fields[] = 'content';
+		}
+		WP_CLI\Utils\format_items( $format, $files, $fields );
 	}
 
 	// =========================================================================
