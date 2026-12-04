@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.108.2] - 2026-12-04
+
+### Changed
+- load classes only through each plugin's Composer autoloader
+
+### Fixed
+- one schemaText() helper for schema.org Text-or-Thing values
+
 ## [0.108.1] - 2026-12-03
 
 ### Fixed
