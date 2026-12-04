@@ -195,7 +195,7 @@ Upgrade planning groups artifacts into deterministic buckets:
 - `warnings`: missing local artifacts and installed artifacts absent from the target bundle.
 - `no_op`: current artifact already matches the target.
 
-`install` creates new package-backed agents. `upgrade` applies clean updates and stages review-required changes through `AgentBundleUpgradePendingAction` with kind `bundle_upgrade`. `diff` runs the same planner without mutation. Applying a bundle PendingAction only applies explicitly approved artifact keys; unapproved entries are skipped, and consumers write storage through the registered artifact handlers or the `datamachine_bundle_upgrade_apply_artifact` filter.
+`install` creates new package-backed agents. `upgrade` applies clean updates and stages review-required changes through `AgentBundleUpgradePendingAction` with kind `bundle_upgrade`. `diff` runs the same planner without mutation. Applying a bundle PendingAction only applies explicitly approved artifact keys; unapproved entries are skipped, and consumers write storage through the registered artifact handlers or the `datamachine_agent_bundle_apply_artifact` filter.
 
 Schedule and queue policy is intentionally conservative:
 

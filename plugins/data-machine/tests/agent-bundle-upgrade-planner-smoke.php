@@ -529,13 +529,13 @@ assert_upgrade_plan_equals( 'preview carries approval count', 1, $staged_pending
 echo "\n[4] Resolve applies approved artifacts only\n";
 $applied_keys = array();
 add_filter(
-	'datamachine_bundle_upgrade_apply_artifact',
+	'datamachine_agent_bundle_apply_artifact',
 	static function ( $result, array $artifact ) use ( &$applied_keys ) {
 		$key            = sanitize_key( (string) $artifact['artifact_type'] ) . ':' . (string) $artifact['artifact_id'];
 		$applied_keys[] = $key;
 		return array( 'applied' => $key );
 	},
-	10,
+	5,
 	2
 );
 

@@ -71,7 +71,6 @@ fetch('/wp-json/wp-abilities/v1/abilities/datamachine/get-pipelines/run', {
 Some routes are intentionally public at the WordPress REST layer and authenticate inside the callback:
 
 - `/trigger/{flow_id}` validates per-flow bearer tokens or HMAC signatures before executing the flow.
-- `/agent-ping/*` validates `Authorization: Bearer <token>` against the configured callback token.
 - Agent bearer tokens populate `PermissionHelper` agent context for ability execution such as `datamachine/get-agent` with `me: true`.
 
 ## Permission Model

@@ -63,7 +63,7 @@ final class AgentBundleUpgradePendingAction {
 	 * Apply only explicitly-approved artifact changes.
 	 *
 	 * Consumers provide the actual storage writer through the
-	 * `datamachine_bundle_upgrade_apply_artifact` filter.
+	 * `datamachine_agent_bundle_apply_artifact` filter.
 	 *
 	 * @param array<string,mixed> $apply_input Stored PendingAction apply input.
 	 * @return array<string,mixed>

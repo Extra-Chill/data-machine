@@ -87,8 +87,8 @@ final class AgentBundleAdoptionStateStore implements \WP_Agent_Package_Artifact_
 
 		$config['datamachine_bundle']['bundle_slug']      = (string) ( $this->bundle['bundle_slug'] ?? $config['datamachine_bundle']['bundle_slug'] ?? '' );
 		$config['datamachine_bundle']['bundle_version']   = (string) ( $this->bundle['bundle_version'] ?? $config['datamachine_bundle']['bundle_version'] ?? '' );
-		$config['datamachine_bundle']['template_slug']    = (string) ( $this->bundle['template_slug'] ?? $config['datamachine_bundle']['template_slug'] ?? $config['datamachine_bundle']['bundle_slug'] ?? '' );
-		$config['datamachine_bundle']['template_version'] = (string) ( $this->bundle['template_version'] ?? $config['datamachine_bundle']['template_version'] ?? $config['datamachine_bundle']['bundle_version'] ?? '' );
+		$config['datamachine_bundle']['template_slug']    = (string) ( $this->bundle['template_slug'] ?? $config['datamachine_bundle']['template_slug'] ?? '' );
+		$config['datamachine_bundle']['template_version'] = (string) ( $this->bundle['template_version'] ?? $config['datamachine_bundle']['template_version'] ?? '' );
 		$config['datamachine_bundle']['source_ref']       = (string) ( $this->bundle['source_ref'] ?? $config['datamachine_bundle']['source_ref'] ?? '' );
 		$config['datamachine_bundle']['source_revision']  = (string) ( $this->bundle['source_revision'] ?? $config['datamachine_bundle']['source_revision'] ?? '' );
 

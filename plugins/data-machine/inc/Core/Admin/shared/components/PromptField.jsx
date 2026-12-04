@@ -3,7 +3,7 @@
  *
  * Reusable textarea field with auto-save (debounced), saving indicator,
  * and error handling. Works for AI system prompts, flow step user messages,
- * Agent Ping prompts, and any editable text field.
+ * system task prompts, and any editable text field.
  *
  * @since 0.42.0
  */

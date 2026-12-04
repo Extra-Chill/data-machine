@@ -369,7 +369,7 @@ class SystemAbilities {
 	}
 
 	/**
-	 * Report rows that still execute through legacy agent-less ownership paths.
+	 * Report pipelines and flows that have no owning agent assigned.
 	 *
 	 * @param array $options Optional check options.
 	 * @return array Ownership diagnostic results.
@@ -734,9 +734,9 @@ class SystemAbilities {
 	 */
 	private static function validateRunTaskParams( string $task_type, array $meta, array $params ): array|\WP_Error {
 		$schema          = is_array( $meta['params_schema'] ?? null ) ? $meta['params_schema'] : array();
-		$accepted_params = self::stringList( $schema['accepted'] ?? $schema['accepted_params'] ?? array() );
-		$required_params = self::stringList( $schema['required'] ?? $schema['required_params'] ?? array() );
-		$scope_params    = self::stringList( $schema['scope'] ?? $schema['scope_params'] ?? array() );
+		$accepted_params = self::stringList( $schema['accepted'] ?? array() );
+		$required_params = self::stringList( $schema['required'] ?? array() );
+		$scope_params    = self::stringList( $schema['scope'] ?? array() );
 
 		$core_params = array( 'dry_run', 'apply', 'mode' );
 		if ( ! empty( $accepted_params ) ) {

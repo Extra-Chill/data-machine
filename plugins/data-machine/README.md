@@ -14,7 +14,7 @@ Data Machine turns a WordPress site into an agent runtime — persistent identit
 - **Abilities API** — Typed, permissioned functions that agents and extensions call (`datamachine/upload-media`, `datamachine/validate-media`, etc.)
 - **Agent memory** — Layered markdown files (SOUL.md + MEMORY.md in agent layer, USER.md in user layer) injected into every AI context
 - **Multi-agent** — Multiple agents with scoped pipelines, flows, jobs, and filesystem directories
-- **Self-scheduling** — Agents schedule their own recurring tasks using flows, prompt queues, and Agent Pings
+- **Self-scheduling** — Agents schedule their own recurring tasks using flows, prompt queues, and agent calls
 
 Data Machine builds on [Agents API](https://github.com/Automattic/agents-api) for generic agent runtime contracts and durable agent primitives. Data Machine owns the WordPress automation product layer: pipelines, flows, jobs, handlers, tools, abilities, memory files, system tasks, request assembly, and admin/CLI surfaces.
 
@@ -146,11 +146,10 @@ Pipelines are built from **step types**. Some use pluggable **handlers** — int
 | Step Type | Description |
 |-----------|-------------|
 | **AI** | Process content with the configured AI provider |
-| **Agent Ping** | Outbound webhook to trigger external agents |
 | **Webhook Gate** | Pause pipeline until an external webhook callback fires |
 | **System Task** | Background tasks (alt text, image generation, daily memory, etc.) |
 
-Agent Ping is outbound-only. It hands context to another agent or system and supports confirmation/callback REST routes; inbound starts use flow webhooks or API surfaces.
+Outbound agent notification uses the `datamachine/agent-call` ability and `AgentCallTask` system task. Inbound starts use flow webhooks or API surfaces.
 
 ## Media Primitives
 
@@ -193,14 +192,14 @@ Tasks support undo via the Job Undo system (revision-based rollback for post con
 ## Self-Scheduling
 
 ```
-Agent queues task → Flow runs → Agent Ping fires →
+Agent queues task → Flow runs → Agent Call fires →
 Agent executes → Agent queues next task → Loop continues
 ```
 
 - **Flows** run on schedules — daily, hourly, or cron expressions
-- **Prompt queues** — AI and Agent Ping steps pop tasks from persistent queues
+- **Prompt queues** — AI and system task steps pop tasks from persistent queues
 - **Webhook triggers** — `POST /datamachine/v1/trigger/{flow_id}` with Bearer token auth
-- **Agent Ping** — Outbound webhook with context for receiving agents
+- **Agent Call** — Outbound webhook with context for receiving agents
 
 ## WP-CLI
 
@@ -250,7 +249,6 @@ Full REST API under `datamachine/v1`:
 - `GET|POST|DELETE /logs` — Log search, metadata, and cleanup
 - `GET|POST|DELETE /files`, `/files/agent`, `/files/agent/daily/...` — Flow files, memory files, daily memory artifacts
 - `GET|POST|PATCH|DELETE /agents...` — Agent CRUD, current agent, access, tokens
-- `POST /agent-ping/confirm`, `POST /agent-ping/callback/{callback_id}` — Agent Ping confirmation/callbacks
 - `GET /handlers`, `/step-types`, `/providers`, `/tools`, `/settings`, `/system/*` — Discovery and settings
 - `GET|POST /auth/*`, `/email/*`, `/links/*`; `DELETE /processed-items` — Supporting product surfaces
 - `GET|POST /actions/resolve-by-token` — Signed approve/reject links for pending actions (inspection and resolution run through the `datamachine/*-pending-action*` and `agents/resolve-pending-action` abilities)

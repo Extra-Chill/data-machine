@@ -95,14 +95,5 @@ function import_datamachine_agent_package_artifact( \WP_Agent_Package_Artifact $
 	$agent  = is_array( $context['agent'] ?? null ) ? $context['agent'] : array();
 	$result = AgentBundleArtifactExtensions::apply_artifact( $bundle_artifact, $agent, $context );
 
-	/**
-	 * Back-compat apply seam for existing bundle artifact materializers.
-	 *
-	 * @param mixed               $result Current result.
-	 * @param array<string,mixed> $bundle_artifact Bundle artifact envelope.
-	 * @param array<string,mixed> $context Full adoption context.
-	 */
-	$result = apply_filters( 'datamachine_bundle_upgrade_apply_artifact', $result, $bundle_artifact, $context );
-
 	return ( null === $result || is_wp_error( $result ) ) ? false : $result;
 }

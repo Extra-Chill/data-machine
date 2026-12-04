@@ -39,7 +39,7 @@ While humans use Data Machine to automate content workflows, AI agents can use i
 
 - **Prompt Queue as Project Memory**: Queue items persist across sessions, storing project context that survives context window limits. Your multi-week project becomes a series of queued prompts.
 
-- **Agent calls for continuity**: The `datamachine/agent-call` ability and `AgentCallTask` provide outbound agent notification. Inbound callbacks use the Agent Ping REST controller; pipeline waiting uses the separate `webhook_gate` step type.
+- **Agent calls for continuity**: The `datamachine/agent-call` ability and `AgentCallTask` provide outbound agent notification. Inbound starts use flow webhook triggers; pipeline waiting uses the separate `webhook_gate` step type.
 
 - **Phased Execution**: Complex projects execute in stages over days or weeks. Each stage completes, pings the agent, and the agent queues the next stage.
 

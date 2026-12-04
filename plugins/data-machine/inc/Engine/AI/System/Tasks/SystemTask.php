@@ -152,9 +152,9 @@ abstract class SystemTask {
 	/**
 	 * Run a system-task AI conversation through Data Machine's conversation loop.
 	 *
-	 * System tasks historically used one-shot RequestBuilder calls. Tasks that
-	 * need bounded iteration, completion policies, transcript events, or runtime
-	 * loop diagnostics should use this helper instead of open-coding retries.
+	 * Tasks that need bounded iteration, completion policies, transcript events,
+	 * or runtime loop diagnostics should use this helper instead of open-coding
+	 * retries.
 	 *
 	 * @param array                                     $messages          Initial canonical message envelopes.
 	 * @param string                                    $provider          AI provider identifier.
@@ -204,7 +204,7 @@ abstract class SystemTask {
 	 *     'scope'    => array( 'post_id' ),
 	 * )
 	 *
-	 * @return array{label: string, description: string, setting_key: ?string, default_enabled: bool, trigger?: string, trigger_type?: string, supports_run?: bool, mutates?: bool, supports_dry_run?: bool, requires_scope?: bool, params_schema?: array{accepted?: array<int, string>, accepted_params?: array<int, string>, required?: array<int, string>, required_params?: array<int, string>, scope?: array<int, string>, scope_params?: array<int, string>}}
+	 * @return array{label: string, description: string, setting_key: ?string, default_enabled: bool, trigger?: string, trigger_type?: string, supports_run?: bool, mutates?: bool, supports_dry_run?: bool, requires_scope?: bool, params_schema?: array{accepted?: array<int, string>, required?: array<int, string>, scope?: array<int, string>}}
 	 * @since 0.32.0
 	 */
 	public static function getTaskMeta(): array {
@@ -645,8 +645,7 @@ abstract class SystemTask {
 	 * @since 0.72.0 Reads effects from child step jobs instead of self.
 	 */
 	public function undo( int $jobId, array $engineData ): array {
-		// First try effects from the job itself (backward compat for
-		// jobs that completed before the migration).
+		// Tasks that record effects on their own job are undone from there.
 		$effects = is_array( $engineData['effects'] ?? null ) ? $engineData['effects'] : array();
 
 		// If no self-effects, gather from child step jobs.

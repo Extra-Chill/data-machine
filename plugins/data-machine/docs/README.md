@@ -78,9 +78,9 @@ Core should expose behavior through abilities, hooks, REST, CLI, handlers, and b
 
 ### API Reference
 - **API Overview**: Canonical REST route inventory sourced from `inc/Api` registrations ([api/index.md](api/index.md)).
-- **Endpoints**: Agents, Agent Ping, Analytics, Auth, Email, Execute, Files, Flows, Internal Links, Jobs, Logs, Pipelines, Settings, System, and other REST resources.
+- **Endpoints**: Agents, Analytics, Auth, Email, Execute, Files, Flows, Internal Links, Jobs, Logs, Pipelines, Settings, System, and other REST resources.
 - **Workflow Endpoints**: Execute, flows, queues, webhooks, jobs, logs, and processed items.
-- **Agent Endpoints**: Agents, access, tokens, memory files, daily memory, Agent Ping callbacks, and pending-action resolution.
+- **Agent Endpoints**: Agents, access, tokens, memory files, daily memory, and pending-action resolution.
 - **Discovery/Settings Endpoints**: Handlers, step types, providers, tools, settings, system tasks, auth, and users.
 
 ### Development
@@ -120,7 +120,6 @@ docs/
 │   ├── index.md                       # Complete API overview and common patterns
 │   └── endpoints/                     # Individual REST endpoint documentation
 │       ├── agents.md                  # Agent CRUD, access grants, and tokens
-│       ├── agent-ping.md              # Bearer-token ping callback routes
 │       ├── email.md                   # Email send/fetch/mailbox routes
 │       ├── internal-links.md          # Link audit and diagnostics routes
 │       └── errors.md                  # Error handling reference

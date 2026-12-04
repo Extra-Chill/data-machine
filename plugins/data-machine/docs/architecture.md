@@ -57,7 +57,7 @@ The engine normally processes one primary item per child job. A fetch step may p
 | `webhook_gate` | Park a job until an inbound webhook resumes it | No |
 | `system_task` | Run a registered system task inline | No |
 
-Step constructors register definitions through `StepTypeRegistrationTrait`; `StepTypeAbilities` is the current read and validation surface. Core handlers are loaded explicitly by `RuntimeServiceProvider::register_handlers()`. Extensions can add step types, handlers, tools, directives, authentication providers, and other documented registrations. Outbound agent calls use an ability or system task, and `Api\AgentPing` owns inbound callback routes.
+Step constructors register definitions through `StepTypeRegistrationTrait`; `StepTypeAbilities` is the current read and validation surface. Core handlers are loaded explicitly by `RuntimeServiceProvider::register_handlers()`. Extensions can add step types, handlers, tools, directives, authentication providers, and other documented registrations. Outbound agent calls use the `datamachine/agent-call` ability or `AgentCallTask`; inbound starts use flow webhook triggers.
 
 ### Persistence
 

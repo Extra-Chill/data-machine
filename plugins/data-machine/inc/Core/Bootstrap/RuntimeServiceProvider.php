@@ -81,7 +81,6 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Tools\Global\ConsultAgent();
 
 		\DataMachine\Api\WebhookTrigger::register();
-		\DataMachine\Api\AgentPing::register();
 		\DataMachine\Api\FlowFiles::register();
 
 		new \DataMachine\Core\Auth\AgentAuthMiddleware();

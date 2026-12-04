@@ -2,7 +2,7 @@
  * Queueable Prompt Field Component.
  *
  * Shared prompt field with queue integration for any step type
- * that supports prompt queues (AI steps, Agent Ping, etc.).
+ * that supports prompt queues (AI steps, system tasks, etc.).
  */
 
 /**

@@ -242,7 +242,7 @@ class DataMachineToolRuntimeRules {
 			$type = $this->sanitizeRuleType( $rule['type'] ?? '' );
 			if ( 'require_prior_tool' === $type ) {
 				$before_tool                   = $this->sanitizeToolName( $rule['before_tool'] ?? '' );
-				$require_prior_tool            = $this->sanitizeToolList( $rule['require_prior_tool'] ?? $rule['require_prior_tools'] ?? array() );
+				$require_prior_tool            = $this->sanitizeToolList( $rule['require_prior_tool'] ?? array() );
 				$require_prior_tool_parameters = $this->sanitizeToolParameterConditions( $rule['require_prior_tool_parameters'] ?? array(), $require_prior_tool );
 				if ( '' === $before_tool || empty( $require_prior_tool ) ) {
 					continue;
@@ -260,8 +260,8 @@ class DataMachineToolRuntimeRules {
 
 			if ( 'block_until_tool' === $type ) {
 				$after_tool    = $this->sanitizeToolName( $rule['after_tool'] ?? '' );
-				$blocked_tools = $this->sanitizeToolList( $rule['blocked_tools'] ?? $rule['blocked_tool_names'] ?? array() );
-				$until_one_of  = $this->sanitizeToolList( $rule['until_one_of'] ?? $rule['then_require_one_of'] ?? array() );
+				$blocked_tools = $this->sanitizeToolList( $rule['blocked_tools'] ?? array() );
+				$until_one_of  = $this->sanitizeToolList( $rule['until_one_of'] ?? array() );
 				if ( '' === $after_tool || empty( $blocked_tools ) || empty( $until_one_of ) ) {
 					continue;
 				}
@@ -277,7 +277,7 @@ class DataMachineToolRuntimeRules {
 			}
 
 			$after_tool          = $this->sanitizeToolName( $rule['after_tool'] ?? '' );
-			$limited_tools       = $this->sanitizeToolList( $rule['limited_tools'] ?? $rule['limited_tool_names'] ?? array() );
+			$limited_tools       = $this->sanitizeToolList( $rule['limited_tools'] ?? array() );
 			$then_require_one_of = $this->sanitizeToolList( $rule['then_require_one_of'] ?? array() );
 			$max_calls           = max( 0, (int) ( $rule['max_calls'] ?? 0 ) );
 
