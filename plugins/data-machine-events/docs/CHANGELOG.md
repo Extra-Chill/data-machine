@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.110.2] - 2026-12-04
+
+### Fixed
+- update-event exposes all updatable fields with ignored-field warnings; self-scoped memory writes resolve the agent
+
 ## [0.110.1] - 2026-12-04
 
 ### Fixed
