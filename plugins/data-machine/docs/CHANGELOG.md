@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.226.2] - 2026-12-04
+
+### Fixed
+- state facts, not WP-CLI commands, in SITE.md
+
 ## [0.226.1] - 2026-12-04
 
 ### Fixed
