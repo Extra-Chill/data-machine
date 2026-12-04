@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.109.0] - 2026-12-04
+
+### Changed
+- remove 8 unconsumed hooks from business, events and socials
+
 ## [0.108.2] - 2026-12-04
 
 ### Changed
