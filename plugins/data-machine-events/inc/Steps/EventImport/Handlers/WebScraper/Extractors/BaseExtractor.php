@@ -140,20 +140,39 @@ abstract class BaseExtractor implements ExtractorInterface {
 	}
 
 	/**
-	 * Reduce a schema.org Text-or-Thing value to its text.
+	 * Reduce a schema.org Text-or-Thing value to trimmed text.
 	 *
-	 * Fields such as `addressCountry` and `addressRegion` may be plain text or
-	 * a Thing (`{"@type":"Country","name":"US"}`); a Thing yields its `name`.
+	 * A Thing yields its name and a list its first usable text. Unnamed text
+	 * wrappers can supply @value, value, or text. Numeric values (such as
+	 * offer prices) are kept as text.
 	 *
-	 * @param mixed $value schema.org property value.
+	 * @param mixed $value Schema.org property value.
+	 * @param int   $depth Internal recursion guard.
 	 * @return string Text value, or '' when none.
 	 */
-	public static function schemaText( $value ): string {
-		if ( is_array( $value ) ) {
-			$value = $value['name'] ?? '';
+	public static function schemaText( $value, int $depth = 0 ): string {
+		if ( is_scalar( $value ) && ! is_bool( $value ) ) {
+			return trim( (string) $value );
+		}
+		if ( ! is_array( $value ) || $depth > 4 ) {
+			return '';
+		}
+		if ( ! array_is_list( $value ) ) {
+			if ( isset( $value['@type'] ) && ! isset( $value['@value'] ) ) {
+				return self::schemaText( $value['name'] ?? null, $depth + 1 );
+			}
+
+			$value = array( $value['name'] ?? null, $value['@value'] ?? null, $value['value'] ?? null, $value['text'] ?? null );
 		}
 
-		return is_scalar( $value ) ? trim( (string) $value ) : '';
+		foreach ( $value as $item ) {
+			$text = self::schemaText( $item, $depth + 1 );
+			if ( '' !== $text ) {
+				return $text;
+			}
+		}
+
+		return '';
 	}
 
 	/**

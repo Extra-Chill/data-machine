@@ -253,8 +253,8 @@ class JsonLdExtractor extends BaseExtractor {
 	 */
 	private function parseEvent( array $event_data ): ?array {
 		$event = array(
-			'title'       => html_entity_decode( (string) ( $event_data['name'] ?? '' ) ),
-			'description' => $event_data['description'] ?? '',
+			'title'       => html_entity_decode( self::schemaText( $event_data['name'] ?? '' ) ),
+			'description' => self::schemaText( $event_data['description'] ?? '' ),
 		);
 
 		// Keep event-level identity separate from offers and venue URLs.
@@ -304,21 +304,11 @@ class JsonLdExtractor extends BaseExtractor {
 	 */
 	private function parsePerformerAndOrganizer( array &$event, array $event_data ): void {
 		if ( ! empty( $event_data['performer'] ) ) {
-			$performer = $event_data['performer'];
-			if ( is_array( $performer ) ) {
-				$event['performer'] = $performer['name'] ?? $performer[0]['name'] ?? '';
-			} else {
-				$event['performer'] = $performer;
-			}
+			$event['performer'] = self::schemaText( $event_data['performer'] );
 		}
 
 		if ( ! empty( $event_data['organizer'] ) ) {
-			$organizer = $event_data['organizer'];
-			if ( is_array( $organizer ) ) {
-				$event['organizer'] = $organizer['name'] ?? $organizer[0]['name'] ?? '';
-			} else {
-				$event['organizer'] = $organizer;
-			}
+			$event['organizer'] = self::schemaText( $event_data['organizer'] );
 		}
 	}
 
@@ -330,39 +320,68 @@ class JsonLdExtractor extends BaseExtractor {
 			return;
 		}
 
-		$location       = $event_data['location'];
-		$event['venue'] = html_entity_decode( (string) ( $location['name'] ?? '' ) );
+		$location = $event_data['location'];
+		// `location` may be a list of Places (or a VirtualLocation first).
+		if ( array_is_list( $location ) ) {
+			$location = $this->firstPlace( $location );
+		}
+		if ( empty( $location ) ) {
+			return;
+		}
 
-		if ( ! empty( $location['address'] ) && is_array( $location['address'] ) ) {
-			$address               = $location['address'];
+		$event['venue'] = html_entity_decode( self::schemaText( $location['name'] ?? '' ) );
+
+		$address = $location['address'] ?? null;
+		if ( is_array( $address ) && array_is_list( $address ) ) {
+			$address = $address[0] ?? null;
+		}
+		if ( is_array( $address ) ) {
 			$event['venueAddress'] = self::schemaText( $address['streetAddress'] ?? '' );
 			$event['venueCity']    = self::schemaText( $address['addressLocality'] ?? '' );
 			$event['venueState']   = self::schemaText( $address['addressRegion'] ?? '' );
 			$event['venueZip']     = self::schemaText( $address['postalCode'] ?? '' );
 			$event['venueCountry'] = self::schemaText( $address['addressCountry'] ?? '' );
+		} elseif ( is_string( $address ) ) {
+			$event['venueAddress'] = self::schemaText( $address );
 		}
 
-		if ( ! empty( $event['venueAddress'] ) && is_string( $event['venueAddress'] ) ) {
-			$event['venueAddress'] = html_entity_decode( $event['venueAddress'] );
-		}
-		if ( ! empty( $event['venueCity'] ) && is_string( $event['venueCity'] ) ) {
-			$event['venueCity'] = html_entity_decode( $event['venueCity'] );
-		}
-		if ( ! empty( $event['venueState'] ) && is_string( $event['venueState'] ) ) {
-			$event['venueState'] = html_entity_decode( $event['venueState'] );
-		}
-
-		$event['venuePhone']   = $location['telephone'] ?? '';
-		$event['venueWebsite'] = $location['url'] ?? '';
-
-		if ( ! empty( $location['geo'] ) && is_array( $location['geo'] ) ) {
-			$geo = $location['geo'];
-			$lat = $geo['latitude'] ?? '';
-			$lng = $geo['longitude'] ?? '';
-			if ( $lat && $lng ) {
-				$event['venueCoordinates'] = $lat . ',' . $lng;
+		foreach ( array( 'venueAddress', 'venueCity', 'venueState' ) as $field ) {
+			if ( ! empty( $event[ $field ] ) ) {
+				$event[ $field ] = html_entity_decode( $event[ $field ] );
 			}
 		}
+
+		$event['venuePhone']   = self::schemaText( $location['telephone'] ?? '' );
+		$event['venueWebsite'] = self::schemaText( $location['url'] ?? '' );
+
+		$geo = is_array( $location['geo'] ?? null ) ? $location['geo'] : $location;
+		$lat = self::schemaText( $geo['latitude'] ?? '' );
+		$lng = self::schemaText( $geo['longitude'] ?? '' );
+		if ( '' !== $lat && '' !== $lng ) {
+			$event['venueCoordinates'] = $lat . ',' . $lng;
+		}
+	}
+
+	/**
+	 * First physical Place in a list of locations.
+	 *
+	 * @param array $locations Location nodes.
+	 * @return array Place node, or [] when none.
+	 */
+	private function firstPlace( array $locations ): array {
+		$fallback = array();
+		foreach ( $locations as $candidate ) {
+			if ( ! is_array( $candidate ) ) {
+				continue;
+			}
+			if ( 'VirtualLocation' !== ( $candidate['@type'] ?? '' ) ) {
+				return $candidate;
+			}
+			if ( empty( $fallback ) ) {
+				$fallback = $candidate;
+			}
+		}
+		return $fallback;
 	}
 
 	/**
@@ -382,10 +401,10 @@ class JsonLdExtractor extends BaseExtractor {
 			$offers = array();
 		}
 
-		$event['price'] = $offers['price'] ?? '';
+		$event['price'] = self::schemaText( $offers['price'] ?? '' );
 
 		// Ticket URL: check offers.url first, then fall back to event-level url (Eventbrite pattern).
-		$event['ticketUrl'] = $offers['url'] ?? $event_data['url'] ?? '';
+		$event['ticketUrl'] = self::schemaText( $offers['url'] ?? $event_data['url'] ?? '' );
 	}
 
 	/**
@@ -396,17 +415,15 @@ class JsonLdExtractor extends BaseExtractor {
 			return;
 		}
 
-		$image = $event_data['image'];
-		if ( is_array( $image ) ) {
-			// Image can be a list of URL strings OR a list of ImageObject nodes.
-			$first = $image[0] ?? '';
-			if ( is_array( $first ) ) {
-				$event['imageUrl'] = $first['url'] ?? $first['contentUrl'] ?? '';
-			} else {
-				$event['imageUrl'] = $first;
+		$image  = $event_data['image'];
+		$images = is_array( $image ) && array_is_list( $image ) ? $image : array( $image );
+		foreach ( $images as $candidate ) {
+			$url = self::schemaText( is_array( $candidate ) ? ( $candidate['url'] ?? $candidate['contentUrl'] ?? '' ) : $candidate );
+			if ( '' !== $url ) {
+				$event['imageUrl'] = $url;
+				return;
 			}
-		} else {
-			$event['imageUrl'] = $image;
 		}
+		$event['imageUrl'] = '';
 	}
 }
