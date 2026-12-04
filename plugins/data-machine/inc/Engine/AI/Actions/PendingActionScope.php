@@ -48,11 +48,11 @@ final class PendingActionScope {
 			return false;
 		}
 
-		if ( ! $delegated_resolution && isset( $scope['created_by'] ) && ! self::owner_matches( $payload, $scope ) ) {
+		if ( ! $delegated_resolution && ! empty( $scope['creator'] ) && (string) ( $payload['creator'] ?? '' ) !== (string) $scope['creator'] ) {
 			return false;
 		}
 
-		if ( ! $delegated_resolution && ( isset( $scope['agent_id'] ) || isset( $scope['agent'] ) ) && ! self::agent_matches( $payload, $scope ) ) {
+		if ( ! $delegated_resolution && ! empty( $scope['agent'] ) && (string) ( $payload['agent'] ?? '' ) !== (string) $scope['agent'] ) {
 			return false;
 		}
 
@@ -85,8 +85,6 @@ final class PendingActionScope {
 			'workspace'   => $action['workspace'] ?? null,
 			'agent'       => $action['agent'] ?? null,
 			'creator'     => $action['creator'] ?? null,
-			'agent_id'    => $datamachine['agent_id'] ?? null,
-			'created_by'  => $datamachine['created_by'] ?? null,
 			'context'     => isset( $datamachine['context'] ) && is_array( $datamachine['context'] ) ? $datamachine['context'] : array(),
 			'metadata'    => $metadata,
 		);
@@ -116,16 +114,14 @@ final class PendingActionScope {
 			'context'        => self::session_context_from_input( $input ),
 		);
 
-		$acting_user_id = PermissionHelper::acting_user_id();
-		if ( $acting_user_id > 0 ) {
-			$scope['created_by'] = $acting_user_id;
-			$scope['creator']    = 'user:' . $acting_user_id;
+		$creator = PendingActionStore::user_principal( PermissionHelper::acting_user_id() );
+		if ( null !== $creator ) {
+			$scope['creator'] = $creator;
 		}
 
-		$acting_agent_id = PermissionHelper::get_acting_agent_id();
-		if ( null !== $acting_agent_id && $acting_agent_id > 0 ) {
-			$scope['agent_id'] = $acting_agent_id;
-			$scope['agent']    = 'agent:' . $acting_agent_id;
+		$agent = PendingActionStore::agent_principal( (int) PermissionHelper::get_acting_agent_id() );
+		if ( null !== $agent ) {
+			$scope['agent'] = $agent;
 		} else {
 			$principal = PermissionHelper::get_execution_principal();
 			if ( null !== $principal && '' !== trim( (string) $principal->effective_agent_id ) ) {
@@ -158,17 +154,14 @@ final class PendingActionScope {
 			}
 		}
 
-		if ( ! empty( $scope['created_by'] ) ) {
-			unset( $filters['created_by'], $filters['creator'] );
-			$filters['owner_user_id'] = (int) $scope['created_by'];
+		if ( ! empty( $scope['creator'] ) ) {
+			unset( $filters['creator'] );
+			$filters['owner'] = (string) $scope['creator'];
 		}
 
-		if ( ! empty( $scope['agent_id'] ) || ! empty( $scope['agent'] ) ) {
-			unset( $filters['agent_id'], $filters['agent'] );
-			$filters['agent_scope'] = array(
-				'agent_id' => $scope['agent_id'] ?? null,
-				'agent'    => $scope['agent'] ?? null,
-			);
+		if ( ! empty( $scope['agent'] ) ) {
+			unset( $filters['agent'] );
+			$filters['agent_scope'] = (string) $scope['agent'];
 		}
 
 		if ( ! empty( $scope['context'] ) && is_array( $scope['context'] ) ) {
@@ -257,59 +250,5 @@ final class PendingActionScope {
 		$workspace = isset( $payload['workspace'] ) && is_array( $payload['workspace'] ) ? $payload['workspace'] : array();
 		return (string) ( $workspace['workspace_type'] ?? '' ) === (string) $scope['workspace_type']
 			&& (string) ( $workspace['workspace_id'] ?? '' ) === (string) $scope['workspace_id'];
-	}
-
-	/**
-	 * Return payload creator identifier.
-	 *
-	 * @param array<string,mixed> $payload Stored pending-action payload.
-	 */
-	private static function payload_creator( array $payload ): string {
-		if ( ! empty( $payload['creator'] ) ) {
-			return (string) $payload['creator'];
-		}
-
-		return ! empty( $payload['created_by'] ) ? 'user:' . (int) $payload['created_by'] : '';
-	}
-
-	/**
-	 * Check owner scope against numeric and canonical owner fields.
-	 *
-	 * @param array<string,mixed> $payload Stored pending-action payload.
-	 * @param array<string,mixed> $scope   Caller scope.
-	 */
-	private static function owner_matches( array $payload, array $scope ): bool {
-		$created_by = isset( $scope['created_by'] ) ? (int) $scope['created_by'] : 0;
-		$creator    = isset( $scope['creator'] ) ? (string) $scope['creator'] : ( $created_by > 0 ? 'user:' . $created_by : '' );
-
-		return ( $created_by > 0 && (int) ( $payload['created_by'] ?? 0 ) === $created_by )
-			|| ( '' !== $creator && self::payload_creator( $payload ) === $creator );
-	}
-
-	/**
-	 * Return payload agent identifier.
-	 *
-	 * @param array<string,mixed> $payload Stored pending-action payload.
-	 */
-	private static function payload_agent( array $payload ): string {
-		if ( ! empty( $payload['agent'] ) ) {
-			return (string) $payload['agent'];
-		}
-
-		return ! empty( $payload['agent_id'] ) ? 'agent:' . (int) $payload['agent_id'] : '';
-	}
-
-	/**
-	 * Check agent scope against numeric and canonical agent fields.
-	 *
-	 * @param array<string,mixed> $payload Stored pending-action payload.
-	 * @param array<string,mixed> $scope   Caller scope.
-	 */
-	private static function agent_matches( array $payload, array $scope ): bool {
-		$agent_id = isset( $scope['agent_id'] ) ? (int) $scope['agent_id'] : 0;
-		$agent    = isset( $scope['agent'] ) ? (string) $scope['agent'] : ( $agent_id > 0 ? 'agent:' . $agent_id : '' );
-
-		return ( $agent_id > 0 && (int) ( $payload['agent_id'] ?? 0 ) === $agent_id )
-			|| ( '' !== $agent && self::payload_agent( $payload ) === $agent );
 	}
 }

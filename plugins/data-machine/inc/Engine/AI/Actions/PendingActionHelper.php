@@ -48,8 +48,9 @@ class PendingActionHelper {
 	 *                                  has to embed the id in the preview payload (e.g. Gutenberg diff
 	 *                                  block attributes) before staging. Must be produced by
 	 *                                  PendingActionStore::generate_id(); anything else is replaced.
-	 *     @type int|null $agent_id     Optional. Acting agent ID (recorded for audit + can_resolve checks).
-	 *     @type int|null $user_id      Optional. Acting user ID (defaults to current user).
+	 *     @type int|null $agent_id     Optional. Acting agent ID, stored as the canonical `agent:N` principal.
+	 *     @type int|null $user_id      Optional. Acting user ID (defaults to current user), stored as the
+	 *                                  canonical `user:N` creator principal.
 	 *     @type array    $context      Optional. Free-form context (session_id, bridge_app, etc.).
 	 *     @type array    $resolver_grants Optional. Explicit non-human resolver grants.
 	 * }
@@ -61,8 +62,8 @@ class PendingActionHelper {
 		$summary      = isset( $args['summary'] ) ? (string) $args['summary'] : '';
 		$apply_input  = isset( $args['apply_input'] ) && is_array( $args['apply_input'] ) ? $args['apply_input'] : array();
 		$preview_data = isset( $args['preview_data'] ) && is_array( $args['preview_data'] ) ? $args['preview_data'] : array();
-		$agent_id     = isset( $args['agent_id'] ) ? (int) $args['agent_id'] : 0;
-		$user_id      = isset( $args['user_id'] ) ? (int) $args['user_id'] : get_current_user_id();
+		$agent        = PendingActionStore::agent_principal( isset( $args['agent_id'] ) ? (int) $args['agent_id'] : 0 );
+		$creator      = PendingActionStore::user_principal( isset( $args['user_id'] ) ? (int) $args['user_id'] : get_current_user_id() );
 		$context      = isset( $args['context'] ) && is_array( $args['context'] ) ? $args['context'] : array();
 		$action_id    = isset( $args['action_id'] ) ? (string) $args['action_id'] : '';
 		$grants       = isset( $args['resolver_grants'] ) && is_array( $args['resolver_grants'] ) ? $args['resolver_grants'] : array();
@@ -96,8 +97,6 @@ class PendingActionHelper {
 		$metadata['datamachine']                  = array_merge(
 			$datamachine_metadata,
 			array(
-				'agent_id'        => $agent_id,
-				'created_by'      => $user_id,
 				'context'         => $context,
 				'resolver_grants' => $grants,
 				'resolve_with'    => 'agents/resolve-pending-action',
@@ -115,10 +114,8 @@ class PendingActionHelper {
 			'apply_input'     => $apply_input,
 			'preview_data'    => $preview_data,
 			'resolver_grants' => $grants,
-			'agent_id'        => $agent_id,
-			'agent'           => $agent_id > 0 ? 'agent:' . $agent_id : null,
-			'created_by'      => $user_id,
-			'creator'         => $user_id > 0 ? 'user:' . $user_id : null,
+			'agent'           => $agent,
+			'creator'         => $creator,
 			'context'         => $context,
 			'metadata'        => $metadata,
 		);

@@ -39,8 +39,6 @@ class ResolvePendingActionGrantTest extends WP_UnitTestCase {
 				array(
 					'kind'            => self::KIND,
 					'summary'         => 'Review a guest submission.',
-					'created_by'      => 0,
-					'agent_id'        => 0,
 					'apply_input'     => array( 'submission' => 123 ),
 					'metadata'        => array( 'datamachine' => array( 'resolver_grants' => null === $grant_override ? array() : array( $grant ) ) ),
 				)

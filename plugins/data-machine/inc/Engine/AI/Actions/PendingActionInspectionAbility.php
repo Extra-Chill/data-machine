@@ -183,8 +183,6 @@ final class PendingActionInspectionAbility {
 		$context     = isset( $datamachine['context'] ) && is_array( $datamachine['context'] ) ? $datamachine['context'] : array();
 		$workspace   = isset( $action['workspace'] ) && is_array( $action['workspace'] ) ? $action['workspace'] : array();
 
-		$action['agent_id']          = isset( $datamachine['agent_id'] ) ? (int) $datamachine['agent_id'] : self::id_from_canonical_ref( $action['agent'] ?? null, 'agent' );
-		$action['created_by']        = isset( $datamachine['created_by'] ) ? (int) $datamachine['created_by'] : self::id_from_canonical_ref( $action['creator'] ?? null, 'user' );
 		$action['context']           = $context;
 		$action['workspace_type']    = isset( $workspace['workspace_type'] ) ? (string) $workspace['workspace_type'] : null;
 		$action['workspace_id']      = isset( $workspace['workspace_id'] ) ? (string) $workspace['workspace_id'] : null;
@@ -200,22 +198,6 @@ final class PendingActionInspectionAbility {
 		);
 
 		return $action;
-	}
-
-	/**
-	 * Extract numeric IDs from canonical refs such as agent:7 or user:12.
-	 *
-	 * @param mixed  $value  Canonical ref.
-	 * @param string $prefix Expected prefix.
-	 * @return int Positive ID or 0.
-	 */
-	private static function id_from_canonical_ref( $value, string $prefix ): int {
-		if ( ! is_string( $value ) ) {
-			return 0;
-		}
-
-		$match = array();
-		return preg_match( '/^' . preg_quote( $prefix, '/' ) . ':(\d+)$/', $value, $match ) ? (int) $match[1] : 0;
 	}
 
 	/**
@@ -257,9 +239,23 @@ final class PendingActionInspectionAbility {
 			}
 		}
 
-		foreach ( array( 'agent_id', 'created_by', 'limit', 'offset' ) as $key ) {
+		foreach ( array( 'limit', 'offset' ) as $key ) {
 			if ( isset( $input[ $key ] ) && '' !== $input[ $key ] ) {
 				$filters[ $key ] = (int) $input[ $key ];
+			}
+		}
+
+		// Numeric ids are a caller convenience: convert them to canonical principals here.
+		if ( ! isset( $filters['agent'] ) && isset( $input['agent_id'] ) && '' !== $input['agent_id'] ) {
+			$agent = PendingActionStore::agent_principal( (int) $input['agent_id'] );
+			if ( null !== $agent ) {
+				$filters['agent'] = $agent;
+			}
+		}
+		if ( ! isset( $filters['creator'] ) && isset( $input['user_id'] ) && '' !== $input['user_id'] ) {
+			$creator = PendingActionStore::user_principal( (int) $input['user_id'] );
+			if ( null !== $creator ) {
+				$filters['creator'] = $creator;
 			}
 		}
 
@@ -299,8 +295,14 @@ final class PendingActionInspectionAbility {
 			'properties' => array(
 				'status'                  => array( 'type' => 'string' ),
 				'kind'                    => array( 'type' => 'string' ),
-				'agent_id'                => array( 'type' => 'integer' ),
-				'created_by'              => array( 'type' => 'integer' ),
+				'agent_id'                => array(
+					'type'        => 'integer',
+					'description' => __( 'Acting agent ID; converted to the canonical agent:N principal filter.', 'data-machine' ),
+				),
+				'user_id'                 => array(
+					'type'        => 'integer',
+					'description' => __( 'Creator user ID; converted to the canonical user:N creator filter.', 'data-machine' ),
+				),
 				'context'                 => array( 'type' => 'object' ),
 				'workspace_type'          => array( 'type' => 'string' ),
 				'workspace_id'            => array( 'type' => 'string' ),

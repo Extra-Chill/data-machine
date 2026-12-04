@@ -132,7 +132,7 @@ foreach ( array( 'agents_list_pending_actions', 'agents_get_pending_action', 'ag
 	datamachine_pending_actions_assert( str_contains( $cli_command_source, $canonical_callback ), 'CLI pending-actions command delegates to Agents API ' . $canonical_callback, $failures, $passes );
 }
 datamachine_pending_actions_assert( ! str_contains( $store_source, 'public static function summary( array $filters = array() ): array {' . PHP_EOL . "\t\t" . '$rows = self::list' ), 'summary aggregation does not use the paginated list surface', $failures, $passes );
-datamachine_pending_actions_assert( str_contains( $store_source, 'SELECT status, kind, agent_id, context FROM %%i WHERE %s' ), 'summary aggregation queries all matching rows for accurate filtered totals', $failures, $passes );
+datamachine_pending_actions_assert( str_contains( $store_source, 'SELECT status, kind, agent, context FROM %%i WHERE %s' ), 'summary aggregation queries all matching rows for accurate filtered totals', $failures, $passes );
 
 echo "\n[4] Existing resolver and Agents API handler contracts remain the canonical resolution path:\n";
 datamachine_pending_actions_assert( str_contains( $resolver_source, 'datamachine_pending_action_handlers' ), 'legacy pending action handler filter remains in resolver', $failures, $passes );
@@ -336,9 +336,7 @@ $action    = \AgentsAPI\AI\Approvals\WP_Agent_Pending_Action::from_array(
 		'expires_at'  => gmdate( 'c', time() + 10 ),
 		'metadata'    => array(
 			'datamachine' => array(
-				'created_by' => 123,
-				'agent_id'   => 456,
-				'context'    => array( 'session_id' => 'session_contract_smoke' ),
+				'context' => array( 'session_id' => 'session_contract_smoke' ),
 			),
 		),
 	)

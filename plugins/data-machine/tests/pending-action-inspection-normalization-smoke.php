@@ -63,8 +63,9 @@ $rows = \DataMachine\Engine\AI\Actions\PendingActionInspectionAbility::normalize
 
 $row = $rows[0] ?? array();
 
-datamachine_pending_inspection_assert( 44 === $row['agent_id'], 'agent_id is flattened from canonical agent ref' );
-datamachine_pending_inspection_assert( 9 === $row['created_by'], 'created_by is flattened from canonical creator ref' );
+datamachine_pending_inspection_assert( 'agent:44' === $row['agent'], 'agent principal comes from the canonical agent field' );
+datamachine_pending_inspection_assert( 'user:9' === $row['creator'], 'creator principal comes from the canonical creator field' );
+datamachine_pending_inspection_assert( ! array_key_exists( 'agent_id', $row ) && ! array_key_exists( 'created_by', $row ), 'numeric principal fields are not flattened into rows' );
 datamachine_pending_inspection_assert( '2026-06-06T00:00:00+00:00' === $row['created_at_iso'], 'created_at_iso is available for CLI tables' );
 datamachine_pending_inspection_assert( 'wordpress-site' === $row['workspace_type'], 'workspace_type is flattened for dashboards' );
 datamachine_pending_inspection_assert( 'site-1' === $row['workspace_id'], 'workspace_id is flattened for dashboards' );

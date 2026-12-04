@@ -386,8 +386,8 @@ final class ActivationServiceProvider {
 				'indexes' => array( 'PRIMARY', 'job_path', 'path_value', 'job_id' ),
 			),
 			$site . 'datamachine_pending_actions'  => array(
-				'columns' => array( 'action_id', 'kind', 'summary', 'preview_data', 'apply_input', 'agent_id', 'agent', 'workspace_type', 'workspace_id', 'created_by', 'creator', 'context', 'metadata', 'status', 'created_at', 'expires_at', 'resolved_at', 'resolved_by', 'resolver', 'resolution_result', 'resolution_error', 'resolution_metadata', 'receipt_nonce', 'receipt_consumed_at', 'receipt_operation', 'receipt_evidence' ),
-				'indexes' => array( 'PRIMARY', 'workspace', 'status', 'kind', 'agent_id', 'agent', 'created_by', 'creator', 'resolver', 'expires_at', 'created_at' ),
+				'columns' => array( 'action_id', 'kind', 'summary', 'preview_data', 'apply_input', 'agent', 'workspace_type', 'workspace_id', 'creator', 'context', 'metadata', 'status', 'created_at', 'expires_at', 'resolved_at', 'resolver', 'resolution_result', 'resolution_error', 'resolution_metadata', 'receipt_nonce', 'receipt_consumed_at', 'receipt_operation', 'receipt_evidence' ),
+				'indexes' => array( 'PRIMARY', 'workspace', 'status', 'kind', 'agent', 'creator', 'resolver', 'expires_at', 'created_at' ),
 			),
 		);
 	}

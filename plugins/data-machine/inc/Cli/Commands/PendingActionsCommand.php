@@ -98,11 +98,17 @@ class PendingActionsCommand extends BaseCommand {
 	 * [--kind=<kind>]
 	 * : Filter by action kind.
 	 *
-	 * [--agent_id=<id>]
-	 * : Filter by acting agent ID.
+	 * [--agent=<principal>]
+	 * : Filter by canonical acting agent principal (e.g. agent:7).
 	 *
-	 * [--created_by=<id>]
-	 * : Filter by creator user ID.
+	 * [--creator=<principal>]
+	 * : Filter by canonical creator principal (e.g. user:12).
+	 *
+	 * [--agent_id=<id>]
+	 * : Filter by acting agent ID (converted to agent:<id>).
+	 *
+	 * [--user_id=<id>]
+	 * : Filter by creator user ID (converted to user:<id>).
 	 *
 	 * [--limit=<limit>]
 	 * : Number of rows to return. Default 50, max 200.
@@ -149,7 +155,7 @@ class PendingActionsCommand extends BaseCommand {
 
 		$rows = PendingActionInspectionAbility::normalize_action_rows( is_array( $result['actions'] ?? null ) ? $result['actions'] : array() );
 
-		$fields = array( 'action_id', 'kind', 'summary', 'status', 'agent_id', 'created_by', 'created_at_iso', 'expires_at_iso' );
+		$fields = array( 'action_id', 'kind', 'summary', 'status', 'agent', 'creator', 'created_at_iso', 'expires_at_iso' );
 		$this->format_items( $rows, $fields, $assoc_args, 'action_id' );
 	}
 
