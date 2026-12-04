@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.222.3] - 2026-12-04
+
+### Changed
+- Return memory file contents from injectable-files in one call
+
+### Fixed
+- name the default admin agent after the site, not its owner
+
 ## [0.222.2] - 2026-12-03
 
 ### Changed
