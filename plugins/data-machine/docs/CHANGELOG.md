@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.222.4] - 2026-12-04
+
+### Changed
+- load classes only through each plugin's Composer autoloader
+
 ## [0.222.3] - 2026-12-04
 
 ### Changed
