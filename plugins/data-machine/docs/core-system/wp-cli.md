@@ -495,10 +495,6 @@ wp datamachine image templates
 # Check image generation config
 wp datamachine image status
 
-# Preview and then apply the one-time repair for legacy flow-file attachments
-wp datamachine image repair-attachments
-wp datamachine image repair-attachments --apply
-
 # The diagnose, optimize, and broken subcommands require Data Machine Business.
 # Diagnose optimization issues
 wp datamachine image diagnose --size_threshold=500000
@@ -511,8 +507,6 @@ wp datamachine image broken
 wp datamachine image broken --post_id=123
 wp datamachine image broken --network --format=json
 ```
-
-`repair-attachments` previews changes unless you pass `--apply`. It keeps the attachment IDs for surviving files and removes featured-image assignments for missing files without deleting attachment records. Use `--url=<site>` to select the site on multisite, and `--format=json` for a machine-readable report.
 
 **Options**: `--model`, `--aspect_ratio`, `--mode=featured|insert`, `--post_type`, `--post_id`, `--limit`, `--network`, `--format`
 
