@@ -122,6 +122,13 @@ class Venue_Taxonomy {
 	private const FUZZY_NAME_MIN_LENGTH = 5;
 
 	/**
+	 * Most words a derived event-room qualifier may carry (#4292).
+	 *
+	 * @var int
+	 */
+	private const ROOM_QUALIFIER_MAX_WORDS = 3;
+
+	/**
 	 * Normalized names up to this length tolerate one edit; longer names
 	 * tolerate two (#921).
 	 *
@@ -639,7 +646,7 @@ class Venue_Taxonomy {
 	 * @param string $venue_name Venue name
 	 * @param array $venue_data Venue metadata (address, city, state, etc.)
 	 * @param array $log_context Optional log context (e.g. post_id) merged into the conflict/ambiguity log entries.
-	 * @return array Array with keys: term_id, was_created, and match_status.
+	 * @return array Array with keys: term_id, was_created, and match_status; a match also carries matched_via and room (a room qualifier derived from a same-address match, #4292).
 	 */
 	public static function find_or_create_venue( $venue_name, $venue_data = array(), array $log_context = array() ) {
 		// Venue tier is human/CLI-owned classification (#786). Every AI and
@@ -692,6 +699,7 @@ class Venue_Taxonomy {
 				'was_created'  => false,
 				'match_status' => 'matched',
 				'matched_via'  => $identity['matched_via'],
+				'room'         => (string) ( $identity['room'] ?? '' ),
 			);
 		}
 
@@ -966,7 +974,10 @@ class Venue_Taxonomy {
 	 * produced a match (`source_alias`, `address`, or `name`; '' otherwise)
 	 * while `match_status` keeps its existing values for callers.
 	 *
-	 * @return array{term: \WP_Term|null, term_id: int|null, match_status: string, matched_via: string, conflicting_term_ids: int[], venue_name: string}
+	 * An address match also carries `room`: the qualifier the incoming name
+	 * adds to the matched term's name ('' when none, #4292).
+	 *
+	 * @return array{term: \WP_Term|null, term_id: int|null, match_status: string, matched_via: string, conflicting_term_ids: int[], venue_name: string, room?: string}
 	 */
 	public static function resolve_venue_identity( string $venue_name, array $venue_data = array() ): array {
 		$venue_name        = self::parse_festival_venue( $venue_name, $venue_data )['venue'];
@@ -997,12 +1008,16 @@ class Venue_Taxonomy {
 			$venue_data['city'] ?? '',
 			$venue_data['state'] ?? '',
 			$venue_data['country'] ?? '',
-			self::is_unverified_field( $venue_data, 'zip' ) ? '' : ( $venue_data['zip'] ?? '' )
+			self::is_unverified_field( $venue_data, 'zip' ) ? '' : ( $venue_data['zip'] ?? '' ),
+			$venue_name
 		);
 
 		if ( $address_match ) {
 			$term = get_term( $address_match, 'venue' );
 			if ( $term instanceof \WP_Term ) {
+				// Same street address + city is one physical venue: a distinct
+				// qualifier in the incoming name ("Outdoors", "Upstairs") names
+				// a room of it, not another venue (#4292).
 				return array(
 					'term'                 => $term,
 					'term_id'              => (int) $term->term_id,
@@ -1010,6 +1025,12 @@ class Venue_Taxonomy {
 					'matched_via'          => 'address',
 					'conflicting_term_ids' => array(),
 					'venue_name'           => $venue_name,
+					'room'                 => self::derive_room_qualifier(
+						$venue_name,
+						$term->name,
+						(string) ( $venue_data['state'] ?? '' ),
+						(string) ( $venue_data['city'] ?? '' )
+					),
 				);
 			}
 		}
@@ -1124,7 +1145,9 @@ class Venue_Taxonomy {
 			$conflicting    = array();
 
 			foreach ( $candidates as $venue ) {
-				if ( self::has_geographic_conflict( (int) $venue->term_id, $venue_data ) ) {
+				// The name already matches, so differently formatted addresses
+				// only conflict on a different house number (#4292).
+				if ( self::has_geographic_conflict( (int) $venue->term_id, $venue_data, true ) ) {
 					$conflicting[] = $venue;
 				} else {
 					$compatible[] = $venue;
@@ -1172,6 +1195,17 @@ class Venue_Taxonomy {
 			}
 
 			return self::resolve_fuzzy_name_tier( $venue_name, $normalized_name, $venues, $normalized_by_term, $venue_data );
+		}
+
+		// Every same-name candidate sits elsewhere, but the venue may still be
+		// a same-city term named with a qualifier ("Off the Rails" in Boston
+		// is "Off The Rails Boston", not the Worcester "Off the Rails"). The
+		// core tier requires positive same-city evidence and never guesses
+		// between several candidates, so it cannot cross into the conflicting
+		// place (#4292). The fuzzy typo tier stays closed here.
+		$core_match = self::resolve_core_name_tier( $venue_name, $venues, $venue_data, $normalized_by_term );
+		if ( $core_match['term'] ) {
+			return $core_match;
 		}
 
 		// Candidates existed but every compatible one was rejected by the
@@ -1289,8 +1323,17 @@ class Venue_Taxonomy {
 				static fn( $venue ) => ! isset( $via_variant[ (int) $venue->term_id ] )
 			)
 		);
+		$same_key        = ! $core_compatible && count( $compatible ) > 1
+			? self::single_same_variant_key( $venue_name, $compatible, $venue_data )
+			: null;
 		if ( $core_compatible ) {
 			$compatible = $core_compatible;
+		} elseif ( null !== $same_key ) {
+			// One candidate shares the incoming name's full variant key ("The
+			// Middle East" = "Middle East Restaurant and Club") while the others
+			// only extend it ("Middle East - Upstairs"): the exact key is not a
+			// guess (#4292). Two exact-key candidates still fall through below.
+			$compatible = array( $same_key );
 		} elseif ( count( $compatible ) > 1 ) {
 			do_action(
 				'datamachine_log',
@@ -1335,6 +1378,35 @@ class Venue_Taxonomy {
 
 		$no_match['ambiguous'] = count( $compatible ) > 1;
 		return $no_match;
+	}
+
+	/**
+	 * The single candidate whose variant key equals the incoming name's (#4292).
+	 *
+	 * @param string               $venue_name Incoming venue name.
+	 * @param \WP_Term[]           $candidates Candidate venue terms.
+	 * @param array<string, mixed> $venue_data Incoming venue metadata.
+	 * @return \WP_Term|null Null when zero or several candidates share the key.
+	 */
+	private static function single_same_variant_key( string $venue_name, array $candidates, array $venue_data ): ?\WP_Term {
+		$incoming = self::venue_variant_key( $venue_name, (string) ( $venue_data['state'] ?? '' ), (string) ( $venue_data['city'] ?? '' ) );
+		if ( strlen( $incoming ) < self::FUZZY_NAME_MIN_LENGTH ) {
+			return null;
+		}
+
+		$same = array();
+		foreach ( $candidates as $venue ) {
+			$key = self::venue_variant_key(
+				$venue->name,
+				(string) get_term_meta( (int) $venue->term_id, self::$meta_fields['state'], true ),
+				(string) get_term_meta( (int) $venue->term_id, self::$meta_fields['city'], true )
+			);
+			if ( $key === $incoming ) {
+				$same[] = $venue;
+			}
+		}
+
+		return 1 === count( $same ) ? $same[0] : null;
 	}
 
 	/**
@@ -1520,9 +1592,14 @@ class Venue_Taxonomy {
 	 * Builds on core_venue_name() (accents, punctuation, apostrophes, a
 	 * leading article, a matching "-XX" state suffix, a trailing "club") and
 	 * additionally drops sponsor suffixes ("presented by Citizens"), a
-	 * trailing parenthetical, a trailing "-<city>" when it is the venue's own
-	 * city ("Roadrunner-Boston"), a trailing "music hall", and a standalone
-	 * "at" ("Crystal Ballroom at Somerville Theatre").
+	 * trailing parenthetical, a trailing "<city>" / "-<city>" when it is the
+	 * venue's own city ("Roadrunner-Boston", "Off The Rails Boston"), and
+	 * treats "&", "and", "/", ",", "@", and a standalone "at" as the same
+	 * separator ("Crystal Ballroom at Somerville Theatre" = "Crystal
+	 * Ballroom, Somerville Theatre"; "Corner/Bakery" = "Corner & Bakery").
+	 * Trailing generic suffixes ("Music Venue", "Restaurant and Club",
+	 * "Music Hall", "Club", "Bar", "Venue", "Live") are dropped only while
+	 * the rest of the name stays distinctive (#4292).
 	 *
 	 * @param string $name  Venue name.
 	 * @param string $state Venue state (code or name); '' disables the state strip.
@@ -1535,13 +1612,124 @@ class Venue_Taxonomy {
 		$text = (string) preg_replace( '/\s*\([^)]*\)\s*$/u', '', $text );
 		$city = trim( $city );
 		if ( '' !== $city ) {
-			$text = (string) preg_replace( '/\s*[-\x{2013}\x{2014}]\s*' . preg_quote( $city, '/' ) . '$/iu', '', $text );
+			$without_city = trim( (string) preg_replace( '/(?:\s*[-\x{2013}\x{2014},]\s*|\s+)' . preg_quote( $city, '/' ) . '$/iu', '', $text ) );
+			if ( strlen( self::normalize_venue_name_for_matching( $without_city ) ) >= self::FUZZY_NAME_MIN_LENGTH ) {
+				$text = $without_city;
+			}
 		}
-		$core = self::core_venue_name( $text, $state );
-		$core = trim( (string) preg_replace( '/\s+/', ' ', (string) preg_replace( '/(?<=\s)at(?=\s)/', ' ', $core ) ) );
-		$bare = trim( (string) preg_replace( '/\s+music\s+hall$/', '', $core ) );
+		// Separator punctuation becomes a word break before normalization,
+		// which would otherwise glue "Corner/Bakery" into one token.
+		$text = (string) preg_replace( '/\s*[\/&+,@]\s*/u', ' ', $text );
+		$core = self::strip_generic_venue_suffix( self::core_venue_name( $text, $state ) );
+		$core = (string) preg_replace( '/(?<=\s)(?:at|and)(?=\s)/', ' ', $core );
 
-		return '' !== $bare ? $bare : $core;
+		return trim( (string) preg_replace( '/\s+/', ' ', $core ) );
+	}
+
+	/**
+	 * Normalized trailing generic venue words (#4292).
+	 *
+	 * "restaurant and" covers "Restaurant and Club" after core_venue_name()
+	 * has already removed the trailing "club".
+	 */
+	private const GENERIC_VENUE_SUFFIX_PATTERN = '(?:restaurant\s+and(?:\s+(?:night)?club)?|music\s+venue|music\s+hall|venue|bar|live|(?:night)?club)';
+
+	/**
+	 * Drop trailing generic venue words while the remaining name stays distinctive
+	 * (at least two words and FUZZY_NAME_MIN_LENGTH characters).
+	 *
+	 * @param string $normalized Name normalized by core_venue_name().
+	 * @return string
+	 */
+	private static function strip_generic_venue_suffix( string $normalized ): string {
+		$normalized = trim( $normalized );
+		for ( $i = 0; $i < 3; $i++ ) {
+			$stripped = trim( (string) preg_replace( '/\s+' . self::GENERIC_VENUE_SUFFIX_PATTERN . '$/', '', $normalized ) );
+			// Distinctive = still several words and long enough to match on:
+			// "Museum Bar" keeps "bar", or it would equal any "the Museum".
+			if ( $stripped === $normalized || strlen( $stripped ) < self::FUZZY_NAME_MIN_LENGTH || ! str_contains( $stripped, ' ' ) ) {
+				break;
+			}
+			$normalized = $stripped;
+		}
+
+		return $normalized;
+	}
+
+	/**
+	 * Whether a normalized phrase is only a generic venue word ("Music Venue").
+	 *
+	 * @param string $phrase Phrase to test.
+	 * @return bool
+	 */
+	private static function is_generic_venue_phrase( string $phrase ): bool {
+		$normalized = self::normalize_venue_name_for_matching( $phrase );
+
+		return '' === $normalized || 1 === preg_match( '/^' . self::GENERIC_VENUE_SUFFIX_PATTERN . '$/', $normalized );
+	}
+
+	/**
+	 * Derive the room qualifier an incoming venue name adds to an existing term (#4292).
+	 *
+	 * Same street address + city is one physical venue, so an incoming name
+	 * that wraps the existing venue's name in a distinct qualifier ("Upstairs
+	 * at the Palladium", "Off The Rails Outdoors") names a room of that venue.
+	 * The existing name's variant key must appear as a contiguous word run in
+	 * the incoming name; the remaining words, minus connectors ("at", "the",
+	 * "and"), the venue's city or state, and generic venue words ("Music
+	 * Venue"), are the room. Returns '' when no such qualifier exists.
+	 *
+	 * @param string $incoming_name Incoming venue name.
+	 * @param string $term_name     Matched venue term name.
+	 * @param string $state         Venue state ('' when unknown).
+	 * @param string $city          Venue city ('' when unknown).
+	 * @return string Room label in the incoming name's own spelling, or ''.
+	 */
+	public static function derive_room_qualifier( string $incoming_name, string $term_name, string $state = '', string $city = '' ): string {
+		$fillers   = array( 'the', 'at', 'and' );
+		$key_words = array_values( array_diff( array_filter( explode( ' ', self::venue_variant_key( $term_name, $state, $city ) ) ), $fillers ) );
+		if ( empty( $key_words ) ) {
+			return '';
+		}
+
+		$text  = html_entity_decode( $incoming_name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$text  = (string) preg_replace( '/[\/&+,@()\-\x{2013}\x{2014}]+/u', ' ', $text );
+		$words = array();
+		$split = preg_split( '/\s+/u', trim( $text ) );
+		foreach ( false === $split ? array() : $split as $word ) {
+			$normalized = self::normalize_venue_name_for_matching( $word );
+			if ( '' === $normalized || in_array( $normalized, $fillers, true ) ) {
+				continue;
+			}
+			$words[] = array( $word, $normalized );
+		}
+
+		$count = count( $key_words );
+		$total = count( $words );
+		for ( $start = 0; $start + $count <= $total; $start++ ) {
+			$run = array_map( static fn( $word ) => $word[1], array_slice( $words, $start, $count ) );
+			if ( $run !== $key_words ) {
+				continue;
+			}
+
+			$geo  = array_filter( array( self::normalize_venue_name_for_matching( $city ), self::normalize_venue_name_for_matching( $state ) ) );
+			$rest = array();
+			foreach ( array_merge( array_slice( $words, 0, $start ), array_slice( $words, $start + $count ) ) as $word ) {
+				if ( ! in_array( $word[1], $geo, true ) ) {
+					$rest[] = $word[0];
+				}
+			}
+			// A room is a short qualifier; a long remainder is a different
+			// name that happens to contain the venue's, not a room label.
+			if ( count( $rest ) > self::ROOM_QUALIFIER_MAX_WORDS ) {
+				return '';
+			}
+			$room = trim( implode( ' ', $rest ) );
+
+			return self::is_generic_venue_phrase( $room ) ? '' : sanitize_text_field( $room );
+		}
+
+		return '';
 	}
 
 	/**
@@ -2013,6 +2201,10 @@ class Venue_Taxonomy {
 			return true;
 		}
 
+		if ( self::stored_address_names_incoming_city( $term_id, $venue_data ) ) {
+			return true;
+		}
+
 		$incoming_address = trim( (string) ( $venue_data['address'] ?? '' ) );
 		$stored_address   = trim( (string) get_term_meta( $term_id, self::$meta_fields['address'], true ) );
 
@@ -2020,6 +2212,83 @@ class Venue_Taxonomy {
 			&& self::address_has_street_component( $incoming_address )
 			&& self::address_has_street_component( $stored_address )
 			&& self::street_identity_key( $incoming_address ) === self::street_identity_key( $stored_address );
+	}
+
+	/**
+	 * Whether the stored address names the incoming city (#4292).
+	 *
+	 * Covers a stored venue whose city field is wrong ("Boston" for a
+	 * Cambridge venue) while its address reads "472 Massachusetts Ave,
+	 * Cambridge, MA 02139". Only the reliable "street, city, ST [zip]" form
+	 * counts; a bare street address yields no city, so the stored city field
+	 * stays authoritative.
+	 *
+	 * @param int                  $term_id    Stored venue term ID.
+	 * @param array<string, mixed> $venue_data Incoming venue metadata.
+	 * @return bool
+	 */
+	private static function stored_address_names_incoming_city( int $term_id, array $venue_data ): bool {
+		if ( self::is_unverified_field( $venue_data, 'city' ) ) {
+			return false;
+		}
+
+		$incoming_city = trim( (string) ( $venue_data['city'] ?? '' ) );
+		if ( '' === $incoming_city ) {
+			return false;
+		}
+
+		$derived = self::address_derived_city( (string) get_term_meta( $term_id, self::$meta_fields['address'], true ) );
+		if ( '' === $derived['city'] ) {
+			return false;
+		}
+
+		$incoming_state = trim( (string) ( $venue_data['state'] ?? '' ) );
+		if ( '' !== $incoming_state && self::normalize_geographic_value( $incoming_state, 'state' ) !== self::normalize_geographic_value( $derived['state'], 'state' ) ) {
+			return false;
+		}
+
+		return self::normalize_geographic_value( $incoming_city, 'city' ) === self::normalize_geographic_value( $derived['city'], 'city' );
+	}
+
+	/**
+	 * City and state named by a "street, city, ST [zip]" address (#4292).
+	 *
+	 * @param string $address Stored address.
+	 * @return array{city: string, state: string} Empty strings when the address does not reliably name a city.
+	 */
+	public static function address_derived_city( string $address ): array {
+		$none = array(
+			'city'  => '',
+			'state' => '',
+		);
+		if ( '' === trim( $address ) ) {
+			return $none;
+		}
+
+		// extract_address_from_name() expects a leading name segment.
+		$parsed = self::extract_address_from_name( 'venue, ' . $address );
+		if ( empty( $parsed ) || '' === trim( $parsed['city'] ) || ! self::address_has_street_component( $parsed['address'] ) ) {
+			return $none;
+		}
+
+		return array(
+			'city'  => trim( $parsed['city'] ),
+			'state' => $parsed['state'],
+		);
+	}
+
+	/**
+	 * Leading house number of a street address, '' when it has none (#4292).
+	 *
+	 * An ordinal ("44th St & Broadway") is a street name, not a house number.
+	 *
+	 * @param string $address Raw address.
+	 * @return string
+	 */
+	private static function leading_house_number( string $address ): string {
+		$tokens = explode( ' ', self::normalize_address_for_matching( $address ) );
+
+		return 1 === preg_match( '/^\d+(?:-\d+)?$/', $tokens[0] ) ? $tokens[0] : '';
 	}
 
 	/**
@@ -2083,15 +2352,29 @@ class Venue_Taxonomy {
 	 * specific subset of the stored one (#798). A different street is still
 	 * a conflict, protecting same-name venues in different locations.
 	 *
-	 * @param int   $term_id    Venue term ID.
-	 * @param array $venue_data Incoming venue metadata.
+	 * Lenient address mode (#4292) is for candidates whose name already
+	 * matches exactly: an address without a leading house number
+	 * (intersection-style, "44th St & Broadway") is then not evidence against
+	 * a numbered one ("1515 Broadway Ave"). Two numbered addresses keep the
+	 * strict street identity comparison, so a different house number or a
+	 * different street is still a conflict.
+	 *
+	 * A stored city that disagrees with the incoming one is not a conflict
+	 * when the stored address itself names the incoming city in a reliable
+	 * "street, city, ST" form (address_derived_city()): the stored city field
+	 * is then the wrong value, not the address.
+	 *
+	 * @param int   $term_id         Venue term ID.
+	 * @param array $venue_data      Incoming venue metadata.
+	 * @param bool  $lenient_address Compare addresses by house number only.
 	 * @return bool
 	 */
-	private static function has_geographic_conflict( int $term_id, array $venue_data ): bool {
+	private static function has_geographic_conflict( int $term_id, array $venue_data, bool $lenient_address = false ): bool {
 		// Equal street + postal code, or equal coordinates + postal code
 		// (#4030: "Palms" vs "Isle of Palms"), reconcile differing city labels.
 		$skip_city = self::has_matching_street_and_postal_code( $term_id, $venue_data )
-			|| self::has_matching_coordinates_and_postal_code( $term_id, $venue_data );
+			|| self::has_matching_coordinates_and_postal_code( $term_id, $venue_data )
+			|| self::stored_address_names_incoming_city( $term_id, $venue_data );
 
 		foreach ( array( 'address', 'city', 'state', 'country' ) as $field ) {
 			if ( 'city' === $field && $skip_city ) {
@@ -2132,6 +2415,12 @@ class Venue_Taxonomy {
 				// Must short-circuit BEFORE the reduced-key comparison,
 				// which would flag the trailing city/state/zip tokens.
 				if ( self::normalized_address_is_subset( $incoming_normalized, $stored_normalized ) ) {
+					continue;
+				}
+
+				// An intersection-style address carries no house number
+				// ("44th St & Broadway") and cannot contradict a numbered one.
+				if ( $lenient_address && ( '' === self::leading_house_number( (string) $incoming ) || '' === self::leading_house_number( (string) $stored ) ) ) {
 					continue;
 				}
 
@@ -3397,6 +3686,9 @@ class Venue_Taxonomy {
 	 * @param string $state State or region, when supplied.
 	 * @param string $country Country, when supplied.
 	 * @param string $zip Postal code; equal street and postal evidence permits differing cities.
+	 * @param string $venue_name Incoming venue name; breaks a tie between several
+	 *                           terms at the address only when exactly one shares
+	 *                           the name's variant key (#4292).
 	 * @return int|null Term ID if found, null otherwise
 	 */
 	public static function find_venue_by_address(
@@ -3404,7 +3696,8 @@ class Venue_Taxonomy {
 		string $city,
 		string $state = '',
 		string $country = '',
-		string $zip = ''
+		string $zip = '',
+		string $venue_name = ''
 	): ?int {
 		if ( empty( $address ) || empty( $city ) || ! self::address_has_street_component( $address ) ) {
 			return null;
@@ -3465,7 +3758,29 @@ class Venue_Taxonomy {
 			}
 		}
 
-		return 1 === count( $matches ) ? $matches[0] : null;
+		if ( 1 === count( $matches ) ) {
+			return $matches[0];
+		}
+
+		// Several terms at one address are usually rooms of one building
+		// ("Off the Rails" and "Off The Rails Outdoors"). The incoming name
+		// picks one only when exactly one term shares its variant key;
+		// otherwise there is no guess (#3966, #4292).
+		if ( count( $matches ) > 1 && '' !== trim( $venue_name ) ) {
+			$terms = array();
+			foreach ( $matches as $term_id ) {
+				$term = get_term( (int) $term_id, 'venue' );
+				if ( $term instanceof \WP_Term ) {
+					$terms[] = $term;
+				}
+			}
+			$same_key = self::single_same_variant_key( $venue_name, $terms, $venue_data );
+			if ( $same_key ) {
+				return (int) $same_key->term_id;
+			}
+		}
+
+		return null;
 	}
 
 	/**

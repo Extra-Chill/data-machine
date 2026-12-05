@@ -256,7 +256,11 @@ class EventTaxonomyAssigner {
 	 * @param EngineData $engine         Engine data helper.
 	 * @param array      $handler_config Handler configuration.
 	 * @param int        $post_id        Event post ID for log context.
-	 * @return array{term_id:int, action:string, matched_via?:string} Venue resolution.
+	 * A same-address match may also hand back `room`: the qualifier the
+	 * incoming venue name adds to the matched term ("Outdoors"), which the
+	 * upsert uses as the event room when the event has none (#4292).
+	 *
+	 * @return array{term_id:int, action:string, matched_via?:string, room?:string} Venue resolution.
 	 */
 	public function resolveVenue( array $parameters, EngineData $engine, array $handler_config = array(), int $post_id = 0 ): array {
 		$explicit_term_id = $this->resolveExplicitVenueTermId( $engine, $post_id );
@@ -282,6 +286,7 @@ class EventTaxonomyAssigner {
 			'term_id'     => absint( $venue_result['term_id'] ?? 0 ),
 			'action'      => ! empty( $venue_result['term_id'] ) ? 'assign' : 'skip',
 			'matched_via' => (string) ( $venue_result['matched_via'] ?? '' ),
+			'room'        => (string) ( $venue_result['room'] ?? '' ),
 		);
 	}
 
