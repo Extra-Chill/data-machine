@@ -50,6 +50,19 @@ $post_effects = array_merge( $job, array( 'operation_effects_begun_at' => '2026-
 $terminal     = DirectOperationRecoveryPolicy::evidence( $post_effects, $missing, 'terminalized_missing_direct_action', 'automatic_worker', 1, strtotime( '2026-07-27 12:00:00 UTC' ) );
 $assert( 'post-effects evidence prohibits replay and accounts for child cleanup', true === $terminal['operation_effects_begun'] && 1 === $terminal['system_children_terminalized'] );
 
+$assert( 'pending recorded action is a live path', DirectOperationRecoveryPolicy::isLiveActionStatus( 'pending' ) );
+$assert( 'in-progress recorded action is a live path', DirectOperationRecoveryPolicy::isLiveActionStatus( 'in-progress' ) );
+$assert( 'AS-failed recorded action is not a live path', ! DirectOperationRecoveryPolicy::isLiveActionStatus( 'failed' ) );
+$assert( 'completed/canceled/missing recorded actions are not live paths', ! DirectOperationRecoveryPolicy::isLiveActionStatus( 'complete' ) && ! DirectOperationRecoveryPolicy::isLiveActionStatus( 'canceled' ) && ! DirectOperationRecoveryPolicy::isLiveActionStatus( '' ) );
+$not_live = DirectOperationRecoveryPolicy::evidence( $post_effects, $missing + array( 'action_status' => 'failed' ), 'terminalized_missing_direct_action', 'automatic_worker', 1, strtotime( '2026-07-27 12:00:00 UTC' ) );
+$assert( 'evidence distinguishes a non-live recorded action from a missing one', 'failed' === $not_live['action_status'] && 'recorded_operation_action_not_live' === $not_live['reason'] );
+$assert( 'evidence keeps missing semantics without an action status', 'missing' === $terminal['action_status'] && 'recorded_operation_action_missing' === $terminal['reason'] );
+
+$ability_source = file_get_contents( __DIR__ . '/../inc/Abilities/Job/RecoverStuckJobsAbility.php' ) ?: '';
+$assert( 'recovery gates the direct path on live action status, not row existence', str_contains( $ability_source, 'DirectOperationRecoveryPolicy::isLiveActionStatus( $recorded_status )' ) && ! str_contains( $ability_source, 'DirectOperationRecoveryPolicy::recordedActionExists(' ) );
+$assert( 'generic timeout writes a reasoned failed status', str_contains( $ability_source, 'JobStatus::failed( self::JOB_TIMEOUT_REASON )' ) && ! str_contains( $ability_source, 'transition_job_status( $job_id, JobStatus::FAILED, true )' ) );
+$assert( 'every terminal-failure path reconciles children through the shared helper', 2 === substr_count( $ability_source, '$this->failChildrenOfTerminalizedParent( $job_id,' ) );
+
 $jobs_source = file_get_contents( __DIR__ . '/../inc/Core/Database/Jobs/Jobs.php' ) ?: '';
 $assert( 'requeue schedules and receipts while holding the jobs-row transaction', str_contains( $jobs_source, 'commit_missing_direct_operation_requeue' ) && str_contains( $jobs_source, 'TransactionScope::begin( $this->wpdb )' ) && str_contains( $jobs_source, '$schedule( $new_generation, $new_token )' ) );
 $assert( 'requeue advances generation and restores pending job status without mirroring it into run_lifecycle', str_contains( $jobs_source, '$new_generation = $generation + 1' ) && ! str_contains( $jobs_source, "\$run_lifecycle['status']" ) && str_contains( $jobs_source, 'JobStatus::PENDING' ) );

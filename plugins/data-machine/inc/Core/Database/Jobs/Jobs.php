@@ -1659,6 +1659,59 @@ class Jobs extends BaseRepository {
 	}
 
 	/**
+	 * IDs of a parent's children that are still pending or processing.
+	 *
+	 * @param int $parent_job_id Parent job ID.
+	 * @return array<int,int> Child job IDs, ascending.
+	 */
+	public function get_nonterminal_child_ids( int $parent_job_id ): array {
+		if ( $parent_job_id <= 0 ) {
+			return array();
+		}
+
+		// phpcs:disable WordPress.DB.PreparedSQL -- Query is prepared on the next line.
+		$ids = $this->wpdb->get_col(
+			$this->wpdb->prepare(
+				'SELECT job_id FROM %i WHERE parent_job_id = %d AND status IN (%s, %s) ORDER BY job_id ASC',
+				$this->table_name,
+				$parent_job_id,
+				JobStatus::PENDING,
+				JobStatus::PROCESSING
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL
+
+		return array_map( 'intval', $ids );
+	}
+
+	/**
+	 * Fail every pending/processing child of a parent that recovery terminalized.
+	 *
+	 * Shared by all terminal-failure recovery paths so a failed or timed-out
+	 * parent never leaves its children open. Each child moves through the
+	 * normal compare-and-set terminal transition with `failed - {reason}`;
+	 * children that already reached a final state are left untouched.
+	 *
+	 * Call only after the parent's own terminal transition has committed.
+	 *
+	 * @param int    $parent_job_id Parent job ID.
+	 * @param string $reason        Machine-readable cause, e.g. parent_job_failed.
+	 * @return array<int,int> Child job IDs this call terminalized.
+	 */
+	public function fail_nonterminal_children( int $parent_job_id, string $reason ): array {
+		$status       = JobStatus::failed( $reason )->toString();
+		$terminalized = array();
+		foreach ( $this->get_nonterminal_child_ids( $parent_job_id ) as $child_id ) {
+			$result = $this->transition_job_status_result( $child_id, $status, true );
+			if ( ! empty( $result['success'] ) && ! empty( $result['changed'] ) ) {
+				$terminalized[] = $child_id;
+			}
+		}
+
+		return $terminalized;
+	}
+
+	/**
 	 * Get the latest job for each flow in a batch.
 	 *
 	 * Uses a subquery to efficiently get the most recent job per flow_id.
