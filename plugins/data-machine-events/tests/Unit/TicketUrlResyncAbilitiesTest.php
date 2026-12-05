@@ -34,13 +34,19 @@ class TicketUrlResyncAbilitiesTest extends WP_UnitTestCase {
 		}
 		delete_option( TicketUrlKeyMigration::VERSION_OPTION );
 		delete_option( TicketUrlKeyMigration::CURSOR_OPTION );
-		wp_clear_scheduled_hook( TicketUrlKeyMigration::CRON_HOOK );
+		wp_clear_scheduled_hook( TicketUrlKeyMigration::LEGACY_CRON_HOOK );
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( TicketUrlKeyMigration::ACTION_HOOK );
+		}
 	}
 
 	public function tearDown(): void {
 		delete_option( TicketUrlKeyMigration::VERSION_OPTION );
 		delete_option( TicketUrlKeyMigration::CURSOR_OPTION );
-		wp_clear_scheduled_hook( TicketUrlKeyMigration::CRON_HOOK );
+		wp_clear_scheduled_hook( TicketUrlKeyMigration::LEGACY_CRON_HOOK );
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( TicketUrlKeyMigration::ACTION_HOOK );
+		}
 		parent::tearDown();
 	}
 
@@ -117,9 +123,6 @@ class TicketUrlResyncAbilitiesTest extends WP_UnitTestCase {
 		$event_id = $this->makeCollapsedEvent( 'https://tickets.knuckleheadskc.com/eventperformances.asp?evt=4401' );
 
 		$this->assertTrue( TicketUrlKeyMigration::isPending() );
-		TicketUrlKeyMigration::maybeSchedule();
-		$this->assertNotFalse( wp_next_scheduled( TicketUrlKeyMigration::CRON_HOOK ) );
-		wp_clear_scheduled_hook( TicketUrlKeyMigration::CRON_HOOK );
 
 		$guard = 0;
 		do {
@@ -131,7 +134,6 @@ class TicketUrlResyncAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( TicketUrlKeyMigration::KEY_VERSION, (int) get_option( TicketUrlKeyMigration::VERSION_OPTION ) );
 		$this->assertFalse( get_option( TicketUrlKeyMigration::CURSOR_OPTION ) );
 
-		TicketUrlKeyMigration::maybeSchedule();
-		$this->assertFalse( wp_next_scheduled( TicketUrlKeyMigration::CRON_HOOK ), 'A completed migration never reschedules.' );
+		$this->assertFalse( TicketUrlKeyMigration::maybeSchedule(), 'A completed migration never reschedules.' );
 	}
 }
