@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.110.4] - 2026-12-05
+
+### Fixed
+- publish calendar generation once per import batch, not per child job
+
 ## [0.110.3] - 2026-12-05
 
 ### Fixed
