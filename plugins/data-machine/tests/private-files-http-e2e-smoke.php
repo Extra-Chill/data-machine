@@ -8,13 +8,15 @@
  *
  * 1. Proves the 0.229.x `uploads/datamachine-files/private-<key>/` layout and
  *    the pre-0.229 public layout are fetchable on this host.
- * 2. Runs the upgrade (backend detection + migration) with no host config and
+ * 2. Runs the upgrade (backend detection + the files.private-root migration,
+ *    batch by batch as MigrationRunner drives it) with no host config and
  *    proves every private memory/user/shared/network file now 404s, while
  *    public job media still resolves.
  * 3. Re-runs the migration and proves it is idempotent.
  * 4. Points the private root at a web-served directory (as a mis-detected
  *    host would) and proves the canary self-check fetches its canary, reports
- *    `exposed`, falls back, and moves the files out of reach.
+ *    `exposed`, falls back, and the background migration moves the files out
+ *    of reach.
  * 5. Repeats the upgrade with no usable directory outside the web root and
  *    proves the database backend takes over: files 404, and reads/writes
  *    through the private root still work.
@@ -69,6 +71,10 @@ function get_option( $name, $default_value = false ) {
 function update_option( $name, $value, $autoload = null ) {
 	unset( $autoload );
 	$GLOBALS['e2e_options'][ $name ] = $value;
+	return true;
+}
+function delete_option( $name ) {
+	unset( $GLOBALS['e2e_options'][ $name ] );
 	return true;
 }
 function do_action( ...$args ) {
@@ -187,6 +193,8 @@ $GLOBALS['wpdb'] = new E2E_Wpdb();
 
 require_once __DIR__ . '/../inc/Core/FilesRepository/DirectoryManager.php';
 require_once __DIR__ . '/../inc/Core/FilesRepository/PrivateFilesMigration.php';
+require_once __DIR__ . '/../inc/Core/FilesRepository/PrivateFilesBackendDrainMigration.php';
+require_once __DIR__ . '/../inc/Core/Database/Migrations/MigrationRunner.php';
 require_once __DIR__ . '/../inc/Core/FilesRepository/PrivateFilesHealth.php';
 
 use DataMachine\Core\FilesRepository\DirectoryManager;
@@ -365,7 +373,7 @@ try {
 	}
 	$assert( count( $seed['urls'] ) === $exposed_before, 'before upgrade: every private file is fetchable over HTTP despite .htaccess (' . $exposed_before . '/' . count( $seed['urls'] ) . ')' );
 
-	PrivateFilesMigration::maybe_run();
+	$assert( datamachine_smoke_drive_private_files_migration( 3 ), 'directory backend: migration completes in bounded batches' );
 
 	$backend      = PrivateFilesBackend::resolve();
 	$private_root = ( new DirectoryManager() )->get_private_base_directory();
@@ -413,10 +421,10 @@ try {
 	/* ------------------------------------------------- 2. Idempotent re-run */
 
 	$before = e2e_tree( $e2e_root );
-	$assert( true === PrivateFilesMigration::run(), 'migration re-run reports success' );
-	PrivateFilesMigration::maybe_run();
+	$rerun  = ( new PrivateFilesMigration() )->apply( 100 );
+	$assert( true === $rerun['complete'] && 0 === $rerun['progress'], 'migration re-run reports success and does nothing' );
 	DirectoryManager::reset_private_base_cache();
-	PrivateFilesMigration::run();
+	datamachine_smoke_drive_private_files_migration();
 	$assert( e2e_tree( $e2e_root ) === $before, 'migration re-runs change nothing on disk' );
 	$assert( $private_root === ( new DirectoryManager() )->get_private_base_directory(), 'private root is stable across requests' );
 
@@ -444,6 +452,7 @@ try {
 	$assert( true === $health['fell_back'] && PrivateFilesHealth::STATUS_UNMAPPED === ( $health['status_after'] ?? '' ), 'canary self-check falls back to a root no URL maps to' );
 	$assert( null === PrivateFilesHealth::attention_needed(), 'no warning remains after a successful fallback' );
 
+	$assert( datamachine_smoke_drive_private_files_migration(), 'background migration drains the exposed root' );
 	$new_root = ( new DirectoryManager() )->get_private_base_directory();
 	$assert( $new_root !== $exposed_root && $secret === @file_get_contents( "$new_root/agents/south/MEMORY.md" ), 'files from the exposed root moved into the new root' );
 	$assert( ! e2e_served( e2e_url( "$exposed_root/agents/south/MEMORY.md" ), $secret ), 'exposed URL no longer serves the file' );
@@ -470,7 +479,7 @@ try {
 	$GLOBALS['datamachine_smoke_filters']['datamachine_private_files_dir_candidates'] = static fn() => array( $docroot . '/inside-docroot', $uploads . '/inside-uploads' );
 	$seed = e2e_seed_legacy_site();
 
-	PrivateFilesMigration::maybe_run();
+	$assert( datamachine_smoke_drive_private_files_migration( 3 ), 'database backend: migration completes in bounded batches' );
 	$db_root = ( new DirectoryManager() )->get_private_base_directory();
 	$assert( PrivateFilesBackend::uses_database() && PrivateFilesStreamWrapper::owns( $db_root ), 'candidates under the web root are rejected; database backend is used' );
 	$assert( ! is_dir( $docroot . '/inside-docroot' ) && ! is_dir( $uploads . '/inside-uploads' ), 'rejected candidates are never created' );
@@ -495,7 +504,8 @@ try {
 	$assert( in_array( '17.md', (array) scandir( "$db_root/agents/north/daily/2026/04" ), true ), 'database backend: directory listing works' );
 
 	$before = $GLOBALS['wpdb']->get_results( 'SELECT path, content FROM wp_datamachine_private_files ORDER BY path' );
-	$assert( true === PrivateFilesMigration::run(), 'database backend: migration re-run reports success' );
+	$rerun  = ( new PrivateFilesMigration() )->apply( 100 );
+	$assert( true === $rerun['complete'] && 0 === $rerun['progress'], 'database backend: migration re-run reports success' );
 	$assert( $GLOBALS['wpdb']->get_results( 'SELECT path, content FROM wp_datamachine_private_files ORDER BY path' ) === $before, 'database backend: migration re-run changes nothing' );
 
 	$health = PrivateFilesHealth::check( true );

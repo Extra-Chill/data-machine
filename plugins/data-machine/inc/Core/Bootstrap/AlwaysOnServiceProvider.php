@@ -30,6 +30,10 @@ final class AlwaysOnServiceProvider {
 			0
 		);
 
+		// Bounded data migrations run only from this background action (and
+		// WP-CLI); requests just enqueue it while work remains.
+		\DataMachine\Core\Database\Migrations\MigrationRunner::register();
+
 		if ( function_exists( 'wp_installing' ) && wp_installing() ) {
 			add_action( 'wp_loaded', array( self::class, 'skip_action_scheduler_migration_during_install' ), 0 );
 		}

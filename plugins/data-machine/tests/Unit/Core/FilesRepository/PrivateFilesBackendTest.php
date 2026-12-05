@@ -16,6 +16,7 @@ use DataMachine\Abilities\AgentMemoryAbilities;
 use DataMachine\Abilities\File\AgentFileAbilities;
 use DataMachine\Cli\Commands\MemoryCommand;
 use DataMachine\Core\DataPacketStore;
+use DataMachine\Core\Database\Migrations\MigrationRunner;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\AgentMemory;
 use DataMachine\Core\FilesRepository\DirectoryManager;
@@ -163,20 +164,23 @@ class PrivateFilesBackendTest extends WP_UnitTestCase {
 		file_put_contents( $media, 'media' );
 		$url_before = $storage->get_public_url( $media );
 
-		delete_option( PrivateFilesMigration::SITE_OPTION );
-		delete_site_option( PrivateFilesMigration::NETWORK_OPTION );
+		delete_option( PrivateFilesMigration::STATE_OPTION );
+		delete_option( MigrationRunner::COMPLETED_OPTION );
+		delete_option( MigrationRunner::LEASE_OPTION );
 
-		$this->assertTrue( PrivateFilesMigration::run() );
+		$result = MigrationRunner::run( PrivateFilesMigration::ID, 1000, true );
+		$this->assertTrue( $result['success'] );
+		$this->assertSame( 'complete', $result['code'] );
 		$this->assertSame( $token, file_get_contents( "{$root}/agents/legacy-agent/MEMORY.md" ) );
 		$this->assertSame( $token, file_get_contents( "{$root}/shared/LEGACY.md" ) );
 		$this->assertFileDoesNotExist( $legacy );
 		$this->assertFileDoesNotExist( "{$public}/shared" );
 
-		$this->assertTrue( PrivateFilesMigration::run(), 'second run is a no-op success' );
-		PrivateFilesMigration::maybe_run();
+		$again = MigrationRunner::run( PrivateFilesMigration::ID, 1000, true );
+		$this->assertSame( 'already_complete', $again['code'], 'second run is a no-op success' );
 		$this->assertSame( $token, file_get_contents( "{$root}/agents/legacy-agent/MEMORY.md" ) );
 		$this->assertFileDoesNotExist( "{$root}/agents/legacy-agent/MEMORY.md" . PrivateFilesMigration::CONFLICT_SUFFIX );
-		$this->assertSame( PrivateFilesMigration::marker(), get_option( PrivateFilesMigration::SITE_OPTION ) );
+		$this->assertTrue( MigrationRunner::isRecordedComplete( new PrivateFilesMigration() ) );
 
 		$this->assertFileExists( $media );
 		$this->assertSame( $url_before, $storage->get_public_url( $media ) );
@@ -249,6 +253,12 @@ class PrivateFilesBackendTest extends WP_UnitTestCase {
 		} finally {
 			remove_filter( 'pre_http_request', $serve_uploads, 10 );
 		}
+
+		// The fallback never moves files inline; the background migration drains the exposed root.
+		$this->assertFileExists( $served . '/agents/exposed/MEMORY.md' );
+		delete_option( MigrationRunner::LEASE_OPTION );
+		$migrated = MigrationRunner::run( PrivateFilesMigration::ID, 1000, true );
+		$this->assertSame( 'complete', $migrated['code'] );
 
 		$root = ( new DirectoryManager() )->get_private_base_directory();
 		$this->assertTrue( PrivateFilesStreamWrapper::owns( $root ) );
