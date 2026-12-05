@@ -1,0 +1,708 @@
+<?php
+declare(strict_types=1);
+
+namespace Automattic\BlocksEngine\PhpTransformer\HtmlToBlocks\RichText;
+
+use Automattic\BlocksEngine\PhpTransformer\Support\HtmlSerialization;
+use Automattic\BlocksEngine\PhpTransformer\HtmlToBlocks\Style\SourceDeclarations;
+use Automattic\BlocksEngine\PhpTransformer\Contract\RichTextInlineTags;
+use Automattic\BlocksEngine\PhpTransformer\HtmlToBlocks\Classification\FormControlClassifier;
+use Automattic\BlocksEngine\PhpTransformer\HtmlToBlocks\Session\HtmlTransformerSession;
+use Automattic\BlocksEngine\PhpTransformer\HtmlToBlocks\Style\CssValueInspector;
+use Automattic\BlocksEngine\PhpTransformer\HtmlToBlocks\Style\StyleResolver;
+use Automattic\BlocksEngine\PhpTransformer\HtmlToBlocks\Support\SourceDom;
+use Automattic\BlocksEngine\PhpTransformer\HtmlToBlocks\Support\SvgMaterializer;
+use Automattic\BlocksEngine\PhpTransformer\WordPress\Runtime;
+use DOMDocument;
+use DOMElement;
+use DOMNode;
+
+/** Materializes source inline markup into content accepted by block RichText. */
+final class RichTextMaterializer implements RichTextMaterialization
+{
+    public function __construct(
+        private readonly StyleResolver $styleResolver,
+        private readonly SvgMaterializer $svgMaterializer,
+        private readonly HtmlTransformerSession $session,
+        private readonly RichTextInlinePolicy $inlinePolicy
+    ) {
+    }
+
+    public function requiresHtmlFallback(string $content): bool
+    {
+        return (bool) preg_match('/<(?:svg|canvas|img|picture|video|audio|iframe|object|embed|input|button|select|textarea|form)\b/i', $content);
+    }
+
+    public function hasStructuralHtml(string $content): bool
+    {
+        return (bool) preg_match('/<(?:address|article|aside|blockquote|details|div|dl|figure|h[1-6]|hr|main|menu|nav|ol|p|pre|section|table|ul)\b/i', $content);
+    }
+
+    /**
+     * Neutral wrappers around phrasing content do not make a heading a layout
+     * container. Use inline carriers so their attributes and rich text survive;
+     * media and semantic flow content must still take structural lowering.
+     */
+    public function headingPhrasingContent(string $content): string
+    {
+        if ( ! preg_match('/<div\b/i', $content) || ! preg_match_all('/<([a-z][a-z0-9:-]*)\b/i', $content, $matches) ) {
+            return $content;
+        }
+        foreach ( $matches[1] as $tag ) {
+            $tag = strtolower($tag);
+            if ( 'div' !== $tag && ! RichTextInlineTags::isAllowed($tag) ) {
+                return $content;
+            }
+        }
+
+        return preg_replace('/<(\/?)div\b/i', '<$1span', $content) ?? $content;
+    }
+
+    /**
+     * Inline elements whose resolved source styling is carried onto the
+     * RichText markup. Unknown and custom elements (`<bdt>`, `<x-note>`) are
+     * included: they are later normalized onto a RichText-safe carrier, so
+     * their class-driven styling must travel with them.
+     */
+    private static function isMaterializedInline(DOMElement $element): bool
+    {
+        return in_array(strtolower($element->tagName), array( 'span', 'font', 'em', 'i', 'strong', 'b', 'mark', 'small', 'sub', 'sup' ), true)
+            || RichTextInlineTags::isUnknownHtmlElement($element);
+    }
+
+    /**
+     * Format tags RichText keeps by name, with the user-agent styling a bare
+     * tag carries.
+     */
+    private const FORMAT_TAG_DEFAULTS = array(
+        'strong' => array( 'font-weight' => 'bolder' ),
+        'b' => array( 'font-weight' => 'bolder' ),
+        'em' => array( 'font-style' => 'italic' ),
+        'i' => array( 'font-style' => 'italic' ),
+        'small' => array( 'font-size' => 'smaller' ),
+        'sub' => array( 'font-size' => 'smaller', 'vertical-align' => 'sub' ),
+        'sup' => array( 'font-size' => 'smaller', 'vertical-align' => 'super' ),
+    );
+
+    /**
+     * What a format tag still receives once RichText strips its class and
+     * style: its user-agent styling plus author rules that match the bare tag.
+     *
+     * Its carrier nests inside the kept tag, so these values already reach it.
+     * A restated parent-relative value (`bolder`, `1.5em`) would resolve
+     * against the tag instead of its parent and compound, so it is dropped;
+     * absolute values restate harmlessly. A clone stands in for the source
+     * inline so the source's cached matches stay untouched.
+     *
+     * @param array<string, string> $declarations
+     * @return array<string, string>
+     */
+    public function withoutKeptFormatTagDeclarations(DOMElement $element, array $declarations): array
+    {
+        $parent = $element->parentNode;
+        if ( ! isset(self::FORMAT_TAG_DEFAULTS[strtolower($element->tagName)]) ) {
+            return $declarations;
+        }
+        $bare = $element->cloneNode(true);
+        if ( ! $parent instanceof DOMNode || ! $bare instanceof DOMElement ) {
+            return $declarations;
+        }
+        $bare->removeAttribute('class');
+        $bare->removeAttribute('style');
+        $parent->replaceChild($bare, $element);
+        try {
+            $kept = array_merge(self::FORMAT_TAG_DEFAULTS[strtolower($element->tagName)], $this->inlineVisualDeclarations($bare));
+        } finally {
+            $parent->replaceChild($element, $bare);
+        }
+        foreach ( array( 'font-weight', 'font-size' ) as $property ) {
+            $value = CssValueInspector::declared($declarations, $property);
+            if ( '' !== $value && $value === CssValueInspector::declared($kept, $property)
+                && 1 === preg_match('/^(?:bolder|lighter|smaller|larger|[\d.]+(?:em|%))$/', $value) ) {
+                unset($declarations[$property]);
+            }
+        }
+
+        return $declarations;
+    }
+
+    /** @param array<int, string> $excludedTags */
+    public function content(DOMElement $element, array $excludedTags = array(), bool $includeElement = false): string
+    {
+        $serialized = $this->styleResolver->richTextSerializationSource($element);
+        $content = $includeElement ? SourceDom::outerHtml($serialized) : (array() === $excludedTags ? SourceDom::innerHtml($serialized) : SourceDom::innerHtmlWithoutTags($serialized, $excludedTags));
+        // `<wbr>` is a void presentation hint, not editable RichText markup.
+        // Browsers can serialize malformed source as a closing `</wbr>` too;
+        // remove both forms so it cannot become structural HTML in a block.
+        $content = preg_replace('/<\/?wbr\b[^>]*>/i', '', $content) ?? $content;
+        // A break-only phrasing run is a real line box, not an empty source
+        // paragraph. RichText treats a lone/trailing <br> as padding; use an
+        // editable NBSP on each line instead. Keep inline carriers so their
+        // typography survives, and leave empty wrappers and mixed text alone.
+        $withoutComments = preg_replace('/<!--.*?-->/s', '', $content) ?? $content;
+        $breakCount = preg_match_all('/<br\b[^>]*>/i', $withoutComments);
+        $remainder = preg_replace('/<\/?(?:br|span|font|em|i|strong|b|mark|small|sub|sup)\b[^>]*>/i', '', $withoutComments);
+        if ( 0 < $breakCount && '' === trim((string) $remainder) ) {
+            $breakIndex = 0;
+            $content = preg_replace_callback('/<br\b[^>]*>/i', static function () use (&$breakIndex, $breakCount): string {
+                return ++$breakIndex < $breakCount ? '&nbsp;<br>' : '&nbsp;';
+            }, $withoutComments) ?? $content;
+        }
+        $content = $this->normalizeMarkupAttributes($content);
+        if ( '' === $content || ( ! preg_match('/<(?:span|font|em|i|strong|b|mark|small|sub|sup)\b/i', $content) && ! RichTextInlineTags::containsUnknownElement($content) ) ) {
+            return $content;
+        }
+
+        $document = HtmlSerialization::parseFragment('<body>' . $content . '</body>');
+
+        $body = $document->getElementsByTagName('body')->item(0);
+        if ( ! $body instanceof DOMElement ) {
+            return $content;
+        }
+
+        $sourceInlines = $includeElement && self::isMaterializedInline($element) ? array($element) : array();
+        foreach ( $element->getElementsByTagName('*') as $sourceInline ) {
+            if ( $sourceInline instanceof DOMElement && self::isMaterializedInline($sourceInline) ) {
+                for ( $parent = $sourceInline->parentNode; $parent instanceof DOMElement && $parent !== $element; $parent = $parent->parentNode ) {
+                    if ( in_array(strtolower($parent->tagName), $excludedTags, true) ) {
+                        continue 2;
+                    }
+                }
+                $sourceInlines[] = $sourceInline;
+            }
+        }
+
+        $targetInlines = array();
+        foreach ( $body->getElementsByTagName('*') as $targetInline ) {
+            if ( $targetInline instanceof DOMElement && self::isMaterializedInline($targetInline) ) {
+                $targetInlines[] = $targetInline;
+            }
+        }
+
+        foreach ( $targetInlines as $index => $targetInline ) {
+            $sourceInline = $sourceInlines[$index] ?? null;
+            if ( ! $sourceInline instanceof DOMElement ) {
+                continue;
+            }
+
+            if ( '' === trim($sourceInline->textContent ?? '') && 0 === SourceDom::childElementCount($sourceInline) && ! $this->preservesInlineSpaces($sourceInline) && ! $this->inlinePolicy->retainsEmptyRichTextInline($sourceInline) ) {
+                // Drop the empty wrapper, not its text: a whitespace-only span still separates words.
+                $text = $targetInline->textContent;
+                if ( '' === $text ) {
+                    $targetInline->parentNode?->removeChild($targetInline);
+                } else {
+                    $targetInline->parentNode?->replaceChild($targetInline->ownerDocument->createTextNode($text), $targetInline);
+                }
+                continue;
+            }
+
+            $inline = $this->inlineVisualDeclarations($sourceInline);
+            $inline = $this->withoutKeptFormatTagDeclarations($sourceInline, $inline);
+            $marker = $this->inlinePolicy->richTextMarker($sourceInline);
+            if ( '' !== $marker ) {
+                $headerCarrier = array_intersect_key($inline, array( 'place-items' => true, 'box-shadow' => true ));
+                if ( array() !== $headerCarrier && SourceDom::hasAncestorTag($sourceInline, array( 'header' )) ) {
+                    $selector = RichTextMarkerSelector::carrierSelectorList($marker);
+                    $this->session->generatedSupportStylesheetState()->registerHeaderRichText($marker, $selector . '{' . $this->styleResolver->cssDeclarationString($headerCarrier) . '}');
+                }
+                $inline['--blocks-engine-richtext-marker'] = $marker;
+            }
+            // The serialized inline keeps the author's classes as selector hooks,
+            // and an inline declaration out-ranks every stylesheet rule — a base
+            // value projected here would freeze the breakpoint it came from onto
+            // the carrier and silence the responsive class rule at every width.
+            $projected = $inline;
+            $inline = $this->styleResolver->stripResponsiveClassOwnedDeclarations(
+                $sourceInline,
+                $inline,
+                strtolower($sourceInline->tagName) === strtolower($targetInline->tagName)
+            );
+            $this->carryStrippedLegacyFontSize($sourceInline, $marker, $projected, $inline);
+            // The resolved `size` hint is final here, where the full source
+            // cascade is visible; a later pass over the detached content must
+            // not re-derive it.
+            if ( 'font' === strtolower($targetInline->tagName) ) {
+                $targetInline->removeAttribute('size');
+            }
+            if ( array() === $inline ) {
+                continue;
+            }
+
+            $existing = SourceDeclarations::inline($targetInline);
+            $targetInline->setAttribute('style', $this->styleResolver->cssDeclarationString(array_merge($inline, $existing)));
+        }
+
+        // Comments are authoring metadata that Gutenberg would expose as visible RichText.
+        $xpath = new \DOMXPath($document);
+        foreach ( $xpath->query('//body//comment()') ?: array() as $comment ) {
+            $comment->parentNode?->removeChild($comment);
+        }
+
+        return SourceDom::innerHtml($body);
+    }
+
+    /** A space-only run is not empty when its inherited source cascade preserves spaces. */
+    private function preservesInlineSpaces(DOMElement $element): bool
+    {
+        if ( '' === $element->textContent ) {
+            return false;
+        }
+        for ( $node = $element; $node instanceof DOMElement; $node = $node->parentNode ) {
+            $declarations = $this->styleResolver->authorViewport->reference($node, array( 'white-space', 'white-space-collapse' ));
+            $collapse = '';
+            foreach ( $declarations as $property => $value ) {
+                $value = CssValueInspector::comparable($value);
+                if ( 'white-space-collapse' === $property ) {
+                    $collapse = $value;
+                } else {
+                    $collapse = match ($value) {
+                        'pre', 'pre-wrap' => 'preserve',
+                        'normal', 'nowrap' => 'collapse',
+                        'pre-line' => 'preserve-breaks',
+                        default => $value,
+                    };
+                }
+            }
+            if ( in_array($collapse, array( '', 'inherit', 'unset' ), true) ) {
+                continue;
+            }
+            return 1 === preg_match('/\b(?:preserve|break-spaces)\b/', $collapse) && 'preserve-breaks' !== $collapse;
+        }
+        return false;
+    }
+
+    /** Normalize attributes inside RichText, without decoding its text nodes. */
+    private function normalizeMarkupAttributes(string $content): string
+    {
+        if ( ! str_contains($content, '&amp;') ) {
+            return $content;
+        }
+
+        $document = HtmlSerialization::parseFragment('<body>' . $content . '</body>');
+        $body = $document->getElementsByTagName('body')->item(0);
+        if ( ! $body instanceof DOMElement ) {
+            return $content;
+        }
+
+        $runtime = new Runtime();
+        $changed = false;
+        foreach ( $body->getElementsByTagName('*') as $element ) {
+            foreach ( $element->attributes as $attribute ) {
+                $value = $runtime->normalizeAttributeValue($attribute->value);
+                if ( $value !== $attribute->value ) {
+                    $element->setAttribute($attribute->name, $value);
+                    $changed = true;
+                }
+            }
+        }
+
+        return $changed ? SourceDom::innerHtml($body) : $content;
+    }
+
+    /** @return array<string, string> */
+    public function inlineVisualDeclarations(DOMElement $element): array
+    {
+        $allowed = array_flip(array(
+            '-webkit-background-clip',
+            '-webkit-text-fill-color',
+            'background',
+            'background-clip',
+            'background-color',
+            'background-image',
+            'border',
+            'border-bottom',
+            'border-color',
+            'border-left',
+            'border-radius',
+            'border-right',
+            'border-top',
+            // Utility CSS paints a border through longhands (`.border` is
+            // `border-style` + `border-width`) over a `border:0 solid` reset:
+            // the shorthand alone would carry the reset and drop the box.
+            'border-style',
+            'border-width',
+            'border-top-width',
+            'border-right-width',
+            'border-bottom-width',
+            'border-left-width',
+            'border-top-style',
+            'border-right-style',
+            'border-bottom-style',
+            'border-left-style',
+            'border-top-color',
+            'border-right-color',
+            'border-bottom-color',
+            'border-left-color',
+            'box-shadow',
+            'color',
+            'display',
+            // Keep pending shorthands (including var() and system fonts) intact.
+            // Filtering these loses all of their font resets and values; parsing
+            // them here would also change their ordering against longhands.
+            'font',
+            'font-family',
+            'font-size',
+            'font-style',
+            'font-weight',
+            'letter-spacing',
+            'line-height',
+            'height',
+            'max-height',
+            'max-width',
+            'margin',
+            'margin-bottom',
+            'margin-left',
+            'margin-right',
+            'margin-top',
+            'padding',
+            'padding-bottom',
+            'padding-left',
+            'padding-right',
+            'padding-top',
+            'place-items',
+            'text-decoration',
+            'text-transform',
+            'white-space',
+            'white-space-collapse',
+            'width',
+        ));
+
+        $declarations = SourceDeclarations::parse($this->styleResolver->specificityResolvedPresentationStyle($element));
+        if ( 'font' === strtolower($element->tagName) ) {
+            $color = trim(SourceDom::attr($element, 'color'));
+            $face = trim(SourceDom::attr($element, 'face'));
+            $size = trim(SourceDom::attr($element, 'size'));
+            if ( '' !== $color && ! isset($declarations['color']) ) {
+                $declarations['color'] = $color;
+            }
+            if ( '' !== $face && ! isset($declarations['font-family']) ) {
+                $declarations['font-family'] = $face;
+            }
+            $resolvedSize = $this->legacyFontSize($element);
+            if ( '' !== $resolvedSize && ! isset($declarations['font-size']) ) {
+                $declarations['font-size'] = $resolvedSize;
+            }
+        }
+
+        if ( 'transparent' === strtolower((string) ($declarations['-webkit-text-fill-color'] ?? '')) ) {
+            $declarations['color'] = 'transparent';
+        }
+
+        $declarations = array_intersect_key($declarations, $allowed);
+        // Core gives [style*="border-color"] a solid border. Preserve CSS's
+        // initial none when only a color was authored; prepend it so any
+        // authored per-side borders still override the default.
+        if ( isset($declarations['border-color']) && ! isset($declarations['border']) && ! isset($declarations['border-style']) ) {
+            $declarations = array( 'border-style' => 'none' ) + $declarations;
+        }
+        $declarations += $this->styleResolver->consumedInlineCustomProperties($element, $declarations);
+        if ( ! SourceDom::hasAncestorTag($element, array( 'header' )) ) {
+            unset($declarations['place-items']);
+            // An empty decorative inline is itself the painted box, not a
+            // text format: its shadow must travel with its dimensions/paint.
+            if ( '' !== trim($element->textContent ?? '') || 0 < SourceDom::childElementCount($element) ) {
+                unset($declarations['box-shadow']);
+            }
+        }
+        if ( in_array(strtolower($element->tagName), array( 'em', 'i' ), true) ) {
+            if ( 'italic' === strtolower((string) ($declarations['font-style'] ?? '')) ) {
+                unset($declarations['font-style']);
+            }
+            if ( 'inherit' === strtolower((string) ($declarations['font-weight'] ?? '')) ) {
+                unset($declarations['font-weight']);
+            }
+            foreach ( array( 'margin', 'margin-bottom', 'margin-left', 'margin-right', 'margin-top', 'padding', 'padding-bottom', 'padding-left', 'padding-right', 'padding-top' ) as $property ) {
+                if ( isset($declarations[$property]) && ! CssValueInspector::isNonZero($declarations[$property]) ) {
+                    unset($declarations[$property]);
+                }
+            }
+        }
+
+        return $declarations;
+    }
+
+    /**
+     * Source markup kept verbatim as RichText (an image caption, an inline
+     * layout carrier) whose text-bearing elements also carry their resolved
+     * text colour inline, as paragraph RichText does. A retained author class
+     * that paints text would otherwise silently override the colour control
+     * of the block holding it. Only colour moves: box, layout and other
+     * typography stay owned by the retained classes. A colour that changes
+     * with breakpoints or interaction states stays with its class rules: an
+     * inline resting value would freeze it. Format tags (`<b>`, `<em>`) are
+     * kept by name only, so RichText would drop a style they carried. A link
+     * is the core/link format, which keeps no style either: its colour stays
+     * with its class rule, as in paragraph RichText.
+     */
+    public function markupWithOwnedTextColors(DOMElement $element, bool $includeElement): string
+    {
+        $copy = $element->cloneNode(true);
+        if ( ! $copy instanceof DOMElement ) {
+            return $includeElement ? SourceDom::outerHtml($element) : SourceDom::innerHtml($element);
+        }
+        $sources = iterator_to_array($element->getElementsByTagName('*'));
+        $targets = iterator_to_array($copy->getElementsByTagName('*'));
+        if ( $includeElement ) {
+            array_unshift($sources, $element);
+            array_unshift($targets, $copy);
+        }
+        foreach ( $sources as $index => $source ) {
+            $target = $targets[$index] ?? null;
+            if ( ! $source instanceof DOMElement || ! $target instanceof DOMElement || '' === trim($source->textContent ?? '')
+                || in_array(strtolower($source->tagName), array( 'svg', 'a' ), true) || isset(self::FORMAT_TAG_DEFAULTS[strtolower($source->tagName)]) || SourceDom::hasAncestorTag($source, array( 'svg' ))
+                || isset(SourceDeclarations::inline($source)['color']) || $this->styleResolver->hasStateStyleFamily($source, 'color') ) {
+                continue;
+            }
+            $color = $this->inlineVisualDeclarations($source)['color'] ?? null;
+            if ( ! is_string($color) ) {
+                continue;
+            }
+            $color = $this->styleResolver->stripResponsiveClassOwnedDeclarations($source, array( 'color' => $color ), true)['color'] ?? null;
+            if ( ! is_string($color) || in_array(strtolower(trim($color)), array( 'inherit', 'unset', 'initial', 'currentcolor' ), true) ) {
+                continue;
+            }
+            $declarations = SourceDeclarations::inline($target);
+            $declarations['color'] = $color;
+            $target->setAttribute('style', $this->styleResolver->cssDeclarationString($declarations));
+        }
+
+        return $includeElement ? SourceDom::outerHtml($copy) : SourceDom::innerHtml($copy);
+    }
+
+    public function contentWithoutDecorativeSvg(DOMElement $element): string
+    {
+        return $this->stripDecorativeSvg(SourceDom::innerHtml($element));
+    }
+
+    public function contentWithMaterializedSvgImages(DOMElement $element, string $content, ?\Closure $imageMarkup = null): ?string
+    {
+        if ( 0 === $element->getElementsByTagName('svg')->length ) {
+            return $content;
+        }
+
+        $generatedAssets = $this->session->assetMaterializationState()->checkpoint();
+        foreach ( $element->getElementsByTagName('svg') as $svg ) {
+            if ( ! $svg instanceof DOMElement ) {
+                continue;
+            }
+            $image = $this->svgMaterializer->inlineSvgRichTextImageMarkup($svg, false);
+            if ( null === $image ) {
+                $this->session->assetMaterializationState()->restore($generatedAssets);
+                return null;
+            }
+            if ( null !== $imageMarkup && '' !== $image ) {
+                $image = (string) $imageMarkup($svg, $image);
+            }
+            // RichText preparation may normalize SVG casing, so DOM serialization
+            // is not a stable replacement key.
+            $replaced = preg_replace('@<svg\b[^>]*>.*?</svg>@is', $image, $content, 1);
+            if ( ! is_string($replaced) || $replaced === $content ) {
+                $this->session->assetMaterializationState()->restore($generatedAssets);
+                return null;
+            }
+            $content = $replaced;
+        }
+
+        return $content;
+    }
+
+    /**
+     * When every `<button>` descendant of `$element` is inline-safe, lowers
+     * each into a `<mark>` carrier — RichText-legal, and recognized by the
+     * engine's own editability policy — instead of the raw `<button>` tag the
+     * conservative fallback gate rejects by name alone.
+     *
+     * The button's presentational class is not copied onto the mark: its
+     * resolved visual declarations (author CSS actually matching the source
+     * button, e.g. a `color` from a utility class) are baked into the mark's
+     * own `style` attribute instead, the same carrier mechanism already used
+     * to lower a class-bearing span/font. `role="button"` and `tabindex="0"`
+     * keep the control itself labelled and keyboard-reachable; nothing wires
+     * it to behavior, because `isInlineSafeButton()` already refused any
+     * button that had some.
+     */
+    public function contentWithInlineSafeButtonsLowered(DOMElement $element, string $content): ?string
+    {
+        if ( '' === $content || ! preg_match('/<button\b/i', $content) || ! $this->hasOnlyInlineSafeButtons($element) ) {
+            return null;
+        }
+
+        $document = HtmlSerialization::parseFragment('<body>' . $content . '</body>');
+
+        $body = $document->getElementsByTagName('body')->item(0);
+        if ( ! $body instanceof DOMElement ) {
+            return null;
+        }
+
+        $sourceButtons = array();
+        foreach ( $element->getElementsByTagName('button') as $sourceButton ) {
+            if ( $sourceButton instanceof DOMElement ) {
+                $sourceButtons[] = $sourceButton;
+            }
+        }
+
+        $targetButtons = array();
+        foreach ( $body->getElementsByTagName('button') as $targetButton ) {
+            if ( $targetButton instanceof DOMElement ) {
+                $targetButtons[] = $targetButton;
+            }
+        }
+
+        foreach ( $targetButtons as $index => $targetButton ) {
+            $sourceButton = $sourceButtons[$index] ?? null;
+            if ( ! $sourceButton instanceof DOMElement ) {
+                continue;
+            }
+            $this->replaceInlineSafeButtonWithMark($sourceButton, $targetButton);
+        }
+
+        return SourceDom::innerHtml($body);
+    }
+
+    private function hasOnlyInlineSafeButtons(DOMElement $element): bool
+    {
+        $buttons = $element->getElementsByTagName('button');
+        if ( 0 === $buttons->length ) {
+            return false;
+        }
+
+        foreach ( $buttons as $button ) {
+            if ( ! $button instanceof DOMElement || ! FormControlClassifier::isInlineSafeButton($button) ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function replaceInlineSafeButtonWithMark(DOMElement $sourceButton, DOMElement $targetButton): void
+    {
+        $document = $targetButton->ownerDocument;
+        if ( ! $document instanceof DOMDocument ) {
+            return;
+        }
+
+        $declarations = $this->inlineVisualDeclarations($sourceButton);
+        if ( ! isset($declarations['background-color']) && ! isset($declarations['background']) ) {
+            $declarations['background-color'] = 'transparent';
+        }
+        if ( ! isset($declarations['color']) ) {
+            $declarations['color'] = 'inherit';
+        }
+
+        $mark = $document->createElement('mark');
+        $mark->setAttribute('style', $this->styleResolver->cssDeclarationString($declarations));
+        $mark->setAttribute('role', 'button');
+        $mark->setAttribute('tabindex', '0');
+
+        while ( null !== $targetButton->firstChild ) {
+            $mark->appendChild($targetButton->firstChild);
+        }
+
+        $targetButton->parentNode?->replaceChild($mark, $targetButton);
+    }
+
+    public function requiresHtmlFallbackWithoutNativeSvgImageObjects(string $content): bool
+    {
+        // Generic fallback rejects arbitrary images. Remove only SVG image objects
+        // materialized by this transform before applying that conservative gate.
+        $content = preg_replace_callback(
+            '@<img\b[^>]*\s*/?>@i',
+            fn (array $matches): string => $this->isGeneratedInlineSvgSource($this->imageSourceFromMarkup($matches[0])) ? '' : $matches[0],
+            $content
+        ) ?? $content;
+        return $this->requiresHtmlFallback($content);
+    }
+
+    public function requiresHtmlFallbackForElement(DOMElement $element, string $content): bool
+    {
+        // Inline images are RichText `core/image` objects, with or without
+        // text, so an element whose images qualify is gated on its other content.
+        if ( SourceDom::carriesOnlyRichTextInlineImages($element) ) {
+            $content = preg_replace('@<img\b[^>]*>@i', '', $content) ?? $content;
+        }
+        return $this->requiresHtmlFallbackWithoutNativeSvgImageObjects($content);
+    }
+
+    public function containsNativeSvgImageObject(string $content): bool
+    {
+        if ( ! preg_match_all('@<img\b[^>]*\s*/?>@i', $content, $matches) ) {
+            return false;
+        }
+
+        foreach ( $matches[0] as $markup ) {
+            if ( $this->isGeneratedInlineSvgSource($this->imageSourceFromMarkup($markup)) ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function stripDecorativeSvg(string $content): string
+    {
+        $content = preg_replace('/<(?:span|i|b)\b(?=[^>]*\baria-hidden\s*=\s*(["\'])true\1)[^>]*>\s*<svg\b[\s\S]*?<\/svg>\s*<\/(?:span|i|b)>\s*/i', '', $content) ?? $content;
+        return preg_replace('/<svg\b(?=[^>]*\baria-hidden\s*=\s*(["\'])true\1)[\s\S]*?<\/svg>\s*/i', '', $content) ?? $content;
+    }
+
+    /**
+     * A `<font size>` value is a presentational hint: every author rule that
+     * sets `font-size` on the element outranks it. When author rules own the
+     * size at some breakpoint the inline value was stripped, so restate the
+     * hint at zero specificity ahead of the author stylesheet. It then renders
+     * only where no author rule applies, as in the source.
+     *
+     * @param array<string, string> $projected
+     * @param array<string, string> $carried
+     */
+    private function carryStrippedLegacyFontSize(DOMElement $source, string $marker, array $projected, array $carried): void
+    {
+        if ( '' === $marker || isset($carried['font-size']) || 'font' !== strtolower($source->tagName) ) {
+            return;
+        }
+        $hint = $this->legacyFontSize($source);
+        if ( '' === $hint || $hint !== ($projected['font-size'] ?? '') ) {
+            return;
+        }
+        $this->session->generatedSupportStylesheetState()->registerRichTextPresentationalHint(
+            $marker,
+            ':where(' . RichTextMarkerSelector::carrierSelectorList($marker) . '){font-size:' . $hint . '}'
+        );
+    }
+
+    private function legacyFontSize(DOMElement $element): string
+    {
+        $sizes = array('1' => '10px', '2' => '13px', '3' => '16px', '4' => '18px', '5' => '24px', '6' => '32px', '7' => '48px');
+        $level = 3;
+        $found = false;
+        $fonts = array();
+        for ( $node = $element; $node instanceof DOMElement; $node = $node->parentNode instanceof DOMElement ? $node->parentNode : null ) {
+            if ( 'font' === strtolower($node->tagName) ) {
+                $fonts[] = $node;
+            }
+        }
+        foreach ( array_reverse($fonts) as $font ) {
+            $size = trim(SourceDom::attr($font, 'size'));
+            if ( preg_match('/^[1-7]$/', $size) ) {
+                $level = (int) $size;
+                $found = true;
+            } elseif ( preg_match('/^[+-]\d+$/', $size) ) {
+                $level = min(7, max(1, $level + (int) $size));
+                $found = true;
+            }
+        }
+        return $found ? $sizes[(string) $level] : '';
+    }
+
+    private function imageSourceFromMarkup(string $markup): string
+    {
+        return preg_match('/\bsrc\s*=\s*(["\'])(.*?)\1/i', $markup, $matches)
+            ? html_entity_decode($matches[2], ENT_QUOTES | ENT_HTML5, 'UTF-8')
+            : '';
+    }
+
+    private function isGeneratedInlineSvgSource(string $source): bool
+    {
+        return $this->session->assetMaterializationState()->hasInlineSvgSource($source);
+    }
+}

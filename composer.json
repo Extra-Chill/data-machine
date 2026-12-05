@@ -1,0 +1,48 @@
+{
+	"name": "chubes/datamachine",
+	"description": "WordPress plugin for automated data collection, AI processing, and multi-platform publishing",
+	"license": "GPL-2.0-or-later",
+	"require": {
+		"php": ">=8.3",
+		"wordpress/agents-api": "^0.21.0",
+		"woocommerce/action-scheduler": "^4.2",
+		"automattic/blocks-engine-php-transformer": "^0.52.29"
+	},
+	"autoload": {
+		"psr-4": {
+			"DataMachine\\Abilities\\": "inc/Abilities/",
+			"DataMachine\\Api\\": "inc/Api/",
+			"DataMachine\\Cli\\": "inc/Cli/",
+			"DataMachine\\Core\\": "inc/Core/",
+			"DataMachine\\Engine\\": "inc/Engine/"
+		},
+		"files": [
+			"inc/setup/blocks-engine-php-transformer.php"
+		]
+	},
+	"autoload-dev": {
+		"psr-4": {
+			"DataMachine\\Tests\\": "tests/"
+		},
+		"files": [
+			"tests/fixtures/phpunit-isolation.php"
+		]
+	},
+	"scripts": {
+		"lint": "homeboy extension exec wordpress -- \"$HOMEBOY_EXTENSION_PATH/vendor/bin/phpcs\" --standard='$HOMEBOY_EXTENSION_PATH/rulesets/homeboy-wordpress-project.xml' .",
+		"lint-fix": "homeboy extension exec wordpress -- \"$HOMEBOY_EXTENSION_PATH/vendor/bin/phpcbf\" --standard='$HOMEBOY_EXTENSION_PATH/rulesets/homeboy-wordpress-project.xml' ."
+	},
+	"config": {
+		"process-timeout": 0,
+		"platform": {
+			"php": "8.3.0"
+		}
+	},
+	"repositories": [
+		{
+			"name": "agents-api",
+			"type": "vcs",
+			"url": "https://github.com/Automattic/agents-api"
+		}
+	]
+}
