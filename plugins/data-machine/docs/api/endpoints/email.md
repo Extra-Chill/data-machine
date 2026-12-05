@@ -28,7 +28,7 @@ Message operations take `auth_ref`, a non-secret mailbox handle such as `email_i
 | Ability slug | Purpose |
 | --- | --- |
 | `datamachine/send-email` | Send an email (`to`, `subject`, `body`, optional `cc`, `bcc`, `from_name`, `from_email`, `reply_to`, `content_type`, `attachments`, `on_behalf_of`). Subject supports `{month}`, `{year}`, `{site_name}`, and `{date}` placeholders. |
-| `datamachine/send-email-queued` | Queue an email for delivery via Action Scheduler (`send_at`, `priority`). |
+| `datamachine/send-email-queued` | Queue an email for delivery via Action Scheduler (`send_at`, `priority`, optional `correlation`). See [Queued email result](#queued-email-result). |
 | `datamachine/fetch-email` | Fetch messages (`folder`, `search_criteria`, `max_messages`, `offset`, `headers_only`, `mark_as_read`, `download_attachments`) or read one by `uid`. |
 | `datamachine/email-reply` | Reply with threading headers (`in_reply_to`, optional `references`). |
 | `datamachine/email-delete` | Delete one message by `uid`. |
@@ -120,3 +120,16 @@ curl -X POST https://example.com/wp-json/wp-abilities/v1/abilities/datamachine/f
   -u username:application_password \
   -d '{"input":{"search_criteria":"UNSEEN","headers_only":true,"max_messages":20}}'
 ```
+
+## Queued email result
+
+`datamachine/send-email-queued` accepts an optional `correlation` object of non-secret scalar key/value pairs (string, integer or boolean; at most 20 keys, keys matching `[A-Za-z0-9_.:-]` up to 64 characters, string values up to 255 bytes). Other entries are dropped. The correlation rides inside the encrypted queued payload. It is stripped before `datamachine/send-email` runs and is never logged.
+
+When the correlation is non-empty, the worker fires one action after the terminal outcome:
+
+```php
+do_action( 'datamachine_queued_email_result', 'sent', $correlation, array( 'attempt' => 1, 'action_id' => 123 ) );
+do_action( 'datamachine_queued_email_result', 'failed', $correlation, array( 'attempt' => 3, 'action_id' => 456, 'error' => 'email_send_failed' ) );
+```
+
+`failed` fires after the last attempt (3 in total), or on a terminal failure: `email_queue_authorization_denied`, `email_queue_send_ability_missing`, `email_queue_retry_encryption_failed` or `email_queue_retry_scheduling_failed`. `error` holds a non-secret error code. Intermediate retries fire nothing. `action_id` is the Action Scheduler action that reached the outcome, or `0` if the worker ran outside Action Scheduler.
