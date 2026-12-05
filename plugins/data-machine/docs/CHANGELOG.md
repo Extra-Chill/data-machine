@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.228.0] - 2026-12-05
+
+### Added
+- pass optional qr logo through datamachine/image_generation/qr_image_path
+
 ## [0.227.1] - 2026-12-05
 
 ### Fixed
