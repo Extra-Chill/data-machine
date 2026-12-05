@@ -111,7 +111,9 @@ class TicketUrlKeyMigrationTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $actions, 'Each batch enqueues exactly one follow-up.' );
 		$action = reset( $actions );
 		$this->assertSame( array( $cursor ), array_values( $action->get_args() ) );
-		$this->assertLessThanOrEqual( time(), $action->get_schedule()->get_date()->getTimestamp(), 'The follow-up runs immediately, with no delay.' );
+		// Async actions carry a NullSchedule (no date): due immediately, no delay.
+		$date = $action->get_schedule()->get_date();
+		$this->assertTrue( null === $date || $date->getTimestamp() <= time(), 'The follow-up runs immediately, with no delay.' );
 		$this->assertFalse( wp_next_scheduled( TicketUrlKeyMigration::LEGACY_CRON_HOOK ), 'No WP-Cron chain is scheduled.' );
 	}
 
