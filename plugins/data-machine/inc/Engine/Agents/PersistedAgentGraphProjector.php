@@ -121,7 +121,8 @@ final class PersistedAgentGraphProjector {
 
 	private static function verified_source_path( string $root, string $relative, ?string $sha256, string $label ): string {
 		BundleRelativePath::validate( $relative, $label );
-		$root_real = realpath( $root );
+		// Database-backed private root: stream URLs have no realpath or symlinks.
+		$root_real = \DataMachine\Core\FilesRepository\PrivateFilesStreamWrapper::owns( $root ) ? $root : realpath( $root );
 		if ( false === $root_real || ! is_dir( $root_real ) ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Validation exception data is returned to callers, never rendered here.
 			throw new BundleValidationException( sprintf( 'Graph %s root is missing: %s', $label, $root ) );
@@ -135,8 +136,9 @@ final class PersistedAgentGraphProjector {
 				throw new BundleValidationException( sprintf( 'Graph %s source is a symlink: %s', $label, $relative ) );
 			}
 		}
-		$real = realpath( $path );
-		if ( false === $real || ! is_file( $real ) || ! str_starts_with( $real, $root_real . DIRECTORY_SEPARATOR ) ) {
+		$is_stream = \DataMachine\Core\FilesRepository\PrivateFilesStreamWrapper::owns( $root );
+		$real      = $is_stream ? $path : realpath( $path );
+		if ( false === $real || ! is_file( $real ) || ! str_starts_with( $real, $root_real . ( $is_stream ? '/' : DIRECTORY_SEPARATOR ) ) ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Validation exception data is returned to callers, never rendered here.
 			throw new BundleValidationException( sprintf( 'Graph %s source is missing or escapes its root: %s', $label, $relative ) );
 		}

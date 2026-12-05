@@ -211,4 +211,38 @@ class FilesystemHelper {
 	public static function reset(): void {
 		self::$initialized = null;
 	}
+
+	/**
+	 * glob() that also works on the database-backed private root.
+	 *
+	 * glob() ignores stream wrappers, so `dmprivate://` paths are listed with
+	 * scandir() and matched with fnmatch() against the final path segment.
+	 *
+	 * @param string $directory  Directory to list.
+	 * @param string $pattern    Shell pattern for entry names (e.g. `*.json`).
+	 * @param bool   $only_dirs  Return only directories.
+	 * @return string[] Matching paths, sorted.
+	 */
+	public static function glob_in( string $directory, string $pattern, bool $only_dirs = false ): array {
+		$directory = rtrim( $directory, '/' );
+		if ( ! PrivateFilesStreamWrapper::owns( $directory ) ) {
+			$matches = glob( $directory . '/' . $pattern, $only_dirs ? GLOB_ONLYDIR : 0 );
+			return is_array( $matches ) ? $matches : array();
+		}
+
+		$entries = is_dir( $directory ) ? scandir( $directory ) : false;
+		$matches = array();
+		foreach ( false === $entries ? array() : $entries as $entry ) {
+			if ( '.' === $entry || '..' === $entry || ! fnmatch( $pattern, $entry, FNM_PERIOD ) ) {
+				continue;
+			}
+			$path = $directory . '/' . $entry;
+			if ( $only_dirs && ! is_dir( $path ) ) {
+				continue;
+			}
+			$matches[] = $path;
+		}
+		sort( $matches );
+		return $matches;
+	}
 }

@@ -16,6 +16,7 @@ use DataMachine\Cli\BaseCommand;
 use DataMachine\Core\ActionScheduler\ClaimIndexMigration;
 use DataMachine\Core\ActionScheduler\ActionInsertReadiness;
 use DataMachine\Core\Bootstrap\DependencyChecker;
+use DataMachine\Core\FilesRepository\PrivateFilesHealth;
 use DataMachine\Core\FilesRepository\StorageWritabilityPreflight;
 use DataMachine\Engine\Tasks\TaskRegistry;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
@@ -87,6 +88,67 @@ class SystemCommand extends BaseCommand {
 		}
 
 		WP_CLI::success( 'Read-only Action Scheduler insert evidence collected.' );
+	}
+
+	/**
+	 * Verify that Data Machine private files cannot be fetched over HTTP.
+	 *
+	 * Writes a canary file to the active private root and requests it over
+	 * loopback HTTP from every URL the root maps to. When the canary is served,
+	 * the root is recorded as exposed, private files switch to the next safe
+	 * directory or the database, and existing files are moved.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--no-fallback]
+	 * : Report only; do not switch backends or move files when exposed.
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine system private-files
+	 *     wp datamachine system private-files --no-fallback --format=json
+	 *
+	 * @subcommand private-files
+	 */
+	public function private_files( array $args, array $assoc_args ): void {
+		unset( $args );
+		$apply  = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'fallback', true );
+		$result = PrivateFilesHealth::check( $apply );
+
+		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
+			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+		} else {
+			WP_CLI::log( sprintf( 'Backend:       %s', $result['backend'] ) );
+			WP_CLI::log( sprintf( 'Status:        %s', $result['status'] ) );
+			WP_CLI::log( sprintf( 'URLs checked:  %d', $result['checked_urls'] ) );
+			WP_CLI::log( sprintf( 'URLs serving:  %d', $result['served_urls'] ) );
+			WP_CLI::log( sprintf( 'Message:       %s', $result['message'] ) );
+			if ( isset( $result['status_after'] ) ) {
+				WP_CLI::log( sprintf( 'Now:           %s (%s)', $result['status_after'], $result['new_backend'] ?? '' ) );
+				WP_CLI::log( sprintf( 'Now message:   %s', $result['message_after'] ?? '' ) );
+			}
+		}
+
+		$effective = (string) ( $result['status_after'] ?? $result['status'] );
+		if ( PrivateFilesHealth::STATUS_EXPOSED === $effective ) {
+			WP_CLI::error( 'Private files are reachable over HTTP.' );
+			return;
+		}
+		if ( PrivateFilesHealth::STATUS_UNVERIFIED === $effective ) {
+			WP_CLI::warning( 'Could not verify that private files are not web-served.' );
+			return;
+		}
+
+		WP_CLI::success( 'Private files are not reachable over HTTP.' );
 	}
 
 	/**

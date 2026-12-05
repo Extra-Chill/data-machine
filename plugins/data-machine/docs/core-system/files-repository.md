@@ -221,75 +221,116 @@ Only pipeline job storage (`pipeline-*`, `pipeline-direct`, `standalone`) stays
 under the public `datamachine-files/` root. `FileStorage::get_public_url()`
 URLs therefore don't change.
 
-### Default location
+### Where the private root lives
 
-By default the private root is a directory with a random, unguessable name
-inside the files root:
+Private files must not be reachable over HTTP on any host, with no host
+configuration. `.htaccess` is not enough: nginx, Caddy, LiteSpeed and PHP's
+built-in server ignore it. `PrivateFilesBackend` therefore never puts the
+private root under a web-served directory. It resolves the root in this order:
 
+1. **`DATAMACHINE_PRIVATE_FILES_DIR`** (type `configured`). An absolute path
+   set in `wp-config.php`:
+
+   ```php
+   define( 'DATAMACHINE_PRIVATE_FILES_DIR', '/srv/private/datamachine' );
+   ```
+
+2. **A writable directory outside every web root** (type `directory`).
+   Candidates are siblings of the WordPress install:
+   `dirname( ABSPATH )/datamachine-private-<hash>`, then one level higher.
+   A candidate is only accepted when it is not under
+   `$_SERVER['DOCUMENT_ROOT']`, `ABSPATH`, `WP_CONTENT_DIR`, the uploads
+   directory, or (for WordPress in its own subdirectory) the install's parent.
+   It must also be writable or creatable, and allowed by `open_basedir`. The
+   choice is stored in the `datamachine_private_files_backend` network option.
+3. **The database** (type `database`). When no directory qualifies, private
+   files live in the network table `{base_prefix}datamachine_private_files`.
+   The private root becomes `dmprivate://<blog_id>`, a stream wrapper
+   (`PrivateFilesStreamWrapper`), so file APIs keep working: `file_get_contents`,
+   `file_put_contents`, `WP_Filesystem` direct, `mkdir`, `rename`, `unlink`,
+   `scandir`, `RecursiveDirectoryIterator`, `flock` (MySQL named locks).
+   `glob()` ignores stream wrappers, so callers that touch private paths use
+   `FilesystemHelper::glob_in()`.
+
+Public uploads are never used as a fallback.
+
+On multisite, `users/` and `network/` are network-global and always resolve
+under the main site's private root. For directory backends, the main site uses
+the directory itself and every other site uses `<dir>/sites/<blog_id>/`. The
+database backend keys rows by `blog_id`.
+
+As defense in depth, directory roots still get an `index.php` and a deny-all
+`.htaccess`.
+
+Filters:
+
+- `datamachine_private_files_dir_candidates` — candidate directories (still
+  checked against the web roots).
+- `datamachine_private_files_web_roots` — directories treated as web-served.
+- `datamachine_private_files_backend` — final say over `{type, path}`.
+
+### Canary self-check
+
+`PrivateFilesHealth` checks what is actually served instead of assuming. It
+writes a canary file into the private root, maps the root to every URL that
+could serve it (site, `wp-content`, uploads, `DOCUMENT_ROOT`), and requests the
+canary over loopback HTTP. It reports one of:
+
+| Status | Meaning |
+|---|---|
+| `database` | Private files are in the database; nothing to serve. |
+| `unmapped` | The root is outside every known web root; no URL maps to it. |
+| `protected` | The canary was requested and not served. |
+| `exposed` | The canary was served. |
+| `unverified` | The root maps to a URL but loopback requests failed. |
+
+When the root is `exposed`, the check records it in the
+`datamachine_private_files_exposed` network option, falls back to the next
+safe directory or the database, and runs the migration to move the files out.
+It then re-checks and reports the state now in force. If the state is still
+`exposed` or `unverified`, an admin notice and Site Health warn.
+
+The check runs once after activation and after each upgrade or backend change
+(single cron event `datamachine_private_files_self_check`), from Site Health
+("Data Machine private files are not web-served"), and on demand:
+
+```bash
+wp datamachine system private-files                 # check and fall back if exposed
+wp datamachine system private-files --no-fallback   # report only
 ```
-wp-content/uploads/datamachine-files/private-<key>/
-```
 
-`<key>` is 40 hex characters from `random_bytes()`. It is generated once and
-stored in the `datamachine_private_files_key` option. On multisite this is a
-network option shared by every site, and each site keeps its own uploads base:
+### Migration
 
-- Main site: `wp-content/uploads/datamachine-files/private-<key>/`
-- Site 2: `wp-content/uploads/sites/2/datamachine-files/private-<key>/`
+`PrivateFilesMigration` moves private files from every old location into the
+active private root:
 
-`users/` and `network/` are network-global. They always resolve under the main
-site's private root.
+- the pre-0.229 public layout: `agents/`, `users/`, `shared/`, `network/`,
+  `data-packets/` and `email-attachments/` directly under
+  `wp-content/uploads/datamachine-files/`, plus
+  `wp-content/uploads/datamachine-artifacts/`;
+- the 0.229.x keyed root `wp-content/uploads/datamachine-files/private-<key>/`
+  (key from the `datamachine_private_files_key` option). Apache honoured its
+  `.htaccess`, but other servers serve it;
+- any directory root the canary self-check found `exposed`.
 
-Data Machine writes an `index.php` and a deny-all `.htaccess` (Apache 2.2 and
-2.4 syntax) into the private root. The public `datamachine-files/` root also
-gets an `index.php`, so the `private-<key>` name can't be found through a
-directory listing.
-
-### Moving the root outside the web root (recommended)
-
-For the strongest isolation, define an absolute path outside the document root
-in `wp-config.php`:
-
-```php
-define( 'DATAMACHINE_PRIVATE_FILES_DIR', '/srv/private/datamachine' );
-```
-
-When the constant is set it replaces the default location completely. On
-multisite, the main site uses the directory itself and every other site uses
-`<dir>/sites/<blog_id>/`. The directory must be writable by the PHP user.
-
-### nginx
-
-nginx ignores `.htaccess`. Add a deny rule to the server block:
-
-```nginx
-location ~* /datamachine-files/private-[^/]+/ {
-    deny all;
-    return 404;
-}
-```
-
-### Migration from the public layout
-
-Before this change, private layers were written directly under
-`wp-content/uploads/datamachine-files/` (`agents/`, `users/`, `shared/`,
-`network/`, `data-packets/`, `email-attachments/`) and
-`wp-content/uploads/datamachine-artifacts/`. `PrivateFilesMigration` moves
-them into the private root. It is a one-time, idempotent move:
+It is idempotent:
 
 - It runs on `plugins_loaded` (via `datamachine_maybe_migrate_private_files()`)
   and during activation.
-- Per-site layers are tracked in the `datamachine_private_files_migrated`
-  option for each site.
-- The network-global `users/` and `network/` layers are tracked in the
-  `datamachine_private_files_network_migrated` network option.
+- Per-site progress is tracked in the `datamachine_private_files_migrated`
+  option. Network-global `users/` and `network/` are tracked in the
+  `datamachine_private_files_network_migrated` network option. Both markers
+  hold `<version>:<backend fingerprint>`, so the migration re-runs whenever
+  the backend changes and is a no-op otherwise.
 - On multisite, the first request that completes the network pass also
   sweeps every other site, except on large networks. Any site that is missed
   migrates on its own next request.
-- Directories are renamed when possible and merged file by file otherwise.
-  If a destination file already exists, the old copy is kept beside it with a
-  `.pre-private-migration` suffix inside the private root, so nothing is left
-  behind at the old public paths.
+- Directories are renamed when possible. Otherwise (across filesystems, or
+  into the database) they are copied file by file, verified, and the source is
+  deleted. If a destination file already exists, the old copy is kept beside
+  it with a `.pre-private-migration` suffix inside the private root, so
+  nothing is left behind at the old paths. Emptied old roots are removed
+  together with their `index.php`/`.htaccess`.
 - Packet refs resolve by content hash through the private root, so refs that
   still hold an old absolute `file_path` keep hydrating.
 

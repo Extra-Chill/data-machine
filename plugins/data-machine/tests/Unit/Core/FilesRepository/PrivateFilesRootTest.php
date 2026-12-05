@@ -1,6 +1,6 @@
 <?php
 /**
- * Private files root resolution and migration out of public uploads (#4289).
+ * Private files root resolution and migration out of public uploads (#4289, #4293).
  *
  * @package DataMachine\Tests\Unit\Core\FilesRepository
  */
@@ -11,6 +11,9 @@ use DataMachine\Abilities\File\AgentFileAbilities;
 use DataMachine\Core\DataPacketStore;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FileStorage;
+use DataMachine\Core\FilesRepository\PrivateFilesBackend;
+use DataMachine\Core\FilesRepository\PrivateFilesHealth;
+use DataMachine\Core\FilesRepository\PrivateFilesStreamWrapper;
 use DataMachine\Core\FilesRepository\PrivateFilesMigration;
 use WP_UnitTestCase;
 
@@ -33,14 +36,22 @@ class PrivateFilesRootTest extends WP_UnitTestCase {
 		$this->private_base = $this->directories->get_private_base_directory();
 	}
 
-	public function test_private_root_is_keyed_and_protected(): void {
-		$this->assertMatchesRegularExpression(
-			'#^' . preg_quote( $this->public_base, '#' ) . '/private-[A-Za-z0-9]{32,}$#',
-			$this->private_base
-		);
+	public function test_private_root_is_never_under_a_web_root(): void {
+		$backend = PrivateFilesBackend::resolve();
+
+		$this->assertStringStartsNotWith( $this->public_base . '/', $this->private_base . '/' );
+		if ( PrivateFilesBackend::TYPE_DATABASE === $backend['type'] ) {
+			$this->assertTrue( PrivateFilesStreamWrapper::owns( $this->private_base ) );
+			return;
+		}
+
+		$this->assertContains( $backend['type'], array( PrivateFilesBackend::TYPE_DIRECTORY, PrivateFilesBackend::TYPE_CONFIGURED ) );
+		if ( PrivateFilesBackend::TYPE_DIRECTORY === $backend['type'] ) {
+			$this->assertTrue( PrivateFilesBackend::is_outside_web_roots( $this->private_base ) );
+			$this->assertSame( array(), PrivateFilesHealth::urls_for( $this->private_base ) );
+		}
 		$this->assertFileExists( $this->private_base . '/index.php' );
 		$this->assertStringContainsString( 'Require all denied', (string) file_get_contents( $this->private_base . '/.htaccess' ) );
-		$this->assertFileExists( $this->public_base . '/index.php' );
 	}
 
 	public function test_private_layers_resolve_under_private_root_and_job_storage_stays_public(): void {

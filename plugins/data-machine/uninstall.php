@@ -106,17 +106,23 @@ function datamachine_uninstall_site() {
 
 	$datamachine_upload_dir = wp_upload_dir();
 
-	// Private root: agent memory, user profiles, packets, artifacts. It may
-	// live outside uploads when DATAMACHINE_PRIVATE_FILES_DIR is defined.
-	$datamachine_private_dir = ( new \DataMachine\Core\FilesRepository\DirectoryManager() )->get_private_base_directory();
-	if ( is_dir( $datamachine_private_dir ) ) {
-		datamachine_recursive_delete( $datamachine_private_dir );
+	// Private root: agent memory, user profiles, packets, artifacts. It lives
+	// outside the web root or in the database (dropped with the tables).
+	if ( ! \DataMachine\Core\FilesRepository\PrivateFilesBackend::uses_database() ) {
+		$datamachine_private_dir = ( new \DataMachine\Core\FilesRepository\DirectoryManager() )->get_private_base_directory();
+		if ( is_dir( $datamachine_private_dir ) ) {
+			datamachine_recursive_delete( $datamachine_private_dir );
+		}
 	}
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesMigration::SITE_OPTION );
 	if ( ! is_multisite() ) {
 		delete_option( \DataMachine\Core\FilesRepository\DirectoryManager::PRIVATE_KEY_OPTION );
 		delete_option( \DataMachine\Core\FilesRepository\PrivateFilesMigration::NETWORK_OPTION );
+		delete_option( \DataMachine\Core\FilesRepository\PrivateFilesBackend::BACKEND_OPTION );
+		delete_option( \DataMachine\Core\FilesRepository\PrivateFilesBackend::EXPOSED_OPTION );
+		delete_option( \DataMachine\Core\FilesRepository\PrivateFilesHealth::RESULT_OPTION );
 	}
+	wp_clear_scheduled_hook( \DataMachine\Core\FilesRepository\PrivateFilesHealth::CRON_HOOK );
 
 	// Public job media (pipeline and standalone files).
 	$datamachine_files_dir = trailingslashit( $datamachine_upload_dir['basedir'] ) . 'datamachine-files';
@@ -183,6 +189,7 @@ function datamachine_get_network_table_names() {
 		$wpdb->base_prefix . \DataMachine\Core\Database\Agents\AgentAccess::PRINCIPAL_TABLE_NAME,
 		$wpdb->base_prefix . \DataMachine\Core\Database\Agents\AgentAccess::TABLE_NAME,
 		$wpdb->base_prefix . \DataMachine\Core\Database\Agents\Agents::TABLE_NAME,
+		$wpdb->base_prefix . \DataMachine\Core\FilesRepository\PrivateFilesTable::TABLE_NAME,
 	);
 }
 
@@ -202,6 +209,9 @@ function datamachine_uninstall_network_options() {
 		\DataMachine\Core\NetworkSettings::OPTION_NAME,
 		\DataMachine\Core\FilesRepository\DirectoryManager::PRIVATE_KEY_OPTION,
 		\DataMachine\Core\FilesRepository\PrivateFilesMigration::NETWORK_OPTION,
+		\DataMachine\Core\FilesRepository\PrivateFilesBackend::BACKEND_OPTION,
+		\DataMachine\Core\FilesRepository\PrivateFilesBackend::EXPOSED_OPTION,
+		\DataMachine\Core\FilesRepository\PrivateFilesHealth::RESULT_OPTION,
 	);
 
 	foreach ( $datamachine_network_options as $datamachine_option ) {

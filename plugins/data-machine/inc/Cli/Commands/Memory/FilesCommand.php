@@ -166,7 +166,7 @@ class FilesCommand extends BaseCommand {
 			WP_CLI::error( 'Agent directory does not exist.' );
 		}
 
-		$files = glob( $agent_dir . '/*.md' );
+		$files = \DataMachine\Core\FilesRepository\FilesystemHelper::glob_in( $agent_dir, '*.md' );
 		if ( empty( $files ) ) {
 			WP_CLI::log( 'No agent files found.' );
 			return array();

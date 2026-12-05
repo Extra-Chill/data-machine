@@ -255,6 +255,22 @@ class ComposableFileGenerator {
 			);
 		}
 
+		$payload = $content . "\n";
+
+		// Database-backed private root: each write is a single row update, which
+		// is already atomic; tempnam()/realpath() do not apply to stream URLs.
+		if ( \DataMachine\Core\FilesRepository\PrivateFilesStreamWrapper::owns( $filepath ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Stream wrapper write.
+			if ( strlen( $payload ) !== file_put_contents( $filepath, $payload ) ) {
+				return array(
+					'success'    => false,
+					'error_code' => 'write_or_rename_failed',
+					'message'    => sprintf( 'Failed to write "%s".', $filepath ),
+				);
+			}
+			return array( 'success' => true );
+		}
+
 		// Refuse to let tempnam() silently fall back to a different filesystem.
 		if ( ! is_writable( $directory ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable
 			return array(
@@ -267,7 +283,6 @@ class ComposableFileGenerator {
 			);
 		}
 
-		$payload = $content . "\n";
 		if ( is_file( $filepath ) && file_get_contents( $filepath ) === $payload ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file comparison.
 			return array( 'success' => true );
 		}

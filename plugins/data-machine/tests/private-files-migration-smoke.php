@@ -49,6 +49,10 @@ function absint( $value ): int {
 }
 
 require_once __DIR__ . '/private-files-stubs.php';
+function wp_delete_file( $file ): void {
+	@unlink( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink, WordPress.PHP.NoSilencedErrors.Discouraged
+}
+
 require_once __DIR__ . '/../inc/Core/FilesRepository/DirectoryManager.php';
 require_once __DIR__ . '/../inc/Core/FilesRepository/PrivateFilesMigration.php';
 
@@ -98,18 +102,23 @@ try {
 	$put( "$uploads/datamachine-artifacts/jobs/9/trace.json", '{}' );
 	$put( "$public/pipeline-3/flow-4/flow-4-files/photo.png", 'public-media' );
 
+	// 0.229.x keyed root under uploads, web-served where .htaccess is ignored.
+	$key = str_repeat( 'k', 40 );
+	update_site_option( DirectoryManager::PRIVATE_KEY_OPTION, $key );
+	$put( "$public/private-$key/agents/keyed/MEMORY.md", "keyed-memory\n" );
+	$put( "$public/private-$key/.htaccess", "Require all denied\n" );
+	$put( "$public/private-$key/index.php", "<?php\n" );
+
 	$directories = new DirectoryManager();
 	$private     = $directories->get_private_base_directory();
-	$key         = (string) get_site_option( DirectoryManager::PRIVATE_KEY_OPTION, '' );
 
 	// Private root resolution and protection.
-	$assert( 1 === preg_match( '/^[A-Za-z0-9]{32,}$/', $key ), 'random private key of 32+ alphanumerics is stored in a network option' );
-	$assert( "$public/private-$key" === $private, 'default private root is datamachine-files/private-<key>' );
+	$assert( ! str_starts_with( $private . '/', $uploads . '/' ), 'private root is not under uploads' );
+	$assert( "$public/private-$key" === $directories->get_legacy_private_directory(), 'legacy keyed root is only a migration source' );
 	$assert( is_file( "$private/index.php" ), 'private root has index.php' );
 	$assert( str_contains( (string) file_get_contents( "$private/.htaccess" ), 'Require all denied' ), 'private root has a deny-all .htaccess' );
-	$assert( is_file( "$public/index.php" ), 'public base has index.php so the private-<key> name is not listable' );
 	DirectoryManager::reset_private_base_cache();
-	$assert( $private === ( new DirectoryManager() )->get_private_base_directory(), 'private key is stable across requests' );
+	$assert( $private === ( new DirectoryManager() )->get_private_base_directory(), 'private root is stable across requests' );
 
 	// Layer resolution.
 	$assert( "$private/shared" === $directories->get_shared_directory(), 'shared layer resolves under the private root' );
@@ -123,8 +132,10 @@ try {
 
 	// Migration.
 	$assert( true === PrivateFilesMigration::run(), 'migration reports completion' );
-	$assert( PrivateFilesMigration::VERSION === get_option( PrivateFilesMigration::SITE_OPTION ), 'site migration marker is set' );
-	$assert( PrivateFilesMigration::VERSION === get_site_option( PrivateFilesMigration::NETWORK_OPTION ), 'network migration marker is set' );
+	$assert( PrivateFilesMigration::marker() === get_option( PrivateFilesMigration::SITE_OPTION ), 'site migration marker is set' );
+	$assert( PrivateFilesMigration::marker() === get_site_option( PrivateFilesMigration::NETWORK_OPTION ), 'network migration marker is set' );
+	$assert( "keyed-memory\n" === @file_get_contents( "$private/agents/keyed/MEMORY.md" ), 'legacy keyed root drained into the private root' );
+	$assert( ! file_exists( "$public/private-$key" ), 'legacy keyed root is removed' );
 
 	foreach ( array( 'agents', 'shared', 'users', 'network', 'data-packets', 'email-attachments' ) as $layer ) {
 		$assert( ! file_exists( "$public/$layer" ), "old public $layer/ is gone" );
@@ -141,10 +152,20 @@ try {
 	$assert( 'public-media' === @file_get_contents( "$public/pipeline-3/flow-4/flow-4-files/photo.png" ), 'public pipeline media is untouched' );
 
 	// Idempotence: re-running is a no-op.
-	$before = json_encode( iterator_to_array( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $uploads, FilesystemIterator::SKIP_DOTS ) ) ) );
+	$snapshot = static function () use ( $uploads, $private ): string {
+		$paths = array();
+		foreach ( array( $uploads, $private ) as $tree ) {
+			foreach ( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $tree, FilesystemIterator::SKIP_DOTS ) ) as $file ) {
+				$paths[] = $file->getPathname() . ':' . md5_file( $file->getPathname() );
+			}
+		}
+		sort( $paths );
+		return implode( "\n", $paths );
+	};
+	$before   = $snapshot();
 	PrivateFilesMigration::maybe_run();
 	$assert( true === PrivateFilesMigration::run(), 'second run is a successful no-op' );
-	$after = json_encode( iterator_to_array( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $uploads, FilesystemIterator::SKIP_DOTS ) ) ) );
+	$after = $snapshot();
 	$assert( $before === $after, 'second run changes nothing on disk' );
 
 	// Merge with conflicts: a stray old file reappears (e.g. a restored backup).

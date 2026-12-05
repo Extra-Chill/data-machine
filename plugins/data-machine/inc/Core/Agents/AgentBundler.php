@@ -2626,8 +2626,7 @@ class AgentBundler {
 	 * @return string[] Child directory paths.
 	 */
 	private function glob_directories( string $directory ): array {
-		$directories = glob( $directory . '/*', GLOB_ONLYDIR );
-		return is_array( $directories ) ? $directories : array();
+		return \DataMachine\Core\FilesRepository\FilesystemHelper::glob_in( $directory, '*', true );
 	}
 
 	/**

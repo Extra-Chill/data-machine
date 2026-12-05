@@ -138,7 +138,9 @@ function datamachine_run_deferred_site_setup(): void {
 }
 
 /**
- * Move private files out of public uploads on the first request after upgrade.
+ * Move private files out of public uploads on the first request after upgrade,
+ * and again whenever the private files backend changes. Then schedule the
+ * canary self-check once per version/backend.
  *
  * Gated by its own per-site marker rather than `datamachine_db_version`, so it
  * also runs on installs whose version gate was already advanced by activation
@@ -153,6 +155,7 @@ function datamachine_maybe_migrate_private_files(): void {
 	}
 
 	\DataMachine\Core\FilesRepository\PrivateFilesMigration::maybe_run();
+	\DataMachine\Core\FilesRepository\PrivateFilesHealth::maybe_schedule();
 }
 
 // Ensure schema early in plugins_loaded (priority 5) so that
@@ -163,3 +166,6 @@ function datamachine_maybe_migrate_private_files(): void {
 add_action( 'plugins_loaded', 'datamachine_maybe_ensure_current_schema', 5 );
 add_action( 'plugins_loaded', 'datamachine_maybe_install_post_identity_reservations', 5 );
 add_action( 'plugins_loaded', 'datamachine_maybe_migrate_private_files', 5 );
+add_action( 'plugins_loaded', array( \DataMachine\Core\FilesRepository\PrivateFilesHealth::class, 'register' ), 5 );
+// The database private-files backend stores paths as dmprivate:// URLs.
+add_action( 'plugins_loaded', array( \DataMachine\Core\FilesRepository\PrivateFilesStreamWrapper::class, 'register' ), 1 );
