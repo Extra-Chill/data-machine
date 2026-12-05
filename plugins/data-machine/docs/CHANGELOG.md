@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.229.2] - 2026-12-05
+
+### Fixed
+- never web-serve Data Machine private files on any host
+
 ## [0.229.1] - 2026-12-05
 
 ### Fixed
