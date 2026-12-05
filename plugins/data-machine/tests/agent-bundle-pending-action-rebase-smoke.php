@@ -153,13 +153,13 @@ echo "=== Agent Bundle PendingAction Rebase Apply Smoke (#1832) ===\n";
 
 $captured_payloads = array();
 add_filter(
-	'datamachine_bundle_upgrade_apply_artifact',
+	'datamachine_agent_bundle_apply_artifact',
 	static function ( $result, array $artifact ) use ( &$captured_payloads ) {
 		$key                       = ( $artifact['artifact_type'] ?? '' ) . ':' . ( $artifact['artifact_id'] ?? '' );
 		$captured_payloads[ $key ] = $artifact['payload'];
 		return array( 'wrote' => $key, 'hash' => $artifact['hash'] ?? null );
 	},
-	10,
+	5,
 	2
 );
 

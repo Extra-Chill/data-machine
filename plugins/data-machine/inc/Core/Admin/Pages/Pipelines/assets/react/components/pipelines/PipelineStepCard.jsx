@@ -106,11 +106,10 @@ export default function PipelineStepCard( {
 		enabledTools.length || disabledTools.length || toolCategories.length
 	);
 
-	// Resolve display label: step type registry, then legacy fallback for agent_ping.
-	const displayLabel = stepTypes[ step.step_type ]?.label
-		|| ( step.step_type === 'agent_ping' ? __( 'Agent Ping', 'data-machine' ) : step.step_type );
+	// Resolve display label from the step type registry.
+	const displayLabel = stepTypes[ step.step_type ]?.label || step.step_type;
 
-	// For system_task steps, show the task name badge (e.g. "Agent Ping").
+	// For system_task steps, show the task name badge (e.g. "Agent Call").
 	const systemTaskName = isSystemTask
 		? ( stepConfig?.handler_config?.task || step.handler_config?.task || '' )
 		: '';

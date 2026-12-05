@@ -1187,10 +1187,6 @@ class Flows extends BaseRepository {
 		$flow_config                 = json_decode( $raw_config_json, true ) ?? array();
 		$flow_config['memory_files'] = $memory_files;
 
-		// Drop any legacy daily_memory config left over from 0.70.x
-		// and earlier. This is a one-time cleanup — the feature is gone.
-		unset( $flow_config['daily_memory'] );
-
 		$result = $this->wpdb->update(
 			$this->table_name,
 			array( 'flow_config' => wp_json_encode( $flow_config ) ),

@@ -91,7 +91,12 @@ final class PendingActionAuthorizationReceipt {
 		return $claims;
 	}
 
-	/** Normalize the generic authorization binding, including legacy rows. */
+	/**
+	 * Normalize the authorization binding for a pending action.
+	 *
+	 * Actions without explicit authorization metadata use the default binding:
+	 * operation is the action kind and target is the stored apply_input.
+	 */
 	public static function authorization( array $action ): array {
 		$metadata      = is_array( $action['metadata'] ?? null ) ? $action['metadata'] : array();
 		$authorization = is_array( $metadata['datamachine']['authorization'] ?? null ) ? $metadata['datamachine']['authorization'] : array();

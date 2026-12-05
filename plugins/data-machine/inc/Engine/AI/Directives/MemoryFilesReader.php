@@ -7,8 +7,7 @@
  * to avoid duplicating the file-reading logic.
  *
  * Resolves each file to the correct layer directory using the
- * MemoryFileRegistry. Falls back to the agent directory for
- * unregistered files (backward compatibility).
+ * MemoryFileRegistry. Unregistered files resolve to the agent directory.
  *
  * @package DataMachine\Engine\AI\Directives
  * @since   0.37.0
@@ -37,7 +36,7 @@ class MemoryFilesReader {
 	 * @param array  $memory_files Array of memory filenames.
 	 * @param string $scope_label  Label for logging (e.g. 'Pipeline', 'Flow').
 	 * @param int    $scope_id     Entity ID for logging (e.g. pipeline_id, flow_id).
-	 * @param int    $user_id      WordPress user ID. 0 = legacy shared directory.
+	 * @param int    $user_id      WordPress user ID. 0 = the default agent user.
 	 * @param int    $agent_id     Agent ID. 0 = resolve from user_id.
 	 * @return array Array of directive outputs (type => system_text, content => ...).
 	 */

@@ -3,8 +3,7 @@
  * Agent Call System Task.
  *
  * Dispatches a structured agent invocation through a target transport.
- * The first supported transport is webhook fire-and-forget delivery, which
- * preserves the historical agent_ping behaviour under the generic contract.
+ * The first supported transport is webhook fire-and-forget delivery.
  *
  * @package DataMachine\Engine\AI\System\Tasks
  */

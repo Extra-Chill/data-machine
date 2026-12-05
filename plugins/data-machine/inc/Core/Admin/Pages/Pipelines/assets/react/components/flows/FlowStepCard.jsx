@@ -84,17 +84,14 @@ export default function FlowStepCard( {
 		if ( isAiStep ) {
 			return promptQueue[ 0 ]?.prompt || '';
 		}
-		// Support both top-level prompt (legacy) and nested params.prompt (system_task).
-		return primaryConfig?.prompt || primaryConfig?.params?.prompt || '';
+		// Non-AI steps (system_task) store the prompt at params.prompt.
+		return primaryConfig?.params?.prompt || '';
 	}, [ isAiStep, promptQueue, primaryConfig ] );
 
 	// Determine if this step type shows a prompt field.
 	// AI steps always get it. Other steps get it if they have a prompt in handler_config
 	// or if queue is enabled/has items.
-	const hasPromptConfig =
-		primaryConfig &&
-		( primaryConfig.prompt !== undefined ||
-			primaryConfig.params?.prompt !== undefined );
+	const hasPromptConfig = primaryConfig?.params?.prompt !== undefined;
 	const showPromptField = isAiStep || shouldShowQueue || hasPromptConfig;
 
 	// Fields to exclude from inline config (handled by QueueablePromptField).
@@ -114,22 +111,15 @@ export default function FlowStepCard( {
 					// The ability accepts the public `user_message` input and stores it as
 					// a one-item static prompt_queue entry server-side.
 					config = { user_message: value };
-				} else if ( primaryConfig?.params?.prompt !== undefined ) {
-					// system_task with nested params (e.g. agent_ping).
+				} else {
+					// Non-AI steps (system_task) store the prompt at params.prompt.
 					config = {
 						handler_config: {
 							...( primaryConfig || {} ),
 							params: {
-								...( primaryConfig.params || {} ),
+								...( primaryConfig?.params || {} ),
 								prompt: value,
 							},
-						},
-					};
-				} else {
-					config = {
-						handler_config: {
-							...( primaryConfig || {} ),
-							prompt: value,
 						},
 					};
 				}
@@ -190,7 +180,7 @@ export default function FlowStepCard( {
 
 					{ /* Inline Config Fields — flow step settings for non-handler step types only.
 					   Handler-based steps show their settings in the configuration modal,
-					   not inline on the card. Non-handler step types (Agent Ping, Webhook Gate)
+					   not inline on the card. Non-handler step types (System Task, Webhook Gate)
 					   render their fields here via the handler details API fallback. */ }
 					{ shouldShowInlineConfig && (
 						<InlineStepConfig

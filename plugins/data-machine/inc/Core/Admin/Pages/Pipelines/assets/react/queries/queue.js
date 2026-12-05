@@ -313,7 +313,7 @@ export const useUpdateQueueItem = () => {
  * Replaces the legacy `useUpdateQueueSettings` boolean toggle. Post-#1291
  * the queue access pattern is a three-state enum (drain | loop | static)
  * stored on `flow_step_config.queue_mode` and read by AIStep, FetchStep,
- * and AgentPingTask via the same path.
+ * and AgentCallTask via the same path.
  *
  * @return {Object} Mutation result
  */

@@ -48,8 +48,8 @@ final class AgentBundleAbilityService {
 			$items[] = array(
 				'agent_id'         => (int) $agent['agent_id'],
 				'agent_slug'       => (string) $agent['agent_slug'],
-				'template_slug'    => (string) ( $bundle['template_slug'] ?? $bundle['bundle_slug'] ),
-				'template_version' => (string) ( $bundle['template_version'] ?? $bundle['bundle_version'] ?? '' ),
+				'template_slug'    => (string) ( $bundle['template_slug'] ?? '' ),
+				'template_version' => (string) ( $bundle['template_version'] ?? '' ),
 				'bundle_slug'      => (string) $bundle['bundle_slug'],
 				'bundle_version'   => (string) ( $bundle['bundle_version'] ?? '' ),
 				'source_ref'       => (string) ( $bundle['source_ref'] ?? '' ),
@@ -933,8 +933,8 @@ final class AgentBundleAbilityService {
 		return array(
 			'agent_id'         => (int) $agent['agent_id'],
 			'agent_slug'       => (string) $agent['agent_slug'],
-			'template_slug'    => (string) ( $bundle['template_slug'] ?? $bundle['bundle_slug'] ?? '' ),
-			'template_version' => (string) ( $bundle['template_version'] ?? $bundle['bundle_version'] ?? '' ),
+			'template_slug'    => (string) ( $bundle['template_slug'] ?? '' ),
+			'template_version' => (string) ( $bundle['template_version'] ?? '' ),
 			'bundle_slug'      => (string) ( $bundle['bundle_slug'] ?? '' ),
 			'bundle_version'   => (string) ( $bundle['bundle_version'] ?? '' ),
 			'source_ref'       => (string) ( $bundle['source_ref'] ?? '' ),

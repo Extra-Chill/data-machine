@@ -68,7 +68,7 @@ function datamachine_run_conversation(
 	$completion_policy    = datamachine_resolve_completion_policy( $modes, $payload, $assertions );
 	$tool_runtime_rules   = datamachine_resolve_tool_runtime_rules( $payload );
 	$transcript_persister = datamachine_resolve_transcript_persister( $payload );
-	$transcript_lock      = $payload['transcript_lock'] ?? $payload['transcript_lock_store'] ?? null;
+	$transcript_lock      = $payload['transcript_lock'] ?? null;
 	$interrupt_source     = is_callable( $payload['interrupt_source'] ?? null ) ? $payload['interrupt_source'] : null;
 
 	// Strip runtime objects from the loop payload before passing to tools/requests.
@@ -991,7 +991,7 @@ function datamachine_enrich_mediated_tool_results( array $tool_results, array $t
  * @return array{content:string,tool_calls:array,usage:array,request_metadata:array,request_metadata_pre_finish:array,finish_reason:?string}
  *               `request_metadata_pre_finish` is the metadata snapshot taken
  *               before the finish reason is appended, used for the
- *               `request_built` event to preserve the legacy event payload shape.
+ *               `request_built` event, which reports the request as built.
  * @throws \RuntimeException When the wp-ai-client request fails (caught by the upstream loop).
  */
 function datamachine_dispatch_provider_turn(
@@ -1072,16 +1072,15 @@ function datamachine_dispatch_provider_turn(
 	$turn_usage = is_array( $result['usage'] ?? null ) ? $result['usage'] : array();
 
 	// Snapshot DM's metadata as returned by RequestBuilder (before the finish
-	// reason is appended) so the `request_built` event payload matches the
-	// legacy behavior, which emitted the event prior to enrichment.
+	// reason is appended). The `request_built` event reports this snapshot.
 	$request_metadata_pre_finish = $request_metadata;
 
 	$finish_reason = null !== $ai_result ? datamachine_ai_result_finish_reason( $ai_result ) : null;
 	if ( null !== $finish_reason ) {
 		$request_metadata['response']['finish_reason'] = $finish_reason;
-		// Mirror the legacy behavior of re-capturing metadata once the finish
-		// reason is appended, so the failure-path/error-result diagnostics carry
-		// the same enriched metadata as the returned turn.
+		// Re-capture metadata once the finish reason is appended, so the
+		// failure-path/error-result diagnostics carry the same enriched metadata
+		// as the returned turn.
 		$turn_state->last_request_metadata = $request_metadata;
 	}
 
@@ -2033,8 +2032,8 @@ function datamachine_payload_with_inflight_run_artifacts( array $payload, array 
  * Mirror safe run context into client_context for declared tool bindings.
  *
  * Agents API only satisfies tool parameters through explicit
- * `client_context_bindings`, but Data Machine pipeline context historically
- * stores run identifiers at the top level of the loop payload. Keep the
+ * `client_context_bindings`, while Data Machine pipeline context stores run
+ * identifiers at the top level of the loop payload. Keep the
  * binding source auditable by copying only the fields tools already declare as
  * context-bindable instead of matching arbitrary parameter names.
  *
@@ -2321,7 +2320,7 @@ function datamachine_summarize_tool_execution_results( array $tool_execution_res
  * @return array Clean payload.
  */
 function datamachine_payload_without_runtime_objects( array $payload ): array {
-	unset( $payload['event_sink'], $payload['completion_policy'], $payload['transcript_persister'], $payload['transcript_lock'], $payload['transcript_lock_store'], $payload['interrupt_source'] );
+	unset( $payload['event_sink'], $payload['completion_policy'], $payload['transcript_persister'], $payload['transcript_lock'], $payload['interrupt_source'] );
 	return $payload;
 }
 

@@ -7,7 +7,6 @@ These audited hooks remain supported even though the audit found no production c
 - `datamachine_bundle_source_auth_resolvers` — Integrations can supply credential resolvers for private bundle sources.
 - `datamachine_bundle_source_resolvers` — Integrations can register additional portable bundle source schemes.
 - `datamachine_bundle_source_token_for_url` — Hosts can resolve credentials for private bundle URLs without embedding them in source descriptors.
-- `datamachine_bundle_upgrade_apply_artifact` — Bundled extensions can apply custom artifact upgrades alongside core artifacts.
 - `datamachine_daily_memory_storage` — Hosts can implement the daily memory storage interface with their own backend.
 - `datamachine_job_artifact_ref_content` — Custom artifact backends can resolve content for authorized readers.
 - `datamachine_job_artifact_ref_export_url` — Artifact stores can provide portable URLs for exported references.

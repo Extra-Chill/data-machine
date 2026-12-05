@@ -17,7 +17,6 @@ Complete REST API reference for Data Machine.
 | Group | Routes | Permission model | Source | Docs |
 |-------|--------|------------------|--------|------|
 | Agents | Retired in #3456 — agent CRUD and tokens are REST-visible abilities; access grants go through Agents API's `agents/list-agent-users` / `grant-agent-access` / `revoke-agent-access` run through `/wp-abilities/v1/abilities/datamachine/<slug>/run`; `/agents/me` is `datamachine/get-agent` with `me: true` (see [Agents](endpoints/agents.md)). The browser authorization routes (`/agent/authorize`, `/agent/auth/*`) remain on `datamachine/v1`. | Each ability's permission callback (`manage_agents`, `create_own_agent`, or `use_tools` through `PermissionHelper`, plus per-agent access checks on tokens and access management). | `inc/Abilities/AgentAbilities.php`, `inc/Abilities/AgentTokenAbilities.php` | [Agents](endpoints/agents.md) |
-| Agent Ping | `/agent-ping/confirm`, `/agent-ping/callback/{callback_id}` | Bearer-token callback auth using the configured agent-ping callback token. No WordPress capability check. | `inc/Api/AgentPing.php` | [Agent Ping](endpoints/agent-ping.md) |
 | Agent Bundles | Retired in #3456 — bundle list, status, plan, rebase preview, and upgrade are REST-visible `datamachine/*-agent-bundle*` abilities run through `/wp-abilities/v1/abilities/datamachine/<slug>/run`; read-only ones are annotated `readonly` and must be run with GET. | Each ability's permission callback (`PermissionHelper::can_manage()`). | `inc/Abilities/AgentAbilities.php` | [Agent Bundles](../core-system/agent-bundles.md) |
 | Analytics | Removed in #3456 — analytics integrations (Google Analytics, Search Console, Bing Webmaster, PageSpeed) are Data Machine Business abilities exposed to AI tools and `wp datamachine analytics` CLI commands only; they have no REST surface. | Each ability's permission callback. | `data-machine-business/inc/Abilities/` | — |
 | Auth | Retired in #3456 — handler auth status, config, disconnect, token injection, and refresh are REST-visible abilities run through `/wp-abilities/v1/abilities/datamachine/<slug>/run` (see [Auth](endpoints/auth.md)). OAuth provider callbacks/redirects are transport-specific and unaffected. | Each ability's permission callback (`PermissionHelper::can_manage()`). | `inc/Abilities/AuthAbilities.php` | [Auth](endpoints/auth.md) |
@@ -45,7 +44,6 @@ Complete REST API reference for Data Machine.
 
 - `datamachine/run-flow` ability: Run a flow immediately through `/wp-abilities/v1/abilities/datamachine/run-flow/run`.
 - [Webhook Triggers](endpoints/webhook-triggers.md): Trigger a flow through bearer or HMAC webhook authentication.
-- [Agent Ping](endpoints/agent-ping.md): Agent callback confirmation and polling endpoints.
 - [Scheduling Intervals](endpoints/intervals.md): Available scheduling intervals and configuration.
 
 ### Pipeline & Flow Management
@@ -58,7 +56,6 @@ Complete REST API reference for Data Machine.
 ### Agents & Memory
 
 - [Agents](endpoints/agents.md)
-- [Agent Ping](endpoints/agent-ping.md)
 - [Files](endpoints/files.md)
 
 ### Tools, Providers & Handlers
