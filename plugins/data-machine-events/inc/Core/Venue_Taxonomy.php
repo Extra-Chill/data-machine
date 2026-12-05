@@ -1323,7 +1323,7 @@ class Venue_Taxonomy {
 				static fn( $venue ) => ! isset( $via_variant[ (int) $venue->term_id ] )
 			)
 		);
-		$same_key = ! $core_compatible && count( $compatible ) > 1
+		$same_key        = ! $core_compatible && count( $compatible ) > 1
 			? self::single_same_variant_key( $venue_name, $compatible, $venue_data )
 			: null;
 		if ( $core_compatible ) {
@@ -1635,7 +1635,8 @@ class Venue_Taxonomy {
 	private const GENERIC_VENUE_SUFFIX_PATTERN = '(?:restaurant\s+and(?:\s+(?:night)?club)?|music\s+venue|music\s+hall|venue|bar|live|(?:night)?club)';
 
 	/**
-	 * Drop trailing generic venue words while the remaining name stays distinctive.
+	 * Drop trailing generic venue words while the remaining name stays distinctive
+	 * (at least two words and FUZZY_NAME_MIN_LENGTH characters).
 	 *
 	 * @param string $normalized Name normalized by core_venue_name().
 	 * @return string
@@ -1644,7 +1645,9 @@ class Venue_Taxonomy {
 		$normalized = trim( $normalized );
 		for ( $i = 0; $i < 3; $i++ ) {
 			$stripped = trim( (string) preg_replace( '/\s+' . self::GENERIC_VENUE_SUFFIX_PATTERN . '$/', '', $normalized ) );
-			if ( $stripped === $normalized || strlen( $stripped ) < self::FUZZY_NAME_MIN_LENGTH ) {
+			// Distinctive = still several words and long enough to match on:
+			// "Museum Bar" keeps "bar", or it would equal any "the Museum".
+			if ( $stripped === $normalized || strlen( $stripped ) < self::FUZZY_NAME_MIN_LENGTH || ! str_contains( $stripped, ' ' ) ) {
 				break;
 			}
 			$normalized = $stripped;
@@ -1692,7 +1695,8 @@ class Venue_Taxonomy {
 		$text  = html_entity_decode( $incoming_name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		$text  = (string) preg_replace( '/[\/&+,@()\-\x{2013}\x{2014}]+/u', ' ', $text );
 		$words = array();
-		foreach ( preg_split( '/\s+/u', trim( $text ) ) ?: array() as $word ) {
+		$split = preg_split( '/\s+/u', trim( $text ) );
+		foreach ( false === $split ? array() : $split as $word ) {
 			$normalized = self::normalize_venue_name_for_matching( $word );
 			if ( '' === $normalized || in_array( $normalized, $fillers, true ) ) {
 				continue;
@@ -2349,10 +2353,11 @@ class Venue_Taxonomy {
 	 * a conflict, protecting same-name venues in different locations.
 	 *
 	 * Lenient address mode (#4292) is for candidates whose name already
-	 * matches exactly: two addresses then conflict only when both carry a
-	 * leading house number and the numbers differ. An intersection-style or
-	 * otherwise unparseable address ("44th St & Broadway") is not evidence
-	 * against "1515 Broadway".
+	 * matches exactly: an address without a leading house number
+	 * (intersection-style, "44th St & Broadway") is then not evidence against
+	 * a numbered one ("1515 Broadway Ave"). Two numbered addresses keep the
+	 * strict street identity comparison, so a different house number or a
+	 * different street is still a conflict.
 	 *
 	 * A stored city that disagrees with the incoming one is not a conflict
 	 * when the stored address itself names the incoming city in a reliable
@@ -2413,12 +2418,9 @@ class Venue_Taxonomy {
 					continue;
 				}
 
-				if ( $lenient_address ) {
-					$incoming_number = self::leading_house_number( (string) $incoming );
-					$stored_number   = self::leading_house_number( (string) $stored );
-					if ( '' !== $incoming_number && '' !== $stored_number && $incoming_number !== $stored_number ) {
-						return true;
-					}
+				// An intersection-style address carries no house number
+				// ("44th St & Broadway") and cannot contradict a numbered one.
+				if ( $lenient_address && ( '' === self::leading_house_number( (string) $incoming ) || '' === self::leading_house_number( (string) $stored ) ) ) {
 					continue;
 				}
 

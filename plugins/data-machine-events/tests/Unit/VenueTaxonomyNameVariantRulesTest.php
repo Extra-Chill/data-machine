@@ -146,7 +146,7 @@ class VenueTaxonomyNameVariantRulesTest extends WP_UnitTestCase {
 		$this->assertFalse( $result['was_created'] );
 	}
 
-	public function test_exact_name_with_same_house_number_matches(): void {
+	public function test_exact_name_with_same_number_on_another_street_stays_separate(): void {
 		$term_id = $this->venue( 'Fixture Times Hall', 'New York', 'NY', '1515 Broadway Ave' );
 
 		$result = Venue_Taxonomy::find_or_create_venue(
@@ -154,7 +154,7 @@ class VenueTaxonomyNameVariantRulesTest extends WP_UnitTestCase {
 			array( 'address' => '1515 Times Sq Plaza', 'city' => 'New York', 'state' => 'NY' )
 		);
 
-		$this->assertSame( $term_id, (int) $result['term_id'], wp_json_encode( $result ) );
+		$this->assertNotSame( $term_id, (int) $result['term_id'], wp_json_encode( $result ) );
 	}
 
 	// Same address + qualifier = event room (correction comment).
@@ -244,8 +244,9 @@ class VenueTaxonomyNameVariantRulesTest extends WP_UnitTestCase {
 		$this->assertSame( Venue_Taxonomy::venue_variant_key( 'Middle East - Corner/Bakery' ), Venue_Taxonomy::venue_variant_key( 'Middle East - Corner & Bakery' ) );
 		$this->assertSame( Venue_Taxonomy::venue_variant_key( 'Middle East Restaurant and Club' ), Venue_Taxonomy::venue_variant_key( 'The Middle East' ) );
 		$this->assertSame( Venue_Taxonomy::venue_variant_key( 'Off The Rails Music Venue' ), Venue_Taxonomy::venue_variant_key( 'Off the Rails' ) );
-		// A generic word is kept when the rest would be too short to be distinctive.
+		// A generic word is kept when the rest would not stay distinctive.
 		$this->assertSame( 'joes bar', Venue_Taxonomy::venue_variant_key( "Joe's Bar" ) );
+		$this->assertSame( 'museum bar', Venue_Taxonomy::venue_variant_key( 'Museum Bar' ) );
 	}
 
 	/** @return int[] */
