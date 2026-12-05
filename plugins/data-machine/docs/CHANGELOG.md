@@ -2,6 +2,13 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.229.0] - 2026-12-05
+
+### Changed
+- delete the one-time flow-file attachment repair
+- drop stored-config aliases, bundle-state reader fallbacks and dead agent-ping routes
+- remove legacy engine, scheduler and job-runtime compat paths
+
 ## [0.228.0] - 2026-12-05
 
 ### Added
