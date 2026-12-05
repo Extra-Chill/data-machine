@@ -9,6 +9,7 @@ namespace DataMachineEvents\Tasks;
 
 use DataMachine\Abilities\Engine\PipelineBatchScheduler;
 use DataMachine\Core\ActionScheduler\BatchScheduler;
+use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\EngineData;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
 use DataMachine\Engine\Tasks\TaskScheduler;
@@ -123,7 +124,14 @@ class CalendarGenerationPublisher extends SystemTask {
 	 * @param callable|null $revision_reserver Test seam matching CalendarCache::reserve_revision().
 	 */
 	public static function scheduleForTerminalBatch( int $job_id, ?callable $scheduler = null, ?int $now = null, ?callable $revision_reserver = null ): bool {
-		$engine  = EngineData::retrieve( $job_id );
+		$engine = EngineData::retrieve( $job_id );
+		// Batch children inherit the parent's marker through engine data. Only
+		// the marker owner (the batch parent or a standalone job) may publish;
+		// otherwise every child reserves a fresh revision and schedules its own
+		// publisher (Extra-Chill/data-machine#4095).
+		if ( self::parentJobId( $job_id, $engine ) > 0 ) {
+			return true;
+		}
 		$marker  = is_array( $engine[ self::ENGINE_KEY ] ?? null ) ? $engine[ self::ENGINE_KEY ] : array();
 		$site_id = absint( $marker['site_id'] ?? 0 );
 		if ( $site_id <= 0 || '' === (string) ( $marker['obligation_token'] ?? '' ) || ! get_site( $site_id ) ) {
@@ -195,6 +203,22 @@ class CalendarGenerationPublisher extends SystemTask {
 		}
 
 		return false !== $job_id;
+	}
+
+	/**
+	 * Resolve a job's batch parent from engine job context or the job row.
+	 *
+	 * @param array<string,mixed> $engine Engine data for the job.
+	 */
+	private static function parentJobId( int $job_id, array $engine ): int {
+		$job_context = is_array( $engine['job'] ?? null ) ? $engine['job'] : array();
+		$parent_id   = absint( $job_context['parent_job_id'] ?? 0 );
+		if ( $parent_id > 0 ) {
+			return $parent_id;
+		}
+
+		$row = ( new Jobs() )->get_job_metadata( $job_id );
+		return is_array( $row ) ? absint( $row['parent_job_id'] ?? 0 ) : 0;
 	}
 
 	/** Build the replay key for one exact site/window/revision obligation. */

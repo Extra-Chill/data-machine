@@ -358,6 +358,94 @@ class CalendarGenerationPublisherTest extends WP_UnitTestCase {
 		$this->assertNotSame( CalendarGenerationPublisher::operationKey( $site_id, 10, 1 ), CalendarGenerationPublisher::operationKey( $other_id, 10, 1 ) );
 	}
 
+	public function test_batch_with_many_terminal_children_schedules_exactly_one_publisher(): void {
+		$parent_id = $this->createBatchParent();
+		$this->assertTrue( CalendarGenerationPublisher::deferBatch( $parent_id ) );
+		$parent_engine = EngineData::retrieve( $parent_id );
+		$children      = array();
+		for ( $index = 0; $index < 25; ++$index ) {
+			$children[] = $this->createChild( $parent_id, $parent_engine, 0 === $index % 2 );
+		}
+
+		$calls     = array();
+		$reserved  = array();
+		$scheduler = static function ( $task_type, $params, $context, $parent_job_id, $operation_key ) use ( &$calls ): int {
+			$calls[] = compact( 'task_type', 'params', 'context', 'parent_job_id', 'operation_key' );
+			return count( $calls );
+		};
+		$reserver  = static function () use ( &$reserved ): int {
+			$revision   = CalendarCache::reserve_revision();
+			$reserved[] = $revision;
+			return $revision;
+		};
+		$revision_before = CalendarGenerationFence::currentState()['revision'];
+
+		foreach ( $children as $child_id ) {
+			$this->assertTrue( CalendarGenerationPublisher::scheduleForTerminalBatch( $child_id, $scheduler, 1000, $reserver ) );
+			$this->assertTrue( CalendarGenerationPublisher::publishForTerminalBatch( $child_id, 'completed' ) );
+		}
+		$this->assertCount( 0, $calls, 'Terminal children must never schedule their own publisher.' );
+		$this->assertCount( 0, $reserved, 'Terminal children must not reserve publication revisions.' );
+		$this->assertSame( $revision_before, CalendarGenerationFence::currentState()['revision'] );
+
+		$this->assertTrue( CalendarGenerationPublisher::scheduleForTerminalBatch( $parent_id, $scheduler, 1000, $reserver ) );
+		$this->assertCount( 1, $calls, 'A batch with N terminal children schedules exactly one publisher.' );
+		$this->assertSame( CalendarGenerationPublisher::TASK_TYPE, $calls[0]['task_type'] );
+		$this->assertSame( $parent_id, $this->ownerOfMarker( $parent_id ) );
+	}
+
+	public function test_batch_publisher_carries_highest_reserved_revision(): void {
+		$parent_id = $this->createBatchParent();
+		$this->assertTrue( CalendarGenerationPublisher::deferBatch( $parent_id ) );
+		$parent_engine = EngineData::retrieve( $parent_id );
+		$earlier       = array( CalendarCache::reserve_revision(), CalendarCache::reserve_revision() );
+		$children      = array( $this->createChild( $parent_id, $parent_engine, true ), $this->createChild( $parent_id, $parent_engine, false ) );
+
+		$calls     = array();
+		$scheduler = static function ( $task_type, $params, $context, $parent_job_id, $operation_key ) use ( &$calls ): int {
+			$calls[] = compact( 'task_type', 'params', 'context', 'parent_job_id', 'operation_key' );
+			return count( $calls );
+		};
+		foreach ( $children as $child_id ) {
+			$this->assertTrue( CalendarGenerationPublisher::scheduleForTerminalBatch( $child_id, $scheduler, 1000 ) );
+		}
+		$this->assertTrue( CalendarGenerationPublisher::scheduleForTerminalBatch( $parent_id, $scheduler, 1000 ) );
+
+		$this->assertCount( 1, $calls );
+		$revision = $calls[0]['params']['revision'];
+		$this->assertGreaterThan( max( $earlier ), $revision );
+		$this->assertSame( CalendarGenerationFence::currentState()['revision'], $revision, 'The single publisher must carry the highest reserved revision.' );
+		$this->assertSame( CalendarGenerationPublisher::operationKey( get_current_blog_id(), 3, $revision ), $calls[0]['operation_key'] );
+
+		$publisher = new CalendarGenerationPublisher();
+		$result    = $publisher->runPublication( 901, $calls[0]['params'], static fn() => 9901 );
+		$this->assertSame( 9901, $result['warmer_job_id'] );
+		$this->assertSame( $calls[0]['params']['generation'], CalendarCache::get_generation() );
+	}
+
+	public function test_standalone_job_with_marker_still_publishes(): void {
+		$job_id = $this->createJob(
+			array(
+				CalendarGenerationPublisher::ENGINE_KEY => array(
+					'site_id'          => get_current_blog_id(),
+					'obligation_token' => 'standalone-token',
+					'dirty_at'         => '2026-01-01 00:00:00',
+				),
+			)
+		);
+
+		$calls     = array();
+		$scheduler = static function ( $task_type, $params, $context, $parent_job_id, $operation_key ) use ( &$calls ): int {
+			$calls[] = compact( 'task_type', 'params', 'context', 'parent_job_id', 'operation_key' );
+			return count( $calls );
+		};
+		$this->assertTrue( CalendarGenerationPublisher::scheduleForTerminalBatch( $job_id, $scheduler, 1000 ) );
+
+		$this->assertCount( 1, $calls );
+		$this->assertSame( get_current_blog_id(), $calls[0]['params']['site_id'] );
+		$this->assertSame( CalendarGenerationFence::currentState()['revision'], $calls[0]['params']['revision'] );
+	}
+
 	public function test_terminal_callback_registry_preserves_existing_callbacks(): void {
 		$existing  = static fn(): bool => true;
 		$callbacks = CalendarGenerationPublisher::registerTerminalCallback( array( 'existing' => $existing ), 1, 'completed' );
@@ -379,6 +467,41 @@ class CalendarGenerationPublisherTest extends WP_UnitTestCase {
 		$this->assertIsInt( $job_id );
 		$this->assertTrue( EngineData::persist( $job_id, $engine ) );
 		return $job_id;
+	}
+
+	/**
+	 * Create a batch child that inherited the parent's engine snapshot.
+	 *
+	 * @param array<string,mixed> $parent_engine Parent engine data to inherit.
+	 * @param bool                $with_context  Whether the child's engine carries job context.
+	 */
+	private function createChild( int $parent_id, array $parent_engine, bool $with_context ): int {
+		$job_id = ( new Jobs() )->create_job(
+			array(
+				'pipeline_id'   => 1,
+				'flow_id'       => 1,
+				'parent_job_id' => $parent_id,
+				'label'         => 'Calendar generation publisher child',
+				'user_id'       => 0,
+			)
+		);
+		$this->assertIsInt( $job_id );
+		$engine = $parent_engine;
+		unset( $engine['batch'], $engine['batch_context'], $engine['batch_completion_strategy'] );
+		if ( $with_context ) {
+			$engine['job'] = array(
+				'job_id'        => $job_id,
+				'parent_job_id' => $parent_id,
+			);
+		}
+		$this->assertTrue( EngineData::persist( $job_id, $engine ) );
+		$this->assertSame( $parent_id, (int) ( new Jobs() )->get_job_metadata( $job_id )['parent_job_id'] );
+		return $job_id;
+	}
+
+	private function ownerOfMarker( int $job_id ): int {
+		$marker = EngineData::retrieve( $job_id )[ CalendarGenerationPublisher::ENGINE_KEY ] ?? array();
+		return absint( $marker['publication_revision'] ?? 0 ) > 0 ? $job_id : 0;
 	}
 
 	private function createBatchParent(): int {
