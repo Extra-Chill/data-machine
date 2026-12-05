@@ -68,6 +68,7 @@ use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\JsonLdExt
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\MicrodataExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\OpenDateExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\RhpEventsExtractor;
+use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\TicketWebPluginExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\AegAxsExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\RedRocksExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\FreshtixExtractor;
@@ -266,6 +267,7 @@ class UniversalWebScraper extends EventImportHandler {
 			new SeatedExtractor(),
 			new BandsintownWidgetExtractor(),
 			new EventbriteExtractor(),
+			new TicketWebPluginExtractor(),
 			new JsonLdExtractor(),
 			new GenericHtmlEventsExtractor(),
 			new WordPressExtractor(),
