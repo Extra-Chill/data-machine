@@ -95,10 +95,10 @@ The `AgentAccess` repository provides:
 
 **Source:** `inc/Core/FilesRepository/DirectoryManager.php`
 
-Agent files live below Data Machine's files root in a three-layer directory architecture:
+Agent files live below Data Machine's [private files root](files-repository.md#private-files-root) (`DirectoryManager::get_private_base_directory()`) in a three-layer directory architecture:
 
 ```
-wp-content/uploads/datamachine-files/
+<private root>/   # default: wp-content/uploads/datamachine-files/private-<key>/
   shared/                         # Shared across all agents
     SITE.md
   agents/

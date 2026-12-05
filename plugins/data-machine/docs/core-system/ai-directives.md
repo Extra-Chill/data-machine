@@ -128,7 +128,7 @@ When disabled or absent the directive emits nothing — a stateless pipeline age
 Reads the pipeline's `memory_files` configuration (an array of filenames) and injects each file's content from the agent directory as a system message prefixed with `## Memory File: {filename}`.
 
 **Features**:
-- Files sourced from the agent's memory directory (`wp-content/uploads/datamachine-files/agents/{agent_slug}/`).
+- Files sourced from the agent's memory directory (`<private root>/agents/{agent_slug}/`; see [Private Files Root](files-repository.md#private-files-root)).
 - Missing files logged as warnings but don't fail the request.
 - Empty files are silently skipped.
 - Supports multi-agent partitioning via `user_id` and `agent_id` from payload.

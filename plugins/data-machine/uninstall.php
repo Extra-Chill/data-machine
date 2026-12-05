@@ -106,7 +106,19 @@ function datamachine_uninstall_site() {
 
 	$datamachine_upload_dir = wp_upload_dir();
 
-	// Agent files, pipeline files, context files.
+	// Private root: agent memory, user profiles, packets, artifacts. It may
+	// live outside uploads when DATAMACHINE_PRIVATE_FILES_DIR is defined.
+	$datamachine_private_dir = ( new \DataMachine\Core\FilesRepository\DirectoryManager() )->get_private_base_directory();
+	if ( is_dir( $datamachine_private_dir ) ) {
+		datamachine_recursive_delete( $datamachine_private_dir );
+	}
+	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesMigration::SITE_OPTION );
+	if ( ! is_multisite() ) {
+		delete_option( \DataMachine\Core\FilesRepository\DirectoryManager::PRIVATE_KEY_OPTION );
+		delete_option( \DataMachine\Core\FilesRepository\PrivateFilesMigration::NETWORK_OPTION );
+	}
+
+	// Public job media (pipeline and standalone files).
 	$datamachine_files_dir = trailingslashit( $datamachine_upload_dir['basedir'] ) . 'datamachine-files';
 	if ( is_dir( $datamachine_files_dir ) ) {
 		datamachine_recursive_delete( $datamachine_files_dir );
@@ -188,6 +200,8 @@ function datamachine_uninstall_network_options() {
 		'datamachine_auth_data',
 		'datamachine_agents_generation',
 		\DataMachine\Core\NetworkSettings::OPTION_NAME,
+		\DataMachine\Core\FilesRepository\DirectoryManager::PRIVATE_KEY_OPTION,
+		\DataMachine\Core\FilesRepository\PrivateFilesMigration::NETWORK_OPTION,
 	);
 
 	foreach ( $datamachine_network_options as $datamachine_option ) {

@@ -36,6 +36,7 @@ eval( 'namespace DataMachine\\Core\\Database\\Agents; class Agents { public func
 require_once __DIR__ . '/agents-api-loader.php';
 datamachine_tests_require_agents_api();
 require_once __DIR__ . '/../inc/Core/FilesRepository/DirectoryManager.php';
+require_once __DIR__ . '/private-files-stubs.php';
 
 $directory = new DataMachine\Core\FilesRepository\DirectoryManager();
 $north_7   = $directory->get_principal_directory( 7, 42 );

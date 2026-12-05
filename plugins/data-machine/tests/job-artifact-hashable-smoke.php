@@ -8,6 +8,7 @@
  */
 
 require_once __DIR__ . '/bootstrap-unit.php';
+require_once __DIR__ . '/private-files-stubs.php';
 
 if ( ! defined( 'DAY_IN_SECONDS' ) ) {
 	define( 'DAY_IN_SECONDS', 86400 );
@@ -293,7 +294,8 @@ $assert_true( $tool_trace_artifact['sha256'] === $refs['tool_trace']['sha256'], 
 $assert_true( $tool_trace_artifact['artifact_ref'] === $refs['tool_trace']['artifact_ref'], 'artifact refs expose stable tool trace ref' );
 
 $upload_dir        = wp_upload_dir();
-$artifact_job_dir  = trailingslashit( $upload_dir['basedir'] ) . 'datamachine-artifacts/jobs/123';
+$private_root      = ( new \DataMachine\Core\FilesRepository\DirectoryManager() )->get_private_base_directory();
+$artifact_job_dir  = $private_root . '/datamachine-artifacts/jobs/123';
 $tool_trace_path   = trailingslashit( $artifact_job_dir ) . 'tool-trace.json';
 $leftover_temp_glob = trailingslashit( $artifact_job_dir ) . '.tmp-artifact-*';
 wp_mkdir_p( $artifact_job_dir );
@@ -309,6 +311,9 @@ umask( $previous_umask );
 $assert_true( true === ( $file_result['success'] ?? false ), 'artifact writer succeeds with restrictive producer umask: ' . ( $file_result['error'] ?? 'unknown error' ) );
 $assert_true( true === ( $file_result['success'] ?? false ), 'tool trace artifact file write succeeds' );
 $assert_true( is_file( $tool_trace_path ), 'tool trace artifact file exists on disk' );
+$assert_true( str_starts_with( (string) ( $file_result['file']['local_debug']['path'] ?? '' ), $private_root . '/' ), 'artifact file lands under the private root' );
+$assert_true( ! isset( $file_result['file']['local_debug']['url'] ), 'private artifact file exposes no public URL' );
+$assert_true( ! is_dir( trailingslashit( $upload_dir['basedir'] ) . 'datamachine-artifacts' ), 'artifact writer leaves nothing under public uploads' );
 $assert_true( 'datamachine-artifacts/jobs/123/tool-trace.json' === ( $file_result['file']['relative_path'] ?? '' ), 'artifact file has stable relative path' );
 $assert_true( $tool_trace_artifact['sha256'] === ( $file_result['file']['payload_sha256'] ?? '' ), 'artifact file references payload hash' );
 $assert_true( hash_file( 'sha256', $tool_trace_path ) === ( $file_result['file']['sha256'] ?? '' ), 'artifact file hash matches written bytes' );

@@ -185,7 +185,7 @@ if ($result) {
 
 ## Directory Structure
 
-Files are organized under the `datamachine-files` uploads directory, grouped by pipeline then flow:
+Public pipeline job storage is organized under the `datamachine-files` uploads directory, grouped by pipeline then flow. Private layers (memory, packets, attachments, artifacts) live in the [private files root](#private-files-root).
 
 ```
 wp-content/uploads/datamachine-files/
@@ -200,6 +200,103 @@ wp-content/uploads/datamachine-files/
             └── job-123/
                 └── data.json
 ```
+
+## Private Files Root
+
+Everything that is not meant to be fetched over HTTP lives under a separate
+private root. `DirectoryManager::get_private_base_directory()` is the only
+resolver for it. Each of these layers resolves through it:
+
+| Layer | Path under the private root |
+|-------|-----------------------------|
+| Shared site memory | `shared/` |
+| Agent memory and identity | `agents/{agent_slug}/` |
+| Per-user memory (network-global) | `users/{user_id}/` |
+| Network memory (network-global) | `network/` |
+| Content-addressed data packets | `data-packets/v1/{xx}/{hash}.json` |
+| Fetched email attachments | `email-attachments/` |
+| Job artifacts (tool traces, debug captures) | `datamachine-artifacts/jobs/{job_id}/` |
+
+Only pipeline job storage (`pipeline-*`, `pipeline-direct`, `standalone`) stays
+under the public `datamachine-files/` root. `FileStorage::get_public_url()`
+URLs therefore don't change.
+
+### Default location
+
+By default the private root is a directory with a random, unguessable name
+inside the files root:
+
+```
+wp-content/uploads/datamachine-files/private-<key>/
+```
+
+`<key>` is 40 hex characters from `random_bytes()`. It is generated once and
+stored in the `datamachine_private_files_key` option. On multisite this is a
+network option shared by every site, and each site keeps its own uploads base:
+
+- Main site: `wp-content/uploads/datamachine-files/private-<key>/`
+- Site 2: `wp-content/uploads/sites/2/datamachine-files/private-<key>/`
+
+`users/` and `network/` are network-global. They always resolve under the main
+site's private root.
+
+Data Machine writes an `index.php` and a deny-all `.htaccess` (Apache 2.2 and
+2.4 syntax) into the private root. The public `datamachine-files/` root also
+gets an `index.php`, so the `private-<key>` name can't be found through a
+directory listing.
+
+### Moving the root outside the web root (recommended)
+
+For the strongest isolation, define an absolute path outside the document root
+in `wp-config.php`:
+
+```php
+define( 'DATAMACHINE_PRIVATE_FILES_DIR', '/srv/private/datamachine' );
+```
+
+When the constant is set it replaces the default location completely. On
+multisite, the main site uses the directory itself and every other site uses
+`<dir>/sites/<blog_id>/`. The directory must be writable by the PHP user.
+
+### nginx
+
+nginx ignores `.htaccess`. Add a deny rule to the server block:
+
+```nginx
+location ~* /datamachine-files/private-[^/]+/ {
+    deny all;
+    return 404;
+}
+```
+
+### Migration from the public layout
+
+Before this change, private layers were written directly under
+`wp-content/uploads/datamachine-files/` (`agents/`, `users/`, `shared/`,
+`network/`, `data-packets/`, `email-attachments/`) and
+`wp-content/uploads/datamachine-artifacts/`. `PrivateFilesMigration` moves
+them into the private root. It is a one-time, idempotent move:
+
+- It runs on `plugins_loaded` (via `datamachine_maybe_migrate_private_files()`)
+  and during activation.
+- Per-site layers are tracked in the `datamachine_private_files_migrated`
+  option for each site.
+- The network-global `users/` and `network/` layers are tracked in the
+  `datamachine_private_files_network_migrated` network option.
+- On multisite, the first request that completes the network pass also
+  sweeps every other site, except on large networks. Any site that is missed
+  migrates on its own next request.
+- Directories are renamed when possible and merged file by file otherwise.
+  If a destination file already exists, the old copy is kept beside it with a
+  `.pre-private-migration` suffix inside the private root, so nothing is left
+  behind at the old public paths.
+- Packet refs resolve by content hash through the private root, so refs that
+  still hold an old absolute `file_path` keep hydrating.
+
+There are no fallback readers for the old paths.
+
+To re-run the migration, for example after restoring an old backup into
+uploads, delete the option(s) and load any page or run `wp eval`.
 
 ## Scheduled Cleanup
 

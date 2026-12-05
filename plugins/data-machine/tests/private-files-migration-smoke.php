@@ -1,0 +1,168 @@
+<?php
+/**
+ * Pure-PHP smoke for the private files root and its one-time migration.
+ *
+ * Run with: php tests/private-files-migration-smoke.php
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	define( 'ABSPATH', __DIR__ . '/../' );
+}
+
+$GLOBALS['pfm_uploads'] = sys_get_temp_dir() . '/datamachine-private-files-migration-' . getmypid();
+$GLOBALS['pfm_options'] = array();
+$GLOBALS['pfm_logs']    = array();
+
+function trailingslashit( string $value ): string {
+	return rtrim( $value, '/' ) . '/';
+}
+
+function wp_upload_dir(): array {
+	return array(
+		'basedir' => $GLOBALS['pfm_uploads'],
+		'baseurl' => 'https://example.test/wp-content/uploads',
+	);
+}
+
+function get_option( $name, $default_value = false ) {
+	return $GLOBALS['pfm_options'][ $name ] ?? $default_value;
+}
+
+function update_option( $name, $value, $autoload = null ): bool {
+	unset( $autoload );
+	$GLOBALS['pfm_options'][ $name ] = $value;
+	return true;
+}
+
+function do_action( $hook, ...$args ): void {
+	if ( 'datamachine_log' === $hook ) {
+		$GLOBALS['pfm_logs'][] = $args;
+	}
+}
+
+function sanitize_title( string $value ): string {
+	return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( $value ) ), '-' );
+}
+
+function absint( $value ): int {
+	return abs( (int) $value );
+}
+
+require_once __DIR__ . '/private-files-stubs.php';
+require_once __DIR__ . '/../inc/Core/FilesRepository/DirectoryManager.php';
+require_once __DIR__ . '/../inc/Core/FilesRepository/PrivateFilesMigration.php';
+
+use DataMachine\Core\FilesRepository\DirectoryManager;
+use DataMachine\Core\FilesRepository\PrivateFilesMigration;
+
+$failures = array();
+$assert   = static function ( bool $condition, string $label ) use ( &$failures ): void {
+	if ( $condition ) {
+		fwrite( STDOUT, "PASS {$label}\n" );
+		return;
+	}
+	$failures[] = $label;
+	fwrite( STDERR, "FAIL {$label}\n" );
+};
+
+$rrmdir = static function ( string $dir ) use ( &$rrmdir ): void {
+	if ( ! is_dir( $dir ) ) {
+		return;
+	}
+	foreach ( array_diff( scandir( $dir ), array( '.', '..' ) ) as $entry ) {
+		$path = $dir . '/' . $entry;
+		is_dir( $path ) && ! is_link( $path ) ? $rrmdir( $path ) : unlink( $path );
+	}
+	rmdir( $dir );
+};
+
+$put = static function ( string $path, string $content ): void {
+	if ( ! is_dir( dirname( $path ) ) ) {
+		mkdir( dirname( $path ), 0777, true );
+	}
+	file_put_contents( $path, $content );
+};
+
+$uploads = $GLOBALS['pfm_uploads'];
+$public  = $uploads . '/datamachine-files';
+$rrmdir( $uploads );
+
+try {
+	// Old (pre-#4289) layout: private layers directly under public uploads.
+	$put( "$public/agents/north/MEMORY.md", "# Memory\nold-agent-memory\n" );
+	$put( "$public/shared/SITE.md", "# Site\n" );
+	$put( "$public/users/7/USER.md", "# User\nold-user\n" );
+	$put( "$public/network/NETWORK.md", "# Network\n" );
+	$put( "$public/data-packets/v1/ab/abc.json", '{"packet":[]}' );
+	$put( "$public/email-attachments/invoice.pdf", 'pdf' );
+	$put( "$uploads/datamachine-artifacts/jobs/9/trace.json", '{}' );
+	$put( "$public/pipeline-3/flow-4/flow-4-files/photo.png", 'public-media' );
+
+	$directories = new DirectoryManager();
+	$private     = $directories->get_private_base_directory();
+	$key         = (string) get_site_option( DirectoryManager::PRIVATE_KEY_OPTION, '' );
+
+	// Private root resolution and protection.
+	$assert( 1 === preg_match( '/^[A-Za-z0-9]{32,}$/', $key ), 'random private key of 32+ alphanumerics is stored in a network option' );
+	$assert( "$public/private-$key" === $private, 'default private root is datamachine-files/private-<key>' );
+	$assert( is_file( "$private/index.php" ), 'private root has index.php' );
+	$assert( str_contains( (string) file_get_contents( "$private/.htaccess" ), 'Require all denied' ), 'private root has a deny-all .htaccess' );
+	$assert( is_file( "$public/index.php" ), 'public base has index.php so the private-<key> name is not listable' );
+	DirectoryManager::reset_private_base_cache();
+	$assert( $private === ( new DirectoryManager() )->get_private_base_directory(), 'private key is stable across requests' );
+
+	// Layer resolution.
+	$assert( "$private/shared" === $directories->get_shared_directory(), 'shared layer resolves under the private root' );
+	$assert( "$private/agents/north" === $directories->get_agent_identity_directory( 'north' ), 'agent layer resolves under the private root' );
+	$assert( "$private/users/7" === $directories->get_user_directory( 7 ), 'user layer resolves under the private root' );
+	$assert( "$private/network" === $directories->get_network_directory(), 'network layer resolves under the private root' );
+	$assert( "$private/email-attachments" === $directories->get_email_attachments_directory(), 'email attachments resolve under the private root' );
+	$assert( "$private/data-packets" === $directories->get_data_packet_store_root(), 'data packets resolve under the private root' );
+	$assert( "$private/datamachine-artifacts/jobs" === $directories->get_job_artifacts_directory(), 'job artifacts resolve under the private root' );
+	$assert( "$public/pipeline-3/flow-4/flow-4-files" === $directories->get_flow_files_directory( 3, 4 ), 'pipeline files stay public' );
+
+	// Migration.
+	$assert( true === PrivateFilesMigration::run(), 'migration reports completion' );
+	$assert( PrivateFilesMigration::VERSION === get_option( PrivateFilesMigration::SITE_OPTION ), 'site migration marker is set' );
+	$assert( PrivateFilesMigration::VERSION === get_site_option( PrivateFilesMigration::NETWORK_OPTION ), 'network migration marker is set' );
+
+	foreach ( array( 'agents', 'shared', 'users', 'network', 'data-packets', 'email-attachments' ) as $layer ) {
+		$assert( ! file_exists( "$public/$layer" ), "old public $layer/ is gone" );
+	}
+	$assert( ! file_exists( "$uploads/datamachine-artifacts" ), 'old public datamachine-artifacts/ is gone' );
+
+	$assert( str_contains( (string) @file_get_contents( "$private/agents/north/MEMORY.md" ), 'old-agent-memory' ), 'agent memory moved into the private root' );
+	$assert( is_file( "$private/shared/SITE.md" ), 'shared memory moved' );
+	$assert( str_contains( (string) @file_get_contents( "$private/users/7/USER.md" ), 'old-user' ), 'user memory moved' );
+	$assert( is_file( "$private/network/NETWORK.md" ), 'network memory moved' );
+	$assert( is_file( "$private/data-packets/v1/ab/abc.json" ), 'data packets moved' );
+	$assert( is_file( "$private/email-attachments/invoice.pdf" ), 'email attachments moved' );
+	$assert( is_file( "$private/datamachine-artifacts/jobs/9/trace.json" ), 'job artifacts moved' );
+	$assert( 'public-media' === @file_get_contents( "$public/pipeline-3/flow-4/flow-4-files/photo.png" ), 'public pipeline media is untouched' );
+
+	// Idempotence: re-running is a no-op.
+	$before = json_encode( iterator_to_array( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $uploads, FilesystemIterator::SKIP_DOTS ) ) ) );
+	PrivateFilesMigration::maybe_run();
+	$assert( true === PrivateFilesMigration::run(), 'second run is a successful no-op' );
+	$after = json_encode( iterator_to_array( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $uploads, FilesystemIterator::SKIP_DOTS ) ) ) );
+	$assert( $before === $after, 'second run changes nothing on disk' );
+
+	// Merge with conflicts: a stray old file reappears (e.g. a restored backup).
+	$put( "$public/agents/north/MEMORY.md", "stale-copy\n" );
+	$put( "$public/agents/north/daily/2026/01/01.md", "old-daily\n" );
+	$GLOBALS['pfm_options'] = array();
+	$assert( true === PrivateFilesMigration::run(), 'merge run completes' );
+	$assert( ! file_exists( "$public/agents" ), 'merge leaves nothing at the old path' );
+	$assert( str_contains( (string) file_get_contents( "$private/agents/north/MEMORY.md" ), 'old-agent-memory' ), 'existing private file wins on conflict' );
+	$assert( "stale-copy\n" === @file_get_contents( "$private/agents/north/MEMORY.md" . PrivateFilesMigration::CONFLICT_SUFFIX ), 'conflicting old file is preserved beside it inside the private root' );
+	$assert( is_file( "$private/agents/north/daily/2026/01/01.md" ), 'non-conflicting files are merged' );
+} finally {
+	$rrmdir( $uploads );
+}
+
+if ( $failures ) {
+	fwrite( STDERR, count( $failures ) . " failure(s)\n" );
+	exit( 1 );
+}
+
+fwrite( STDOUT, "All private files migration assertions passed.\n" );

@@ -339,8 +339,7 @@ class FileCleanup {
 	}
 
 	private function job_artifacts_base_dir(): string {
-		$upload_dir = wp_upload_dir();
-		return trailingslashit( $upload_dir['basedir'] ) . 'datamachine-artifacts/jobs';
+		return ( new DirectoryManager() )->get_job_artifacts_directory();
 	}
 
 	private function walk_all_job_artifact_dirs( string $retention_scope, int $retention_days, bool $delete ): int {

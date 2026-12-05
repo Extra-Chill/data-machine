@@ -137,6 +137,24 @@ function datamachine_run_deferred_site_setup(): void {
 	\DataMachine\Core\Bootstrap\ActivationServiceProvider::activate_defaults_for_site();
 }
 
+/**
+ * Move private files out of public uploads on the first request after upgrade.
+ *
+ * Gated by its own per-site marker rather than `datamachine_db_version`, so it
+ * also runs on installs whose version gate was already advanced by activation
+ * and retries on the next request when a move fails. Runs before any runtime
+ * code (priority 5) can resolve or write a private path.
+ *
+ * @return void
+ */
+function datamachine_maybe_migrate_private_files(): void {
+	if ( function_exists( 'wp_installing' ) && wp_installing() ) {
+		return;
+	}
+
+	\DataMachine\Core\FilesRepository\PrivateFilesMigration::maybe_run();
+}
+
 // Ensure schema early in plugins_loaded (priority 5) so that
 // RuntimeServiceProvider at priority 20 — and every consumer
 // after it sees the current shape. Same hook fires for both activated
@@ -144,3 +162,4 @@ function datamachine_run_deferred_site_setup(): void {
 // double-running when activation already initialized this request.
 add_action( 'plugins_loaded', 'datamachine_maybe_ensure_current_schema', 5 );
 add_action( 'plugins_loaded', 'datamachine_maybe_install_post_identity_reservations', 5 );
+add_action( 'plugins_loaded', 'datamachine_maybe_migrate_private_files', 5 );

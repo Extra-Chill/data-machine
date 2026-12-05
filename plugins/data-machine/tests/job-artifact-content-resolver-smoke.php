@@ -18,6 +18,7 @@ if ( ! function_exists( 'apply_filters' ) ) {
 }
 
 require_once __DIR__ . '/bootstrap-unit.php';
+require_once __DIR__ . '/private-files-stubs.php';
 
 if ( ! function_exists( 'wp_json_encode' ) ) {
 	function wp_json_encode( $data, int $flags = 0, int $depth = 512 ) {
@@ -79,8 +80,8 @@ $assert_true = static function ( bool $condition, string $label ) use ( &$failur
 	$failures[] = $label;
 };
 
-$upload_dir = wp_upload_dir();
-$base_dir   = (string) $upload_dir['basedir'];
+// Artifact relative paths resolve against the private root, not public uploads.
+$base_dir     = ( new \DataMachine\Core\FilesRepository\DirectoryManager() )->get_private_base_directory();
 $artifact_dir = trailingslashit( $base_dir ) . 'datamachine-artifacts/jobs/77';
 if ( ! is_dir( $artifact_dir ) ) {
 	mkdir( $artifact_dir, 0775, true );

@@ -2,7 +2,8 @@
 /**
  * Bounded, resumable retention sweep for the content-addressed DataPacket store.
  *
- * The store lives at `datamachine-files/data-packets/v<schema>/<prefix>/<sha256>.json`
+ * The store lives under the private root at `data-packets/v<schema>/<prefix>/<sha256>.json`
+ * (see DirectoryManager::get_private_base_directory())
  * and is deduplicated: one packet file can be shared by many jobs. Nothing
  * else removes these files (FileCleanup only walks pipeline/flow/job
  * directories), so this sweep is the store's only retention path
@@ -36,9 +37,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class PacketStoreCleanup {
 
-	/** Directory under the repository root that holds the packet store. */
-	public const STORE_DIR = 'data-packets';
-
 	/** Packet file name: lowercase SHA-256 hex digest plus `.json`. */
 	private const PACKET_FILE_PATTERN = '/^([a-f0-9]{64})\.json$/';
 
@@ -51,11 +49,10 @@ class PacketStoreCleanup {
 	/**
 	 * Absolute path to the packet store root.
 	 *
-	 * @return string Store root (`.../datamachine-files/data-packets`).
+	 * @return string Store root (`<private root>/data-packets`).
 	 */
 	public static function store_root(): string {
-		$upload_dir = wp_upload_dir();
-		return trailingslashit( $upload_dir['basedir'] ) . 'datamachine-files/' . self::STORE_DIR;
+		return ( new DirectoryManager() )->get_data_packet_store_root();
 	}
 
 	/**

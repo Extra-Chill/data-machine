@@ -14,6 +14,7 @@ namespace DataMachine\Abilities\Media;
 
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Core\FilesRepository\FileStorage;
 
@@ -333,13 +334,16 @@ class ImageTemplateAbilities {
 		// through the existing repository for remote callers.
 		if ( 'cached_file' !== $output ) {
 			$storage         = new FileStorage();
-			$uploads         = wp_upload_dir();
-			$repository_root = trailingslashit( wp_normalize_path( $uploads['basedir'] ) ) . 'datamachine-files/';
+			$directories     = new DirectoryManager();
+			$repository_root = trailingslashit( wp_normalize_path( $directories->get_public_base_directory() ) );
+			$private_root    = trailingslashit( wp_normalize_path( $directories->get_private_base_directory() ) );
 			$file_urls       = array();
 
 			foreach ( $file_paths as $index => $file_path ) {
-				$public_path = $file_path;
-				if ( ! str_starts_with( wp_normalize_path( $file_path ), $repository_root ) ) {
+				$public_path     = $file_path;
+				$normalized_path = wp_normalize_path( $file_path );
+				// Private-root files are never handed out by URL; publish a copy.
+				if ( ! str_starts_with( $normalized_path, $repository_root ) || str_starts_with( $normalized_path, $private_root ) ) {
 					$filename    = wp_generate_uuid4() . '.' . pathinfo( $file_path, PATHINFO_EXTENSION );
 					$public_path = $storage->store_file( $file_path, $filename, $context );
 				}

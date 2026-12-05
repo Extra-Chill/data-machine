@@ -344,6 +344,12 @@ namespace DataMachine\Engine\AI {
 	class ComposableFileGenerator extends \DataMachineTestRepository {}
 }
 
+namespace DataMachine\Core\FilesRepository {
+	class PrivateFilesMigration {
+		public static function maybe_run(): void {}
+	}
+}
+
 namespace AgentsAPI\AI\Workflows {
 	final class WP_Agent_Workflow_Action_Scheduler_Branch_Executor {
 		public const MAX_BRANCH_CONCURRENCY = 8;

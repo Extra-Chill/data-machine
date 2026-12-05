@@ -19,6 +19,7 @@
 namespace DataMachine\Abilities\Fetch;
 
 use DataMachine\Abilities\Email\EmailMailboxPermission;
+use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 use DataMachine\Abilities\Fetch\Traits\HasApplyKeywordSearch;
 use DataMachine\Abilities\Fetch\Traits\HasApplyKeywordExclusion;
@@ -769,8 +770,7 @@ class FetchEmailAbility {
 			return null;
 		}
 
-		$upload_dir = wp_upload_dir();
-		$target_dir = $upload_dir['basedir'] . '/datamachine-files/email-attachments';
+		$target_dir = ( new DirectoryManager() )->get_email_attachments_directory();
 
 		if ( ! file_exists( $target_dir ) ) {
 			wp_mkdir_p( $target_dir );

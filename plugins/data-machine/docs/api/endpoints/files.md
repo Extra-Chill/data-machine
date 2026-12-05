@@ -195,10 +195,10 @@ wp-content/uploads/datamachine-files/
 
 ### Agent File Directory Structure
 
-Agent files use the Data Machine layered directory system:
+Agent files use the Data Machine layered directory system inside the [private files root](../../core-system/files-repository.md#private-files-root). They are never served over HTTP:
 
 ```
-wp-content/uploads/datamachine/
+<private root>/   # default: wp-content/uploads/datamachine-files/private-<key>/
 ├── shared/
 │   └── SITE.md
 ├── agents/

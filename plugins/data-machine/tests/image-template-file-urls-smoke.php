@@ -86,6 +86,7 @@ foreach ( array(
 ) as $file ) {
 	require_once $plugin_root . '/' . $file;
 }
+require_once __DIR__ . '/private-files-stubs.php';
 
 use DataMachine\Abilities\Media\GDRenderer;
 use DataMachine\Abilities\Media\ImageTemplateAbilities;
