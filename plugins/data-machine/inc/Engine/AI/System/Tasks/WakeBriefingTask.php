@@ -41,6 +41,7 @@ namespace DataMachine\Engine\AI\System\Tasks;
 
 defined( 'ABSPATH' ) || exit;
 
+use DataMachine\Core\ActionScheduler\WorkerDispatchHealth;
 use DataMachine\Core\FilesRepository\AgentMemory;
 use DataMachine\Core\OAuth\BaseAuthProvider;
 
@@ -251,6 +252,12 @@ class WakeBriefingTask extends SystemTask {
 	 */
 	private function gatherSiteSignals( string $since, bool $scan_fatals = true ): array {
 		$signals = array();
+
+		// Cause before symptoms: an absent worker explains stuck jobs below.
+		$worker = $this->getWorkerHeartbeatSignal();
+		if ( ! empty( $worker ) ) {
+			$signals[] = $worker;
+		}
 
 		$failing = $this->getRepeatedJobFailures( $since );
 		if ( ! empty( $failing ) ) {
@@ -828,6 +835,45 @@ class WakeBriefingTask extends SystemTask {
 		}
 
 		return '⚠ Action Scheduler bloat: ' . implode( ', ', $offenders ) . '.';
+	}
+
+	/**
+	 * Absent/stale worker heartbeat while due Data Machine work is unclaimed.
+	 *
+	 * Reads the same WorkerDispatchHealth evidence `wp datamachine worker
+	 * status` reports, so the briefing names the cause (no worker draining the
+	 * queue) instead of only its symptoms (stuck jobs, CAS exhaustion errors).
+	 * Healthy states — fresh heartbeat or no due work — produce nothing.
+	 *
+	 * @return string Single line, or '' when healthy or evidence is unreadable.
+	 */
+	private function getWorkerHeartbeatSignal(): string {
+		try {
+			$signal = $this->readWorkerHeartbeatSignal();
+		} catch ( \Throwable $e ) {
+			return '';
+		}
+
+		if ( null === $signal || empty( $signal['message'] ) ) {
+			return '';
+		}
+
+		$line    = '⚠ ' . (string) $signal['message'];
+		$command = is_array( $signal['recommendation'] ?? null ) ? (string) ( $signal['recommendation']['command'] ?? '' ) : '';
+		if ( '' !== $command ) {
+			$line .= sprintf( ' — run `%s` or install the supervised worker', $command );
+		}
+
+		return $line . '.';
+	}
+
+	/**
+	 * Read the live worker heartbeat signal for the current blog.
+	 *
+	 * @return array<string,mixed>|null Signal details, or null when healthy.
+	 */
+	protected function readWorkerHeartbeatSignal(): ?array {
+		return WorkerDispatchHealth::currentHeartbeatSignal();
 	}
 
 	/**
