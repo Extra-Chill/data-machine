@@ -246,6 +246,13 @@ wp datamachine jobs undo 42 --task-type=alt_text --force
 
 **Options**: `--status`, `--flow`, `--source`, `--since`, `--limit`, `--format`, `--fields`
 
+`recover-stuck` terminal-failure semantics:
+
+- A processing job past the timeout with no live scheduler work fails as `failed - job_timeout`.
+- Whenever recovery fails a parent (generic timeout or lost direct-operation path), its `pending`/`processing` children fail in the same pass with `failed - parent_timed_out` or `failed - parent_job_failed`.
+- A pathless child whose parent is already terminal is an orphan, not an ambiguous pathless child: it fails as `failed - parent_job_failed` (or `parent_job_terminal`) without `--recover-pathless-children`. Children of a live parent still require that flag.
+- A direct operation's recorded Action Scheduler action counts as a live path only while it is `pending` or `in-progress`; an action Action Scheduler already failed does not shield the job from direct-operation recovery.
+
 ### datamachine agents
 
 Manage agent identities. **Since**: 0.37.0
