@@ -119,6 +119,15 @@ class PrivateFilesTable {
 		return $row;
 	}
 
+	public static function put_file( int $blog_id, string $path, string $content ): bool {
+		$result = self::put_file_row( $blog_id, $path, $content );
+		// PHP keeps stat results for user stream wrappers across
+		// unlink/rename/mkdir/write, so file_exists() would keep
+		// reporting a deleted row (and miss a new one).
+		clearstatcache();
+		return $result;
+	}
+
 	/**
 	 * Write a file, creating missing parent directories.
 	 *
@@ -126,7 +135,7 @@ class PrivateFilesTable {
 	 * @param string $path    Normalized relative path.
 	 * @param string $content File bytes.
 	 */
-	public static function put_file( int $blog_id, string $path, string $content ): bool {
+	private static function put_file_row( int $blog_id, string $path, string $content ): bool {
 		global $wpdb;
 
 		if ( '' === $path ) {
@@ -159,13 +168,22 @@ class PrivateFilesTable {
 		return self::insert_row( $blog_id, $path, self::TYPE_FILE, $data );
 	}
 
+	public static function make_directory( int $blog_id, string $path ): bool {
+		$result = self::make_directory_row( $blog_id, $path );
+		// PHP keeps stat results for user stream wrappers across
+		// unlink/rename/mkdir/write, so file_exists() would keep
+		// reporting a deleted row (and miss a new one).
+		clearstatcache();
+		return $result;
+	}
+
 	/**
 	 * Create a directory and its ancestors.
 	 *
 	 * @param int    $blog_id Site ID.
 	 * @param string $path    Normalized relative path.
 	 */
-	public static function make_directory( int $blog_id, string $path ): bool {
+	private static function make_directory_row( int $blog_id, string $path ): bool {
 		if ( '' === $path ) {
 			return true;
 		}
@@ -193,13 +211,22 @@ class PrivateFilesTable {
 		) || null !== self::get( $blog_id, $path );
 	}
 
+	public static function delete( int $blog_id, string $path ): bool {
+		$result = self::delete_row( $blog_id, $path );
+		// PHP keeps stat results for user stream wrappers across
+		// unlink/rename/mkdir/write, so file_exists() would keep
+		// reporting a deleted row (and miss a new one).
+		clearstatcache();
+		return $result;
+	}
+
 	/**
 	 * Delete one row (a file, or an empty directory).
 	 *
 	 * @param int    $blog_id Site ID.
 	 * @param string $path    Normalized relative path.
 	 */
-	public static function delete( int $blog_id, string $path ): bool {
+	private static function delete_row( int $blog_id, string $path ): bool {
 		global $wpdb;
 		self::ensure();
 
@@ -230,6 +257,15 @@ class PrivateFilesTable {
 		return array_map( 'strval', is_array( $names ) ? $names : array() );
 	}
 
+	public static function rename( int $blog_id, string $from, string $to ): bool {
+		$result = self::rename_row( $blog_id, $from, $to );
+		// PHP keeps stat results for user stream wrappers across
+		// unlink/rename/mkdir/write, so file_exists() would keep
+		// reporting a deleted row (and miss a new one).
+		clearstatcache();
+		return $result;
+	}
+
 	/**
 	 * Move a file or directory tree. The destination must not exist.
 	 *
@@ -237,7 +273,7 @@ class PrivateFilesTable {
 	 * @param string $from    Normalized source path.
 	 * @param string $to      Normalized destination path.
 	 */
-	public static function rename( int $blog_id, string $from, string $to ): bool {
+	private static function rename_row( int $blog_id, string $from, string $to ): bool {
 		global $wpdb;
 
 		if ( '' === $from || '' === $to || $from === $to || str_starts_with( $to . '/', $from . '/' ) ) {

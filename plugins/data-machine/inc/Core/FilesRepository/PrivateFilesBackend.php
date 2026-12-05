@@ -140,7 +140,7 @@ class PrivateFilesBackend {
 		}
 
 		foreach ( self::web_roots() as $root ) {
-			if ( $path === $root || str_starts_with( $path . '/', $root . '/' ) ) {
+			if ( '/' === $root || $path === $root || str_starts_with( $path . '/', $root . '/' ) ) {
 				return false;
 			}
 		}
@@ -186,7 +186,9 @@ class PrivateFilesBackend {
 		$normalized = array();
 		foreach ( $roots as $root ) {
 			$root = self::normalize( self::real_or_self( (string) $root ) );
-			if ( '' !== $root && '/' !== $root ) {
+			// Keep "/" (WordPress installed at the filesystem root): it means
+			// every path is web-served, not that none is.
+			if ( '' !== $root ) {
 				$normalized[] = $root;
 			}
 		}
@@ -306,7 +308,7 @@ class PrivateFilesBackend {
 	 */
 	public static function web_user(): ?array {
 		$uploads = wp_upload_dir( null, false );
-		$basedir = (string) ( $uploads['basedir'] ?? '' );
+		$basedir = (string) $uploads['basedir'];
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- open_basedir may forbid the probe.
 		$uid = '' !== $basedir ? @fileowner( $basedir ) : false;
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Same as above.
@@ -316,7 +318,7 @@ class PrivateFilesBackend {
 		}
 		if ( function_exists( 'posix_getpwuid' ) ) {
 			$info = posix_getpwuid( $uid );
-			if ( is_array( $info ) && isset( $info['gid'] ) ) {
+			if ( is_array( $info ) ) {
 				$gid = (int) $info['gid'];
 			}
 		}
@@ -395,9 +397,10 @@ class PrivateFilesBackend {
 	 * @param string $path Absolute path.
 	 */
 	private static function real_or_self( string $path ): string {
-		$path = rtrim( str_replace( '\\', '/', $path ), '/' );
+		$raw  = str_replace( '\\', '/', $path );
+		$path = rtrim( $raw, '/' );
 		if ( '' === $path ) {
-			return '';
+			return '' === $raw ? '' : '/';
 		}
 
 		$suffix = '';
