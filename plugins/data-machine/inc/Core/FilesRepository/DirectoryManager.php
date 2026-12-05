@@ -3,8 +3,11 @@
  * Directory path management for hierarchical file storage.
  *
  * Provides pipeline → flow → job directory structure with WordPress-native
- * path operations. All paths use wp_upload_dir() as base with organized
- * subdirectory hierarchy.
+ * path operations. Public job media (pipeline-*, standalone) lives under
+ * `uploads/datamachine-files/`. Private layers (agent memory, user profiles,
+ * network/shared context, email attachments, the DataPacket store and job
+ * artifacts) resolve through get_private_base_directory(), which owns the
+ * private root.
  *
  * @package DataMachine\Core\FilesRepository
  * @since 0.2.1
@@ -22,6 +25,38 @@ class DirectoryManager {
 	 * Repository directory name
 	 */
 	private const REPOSITORY_DIR = 'datamachine-files';
+
+	/**
+	 * Constant a host may define with an absolute path for the private root.
+	 */
+	public const PRIVATE_DIR_CONSTANT = 'DATAMACHINE_PRIVATE_FILES_DIR';
+
+	/**
+	 * Network option holding the random private-root key.
+	 */
+	public const PRIVATE_KEY_OPTION = 'datamachine_private_files_key';
+
+	/**
+	 * Directory under the private root that holds job artifact files.
+	 *
+	 * Artifact records store paths relative to the private root
+	 * (`datamachine-artifacts/jobs/<id>/<file>.json`).
+	 */
+	public const JOB_ARTIFACTS_DIR = 'datamachine-artifacts';
+
+	/**
+	 * Request-local private-root key.
+	 *
+	 * @var string|null
+	 */
+	private static ?string $private_key = null;
+
+	/**
+	 * Private roots whose protection files were verified this request.
+	 *
+	 * @var array<string,bool>
+	 */
+	private static array $protected_roots = array();
 
 	/**
 	 * Whether agent file scaffolding has been verified this request.
@@ -79,9 +114,143 @@ class DirectoryManager {
 	 * @return string Full path to pipeline directory
 	 */
 	public function get_pipeline_directory( int|string $pipeline_id ): string {
+		return $this->get_public_base_directory() . "/pipeline-{$pipeline_id}";
+	}
+
+	/**
+	 * Get the public repository root for the current site.
+	 *
+	 * Holds job media that publish handlers hand out by URL (pipeline-*,
+	 * standalone). Never put private files here.
+	 *
+	 * @return string Base directory path (without trailing slash).
+	 */
+	public function get_public_base_directory(): string {
 		$upload_dir = wp_upload_dir();
-		$base       = trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR;
-		return "{$base}/pipeline-{$pipeline_id}";
+		return trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR;
+	}
+
+	/**
+	 * Get the private root for the current site.
+	 *
+	 * Resolution:
+	 * 1) DATAMACHINE_PRIVATE_FILES_DIR (absolute path) when defined. On
+	 *    multisite, subsites nest under `<dir>/sites/<blog_id>`.
+	 * 2) `uploads/datamachine-files/private-<key>`, where `<key>` is a random
+	 *    secret stored once in a network option.
+	 *
+	 * The root is created on first use with an index.php and an Apache deny
+	 * .htaccess.
+	 *
+	 * @return string Private root path (without trailing slash).
+	 */
+	public function get_private_base_directory(): string {
+		$configured = defined( self::PRIVATE_DIR_CONSTANT ) ? trim( (string) constant( self::PRIVATE_DIR_CONSTANT ) ) : '';
+
+		if ( '' !== $configured ) {
+			$root = rtrim( $configured, '/\\' );
+			if ( is_multisite() && ! is_main_site() ) {
+				$root .= '/sites/' . get_current_blog_id();
+			}
+		} else {
+			$public_base = $this->get_public_base_directory();
+			self::write_index_file( $public_base );
+			$root = $public_base . '/private-' . self::get_private_key();
+		}
+
+		self::protect_private_root( $root );
+
+		return $root;
+	}
+
+	/**
+	 * Get (or generate once) the random private-root key.
+	 *
+	 * Stored as a network option, so every site on a network shares one key.
+	 *
+	 * @return string Alphanumeric key of at least 32 characters.
+	 */
+	public static function get_private_key(): string {
+		if ( null !== self::$private_key ) {
+			return self::$private_key;
+		}
+
+		$stored = (string) get_site_option( self::PRIVATE_KEY_OPTION, '' );
+		if ( self::is_valid_private_key( $stored ) ) {
+			self::$private_key = $stored;
+			return $stored;
+		}
+
+		$key = bin2hex( random_bytes( 20 ) );
+		if ( ! add_site_option( self::PRIVATE_KEY_OPTION, $key ) ) {
+			// Another request may have won the race; prefer its key.
+			$stored = (string) get_site_option( self::PRIVATE_KEY_OPTION, '' );
+			if ( self::is_valid_private_key( $stored ) ) {
+				$key = $stored;
+			} else {
+				update_site_option( self::PRIVATE_KEY_OPTION, $key );
+			}
+		}
+
+		self::$private_key = $key;
+		return $key;
+	}
+
+	/** Reset request-local private-root caches. For testing only. */
+	public static function reset_private_base_cache(): void {
+		self::$private_key     = null;
+		self::$protected_roots = array();
+	}
+
+	/**
+	 * Whether a stored key is usable as a private-root key.
+	 *
+	 * @param string $key Candidate key.
+	 */
+	private static function is_valid_private_key( string $key ): bool {
+		return 1 === preg_match( '/^[A-Za-z0-9]{32,}$/', $key );
+	}
+
+	/**
+	 * Create the private root with its protection files, once per request.
+	 *
+	 * @param string $root Private root path.
+	 */
+	private static function protect_private_root( string $root ): void {
+		if ( isset( self::$protected_roots[ $root ] ) ) {
+			return;
+		}
+		self::$protected_roots[ $root ] = true;
+
+		if ( ! is_dir( $root ) && ! wp_mkdir_p( $root ) ) {
+			return;
+		}
+
+		self::write_index_file( $root );
+
+		$htaccess = $root . '/.htaccess';
+		if ( ! file_exists( $htaccess ) ) {
+			$rules = "# Data Machine private files. Never served over HTTP.\n"
+				. "<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n"
+				. "<IfModule !mod_authz_core.c>\n\tOrder deny,allow\n\tDeny from all\n</IfModule>\n";
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Bootstrap protection file; WP_Filesystem may not be initialized.
+			file_put_contents( $htaccess, $rules );
+		}
+	}
+
+	/**
+	 * Write a silent index.php so the directory is never listed.
+	 *
+	 * @param string $directory Existing directory.
+	 */
+	private static function write_index_file( string $directory ): void {
+		$index = $directory . '/index.php';
+		if ( ! is_dir( $directory ) || file_exists( $index ) ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Bootstrap protection file; WP_Filesystem may not be initialized.
+		file_put_contents( $index, "<?php\n// Silence is golden.\n" );
 	}
 
 	/**
@@ -117,11 +286,36 @@ class DirectoryManager {
 	 * @return string Full path to packet directory.
 	 */
 	public function get_data_packet_store_directory( int $schema_version, string $content_hash ): string {
-		$upload_dir = wp_upload_dir();
-		$base       = trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR;
-		$prefix     = substr( $content_hash, 0, 2 );
+		$prefix = substr( $content_hash, 0, 2 );
 
-		return "{$base}/data-packets/v{$schema_version}/{$prefix}";
+		return $this->get_data_packet_store_root() . "/v{$schema_version}/{$prefix}";
+	}
+
+	/**
+	 * Get the DataPacket store root (private).
+	 *
+	 * @return string Full path to the packet store root.
+	 */
+	public function get_data_packet_store_root(): string {
+		return $this->get_private_base_directory() . '/data-packets';
+	}
+
+	/**
+	 * Get the directory for downloaded email attachments (private).
+	 *
+	 * @return string Full path to the email attachments directory.
+	 */
+	public function get_email_attachments_directory(): string {
+		return $this->get_private_base_directory() . '/email-attachments';
+	}
+
+	/**
+	 * Get the job artifacts directory root (private).
+	 *
+	 * @return string Full path to `<private>/datamachine-artifacts/jobs`.
+	 */
+	public function get_job_artifacts_directory(): string {
+		return $this->get_private_base_directory() . '/' . self::JOB_ARTIFACTS_DIR . '/jobs';
 	}
 
 	/**
@@ -146,8 +340,7 @@ class DirectoryManager {
 	 * @return string Full path to standalone files directory
 	 */
 	public function get_standalone_files_directory( int|string|null $job_id = null ): string {
-		$upload_dir = wp_upload_dir();
-		$base       = trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR . '/standalone';
+		$base = $this->get_public_base_directory() . '/standalone';
 
 		if ( null !== $job_id && '' !== (string) $job_id ) {
 			$base .= '/job-' . sanitize_file_name( (string) $job_id );
@@ -184,9 +377,7 @@ class DirectoryManager {
 	 * @return string Full path to shared directory.
 	 */
 	public function get_shared_directory(): string {
-		$upload_dir = wp_upload_dir();
-		$base       = trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR;
-		return "{$base}/shared";
+		return $this->get_private_base_directory() . '/shared';
 	}
 
 	/**
@@ -197,22 +388,20 @@ class DirectoryManager {
 	 * @return string Full path to agent identity directory.
 	 */
 	public function get_agent_identity_directory( string $agent_slug ): string {
-		$upload_dir = wp_upload_dir();
-		$base       = trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR;
-		$safe_slug  = sanitize_title( $agent_slug );
+		$safe_slug = sanitize_title( $agent_slug );
 
-		return "{$base}/agents/{$safe_slug}";
+		return $this->get_private_base_directory() . "/agents/{$safe_slug}";
 	}
 
 	/**
 	 * Get user layer directory path.
 	 *
 	 * On multisite, users are network-wide so USER.md must live in a
-	 * network-global location — the main site's uploads directory. On
-	 * single-site installs, the path is unchanged.
+	 * network-global location — the main site's private root. On
+	 * single-site installs, this is the site's private root.
 	 *
 	 * @since 0.36.1
-	 * @since 0.48.0 Network-scoped on multisite (resolves to main site uploads).
+	 * @since 0.48.0 Network-scoped on multisite (resolves to the main site's private root).
 	 *
 	 * @param int $user_id WordPress user ID.
 	 * @return string Full path to user layer directory.
@@ -258,36 +447,27 @@ class DirectoryManager {
 	}
 
 	/**
-	 * Get the network-global base directory for Data Machine files.
+	 * Get the network-global private root.
 	 *
-	 * On multisite, resolves to the main site's uploads directory so that
+	 * On multisite, resolves to the main site's private root so that
 	 * network-scoped files (users/, network/) live in a single location
-	 * regardless of which subsite is active. On single-site installs,
-	 * returns the standard uploads-based path.
+	 * regardless of which subsite is active. On single-site installs, this is
+	 * the site's private root.
 	 *
 	 * @since 0.48.0
 	 * @return string Base directory path (without trailing slash).
 	 */
-	private function get_network_base_directory(): string {
-		if ( ! is_multisite() ) {
-			$upload_dir = wp_upload_dir();
-			return trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR;
+	public function get_network_base_directory(): string {
+		if ( ! is_multisite() || get_current_blog_id() === get_main_site_id() ) {
+			return $this->get_private_base_directory();
 		}
 
-		// On multisite, always use the main site's upload directory.
-		// This avoids per-site paths like wp-content/uploads/sites/7/.
-		$current_blog_id = get_current_blog_id();
-		$main_site_id    = get_main_site_id();
-
-		if ( $current_blog_id !== $main_site_id ) {
-			switch_to_blog( $main_site_id );
-			$upload_dir = wp_upload_dir();
+		switch_to_blog( get_main_site_id() );
+		try {
+			return $this->get_private_base_directory();
+		} finally {
 			restore_current_blog();
-		} else {
-			$upload_dir = wp_upload_dir();
 		}
-
-		return trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR;
 	}
 
 	/**

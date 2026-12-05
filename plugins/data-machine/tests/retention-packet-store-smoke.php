@@ -170,6 +170,7 @@ namespace {
 	$plugin = dirname( __DIR__ );
 	require_once $plugin . '/inc/Core/JobStatus.php';
 	require_once $plugin . '/inc/Core/FilesRepository/DirectoryManager.php';
+	require_once __DIR__ . '/private-files-stubs.php';
 	require_once $plugin . '/inc/Core/FilesRepository/FilesystemHelper.php';
 	require_once $plugin . '/inc/Core/FilesRepository/PacketStoreCleanup.php';
 	require_once $plugin . '/inc/Core/DataPacketStore.php';

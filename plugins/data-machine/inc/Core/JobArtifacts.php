@@ -13,6 +13,7 @@ use DataMachine\Engine\AI\TranscriptStore;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\FilesRepository\AgentMemory as AgentMemoryFile;
 use DataMachine\Core\FilesRepository\DailyMemory;
+use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Engine\AI\MemoryFileRegistry;
 
@@ -631,13 +632,7 @@ class JobArtifacts {
 			return '';
 		}
 
-		$upload_dir = wp_upload_dir();
-		$base_root  = (string) $upload_dir['basedir'];
-		if ( '' === trim( $base_root ) ) {
-			return '';
-		}
-
-		$base_dir = realpath( $base_root );
+		$base_dir = realpath( ( new DirectoryManager() )->get_private_base_directory() );
 		if ( false === $base_dir ) {
 			return '';
 		}
@@ -694,17 +689,9 @@ class JobArtifacts {
 	 * @return array{success: bool, file?: array<string,mixed>, error?: string}
 	 */
 	private function write_artifact_file( int $job_id, string $artifact_key, array $artifact_payload ): array {
-		$upload_dir = wp_upload_dir();
-		$base_root  = (string) $upload_dir['basedir'];
-		$base_url   = (string) $upload_dir['baseurl'];
-		if ( '' === trim( $base_root ) ) {
-			return array(
-				'success' => false,
-				'error'   => 'Upload directory is unavailable.',
-			);
-		}
-		$base_dir = trailingslashit( $base_root ) . 'datamachine-artifacts/jobs/' . $job_id;
-		$base_url = '' !== $base_url ? trailingslashit( $base_url ) . 'datamachine-artifacts/jobs/' . $job_id : '';
+		// Artifacts are private: they live under the private root and are
+		// addressed by a path relative to it, never by a public URL.
+		$base_dir = ( new DirectoryManager() )->get_job_artifacts_directory() . '/' . $job_id;
 
 		if ( ! wp_mkdir_p( $base_dir ) ) {
 			return array(
@@ -732,7 +719,7 @@ class JobArtifacts {
 			);
 		}
 
-		$relative_path = 'datamachine-artifacts/jobs/' . $job_id . '/' . $file_name;
+		$relative_path = DirectoryManager::JOB_ARTIFACTS_DIR . '/jobs/' . $job_id . '/' . $file_name;
 		$artifact_ref  = (string) ( $artifact_payload['artifact_ref'] ?? $this->artifact_ref( $job_id, $artifact_key ) );
 		$type          = (string) ( $artifact_payload['artifact_type'] ?? $artifact_key );
 		$export_url    = apply_filters(
@@ -770,7 +757,6 @@ class JobArtifacts {
 				'written_at'     => gmdate( 'c' ),
 				'local_debug'    => array(
 					'path' => $file_path,
-					'url'  => '' !== $base_url ? trailingslashit( $base_url ) . $file_name : null,
 				),
 			)
 		);

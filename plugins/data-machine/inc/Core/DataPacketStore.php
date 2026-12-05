@@ -293,13 +293,11 @@ class DataPacketStore {
 	 * @return string File path.
 	 */
 	private static function file_path_from_ref( array $ref ): string {
-		$file_path = (string) ( $ref['file_path'] ?? '' );
-		if ( '' !== $file_path ) {
-			return $file_path;
-		}
-
+		// Resolve through the private-root resolver by content hash. The ref's
+		// stored file_path is informational: it goes stale when the private
+		// root moves, and a ref must never read an arbitrary path.
 		$hash = (string) ( $ref['content_hash'] ?? '' );
-		if ( '' === $hash ) {
+		if ( 1 !== preg_match( '/^[a-f0-9]{64}$/', $hash ) ) {
 			return '';
 		}
 

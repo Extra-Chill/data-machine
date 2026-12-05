@@ -89,6 +89,7 @@ if ( ! function_exists( 'WP_Filesystem' ) ) {
 }
 
 require_once __DIR__ . '/bootstrap-unit.php';
+require_once __DIR__ . '/private-files-stubs.php';
 
 use DataMachine\Core\FilesRepository\FileCleanup;
 use DataMachine\Core\JobArtifactSurfaces;
@@ -122,7 +123,7 @@ $remove_tree = static function ( string $directory ) use ( &$remove_tree ): void
 
 $upload_dir                             = sys_get_temp_dir() . '/datamachine-job-artifact-retention-' . uniqid( '', true );
 $GLOBALS['datamachine_test_upload_dir'] = $upload_dir;
-$jobs_dir                               = $upload_dir . '/datamachine-artifacts/jobs';
+$jobs_dir                               = ( new \DataMachine\Core\FilesRepository\DirectoryManager() )->get_job_artifacts_directory();
 
 /**
  * Write a JSON artifact for a job with a given age in days.

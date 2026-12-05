@@ -20,7 +20,7 @@ class FilesystemHelper {
 	/**
 	 * Group-writable file permissions for agent files.
 	 *
-	 * Agent files live in wp-content/uploads/datamachine-files/agent/ and are
+	 * Agent files live under the private files root (see DirectoryManager::get_private_base_directory()) and are
 	 * written by PHP (www-data) but also need to be writable by the coding
 	 * agent user (e.g. opencode) which runs in the www-data group.
 	 *
