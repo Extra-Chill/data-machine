@@ -271,6 +271,42 @@ class PrivateFilesBackendTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_stored_directory_is_kept_when_this_process_cannot_write_it(): void {
+		// A directory chosen earlier stays the backend even if the current
+		// process can't write it. Switching to the database here would split
+		// memory across two backends without migrating anything.
+		$missing = $this->directory_root . '/not-writable-here';
+		update_site_option(
+			PrivateFilesBackend::BACKEND_OPTION,
+			array(
+				'type' => PrivateFilesBackend::TYPE_DIRECTORY,
+				'path' => $missing,
+			)
+		);
+		DirectoryManager::reset_private_base_cache();
+
+		$backend = PrivateFilesBackend::resolve();
+
+		$this->assertSame( PrivateFilesBackend::TYPE_DIRECTORY, $backend['type'] );
+		$this->assertSame( $missing, $backend['path'] );
+		$stored = get_site_option( PrivateFilesBackend::BACKEND_OPTION );
+		$this->assertSame( PrivateFilesBackend::TYPE_DIRECTORY, $stored['type'] );
+	}
+
+	public function test_directory_the_web_user_cannot_write_is_not_usable(): void {
+		$web = PrivateFilesBackend::web_user();
+		if ( null === $web || ! function_exists( 'posix_geteuid' ) || posix_geteuid() === $web['uid'] ) {
+			// The test runner is the uploads owner, so every directory it can
+			// write is writable by the "web user" by definition.
+			$this->assertTrue( PrivateFilesBackend::web_user_can_write( get_temp_dir() ) );
+			return;
+		}
+
+		wp_mkdir_p( $this->directory_root );
+		chmod( $this->directory_root, 0700 ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Test fixture.
+		$this->assertFalse( PrivateFilesBackend::web_user_can_write( $this->directory_root ) );
+	}
+
 	/**
 	 * Force a backend and return the current site's private root.
 	 *

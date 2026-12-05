@@ -243,7 +243,11 @@ class PrivateFilesBackend {
 				// request shows it is served: drain it and never use it again.
 				$exposed[] = self::normalize( $path );
 				update_site_option( self::EXPOSED_OPTION, array_values( array_unique( $exposed ) ) );
-			} elseif ( self::is_usable_directory( $path, $exposed ) ) {
+			} elseif ( '' !== $path && ! in_array( self::normalize( $path ), $exposed, true ) ) {
+				// Keep a stored directory even when this process can't write it
+				// (a CLI user versus the web user). Falling through would store
+				// the database backend and silently split memory across two
+				// backends; a permission error is the honest failure.
 				return array(
 					'type' => self::TYPE_DIRECTORY,
 					'path' => $path,
@@ -285,13 +289,96 @@ class PrivateFilesBackend {
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- open_basedir may forbid the probe; that just rejects the candidate.
 		if ( ! @is_dir( $path ) ) {
 			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Same as above.
-			if ( ! $create || ! @mkdir( $path, 0770, true ) ) {
+			if ( ! $create || ! @mkdir( $path, 02770, true ) ) {
 				return false;
 			}
+			self::hand_to_web_user( $path );
 		}
 
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Same as above.
-		return @is_writable( $path );
+		return @is_writable( $path ) && self::web_user_can_write( $path );
+	}
+
+	/**
+	 * Owner uid/gid of the uploads directory, which the web server writes.
+	 *
+	 * @return array{uid:int,gid:int}|null Null when it can't be determined.
+	 */
+	public static function web_user(): ?array {
+		$uploads = wp_upload_dir( null, false );
+		$basedir = (string) ( $uploads['basedir'] ?? '' );
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- open_basedir may forbid the probe.
+		$uid = '' !== $basedir ? @fileowner( $basedir ) : false;
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Same as above.
+		$gid = '' !== $basedir ? @filegroup( $basedir ) : false;
+		if ( ! is_int( $uid ) || ! is_int( $gid ) ) {
+			return null;
+		}
+		if ( function_exists( 'posix_getpwuid' ) ) {
+			$info = posix_getpwuid( $uid );
+			if ( is_array( $info ) && isset( $info['gid'] ) ) {
+				$gid = (int) $info['gid'];
+			}
+		}
+		return array(
+			'uid' => $uid,
+			'gid' => $gid,
+		);
+	}
+
+	/**
+	 * Give a freshly created directory to the web user when running as root.
+	 *
+	 * A root CLI would otherwise create a root-owned 0770 directory the web
+	 * server can never read, so every web request would lose its memory.
+	 *
+	 * @param string $path Directory just created.
+	 */
+	private static function hand_to_web_user( string $path ): void {
+		if ( ! function_exists( 'posix_geteuid' ) || 0 !== posix_geteuid() ) {
+			return;
+		}
+		$web = self::web_user();
+		if ( null === $web || 0 === $web['uid'] ) {
+			return;
+		}
+		// phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.file_system_operations_chown,WordPress.WP.AlternativeFunctions.file_system_operations_chgrp,WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Best effort; web_user_can_write() decides.
+		@chown( $path, $web['uid'] );
+		@chgrp( $path, $web['gid'] );
+		@chmod( $path, 02770 );
+		// phpcs:enable
+		clearstatcache( true, $path );
+	}
+
+	/**
+	 * Whether the web server user can write a directory, not just this process.
+	 *
+	 * Detection may run in a CLI process as a different user. A directory only
+	 * that user can write would hold private files the site itself can't read.
+	 *
+	 * @param string $path Directory.
+	 */
+	public static function web_user_can_write( string $path ): bool {
+		$web = self::web_user();
+		if ( null === $web ) {
+			return true; // Can't tell (no uploads dir yet); fall back to this process's view.
+		}
+		if ( function_exists( 'posix_geteuid' ) && posix_geteuid() === $web['uid'] ) {
+			return true;
+		}
+		clearstatcache( true, $path );
+		// phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- open_basedir may forbid the probe.
+		$owner = @fileowner( $path );
+		$group = @filegroup( $path );
+		$perms = @fileperms( $path );
+		// phpcs:enable
+		if ( ! is_int( $perms ) ) {
+			return false;
+		}
+		if ( $owner === $web['uid'] ) {
+			return ( $perms & 0300 ) === 0300;
+		}
+		return $group === $web['gid'] && ( $perms & 0030 ) === 0030;
 	}
 
 	/** @return array{type:string,path:string} */
