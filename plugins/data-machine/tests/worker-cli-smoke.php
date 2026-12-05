@@ -79,7 +79,7 @@ assert_worker_contains( '[--lane=<lane>]', $worker_src, 'worker exposes lane opt
 assert_worker_contains( "'lane'                    => isset( \$assoc_args['lane'] )", $worker_src, 'worker passes lane option into run loop' );
 assert_worker_contains( "'lane'         => \$lane", $worker_src, 'worker passes lane option into drain loop' );
 assert_worker_contains( "WorkerLock::acquire( self::defaultLockOwner( \$lane )", $worker_src, 'worker acquires lane-scoped lock' );
-assert_worker_contains( 'DrainCommand::status(', $worker_src, 'worker reads Action Scheduler state through drain status' );
+assert_worker_contains( 'WorkerDispatchHealth::snapshot(', $worker_src, 'worker reads Action Scheduler state through the shared dispatch-health snapshot' );
 assert_worker_contains( 'lock_age_seconds', $worker_src, 'worker status reports lock age' );
 assert_worker_contains( 'lock_owner', $worker_src, 'worker status reports lock owner' );
 assert_worker_contains( 'lock_lane', $worker_src, 'worker status reports lock lane' );

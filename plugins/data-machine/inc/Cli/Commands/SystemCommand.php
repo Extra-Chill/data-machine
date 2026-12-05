@@ -235,6 +235,9 @@ class SystemCommand extends BaseCommand {
 				WP_CLI::log( sprintf( '  Unowned pipelines: %d', (int) ( $check_result['unowned_pipelines'] ?? 0 ) ) );
 				WP_CLI::log( sprintf( '  Unowned flows:     %d', (int) ( $check_result['unowned_flows'] ?? 0 ) ) );
 			}
+			if ( ! empty( $check_result['worker_heartbeat'] ) && is_array( $check_result['worker_heartbeat'] ) ) {
+				WP_CLI::warning( (string) ( $check_result['worker_heartbeat']['message'] ?? 'Data Machine worker heartbeat absent while due work is unclaimed.' ) );
+			}
 			if ( ! empty( $check_result['recommendation'] ) ) {
 				WP_CLI::log( sprintf( '  Recommendation: %s', $check_result['recommendation'] ) );
 			}

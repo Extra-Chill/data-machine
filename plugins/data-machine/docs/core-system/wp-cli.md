@@ -358,6 +358,10 @@ System tasks and health checks. **Since**: 0.41.0
 # Run system health checks
 wp datamachine system health
 wp datamachine system health --types=php,wp,plugin
+# The default "worker" check warns when due work is unclaimed and the worker
+# heartbeat is absent or stale (same evidence as `worker status`); WAKE.md
+# surfaces the same condition as a site signal.
+wp datamachine system health --types=worker
 
 # Schedule a system task to run now
 wp datamachine system run alt_text_generation

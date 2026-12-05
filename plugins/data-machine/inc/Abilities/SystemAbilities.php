@@ -17,6 +17,7 @@ use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
 use DataMachine\Core\Bootstrap\DependencyChecker;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
+use DataMachine\Core\ActionScheduler\WorkerDispatchHealth;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 use DataMachine\Engine\Tasks\RecurringRejectionTracker;
 use DataMachine\Engine\Tasks\TaskScheduler;
@@ -114,6 +115,11 @@ class SystemAbilities {
 			'scheduler' => array(
 				'label'    => __( 'Scheduler Health', 'data-machine' ),
 				'callback' => array( $this, 'runSchedulerDiagnostics' ),
+				'default'  => true,
+			),
+			'worker'    => array(
+				'label'    => __( 'Worker Heartbeat', 'data-machine' ),
+				'callback' => array( WorkerDispatchHealth::class, 'healthCheck' ),
 				'default'  => true,
 			),
 			'ownership' => array(
