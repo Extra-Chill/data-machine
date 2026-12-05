@@ -57,6 +57,8 @@
  *     `outside` (accent label in the heading font on the poster
  *     background directly above the card, which shrinks to just the QR
  *     plus its quiet zone).
+ *   - qr_logo: optional attachment ID or URL passed untouched to the QR
+ *     provider so it can render a center logo.
  *   - qr_card_color: hero card fill (hex, default #ffffff). Must stay
  *     light so the dark QR modules keep their scan contrast.
  *   - list_heading + list_items: a ruled list of rows, each with a
@@ -77,7 +79,7 @@
  * the banner.
  *
  * QR filter: `datamachine/image_generation/qr_image_path`
- *   ( ?string $path, string $url, int $size ) → path to a PNG the
+ *   ( ?string $path, string $url, int $size, string|int|null $logo ) → path to a PNG the
  *   template owns and deletes after drawing. Return null (the default)
  *   to omit the QR block.
  *
@@ -297,6 +299,11 @@ class PosterTemplate implements TemplateInterface {
 				'type'     => 'number',
 				'required' => false,
 			),
+			'qr_logo'             => array(
+				'label'    => 'Optional QR center logo: media attachment ID or URL, passed to the QR provider',
+				'type'     => 'string',
+				'required' => false,
+			),
 			'qr_label_position'   => $string( 'Hero QR label position: card (default, label on the card) or outside (accent label above the card)' ),
 			'qr_card_color'       => $string( 'Hero QR card color: hex, default #ffffff — must stay light so the dark QR modules scan' ),
 			'cta_text'            => $string( 'Call-to-action line' ),
@@ -371,7 +378,7 @@ class PosterTemplate implements TemplateInterface {
 	 * Normalize raw template input into the strings and lists drawn.
 	 *
 	 * @param array $data Raw template input.
-	 * @return array{title: string, kicker: string, tagline: string, subline: string, detail_lines: list<string>, accent_line: string, detail_note: string, banner_text: string, qr_url: string, qr_label: string, qr_emphasis: string, qr_quiet_modules: int, qr_label_position: string, qr_card_color: string, cta_text: string, footer_note: string, cobrand_logos: list<string>, header_logos: list<string>, scheme: string, background: string, background_strength: string, background_image: string, background_tint: string, background_overlay: float, list_heading: string, list_items: list<array{primary: non-empty-string, secondary: string, meta: string}>, list_style: string}
+	 * @return array{title: string, kicker: string, tagline: string, subline: string, detail_lines: list<string>, accent_line: string, detail_note: string, banner_text: string, qr_url: string, qr_label: string, qr_emphasis: string, qr_quiet_modules: int, qr_label_position: string, qr_card_color: string, qr_logo: string|int|null, cta_text: string, footer_note: string, cobrand_logos: list<string>, header_logos: list<string>, scheme: string, background: string, background_strength: string, background_image: string, background_tint: string, background_overlay: float, list_heading: string, list_items: list<array{primary: non-empty-string, secondary: string, meta: string}>, list_style: string}
 	 */
 	public static function normalize_fields( array $data ): array {
 		$str = static fn( string $key ): string => is_scalar( $data[ $key ] ?? null ) ? trim( (string) $data[ $key ] ) : '';
@@ -452,6 +459,7 @@ class PosterTemplate implements TemplateInterface {
 			'qr_quiet_modules'    => $quiet,
 			'qr_label_position'   => in_array( $label_pos, self::QR_LABEL_POSITIONS, true ) ? $label_pos : self::QR_LABEL_POSITIONS[0],
 			'qr_card_color'       => $card_color,
+			'qr_logo'             => TemplateHelpers::qr_logo( $data['qr_logo'] ?? null ),
 			'cta_text'            => $str( 'cta_text' ),
 			'footer_note'         => $str( 'footer_note' ),
 			'cobrand_logos'       => $cobrand,
@@ -544,7 +552,7 @@ class PosterTemplate implements TemplateInterface {
 		$logo_w  = $cluster['width'];
 
 		// Footer block: QR (+ label) on the right, CTA + note on the left.
-		$qr_path  = self::qr_image_path( $fields['qr_url'], $px( self::QR_SIZE ) );
+		$qr_path  = self::qr_image_path( $fields['qr_url'], $px( self::QR_SIZE ), $fields['qr_logo'] ?? null );
 		$qr_size  = $qr_path ? $px( self::QR_SIZE ) : 0;
 		$qr_lab_h = ( $qr_path && '' !== $fields['qr_label'] ) ? $px( 6 ) + $r->measure_text_height( $fields['qr_label'], $px( self::QR_LABEL_SIZE ), 'body', $qr_size, 1.3 ) : 0;
 		$foot_w   = $max_w - ( $qr_size ? $qr_size + $px( 30 ) : 0 );
@@ -670,7 +678,7 @@ class PosterTemplate implements TemplateInterface {
 		);
 		$logo_w  = $cluster['width'];
 
-		$qr_path = self::qr_image_path( $fields['qr_url'], $px( self::LANDSCAPE_QR_SIZE ) );
+		$qr_path = self::qr_image_path( $fields['qr_url'], $px( self::LANDSCAPE_QR_SIZE ), $fields['qr_logo'] ?? null );
 		$qr_size = $qr_path ? $px( self::LANDSCAPE_QR_SIZE ) : 0;
 
 		$cta     = $fields['cta_text'];
@@ -829,7 +837,7 @@ class PosterTemplate implements TemplateInterface {
 		$margin    = $px( $landscape ? self::LANDSCAPE_MARGIN : self::MARGIN );
 
 		$qr_pref = (int) round( $landscape ? $height * self::HERO_QR_RATIO : $width * self::HERO_QR_RATIO );
-		$qr_path = self::qr_image_path( $fields['qr_url'], $qr_pref );
+		$qr_path = self::qr_image_path( $fields['qr_url'], $qr_pref, $fields['qr_logo'] ?? null );
 		if ( ! $qr_path ) {
 			return false;
 		}
@@ -861,7 +869,7 @@ class PosterTemplate implements TemplateInterface {
 		// Re-request the QR at its final size so the provider renders the
 		// exact bitmap drawn — no lossy downscale of module edges.
 		if ( $qr_size !== $qr_pref ) {
-			$crisp = self::qr_image_path( $fields['qr_url'], $qr_size );
+			$crisp = self::qr_image_path( $fields['qr_url'], $qr_size, $fields['qr_logo'] ?? null );
 			if ( $crisp ) {
 				wp_delete_file( $qr_path );
 				$qr_path = $crisp;
@@ -1978,11 +1986,12 @@ class PosterTemplate implements TemplateInterface {
 	/**
 	 * Resolve a QR image for a URL through the site's QR provider.
 	 *
-	 * @param string $url  QR payload.
-	 * @param int    $size Drawn size in pixels (providers may render larger).
+	 * @param string          $url  QR payload.
+	 * @param int             $size Drawn size in pixels (providers may render larger).
+	 * @param string|int|null $logo Optional opaque center-logo value for the provider.
 	 * @return string|null Readable temp PNG path the caller deletes, or null.
 	 */
-	private static function qr_image_path( string $url, int $size ): ?string {
-		return TemplateHelpers::qr_image_path( $url, $size );
+	private static function qr_image_path( string $url, int $size, string|int|null $logo = null ): ?string {
+		return TemplateHelpers::qr_image_path( $url, $size, $logo );
 	}
 }

@@ -165,13 +165,13 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 			if ( function_exists( 'add_filter' ) ) {
 				add_filter(
 					'datamachine/image_generation/qr_image_path',
-					static function ( $value, $url, $size ) {
+					static function ( $value, $url, $size, $logo = null ) {
 						return is_callable( $GLOBALS['dm_poster_hero_qr_provider'] ?? null )
-							? ( $GLOBALS['dm_poster_hero_qr_provider'] )( $value, $url, $size )
+							? ( $GLOBALS['dm_poster_hero_qr_provider'] )( $value, $url, $size, $logo )
 							: $value;
 					},
 					10,
-					3
+					4
 				);
 				add_filter(
 					'datamachine/image_template/brand_tokens',
@@ -466,6 +466,32 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 			$this->assertSame( array( 190, 190 ), array( $sizes[0], $sizes[1] ), 'footer QR keeps its pre-hero 190px-per-1080 size' );
 			$this->assertSame( sha1_file( $default ), sha1_file( $footer ), 'footer mode renders byte-identically to the previous default' );
 			$this->assertNotSame( sha1_file( $default ), sha1_file( $hero ), 'hero mode is a different layout' );
+		}
+
+		public function test_qr_logo_is_normalized_and_reaches_the_qr_filter(): void {
+			$this->assertArrayHasKey( 'qr_logo', ( new PosterTemplate() )->get_fields() );
+			$this->assertNull( PosterTemplate::normalize_fields( array() )['qr_logo'], 'no logo by default' );
+			$this->assertNull( PosterTemplate::normalize_fields( array( 'qr_logo' => '  ' ) )['qr_logo'], 'blank logo is omitted' );
+			$this->assertSame( 42, PosterTemplate::normalize_fields( array( 'qr_logo' => 42 ) )['qr_logo'] );
+			$this->assertSame( 'https://example.com/logo.png', PosterTemplate::normalize_fields( array( 'qr_logo' => 'https://example.com/logo.png' ) )['qr_logo'] );
+
+			$this->require_render_font();
+			$logos = array();
+			$GLOBALS['dm_poster_hero_qr_provider'] = static function ( $value, $url, $size, $logo = 'missing' ) use ( &$logos ) {
+				$logos[] = $logo;
+				$img     = imagecreatetruecolor( max( 1, (int) $size ), max( 1, (int) $size ) );
+				$path    = tempnam( sys_get_temp_dir(), 'poster-hero-qr' );
+				imagepng( $img, $path );
+				return $path;
+			};
+
+			$this->render( self::SIGN_DATA, 'instagram_feed_portrait' );
+			$this->render( self::SIGN_DATA + array( 'qr_logo' => 42 ), 'instagram_feed_portrait' );
+			$this->render( self::SIGN_DATA + array( 'qr_logo' => 'https://example.com/logo.png', 'qr_emphasis' => 'hero' ), 'print_pocket_flyer' );
+
+			$this->assertNull( $logos[0], 'logo argument is null when unset' );
+			$this->assertSame( 42, $logos[1], 'footer QR passes the logo through' );
+			$this->assertSame( 'https://example.com/logo.png', end( $logos ), 'hero QR passes the logo through' );
 		}
 
 		// ── Helpers ────────────────────────────────────────────────────

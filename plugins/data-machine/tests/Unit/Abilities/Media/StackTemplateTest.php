@@ -46,11 +46,11 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 		protected function setUp(): void {
 			if ( ! extension_loaded( 'gd' ) ) {
 				$this->markTestSkipped( 'GD required.' ); }
-			$this->provider = static function ( $path, $url, $size ) {
-				return isset( $GLOBALS['dm_stack_qr'] ) ? ( $GLOBALS['dm_stack_qr'] )( $path, $url, $size ) : $path;
+			$this->provider = static function ( $path, $url, $size, $logo = null ) {
+				return isset( $GLOBALS['dm_stack_qr'] ) ? ( $GLOBALS['dm_stack_qr'] )( $path, $url, $size, $logo ) : $path;
 			};
 			if ( function_exists( 'add_filter' ) ) {
-				add_filter( 'datamachine/image_generation/qr_image_path', $this->provider, 10, 3 );
+				add_filter( 'datamachine/image_generation/qr_image_path', $this->provider, 10, 4 );
 			}
 		}
 
@@ -312,6 +312,35 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 			$this->files = array_merge( $this->files, $paths );
 			$this->assertSame( array( 'blocks.0' ), $t->get_dropped_fields() );
 			$this->assertStringContainsString( 'QR provider unavailable', $t->get_warnings()['blocks.0'] );
+		}
+
+		public function test_qr_logo_reaches_the_qr_filter_and_defaults_to_null(): void {
+			$logos                  = array();
+			$GLOBALS['dm_stack_qr'] = function ( $path, $url, $size, $logo = 'missing' ) use ( &$logos ) {
+				$logos[] = $logo;
+				return $this->image();
+			};
+			$data                   = array(
+				'blocks' => array(
+					array(
+						'type' => 'qr',
+						'url'  => 'https://example.org/a',
+					),
+					array(
+						'type' => 'qr',
+						'url'  => 'https://example.org/b',
+						'logo' => 42,
+					),
+					array(
+						'type' => 'qr',
+						'url'  => 'https://example.org/c',
+						'logo' => 'https://example.org/logo.png',
+					),
+				),
+			);
+			$paths                  = ( new StackTemplate() )->render( $data, new GDRenderer() );
+			$this->files            = array_merge( $this->files, $paths );
+			$this->assertSame( array( null, 42, 'https://example.org/logo.png' ), $logos );
 		}
 
 		public function test_qr_card_stays_inside_content_width(): void {

@@ -12,7 +12,8 @@
  *   line when wrap=false; max_size optionally supplies a larger starting size.
  * - image: path or attachment_id, width (fraction <=1 or base px), max_height.
  * - qr: url, size (content-width fraction, default .5), card_color (white),
- *   quiet_modules (1..4, default 4). Provider receives final QR pixel size.
+ *   quiet_modules (1..4, default 4), logo (optional attachment ID or URL).
+ *   Provider receives final QR pixel size and the opaque logo (or null).
  * - row: items (text/image blocks), gap (16px); centered vertically, one line.
  * - list: items (strings or objects with text and optional color, font,
  *   marker_color overrides), style (numbered|bullets|plain), marker_color,
@@ -80,7 +81,7 @@ class StackTemplate implements TemplateInterface {
 				'required' => false,
 			),
 			'blocks'     => array(
-				'label'    => 'Ordered blocks; each accepts gap_before (base px). text: text/font/color/size/fit/max_size/wrap/line_height/align; image: path or attachment_id, width (fraction or px), max_height; qr: url/size (fraction)/card_color/quiet_modules; row: items (text/image), gap; list: items (strings or objects with text and optional color/font/marker_color overrides)/style (numbered|bullets|plain)/marker_color/font (heading|body|display|brand)/color/size; divider: width/thickness/color; spacer: height/flex. Pixels scale from 1080px. Fonts and colors accept brand tokens; colors also accept hex.',
+				'label'    => 'Ordered blocks; each accepts gap_before (base px). text: text/font/color/size/fit/max_size/wrap/line_height/align; image: path or attachment_id, width (fraction or px), max_height; qr: url/size (fraction)/card_color/quiet_modules/logo (optional attachment ID or URL passed to the QR provider); row: items (text/image), gap; list: items (strings or objects with text and optional color/font/marker_color overrides)/style (numbered|bullets|plain)/marker_color/font (heading|body|display|brand)/color/size; divider: width/thickness/color; spacer: height/flex. Pixels scale from 1080px. Fonts and colors accept brand tokens; colors also accept hex.',
 				'type'     => 'array',
 				'required' => true,
 			),
@@ -192,6 +193,7 @@ class StackTemplate implements TemplateInterface {
 			$p['height'] = $p['width'];
 			$p['url']    = (string) ( $b['url'] ?? '' );
 			$p['color']  = $b['card_color'] ?? '#ffffff';
+			$p['logo']   = TemplateHelpers::qr_logo( $b['logo'] ?? null );
 		} elseif ( 'row' === $type ) {
 			$p['children'] = array();
 			$p['row_gap']  = max( 0, (int) round( (float) ( $b['gap'] ?? 16 ) * $scale ) );
@@ -293,7 +295,7 @@ class StackTemplate implements TemplateInterface {
 		} elseif ( 'image' === $b['type'] && isset( $b['path'] ) ) {
 			$r->overlay_image( $b['path'], $x, $y, $b['width'], $b['height'] );
 		} elseif ( 'qr' === $b['type'] ) {
-			$path = TemplateHelpers::qr_image_path( $b['url'], $b['size'] );
+			$path = TemplateHelpers::qr_image_path( $b['url'], $b['size'], $b['logo'] ?? null );
 			if ( ! $path ) {
 				$this->warn( $b['key'], $b['key'] . ': QR provider unavailable.' );
 				return;

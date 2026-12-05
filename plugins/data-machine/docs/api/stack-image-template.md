@@ -18,7 +18,7 @@ Every block accepts `gap_before` in base pixels:
 | --- | --- |
 | `text` | `text`, `font`, `color`, `size` (32), `fit`, `max_size`, `wrap` (true), `line_height` (1.2), `align` |
 | `image` | `path` or `attachment_id`, `width` (fraction <=1 or base pixels), `max_height` |
-| `qr` | `url`, `size` (content-width fraction, default .5), `card_color` (white), `quiet_modules` (1–4) |
+| `qr` | `url`, `size` (content-width fraction, default .5), `card_color` (white), `quiet_modules` (1–4), `logo` (optional attachment ID or URL) |
 | `row` | `items` (text/image blocks), `gap` (16 base pixels); one line, vertically centered |
 | `list` | string `items`, `style` (`numbered`, `bullets`, `plain`), `marker_color`, `font`, `color`, `size`, `line_height` |
 | `divider` | `width` (fraction or base pixels), `thickness` (2), `color` |
@@ -35,7 +35,11 @@ Flex spacers share spare height; without flex spacers, spare height is spread
 between blocks. QR quiet-zone cards are included in layout bounds and use
 nearest-neighbor scaling. A QR provider must answer the existing
 `datamachine/image_generation/qr_image_path` filter; it receives the final QR
-pixel size and returns a temporary image that the template deletes.
+pixel size and returns a temporary image that the template deletes. The
+filter's 4th argument is the block's optional `logo` (media attachment ID or
+URL, `null` when unset). Data Machine passes it through untouched; providers
+decide whether and how to render a center logo. Existing 3-argument providers
+keep working.
 
 Ability results include `warnings` for unresolved overflow, unavailable assets
 and unsupported blocks. `dropped_fields` identifies skipped asset/block paths;
