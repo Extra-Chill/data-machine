@@ -43,11 +43,17 @@ class StorageWritabilityPreflight {
 			$result = array_merge( $result, $filtered );
 		}
 
-		$result['writable']         = (bool) $result['writable'];
-		$result['unwritable_paths'] = array_values( array_map( 'strval', (array) ( $result['unwritable_paths'] ?? array() ) ) );
-		$result['message']          = $result['writable'] ? null : self::message( $result );
+		$writable = (bool) ( $result['writable'] ?? false );
+		$error    = $result['error'] ?? null;
 
-		return $result;
+		return array(
+			'writable'         => $writable,
+			'path'             => (string) ( $result['path'] ?? $base_dir ),
+			'user'             => (string) ( $result['user'] ?? self::runningUser() ),
+			'error'            => null === $error ? null : (string) $error,
+			'message'          => $writable ? null : self::message( $result ),
+			'unwritable_paths' => array_values( array_map( 'strval', (array) ( $result['unwritable_paths'] ?? array() ) ) ),
+		);
 	}
 
 	/**
@@ -91,7 +97,7 @@ class StorageWritabilityPreflight {
 	 */
 	public static function defaultBaseDir(): string {
 		$upload_dir = wp_upload_dir( null, false );
-		return trailingslashit( (string) ( $upload_dir['basedir'] ?? '' ) ) . 'datamachine-files';
+		return trailingslashit( (string) $upload_dir['basedir'] ) . 'datamachine-files';
 	}
 
 	/**
@@ -180,13 +186,14 @@ class StorageWritabilityPreflight {
 	 */
 	private static function unwritableExistingDirectories( string $base_dir ): array {
 		$unwritable = array();
-		$checked    = 0;
+		$sampled    = array();
 		$pipelines  = glob( trailingslashit( $base_dir ) . 'pipeline-*', GLOB_ONLYDIR );
 
 		foreach ( is_array( $pipelines ) ? $pipelines : array() as $pipeline_dir ) {
-			if ( ++$checked > self::MAX_SAMPLED_DIRECTORIES ) {
+			if ( count( $sampled ) >= self::MAX_SAMPLED_DIRECTORIES ) {
 				break;
 			}
+			$sampled[] = $pipeline_dir;
 			if ( ! wp_is_writable( $pipeline_dir ) ) {
 				$unwritable[] = $pipeline_dir;
 				continue;
@@ -194,9 +201,10 @@ class StorageWritabilityPreflight {
 
 			$flows = glob( trailingslashit( $pipeline_dir ) . 'flow-*', GLOB_ONLYDIR );
 			foreach ( is_array( $flows ) ? $flows : array() as $flow_dir ) {
-				if ( ++$checked > self::MAX_SAMPLED_DIRECTORIES ) {
+				if ( count( $sampled ) >= self::MAX_SAMPLED_DIRECTORIES ) {
 					break 2;
 				}
+				$sampled[] = $flow_dir;
 				if ( ! wp_is_writable( $flow_dir ) ) {
 					$unwritable[] = $flow_dir;
 				}

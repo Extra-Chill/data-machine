@@ -83,10 +83,10 @@ class ScheduleNextStepPacketPersistenceTest extends WP_UnitTestCase {
 
 		$job = $this->jobs_db->get_job( $job_id );
 		$this->assertSame( JobStatus::FAILED, JobStatus::fromString( (string) $job['status'] )->getBaseStatus() );
-		$this->assertSame( 'failed - packet_persistence_failed', $job['status'] );
-		$this->assertStringNotContainsString( 'required_handler_tool_not_called', (string) $job['status'] );
-
 		$engine = datamachine_get_engine_data( $job_id );
+		$this->assertSame( 'packet_persistence_failed', $engine['job_status_reason'] ?? '' );
+		$this->assertStringNotContainsString( 'required_handler_tool_not_called', (string) ( $engine['job_status_reason'] ?? '' ) );
+
 		$this->assertSame( 'packet_persistence_failed', $engine['error_reason'] ?? '' );
 		$this->assertStringContainsString( $job_path . '/data.json', (string) ( $engine['error_message'] ?? '' ) );
 		$this->assertSame( $job_path . '/data.json', $engine['error_diagnostics']['path'] ?? '' );

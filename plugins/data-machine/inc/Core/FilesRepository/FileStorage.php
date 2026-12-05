@@ -172,6 +172,7 @@ class FileStorage {
 	 */
 	public function store_data_packet( array $data, int $job_id, array $context ): array|false {
 		$this->last_error = null;
+
 		$directory = $this->directory_manager->get_job_directory(
 			$context['pipeline_id'],
 			$context['flow_id'],
