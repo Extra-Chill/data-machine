@@ -41,6 +41,41 @@ class EventUpsertTest extends EventUpsertTestCase {
 		$this->assertStringContainsString( '>Fixture Terrace at Fixture Pavilion</a>', \DataMachineEvents\Blocks\Calendar\Taxonomy\Badges::render_taxonomy_badges( $post_id ) );
 	}
 
+	/**
+	 * Same address + a name qualifier is a room of the existing venue (#4292).
+	 */
+	public function test_same_address_venue_qualifier_becomes_the_event_room(): void {
+		$venue = wp_insert_term( 'Fixture Roomhouse', 'venue' );
+		$this->assertNotWPError( $venue );
+		$venue_id = (int) $venue['term_id'];
+		update_term_meta( $venue_id, '_venue_address', '41 Fixture Street' );
+		update_term_meta( $venue_id, '_venue_city', 'Worcester' );
+		update_term_meta( $venue_id, '_venue_state', 'MA' );
+
+		$event   = array(
+			'title'        => 'Fixture Room Derivation Show',
+			'venue'        => 'Fixture Roomhouse Outdoors',
+			'venueAddress' => '41 Fixture St',
+			'venueCity'    => 'Worcester',
+			'venueState'   => 'MA',
+			'startDate'    => self::future_year() . '-11-21',
+			'startTime'    => '20:00',
+		);
+		$created = $this->invoke_upsert( $event );
+		$this->assertTrue( $created['success'] ?? false, wp_json_encode( $created ) );
+		$post_id = (int) $created['data']['post_id'];
+
+		$this->assertSame( array( $venue_id ), array_map( 'intval', wp_get_object_terms( $post_id, 'venue', array( 'fields' => 'ids' ) ) ) );
+		$this->assertSame( 'Outdoors', get_post_meta( $post_id, '_event_room', true ) );
+		$this->assertFalse( get_term_by( 'name', 'Fixture Roomhouse Outdoors', 'venue' ) );
+
+		// An explicit source room wins over the derived one.
+		$event['room'] = 'Fixture Garden';
+		$updated       = $this->invoke_upsert( $event );
+		$this->assertTrue( $updated['success'] ?? false, wp_json_encode( $updated ) );
+		$this->assertSame( 'Fixture Garden', get_post_meta( $post_id, '_event_room', true ) );
+	}
+
 	public function test_stable_source_reimport_updates_same_post_after_title_and_time_edits(): void {
 		$context = \DataMachine\Core\ExecutionContext::fromFlow( 219, 219, 'upsert-stable-test', null, 'dice_fm' );
 		$event   = array(

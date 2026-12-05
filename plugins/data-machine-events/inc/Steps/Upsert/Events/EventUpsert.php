@@ -672,6 +672,13 @@ class EventUpsert extends UpsertHandler {
 			if ( '' !== $room && ( ! $fill_only || '' === get_post_meta( $post_id, '_event_room', true ) ) ) {
 				update_post_meta( $post_id, '_event_room', wp_slash( $room ) );
 			}
+			// A same-address venue match whose name adds a qualifier ("Off The
+			// Rails Outdoors" at the "Off the Rails" address) is that venue's
+			// room (#4292). It only fills an event that has no room yet.
+			$derived_room = sanitize_text_field( (string) ( $venue_resolution['room'] ?? '' ) );
+			if ( '' === $room && '' !== $derived_room && '' === get_post_meta( $post_id, '_event_room', true ) ) {
+				update_post_meta( $post_id, '_event_room', wp_slash( $derived_room ) );
+			}
 
 			// 7. Content idempotency does not imply taxonomy or identity integrity.
 			// Skip image work for unchanged content, but always reconcile indexed state.
