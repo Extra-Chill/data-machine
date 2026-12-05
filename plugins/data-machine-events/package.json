@@ -15,7 +15,7 @@
     "@wordpress/i18n": "^7.2.0",
     "flatpickr": "^4.6.13",
     "leaflet": "1.9.4",
-    "leaflet.markercluster": "^1.5.3"
+    "leaflet.markercluster": "^2.0.0"
   },
   "devDependencies": {
     "@types/leaflet": "^1.9.17",
