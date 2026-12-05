@@ -31,7 +31,7 @@ namespace {
 	// counts calls. PHP allows calling a static method through an instance.
 	spl_autoload_register(
 		static function ( string $class ): void {
-			if ( ! preg_match( '/^DataMachine\\\\(Core\\\\Database|Engine\\\\AI\\\\Actions)\\\\/', $class ) ) {
+			if ( ! preg_match( '/^DataMachine\\\\(Core\\\\Database|Engine\\\\AI\\\\Actions)\\\\/', $class ) && 'DataMachine\\Core\\FilesRepository\\PrivateFilesTable' !== $class ) {
 				return;
 			}
 			$pos       = strrpos( $class, '\\' );

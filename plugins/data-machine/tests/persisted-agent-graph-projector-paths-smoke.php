@@ -16,6 +16,7 @@ if ( ! function_exists( 'esc_html' ) ) {
 
 require_once dirname( __DIR__ ) . '/inc/Engine/Bundle/BundleValidationException.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/Bundle/BundleRelativePath.php';
+require_once dirname( __DIR__ ) . '/inc/Core/FilesRepository/PrivateFilesStreamWrapper.php';
 require_once dirname( __DIR__ ) . '/inc/Engine/Agents/PersistedAgentGraphProjector.php';
 
 use DataMachine\Engine\Agents\PersistedAgentGraphProjector;

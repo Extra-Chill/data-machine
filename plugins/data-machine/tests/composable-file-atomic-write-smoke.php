@@ -66,6 +66,7 @@ namespace {
 		fwrite( STDERR, "FAIL: FS_CHMOD_FILE must be undefined for this child.\n" );
 		exit( 1 );
 	}
+	require_once dirname( __DIR__ ) . '/inc/Core/FilesRepository/PrivateFilesStreamWrapper.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/ComposableFileGenerator.php';
 
 	$directory = sys_get_temp_dir() . '/dm-compose-atomic-' . bin2hex( random_bytes( 5 ) );
