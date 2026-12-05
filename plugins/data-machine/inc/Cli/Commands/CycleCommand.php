@@ -87,6 +87,10 @@ class CycleCommand extends BaseCommand {
 			);
 		}
 
+		if ( ! $dry_run && ( $drain || ! empty( $rows ) ) ) {
+			DrainCommand::requireWritableStorage();
+		}
+
 		if ( ! $dry_run && ! empty( $rows ) ) {
 			if ( ! wp_get_ability( 'datamachine/run-flow' ) ) {
 				WP_CLI::error( 'Run flow ability not registered.' );

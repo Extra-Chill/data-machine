@@ -22,6 +22,9 @@ class ScheduleNextStepAbility {
 
 	use EngineHelpers;
 
+	/** Job status reason for data packet persistence failures. */
+	public const PACKET_PERSISTENCE_FAILED = 'packet_persistence_failed';
+
 	public function __construct( bool $register = true ) {
 		$this->initDatabases();
 
@@ -149,21 +152,11 @@ class ScheduleNextStepAbility {
 
 				$context = datamachine_get_file_context( $flow_id );
 
-				$storage = new FileStorage();
+				$storage = $this->createFileStorage();
 				$result  = $storage->store_data_packet( $dataPackets, $job_id, $context );
 
 				if ( false === $result ) {
-					do_action(
-						'datamachine_log',
-						'error',
-						'Failed to persist data packets to filesystem — step will have no input data',
-						array(
-							'job_id'       => $job_id,
-							'flow_step_id' => $flow_step_id,
-							'flow_id'      => $flow_id,
-							'packet_count' => count( $dataPackets ),
-						)
-					);
+					return $this->failPacketPersistence( $job_id, $flow_step_id, $flow_id, count( $dataPackets ), $storage->get_last_error() );
 				}
 			}
 		}
@@ -224,6 +217,81 @@ class ScheduleNextStepAbility {
 		return array(
 			'success'   => is_numeric( $action_id ) && (int) $action_id > 0,
 			'action_id' => $action_id,
+		);
+	}
+
+	/**
+	 * Create the storage used to persist next-step data packets.
+	 */
+	protected function createFileStorage(): FileStorage {
+		return new FileStorage();
+	}
+
+	/**
+	 * Fail the job when next-step data packets cannot be persisted.
+	 *
+	 * The next step would otherwise run with empty input and surface a
+	 * misleading downstream failure (e.g. required_handler_tool_not_called).
+	 * The job fails with its own status reason carrying the storage path and
+	 * error, and the next step is never scheduled.
+	 *
+	 * @param int        $job_id       Job ID.
+	 * @param string     $flow_step_id Next flow step ID.
+	 * @param int        $flow_id      Flow ID.
+	 * @param int        $packet_count Packets that failed to persist.
+	 * @param array|null $last_error   FileStorage failure (path + error).
+	 */
+	private function failPacketPersistence( int $job_id, string $flow_step_id, int $flow_id, int $packet_count, ?array $last_error ): \WP_Error {
+		$path    = (string) ( $last_error['path'] ?? '' );
+		$error   = (string) ( $last_error['error'] ?? 'Unknown data packet persistence failure.' );
+		$message = sprintf( 'Failed to persist data packets to %s: %s', '' !== $path ? $path : 'job storage', $error );
+
+		do_action(
+			'datamachine_log',
+			'error',
+			'Failed to persist data packets to filesystem — failing job before the next step runs',
+			array(
+				'job_id'       => $job_id,
+				'flow_step_id' => $flow_step_id,
+				'flow_id'      => $flow_id,
+				'packet_count' => $packet_count,
+				'path'         => $path,
+				'error'        => $error,
+			)
+		);
+
+		$this->failScheduling(
+			$job_id,
+			$flow_step_id,
+			self::PACKET_PERSISTENCE_FAILED,
+			array(
+				// Retrying would re-run the next step without its input packets.
+				'retryable'     => false,
+				'packet_count'  => $packet_count,
+				'path'          => $path,
+				'error'         => $error,
+				'error_message' => $message,
+				'diagnostics'   => array(
+					'path'         => $path,
+					'error'        => $error,
+					'flow_id'      => $flow_id,
+					'packet_count' => $packet_count,
+					'process_user' => \DataMachine\Core\FilesRepository\StorageWritabilityPreflight::runningUser(),
+				),
+			)
+		);
+
+		return new \WP_Error(
+			self::PACKET_PERSISTENCE_FAILED,
+			$message,
+			array(
+				'status'       => 500,
+				'retryable'    => false,
+				'job_id'       => $job_id,
+				'flow_step_id' => $flow_step_id,
+				'path'         => $path,
+				'error'        => $error,
+			)
 		);
 	}
 

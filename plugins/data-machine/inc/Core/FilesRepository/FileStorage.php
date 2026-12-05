@@ -31,6 +31,13 @@ class FileStorage {
 	 */
 	private $directory_manager;
 
+	/**
+	 * Last data-packet persistence failure (path + error), if any.
+	 *
+	 * @var array{path:string,error:string}|null
+	 */
+	private ?array $last_error = null;
+
 	public function __construct() {
 		$this->directory_manager = new DirectoryManager();
 	}
@@ -164,6 +171,8 @@ class FileStorage {
 	 * @return array|false Reference object on success, false on failure
 	 */
 	public function store_data_packet( array $data, int $job_id, array $context ): array|false {
+		$this->last_error = null;
+
 		$directory = $this->directory_manager->get_job_directory(
 			$context['pipeline_id'],
 			$context['flow_id'],
@@ -177,8 +186,10 @@ class FileStorage {
 				'FileStorage: Failed to create job directory.',
 				array(
 					'job_id' => $job_id,
+					'path'   => $directory,
 				)
 			);
+			$this->setLastError( $directory, 'Failed to create job directory.' );
 			return false;
 		}
 
@@ -207,6 +218,7 @@ class FileStorage {
 					'job_id' => $job_id,
 				)
 			);
+			$this->setLastError( $directory, 'Failed to store content-addressed data packets.' );
 			return false;
 		}
 
@@ -226,10 +238,14 @@ class FileStorage {
 					'job_id' => $job_id,
 				)
 			);
+			$this->setLastError( $file_path, 'Failed to encode data packet as JSON.' );
 			return false;
 		}
 
 		if ( ! $fs || ! $fs->put_contents( $file_path, $json_data ) ) {
+			$error = ! $fs
+				? 'WordPress filesystem API is unavailable.'
+				: self::describeWriteFailure( $file_path );
 			do_action(
 				'datamachine_log',
 				'error',
@@ -237,8 +253,10 @@ class FileStorage {
 				array(
 					'job_id'    => $job_id,
 					'file_path' => $file_path,
+					'error'     => $error,
 				)
 			);
+			$this->setLastError( $file_path, $error );
 			return false;
 		}
 
@@ -248,5 +266,38 @@ class FileStorage {
 			'file_path'         => $file_path,
 			'packet_refs'       => $packet_refs,
 		);
+	}
+
+	/**
+	 * Return the last data-packet persistence failure.
+	 *
+	 * @return array{path:string,error:string}|null
+	 */
+	public function get_last_error(): ?array {
+		return $this->last_error;
+	}
+
+	/**
+	 * Record a persistence failure.
+	 */
+	private function setLastError( string $path, string $error ): void {
+		$this->last_error = array(
+			'path'  => $path,
+			'error' => $error,
+		);
+	}
+
+	/**
+	 * Describe why a data packet file could not be written.
+	 */
+	private static function describeWriteFailure( string $file_path ): string {
+		$user = StorageWritabilityPreflight::runningUser();
+		if ( file_exists( $file_path ) && ! wp_is_writable( $file_path ) ) {
+			return sprintf( 'Existing data packet file is not writable by process user %s.', $user );
+		}
+		if ( ! wp_is_writable( dirname( $file_path ) ) ) {
+			return sprintf( 'Job directory is not writable by process user %s.', $user );
+		}
+		return 'Failed to write data packet file.';
 	}
 }

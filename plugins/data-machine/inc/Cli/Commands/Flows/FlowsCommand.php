@@ -1017,6 +1017,10 @@ class FlowsCommand extends BaseCommand {
 			return;
 		}
 
+		// Immediate execution runs and drains work in this process; refuse
+		// before starting anything when job storage is unwritable (#4272).
+		DrainCommand::requireWritableStorage();
+
 		// Immediate execution → run-flow ability (loop for count).
 		$job_ids = array();
 
