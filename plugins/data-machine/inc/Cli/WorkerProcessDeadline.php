@@ -21,6 +21,11 @@ defined( 'ABSPATH' ) || exit;
  * status 124. If that exit is trapped by a hung shutdown path, a short
  * follow-up alarm escalates to SIGKILL so the bound still holds.
  *
+ * Before exiting, registered deadline callbacks run once so the process can
+ * record why in-flight work stopped (for example, failing the executing job
+ * with `worker_deadline_exceeded`). Callbacks must stay small; the SIGKILL
+ * follow-up still bounds them.
+ *
  * Hosts without pcntl simply keep the loop-level bounds.
  */
 class WorkerProcessDeadline {
@@ -48,6 +53,40 @@ class WorkerProcessDeadline {
 
 	/** Previous asynchronous-signal mode. */
 	private static bool $previous_async_signals = false;
+
+	/**
+	 * Callbacks run once when the deadline fires, before the process exits.
+	 *
+	 * @var array<int,callable(int):mixed>
+	 */
+	private static array $deadline_callbacks = array();
+
+	/**
+	 * Register a callback to run when the deadline fires.
+	 *
+	 * The callback receives the armed deadline in seconds. Exceptions are
+	 * swallowed so attribution can never block the forced exit.
+	 *
+	 * @param callable(int):mixed $callback Deadline callback.
+	 */
+	public static function onDeadline( callable $callback ): void {
+		self::$deadline_callbacks[] = $callback;
+	}
+
+	/**
+	 * Run registered deadline callbacks once.
+	 */
+	private static function runDeadlineCallbacks(): void {
+		$callbacks                = self::$deadline_callbacks;
+		self::$deadline_callbacks = array();
+		foreach ( $callbacks as $callback ) {
+			try {
+				$callback( self::$deadline_seconds );
+			} catch ( \Throwable $error ) {
+				unset( $error );
+			}
+		}
+	}
 
 	/**
 	 * Arm the watchdog for a wall-clock budget.
@@ -109,6 +148,8 @@ class WorkerProcessDeadline {
 				fwrite( STDERR, 'Warning: ' . $message . PHP_EOL );
 			}
 
+			self::runDeadlineCallbacks();
+
 			exit( self::TIMEOUT_EXIT_CODE ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Integer process exit status.
 		}
 
@@ -137,5 +178,6 @@ class WorkerProcessDeadline {
 		self::$grace_seconds          = self::HARD_KILL_GRACE_SECONDS;
 		self::$previous_handler       = null;
 		self::$previous_async_signals = false;
+		self::$deadline_callbacks     = array();
 	}
 }

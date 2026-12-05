@@ -79,6 +79,29 @@ final class TransactionScope {
 		return new self( $wpdb, 'transaction' );
 	}
 
+	/**
+	 * Roll back any transaction this class opened and drop its nesting depth.
+	 *
+	 * Only for a process that is about to exit mid-transaction (the worker
+	 * deadline): the interrupted work is lost either way, and clearing the
+	 * boundary lets a final failure record commit on its own.
+	 *
+	 * @param mixed $wpdb Database connection.
+	 * @return bool Whether an open boundary was rolled back.
+	 */
+	public static function abandon_open_scopes( $wpdb ): bool {
+		if ( self::$open_scopes <= 0 ) {
+			return false;
+		}
+
+		self::$open_scopes = 0;
+		if ( is_object( $wpdb ) && method_exists( $wpdb, 'query' ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( 'ROLLBACK' );
+		}
+		return true;
+	}
+
 	/** Commit only this scope. */
 	public function commit(): bool {
 		if ( ! $this->active ) {

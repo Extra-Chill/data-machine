@@ -204,6 +204,7 @@ require_once __DIR__ . '/../inc/Core/ActionScheduler/GroupRegistrar.php';
 require_once __DIR__ . '/../inc/Engine/AI/PipelineAIConcurrencyLease.php';
 require_once __DIR__ . '/../inc/Engine/AI/PipelineAIConcurrencyLimiter.php';
 require_once __DIR__ . '/../inc/Engine/AI/AIConcurrencyBackpressure.php';
+require_once __DIR__ . '/../inc/Core/Jobs/InFlightStep.php';
 require_once __DIR__ . '/../inc/Engine/Actions/Engine.php';
 
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
