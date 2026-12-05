@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.227.1] - 2026-12-05
+
+### Fixed
+- classify packet persistence failures and preflight worker storage writability
+
 ## [0.227.0] - 2026-12-05
 
 ### Added
