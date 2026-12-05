@@ -88,17 +88,13 @@ class RunLifecycleStore {
 
 		$engine_data = is_array( $job['engine_data'] ?? null ) ? $job['engine_data'] : array();
 		$meta        = is_array( $engine_data[ self::META_KEY ] ?? null ) ? $engine_data[ self::META_KEY ] : array();
-		// Status lives on the job row only. Rows written before the mirror was
-		// removed may still carry a stale copy; never let it override the row.
-		unset( $meta['status'] );
-		$run_id = (string) ( $meta['run_id'] ?? $this->run_id_for_job( $job_id ) );
+		$run_id      = (string) ( $meta['run_id'] ?? $this->run_id_for_job( $job_id ) );
 
 		return array_merge(
 			array(
 				'run_id'        => $run_id,
 				'job_id'        => $job_id,
 				'run_type'      => $this->normalize_run_type( $meta['run_type'] ?? ( $job['source'] ?? 'job' ) ),
-				'status'        => (string) ( $job['status'] ?? JobStatus::PENDING ),
 				'attempt'       => max( 1, (int) ( $meta['attempt'] ?? 1 ) ),
 				'replay_events' => is_array( $meta['replay_events'] ?? null ) ? array_values( $meta['replay_events'] ) : array(),
 				'artifact_refs' => is_array( $meta['artifact_refs'] ?? null ) ? array_values( $meta['artifact_refs'] ) : array(),
@@ -109,6 +105,8 @@ class RunLifecycleStore {
 			array(
 				'run_id' => $run_id,
 				'job_id' => $job_id,
+				// Status lives on the job row only.
+				'status' => (string) ( $job['status'] ?? JobStatus::PENDING ),
 			)
 		);
 	}
@@ -297,8 +295,7 @@ class RunLifecycleStore {
 		$result = EngineData::mutate(
 			$job_id,
 			function ( array $snapshot ) use ( $job_id, $callback ): array {
-				$meta = is_array( $snapshot[ self::META_KEY ] ?? null ) ? $snapshot[ self::META_KEY ] : array();
-				unset( $meta['status'] ); // Legacy mirror: status lives on the job row only.
+				$meta                  = is_array( $snapshot[ self::META_KEY ] ?? null ) ? $snapshot[ self::META_KEY ] : array();
 				$meta['run_id']        = (string) ( $meta['run_id'] ?? $this->run_id_for_job( $job_id ) );
 				$meta['job_id']        = $job_id;
 				$meta['attempt']       = max( 1, (int) ( $meta['attempt'] ?? 1 ) );

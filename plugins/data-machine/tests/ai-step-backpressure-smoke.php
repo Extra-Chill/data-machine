@@ -391,20 +391,6 @@ foreach ( $GLOBALS['datamachine_ai_backpressure_actions'] as $scheduled_action )
 }
 assert_ai_backpressure_smoke( 'resumes for different jobs share one stable Action Scheduler group (#3943)', array( 'data-machine-ai-resume' ) === array_keys( $resume_groups ) );
 
-$legacy_args                                      = array( 'job_id' => 306, 'flow_step_id' => 'ai-1', 'operation_generation' => 0, 'operation_claim_token' => '', 'ai_resume_generation' => 2 );
-$GLOBALS['datamachine_ai_backpressure_actions'][] = new DataMachineAIBackpressureSmokeAction(
-	array(
-		'action_id' => 906,
-		'hook'      => AIConcurrencyBackpressure::RESUME_HOOK,
-		'args'      => $legacy_args,
-		'group'     => 'data-machine-ai-resume-306-2-0123456789abcdef',
-		'status'    => 'pending',
-	)
-);
-$actions_before_legacy = count( $GLOBALS['datamachine_ai_backpressure_actions'] );
-$legacy_schedule       = AIConcurrencyBackpressure::scheduleContinuation( $now + 60, $legacy_args );
-assert_ai_backpressure_smoke( 'in-flight continuation in a legacy per-generation group is reused, not duplicated', $legacy_schedule['success'] && $legacy_schedule['reused'] && 906 === $legacy_schedule['action_id'] && $actions_before_legacy === count( $GLOBALS['datamachine_ai_backpressure_actions'] ) );
-
 $GLOBALS['datamachine_ai_backpressure_schedule_error'] = true;
 $schedule_error                                        = AIConcurrencyBackpressure::scheduleContinuation( $now + 60, array( 'job_id' => 302, 'flow_step_id' => 'ai-1' ) );
 $GLOBALS['datamachine_ai_backpressure_schedule_error'] = false;

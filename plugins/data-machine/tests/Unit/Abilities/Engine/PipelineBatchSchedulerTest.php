@@ -173,7 +173,6 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 		$this->assertTrue( $parent_engine['batch'] );
 		$this->assertEquals( 3, $parent_engine['batch_total'] );
 		$this->assertEquals( 0, $parent_engine['batch_scheduled'] );
-		$this->assertEquals( 'step_abc_123', $parent_engine['next_flow_step_id'] );
 	}
 
 	public function test_fanout_stores_only_lightweight_batch_state_in_engine_data(): void {
@@ -199,9 +198,6 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 		$this->assertEquals( 'step_abc_123', $batch_state['extra']['next_flow_step_id'] );
 		$this->assertArrayNotHasKey( 'engine_snapshot', $batch_state['extra'] );
 		$this->assertEquals( PipelineBatchScheduler::BATCH_HOOK, $batch_state['hook'] );
-
-		// next_flow_step_id is also surfaced top-level for legacy consumers.
-		$this->assertEquals( 'step_abc_123', $parent_engine['next_flow_step_id'] );
 
 		// No transient should exist.
 		$this->assertFalse( get_transient( 'datamachine_pipeline_batch_' . $parent_id ) );
@@ -897,7 +893,6 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 
 	public function test_process_chunk_marks_parent_failed_when_zero_children_scheduled(): void {
 		$parent_id = $this->create_parent_job();
-		$engine    = $this->make_engine_snapshot( $parent_id );
 
 		datamachine_merge_engine_data( $parent_id, array(
 			'batch'             => true,
@@ -905,7 +900,6 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 			'batch_scheduled'   => 0,
 			'batch_chunk_size'  => \DataMachine\Core\ActionScheduler\BatchScheduler::DEFAULT_CHUNK_SIZE,
 			'batch_context'     => PipelineBatchScheduler::BATCH_CONTEXT,
-			'next_flow_step_id' => 'step_empty',
 			'started_at'        => current_time( 'mysql' ),
 			'batch_state'       => array(
 				'offset' => 0,
@@ -913,7 +907,6 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 				'items'  => array(),
 				'extra'  => array(
 					'next_flow_step_id' => 'step_empty',
-					'engine_snapshot'   => $engine,
 				),
 				'hook'   => PipelineBatchScheduler::BATCH_HOOK,
 			),
@@ -1212,8 +1205,8 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 		$this->assertSame( JobStatus::COMPLETED, $this->jobs_db->get_job( $parent_id )['status'] );
 	}
 
-	public function test_final_chunk_completes_parent_when_children_already_terminal(): void {		$parent_id = $this->create_parent_job();
-		$engine    = $this->make_engine_snapshot( $parent_id );
+	public function test_final_chunk_completes_parent_when_children_already_terminal(): void {
+		$parent_id = $this->create_parent_job();
 
 		datamachine_merge_engine_data( $parent_id, array(
 			'batch'             => true,
@@ -1221,7 +1214,6 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 			'batch_scheduled'   => 1,
 			'batch_chunk_size'  => \DataMachine\Core\ActionScheduler\BatchScheduler::DEFAULT_CHUNK_SIZE,
 			'batch_context'     => PipelineBatchScheduler::BATCH_CONTEXT,
-			'next_flow_step_id' => 'step_done',
 			'started_at'        => current_time( 'mysql' ),
 			'batch_state'       => array(
 				'offset' => 1,
@@ -1229,7 +1221,6 @@ class PipelineBatchSchedulerTest extends WP_UnitTestCase {
 				'items'  => array(),
 				'extra'  => array(
 					'next_flow_step_id' => 'step_done',
-					'engine_snapshot'   => $engine,
 				),
 				'hook'   => PipelineBatchScheduler::BATCH_HOOK,
 			),

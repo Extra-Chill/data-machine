@@ -29,8 +29,9 @@ class StepExecutionResult {
 	/**
 	 * Normalize a step return value into the explicit execution result contract.
 	 *
-	 * Packet lists remain the legacy transport shape. Result-shaped arrays may
-	 * carry status independently from packets:
+	 * A bare packet list is the standard step return; its status is classified
+	 * from the packets. Result-shaped arrays may carry status independently
+	 * from packets:
 	 *
 	 * array(
 	 *     'status'          => 'succeeded|failed|completed_no_items|blocked',
@@ -46,10 +47,10 @@ class StepExecutionResult {
 	 */
 	public static function fromStepOutput( $step_output, string $step_type = '' ): array {
 		if ( self::isExplicitResult( $step_output ) ) {
-			$packets = self::normalizePackets( $step_output['packets'] ?? ( $step_output['data_packets'] ?? array() ) );
+			$packets = self::normalizePackets( $step_output['packets'] ?? array() );
 			$status  = self::normalizeStatus( $step_output['status'] ?? '' );
 			$reason  = is_scalar( $step_output['reason'] ?? null ) ? self::sanitizeReason( $step_output['reason'] ) : '';
-			$error   = self::normalizeError( $step_output['error'] ?? ( $step_output['error_message'] ?? null ) );
+			$error   = self::normalizeError( $step_output['error'] ?? null );
 			$context = self::envelopeContextFromOutput( $step_output );
 
 			if ( '' === $status ) {
@@ -72,7 +73,7 @@ class StepExecutionResult {
 	}
 
 	/**
-	 * Classify legacy step output packets into an execution result.
+	 * Classify a step's returned packet list into an execution result.
 	 *
 	 * @param array  $data_packets Returned data packets.
 	 * @param string $step_type    Step type identifier.

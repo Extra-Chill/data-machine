@@ -574,19 +574,6 @@ class TaskScheduler {
 			return;
 		}
 
-		// Surface progress fields on the parent's engine_data using the
-		// keys CLI / status consumers already know about.
-		$authoritative_scheduled = (int) ( $parent_engine['batch_scheduled'] ?? 0 );
-		EngineData::mutate(
-			$parent_job_id,
-			static function ( array $current ) use ( $result, $authoritative_scheduled ): array {
-				$current['offset']          = $result['offset'];
-				$current['tasks_scheduled'] = $authoritative_scheduled;
-				return $current;
-			},
-			'task_batch_progress'
-		);
-
 		do_action(
 			'datamachine_log',
 			'info',
@@ -708,9 +695,9 @@ class TaskScheduler {
 			'task_type'           => $engine_data['task_type'] ?? '',
 			'completion_strategy' => $engine_data['batch_completion_strategy'] ?? '',
 			'total_items'         => $total,
-			'offset'              => $engine_data['offset'] ?? $engine_data['batch_offset'] ?? 0,
+			'offset'              => $engine_data['batch_offset'] ?? 0,
 			'chunk_size'          => $engine_data['batch_chunk_size'] ?? BatchScheduler::DEFAULT_CHUNK_SIZE,
-			'tasks_scheduled'     => $engine_data['batch_scheduled'] ?? $engine_data['tasks_scheduled'] ?? 0,
+			'tasks_scheduled'     => $engine_data['batch_scheduled'] ?? 0,
 			'status'              => $job['status'] ?? '',
 			'started_at'          => $engine_data['started_at'] ?? '',
 			'completed_at'        => $engine_data['completed_at'] ?? '',

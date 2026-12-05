@@ -49,11 +49,12 @@ trait JobHelpers {
 	}
 
 	/**
-	 * Check row ownership while preserving capability-gated access to legacy jobs.
+	 * Check row ownership while preserving capability-gated access to system-owned jobs.
 	 *
-	 * Jobs created before ownership was persisted have user_id=0 and agent_id=NULL.
-	 * Those rows retain the shipped manage-jobs behavior; owned rows require the
-	 * matching user/agent or privileged operational access.
+	 * System jobs are created with user_id=0, agent_id=NULL, and no request
+	 * fingerprint or operation state. Those rows are governed by the manage-jobs
+	 * capability; owned rows require the matching user/agent or privileged
+	 * operational access.
 	 *
 	 * @param array $job Job row.
 	 * @return bool
@@ -64,8 +65,8 @@ trait JobHelpers {
 		$agent_id = isset( $job['agent_id'] ) && (int) $job['agent_id'] > 0 ? (int) $job['agent_id'] : null;
 
 		if ( 0 === $user_id && null === $agent_id ) {
-			$legacy_unowned = empty( $job['request_fingerprint'] ) && empty( $job['operation_state'] );
-			return $legacy_unowned
+			$system_owned = empty( $job['request_fingerprint'] ) && empty( $job['operation_state'] );
+			return $system_owned
 				? $scope->can_action()
 				: PermissionHelper::has_privileged_resource_access( 'manage_flows' );
 		}
