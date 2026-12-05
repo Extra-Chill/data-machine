@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.227.0] - 2026-12-05
+
+### Added
+- flag absent worker heartbeat in wake briefing and system health
+
 ## [0.226.2] - 2026-12-04
 
 ### Fixed
