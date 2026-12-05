@@ -3,9 +3,12 @@
  * Disk Agent Memory Store
  *
  * Default implementation of {@see WP_Agent_Memory_Store} that persists
- * agent memory records as markdown files on the local filesystem under
- * wp-uploads. Preserves the byte-for-byte behavior the codebase used before
- * the store seam was introduced.
+ * agent memory records as markdown files under the private files root
+ * ({@see DirectoryManager::get_private_base_directory()}). That root is never
+ * web-served: it is a directory outside the web root or, when none is usable,
+ * the database-backed `dmprivate://` stream wrapper
+ * ({@see PrivateFilesBackend}). Both backends go through the same file APIs,
+ * so the on-disk format is unchanged.
  *
  * This name describes the current Data Machine implementation. In a future
  * Agents API extraction, the same behavior may be documented as a markdown or

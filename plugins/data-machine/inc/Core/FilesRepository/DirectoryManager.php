@@ -32,7 +32,7 @@ class DirectoryManager {
 	public const PRIVATE_DIR_CONSTANT = 'DATAMACHINE_PRIVATE_FILES_DIR';
 
 	/**
-	 * Network option holding the random private-root key.
+	 * Network option holding the 0.229.x private-root key (migration source only).
 	 */
 	public const PRIVATE_KEY_OPTION = 'datamachine_private_files_key';
 
@@ -43,13 +43,6 @@ class DirectoryManager {
 	 * (`datamachine-artifacts/jobs/<id>/<file>.json`).
 	 */
 	public const JOB_ARTIFACTS_DIR = 'datamachine-artifacts';
-
-	/**
-	 * Request-local private-root key.
-	 *
-	 * @var string|null
-	 */
-	private static ?string $private_key = null;
 
 	/**
 	 * Private roots whose protection files were verified this request.
@@ -133,73 +126,65 @@ class DirectoryManager {
 	/**
 	 * Get the private root for the current site.
 	 *
-	 * Resolution:
-	 * 1) DATAMACHINE_PRIVATE_FILES_DIR (absolute path) when defined. On
-	 *    multisite, subsites nest under `<dir>/sites/<blog_id>`.
-	 * 2) `uploads/datamachine-files/private-<key>`, where `<key>` is a random
-	 *    secret stored once in a network option.
+	 * The root is never web-served by default ({@see PrivateFilesBackend}):
+	 * 1) DATAMACHINE_PRIVATE_FILES_DIR (absolute path) when defined.
+	 * 2) A writable directory outside every web root, detected once.
+	 * 3) Otherwise `dmprivate://<blog_id>`, a stream wrapper over the
+	 *    database ({@see PrivateFilesStreamWrapper}).
 	 *
-	 * The root is created on first use with an index.php and an Apache deny
-	 * .htaccess.
+	 * For directory roots, subsites nest under `<dir>/sites/<blog_id>` and the
+	 * root is created on first use with an index.php and an Apache deny
+	 * .htaccess as defense in depth.
 	 *
 	 * @return string Private root path (without trailing slash).
 	 */
 	public function get_private_base_directory(): string {
-		$configured = defined( self::PRIVATE_DIR_CONSTANT ) ? trim( (string) constant( self::PRIVATE_DIR_CONSTANT ) ) : '';
+		$backend = PrivateFilesBackend::resolve();
 
-		if ( '' !== $configured ) {
-			$root = rtrim( $configured, '/\\' );
-			if ( is_multisite() && ! is_main_site() ) {
-				$root .= '/sites/' . get_current_blog_id();
-			}
-		} else {
-			$public_base = $this->get_public_base_directory();
-			self::write_index_file( $public_base );
-			$root = $public_base . '/private-' . self::get_private_key();
+		if ( PrivateFilesBackend::TYPE_DATABASE === $backend['type'] ) {
+			PrivateFilesStreamWrapper::register();
+			return PrivateFilesStreamWrapper::root_for( (int) get_current_blog_id() );
 		}
 
+		$root = self::site_root_for( $backend['path'] );
 		self::protect_private_root( $root );
 
 		return $root;
 	}
 
 	/**
-	 * Get (or generate once) the random private-root key.
+	 * The current site's root inside a network-level private directory.
 	 *
-	 * Stored as a network option, so every site on a network shares one key.
-	 *
-	 * @return string Alphanumeric key of at least 32 characters.
+	 * @param string $network_root Network-level directory.
 	 */
-	public static function get_private_key(): string {
-		if ( null !== self::$private_key ) {
-			return self::$private_key;
+	public static function site_root_for( string $network_root ): string {
+		$root = rtrim( $network_root, '/\\' );
+		if ( is_multisite() && ! is_main_site() ) {
+			$root .= '/sites/' . get_current_blog_id();
 		}
+		return $root;
+	}
 
+	/**
+	 * The 0.229.x private root, `uploads/datamachine-files/private-<key>`.
+	 *
+	 * That directory is web-served on hosts that ignore .htaccess, so it is
+	 * only used as a migration source. Null when no key was ever generated.
+	 */
+	public function get_legacy_private_directory(): ?string {
 		$stored = (string) get_site_option( self::PRIVATE_KEY_OPTION, '' );
-		if ( self::is_valid_private_key( $stored ) ) {
-			self::$private_key = $stored;
-			return $stored;
+		if ( ! self::is_valid_private_key( $stored ) ) {
+			return null;
 		}
 
-		$key = bin2hex( random_bytes( 20 ) );
-		if ( ! add_site_option( self::PRIVATE_KEY_OPTION, $key ) ) {
-			// Another request may have won the race; prefer its key.
-			$stored = (string) get_site_option( self::PRIVATE_KEY_OPTION, '' );
-			if ( self::is_valid_private_key( $stored ) ) {
-				$key = $stored;
-			} else {
-				update_site_option( self::PRIVATE_KEY_OPTION, $key );
-			}
-		}
-
-		self::$private_key = $key;
-		return $key;
+		return $this->get_public_base_directory() . '/private-' . $stored;
 	}
 
 	/** Reset request-local private-root caches. For testing only. */
 	public static function reset_private_base_cache(): void {
-		self::$private_key     = null;
 		self::$protected_roots = array();
+		PrivateFilesBackend::reset();
+		PrivateFilesTable::reset_cache();
 	}
 
 	/**
@@ -217,7 +202,7 @@ class DirectoryManager {
 	 * @param string $root Private root path.
 	 */
 	private static function protect_private_root( string $root ): void {
-		if ( isset( self::$protected_roots[ $root ] ) ) {
+		if ( isset( self::$protected_roots[ $root ] ) || PrivateFilesStreamWrapper::owns( $root ) ) {
 			return;
 		}
 		self::$protected_roots[ $root ] = true;

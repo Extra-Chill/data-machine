@@ -8,7 +8,7 @@ Data Machine uses **WordPress itself as the memory layer.** Not a vector databas
 
 WordPress already solves persistent storage:
 
-- **Files on disk** — the private files root (default `wp-content/uploads/datamachine-files/private-<key>/`, or `DATAMACHINE_PRIVATE_FILES_DIR`) for markdown documents the agent reads
+- **Files on disk** — the private files root (`DATAMACHINE_PRIVATE_FILES_DIR`, else a directory outside the web root, else the database — never web-served) for markdown documents the agent reads
 - **MySQL** — custom tables for job history, agent registry, and logs
 - **REST API** — programmatic CRUD for memory files and daily memory
 - **Admin UI** — human-editable through the WordPress dashboard
@@ -425,9 +425,9 @@ Output structure:
     "agent_slug": "chubes-bot",
     "user_id": 1,
     "layers": {
-        "shared": "/path/to/datamachine-files/private-<key>/shared",
-        "agent": "/path/to/datamachine-files/private-<key>/agents/chubes-bot",
-        "user": "/path/to/datamachine-files/private-<key>/users/1"
+        "shared": "/path/to/datamachine-private-<hash>/shared",
+        "agent": "/path/to/datamachine-private-<hash>/agents/chubes-bot",
+        "user": "/path/to/datamachine-private-<hash>/users/1"
     },
     "files": {
         "SITE.md": { "layer": "shared", "path": "...", "exists": true },

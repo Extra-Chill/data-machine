@@ -12,7 +12,9 @@ use DataMachine\Abilities\Job\FailJobAbility;
 use DataMachine\Abilities\Job\RecoverStuckJobsAbility;
 use DataMachine\Core\ActionScheduler\BatchScheduler;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
+use DataMachine\Core\DataPacketStore;
 use DataMachine\Core\Database\BatchItems\BatchItems;
+use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\Database\TrackedItems\TrackedItems;
@@ -795,15 +797,14 @@ class ItemClaimLifecycleTest extends WP_UnitTestCase {
 		global $wpdb;
 		$table   = $wpdb->prefix . 'datamachine_batch_items';
 		$payload = json_decode( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT payload FROM %i WHERE batch_job_id = %d AND item_index = 0', $table, $parent_id ) ), true );
-		$payload['data_packets'][0]['file_path'] = '/missing/data-packet.json';
-		$encoded = (string) wp_json_encode( $payload );
-		$wpdb->update(
-			$table,
-			array( 'payload' => $encoded, 'payload_checksum' => hash( 'sha256', $encoded ) ),
-			array( 'batch_job_id' => $parent_id, 'item_index' => 0 ),
-			array( '%s', '%s' ),
-			array( '%d', '%d' )
-		);
+		// Refs resolve by content hash (the stored file_path is informational
+		// since #4290), so make hydration fail by removing the stored packet.
+		$hash = (string) ( $payload['data_packets'][0]['content_hash'] ?? '' );
+		$this->assertMatchesRegularExpression( '/^[a-f0-9]{64}$/', $hash );
+		$stored = ( new DirectoryManager() )->get_data_packet_store_directory( DataPacketStore::SCHEMA_VERSION, $hash ) . '/' . $hash . '.json';
+		$this->assertFileExists( $stored );
+		wp_delete_file( $stored );
+		clearstatcache();
 		$called = false;
 		BatchScheduler::processChunk(
 			$parent_id,

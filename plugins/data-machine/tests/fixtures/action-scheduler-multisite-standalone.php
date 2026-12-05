@@ -348,6 +348,12 @@ namespace DataMachine\Core\FilesRepository {
 	class PrivateFilesMigration {
 		public static function maybe_run(): void {}
 	}
+
+	class PrivateFilesHealth {
+		public static function maybe_schedule(): void {}
+	}
+
+	class PrivateFilesTable extends \DataMachineTestRepository {}
 }
 
 namespace AgentsAPI\AI\Workflows {

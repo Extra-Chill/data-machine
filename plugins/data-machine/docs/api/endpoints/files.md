@@ -198,7 +198,7 @@ wp-content/uploads/datamachine-files/
 Agent files use the Data Machine layered directory system inside the [private files root](../../core-system/files-repository.md#private-files-root). They are never served over HTTP:
 
 ```
-<private root>/   # default: wp-content/uploads/datamachine-files/private-<key>/
+<private root>/   # outside the web root, or the database (see files-repository.md)
 ├── shared/
 │   └── SITE.md
 ├── agents/

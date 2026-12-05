@@ -632,7 +632,14 @@ class JobArtifacts {
 			return '';
 		}
 
-		$base_dir = realpath( ( new DirectoryManager() )->get_private_base_directory() );
+		$private_root = ( new DirectoryManager() )->get_private_base_directory();
+		if ( \DataMachine\Core\FilesRepository\PrivateFilesStreamWrapper::owns( $private_root ) ) {
+			// Database-backed root: no symlinks, and the wrapper rejects `..`.
+			$candidate = $private_root . '/' . ltrim( str_replace( '\\', '/', $relative_path ), '/' );
+			return null !== \DataMachine\Core\FilesRepository\PrivateFilesStreamWrapper::parse( $candidate ) && is_file( $candidate ) ? $candidate : '';
+		}
+
+		$base_dir = realpath( $private_root );
 		if ( false === $base_dir ) {
 			return '';
 		}
@@ -775,6 +782,11 @@ class JobArtifacts {
 
 		if ( is_file( $file_path ) && filesize( $file_path ) === strlen( $contents ) && hash_equals( hash( 'sha256', $contents ), (string) hash_file( 'sha256', $file_path ) ) ) {
 			return true;
+		}
+
+		if ( \DataMachine\Core\FilesRepository\PrivateFilesStreamWrapper::owns( $file_path ) ) {
+			// Database-backed root: one row write is already atomic.
+			return strlen( $contents ) === file_put_contents( $file_path, $contents ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 		}
 
 		$temp_path = tempnam( $directory, '.tmp-artifact-' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_tempnam

@@ -1,15 +1,21 @@
 <?php
 /**
- * One-time move of private Data Machine files out of public uploads.
+ * Move private Data Machine files into the active private root.
  *
  * Older releases wrote agent memory, user profiles, network/shared context,
  * email attachments, the DataPacket store and job artifacts under
- * `wp-content/uploads/`, which the web server serves. This migration moves
- * those directories into the private root
- * (DirectoryManager::get_private_base_directory()) and leaves nothing at the
- * old public paths.
+ * `wp-content/uploads/`, which the web server serves. 0.229.x moved them to
+ * `uploads/datamachine-files/private-<key>/`, which is still served on hosts
+ * that ignore .htaccess. This migration moves every one of those locations,
+ * plus any private root the canary self-check found web-served, into the
+ * private root (DirectoryManager::get_private_base_directory(), see
+ * PrivateFilesBackend) and leaves nothing at the old paths. The private root
+ * may be a directory outside the web root or the database.
  *
- * Idempotent: a layer whose old directory is gone is skipped, so re-running
+ * The completion markers include the backend fingerprint, so the migration
+ * re-runs on every site whenever the backend changes.
+ *
+ * Idempotent: a source that is gone is skipped, so re-running
  * is a no-op. When a file already exists at the destination, the private copy
  * is kept and the old file is preserved beside it with a
  * `.pre-private-migration` suffix, so no data is lost and nothing stays public.
@@ -34,7 +40,10 @@ class PrivateFilesMigration {
 	public const NETWORK_OPTION = 'datamachine_private_files_network_migrated';
 
 	/** Bump to re-run the migration after adding layers. */
-	public const VERSION = 1;
+	public const VERSION = 2;
+
+	/** Protection files dropped (not moved) when draining an old private root. */
+	private const PROTECTION_FILES = array( 'index.php', '.htaccess' );
 
 	/** Suffix for an old file whose destination already exists. */
 	public const CONFLICT_SUFFIX = '.pre-private-migration';
@@ -51,11 +60,18 @@ class PrivateFilesMigration {
 	 * Cheap path: one autoloaded option read.
 	 */
 	public static function maybe_run(): void {
-		if ( self::VERSION === (int) get_option( self::SITE_OPTION, 0 ) ) {
+		if ( self::marker() === (string) get_option( self::SITE_OPTION, '' ) ) {
 			return;
 		}
 
 		self::run();
+	}
+
+	/**
+	 * Completion marker: migration version plus the active backend.
+	 */
+	public static function marker(): string {
+		return self::VERSION . ':' . PrivateFilesBackend::fingerprint();
 	}
 
 	/**
@@ -66,18 +82,19 @@ class PrivateFilesMigration {
 	public static function run(): bool {
 		$directories = new DirectoryManager();
 
-		$network_done = self::VERSION === (int) get_site_option( self::NETWORK_OPTION, 0 );
+		$marker       = self::marker();
+		$network_done = (string) get_site_option( self::NETWORK_OPTION, '' ) === $marker;
 		if ( ! $network_done ) {
 			$network_done = self::migrate_network( $directories );
 			if ( $network_done ) {
-				update_site_option( self::NETWORK_OPTION, self::VERSION );
+				update_site_option( self::NETWORK_OPTION, $marker );
 				self::migrate_other_sites();
 			}
 		}
 
 		$site_done = self::migrate_site( $directories );
 		if ( $site_done && $network_done ) {
-			update_option( self::SITE_OPTION, self::VERSION, true );
+			update_option( self::SITE_OPTION, $marker, true );
 		}
 
 		return $site_done && $network_done;
@@ -110,8 +127,8 @@ class PrivateFilesMigration {
 
 			switch_to_blog( $site_id );
 			try {
-				if ( self::VERSION !== (int) get_option( self::SITE_OPTION, 0 ) && self::migrate_site( new DirectoryManager() ) ) {
-					update_option( self::SITE_OPTION, self::VERSION, true );
+				if ( self::marker() !== (string) get_option( self::SITE_OPTION, '' ) && self::migrate_site( new DirectoryManager() ) ) {
+					update_option( self::SITE_OPTION, self::marker(), true );
 				}
 			} finally {
 				restore_current_blog();
@@ -136,7 +153,68 @@ class PrivateFilesMigration {
 		// Job artifacts lived beside the repository, at uploads/datamachine-artifacts.
 		$moves[ dirname( $public_base ) . '/' . DirectoryManager::JOB_ARTIFACTS_DIR ] = $private_base . '/' . DirectoryManager::JOB_ARTIFACTS_DIR;
 
-		return self::apply_moves( $moves );
+		$complete = self::apply_moves( $moves );
+
+		// 0.229.x keyed root under uploads (web-served where .htaccess is ignored).
+		$legacy = $directories->get_legacy_private_directory();
+		if ( null !== $legacy ) {
+			$complete = self::drain( $legacy, $private_base ) && $complete;
+		}
+
+		// Directory roots the canary self-check fetched over HTTP.
+		foreach ( PrivateFilesBackend::exposed_paths() as $exposed_root ) {
+			$site_root = DirectoryManager::site_root_for( $exposed_root );
+			$skip      = is_multisite() && rtrim( $exposed_root, '/' ) === $site_root ? array( 'sites' ) : array();
+			$complete  = self::drain( $site_root, $private_base, $skip ) && $complete;
+		}
+
+		return $complete;
+	}
+
+	/**
+	 * Move every entry of an old private root into the active one.
+	 *
+	 * Protection files are dropped rather than moved. The old root is removed
+	 * once empty.
+	 *
+	 * @param string   $source Old root.
+	 * @param string   $target Active private root.
+	 * @param string[] $skip   Top-level entries to leave in place.
+	 * @return bool Whether every entry left the old root.
+	 */
+	private static function drain( string $source, string $target, array $skip = array() ): bool {
+		if ( ! is_dir( $source ) || rtrim( $source, '/' ) === rtrim( $target, '/' ) ) {
+			return true;
+		}
+
+		$entries = scandir( $source );
+		if ( false === $entries ) {
+			return false;
+		}
+
+		$moves = array();
+		foreach ( array_diff( $entries, array( '.', '..' ), $skip ) as $entry ) {
+			if ( in_array( $entry, self::PROTECTION_FILES, true ) ) {
+				continue;
+			}
+			$moves[ $source . '/' . $entry ] = $target . '/' . $entry;
+		}
+
+		$complete = self::apply_moves( $moves );
+		if ( ! $complete || array() !== $skip ) {
+			return $complete;
+		}
+
+		foreach ( self::PROTECTION_FILES as $protection_file ) {
+			if ( file_exists( $source . '/' . $protection_file ) ) {
+				wp_delete_file( $source . '/' . $protection_file );
+			}
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir,WordPress.PHP.NoSilencedErrors.Discouraged -- Old root is empty once every entry moved.
+		@rmdir( $source );
+		clearstatcache( true, $source );
+
+		return ! file_exists( $source );
 	}
 
 	/**
@@ -230,7 +308,19 @@ class PrivateFilesMigration {
 		}
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename,WordPress.PHP.NoSilencedErrors.Discouraged -- Atomic same-filesystem move; failure is reported by the caller.
-		return @rename( $source, $target ) || ! file_exists( $source );
+		if ( @rename( $source, $target ) || ! file_exists( $source ) ) {
+			return true;
+		}
+
+		// Across filesystems or into the database backend: copy, verify, delete.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_copy,WordPress.PHP.NoSilencedErrors.Discouraged -- Stream-aware copy; failure is reported by the caller.
+		if ( ! @copy( $source, $target ) || filesize( $source ) !== filesize( $target ) ) {
+			return false;
+		}
+
+		wp_delete_file( $source );
+		clearstatcache( true, $source );
+		return ! is_file( $source );
 	}
 
 	/**

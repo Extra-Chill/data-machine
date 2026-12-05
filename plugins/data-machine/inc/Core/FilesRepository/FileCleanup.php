@@ -424,8 +424,8 @@ class FileCleanup {
 			return $outcome;
 		}
 
-		$files = glob( trailingslashit( $job_dir ) . '*.json' );
-		foreach ( false === $files ? array() : $files as $file ) {
+		$files = FilesystemHelper::glob_in( $job_dir, '*.json' );
+		foreach ( $files as $file ) {
 			if ( ! is_file( $file ) ) {
 				continue;
 			}
@@ -445,8 +445,8 @@ class FileCleanup {
 		}
 
 		// Orphaned temp files from interrupted atomic writes age out with the job.
-		$temp_files = glob( trailingslashit( $job_dir ) . '.tmp-artifact-*' );
-		foreach ( false === $temp_files ? array() : $temp_files as $temp_file ) {
+		$temp_files = FilesystemHelper::glob_in( $job_dir, '.tmp-artifact-*' );
+		foreach ( $temp_files as $temp_file ) {
 			$mtime = is_file( $temp_file ) ? filemtime( $temp_file ) : false;
 			if ( false !== $mtime && $matcher( null, $mtime ) ) {
 				wp_delete_file( $temp_file );
