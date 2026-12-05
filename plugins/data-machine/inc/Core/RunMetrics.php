@@ -371,7 +371,7 @@ class RunMetrics {
 		}
 
 		if ( isset( $engine['batch_scheduled'] ) ) {
-			$counts['scheduled'] = max( (int) ( $counts['scheduled'] ?? 0 ), (int) $engine['batch_scheduled'] );
+			$counts['scheduled'] = (int) $engine['batch_scheduled'];
 		}
 
 		if ( ! empty( $engine['skipped'] ) || str_starts_with( $status, JobStatus::AGENT_SKIPPED ) || str_starts_with( $status, JobStatus::COMPLETED_NO_ITEMS ) ) {

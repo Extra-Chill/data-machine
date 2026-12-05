@@ -295,7 +295,7 @@ class RunLifecycleStore {
 		$result = EngineData::mutate(
 			$job_id,
 			function ( array $snapshot ) use ( $job_id, $callback ): array {
-				$meta = is_array( $snapshot[ self::META_KEY ] ?? null ) ? $snapshot[ self::META_KEY ] : array();
+				$meta                  = is_array( $snapshot[ self::META_KEY ] ?? null ) ? $snapshot[ self::META_KEY ] : array();
 				$meta['run_id']        = (string) ( $meta['run_id'] ?? $this->run_id_for_job( $job_id ) );
 				$meta['job_id']        = $job_id;
 				$meta['attempt']       = max( 1, (int) ( $meta['attempt'] ?? 1 ) );
