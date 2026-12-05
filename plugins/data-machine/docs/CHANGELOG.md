@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.229.1] - 2026-12-05
+
+### Fixed
+- move Data Machine private files out of public uploads
+
 ## [0.229.0] - 2026-12-05
 
 ### Changed
