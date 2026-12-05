@@ -15,6 +15,7 @@ use DataMachine\Cli\WorkerLock;
 use DataMachine\Cli\WorkerProcessDeadline;
 use DataMachine\Core\ActionScheduler\WorkerDispatchHealth;
 use DataMachine\Core\Database\Jobs\Jobs;
+use DataMachine\Core\FilesRepository\StorageWritabilityPreflight;
 use DataMachine\Core\Jobs\SchedulerEvidence;
 use DataMachine\Engine\AI\AIConcurrencyBackpressure;
 use DataMachine\Engine\AI\Actions\PendingActionStore;
@@ -161,6 +162,14 @@ class WorkerCommand extends BaseCommand {
 
 		$stats = self::runLoop( $options );
 
+		if ( StorageWritabilityPreflight::REASON === ( $stats['stop_reason'] ?? '' ) ) {
+			if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
+				WP_CLI::line( (string) wp_json_encode( $stats, JSON_PRETTY_PRINT ) );
+			}
+			WP_CLI::error( (string) ( $stats['storage_message'] ?? 'Data Machine job storage is not writable by this process.' ) );
+			return;
+		}
+
 		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
 			WP_CLI::line( (string) wp_json_encode( $stats, JSON_PRETTY_PRINT ) );
 			return;
@@ -211,6 +220,46 @@ class WorkerCommand extends BaseCommand {
 	 * @return array<string,int|string> Worker stats.
 	 */
 	public static function runLoop( array $options ): array {
+		// Refuse to claim any work when this process cannot write job storage:
+		// claimed jobs would fail packet persistence and break (#4272).
+		$guarded = StorageWritabilityPreflight::guard(
+			static fn (): array => self::runClaimingLoop( $options )
+		);
+		if ( $guarded['refused'] ) {
+			return self::storageRefusedStats( $guarded['preflight'], $options );
+		}
+
+		return $guarded['result'];
+	}
+
+	/**
+	 * Build worker stats for a run refused by the storage preflight.
+	 *
+	 * @param array<string,mixed> $preflight Storage preflight result.
+	 * @param array<string,mixed> $options   Worker options.
+	 * @return array<string,int|string>
+	 */
+	public static function storageRefusedStats( array $preflight, array $options ): array {
+		return array(
+			'passes'           => 0,
+			'job_claims'       => 0,
+			'stop_reason'      => StorageWritabilityPreflight::REASON,
+			'mode'             => self::normalizeMode( $options['mode'] ?? 'queue' ),
+			'lane'             => self::normalizeLane( $options['lane'] ?? '' ),
+			'storage_path'     => (string) ( $preflight['path'] ?? '' ),
+			'storage_user'     => (string) ( $preflight['user'] ?? '' ),
+			'storage_error'    => (string) ( $preflight['error'] ?? '' ),
+			'storage_message'  => (string) ( $preflight['message'] ?? '' ),
+		);
+	}
+
+	/**
+	 * Execute the worker loop after the storage preflight passed.
+	 *
+	 * @param array<string,mixed> $options Worker options.
+	 * @return array<string,int|string> Worker stats.
+	 */
+	private static function runClaimingLoop( array $options ): array {
 		DrainCommand::ensureCliMemoryLimit();
 
 		if ( 'job' === self::normalizeMode( $options['mode'] ?? 'queue' ) ) {
@@ -652,6 +701,14 @@ class WorkerCommand extends BaseCommand {
 		foreach ( $ai_lease_utilization['providers'] as $ai_provider => $ai_scope ) {
 			$ai_provider_scopes[] = $ai_provider . ':' . $ai_scope['held'] . '/' . $ai_scope['limit'];
 		}
+		$storage = StorageWritabilityPreflight::check();
+		if ( ! $storage['writable'] ) {
+			$health['condition']      = StorageWritabilityPreflight::REASON;
+			$health['recommendation'] = array(
+				'code'    => 'run_worker_as_file_owner',
+				'message' => $storage['message'],
+			);
+		}
 
 		return array(
 			'pending_actions'       => (int) ( $pending_summary['total'] ?? 0 ),
@@ -666,6 +723,10 @@ class WorkerCommand extends BaseCommand {
 			'lane'                  => $lane,
 			'health'                => $health,
 			'dispatch_evidence'     => $dispatch_evidence,
+			'storage_writable'      => $storage['writable'],
+			'storage_path'          => $storage['path'],
+			'storage_user'          => $storage['user'],
+			'storage_error'         => $storage['error'],
 		) + self::publicLockStatus( $lock ) + array(
 			'ai_lease_site_slots_held'    => $ai_lease_utilization['site']['held'],
 			'ai_lease_site_limit'         => $ai_lease_utilization['site']['limit'],

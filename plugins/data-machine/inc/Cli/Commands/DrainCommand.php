@@ -10,6 +10,7 @@ namespace DataMachine\Cli\Commands;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\WorkerLock;
 use DataMachine\Core\ActionScheduler\ScopedDrainService;
+use DataMachine\Core\FilesRepository\StorageWritabilityPreflight;
 use WP_CLI;
 
 defined( 'ABSPATH' ) || exit;
@@ -81,6 +82,8 @@ class DrainCommand extends BaseCommand {
 	 */
 	public function __invoke( array $args, array $assoc_args ): void {
 		unset( $args );
+
+		self::requireWritableStorage();
 
 		$stats = self::drain(
 			array(
@@ -168,6 +171,19 @@ class DrainCommand extends BaseCommand {
 		$status = ( new ScopedDrainService() )->status( $options );
 
 		return $status + self::publicLockStatus( $lock );
+	}
+
+	/**
+	 * Exit non-zero before claiming work when job storage is unwritable.
+	 *
+	 * CLI drains run pipeline steps in this process; a process user that
+	 * cannot write datamachine-files would break every job it claims (#4272).
+	 */
+	public static function requireWritableStorage(): void {
+		$preflight = StorageWritabilityPreflight::check();
+		if ( ! $preflight['writable'] ) {
+			WP_CLI::error( (string) $preflight['message'] );
+		}
 	}
 
 	/**

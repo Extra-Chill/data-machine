@@ -16,6 +16,7 @@ use DataMachine\Cli\BaseCommand;
 use DataMachine\Core\ActionScheduler\ClaimIndexMigration;
 use DataMachine\Core\ActionScheduler\ActionInsertReadiness;
 use DataMachine\Core\Bootstrap\DependencyChecker;
+use DataMachine\Core\FilesRepository\StorageWritabilityPreflight;
 use DataMachine\Engine\Tasks\TaskRegistry;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
 
@@ -125,6 +126,24 @@ class SystemCommand extends BaseCommand {
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
 			return;
+		}
+
+		// Writability is a property of the process user, so probe it from this
+		// CLI process: workers launched the same way would break claimed jobs.
+		$storage = StorageWritabilityPreflight::check();
+		if ( is_array( $result['results'] ?? null ) ) {
+			$result['results']['job_storage'] = array(
+				'label'  => 'Job Storage (CLI process)',
+				'result' => array(
+					'status'   => $storage['writable'] ? 'ok' : StorageWritabilityPreflight::REASON,
+					'message'  => $storage['writable']
+						? sprintf( 'Writable by process user %s: %s', $storage['user'], $storage['path'] )
+						: $storage['message'],
+					'path'     => $storage['path'],
+					'user'     => $storage['user'],
+					'writable' => $storage['writable'],
+				),
+			);
 		}
 
 		if ( 'json' === $format ) {
