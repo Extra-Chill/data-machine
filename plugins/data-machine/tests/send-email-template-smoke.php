@@ -390,8 +390,8 @@ new \DataMachine\Abilities\Publish\SendEmailQueuedAbility();
 ec_assert( 'send-email ability registered', isset( $GLOBALS['ec_abilities']['datamachine/send-email'] ) );
 ec_assert( 'send-email-queued ability registered', isset( $GLOBALS['ec_abilities']['datamachine/send-email-queued'] ) );
 $queued_definition = $GLOBALS['ec_abilities']['datamachine/send-email-queued'];
-$expected_queue_inputs = array( 'auth_ref', 'to', 'cc', 'bcc', 'subject', 'body', 'template', 'context', 'mail_site_id', 'content_type', 'from_name', 'from_email', 'reply_to', 'attachments', 'send_at', 'priority' );
-ec_assert( 'queued input contract remains unchanged', array( 'to', 'subject' ) === $queued_definition['input_schema']['required'] && $expected_queue_inputs === array_keys( $queued_definition['input_schema']['properties'] ) );
+$expected_queue_inputs = array( 'auth_ref', 'to', 'cc', 'bcc', 'subject', 'body', 'template', 'context', 'mail_site_id', 'content_type', 'from_name', 'from_email', 'reply_to', 'attachments', 'send_at', 'priority', 'correlation' );
+ec_assert( 'queued input contract adds only optional correlation', array( 'to', 'subject' ) === $queued_definition['input_schema']['required'] && $expected_queue_inputs === array_keys( $queued_definition['input_schema']['properties'] ) );
 ec_assert( 'queued output contract remains unchanged', array( 'success', 'action_id', 'scheduled_for', 'error', 'logs' ) === array_keys( $queued_definition['output_schema']['properties'] ) );
 
 $send = wp_get_ability( 'datamachine/send-email' );
@@ -621,6 +621,18 @@ $worker_for_demotion->runWorker( $demotion_reference );
 ec_assert( 'stored queued send denies issuer demoted after enqueue', 0 === count( $GLOBALS['ec_wp_mail_calls'] ) );
 ec_assert( 'authorization denial deletes stored envelope', ! isset( $GLOBALS['ec_options'][ $demotion_option ] ) );
 $GLOBALS['ec_manage_users'][1] = true;
+
+$GLOBALS['ec_scheduled'] = array();
+$correlated_results      = array();
+add_action( 'datamachine_queued_email_result', static function ( ...$args ) use ( &$correlated_results ): void {
+	$correlated_results[] = $args;
+} );
+$queued->execute( array( 'to' => 'user@example.com', 'subject' => 'Correlated', 'body' => 'correlated body', 'correlation' => array( 'request_id' => 'corr-77' ) ) );
+$correlated_actions = ec_scheduled_for_hook( 'datamachine_send_email_worker' );
+$GLOBALS['ec_wp_mail_calls'] = array();
+( new \DataMachine\Abilities\Publish\SendEmailQueuedAbility() )->runWorker( $correlated_actions[0]['args'][0] ?? array() );
+ec_assert( 'correlated queued send passes real send-email grant verification', 1 === count( $GLOBALS['ec_wp_mail_calls'] ) && ! str_contains( serialize( $GLOBALS['ec_wp_mail_calls'] ), 'corr-77' ) );
+ec_assert( 'correlated queued send fires one sent result', 1 === count( $correlated_results ) && 'sent' === $correlated_results[0][0] && array( 'request_id' => 'corr-77' ) === $correlated_results[0][1] );
 
 \DataMachine\Abilities\PermissionHelper::$manage  = false;
 \DataMachine\Abilities\PermissionHelper::$user_id = 2;
