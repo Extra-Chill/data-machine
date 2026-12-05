@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.110.5] - 2026-12-05
+
+### Fixed
+- match listing venue name variants and same-address rooms
+
 ## [0.110.4] - 2026-12-05
 
 ### Fixed
