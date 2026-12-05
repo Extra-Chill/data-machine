@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.110.3] - 2026-12-05
+
+### Fixed
+- run ticket URL key migration on Action Scheduler
+
 ## [0.110.2] - 2026-12-04
 
 ### Fixed
