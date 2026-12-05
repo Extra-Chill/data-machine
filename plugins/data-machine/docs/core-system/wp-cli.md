@@ -246,6 +246,8 @@ wp datamachine jobs undo 42 --task-type=alt_text --force
 
 **Options**: `--status`, `--flow`, `--source`, `--since`, `--limit`, `--format`, `--fields`
 
+Recovery always records why it failed a job. The timeout pass fails a job as `failed - processing_timeout`. It stores `error`, `error_reason`, `error_message`, and `error_detail` in engine_data. `error_detail` includes `failure_source` (`job_reaper` or `recover_stuck`), `recovery_trigger`, `timeout_hours`, the job age, the last activity, and the latest scheduler action. Processing `pipeline_system_task` children of the failed job are failed with the same reason. `jobs show` reports the cause in `status_reason` and `run_result.error`.
+
 ### datamachine agents
 
 Manage agent identities. **Since**: 0.37.0
@@ -424,6 +426,8 @@ wp datamachine worker status --format=json
 ```
 
 **Options**: `--time-limit`, `--batch-size`, `--drain-limit`, `--drain-time-limit`, `--sleep`, `--stuck-timeout`, `--no-recover-stuck`, `--stop-on-pending-actions`, `--max-passes`, `--stop-before-timeout`, `--once`, `--format`
+
+When the `--time-limit` deadline forces the process to exit while a `datamachine_execute_step` action is running, the worker first fails that job and its processing `pipeline_system_task` children as `failed - worker_deadline_exceeded`. The `error_detail` records `deadline_seconds`, the flow step, the step's elapsed time, and the Action Scheduler action ID.
 
 ### datamachine drain
 

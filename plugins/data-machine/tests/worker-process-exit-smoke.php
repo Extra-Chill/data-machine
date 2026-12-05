@@ -41,8 +41,11 @@ namespace {
 	$assert_contains( 'SIGKILL', $deadline_src, 'deadline guard escalates when its first exit is trapped' );
 
 	$mode = $argv[1] ?? '';
-	if ( ! in_array( $mode, array( 'once', 'time-limit', 'normal' ), true ) ) {
-		$run_child = static function ( string $child_mode, int $expected_exit, float $bound_seconds ) use ( $assert_true ): void {
+	$assert_contains( 'self::runDeadlineCallbacks();', $deadline_src, 'deadline guard runs attribution callbacks before exiting' );
+	$assert_contains( "WorkerProcessDeadline::onDeadline( array( InFlightStep::class, 'recordDeadlineFailure' ) )", $worker_src, 'worker attributes deadline kills to the in-flight job' );
+
+	if ( ! in_array( $mode, array( 'once', 'time-limit', 'normal', 'callback' ), true ) ) {
+		$run_child = static function ( string $child_mode, int $expected_exit, float $bound_seconds ) use ( $assert_true ): string {
 			$started_at = microtime( true );
 			$process    = proc_open(
 				array( PHP_BINARY, __FILE__, $child_mode ),
@@ -64,11 +67,12 @@ namespace {
 			}
 
 			$assert_true( $expected_exit === $status['exitcode'], "child process {$child_mode} exited with status {$expected_exit}." );
-			stream_get_contents( $pipes[1] );
+			$stdout = (string) stream_get_contents( $pipes[1] );
 			stream_get_contents( $pipes[2] );
 			fclose( $pipes[1] );
 			fclose( $pipes[2] );
 			proc_close( $process );
+			return $stdout;
 		};
 
 		if ( ! function_exists( 'pcntl_alarm' ) ) {
@@ -79,6 +83,9 @@ namespace {
 		$run_child( 'once', 124, 8.0 );
 		$run_child( 'time-limit', 124, 8.0 );
 		$run_child( 'normal', 0, 8.0 );
+		$callback_out = $run_child( 'callback', 124, 8.0 );
+		$assert_contains( 'deadline-callback:1', $callback_out, 'deadline callback received the armed seconds before the forced exit' );
+		$assert_true( false === strpos( $callback_out, 'after-throw' ), 'a throwing deadline callback does not resume the hung work' );
 
 		echo "OK ({$assertions} assertions)\n";
 		exit( 0 );
@@ -110,6 +117,25 @@ namespace {
 		while ( true ) {
 			// Model a non-terminating work loop.
 		}
+	}
+
+	if ( 'callback' === $mode ) {
+		// Attribution callbacks run once before exit; a throwing one cannot block it.
+		\DataMachine\Cli\WorkerProcessDeadline::onDeadline(
+			static function ( int $seconds ): void {
+				echo 'deadline-callback:' . $seconds . "\n";
+			}
+		);
+		\DataMachine\Cli\WorkerProcessDeadline::onDeadline(
+			static function (): void {
+				throw new \RuntimeException( 'attribution failed' );
+			}
+		);
+		\DataMachine\Cli\WorkerProcessDeadline::arm( 1, 2 );
+		while ( true ) {
+			// Model a step that never returns.
+		}
+		echo "after-throw\n";
 	}
 
 	\DataMachine\Cli\WorkerProcessDeadline::arm( 30, 2 );

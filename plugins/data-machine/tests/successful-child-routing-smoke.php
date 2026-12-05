@@ -76,6 +76,7 @@ require_once __DIR__ . '/../inc/Core/Database/ProcessedItems/ProcessedItemDeferr
 require_once __DIR__ . '/../inc/Core/Database/ProcessedItems/ProcessedItems.php';
 require_once __DIR__ . '/../inc/Engine/ExecutionPlan.php';
 require_once __DIR__ . '/../inc/Engine/StepNavigator.php';
+require_once __DIR__ . '/../inc/Core/Jobs/InFlightStep.php';
 require_once __DIR__ . '/../inc/Engine/Actions/Engine.php';
 require_once __DIR__ . '/../inc/Engine/Actions/Handlers/StepLifecycleHandler.php';
 require_once __DIR__ . '/../inc/Abilities/Engine/EngineHelpers.php';

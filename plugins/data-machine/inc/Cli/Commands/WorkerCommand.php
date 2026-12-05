@@ -16,6 +16,7 @@ use DataMachine\Cli\WorkerProcessDeadline;
 use DataMachine\Core\ActionScheduler\WorkerDispatchHealth;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\FilesRepository\StorageWritabilityPreflight;
+use DataMachine\Core\Jobs\InFlightStep;
 use DataMachine\Core\Jobs\SchedulerEvidence;
 use DataMachine\Engine\AI\AIConcurrencyBackpressure;
 use DataMachine\Engine\AI\Actions\PendingActionStore;
@@ -157,6 +158,8 @@ class WorkerCommand extends BaseCommand {
 
 		$time_limit = (int) $options['time_limit'];
 		if ( $time_limit > 0 ) {
+			// A deadline kill mid-step fails the in-flight job with worker_deadline_exceeded.
+			WorkerProcessDeadline::onDeadline( array( InFlightStep::class, 'recordDeadlineFailure' ) );
 			WorkerProcessDeadline::arm( $time_limit );
 		}
 

@@ -66,17 +66,23 @@ function datamachine_flow_exists( int $flow_id ): bool {
 function datamachine_execute_step_action( $job_id, string $flow_step_id, $operation_generation = 0, $operation_claim_token = '', $ai_resume_generation = 0, $recovery_generation = 0, $recovery_claim_token = '' ): void {
 	$ability = wp_get_ability( 'datamachine/execute-step' );
 	if ( $ability ) {
-		$result = $ability->execute(
-			array(
-				'job_id'                => (int) $job_id,
-				'flow_step_id'          => $flow_step_id,
-				'operation_generation'  => is_numeric( $operation_generation ) ? (int) $operation_generation : 0,
-				'operation_claim_token' => is_string( $operation_claim_token ) ? $operation_claim_token : '',
-				'ai_resume_generation'  => is_numeric( $ai_resume_generation ) ? (int) $ai_resume_generation : 0,
-				'recovery_generation'   => is_numeric( $recovery_generation ) ? (int) $recovery_generation : 0,
-				'recovery_claim_token'  => is_string( $recovery_claim_token ) ? $recovery_claim_token : '',
-			)
-		);
+		// Track the in-flight step so a worker deadline kill can attribute its cause.
+		\DataMachine\Core\Jobs\InFlightStep::begin( (int) $job_id, $flow_step_id );
+		try {
+			$result = $ability->execute(
+				array(
+					'job_id'                => (int) $job_id,
+					'flow_step_id'          => $flow_step_id,
+					'operation_generation'  => is_numeric( $operation_generation ) ? (int) $operation_generation : 0,
+					'operation_claim_token' => is_string( $operation_claim_token ) ? $operation_claim_token : '',
+					'ai_resume_generation'  => is_numeric( $ai_resume_generation ) ? (int) $ai_resume_generation : 0,
+					'recovery_generation'   => is_numeric( $recovery_generation ) ? (int) $recovery_generation : 0,
+					'recovery_claim_token'  => is_string( $recovery_claim_token ) ? $recovery_claim_token : '',
+				)
+			);
+		} finally {
+			\DataMachine\Core\Jobs\InFlightStep::end( (int) $job_id );
+		}
 		if ( is_wp_error( $result ) ) {
 			$error_data = $result->get_error_data();
 			if ( is_array( $error_data ) && ! empty( $error_data['retryable'] ) ) {
@@ -175,6 +181,9 @@ function datamachine_resume_ai_step_action( $job_id, string $flow_step_id, $oper
  * adapter on init plus wake observability below.
  */
 function datamachine_register_execution_engine() {
+
+	// Expose the executing Action Scheduler action to worker deadline attribution.
+	\DataMachine\Core\Jobs\InFlightStep::register();
 
 	// Boot the routines adapter before Action Scheduler processes the queue.
 	add_action( 'init', array( \DataMachine\Engine\Scheduling\FlowRoutines::class, 'boot' ), 5 );
