@@ -11,6 +11,7 @@ namespace DataMachine\Cli\Commands;
 use DataMachine\Abilities\Engine\DrainJobAbility;
 use DataMachine\Abilities\Job\RecoverStuckJobsAbility;
 use DataMachine\Cli\BaseCommand;
+use DataMachine\Cli\WorkerDeadlineSettler;
 use DataMachine\Cli\WorkerLock;
 use DataMachine\Cli\WorkerProcessDeadline;
 use DataMachine\Core\ActionScheduler\WorkerDispatchHealth;
@@ -158,6 +159,8 @@ class WorkerCommand extends BaseCommand {
 		$time_limit = (int) $options['time_limit'];
 		if ( $time_limit > 0 ) {
 			WorkerProcessDeadline::arm( $time_limit );
+			// Track the executing action so a deadline exit settles it (#4301).
+			WorkerDeadlineSettler::register();
 		}
 
 		$stats = self::runLoop( $options );
@@ -376,17 +379,24 @@ class WorkerCommand extends BaseCommand {
 				$remaining_time = $time_limit > 0 ? max( 1, $time_limit - $stop_before_timeout - ( time() - $started_at ) ) : $drain_time_limit;
 				$drain          = DrainCommand::drain(
 					array(
-						'limit'        => $drain_limit,
-						'batch_size'   => $batch_size,
-						'time_limit'   => min( $drain_time_limit, $remaining_time ),
-						'acquire_lock' => false,
-						'lane'         => $lane,
+						'limit'                  => $drain_limit,
+						'batch_size'             => $batch_size,
+						'time_limit'             => min( $drain_time_limit, $remaining_time ),
+						'acquire_lock'           => false,
+						'lane'                   => $lane,
+						'action_budget_deadline' => self::actionBudgetDeadline( $started_at, $time_limit, $stop_before_timeout ),
 					)
 				);
 
 				$completions += (int) ( $drain['completions'] ?? 0 );
 				$failures    += (int) ( $drain['failures'] ?? 0 );
 				$warnings    += (int) ( $drain['warnings'] ?? 0 );
+
+				if ( 'action_budget' === ( $drain['stop_reason'] ?? '' ) ) {
+					// Remaining due work needs more time than this run has left.
+					$stop_reason = 'action_budget';
+					break;
+				}
 
 				if ( $once ) {
 					$stop_reason = 'once';
@@ -538,7 +548,7 @@ class WorkerCommand extends BaseCommand {
 			$claim = self::claimNextJob( $time_limit > 0 ? $time_limit + max( 60, $stop_before_timeout ) : 600 );
 			if ( null === $claim ) {
 				$remaining_seconds = $time_limit > 0 ? max( 1, $time_limit - $stop_before_timeout - ( time() - $started_at ) ) : $drain_time_limit;
-				$bootstrap         = self::drainBootstrapActions( min( $drain_time_limit, $remaining_seconds ) );
+				$bootstrap         = self::drainBootstrapActions( min( $drain_time_limit, $remaining_seconds ), self::actionBudgetDeadline( $started_at, $time_limit, $stop_before_timeout ) );
 				$bootstraps       += (int) ( $bootstrap['completions'] ?? 0 );
 				$failures         += (int) ( $bootstrap['failures'] ?? 0 );
 				$warnings         += (int) ( $bootstrap['warnings'] ?? 0 );
@@ -564,6 +574,7 @@ class WorkerCommand extends BaseCommand {
 						'job_id'         => $claim['job_id'],
 						'step_budget'    => $job_step_budget,
 						'time_budget_ms' => min( $drain_time_limit, $remaining_seconds ) * 1000,
+						'action_budget_deadline' => self::actionBudgetDeadline( $started_at, $time_limit, $stop_before_timeout ),
 					)
 				);
 
@@ -636,18 +647,42 @@ class WorkerCommand extends BaseCommand {
 	 * reaches zero. Action Scheduler owns the concrete action claims, so this can
 	 * run without the legacy global Data Machine worker lock.
 	 *
+	 * @param int $time_limit      Drain window in seconds.
+	 * @param int $budget_deadline Unix time by which started actions must finish; 0 = unbounded.
 	 * @return array<string,int|string>
 	 */
-	private static function drainBootstrapActions( int $time_limit ): array {
+	private static function drainBootstrapActions( int $time_limit, int $budget_deadline = 0 ): array {
 		return DrainCommand::drain(
 			array(
-				'limit'        => 3,
-				'batch_size'   => 1,
-				'time_limit'   => max( 1, $time_limit ),
-				'acquire_lock' => false,
-				'hooks'        => self::bootstrapHooks(),
+				'limit'                  => 3,
+				'batch_size'             => 1,
+				'time_limit'             => max( 1, $time_limit ),
+				'acquire_lock'           => false,
+				'hooks'                  => self::bootstrapHooks(),
+				'action_budget_deadline' => $budget_deadline,
 			)
 		);
+	}
+
+	/**
+	 * Unix time by which an action this worker starts must finish.
+	 *
+	 * Honors --stop-before-timeout and never exceeds the armed process deadline,
+	 * so the claim loops stop claiming instead of being killed mid-action (#4301).
+	 *
+	 * @param int $started_at          Worker start (Unix seconds).
+	 * @param int $time_limit          Worker wall-clock limit; 0 = unbounded.
+	 * @param int $stop_before_timeout Safety margin before the limit.
+	 * @return int Deadline, or 0 when the worker is unbounded.
+	 */
+	public static function actionBudgetDeadline( int $started_at, int $time_limit, int $stop_before_timeout ): int {
+		$deadline = DrainCommand::actionBudgetDeadline( $started_at, $time_limit, $stop_before_timeout );
+		$process  = WorkerProcessDeadline::deadlineAt();
+		if ( null !== $process && $deadline > 0 ) {
+			$deadline = min( $deadline, $process - max( 0, $stop_before_timeout ) );
+		}
+
+		return $deadline;
 	}
 
 	/**

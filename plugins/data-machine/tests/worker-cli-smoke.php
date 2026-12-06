@@ -25,12 +25,19 @@ function assert_worker_true( bool $condition, string $message ): void {
 	}
 }
 
+/**
+ * Collapse whitespace runs so source assertions survive array-arrow realignment.
+ */
+function normalize_worker_whitespace( string $source ): string {
+	return (string) preg_replace( '/\s+/', ' ', $source );
+}
+
 function assert_worker_contains( string $needle, string $haystack, string $message ): void {
-	assert_worker_true( false !== strpos( $haystack, $needle ), $message );
+	assert_worker_true( false !== strpos( normalize_worker_whitespace( $haystack ), normalize_worker_whitespace( $needle ) ), $message );
 }
 
 function assert_worker_not_contains( string $needle, string $haystack, string $message ): void {
-	assert_worker_true( false === strpos( $haystack, $needle ), $message );
+	assert_worker_true( false === strpos( normalize_worker_whitespace( $haystack ), normalize_worker_whitespace( $needle ) ), $message );
 }
 
 assert_worker_contains( "'datamachine worker'", $boot_src, 'worker command is registered' );
