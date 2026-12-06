@@ -1,6 +1,6 @@
 <?php
 /**
- * Pure-PHP smoke for the private files root and its one-time migration.
+ * Pure-PHP smoke for the private files root and its files.private-root migration.
  *
  * Run with: php tests/private-files-migration-smoke.php
  */
@@ -31,6 +31,11 @@ function get_option( $name, $default_value = false ) {
 function update_option( $name, $value, $autoload = null ): bool {
 	unset( $autoload );
 	$GLOBALS['pfm_options'][ $name ] = $value;
+	return true;
+}
+
+function delete_option( $name ): bool {
+	unset( $GLOBALS['pfm_options'][ $name ] );
 	return true;
 }
 
@@ -130,10 +135,14 @@ try {
 	$assert( "$private/datamachine-artifacts/jobs" === $directories->get_job_artifacts_directory(), 'job artifacts resolve under the private root' );
 	$assert( "$public/pipeline-3/flow-4/flow-4-files" === $directories->get_flow_files_directory( 3, 4 ), 'pipeline files stay public' );
 
-	// Migration.
-	$assert( true === PrivateFilesMigration::run(), 'migration reports completion' );
-	$assert( PrivateFilesMigration::marker() === get_option( PrivateFilesMigration::SITE_OPTION ), 'site migration marker is set' );
-	$assert( PrivateFilesMigration::marker() === get_site_option( PrivateFilesMigration::NETWORK_OPTION ), 'network migration marker is set' );
+	// Migration, in small batches so the cursor resumes across calls.
+	$migration = new PrivateFilesMigration();
+	$assert( false === $migration->isComplete(), 'legacy roots make the migration incomplete' );
+	$first = $migration->apply( 2 );
+	$assert( false === $first['complete'] && $first['progress'] <= 2, 'one batch moves at most its limit' );
+	$assert( true === datamachine_smoke_drive_private_files_migration( 2 ), 'repeated batches complete the migration' );
+	$assert( true === $migration->isComplete(), 'every legacy source root is gone' );
+	$assert( false === get_option( PrivateFilesMigration::STATE_OPTION ), 'cursor state is cleared on completion' );
 	$assert( "keyed-memory\n" === @file_get_contents( "$private/agents/keyed/MEMORY.md" ), 'legacy keyed root drained into the private root' );
 	$assert( ! file_exists( "$public/private-$key" ), 'legacy keyed root is removed' );
 
@@ -163,20 +172,29 @@ try {
 		return implode( "\n", $paths );
 	};
 	$before   = $snapshot();
-	PrivateFilesMigration::maybe_run();
-	$assert( true === PrivateFilesMigration::run(), 'second run is a successful no-op' );
+	$again    = $migration->apply( 100 );
+	$assert( true === $again['complete'] && 0 === $again['progress'], 'second run is a successful no-op' );
 	$after = $snapshot();
 	$assert( $before === $after, 'second run changes nothing on disk' );
 
 	// Merge with conflicts: a stray old file reappears (e.g. a restored backup).
 	$put( "$public/agents/north/MEMORY.md", "stale-copy\n" );
 	$put( "$public/agents/north/daily/2026/01/01.md", "old-daily\n" );
+	$put( "$public/agents/north/SAME.md", "same\n" );
+	$put( "$private/agents/north/SAME.md", "same\n" );
 	$GLOBALS['pfm_options'] = array();
-	$assert( true === PrivateFilesMigration::run(), 'merge run completes' );
+	$assert( true === datamachine_smoke_drive_private_files_migration(), 'merge run completes' );
 	$assert( ! file_exists( "$public/agents" ), 'merge leaves nothing at the old path' );
 	$assert( str_contains( (string) file_get_contents( "$private/agents/north/MEMORY.md" ), 'old-agent-memory' ), 'existing private file wins on conflict' );
 	$assert( "stale-copy\n" === @file_get_contents( "$private/agents/north/MEMORY.md" . PrivateFilesMigration::CONFLICT_SUFFIX ), 'conflicting old file is preserved beside it inside the private root' );
 	$assert( is_file( "$private/agents/north/daily/2026/01/01.md" ), 'non-conflicting files are merged' );
+	$assert( ! file_exists( "$private/agents/north/SAME.md" . PrivateFilesMigration::CONFLICT_SUFFIX ), 'identical content is deduplicated, not copied beside it' );
+
+	// A third, different copy gets a content-addressed name without a stat walk.
+	$put( "$public/agents/north/MEMORY.md", "another-copy\n" );
+	$assert( true === datamachine_smoke_drive_private_files_migration(), 'third run completes' );
+	$hashed = "$private/agents/north/MEMORY.md" . PrivateFilesMigration::CONFLICT_SUFFIX . '-' . substr( hash( 'sha256', "another-copy\n" ), 0, 12 );
+	$assert( "another-copy\n" === @file_get_contents( $hashed ), 'second different copy lands under a content-hash suffix' );
 } finally {
 	$rrmdir( $uploads );
 }

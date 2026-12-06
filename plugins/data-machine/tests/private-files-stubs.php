@@ -98,6 +98,32 @@ if ( ! function_exists( 'home_url' ) ) {
 	}
 }
 
+if ( ! class_exists( 'DataMachine\\Core\\Database\\Migrations\\Migration' ) ) {
+	require_once __DIR__ . '/../inc/Core/Database/Migrations/Migration.php';
+}
+
+/**
+ * Drive the files.private-root migration batch by batch, as MigrationRunner does.
+ *
+ * @param int $limit       Entries per batch.
+ * @param int $max_batches Safety cap.
+ * @return bool Whether the migration completed.
+ */
+function datamachine_smoke_drive_private_files_migration( int $limit = 1000, int $max_batches = 1000 ): bool {
+	$migration = new \DataMachine\Core\FilesRepository\PrivateFilesMigration();
+	for ( $i = 0; $i < $max_batches; $i++ ) {
+		if ( $migration->isComplete() ) {
+			return true;
+		}
+		$result = $migration->apply( $limit );
+		if ( ! empty( $result['complete'] ) ) {
+			return true;
+		}
+	}
+
+	return $migration->isComplete();
+}
+
 foreach ( array( 'PrivateFilesTable', 'PrivateFilesStreamWrapper', 'PrivateFilesBackend' ) as $datamachine_smoke_class ) {
 	if ( ! class_exists( 'DataMachine\\Core\\FilesRepository\\' . $datamachine_smoke_class ) ) {
 		require_once __DIR__ . '/../inc/Core/FilesRepository/' . $datamachine_smoke_class . '.php';

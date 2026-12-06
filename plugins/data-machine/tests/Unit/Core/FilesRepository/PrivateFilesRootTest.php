@@ -9,6 +9,7 @@ namespace DataMachine\Tests\Unit\Core\FilesRepository;
 
 use DataMachine\Abilities\File\AgentFileAbilities;
 use DataMachine\Core\DataPacketStore;
+use DataMachine\Core\Database\Migrations\MigrationRunner;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FileStorage;
 use DataMachine\Core\FilesRepository\PrivateFilesBackend;
@@ -114,11 +115,15 @@ class PrivateFilesRootTest extends WP_UnitTestCase {
 		file_put_contents( $public_media, 'media' );
 		$url_before = $storage->get_public_url( $public_media );
 
-		delete_option( PrivateFilesMigration::SITE_OPTION );
-		delete_site_option( PrivateFilesMigration::NETWORK_OPTION );
+		delete_option( PrivateFilesMigration::STATE_OPTION );
+		delete_option( MigrationRunner::COMPLETED_OPTION );
+		delete_option( MigrationRunner::LEASE_OPTION );
 
-		$this->assertTrue( PrivateFilesMigration::run() );
-		$this->assertTrue( PrivateFilesMigration::run(), 'second run is a no-op success' );
+		$result = MigrationRunner::run( PrivateFilesMigration::ID, 1000, true );
+		$this->assertTrue( $result['success'] );
+		$this->assertSame( 'complete', $result['code'] );
+		$again = MigrationRunner::run( PrivateFilesMigration::ID, 1000, true );
+		$this->assertSame( 'already_complete', $again['code'], 'second run is a no-op success' );
 
 		foreach ( $files as $relative => $content ) {
 			$this->assertFileDoesNotExist( $this->public_base . '/' . $relative );

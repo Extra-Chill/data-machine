@@ -13,8 +13,15 @@
  * - `unmapped`  — the root is outside every known web root, so no URL maps to it.
  * - `exposed`   — the canary was served. With $apply the root is recorded as
  *                 exposed, the backend falls back to the next safe directory
- *                 or the database, and the migration drains the old root.
+ *                 or the database, and the background `files.private-root`
+ *                 migration is scheduled to drain the old root.
+ *
  * - `unverified`— the root maps to a URL but loopback requests failed.
+ *
+ * The result also carries `migration_warning` when the last measurement shows
+ * a large legacy tree that still has to move into the database backend, and
+ * `database_warning` when the database backend already holds more than
+ * DATABASE_VOLUME_BYTES of data packets and job artifacts.
  *
  * Runs on activation, once after each upgrade (cron), from Site Health and
  * from `wp datamachine system private-files`. An exposed or unverified result
@@ -24,6 +31,8 @@
  */
 
 namespace DataMachine\Core\FilesRepository;
+
+use DataMachine\Core\Database\Migrations\MigrationRunner;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -40,6 +49,12 @@ class PrivateFilesHealth {
 	public const STATUS_UNMAPPED   = 'unmapped';
 	public const STATUS_EXPOSED    = 'exposed';
 	public const STATUS_UNVERIFIED = 'unverified';
+
+	/** High-churn layers that belong on disk once they grow. */
+	public const HIGH_VOLUME_LAYERS = array( 'data-packets', DirectoryManager::JOB_ARTIFACTS_DIR );
+
+	/** Packet and artifact bytes in the database backend above which health warns (filterable). */
+	public const DATABASE_VOLUME_BYTES = 268435456;
 
 	/** Wire hooks. */
 	public static function register(): void {
@@ -68,14 +83,64 @@ class PrivateFilesHealth {
 
 	/** Cron callback. */
 	public static function run_scheduled(): void {
+		// Background context: measuring the legacy tree here keeps the
+		// sizing warning current before the migration moves it.
+		PrivateFilesMigration::measure();
 		self::check( true );
+	}
+
+	/**
+	 * Warning when a large legacy tree still has to move into the database backend.
+	 *
+	 * Reads the last measurement only; never walks the tree.
+	 */
+	public static function migration_warning(): ?string {
+		$sizing = PrivateFilesMigration::sizing();
+		if ( null === $sizing || 0 === $sizing['files'] || ! PrivateFilesMigration::is_large_for_database( $sizing ) ) {
+			return null;
+		}
+
+		return sprintf(
+			'%1$d private files (%2$s) still have to move from public uploads into the database backend. Define DATAMACHINE_PRIVATE_FILES_DIR to a directory outside the web root to keep them on disk.',
+			$sizing['files'],
+			size_format( $sizing['bytes'] )
+		);
+	}
+
+	/**
+	 * Warning when the database backend holds a large volume of packets and artifacts.
+	 *
+	 * One aggregate query over the private files table; runs from the
+	 * health check (cron, Site Health, CLI), never on page requests.
+	 */
+	public static function database_volume_warning(): ?string {
+		if ( ! PrivateFilesBackend::uses_database() ) {
+			return null;
+		}
+
+		/**
+		 * Filter the packet and artifact bytes the database backend may hold before health warns.
+		 *
+		 * @param int $threshold Bytes.
+		 */
+		$threshold = (int) apply_filters( 'datamachine_private_files_database_volume_threshold', self::DATABASE_VOLUME_BYTES );
+		$volume    = PrivateFilesBackendDrainMigration::remaining( null, self::HIGH_VOLUME_LAYERS );
+		if ( $threshold <= 0 || $volume['bytes'] <= $threshold ) {
+			return null;
+		}
+
+		return sprintf(
+			'The database backend holds %1$s in %2$d data packet and job artifact files. Define DATAMACHINE_PRIVATE_FILES_DIR to a directory outside the web root; the files.private-backend-drain migration then moves them to disk.',
+			size_format( $volume['bytes'] ),
+			$volume['files']
+		);
 	}
 
 	/**
 	 * Run the canary check.
 	 *
 	 * @param bool $apply Whether to fall back and migrate when exposed.
-	 * @return array{status:string,backend:string,checked_urls:int,served_urls:int,fell_back:bool,message:string,checked_at:int,status_after?:string,message_after?:string,new_backend?:string,marker?:string}
+	 * @return array{status:string,backend:string,checked_urls:int,served_urls:int,fell_back:bool,message:string,checked_at:int,status_after?:string,message_after?:string,new_backend?:string,marker?:string,migration_warning?:string,database_warning?:string}
 	 */
 	public static function check( bool $apply = true ): array {
 		$backend = PrivateFilesBackend::resolve();
@@ -84,15 +149,16 @@ class PrivateFilesHealth {
 		if ( self::STATUS_EXPOSED === $result['status'] && $apply ) {
 			PrivateFilesBackend::mark_exposed( $backend['path'] );
 			DirectoryManager::reset_private_base_cache();
-			$migrated = PrivateFilesMigration::run();
-			$after    = PrivateFilesBackend::resolve();
+			// The new backend changes the files.private-root marker; the
+			// background migration drains the exposed root. Never inline.
+			MigrationRunner::schedule();
+			$after = PrivateFilesBackend::resolve();
 
 			$result['fell_back']   = true;
 			$result['new_backend'] = $after['type'];
 			$result['message']     = sprintf(
-				'The private files root was served over HTTP. Switched private files to the %s backend%s.',
-				$after['type'],
-				$migrated ? ' and moved existing files' : '; some files could not be moved yet and will be retried'
+				'The private files root was served over HTTP. Switched private files to the %s backend; a background migration moves the existing files.',
+				$after['type']
 			);
 
 			// Report the state now in force, keeping the evidence of the exposure.
@@ -101,6 +167,16 @@ class PrivateFilesHealth {
 			$result['message_after'] = $recheck['message'];
 			$result['served_urls']   = max( $result['served_urls'], $recheck['served_urls'] );
 			$result['checked_urls'] += $recheck['checked_urls'];
+		}
+
+		$warning = self::migration_warning();
+		if ( null !== $warning ) {
+			$result['migration_warning'] = $warning;
+		}
+
+		$database_warning = self::database_volume_warning();
+		if ( null !== $database_warning ) {
+			$result['database_warning'] = $database_warning;
 		}
 
 		$result['marker'] = self::marker();
@@ -121,7 +197,7 @@ class PrivateFilesHealth {
 		}
 
 		$effective = (string) ( $last['status_after'] ?? $last['status'] );
-		return in_array( $effective, array( self::STATUS_EXPOSED, self::STATUS_UNVERIFIED ), true ) ? $last : null;
+		return in_array( $effective, array( self::STATUS_EXPOSED, self::STATUS_UNVERIFIED ), true ) || ! empty( $last['migration_warning'] ) || ! empty( $last['database_warning'] ) ? $last : null;
 	}
 
 	/** Admin notice for an exposed or unverifiable private root. */
@@ -135,11 +211,17 @@ class PrivateFilesHealth {
 			return;
 		}
 
+		$effective = (string) ( $last['status_after'] ?? $last['status'] );
+		$message   = in_array( $effective, array( self::STATUS_EXPOSED, self::STATUS_UNVERIFIED ), true )
+			? (string) ( $last['message_after'] ?? $last['message'] ?? '' )
+			: '';
+		$message   = trim( $message . ' ' . (string) ( $last['migration_warning'] ?? '' ) . ' ' . (string) ( $last['database_warning'] ?? '' ) );
+
 		printf(
 			'<div class="notice notice-%1$s"><p><strong>%2$s</strong> %3$s</p></div>',
-			esc_attr( self::STATUS_EXPOSED === ( $last['status_after'] ?? $last['status'] ) ? 'error' : 'warning' ),
+			esc_attr( self::STATUS_EXPOSED === $effective ? 'error' : 'warning' ),
 			esc_html__( 'Data Machine private files:', 'data-machine' ),
-			esc_html( (string) ( $last['message_after'] ?? $last['message'] ?? '' ) )
+			esc_html( $message )
 		);
 	}
 
@@ -165,9 +247,10 @@ class PrivateFilesHealth {
 		$status    = 'good';
 		if ( self::STATUS_EXPOSED === $effective ) {
 			$status = 'critical';
-		} elseif ( self::STATUS_UNVERIFIED === $effective || ! empty( $result['fell_back'] ) ) {
+		} elseif ( self::STATUS_UNVERIFIED === $effective || ! empty( $result['fell_back'] ) || ! empty( $result['migration_warning'] ) || ! empty( $result['database_warning'] ) ) {
 			$status = 'recommended';
 		}
+		$description = trim( (string) ( $result['message_after'] ?? $result['message'] ) . ' ' . (string) ( $result['migration_warning'] ?? '' ) . ' ' . (string) ( $result['database_warning'] ?? '' ) );
 
 		return array(
 			'label'       => 'good' === $status
@@ -178,7 +261,7 @@ class PrivateFilesHealth {
 				'label' => __( 'Security', 'data-machine' ),
 				'color' => 'good' === $status ? 'blue' : 'red',
 			),
-			'description' => '<p>' . esc_html( (string) ( $result['message_after'] ?? $result['message'] ) ) . '</p>',
+			'description' => '<p>' . esc_html( $description ) . '</p>',
 			'test'        => 'datamachine_private_files',
 		);
 	}

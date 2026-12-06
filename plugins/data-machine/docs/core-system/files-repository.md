@@ -254,6 +254,26 @@ private root under a web-served directory. It resolves the root in this order:
 
 Public uploads are never used as a fallback.
 
+#### Database or directory?
+
+The database backend is a valid home for small, low-churn private files:
+agent memory, user and network memory, shared context, the occasional email
+attachment. It is also the only safe choice on hosts with no writable
+directory outside the web root.
+
+Data packets (`data-packets/`) and job artifacts (`datamachine-artifacts/`)
+grow with every job. On sites with high job volume, set
+`DATAMACHINE_PRIVATE_FILES_DIR` to a directory outside the web root so those
+layers live on disk instead of in table rows. The private-files health result
+carries `database_warning` (admin notice and Site Health) when the database
+backend holds more than 256 MB of packet and artifact bytes; the
+`datamachine_private_files_database_volume_threshold` filter changes the
+threshold.
+
+Switching from the database to a directory is safe at any time: the
+`files.private-backend-drain` migration (see [Migration](#migration)) moves the
+rows that already reached the table into the new directory.
+
 On multisite, `users/` and `network/` are network-global and always resolve
 under the main site's private root. For directory backends, the main site uses
 the directory itself and every other site uses `<dir>/sites/<blog_id>/`. The
@@ -313,31 +333,77 @@ active private root:
   `.htaccess`, but other servers serve it;
 - any directory root the canary self-check found `exposed`.
 
-It is idempotent:
+It runs on the migrations API as `files.private-root`, never in a web request:
 
-- It runs on `plugins_loaded` (via `datamachine_maybe_migrate_private_files()`)
-  and during activation.
-- Per-site progress is tracked in the `datamachine_private_files_migrated`
-  option. Network-global `users/` and `network/` are tracked in the
-  `datamachine_private_files_network_migrated` network option. Both markers
-  hold `<version>:<backend fingerprint>`, so the migration re-runs whenever
-  the backend changes and is a no-op otherwise.
-- On multisite, the first request that completes the network pass also
-  sweeps every other site, except on large networks. Any site that is missed
-  migrates on its own next request.
-- Directories are renamed when possible. Otherwise (across filesystems, or
-  into the database) they are copied file by file, verified, and the source is
-  deleted. If a destination file already exists, the old copy is kept beside
-  it with a `.pre-private-migration` suffix inside the private root, so
-  nothing is left behind at the old paths. Emptied old roots are removed
-  together with their `index.php`/`.htaccess`.
+- `MigrationRunner` drives it from `wp datamachine migrate run` or from the
+  Action Scheduler action `datamachine_migrations_run_next`. Each invocation
+  moves at most one bounded batch (250 entries, 20 seconds) under the
+  `datamachine_migration_lease` lease, then the action reschedules itself
+  while work remains. Web requests only read the completion record
+  (`datamachine_migrations_completed`) and enqueue the action when it is
+  missing or stale. Sites without WP-CLI converge through Action Scheduler.
+- `apply()` walks the remaining source paths lazily in sorted order and keeps
+  a durable cursor in `datamachine_private_files_migration_state`, so a batch
+  resumes where the previous one stopped. A pass that leaves failed entries
+  behind is retried on the next pass.
+- `isComplete()` holds once every legacy source root is gone. The completion
+  record holds `<version>:<backend fingerprint>`, so the migration is checked
+  again whenever the backend changes.
+- Network-global `users/` and `network/` move from the main site's uploads
+  when the migration runs on the main site. Every site schedules its own
+  migration.
+- Moves are idempotent. Directories are renamed when the destination is free.
+  Otherwise (across filesystems, or into the database) files are copied to a
+  temporary name, verified, renamed into place, and the source is deleted.
+  When the destination already holds identical content (size plus hash) the
+  source is just deleted. Genuinely different content is kept beside it with
+  a `.pre-private-migration` suffix (or a content-hash suffix when that name
+  is taken), found in constant time. Emptied old roots are removed together
+  with their `index.php`/`.htaccess`.
+- `inspect()` (`wp datamachine migrate status`) reports the remaining file
+  count and bytes. The last measurement is stored in
+  `datamachine_private_files_migration_sizing`; when a large tree still has to
+  move into the database backend, the migration logs a warning and the
+  private-files health result carries `migration_warning` (admin notice and
+  Site Health). Define `DATAMACHINE_PRIVATE_FILES_DIR` first to keep it on disk.
 - Packet refs resolve by content hash through the private root, so refs that
   still hold an old absolute `file_path` keep hydrating.
 
 There are no fallback readers for the old paths.
 
-To re-run the migration, for example after restoring an old backup into
-uploads, delete the option(s) and load any page or run `wp eval`.
+A second migration, `files.private-conflict-dedupe`, repairs what the
+unlocked 0.229.2 migration wrote: it walks the site's `*.pre-private-migration*`
+rows in the private files table and deletes those that are byte-identical to
+their canonical row, zero-byte, or a truncated prefix of it. Different content
+is kept.
+
+A third migration, `files.private-backend-drain`, moves database-backed
+private files to disk once a directory backend is in force (configured with
+`DATAMACHINE_PRIVATE_FILES_DIR` or detected). It walks the current site's file
+rows in `{base_prefix}datamachine_private_files` by id (on the main site that
+includes the network-global `users/` and `network/` rows) and, per row, writes
+the file to a temporary name in the active root, verifies size and hash,
+renames it into place and only then deletes the row. Identical content already
+at the destination just deletes the row; genuinely different content is kept
+once beside it with the `.pre-private-migration` suffix. Directory rows are
+deleted once no file rows remain. It holds while the database backend is
+active (those rows are live data), and its completion record includes the
+backend fingerprint, so switching backends re-checks it. `inspect()` reports
+the remaining rows and bytes; the cursor lives in
+`datamachine_private_files_drain_state`.
+
+Migrations run in registration order: `files.private-conflict-dedupe`, then
+`files.private-backend-drain`, then `files.private-root`. Redundant conflict
+copies are therefore deleted before the drain could copy them out to disk.
+
+To re-check the migration, for example after restoring an old backup into
+uploads:
+
+```bash
+wp datamachine migrate status
+wp datamachine migrate run --id=files.private-root
+wp datamachine migrate run --id=files.private-backend-drain
+```
 
 ## Scheduled Cleanup
 

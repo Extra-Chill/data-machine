@@ -138,23 +138,19 @@ function datamachine_run_deferred_site_setup(): void {
 }
 
 /**
- * Move private files out of public uploads on the first request after upgrade,
- * and again whenever the private files backend changes. Then schedule the
- * canary self-check once per version/backend.
+ * Schedule the private-files canary self-check once per version/backend.
  *
- * Gated by its own per-site marker rather than `datamachine_db_version`, so it
- * also runs on installs whose version gate was already advanced by activation
- * and retries on the next request when a move fails. Runs before any runtime
- * code (priority 5) can resolve or write a private path.
+ * Never moves files. Moving private files out of public uploads is the
+ * `files.private-root` migration, which runs only from WP-CLI or its Action
+ * Scheduler action (see MigrationRunner).
  *
  * @return void
  */
-function datamachine_maybe_migrate_private_files(): void {
+function datamachine_maybe_schedule_private_files_self_check(): void {
 	if ( function_exists( 'wp_installing' ) && wp_installing() ) {
 		return;
 	}
 
-	\DataMachine\Core\FilesRepository\PrivateFilesMigration::maybe_run();
 	\DataMachine\Core\FilesRepository\PrivateFilesHealth::maybe_schedule();
 }
 
@@ -165,7 +161,7 @@ function datamachine_maybe_migrate_private_files(): void {
 // double-running when activation already initialized this request.
 add_action( 'plugins_loaded', 'datamachine_maybe_ensure_current_schema', 5 );
 add_action( 'plugins_loaded', 'datamachine_maybe_install_post_identity_reservations', 5 );
-add_action( 'plugins_loaded', 'datamachine_maybe_migrate_private_files', 5 );
+add_action( 'plugins_loaded', 'datamachine_maybe_schedule_private_files_self_check', 5 );
 add_action( 'plugins_loaded', array( \DataMachine\Core\FilesRepository\PrivateFilesHealth::class, 'register' ), 5 );
 // The database private-files backend stores paths as dmprivate:// URLs.
 add_action( 'plugins_loaded', array( \DataMachine\Core\FilesRepository\PrivateFilesStreamWrapper::class, 'register' ), 1 );
