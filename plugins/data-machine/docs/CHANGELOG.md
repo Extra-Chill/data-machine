@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.232.1] - 2026-12-06
+
+### Fixed
+- route private-root writers through group-writable put_private_contents
+
 ## [0.232.0] - 2026-12-06
 
 ### Added
