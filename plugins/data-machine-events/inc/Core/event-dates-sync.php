@@ -600,6 +600,11 @@ function data_machine_events_sync_datetime_meta( $post_id, $post, $update ) {
 				break;
 			}
 
+			// Canonical date-only signal (#4315): the dates table stores a
+			// missing start time as 00:00:00, which renderers cannot tell
+			// apart from a real midnight show. Record it explicitly.
+			EventDateOnly::sync_from_attrs( (int) $post_id, (array) $block['attrs'] );
+
 			if ( $start_date ) {
 				$effective_start_time = $start_time ? $start_time : '00:00:00';
 				$datetime             = $start_date . ' ' . $effective_start_time;
@@ -710,6 +715,7 @@ function data_machine_events_sync_datetime_meta( $post_id, $post, $update ) {
 
 	if ( ! $event_details_found ) {
 		$delete_dates( $post_id );
+		EventDateOnly::clear( (int) $post_id );
 		delete_post_meta( $post_id, EVENT_TICKET_URL_META_KEY );
 	}
 }

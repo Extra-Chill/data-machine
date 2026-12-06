@@ -109,6 +109,17 @@ if ( $end_date ) {
  */
 $time_display   = '';
 $multi_day_ends = '';
+// Date-only events (#4315): the start time is unknown, so the stored
+// 00:00:00 placeholder must never render as "12:00 AM". Say so instead.
+$is_date_only = \DataMachineEvents\Core\EventDateOnly::is_date_only( $post_id )
+	|| \DataMachineEvents\Core\EventDateOnly::attrs_are_date_only( $attributes );
+if ( $is_date_only ) {
+	$start_time     = '';
+	$start_datetime = $start_date;
+	if ( $start_date && ! ( $end_date && MultiDayResolver::is_multi_day( $attributes ) ) ) {
+		$time_display = __( 'Time TBA', 'data-machine-events' );
+	}
+}
 if ( $start_datetime && $start_time ) {
 	$start_datetime_obj = date_create( $start_datetime, wp_timezone() );
 	if ( $start_datetime_obj ) {

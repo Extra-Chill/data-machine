@@ -77,6 +77,7 @@ class CommandRegistry {
 			'data-machine-events geocode-venues'          => GeocodeVenuesCommand::class,
 			'data-machine-events audit-venues'            => AuditVenuesCommand::class,
 			'data-machine-events backfill-event-dates'    => BackfillEventDatesCommand::class,
+			'data-machine-events backfill-date-only'      => BackfillDateOnlyCommand::class,
 			'data-machine-events recover-batch-actions'   => BatchActionRecoveryCommand::class,
 		);
 	}

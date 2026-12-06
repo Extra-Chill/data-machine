@@ -97,11 +97,18 @@ class IcsBuilder {
 
 		$is_utc = 'UTC' === $tz_name;
 
-		// Build VTIMEZONE only when non-UTC.
-		$vtimezone_lines = $is_utc ? array() : self::build_vtimezone( $tz, $tz_name, $start, $end );
+		$event['post_id'] = $post_id;
+		$all_day          = CalendarUrlBuilder::all_day_range( $event );
 
-		// DTSTART/DTEND formatting differs between UTC and local-with-TZID.
-		if ( $is_utc || empty( $vtimezone_lines ) ) {
+		// Build VTIMEZONE only when non-UTC and the event has a real time.
+		$vtimezone_lines = ( $is_utc || null !== $all_day ) ? array() : self::build_vtimezone( $tz, $tz_name, $start, $end );
+
+		// DTSTART/DTEND formatting differs between all-day (#4315: date-only
+		// events have no start time), UTC, and local-with-TZID.
+		if ( null !== $all_day ) {
+			$dtstart_line = 'DTSTART;VALUE=DATE:' . $all_day['start']->format( 'Ymd' );
+			$dtend_line   = 'DTEND;VALUE=DATE:' . $all_day['end']->format( 'Ymd' );
+		} elseif ( $is_utc || empty( $vtimezone_lines ) ) {
 			$dtstart_line = 'DTSTART:' . $start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Ymd\THis\Z' );
 			$dtend_line   = 'DTEND:' . $end->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Ymd\THis\Z' );
 		} else {

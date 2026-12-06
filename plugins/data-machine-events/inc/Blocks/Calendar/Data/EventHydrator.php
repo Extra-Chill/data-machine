@@ -70,7 +70,14 @@ class EventHydrator {
 			$date_obj = date_create( $start_datetime );
 			if ( $date_obj ) {
 				$event_data['startDate'] = $date_obj->format( 'Y-m-d' );
-				$event_data['startTime'] = $date_obj->format( 'H:i:s' );
+				// Date-only events store 00:00:00 as a placeholder; never
+				// surface it as a real start time (#4315).
+				if ( \DataMachineEvents\Core\EventDateOnly::is_date_only( $post_id ) ) {
+					unset( $event_data['startTime'] );
+					$event_data['dateOnly'] = true;
+				} else {
+					$event_data['startTime'] = $date_obj->format( 'H:i:s' );
+				}
 			}
 		}
 

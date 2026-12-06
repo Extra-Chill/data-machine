@@ -471,11 +471,22 @@ class EventSchemaProvider {
 		$timezone = self::resolveSchemaTimezone( $venue_data, $event_data );
 
 		[$resolved_start_date, $resolved_start_time] = self::resolveStartDate( $event_data, $post_id );
+		// Date-only events (#4315) publish a bare date, never the 00:00:00
+		// placeholder the dates table stores for an unknown start time.
+		$is_date_only = ! empty( $event_data['dateOnly'] ) || EventDateOnly::is_date_only( $post_id );
+		if ( $is_date_only ) {
+			$resolved_start_time = '';
+		}
 		if ( ! empty( $resolved_start_date ) ) {
 			$schema['startDate'] = self::formatSchemaDateTime( $resolved_start_date, $resolved_start_time, $timezone );
 		}
 
 		[$resolved_end_date, $resolved_end_time] = self::resolveEndDate( $event_data, $post_id );
+		// An end with no real time (unset, or the 23:59:59 all-day sentinel
+		// the dates table writes) is date-only too.
+		if ( $is_date_only && ( empty( $event_data['endTime'] ) || '23:59' === substr( (string) $resolved_end_time, 0, 5 ) ) ) {
+			$resolved_end_time = '';
+		}
 		if ( ! empty( $resolved_end_date ) ) {
 			$end_date_iso = self::formatSchemaDateTime( $resolved_end_date, $resolved_end_time, $timezone );
 

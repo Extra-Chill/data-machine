@@ -393,7 +393,9 @@ class Event_Post_Type {
 		try {
 			$date           = new \DateTime( $event_datetime );
 			$formatted_date = $date->format( 'M j, Y' );
-			$formatted_time = $date->format( 'g:i a' );
+			$formatted_time = EventDateOnly::is_date_only( (int) $post_id )
+				? __( 'Time TBA', 'data-machine-events' )
+				: $date->format( 'g:i a' );
 
 			printf(
 				'<span class="datamachine-event-date"><strong>%s</strong><br>%s</span>',

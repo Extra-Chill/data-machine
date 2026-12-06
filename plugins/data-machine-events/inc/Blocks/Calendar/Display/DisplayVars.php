@@ -18,6 +18,7 @@ use DateTimeZone;
 use DataMachineEvents\Blocks\Calendar\Grouping\DateGrouper;
 use DataMachineEvents\Blocks\Calendar\Grouping\MultiDayResolver;
 use DataMachineEvents\Core\DateTimeParser;
+use DataMachineEvents\Core\EventDateOnly;
 use DataMachineEvents\Core\Event_Post_Type;
 use function DataMachineEvents\Core\data_machine_events_is_gated_ticket_url;
 
@@ -42,6 +43,15 @@ class DisplayVars {
 		$start_time = $event_data['startTime'] ?? '';
 		$end_date   = $event_data['endDate'] ?? '';
 		$end_time   = $event_data['endTime'] ?? '';
+
+		// Date-only events (no known start time, #4315) must never render the
+		// 00:00:00 placeholder the dates table stores as "12:00 AM".
+		$is_date_only = ! empty( $event_data['dateOnly'] )
+			|| '' === trim( (string) $start_time )
+			|| ( $post_id > 0 && EventDateOnly::is_date_only( $post_id ) );
+		if ( $is_date_only ) {
+			$start_time = '';
+		}
 
 		// Ticketmaster compliance (issue #816): affiliate ticket URLs must
 		// never appear in raw HTML/JSON. `ticket_url` is emptied when the
@@ -95,9 +105,11 @@ class DisplayVars {
 					// carries the span. This also keeps the portable
 					// calendar-occurrence contract bytes stable for
 					// multi-day-classified occurrences.
-					$formatted_time_display = self::format_time_range( $start_datetime_obj, $end_date, $end_time, $event_tz, false );
+					$formatted_time_display = $is_date_only
+						? ''
+						: self::format_time_range( $start_datetime_obj, $end_date, $end_time, $event_tz, false );
 				}
-			} else {
+			} elseif ( ! $is_date_only ) {
 				$formatted_time_display = self::format_time_range( $start_datetime_obj, $end_date, $end_time, $event_tz );
 			}
 		}

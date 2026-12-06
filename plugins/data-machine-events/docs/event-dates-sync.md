@@ -76,6 +76,20 @@ The system reads these attributes from Event Details blocks:
 - `endDate`: End date in Y-m-d format (optional)
 - `endTime`: End time in H:i:s format (optional)
 
+## Date-Only Events
+
+An event with a `startDate` but no `startTime` is stored as `YYYY-MM-DD 00:00:00`, which looks the same as a real midnight show. So the `save_post` sync also keeps a post-meta flag, `_datamachine_event_date_only` (`'1'`). It sets the flag when the block has a startDate and no startTime. It clears the flag when a real time is supplied, including an explicit `"00:00"`. Upserts, `update-event`, and editor saves all go through this one sync.
+
+Check the flag with `DataMachineEvents\Core\EventDateOnly::is_date_only( $post_id )`. Never infer date-only from `00:00:00`. With the flag set:
+
+- `EventHydrator` drops `startTime` and adds `dateOnly => true`.
+- Calendar cards (`DisplayVars`) show no time.
+- The Event Details block shows "Time TBA".
+- JSON-LD publishes bare dates.
+- Google, Outlook, and `.ics` exports are all-day events.
+
+To flag existing events once, run `wp data-machine-events backfill-date-only` (add `--dry-run` to preview).
+
 ## Performance Benefits
 
 - **Index Support**: Dedicated table with indexes on `start_datetime`, `end_datetime`, and `(post_status, start_datetime)`
