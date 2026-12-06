@@ -20,6 +20,7 @@ namespace DataMachine\Abilities\Fetch;
 
 use DataMachine\Abilities\Email\EmailMailboxPermission;
 use DataMachine\Core\FilesRepository\DirectoryManager;
+use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 use DataMachine\Abilities\Fetch\Traits\HasApplyKeywordSearch;
 use DataMachine\Abilities\Fetch\Traits\HasApplyKeywordExclusion;
@@ -779,11 +780,10 @@ class FetchEmailAbility {
 		$safe_filename = sanitize_file_name( $attachment_info['filename'] );
 		$file_path     = $target_dir . '/' . wp_unique_filename( $target_dir, $safe_filename );
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-		$written = file_put_contents( $file_path, $decoded );
-		if ( false === $written ) {
+		if ( ! FilesystemHelper::put_private_contents( $file_path, $decoded ) ) {
 			return null;
 		}
+		$written = strlen( $decoded );
 
 		return array(
 			'file_path' => $file_path,

@@ -17,6 +17,7 @@ use DataMachine\Core\Agents\AgentIdentityResolver;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\FilesRepository\DirectoryManager;
+use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleAbilityService;
 use DataMachine\Engine\Bundle\AgentBundleArtifactRebase;
@@ -2711,7 +2712,10 @@ class AgentAbilities {
 				continue;
 			}
 
-			$wp_filesystem->put_contents( $filepath, $updated_content, FS_CHMOD_FILE );
+			if ( ! FilesystemHelper::put_private_contents( $filepath, $updated_content ) ) {
+				$files_skipped[] = $filename;
+				continue;
+			}
 			$files_updated[] = $filename;
 		}
 

@@ -36,7 +36,7 @@ class PrivateFilesGroupWritableMigration extends Migration {
 	public const ID = 'files.private-group-writable';
 
 	/** Bump to run the repair again. */
-	public const VERSION = 1;
+	public const VERSION = 2;
 
 	/** Per-site option holding the cursor, counters and completion marker. */
 	public const STATE_OPTION = 'datamachine_private_files_group_writable_state';

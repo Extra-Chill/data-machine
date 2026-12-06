@@ -98,18 +98,15 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 			return WP_Agent_Memory_Write_Result::failure( 'io' );
 		}
 
-		$fs = FilesystemHelper::get();
-		if ( ! $fs ) {
-			return WP_Agent_Memory_Write_Result::failure( 'io' );
-		}
-
 		if ( self::needs_replace_fallback( $filepath, $dir ) ) {
 			// The file exists but this process cannot write it in place (e.g. a
 			// 0644 file owned by www-data while the CLI runs as a group member).
 			// The directory is writable, so replace the file atomically instead.
 			$ok = self::replace_via_temp_file( $filepath, $content );
 		} else {
-			$ok = $fs->put_contents( $filepath, $content, FS_CHMOD_FILE );
+			// Explicit group-writable mode, no FS_CHMOD_FILE chmod: avoids 0644
+			// under umask 022 and EPERM warnings on non-owned files (#4327).
+			$ok = FilesystemHelper::put_private_contents( $filepath, $content );
 		}
 
 		if ( false === $ok ) {
