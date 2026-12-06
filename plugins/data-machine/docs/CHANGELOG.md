@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.231.1] - 2026-12-06
+
+### Fixed
+- report attachment paths from email fetch and add --save-to
+
 ## [0.231.0] - 2026-12-06
 
 ### Added
