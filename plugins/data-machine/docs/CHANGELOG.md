@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.230.3] - 2026-12-06
+
+### Fixed
+- fail before the provider call when no prompt content hydrates
+
 ## [0.230.2] - 2026-12-06
 
 ### Changed
