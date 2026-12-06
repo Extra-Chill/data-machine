@@ -220,7 +220,7 @@ class PrivateFilesMigration extends Migration {
 		}
 
 		$changed  = $stats['moved'] + $stats['deduped'] + $stats['conflicts'] + $stats['removed'];
-		$advanced = $complete || self::position_snapshot( $state ) !== $before;
+		$advanced = self::position_snapshot( $state ) !== $before;
 		// A batch that only did bookkeeping (a source marked done, the cursor
 		// moved, a pass finished) still advanced: report it so the runner does
 		// not back off. Only a batch whose persisted state is unchanged reports 0.
