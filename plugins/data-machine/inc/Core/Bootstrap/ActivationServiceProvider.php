@@ -139,8 +139,6 @@ final class ActivationServiceProvider {
 		if ( ! self::ensure_all_tables() ) {
 			return;
 		}
-		// Move pre-existing private files before scaffolding writes new ones.
-		\DataMachine\Core\FilesRepository\PrivateFilesMigration::maybe_run();
 		\DataMachine\Core\FilesRepository\PrivateFilesHealth::maybe_schedule();
 		if ( ! datamachine_ensure_default_memory_files() ) {
 			set_transient( 'datamachine_needs_scaffold', 1, HOUR_IN_SECONDS );

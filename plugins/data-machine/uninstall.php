@@ -114,10 +114,17 @@ function datamachine_uninstall_site() {
 			datamachine_recursive_delete( $datamachine_private_dir );
 		}
 	}
-	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesMigration::SITE_OPTION );
+	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesMigration::STATE_OPTION );
+	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesMigration::SIZING_OPTION );
+	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesConflictDedupeMigration::STATE_OPTION );
+	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesBackendDrainMigration::STATE_OPTION );
+	delete_option( \DataMachine\Core\Database\Migrations\MigrationRunner::COMPLETED_OPTION );
+	delete_option( \DataMachine\Core\Database\Migrations\MigrationRunner::LEASE_OPTION );
+	// Markers written by the 0.229.x request-time migration.
+	delete_option( 'datamachine_private_files_migrated' );
 	if ( ! is_multisite() ) {
 		delete_option( \DataMachine\Core\FilesRepository\DirectoryManager::PRIVATE_KEY_OPTION );
-		delete_option( \DataMachine\Core\FilesRepository\PrivateFilesMigration::NETWORK_OPTION );
+		delete_option( 'datamachine_private_files_network_migrated' );
 		delete_option( \DataMachine\Core\FilesRepository\PrivateFilesBackend::BACKEND_OPTION );
 		delete_option( \DataMachine\Core\FilesRepository\PrivateFilesBackend::EXPOSED_OPTION );
 		delete_option( \DataMachine\Core\FilesRepository\PrivateFilesHealth::RESULT_OPTION );
@@ -140,6 +147,7 @@ function datamachine_uninstall_site() {
 
 	if ( function_exists( 'as_unschedule_all_actions' ) ) {
 		as_unschedule_all_actions( '', array(), \DataMachine\Core\ActionScheduler\GroupRegistrar::GROUP );
+		as_unschedule_all_actions( \DataMachine\Core\Database\Migrations\MigrationRunner::ACTION_HOOK, array(), \DataMachine\Core\Database\Migrations\MigrationRunner::ACTION_GROUP );
 	}
 
 	// --- Transients ---
@@ -208,7 +216,7 @@ function datamachine_uninstall_network_options() {
 		'datamachine_agents_generation',
 		\DataMachine\Core\NetworkSettings::OPTION_NAME,
 		\DataMachine\Core\FilesRepository\DirectoryManager::PRIVATE_KEY_OPTION,
-		\DataMachine\Core\FilesRepository\PrivateFilesMigration::NETWORK_OPTION,
+		'datamachine_private_files_network_migrated',
 		\DataMachine\Core\FilesRepository\PrivateFilesBackend::BACKEND_OPTION,
 		\DataMachine\Core\FilesRepository\PrivateFilesBackend::EXPOSED_OPTION,
 		\DataMachine\Core\FilesRepository\PrivateFilesHealth::RESULT_OPTION,
