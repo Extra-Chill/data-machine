@@ -775,7 +775,7 @@ class AIStep extends Step {
 			);
 			return;
 		}
-		if ( 'in-progress' !== $schedule_result['action_status'] ) {
+		if ( 'in-progress' !== (string) ( $schedule_result['action_status'] ?? '' ) ) {
 			AIConcurrencyBackpressure::recordScheduledAction(
 				$this->job_id,
 				$this->flow_step_id,
@@ -910,7 +910,7 @@ class AIStep extends Step {
 				self::normalizeCompletionAssertionValues( $flow_assertions[ $key ] ?? array() )
 			);
 			if ( ! empty( $values ) ) {
-				$merged[ $key ] = 'required_artifact_outputs' === $key ? $values : array_values( array_unique( $values ) );
+				$merged[ $key ] = 'required_artifact_outputs' === $key ? array_values( $values ) : array_values( array_unique( $values ) );
 			}
 		}
 
