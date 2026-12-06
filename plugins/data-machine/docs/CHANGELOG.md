@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.230.1] - 2026-12-06
+
+### Fixed
+- count bookkeeping progress so the runner does not back off for an hour
+
 ## [0.230.0] - 2026-12-06
 
 ### Changed
