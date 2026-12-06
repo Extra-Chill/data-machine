@@ -11,9 +11,9 @@ namespace DataMachine\Tests\Unit\Abilities;
 use DataMachine\Abilities\InjectableMemoryFilesAbility;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\DiskAgentMemoryStore;
-use WP_Agent_Memory_Metadata;
-use WP_Agent_Memory_Read_Result;
-use WP_Agent_Memory_Scope;
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Metadata;
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Read_Result;
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Scope;
 use WP_UnitTestCase;
 
 class InjectableMemoryFilesStoreTest extends WP_UnitTestCase {
