@@ -16,36 +16,32 @@ use WP_Agent_Memory_Read_Result;
 use WP_Agent_Memory_Scope;
 use WP_UnitTestCase;
 
-/**
- * Serves the user layer's USER.md from the host and everything else from disk.
- */
-class Host_User_Profile_Store extends DiskAgentMemoryStore {
-
-	const CONTENT = "# USER\n\nSupplied by the host.";
-
-	private static function is_host_file( WP_Agent_Memory_Scope $scope ): bool {
-		return 'user' === $scope->layer && 'USER.md' === $scope->filename;
-	}
-
-	public function read( WP_Agent_Memory_Scope $scope, array $metadata_fields = WP_Agent_Memory_Metadata::FIELDS ): WP_Agent_Memory_Read_Result {
-		if ( self::is_host_file( $scope ) ) {
-			return new WP_Agent_Memory_Read_Result( true, self::CONTENT, sha1( self::CONTENT ), strlen( self::CONTENT ), null );
-		}
-		return parent::read( $scope, $metadata_fields );
-	}
-
-	public function exists( WP_Agent_Memory_Scope $scope ): bool {
-		return self::is_host_file( $scope ) || parent::exists( $scope );
-	}
-}
-
 class InjectableMemoryFilesStoreTest extends WP_UnitTestCase {
 
 	public function test_a_file_the_store_supplies_is_listed_with_its_content(): void {
 		$owner_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $owner_id );
 		$agent_id = ( new Agents() )->create_if_missing( 'host-profile', 'host-profile', $owner_id );
-		$store    = static fn() => new Host_User_Profile_Store();
+		// Serves the user layer's USER.md from the host and everything else from disk.
+		$host     = new class() extends DiskAgentMemoryStore {
+			const CONTENT = "# USER\n\nSupplied by the host.";
+
+			private static function is_host_file( WP_Agent_Memory_Scope $scope ): bool {
+				return 'user' === $scope->layer && 'USER.md' === $scope->filename;
+			}
+
+			public function read( WP_Agent_Memory_Scope $scope, array $metadata_fields = WP_Agent_Memory_Metadata::FIELDS ): WP_Agent_Memory_Read_Result {
+				if ( self::is_host_file( $scope ) ) {
+					return new WP_Agent_Memory_Read_Result( true, self::CONTENT, sha1( self::CONTENT ), strlen( self::CONTENT ), null );
+				}
+				return parent::read( $scope, $metadata_fields );
+			}
+
+			public function exists( WP_Agent_Memory_Scope $scope ): bool {
+				return self::is_host_file( $scope ) || parent::exists( $scope );
+			}
+		};
+		$store    = static fn() => $host;
 		$list     = static fn(): array => array_column(
 			InjectableMemoryFilesAbility::listInjectableFiles(
 				array(
@@ -66,6 +62,6 @@ class InjectableMemoryFilesStoreTest extends WP_UnitTestCase {
 		} finally {
 			remove_filter( 'wp_agent_memory_store', $store );
 		}
-		$this->assertSame( Host_User_Profile_Store::CONTENT, $files['USER.md'] ?? null );
+		$this->assertSame( $host::CONTENT, $files['USER.md'] ?? null );
 	}
 }
