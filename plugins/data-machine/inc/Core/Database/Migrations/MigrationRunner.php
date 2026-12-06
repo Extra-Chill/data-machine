@@ -46,7 +46,12 @@ class MigrationRunner {
 	/** Seconds to wait before retrying when another invocation holds the lease. */
 	public const LOCKED_RETRY_DELAY = 60;
 
-	/** Seconds to wait before retrying a migration whose batch made no progress. */
+	/**
+	 * Seconds to wait before retrying a migration whose batch made no progress.
+	 *
+	 * Migrations report progress whenever their persisted state advanced, so
+	 * this only applies to batches that left everything unchanged.
+	 */
 	public const STALLED_RETRY_DELAY = 3600;
 
 	/**
@@ -325,7 +330,19 @@ class MigrationRunner {
 		$result = self::runNext( self::SCHEDULED_BATCH, true );
 
 		if ( self::hasPendingWork() ) {
-			self::scheduleFollowUp( self::followUpDelay( $result ) );
+			$delay = self::followUpDelay( $result );
+			if ( self::STALLED_RETRY_DELAY === $delay ) {
+				do_action(
+					'datamachine_log',
+					'warning',
+					'A background migration batch made no progress; retrying after the stalled backoff.',
+					array(
+						'delay'  => $delay,
+						'result' => $result,
+					)
+				);
+			}
+			self::scheduleFollowUp( $delay );
 		}
 
 		return $result;

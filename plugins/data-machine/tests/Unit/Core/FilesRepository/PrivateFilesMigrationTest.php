@@ -178,6 +178,57 @@ class PrivateFilesMigrationTest extends WP_UnitTestCase {
 		$this->assertSame( "old\n", PrivateFilesTable::get( $blog_id, $relative . PrivateFilesMigration::CONFLICT_SUFFIX, true )['content'] );
 	}
 
+	public function test_bookkeeping_only_batch_is_rescheduled_immediately(): void {
+		$relative = 'agents/bookkeeping-' . strtolower( wp_generate_password( 6, false, false ) ) . '/MEMORY.md';
+		wp_mkdir_p( dirname( $this->legacy . '/' . $relative ) );
+		file_put_contents( $this->legacy . '/' . $relative, 'still-here' );
+
+		// The time budget runs out at once: the batch only marks the missing
+		// source done and stops at the legacy root without moving files.
+		$migration = new class( $this->legacy ) extends PrivateFilesMigration {
+			public function __construct( private string $legacy ) {}
+
+			public function sources(): array {
+				$private = ( new DirectoryManager() )->get_private_base_directory();
+
+				return array(
+					array(
+						'from'  => $this->legacy . '-missing',
+						'to'    => $private . '/missing',
+						'skip'  => array(),
+						'drain' => false,
+					),
+					array(
+						'from'  => $this->legacy,
+						'to'    => $private,
+						'skip'  => array(),
+						'drain' => true,
+					),
+				);
+			}
+
+			protected function time_budget(): float {
+				return 0.0;
+			}
+		};
+		$filter    = static fn() => array( $migration );
+		add_filter( 'datamachine_migrations', $filter );
+		try {
+			$result = MigrationRunner::runScheduled();
+		} finally {
+			remove_filter( 'datamachine_migrations', $filter );
+		}
+
+		$this->assertSame( 'in_progress', $result['code'] ?? null );
+		$this->assertSame( 0, $result['moved'] + $result['deduped'] + $result['conflicts'] + $result['removed'], 'no file changed' );
+		$this->assertGreaterThan( 0, $result['progress'], 'finishing sources counts as progress' );
+		$this->assertFileExists( $this->legacy . '/' . $relative );
+
+		$next = as_next_scheduled_action( MigrationRunner::ACTION_HOOK, null, MigrationRunner::ACTION_GROUP );
+		$this->assertIsInt( $next );
+		$this->assertLessThanOrEqual( time() + 5, $next, 'rescheduled immediately, not after the stalled backoff' );
+	}
+
 	public function test_web_request_with_stale_record_only_schedules_the_action(): void {
 		$relative = 'agents/web-' . strtolower( wp_generate_password( 6, false, false ) ) . '/MEMORY.md';
 		wp_mkdir_p( dirname( $this->legacy . '/' . $relative ) );

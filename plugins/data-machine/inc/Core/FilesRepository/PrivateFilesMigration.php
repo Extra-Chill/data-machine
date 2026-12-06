@@ -136,7 +136,8 @@ class PrivateFilesMigration extends Migration {
 			'failed'    => 0,
 		);
 		$budget   = max( 1, $limit );
-		$deadline = microtime( true ) + self::TIME_BUDGET;
+		$deadline = microtime( true ) + $this->time_budget();
+		$before   = self::position_snapshot( $state );
 
 		if ( array() === $state['cursors'] && array() === $state['done'] ) {
 			$this->warn_when_large( self::measure() );
@@ -218,8 +219,13 @@ class PrivateFilesMigration extends Migration {
 			update_option( self::STATE_OPTION, $state, false );
 		}
 
-		$progress = $stats['moved'] + $stats['deduped'] + $stats['conflicts'] + $stats['removed'];
-		if ( $progress > 0 || $stats['failed'] > 0 ) {
+		$changed  = $stats['moved'] + $stats['deduped'] + $stats['conflicts'] + $stats['removed'];
+		$advanced = self::position_snapshot( $state ) !== $before;
+		// A batch that only did bookkeeping (a source marked done, the cursor
+		// moved, a pass finished) still advanced: report it so the runner does
+		// not back off. Only a batch whose persisted state is unchanged reports 0.
+		$progress = $changed > 0 ? $changed : (int) $advanced;
+		if ( $changed > 0 || $stats['failed'] > 0 ) {
 			do_action(
 				'datamachine_log',
 				$stats['failed'] > 0 ? 'warning' : 'info',
@@ -238,6 +244,34 @@ class PrivateFilesMigration extends Migration {
 				'cursor'   => $this->describe_cursor( $state ),
 				'migrated' => $stats['moved'] + $stats['deduped'] + $stats['conflicts'],
 			)
+		);
+	}
+
+	/**
+	 * Wall-clock seconds one batch may spend.
+	 */
+	protected function time_budget(): float {
+		return self::TIME_BUDGET;
+	}
+
+	/**
+	 * The part of the durable state that records where the walk stands.
+	 *
+	 * Empty cursors carry no position, so they are dropped; keys are sorted so
+	 * snapshots compare strictly.
+	 *
+	 * @param array{cursors:array<string,string>,done:array<string,bool>} $state State.
+	 * @return array{cursors:array<string,string>,done:array<string,bool>}
+	 */
+	private static function position_snapshot( array $state ): array {
+		$cursors = array_filter( $state['cursors'], static fn( string $cursor ): bool => '' !== $cursor );
+		$done    = array_filter( $state['done'], static fn( bool $finished ): bool => $finished );
+		ksort( $cursors, SORT_STRING );
+		ksort( $done, SORT_STRING );
+
+		return array(
+			'cursors' => $cursors,
+			'done'    => $done,
 		);
 	}
 
@@ -450,6 +484,11 @@ class PrivateFilesMigration extends Migration {
 	 * @return bool Whether the directory was walked to its end.
 	 */
 	private function walk( array $source, string $relative, string $target, string &$cursor, int &$budget, float $deadline, array &$stats ): bool {
+		// Scanning a large directory is slow: stop before it, not only per entry.
+		if ( microtime( true ) >= $deadline ) {
+			return false;
+		}
+
 		$directory = '' === $relative ? $source['from'] : $source['from'] . '/' . $relative;
 		$entries   = scandir( $directory );
 		if ( false === $entries ) {
