@@ -6,6 +6,8 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Agents\AgentIdentity;
 use DataMachine\Core\Agents\AgentIdentityResolver;
 use DataMachine\Core\DataPacket;
+use DataMachine\Core\DataPacketStore;
+use DataMachine\Core\FilesRepository\FileRetrieval;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\PluginSettings;
@@ -329,6 +331,13 @@ class AIStep extends Step {
 
 			if ( ! empty( $user_message ) ) {
 				$messages[] = ConversationManager::buildConversationMessage( 'user', $user_message );
+			}
+
+			// Never send a provider request without user content (#4313). The
+			// provider rejects it ("Cannot generate from an empty prompt") and
+			// the generic ai_processing_failed status hides the real cause.
+			if ( empty( $messages ) ) {
+				return $this->failMissingPromptInput( (string) $pipeline_step_id, $queue_mode );
 			}
 
 			$max_turns                   = PluginSettings::get( 'max_turns', PluginSettings::DEFAULT_MAX_TURNS );
@@ -766,7 +775,7 @@ class AIStep extends Step {
 			);
 			return;
 		}
-		if ( 'in-progress' !== (string) ( $schedule_result['action_status'] ?? '' ) ) {
+		if ( 'in-progress' !== $schedule_result['action_status'] ) {
 			AIConcurrencyBackpressure::recordScheduledAction(
 				$this->job_id,
 				$this->flow_step_id,
@@ -901,7 +910,7 @@ class AIStep extends Step {
 				self::normalizeCompletionAssertionValues( $flow_assertions[ $key ] ?? array() )
 			);
 			if ( ! empty( $values ) ) {
-				$merged[ $key ] = 'required_artifact_outputs' === $key ? array_values( $values ) : array_values( array_unique( $values ) );
+				$merged[ $key ] = 'required_artifact_outputs' === $key ? $values : array_values( array_unique( $values ) );
 			}
 		}
 
@@ -1133,6 +1142,125 @@ class AIStep extends Step {
 		} catch ( \InvalidArgumentException $e ) {
 			return null;
 		}
+	}
+
+	/**
+	 * Fail the step before the provider call because no user content hydrated.
+	 *
+	 * Uses `missing_source_content` (RunMetrics class `hydration_failed`) when
+	 * upstream input was expected — packet refs failed to hydrate, or the
+	 * previous step recorded output packets — and `ai_prompt_input_missing`
+	 * otherwise.
+	 *
+	 * @param string $pipeline_step_id Pipeline step ID.
+	 * @param string $queue_mode       Prompt queue mode.
+	 * @return array Explicit failed step result.
+	 */
+	private function failMissingPromptInput( string $pipeline_step_id, string $queue_mode ): array {
+		$unhydrated_hashes       = $this->unhydratedPacketHashes();
+		$previous_flow_step_id   = ( new \DataMachine\Engine\StepNavigator() )->get_previous_flow_step_id( $this->flow_step_id, array( 'job_id' => $this->job_id ) );
+		$previous_packet_count   = $previous_flow_step_id ? $this->previousStepRecordedPacketCount( $previous_flow_step_id ) : 0;
+		$expected_upstream_input = ! empty( $unhydrated_hashes ) || $previous_packet_count > 0;
+		$reason                  = $expected_upstream_input ? 'missing_source_content' : 'ai_prompt_input_missing';
+		$error_message           = $expected_upstream_input
+			? 'AI step has no prompt content: upstream data packets were expected but none hydrated (missing or corrupt packet files). The provider was not called.'
+			: 'AI step has no prompt content: no data packets, no image file, and an empty flow user message. The provider was not called.';
+
+		$context = array(
+			'job_id'                     => $this->job_id,
+			'flow_step_id'               => $this->flow_step_id,
+			'pipeline_step_id'           => $pipeline_step_id,
+			'reason'                     => $reason,
+			'queue_mode'                 => $queue_mode,
+			'unhydrated_content_hashes'  => $unhydrated_hashes,
+			'previous_flow_step_id'      => $previous_flow_step_id,
+			'previous_step_packet_count' => $previous_packet_count,
+		);
+
+		do_action( 'datamachine_log', 'error', 'AIStep: ' . $error_message, $context );
+
+		RunMetrics::recordStepResult(
+			$this->job_id,
+			$this->flow_step_id,
+			array(
+				'step_type'    => 'ai',
+				'result'       => 'failed',
+				'packet_count' => 0,
+				'reason'       => $reason,
+			)
+		);
+
+		do_action(
+			'datamachine_fail_job',
+			$this->job_id,
+			$reason,
+			array_merge(
+				$context,
+				array(
+					'error_message' => $error_message,
+					// Lost or absent input will not reappear on retry.
+					'retryable'     => false,
+				)
+			)
+		);
+
+		return array(
+			'status'  => 'failed',
+			'packets' => array(),
+			'reason'  => $reason,
+			'error'   => $error_message,
+		);
+	}
+
+	/**
+	 * Content hashes of upstream packet refs for this job/step that no longer hydrate.
+	 *
+	 * Only evaluated on the empty-prompt failure path: re-reads the job's
+	 * data.json refs and the engine `step_input_packets` for this flow step and
+	 * reports refs whose packet files are missing or corrupt.
+	 *
+	 * @return array<int,string> Unhydrated content hashes.
+	 */
+	private function unhydratedPacketHashes(): array {
+		$hashes  = array();
+		$flow_id = $this->flow_step_config['flow_id'] ?? null;
+		if ( ( is_int( $flow_id ) || is_string( $flow_id ) ) && '' !== (string) $flow_id && function_exists( 'datamachine_get_file_context' ) ) {
+			try {
+				$retrieved = ( new FileRetrieval() )->retrieve_data_with_hydration_status( $this->job_id, datamachine_get_file_context( $flow_id ) );
+				$hashes    = $retrieved['unhydrated_hashes'];
+			} catch ( \Throwable $e ) {
+				$hashes = array();
+			}
+		}
+
+		$step_input_packets = $this->engine->get( 'step_input_packets' );
+		if ( is_array( $step_input_packets ) && is_array( $step_input_packets[ $this->flow_step_id ] ?? null ) ) {
+			$status = DataPacketStore::hydrate_many_with_status( $step_input_packets[ $this->flow_step_id ] );
+			$hashes = array_merge( $hashes, $status['unhydrated_hashes'] );
+		}
+
+		return array_values( array_unique( $hashes ) );
+	}
+
+	/**
+	 * Packet count the previous step recorded in engine step_results.
+	 *
+	 * @param string $previous_flow_step_id Previous flow step ID.
+	 * @return int Recorded packet count (0 when unknown).
+	 */
+	private function previousStepRecordedPacketCount( string $previous_flow_step_id ): int {
+		$step_results = $this->engine->get( 'step_results' );
+		$result       = is_array( $step_results ) && is_array( $step_results[ $previous_flow_step_id ] ?? null ) ? $step_results[ $previous_flow_step_id ] : array();
+		if ( empty( $result ) ) {
+			return 0;
+		}
+
+		$envelope = is_array( $result['step_result'] ?? null ) ? $result['step_result'] : array();
+
+		return max(
+			(int) ( $result['packet_count'] ?? 0 ),
+			is_array( $envelope['packet_refs'] ?? null ) ? count( $envelope['packet_refs'] ) : 0
+		);
 	}
 
 	/**
