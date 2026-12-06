@@ -263,7 +263,7 @@ class SendEmailQueuedAbility {
 						'correlation'  => array(
 							'type'                 => 'object',
 							'default'              => array(),
-							'additionalProperties' => array( 'type' => array( 'string', 'integer', 'boolean' ) ),
+							'additionalProperties' => array( 'anyOf' => array( array( 'type' => 'string' ), array( 'type' => 'integer' ), array( 'type' => 'boolean' ) ) ),
 							'description'          => __( 'Optional opaque, non-secret scalar key/value pairs (string, integer, boolean; at most 20 keys, keys up to 64 characters, string values up to 255 bytes). Never logged and never forwarded to datamachine/send-email. When non-empty, it is passed back via do_action( \'datamachine_queued_email_result\', \'sent\'|\'failed\', $correlation, $meta ) once the queued email reaches a terminal outcome.', 'data-machine' ),
 						),
 					),
