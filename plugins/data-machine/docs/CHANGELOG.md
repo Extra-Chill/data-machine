@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.230.4] - 2026-12-06
+
+### Fixed
+- keep private files group-writable so CLI agent memory writes succeed
+
 ## [0.230.3] - 2026-12-06
 
 ### Fixed
