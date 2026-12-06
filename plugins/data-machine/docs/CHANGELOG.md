@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.230.0] - 2026-12-06
+
+### Changed
+- run the private files migration through the restored migrations API
+
 ## [0.229.2] - 2026-12-05
 
 ### Fixed
