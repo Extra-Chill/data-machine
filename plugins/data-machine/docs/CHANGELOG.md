@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.232.0] - 2026-12-06
+
+### Added
+- list-injectable-memory-files returns the agent the files belong to
+
 ## [0.231.1] - 2026-12-06
 
 ### Fixed
