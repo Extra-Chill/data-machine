@@ -10,6 +10,7 @@ namespace DataMachine\Core\Database\Migrations;
 use DataMachine\Core\Bootstrap\RuntimeEnvironment;
 use DataMachine\Core\FilesRepository\PrivateFilesBackendDrainMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesConflictDedupeMigration;
+use DataMachine\Core\FilesRepository\PrivateFilesGroupWritableMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesMigration;
 use DataMachine\Core\OptionLeaseStore;
 
@@ -59,7 +60,8 @@ class MigrationRunner {
 	 *
 	 * runNext() applies the first incomplete one, so order matters:
 	 * files.private-conflict-dedupe deletes redundant conflict-copy rows
-	 * before files.private-backend-drain would copy them out to disk.
+	 * before files.private-backend-drain would copy them out to disk, and
+	 * files.private-group-writable repairs file modes once every move ran.
 	 *
 	 * @return list<Migration>
 	 */
@@ -68,6 +70,7 @@ class MigrationRunner {
 			new PrivateFilesConflictDedupeMigration(),
 			new PrivateFilesBackendDrainMigration(),
 			new PrivateFilesMigration(),
+			new PrivateFilesGroupWritableMigration(),
 		);
 
 		/**

@@ -698,6 +698,8 @@ class PrivateFilesMigration extends Migration {
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename,WordPress.PHP.NoSilencedErrors.Discouraged -- Atomic same-filesystem move; falls back to copy below.
 		if ( @rename( $from, $to ) ) {
 			clearstatcache();
+			// A rename keeps the source mode, often 0644 from the web umask.
+			FilesystemHelper::make_group_writable( $to );
 			++$stats[ $conflict ? 'conflicts' : 'moved' ];
 			return;
 		}
@@ -722,6 +724,8 @@ class PrivateFilesMigration extends Migration {
 		}
 
 		clearstatcache();
+		// The copy took this process's umask; keep it writable by the shared group.
+		FilesystemHelper::make_group_writable( $to );
 		$this->delete_source( $from, $to, $conflict ? 'conflicts' : 'moved', $stats );
 	}
 

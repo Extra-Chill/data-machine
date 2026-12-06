@@ -118,6 +118,7 @@ function datamachine_uninstall_site() {
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesMigration::SIZING_OPTION );
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesConflictDedupeMigration::STATE_OPTION );
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesBackendDrainMigration::STATE_OPTION );
+	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesGroupWritableMigration::STATE_OPTION );
 	delete_option( \DataMachine\Core\Database\Migrations\MigrationRunner::COMPLETED_OPTION );
 	delete_option( \DataMachine\Core\Database\Migrations\MigrationRunner::LEASE_OPTION );
 	// Markers written by the 0.229.x request-time migration.

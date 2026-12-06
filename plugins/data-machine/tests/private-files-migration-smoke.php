@@ -59,6 +59,7 @@ function wp_delete_file( $file ): void {
 }
 
 require_once __DIR__ . '/../inc/Core/FilesRepository/DirectoryManager.php';
+require_once __DIR__ . '/../inc/Core/FilesRepository/FilesystemHelper.php';
 require_once __DIR__ . '/../inc/Core/FilesRepository/PrivateFilesMigration.php';
 
 use DataMachine\Core\FilesRepository\DirectoryManager;
