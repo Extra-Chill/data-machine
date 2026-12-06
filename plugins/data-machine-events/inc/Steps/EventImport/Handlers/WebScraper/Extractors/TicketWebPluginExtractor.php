@@ -167,12 +167,12 @@ class TicketWebPluginExtractor extends BaseExtractor {
 	}
 
 	/**
-	 * Text of the first descendant whose class list contains $class exactly.
+	 * Text of the first descendant whose class list contains $class_name exactly.
 	 */
-	private function classText( \DOMXPath $xpath, \DOMElement $node, string $class ): string {
+	private function classText( \DOMXPath $xpath, \DOMElement $node, string $class_name ): string {
 		$found = $this->queryFirstElement(
 			$xpath,
-			".//*[contains(concat(' ', normalize-space(@class), ' '), ' " . $class . " ')]",
+			".//*[contains(concat(' ', normalize-space(@class), ' '), ' " . $class_name . " ')]",
 			$node
 		);
 		return $found ? $this->sanitizeText( $found->textContent ) : '';
@@ -206,7 +206,7 @@ class TicketWebPluginExtractor extends BaseExtractor {
 			if ( $month < 1 || $month > 12 || $day < 1 || $day > 31 ) {
 				return '';
 			}
-			$month_name = gmdate( 'F', gmmktime( 0, 0, 0, $month, 1, 2000 ) );
+			$month_name = array( 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December' )[ $month - 1 ];
 			return $this->inferDateFromMonthDay( $month_name, (string) $day, $now );
 		}
 
