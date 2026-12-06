@@ -71,6 +71,17 @@ The scheduler also carries recovery metadata and AI-concurrency resume actions. 
 
 Common terminal states include `completed`, `completed_no_items`, `agent_skipped`, and `failed`. Waiting, contention, and other nonterminal states remain resumable. Job repository transitions own terminal accounting, cleanup, metrics, and completion hooks; adapters should use job abilities instead of updating rows directly.
 
+### AI Step Missing Prompt Input
+
+`AIStep` never sends a provider request without user content. When no data packets, engine image file, or flow user message produce a message, the step fails before `datamachine_run_conversation()` is called and the job ends `failed` with one of these non-retryable reasons:
+
+| Reason | When | Run metrics class |
+| --- | --- | --- |
+| `missing_source_content` | Upstream input was expected but nothing hydrated: packet refs pointed at missing/corrupt packet files, or the previous step recorded output packets in `step_results`. | `hydration_failed` |
+| `ai_prompt_input_missing` | No upstream input was expected and the flow user message is empty. | `ai_prompt_input_missing` |
+
+The step logs an error with `job_id`, `flow_step_id`, and `unhydrated_content_hashes` (from `DataPacketStore::hydrate_many_with_status()`), so lost packet files are distinguishable from genuinely empty input.
+
 ## Extension Boundary
 
 - Add reusable operations as abilities.

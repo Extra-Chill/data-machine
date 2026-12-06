@@ -211,6 +211,20 @@ file_put_contents( $legacy_job_dir . '/data.json', wp_json_encode( array( $packe
 $legacy_retrieved = ( new FileRetrieval() )->retrieve_data_by_job_id( 43, $context );
 datamachine_packet_smoke_assert( isset( $legacy_retrieved[0]['timestamp'] ), 'legacy raw data.json packet remains readable' );
 
+$missing_ref                 = $ref_a;
+$missing_ref['content_hash'] = str_repeat( 'a', 64 );
+$status                      = DataPacketStore::hydrate_many_with_status( array( $ref_a, $missing_ref ) );
+datamachine_packet_smoke_assert( 1 === count( $status['packets'] ), 'hydrate_many_with_status keeps hydrated packets' );
+datamachine_packet_smoke_assert( array( str_repeat( 'a', 64 ) ) === $status['unhydrated_hashes'], 'hydrate_many_with_status reports unhydrated content hashes' );
+datamachine_packet_smoke_assert( 1 === count( DataPacketStore::hydrate_many( array( $ref_a, $missing_ref ) ) ), 'hydrate_many still drops unhydrated refs' );
+
+$missing_job_dir = ( new DirectoryManager() )->get_job_directory( $context['pipeline_id'], $context['flow_id'], 44 );
+wp_mkdir_p( $missing_job_dir );
+file_put_contents( $missing_job_dir . '/data.json', wp_json_encode( array( $missing_ref ), JSON_UNESCAPED_SLASHES ) );
+$missing_retrieved = ( new FileRetrieval() )->retrieve_data_with_hydration_status( 44, $context );
+datamachine_packet_smoke_assert( array() === $missing_retrieved['packets'], 'missing packet file yields no packets' );
+datamachine_packet_smoke_assert( array( str_repeat( 'a', 64 ) ) === $missing_retrieved['unhydrated_hashes'], 'job data retrieval reports unhydrated refs' );
+
 $batch_item = DataPacketStore::reference_packet_collections_in_value(
 	array( 'data_packets' => array( $packet_a ) )
 );

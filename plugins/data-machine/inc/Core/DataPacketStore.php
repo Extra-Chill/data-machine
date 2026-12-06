@@ -150,7 +150,22 @@ class DataPacketStore {
 	 * @return array Hydrated packets. Failed refs are omitted.
 	 */
 	public static function hydrate_many( array $packets ): array {
-		$hydrated = array();
+		return self::hydrate_many_with_status( $packets )['packets'];
+	}
+
+	/**
+	 * Hydrate a packet list and report refs that could not be hydrated.
+	 *
+	 * Callers that must distinguish "no packets" from "packets that existed
+	 * upstream but are missing/corrupt on disk" use this instead of
+	 * hydrate_many(), which silently drops failed refs.
+	 *
+	 * @param array $packets Packet/ref list.
+	 * @return array{packets:array,unhydrated_hashes:array<int,string>} Hydrated packets plus content hashes of failed refs.
+	 */
+	public static function hydrate_many_with_status( array $packets ): array {
+		$hydrated   = array();
+		$unhydrated = array();
 		foreach ( $packets as $packet ) {
 			if ( ! is_array( $packet ) ) {
 				$hydrated[] = $packet;
@@ -160,10 +175,17 @@ class DataPacketStore {
 			$value = self::hydrate( $packet );
 			if ( null !== $value ) {
 				$hydrated[] = $value;
+				continue;
 			}
+
+			$hash         = is_scalar( $packet['content_hash'] ?? null ) ? (string) $packet['content_hash'] : '';
+			$unhydrated[] = '' !== $hash ? $hash : 'unknown';
 		}
 
-		return $hydrated;
+		return array(
+			'packets'           => $hydrated,
+			'unhydrated_hashes' => $unhydrated,
+		);
 	}
 
 	/**

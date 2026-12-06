@@ -33,6 +33,21 @@ class FileRetrieval {
 	 * @return array Retrieved data or empty array if no file exists
 	 */
 	public function retrieve_data_by_job_id( int $job_id, array $context ): array {
+		return $this->retrieve_data_with_hydration_status( $job_id, $context )['packets'];
+	}
+
+	/**
+	 * Retrieve job data packets and report refs that failed to hydrate.
+	 *
+	 * @param int   $job_id  Job ID.
+	 * @param array $context Context array (pipeline_id, flow_id).
+	 * @return array{packets:array,unhydrated_hashes:array<int,string>}
+	 */
+	public function retrieve_data_with_hydration_status( int $job_id, array $context ): array {
+		$empty     = array(
+			'packets'           => array(),
+			'unhydrated_hashes' => array(),
+		);
 		$fs        = FilesystemHelper::get();
 		$directory = $this->directory_manager->get_job_directory(
 			$context['pipeline_id'],
@@ -43,15 +58,15 @@ class FileRetrieval {
 		$file_path = "{$directory}/data.json";
 
 		if ( ! file_exists( $file_path ) ) {
-			return array();
+			return $empty;
 		}
 
 		$json_data = $fs->get_contents( $file_path );
 		if ( false === $json_data ) {
-			return array();
+			return $empty;
 		}
 
 		$data = json_decode( $json_data, true );
-		return is_array( $data ) ? DataPacketStore::hydrate_many( $data ) : array();
+		return is_array( $data ) ? DataPacketStore::hydrate_many_with_status( $data ) : $empty;
 	}
 }

@@ -36,6 +36,7 @@ class RunMetrics {
 		'ai_required_handler_not_called',
 		'ai_handler_tool_failed',
 		'ai_empty_response',
+		'ai_prompt_input_missing',
 		'ai_completion_assertions_missing',
 		'missing_handler_packet',
 		'source_rejected',
@@ -445,7 +446,7 @@ class RunMetrics {
 			$classes = array_merge( $classes, self::classesFromStepResult( $step_result, $status ) );
 		}
 
-		foreach ( array( 'true_empty_query', 'lifecycle_suppressed', 'claim_contention', 'fetch_empty_unclassified', 'provider_error', 'hydration_failed', 'hydration_partial', 'ai_empty_packet', 'ai_required_handler_not_called', 'ai_handler_tool_failed', 'ai_empty_response', 'ai_completion_assertions_missing', 'missing_handler_packet', 'source_rejected', 'item_deferred' ) as $class ) {
+		foreach ( array( 'true_empty_query', 'lifecycle_suppressed', 'claim_contention', 'fetch_empty_unclassified', 'provider_error', 'hydration_failed', 'hydration_partial', 'ai_empty_packet', 'ai_required_handler_not_called', 'ai_handler_tool_failed', 'ai_empty_response', 'ai_prompt_input_missing', 'ai_completion_assertions_missing', 'missing_handler_packet', 'source_rejected', 'item_deferred' ) as $class ) {
 			if ( ! empty( $counts[ $class ] ) ) {
 				$classes[] = $class;
 			}
@@ -541,6 +542,9 @@ class RunMetrics {
 		}
 		if ( 'ai_empty_response' === $reason ) {
 			$classes[] = 'ai_empty_response';
+		}
+		if ( 'ai_prompt_input_missing' === $reason ) {
+			$classes[] = 'ai_prompt_input_missing';
 		}
 		if ( in_array( $reason, array( 'ai_completion_assertions_missing', 'completion_assertions_missing' ), true ) ) {
 			$classes[] = 'ai_completion_assertions_missing';
