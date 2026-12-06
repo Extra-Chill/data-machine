@@ -19,6 +19,7 @@ use WP_Query;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\EventSearchTerms;
+use DataMachineEvents\Core\EventVisibility;
 use DataMachineEvents\Core\DateTimeParser;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Blocks\Calendar\Query\ScopeResolver;
@@ -166,6 +167,11 @@ class EventDateQueryAbilities {
 								'enum'        => array( 'ASC', 'DESC' ),
 								'description' => 'Sort direction for event start_datetime. Default: ASC.',
 							),
+							'status'      => array(
+								'type'        => 'string',
+								'enum'        => array( 'publish', 'private', 'any' ),
+								'description' => 'Post status. Default: publish. private/any include private events only for callers who can read private events; any = every status the caller can read.',
+							),
 						),
 					),
 					'output_schema'       => array(
@@ -173,7 +179,7 @@ class EventDateQueryAbilities {
 						'properties' => array(
 							'posts'      => array(
 								'type'        => 'array',
-								'description' => 'Structured published events, post IDs, or empty (for count mode).',
+								'description' => 'Structured readable events, post IDs, or empty (for count mode).',
 								'items'       => array(
 									'oneOf' => array(
 										array( 'type' => 'integer' ),
@@ -200,7 +206,7 @@ class EventDateQueryAbilities {
 							),
 						),
 					),
-					'execute_callback'    => array( $this, 'executePublicQueryEvents' ),
+					'execute_callback'    => array( $this, 'executeAgentQueryEvents' ),
 					'permission_callback' => '__return_true',
 					'meta'                => array(
 						'show_in_rest' => true,
@@ -217,17 +223,69 @@ class EventDateQueryAbilities {
 	}
 
 	/**
-	 * Execute the REST-visible, publish-only event query.
+	 * Execute the bounded, publish-only event query.
 	 *
 	 * The internal executeQueryEvents() method intentionally retains status and
 	 * meta controls for authorized operational abilities and PHP callers. This
-	 * public boundary strips those controls, caps hydration, and never exposes
-	 * WP_Post objects.
+	 * public boundary strips those controls, forces `publish`, caps hydration,
+	 * and never exposes WP_Post objects.
 	 *
 	 * @param array $input Public input parameters.
 	 * @return array { posts: array, total: int, post_count: int }
 	 */
 	public function executePublicQueryEvents( array $input ): array {
+		return $this->executeBoundedQueryEvents( $input, 'publish' );
+	}
+
+	/**
+	 * Execute the query-events ability with the requested status clamped to
+	 * what the current user can read.
+	 *
+	 * `publish` is always readable. `private` (or the private part of `any`)
+	 * requires the event post type's read_private_posts capability; a request
+	 * for statuses the caller cannot read returns no events.
+	 *
+	 * @param array $input Ability input parameters.
+	 * @return array { posts: array, total: int, post_count: int }
+	 */
+	public function executeAgentQueryEvents( array $input ): array {
+		$status = self::clampReadableStatus( $input['status'] ?? 'publish' );
+		if ( null === $status ) {
+			return array(
+				'posts'      => array(),
+				'total'      => 0,
+				'post_count' => 0,
+			);
+		}
+
+		return $this->executeBoundedQueryEvents( $input, $status );
+	}
+
+	/**
+	 * Intersect a requested status with the statuses the current user can read.
+	 *
+	 * @param mixed $requested Requested status: publish, private, or any.
+	 * @return string|string[]|null A single status, a status list, or null when nothing is readable.
+	 */
+	public static function clampReadableStatus( $requested ) {
+		$requested = 'any' === $requested ? array( 'publish', 'private' ) : array( is_string( $requested ) ? $requested : 'publish' );
+		$statuses  = array_values( array_intersect( $requested, EventVisibility::readable_statuses() ) );
+
+		if ( empty( $statuses ) ) {
+			return null;
+		}
+
+		return 1 === count( $statuses ) ? $statuses[0] : $statuses;
+	}
+
+	/**
+	 * Run a bounded, serialized event query for an already-authorized status.
+	 *
+	 * @param array           $input  Ability input parameters.
+	 * @param string|string[] $status Readable post status or statuses.
+	 * @return array { posts: array, total: int, post_count: int }
+	 */
+	private function executeBoundedQueryEvents( array $input, $status ): array {
 		unset( $input['status'], $input['meta_query'] );
 
 		if ( array_key_exists( 'geo', $input ) ) {
@@ -247,7 +305,7 @@ class EventDateQueryAbilities {
 			}
 		}
 
-		$input['status']   = 'publish';
+		$input['status']   = $status;
 		$input['per_page'] = min(
 			self::MAX_PUBLIC_RESULTS,
 			max( 1, (int) ( $input['per_page'] ?? self::DEFAULT_PUBLIC_RESULTS ) )
@@ -258,9 +316,13 @@ class EventDateQueryAbilities {
 			return $result;
 		}
 
+		$statuses             = (array) $status;
 		$result['posts']      = array_values(
 			array_filter(
-				array_map( array( $this, 'serializePublicEvent' ), $result['posts'] )
+				array_map(
+					fn( $post ) => $this->serializePublicEvent( $post, $statuses ),
+					$result['posts']
+				)
 			)
 		);
 		$result['post_count'] = count( $result['posts'] );
@@ -1489,13 +1551,14 @@ class EventDateQueryAbilities {
 	}
 
 	/**
-	 * Serialize one published event into the bounded public contract.
+	 * Serialize one readable event into the bounded public contract.
 	 *
-	 * @param mixed $post Event post returned by WP_Query.
+	 * @param mixed    $post     Event post returned by WP_Query.
+	 * @param string[] $statuses Post statuses the caller is allowed to receive.
 	 * @return array|null Structured event, or null when unavailable.
 	 */
-	private function serializePublicEvent( $post ): ?array {
-		if ( ! $post instanceof \WP_Post || 'publish' !== $post->post_status ) {
+	private function serializePublicEvent( $post, array $statuses = array( 'publish' ) ): ?array {
+		if ( ! $post instanceof \WP_Post || ! in_array( $post->post_status, $statuses, true ) ) {
 			return null;
 		}
 
