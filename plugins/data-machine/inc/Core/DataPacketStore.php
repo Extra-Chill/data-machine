@@ -41,11 +41,6 @@ class DataPacketStore {
 		}
 
 		$file_path = $directory . '/' . $hash . '.json';
-		$fs        = FilesystemHelper::get();
-
-		if ( ! $fs ) {
-			return false;
-		}
 
 		// Dedupe hit: refresh mtime so it records the most recent write that
 		// referenced this packet. PacketStoreCleanup ages files by mtime, so
@@ -70,7 +65,7 @@ class DataPacketStore {
 				'packet'         => $canonical,
 			);
 			$stored_json = wp_json_encode( $envelope, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
-			if ( false === $stored_json || ! $fs->put_contents( $file_path, $stored_json ) ) {
+			if ( false === $stored_json || ! FilesystemHelper::put_private_contents( $file_path, $stored_json ) ) {
 				return false;
 			}
 		}
