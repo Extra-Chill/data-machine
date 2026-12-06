@@ -44,6 +44,14 @@ namespace DataMachineEvents\Core {
 			return null;
 		}
 	}
+	class EventDateOnly {
+		public static function is_date_only( int $post_id ): bool {
+			return false;
+		}
+		public static function attrs_are_date_only( array $attrs ): bool {
+			return '' !== trim( (string) ( $attrs['startDate'] ?? '' ) ) && '' === trim( (string) ( $attrs['startTime'] ?? '' ) );
+		}
+	}
 	function data_machine_events_is_gated_ticket_url( $url ) {
 		return false;
 	}
