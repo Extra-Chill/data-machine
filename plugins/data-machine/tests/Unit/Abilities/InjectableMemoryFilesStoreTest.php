@@ -8,6 +8,7 @@
 
 namespace DataMachine\Tests\Unit\Abilities;
 
+use DataMachine\Abilities\AgentAbilities;
 use DataMachine\Abilities\InjectableMemoryFilesAbility;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\DiskAgentMemoryStore;
@@ -63,5 +64,23 @@ class InjectableMemoryFilesStoreTest extends WP_UnitTestCase {
 			remove_filter( 'wp_agent_memory_store', $store );
 		}
 		$this->assertSame( $host::CONTENT, $files['USER.md'] ?? null );
+	}
+
+	public function test_the_result_carries_the_agent_the_files_belong_to(): void {
+		$owner_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $owner_id );
+		$agents   = new Agents();
+		$active   = $agents->create_if_missing( 'active-agent', 'Active Agent', $owner_id );
+		$explicit = $agents->create_if_missing( 'explicit-agent', 'Explicit Agent', $owner_id );
+		AgentAbilities::setActiveAgent( array( 'agent' => 'active-agent' ) );
+
+		$cases = array(
+			array( array(), array( $active, 'active-agent', 'Active Agent' ) ),
+			array( array( 'agent_id' => $explicit ), array( $explicit, 'explicit-agent', 'Explicit Agent' ) ),
+		);
+		foreach ( $cases as list( $input, $expected ) ) {
+			$result = InjectableMemoryFilesAbility::listInjectableFiles( $input );
+			$this->assertSame( array_combine( array( 'agent_id', 'agent_slug', 'agent_name' ), $expected ), $result['agent'] );
+		}
 	}
 }

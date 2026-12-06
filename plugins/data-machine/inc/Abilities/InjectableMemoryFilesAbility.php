@@ -20,6 +20,7 @@
 namespace DataMachine\Abilities;
 
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\AgentMemory;
 use DataMachine\Engine\AI\MemoryFileRegistry;
 
@@ -69,6 +70,19 @@ class InjectableMemoryFilesAbility {
 						'type'       => 'object',
 						'properties' => array(
 							'success' => array( 'type' => 'boolean' ),
+							'agent'   => array(
+								'anyOf' => array(
+									array(
+										'type'       => 'object',
+										'properties' => array(
+											'agent_id'   => array( 'type' => 'integer' ),
+											'agent_slug' => array( 'type' => 'string' ),
+											'agent_name' => array( 'type' => 'string' ),
+										),
+									),
+									array( 'type' => 'null' ),
+								),
+							),
 							'files'   => array(
 								'type'  => 'array',
 								'items' => array(
@@ -108,10 +122,11 @@ class InjectableMemoryFilesAbility {
 	 * consumer gets the whole context in one call.
 	 *
 	 * Without agent_id or user_id, the scope is the calling user's active
-	 * agent, as datamachine/get-active-agent resolves it.
+	 * agent, as datamachine/get-active-agent resolves it. The result's agent
+	 * is the agent the files were resolved for, or null when there is none.
 	 *
 	 * @param array $input Input parameters.
-	 * @return array{success: bool, files: array<int, array{filename: string, layer: string, path: string, priority: int, content?: string}>}|\WP_Error
+	 * @return array{success: bool, agent: array{agent_id: int, agent_slug: string, agent_name: string}|null, files: array<int, array{filename: string, layer: string, path: string, priority: int, content?: string}>}|\WP_Error
 	 */
 	public static function listInjectableFiles( array $input ): array|\WP_Error {
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
@@ -125,6 +140,16 @@ class InjectableMemoryFilesAbility {
 				$agent_id = (int) $active['agent']['agent_id'];
 				$user_id  = (int) $active['agent']['owner_id'];
 			}
+		}
+
+		$agent = null;
+		$row   = $agent_id > 0 ? ( new Agents() )->get_agent( $agent_id ) : null;
+		if ( $row ) {
+			$agent = array(
+				'agent_id'   => (int) $row['agent_id'],
+				'agent_slug' => (string) $row['agent_slug'],
+				'agent_name' => (string) $row['agent_name'],
+			);
 		}
 
 		$injection_contexts = array(
@@ -186,6 +211,7 @@ class InjectableMemoryFilesAbility {
 
 		return array(
 			'success' => true,
+			'agent'   => $agent,
 			'files'   => $files,
 		);
 	}
