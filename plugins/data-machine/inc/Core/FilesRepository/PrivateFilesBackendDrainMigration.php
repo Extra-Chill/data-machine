@@ -283,6 +283,11 @@ class PrivateFilesBackendDrainMigration extends Migration {
 			return;
 		}
 
+		// The temp copy took this process's umask (usually 0644). Keep the file
+		// writable by the CLI agent user in the shared group, like every other
+		// private-files writer.
+		FilesystemHelper::make_group_writable( $to );
+
 		$this->delete_row( $blog_id, $path, $to, $conflict ? 'conflicts' : 'moved', $stats );
 	}
 

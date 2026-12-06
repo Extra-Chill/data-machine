@@ -103,7 +103,14 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 			return WP_Agent_Memory_Write_Result::failure( 'io' );
 		}
 
-		$ok = $fs->put_contents( $filepath, $content, FS_CHMOD_FILE );
+		if ( self::needs_replace_fallback( $filepath, $dir ) ) {
+			// The file exists but this process cannot write it in place (e.g. a
+			// 0644 file owned by www-data while the CLI runs as a group member).
+			// The directory is writable, so replace the file atomically instead.
+			$ok = self::replace_via_temp_file( $filepath, $content );
+		} else {
+			$ok = $fs->put_contents( $filepath, $content, FS_CHMOD_FILE );
+		}
 
 		if ( false === $ok ) {
 			return WP_Agent_Memory_Write_Result::failure( 'io' );
@@ -118,6 +125,57 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 			null,
 			null === $metadata ? array() : $this->capabilities()->unsupported_metadata_fields( array_keys( $metadata->to_array() ), 'persist' )
 		);
+	}
+
+	/**
+	 * Whether a write must replace the target instead of writing it in place.
+	 *
+	 * Only real filesystem paths qualify: the `dmprivate://` wrapper reports
+	 * every file writable and access control there is the database.
+	 *
+	 * @param string $filepath Target file.
+	 * @param string $dir      Directory holding the target.
+	 */
+	private static function needs_replace_fallback( string $filepath, string $dir ): bool {
+		if ( PrivateFilesStreamWrapper::owns( $filepath ) ) {
+			return false;
+		}
+
+		clearstatcache( true, $filepath );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Mirrors WP_Filesystem_Direct.
+		return is_file( $filepath ) && ! is_writable( $filepath ) && is_writable( $dir );
+	}
+
+	/**
+	 * Write a temporary file beside the target, verify it, then rename it over
+	 * the target.
+	 *
+	 * @param string $filepath Target file.
+	 * @param string $content  Full content.
+	 * @return bool True when the target now holds exactly $content.
+	 */
+	private static function replace_via_temp_file( string $filepath, string $content ): bool {
+		$temp = dirname( $filepath ) . '/.' . basename( $filepath ) . '.' . bin2hex( random_bytes( 6 ) ) . '.tmp';
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents,WordPress.PHP.NoSilencedErrors.Discouraged -- Failure is reported as io.
+		$written = @file_put_contents( $temp, $content );
+		clearstatcache( true, $temp );
+
+		$verified = strlen( $content ) === $written
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Unreadable temp files fail verification.
+			&& hash( 'sha256', $content ) === @hash_file( 'sha256', $temp );
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename,WordPress.PHP.NoSilencedErrors.Discouraged -- Same-directory atomic replace.
+		if ( ! $verified || ! @rename( $temp, $filepath ) ) {
+			clearstatcache( true, $temp );
+			if ( file_exists( $temp ) ) {
+				wp_delete_file( $temp );
+			}
+			return false;
+		}
+
+		clearstatcache( true, $filepath );
+		return true;
 	}
 
 	/**

@@ -192,6 +192,7 @@ if ( ! class_exists( 'DataMachine\\Core\\Database\\BaseRepository' ) ) {
 $GLOBALS['wpdb'] = new E2E_Wpdb();
 
 require_once __DIR__ . '/../inc/Core/FilesRepository/DirectoryManager.php';
+require_once __DIR__ . '/../inc/Core/FilesRepository/FilesystemHelper.php';
 require_once __DIR__ . '/../inc/Core/FilesRepository/PrivateFilesMigration.php';
 require_once __DIR__ . '/../inc/Core/FilesRepository/PrivateFilesBackendDrainMigration.php';
 require_once __DIR__ . '/../inc/Core/Database/Migrations/MigrationRunner.php';

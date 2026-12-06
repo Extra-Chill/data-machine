@@ -392,9 +392,26 @@ backend fingerprint, so switching backends re-checks it. `inspect()` reports
 the remaining rows and bytes; the cursor lives in
 `datamachine_private_files_drain_state`.
 
+Both moves leave every file they write group-writable
+(`FilesystemHelper::make_group_writable()`), so the CLI agent user in the web
+user's group can update it. Releases up to 0.230.3 left moved files `0644`;
+`files.private-group-writable` repairs those once. It walks the current site's
+directory private root in sorted order, in bounded batches with a cursor in
+`datamachine_private_files_group_writable_state`, and adds group read/write to
+files this process owns (the background driver runs as the owning web user).
+It does nothing on the database backend, and on a multisite main site it
+leaves `sites/` to each site's own run.
+
+`DiskAgentMemoryStore::write()` writes in place. When the target exists but
+this process cannot write it and its directory is writable, it writes a
+verified temporary file beside the target and renames it over the target
+instead (real filesystem paths only; the `dmprivate://` wrapper has no file
+modes).
+
 Migrations run in registration order: `files.private-conflict-dedupe`, then
-`files.private-backend-drain`, then `files.private-root`. Redundant conflict
-copies are therefore deleted before the drain could copy them out to disk.
+`files.private-backend-drain`, then `files.private-root`, then
+`files.private-group-writable`. Redundant conflict copies are therefore
+deleted before the drain could copy them out to disk.
 
 To re-check the migration, for example after restoring an old backup into
 uploads:
