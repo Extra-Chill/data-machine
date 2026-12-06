@@ -67,14 +67,19 @@ class CalendarUrlBuilder {
 		$post_id = isset( $event['post_id'] ) ? (int) $event['post_id'] : 0;
 		$title   = self::event_title( $event, $post_id );
 
-		// Google expects UTC dates with a literal Z suffix.
-		$start_utc = $range['start']->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Ymd\THis\Z' );
-		$end_utc   = $range['end']->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Ymd\THis\Z' );
+		if ( ! empty( $range['all_day'] ) ) {
+			// All-day events use bare dates; the end date is exclusive.
+			$dates = $range['start']->format( 'Ymd' ) . '/' . $range['end']->format( 'Ymd' );
+		} else {
+			// Google expects UTC dates with a literal Z suffix.
+			$dates = $range['start']->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Ymd\THis\Z' )
+				. '/' . $range['end']->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Ymd\THis\Z' );
+		}
 
 		$params = array(
 			'action'   => 'TEMPLATE',
 			'text'     => $title,
-			'dates'    => $start_utc . '/' . $end_utc,
+			'dates'    => $dates,
 			'details'  => self::build_description( $event, $post_id ),
 			'location' => self::build_location( $event ),
 		);
@@ -105,9 +110,11 @@ class CalendarUrlBuilder {
 		$post_id = isset( $event['post_id'] ) ? (int) $event['post_id'] : 0;
 		$title   = self::event_title( $event, $post_id );
 
-		// Outlook accepts ISO 8601 with offset, e.g. 2026-09-23T20:00:00-04:00.
-		$start_iso = $range['start']->format( \DateTimeInterface::ATOM );
-		$end_iso   = $range['end']->format( \DateTimeInterface::ATOM );
+		$all_day = ! empty( $range['all_day'] );
+		// Outlook accepts ISO 8601 with offset, e.g. 2026-09-23T20:00:00-04:00;
+		// all-day events take bare dates plus allday=true.
+		$start_iso = $all_day ? $range['start']->format( 'Y-m-d' ) : $range['start']->format( \DateTimeInterface::ATOM );
+		$end_iso   = $all_day ? $range['end']->format( 'Y-m-d' ) : $range['end']->format( \DateTimeInterface::ATOM );
 
 		$params = array(
 			'path'     => '/calendar/action/compose',
@@ -118,6 +125,9 @@ class CalendarUrlBuilder {
 			'body'     => self::build_description( $event, $post_id ),
 			'location' => self::build_location( $event ),
 		);
+		if ( $all_day ) {
+			$params['allday'] = 'true';
+		}
 
 		return self::OUTLOOK_BASE . '?' . self::build_query( $params );
 	}
@@ -144,6 +154,11 @@ class CalendarUrlBuilder {
 	private static function resolve_datetime_range( array $event ): ?array {
 		if ( empty( $event['startDate'] ) ) {
 			return null;
+		}
+
+		$all_day = self::all_day_range( $event );
+		if ( null !== $all_day ) {
+			return $all_day;
 		}
 
 		$tz_name = ! empty( $event['venueTimezone'] ) ? (string) $event['venueTimezone'] : wp_timezone_string();
@@ -180,6 +195,60 @@ class CalendarUrlBuilder {
 		return array(
 			'start' => $start,
 			'end'   => $end,
+		);
+	}
+
+	/**
+	 * Whether an event has no known start time and must be exported all-day.
+	 *
+	 * True when the hydrated event carries the date-only signal (#4315), when
+	 * its post is flagged date-only, or when it simply has no startTime.
+	 *
+	 * @param array $event Event data.
+	 * @return bool
+	 */
+	public static function is_all_day( array $event ): bool {
+		if ( ! empty( $event['dateOnly'] ) ) {
+			return true;
+		}
+		$post_id = isset( $event['post_id'] ) ? (int) $event['post_id'] : 0;
+		if ( $post_id > 0 && \DataMachineEvents\Core\EventDateOnly::is_date_only( $post_id ) ) {
+			return true;
+		}
+		return '' === trim( (string) ( $event['startTime'] ?? '' ) );
+	}
+
+	/**
+	 * Resolve an all-day date range for a date-only event.
+	 *
+	 * The end is exclusive (the day after the last day), as calendar apps and
+	 * RFC 5545 VALUE=DATE expect.
+	 *
+	 * @param array $event Event data.
+	 * @return array|null { start, end, all_day: true } or null when not all-day / unparseable.
+	 */
+	public static function all_day_range( array $event ): ?array {
+		if ( empty( $event['startDate'] ) || ! self::is_all_day( $event ) ) {
+			return null;
+		}
+
+		$utc   = new \DateTimeZone( 'UTC' );
+		$start = \DateTimeImmutable::createFromFormat( '!Y-m-d', (string) $event['startDate'], $utc );
+		if ( false === $start ) {
+			return null;
+		}
+
+		$last = ! empty( $event['endDate'] )
+			? \DateTimeImmutable::createFromFormat( '!Y-m-d', (string) $event['endDate'], $utc )
+			: false;
+		if ( false === $last || $last < $start ) {
+			$last = $start;
+		}
+
+		return array(
+			'start'   => $start,
+			'end'     => $last->modify( '+1 day' ),
+			'all_day' => true,
 		);
 	}
 
