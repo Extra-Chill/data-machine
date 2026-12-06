@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.111.0] - 2026-12-06
+
+### Added
+- TicketWeb WordPress plugin extractor
+
+### Fixed
+- align calendar empty_fallback assignment for phpcs
+
 ## [0.110.6] - 2026-12-06
 
 ### Fixed
