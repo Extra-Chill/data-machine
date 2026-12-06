@@ -253,6 +253,8 @@ wp datamachine jobs undo 42 --task-type=alt_text --force
 - A pathless child whose parent is already terminal is an orphan, not an ambiguous pathless child: it fails as `failed - parent_job_failed` (or `parent_job_terminal`) without `--recover-pathless-children`. Children of a live parent still require that flag.
 - A direct operation's recorded Action Scheduler action counts as a live path only while it is `pending` or `in-progress`; an action Action Scheduler already failed does not shield the job from direct-operation recovery.
 
+Recovery always records why it failed a job. Before the timeout pass fails a job as `failed - job_timeout`, it stores `error`, `error_reason`, `error_message`, and `error_detail` in engine_data. `error_detail` includes `failure_source` (`job_reaper` or `recover_stuck`), `recovery_trigger`, `timeout_hours`, the job age, the last activity, and the latest scheduler action. A bare `failed` status override becomes `failed - stuck_status_override` with a recorded cause. `jobs show` reports the cause in `status_reason` and `run_result.error`.
+
 ### datamachine agents
 
 Manage agent identities. **Since**: 0.37.0

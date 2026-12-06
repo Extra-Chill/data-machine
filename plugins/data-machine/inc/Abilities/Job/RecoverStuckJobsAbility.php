@@ -18,6 +18,8 @@ use DataMachine\Core\ChildJobRecoveryPolicy;
 use DataMachine\Core\DirectJobEnqueuer;
 use DataMachine\Core\DirectOperationRecoveryPolicy;
 use DataMachine\Core\EngineData;
+use DataMachine\Core\Jobs\JobFailureRecord;
+use DataMachine\Core\Jobs\JobReaper;
 use DataMachine\Core\Jobs\SchedulerEvidence;
 use DataMachine\Core\ActionScheduler\BatchScheduler;
 use DataMachine\Core\ActionScheduler\PathlessBatchRecovery;
@@ -414,6 +416,11 @@ class RecoverStuckJobsAbility {
 					$status = substr( $status, 0, 252 ) . '...';
 				}
 
+				// A bare failure override would terminalize with no recorded cause.
+				if ( $status && JobStatus::isStatusFailure( $status ) && ! JobStatus::fromString( $status )->hasReason() ) {
+					$status = JobStatus::failed( 'stuck_status_override' )->toString();
+				}
+
 				if ( ! $status || ! JobStatus::isStatusFinal( $status ) ) {
 					++$skipped;
 					$this->appendJobDetail( $jobs, $jobs_omitted, array(
@@ -437,6 +444,19 @@ class RecoverStuckJobsAbility {
 					if ( ! $this->consumeTouchBudget( $attempted, $touched, $target_attempts, $apply_limit, null !== $job_id_scope, $exact_target_admitted ) ) {
 						$limit_reached = true;
 						break 2;
+					}
+					if ( JobStatus::isStatusFailure( $status ) && empty( $engine_data['error'] ) && empty( $engine_data['error_message'] ) ) {
+						$override_reason = (string) JobStatus::fromString( $status )->getReason();
+						JobFailureRecord::record(
+							(int) $job->job_id,
+							$override_reason,
+							sprintf( 'Job %d was stuck processing with a final status override (%s) and was finalized by recovery.', (int) $job->job_id, $status ),
+							array(
+								'failure_source'   => $this->failureSource( $recovery_trigger ),
+								'recovery_trigger' => $recovery_trigger,
+								'recovery_pass'    => 'status_override',
+							)
+						);
 					}
 					$result = $this->db_jobs->transition_job_status( (int) $job->job_id, $status, true );
 
@@ -613,7 +633,19 @@ class RecoverStuckJobsAbility {
 						continue;
 					}
 
-					$status = JobStatus::failed( 'scheduler_path_lost_after_effects' )->toString();
+					$status         = JobStatus::failed( 'scheduler_path_lost_after_effects' )->toString();
+					$direct_message = sprintf( 'Direct operation job %d lost its scheduler action %d after effects began and was failed by recovery.', $job_id, (int) $job_row['operation_action_id'] );
+					$direct_detail  = array(
+						'failure_source'       => $this->failureSource( $recovery_trigger ),
+						'recovery_trigger'     => $recovery_trigger,
+						'recovery_pass'        => 'missing_direct_action',
+						'scheduler_action'     => array(
+							'action_id' => (int) $job_row['operation_action_id'],
+							'status'    => 'missing',
+						),
+						'operation_generation' => (int) $job_row['operation_generation'],
+					);
+					JobFailureRecord::record( $job_id, 'scheduler_path_lost_after_effects', $direct_message, $direct_detail );
 					$result = $this->db_jobs->transition_missing_direct_operation(
 						$job_id,
 						$status,
@@ -872,6 +904,7 @@ class RecoverStuckJobsAbility {
 					continue;
 				}
 
+				$timeout_status = JobStatus::failed( self::JOB_TIMEOUT_REASON )->toString();
 				if ( $dry_run ) {
 					++$timed_out;
 					$this->appendJobDetail( $jobs, $jobs_omitted, array(
@@ -888,8 +921,15 @@ class RecoverStuckJobsAbility {
 						$limit_reached = true;
 						break 2;
 					}
-					$timeout_status = JobStatus::failed( self::JOB_TIMEOUT_REASON )->toString();
-					$result         = $this->db_jobs->transition_job_status( $job_id, $timeout_status, true );
+					$timeout_detail  = $this->timeoutFailureDetail( $job_id, is_array( $job_row ) ? $job_row : array(), $engine_data, $timeout_hours, $recovery_trigger );
+					$timeout_message = sprintf(
+						'Job %d stayed processing for more than %d hour(s) with no live scheduler work and was failed by %s recovery.',
+						$job_id,
+						$timeout_hours,
+						$timeout_detail['failure_source']
+					);
+					JobFailureRecord::record( $job_id, self::JOB_TIMEOUT_REASON, $timeout_message, $timeout_detail );
+					$result = $this->db_jobs->transition_job_status( $job_id, $timeout_status, true );
 
 					if ( $result ) {
 						++$timed_out;
@@ -901,6 +941,7 @@ class RecoverStuckJobsAbility {
 							'flow_id'               => $job_flow_id,
 							'status'                => 'timed_out',
 							'target_status'         => $timeout_status,
+							'reason'                => self::JOB_TIMEOUT_REASON,
 							'children_terminalized' => $children_terminalized,
 						) );
 						// Restore drain-mode queued_prompt_backup if the prior run removed an entry.
@@ -1080,6 +1121,61 @@ class RecoverStuckJobsAbility {
 			'jobs_truncated' => $jobs_truncated,
 			'message'        => $message,
 		);
+	}
+
+	/**
+	 * Name the recovery path that failed a job, for machine-readable evidence.
+	 *
+	 * @param string $recovery_trigger Recovery initiator.
+	 * @return string `job_reaper` for the scheduled reaper, otherwise `recover_stuck`.
+	 */
+	private function failureSource( string $recovery_trigger ): string {
+		return JobReaper::RECOVERY_TRIGGER === $recovery_trigger ? 'job_reaper' : 'recover_stuck';
+	}
+
+	/**
+	 * Build structured failure evidence for a job failed by the timeout pass.
+	 *
+	 * @param int                 $job_id           Job ID.
+	 * @param array<string,mixed> $job_row          Job row.
+	 * @param array<string,mixed> $engine_data      Job engine data.
+	 * @param int                 $timeout_hours    Timeout window.
+	 * @param string              $recovery_trigger Recovery initiator.
+	 * @return array<string,mixed> Failure detail.
+	 */
+	private function timeoutFailureDetail( int $job_id, array $job_row, array $engine_data, int $timeout_hours, string $recovery_trigger ): array {
+		$created_at = (string) ( $job_row['created_at'] ?? '' );
+		$created_ts = '' === $created_at ? false : strtotime( $created_at . ' UTC' );
+		$metrics    = is_array( $engine_data['run_metrics'] ?? null ) ? $engine_data['run_metrics'] : array();
+		$detail     = array(
+			'failure_source'   => $this->failureSource( $recovery_trigger ),
+			'recovery_trigger' => $recovery_trigger,
+			'recovery_pass'    => 'processing_timeout',
+			'timeout_hours'    => $timeout_hours,
+			'job_created_at'   => '' === $created_at ? null : $created_at,
+			'job_age_seconds'  => false === $created_ts ? null : max( 0, time() - $created_ts ),
+			'last_activity_at' => is_string( $metrics['last_activity_at'] ?? null ) && '' !== $metrics['last_activity_at'] ? $metrics['last_activity_at'] : null,
+		);
+
+		$history = $this->getStepActionHistory( $job_id );
+		$latest  = $history[0] ?? null;
+		if ( is_array( $latest ) ) {
+			$detail['scheduler_action'] = array_filter(
+				array(
+					'action_id'        => (int) ( $latest['action_id'] ?? 0 ),
+					'hook'             => (string) ( $latest['hook'] ?? '' ),
+					'status'           => (string) ( $latest['status'] ?? '' ),
+					'attempts'         => (int) ( $latest['attempts'] ?? 0 ),
+					'scheduled_at_gmt' => (string) ( $latest['scheduled_date_gmt'] ?? '' ),
+					'last_attempt_gmt' => (string) ( $latest['last_attempt_gmt'] ?? '' ),
+				),
+				static fn( $value ) => '' !== $value && 0 !== $value
+			);
+		} else {
+			$detail['scheduler_action'] = array( 'status' => 'not_found' );
+		}
+
+		return array_filter( $detail, static fn( $value ) => null !== $value );
 	}
 
 	/** Whether this engine snapshot belongs to a children_complete pipeline batch parent.

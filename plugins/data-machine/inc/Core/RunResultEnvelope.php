@@ -124,6 +124,7 @@ class RunResultEnvelope {
 				'steps'          => $step_results,
 				'parent_run_id'  => $parent_job_id > 0 ? (string) $parent_job_id : '',
 				'child_run_refs' => self::childRunRefs( $children ),
+				'error'          => self::failureError( $job, $engine, $raw_status ),
 				'replay'         => array(
 					'content_hashes' => array(
 						'outputs'       => self::contentHash( $outputs ),
@@ -144,6 +145,56 @@ class RunResultEnvelope {
 				'provenance'     => array( 'source' => 'datamachine' ),
 			)
 		)->to_array();
+	}
+
+	/**
+	 * Project a failed job's recorded cause into the canonical error envelope.
+	 *
+	 * Reads the engine_data failure fields (`error_reason`, `error_message`,
+	 * `error`, `error_detail`) and falls back to the status reason, so every
+	 * failed run reports a non-empty error. Non-failure runs report none.
+	 *
+	 * @param array<string,mixed> $job        Job row.
+	 * @param array<string,mixed> $engine     Job engine data.
+	 * @param string              $raw_status Job status.
+	 * @return array<string,mixed>
+	 */
+	private static function failureError( array $job, array $engine, string $raw_status ): array {
+		if ( '' === $raw_status || ! JobStatus::isStatusFailure( $raw_status ) ) {
+			return array();
+		}
+
+		$status_reason = (string) JobStatus::fromString( $raw_status )->getReason();
+		if ( '' === $status_reason && is_string( $job['status_reason'] ?? null ) ) {
+			$status_reason = $job['status_reason'];
+		}
+		if ( '' === $status_reason && is_string( $engine['job_status_reason'] ?? null ) ) {
+			$status_reason = $engine['job_status_reason'];
+		}
+
+		$code = is_scalar( $engine['error_reason'] ?? null ) ? trim( (string) $engine['error_reason'] ) : '';
+		if ( '' === $code ) {
+			$code = '' !== $status_reason ? $status_reason : JobStatus::FAILED;
+		}
+
+		$message = '';
+		foreach ( array( 'error_message', 'error' ) as $key ) {
+			if ( is_scalar( $engine[ $key ] ?? null ) && '' !== trim( (string) $engine[ $key ] ) ) {
+				$message = (string) $engine[ $key ];
+				break;
+			}
+		}
+		if ( '' === $message ) {
+			$message = '' !== $status_reason ? $status_reason : 'Job failed without a recorded cause.';
+		}
+
+		return self::filterNull(
+			array(
+				'code'    => $code,
+				'message' => $message,
+				'detail'  => is_array( $engine['error_detail'] ?? null ) && ! empty( $engine['error_detail'] ) ? $engine['error_detail'] : null,
+			)
+		);
 	}
 
 	/**
