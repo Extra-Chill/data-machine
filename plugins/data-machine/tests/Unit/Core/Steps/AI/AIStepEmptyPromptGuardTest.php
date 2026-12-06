@@ -371,9 +371,13 @@ class AIStepEmptyPromptGuardTest extends WP_UnitTestCase {
 	private function assertJobFailedWith( int $job_id, string $reason ): void {
 		$job    = ( new Jobs() )->get_job( $job_id );
 		$status = (string) ( $job['status'] ?? '' );
+		// The reason lives in status_reason on schemas that split it out of
+		// the compound status string; accept either storage shape.
+		$status_reason = (string) ( $job['status_reason'] ?? '' );
+		$recorded      = trim( $status . ' ' . $status_reason );
 		$this->assertStringStartsWith( 'failed', $status );
-		$this->assertStringContainsString( $reason, $status );
-		$this->assertStringNotContainsString( 'ai_processing_failed', $status );
+		$this->assertStringContainsString( $reason, $recorded );
+		$this->assertStringNotContainsString( 'ai_processing_failed', $recorded );
 	}
 
 	private function findErrorLog(): ?array {
