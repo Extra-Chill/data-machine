@@ -19,17 +19,23 @@ class MigrationRunnerTest extends WP_UnitTestCase {
 	/** @var callable */
 	private $filter;
 
+	private bool $was_installing = false;
+
 	public function set_up(): void {
 		parent::set_up();
 		delete_option( MigrationRunner::LEASE_OPTION );
 		delete_option( MigrationRunner::COMPLETED_OPTION );
 		$this->unschedule();
 
+		// Earlier suites can leave the global installing flag set; request-time scheduling skips while installing.
+		$this->was_installing = wp_installing( false );
+
 		$this->filter = fn() => $this->migrations;
 		add_filter( 'datamachine_migrations', $this->filter );
 	}
 
 	public function tear_down(): void {
+		wp_installing( $this->was_installing );
 		remove_filter( 'datamachine_migrations', $this->filter );
 		$this->unschedule();
 		delete_option( MigrationRunner::LEASE_OPTION );

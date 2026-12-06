@@ -28,10 +28,15 @@ class PrivateFilesMigrationTest extends WP_UnitTestCase {
 
 	private string $legacy = '';
 
+	private bool $was_installing = false;
+
 	public function set_up(): void {
 		parent::set_up();
 		datamachine_test_prepare_uploads();
 		PrivateFilesTable::create_table();
+
+		// Earlier suites can leave the global installing flag set; request-time scheduling skips while installing.
+		$this->was_installing = wp_installing( false );
 
 		delete_option( MigrationRunner::LEASE_OPTION );
 		delete_option( MigrationRunner::COMPLETED_OPTION );
@@ -55,6 +60,7 @@ class PrivateFilesMigrationTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down(): void {
+		wp_installing( $this->was_installing );
 		remove_filter( 'datamachine_private_files_backend', $this->backend_filter );
 		DirectoryManager::reset_private_base_cache();
 		$this->remove_tree( $this->legacy );
