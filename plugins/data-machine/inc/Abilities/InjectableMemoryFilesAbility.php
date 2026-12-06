@@ -44,7 +44,7 @@ class InjectableMemoryFilesAbility {
 				'datamachine/list-injectable-memory-files',
 				array(
 					'label'               => 'List Injectable Memory Files',
-					'description'         => 'List the memory files registered for injection for an agent that exist in the active memory store, with layer metadata and each file\'s on-disk path, optionally with each file\'s content. A file supplied by a plugin\'s memory store may have no copy at that path. Agnostic to how the list is consumed.',
+					'description'         => 'List the memory files registered for injection for an agent, resolved to absolute on-disk paths plus layer metadata, optionally with each file\'s content. Agnostic to how the list is consumed.',
 					'category'            => 'datamachine-memory',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -146,17 +146,16 @@ class InjectableMemoryFilesAbility {
 		foreach ( $registered as $filename => $meta ) {
 			$layer  = $meta['layer'] ?? MemoryFileRegistry::LAYER_AGENT;
 			$memory = new AgentMemory( $user_id, $agent_id, $filename, $layer );
+			$path   = $memory->get_file_path();
 
-			// The active memory store decides what exists, as it does for every read, so a
-			// file a plugin's store supplies is listed even with no copy on disk.
-			if ( ! $memory->exists() ) {
+			if ( '' === $path || ! file_exists( $path ) ) {
 				continue;
 			}
 
 			$file = array(
 				'filename' => $filename,
 				'layer'    => $layer,
-				'path'     => $memory->get_file_path(),
+				'path'     => $path,
 				'priority' => (int) ( $meta['priority'] ?? 50 ),
 			);
 
