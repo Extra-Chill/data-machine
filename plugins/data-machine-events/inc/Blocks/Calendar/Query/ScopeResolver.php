@@ -31,6 +31,21 @@ class ScopeResolver {
 	const VALID_SCOPES = array( 'today', 'tonight', 'this-weekend', 'this-week' );
 
 	/**
+	 * Wider windows used by the empty-state fallback ladder (#4307).
+	 *
+	 * These resolve like any other scope and may be applied as the active
+	 * scope (the "widen" action), but are not surfaced as preset chips.
+	 *
+	 * @var string[]
+	 */
+	const FALLBACK_SCOPES = array( 'next-30-days' );
+
+	/**
+	 * Length of the widest fallback window, in days.
+	 */
+	const NEXT_DAYS_WINDOW = 30;
+
+	/**
 	 * Resolve the human-readable, translated label for a scope slug.
 	 *
 	 * Single source of truth for chip / control labels so the PHP template,
@@ -55,8 +70,36 @@ class ScopeResolver {
 				return __( 'This Weekend', 'data-machine-events' );
 			case 'this-week':
 				return __( 'This Week', 'data-machine-events' );
+			case 'next-30-days':
+				return __( 'Next 30 Days', 'data-machine-events' );
 			default:
 				return $scope;
+		}
+	}
+
+	/**
+	 * Resolve the in-sentence phrase for a scope slug.
+	 *
+	 * Used by empty-state fallback copy ("Nothing tonight. Here's this
+	 * weekend."). Unknown scopes fall back to the raw slug.
+	 *
+	 * @param string $scope The scope identifier.
+	 * @return string Translated, lower-case phrase.
+	 */
+	public static function phrase( string $scope ): string {
+		switch ( sanitize_key( $scope ) ) {
+			case 'today':
+				return __( 'today', 'data-machine-events' );
+			case 'tonight':
+				return __( 'tonight', 'data-machine-events' );
+			case 'this-weekend':
+				return __( 'this weekend', 'data-machine-events' );
+			case 'this-week':
+				return __( 'this week', 'data-machine-events' );
+			case 'next-30-days':
+				return __( 'the next 30 days', 'data-machine-events' );
+			default:
+				return sanitize_key( $scope );
 		}
 	}
 
@@ -129,6 +172,12 @@ class ScopeResolver {
 			case 'this-week':
 				return self::resolve_this_week( $now, $literal_day );
 
+			case 'next-30-days':
+				return array(
+					'date_start' => $display_day,
+					'date_end'   => gmdate( 'Y-m-d', $now + ( self::NEXT_DAYS_WINDOW * DAY_IN_SECONDS ) ),
+				);
+
 			default:
 				return null;
 		}
@@ -141,7 +190,7 @@ class ScopeResolver {
 	 * @return bool
 	 */
 	public static function is_valid( string $scope ): bool {
-		return 'current' === $scope || '' === $scope || in_array( $scope, self::VALID_SCOPES, true );
+		return 'current' === $scope || '' === $scope || in_array( $scope, self::VALID_SCOPES, true ) || in_array( $scope, self::FALLBACK_SCOPES, true );
 	}
 
 	/**

@@ -325,6 +325,28 @@ export interface CalendarDataResponse {
 		name: string;
 		slug: string;
 	}[];
+	empty_fallback?: CalendarEmptyFallback;
+}
+
+/**
+ * Empty-state fallback (#4307). Present when the requested query returned
+ * zero events; `pagination` / `counter` still describe the requested query.
+ */
+export interface CalendarEmptyFallback {
+	shown: boolean;
+	/** Events or items shown by the fallback. */
+	count: number;
+	/** Consumer fallback HTML, sanitized server-side with wp_kses_post(). */
+	html: string;
+	/** Wider-scope results when the scope ladder found events. */
+	ladder: {
+		requested_scope: string;
+		scope: string;
+		header: string;
+		action_label: string;
+		events: CalendarEventItem[];
+		grouping: CalendarGrouping;
+	} | null;
 }
 
 export interface FilterResponse {

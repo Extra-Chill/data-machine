@@ -29,6 +29,7 @@ use DataMachineEvents\Api\Serializers\CalendarOccurrence;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Display\DisplayVars;
 use DataMachineEvents\Blocks\Calendar\Query\CalendarRequest;
+use DataMachineEvents\Blocks\Calendar\Query\EmptyStateFallback;
 use DataMachineEvents\Blocks\Calendar\Taxonomy\Badges;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Utilities\EventSourceUrl;
@@ -58,8 +59,9 @@ class Calendar {
 	 * v8 (#4073): original listing attribution in `event.source`.
 	 * v9 (#4190): `search` block with zero-result `fallback`, `notice`, and `prelude`.
 	 * v10 (#4188): exact matched terms and ranking for the flat event list.
+	 * v11 (#4307): `empty_fallback` block (scope ladder + consumer filter).
 	 */
-	const DATA_SCHEMA_VERSION = 10;
+	const DATA_SCHEMA_VERSION = 11;
 
 	/**
 	 * Calendar endpoint implementation
@@ -105,7 +107,8 @@ class Calendar {
 		$abilities = new CalendarAbilities();
 		$result    = $abilities->executeGetCalendarPage( $envelope );
 
-		$response_body = $this->build_data_response( $result, $calendar_request );
+		$response_body                   = $this->build_data_response( $result, $calendar_request );
+		$response_body['empty_fallback'] = $this->build_empty_fallback( $abilities, $envelope, $result, $calendar_request );
 
 		if ( ! $bypass_cache ) {
 			CalendarCache::set_full_response(
@@ -116,6 +119,48 @@ class Calendar {
 		}
 
 		return rest_ensure_response( $response_body );
+	}
+
+	/**
+	 * Resolve the empty-state fallback for the REST envelope (#4307).
+	 *
+	 * Re-runs wider scopes through the same ability path and serializes the
+	 * winning window with the same data serializer as the main response.
+	 *
+	 * @param CalendarAbilities $abilities Ability instance.
+	 * @param array             $envelope  Requested ability args.
+	 * @param array             $result    Requested ability result.
+	 * @param CalendarRequest   $req       Sanitized request.
+	 * @return array<string,mixed>
+	 */
+	private function build_empty_fallback( CalendarAbilities $abilities, array $envelope, array $result, CalendarRequest $req ): array {
+		$archive_context = array(
+			'taxonomy'  => $req->archiveTaxonomy(),
+			'term_id'   => $req->archiveTermId(),
+			'term_name' => '',
+		);
+		if ( '' !== $archive_context['taxonomy'] && $archive_context['term_id'] > 0 ) {
+			$term = get_term( $archive_context['term_id'], $archive_context['taxonomy'] );
+			if ( $term instanceof \WP_Term ) {
+				$archive_context['term_name'] = $term->name;
+			}
+		}
+
+		$fallback = EmptyStateFallback::resolve(
+			$envelope,
+			(int) ( $result['total_event_count'] ?? 0 ),
+			static function ( array $args ) use ( $abilities ): array {
+				return $abilities->executeGetCalendarPage( $args );
+			},
+			$archive_context
+		);
+
+		if ( is_array( $fallback['result'] ) ) {
+			$wider = $this->build_data_response( $fallback['result'], $req );
+			return EmptyStateFallback::to_response( $fallback, $wider['events'], $wider['grouping'] );
+		}
+
+		return EmptyStateFallback::to_response( $fallback );
 	}
 
 	/**
