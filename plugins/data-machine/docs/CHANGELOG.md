@@ -2,6 +2,15 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.231.0] - 2026-12-06
+
+### Added
+- fire datamachine_queued_email_result with caller correlation for queued email
+
+### Fixed
+- settle in-flight action on deadline exit and gate claims by time budget
+- reconcile children when stuck-job recovery terminalizes a parent
+
 ## [0.230.4] - 2026-12-06
 
 ### Fixed
