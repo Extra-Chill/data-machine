@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.110.6] - 2026-12-06
+
+### Fixed
+- render date-only events without a midnight time
+
 ## [0.110.5] - 2026-12-05
 
 ### Fixed
