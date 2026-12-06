@@ -33,7 +33,12 @@ export interface CalendarQueryChangedDetail {
 		past: boolean;
 	};
 	archive: Pick< ArchiveContext, 'taxonomy' | 'term_id' > | null;
+	/** Count for the requested query; stays 0 when a fallback is shown. */
 	result_count: number;
+	/** True when the scope ladder or a consumer filter rendered fallback content. */
+	fallback_shown: boolean;
+	/** Events or items shown by the fallback (0 when none). */
+	fallback_count: number;
 }
 
 export interface CalendarRequestOptions {
@@ -63,7 +68,12 @@ export function emitInitialQuery( calendar: HTMLElement ): void {
 	if ( snapshot ) {
 		const detail: Omit< CalendarQueryChangedDetail, 'trigger' > =
 			JSON.parse( snapshot );
-		dispatchQueryChanged( calendar, { trigger: 'initial', ...detail } );
+		dispatchQueryChanged( calendar, {
+			trigger: 'initial',
+			...detail,
+			fallback_shown: Boolean( detail.fallback_shown ),
+			fallback_count: Number( detail.fallback_count ) || 0,
+		} );
 	}
 }
 
@@ -117,5 +127,9 @@ export function emitQueryChanged(
 			data.counter?.total_count ??
 			data.pagination?.total_items ??
 			data.events.length,
+		fallback_shown: Boolean( data.empty_fallback?.shown ),
+		fallback_count: data.empty_fallback?.shown
+			? data.empty_fallback.count
+			: 0,
 	} );
 }

@@ -1575,6 +1575,17 @@
     margin: 0;
 }
 
+/* Empty-state fallbacks (#4307) */
+.data-machine-events-no-events .data-machine-events-empty-fallback {
+    margin: 1rem 0;
+    font-style: normal;
+}
+
+.data-machine-events-scope-fallback .data-machine-events-fallback-header {
+    font-style: normal;
+    margin-bottom: 1rem;
+}
+
 /* Search fallback notice and consumer prelude */
 .data-machine-events-search-notice,
 .data-machine-events-search-prelude {

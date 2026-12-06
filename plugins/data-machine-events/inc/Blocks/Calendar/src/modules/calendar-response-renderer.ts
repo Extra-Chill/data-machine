@@ -44,25 +44,7 @@ export function renderCalendarResponse(
 		fragment.append( renderDateGroup( date, occurrences, events ) );
 	}
 	if ( ! fragment.hasChildNodes() ) {
-		const empty = document.createElement( 'div' );
-		empty.className = 'data-machine-events-no-events';
-		const message = document.createElement( 'p' );
-		message.textContent = __( 'No events found.', 'data-machine-events' );
-		const action = document.createElement( 'p' );
-		const today = document.createElement( 'button' );
-		today.type = 'button';
-		today.className = 'data-machine-events-no-events-today-link';
-		today.textContent = __(
-			'Show events from Today',
-			'data-machine-events'
-		);
-		action.append( today );
-		empty.append( message );
-		if ( prelude ) {
-			empty.append( prelude );
-		}
-		empty.append( action );
-		fragment.append( empty );
+		fragment.append( ...renderEmptyState( data, prelude ) );
 	} else {
 		if ( prelude ) {
 			fragment.prepend( prelude );
@@ -113,6 +95,82 @@ export function renderCalendarResponse(
 		}
 		initLoadMore( calendar, data.pagination );
 	}
+}
+
+/**
+ * Empty state for a zero-result requested query (#4307): a scope-ladder
+ * fallback with a widen action, consumer fallback HTML, or the plain notice.
+ * @param data
+ * @param prelude
+ */
+function renderEmptyState(
+	data: CalendarDataResponse,
+	prelude: HTMLElement | null
+): HTMLElement[] {
+	const fallback = data.empty_fallback;
+	const empty = document.createElement( 'div' );
+	empty.className = 'data-machine-events-no-events';
+	const action = document.createElement( 'p' );
+
+	if ( fallback?.shown && fallback.ladder ) {
+		const ladder = fallback.ladder;
+		empty.classList.add( 'data-machine-events-scope-fallback' );
+		empty.dataset.fallbackScope = ladder.scope;
+		const header = document.createElement( 'p' );
+		header.className = 'data-machine-events-fallback-header';
+		header.textContent = ladder.header;
+		const widen = document.createElement( 'button' );
+		widen.type = 'button';
+		widen.className = 'data-machine-events-fallback-widen';
+		widen.dataset.scope = ladder.scope;
+		widen.textContent = ladder.action_label;
+		action.append( widen );
+		empty.append( header );
+		if ( prelude ) {
+			empty.append( prelude );
+		}
+		empty.append( action );
+
+		const results = document.createElement( 'div' );
+		results.className = 'data-machine-events-fallback-results';
+		const events = new Map(
+			ladder.events.map( ( event ) => [ event.id, event ] )
+		);
+		for ( const date of ladder.grouping.ordered_dates ) {
+			const occurrences = ladder.grouping.by_date[ date ];
+			if ( ! occurrences?.length ) {
+				continue;
+			}
+			const gap = ladder.grouping.gaps[ date ];
+			if ( gap >= 2 ) {
+				results.append( renderGapSeparator( gap ) );
+			}
+			results.append( renderDateGroup( date, occurrences, events ) );
+		}
+		return [ empty, results ];
+	}
+
+	const message = document.createElement( 'p' );
+	message.textContent = __( 'No events found.', 'data-machine-events' );
+	const today = document.createElement( 'button' );
+	today.type = 'button';
+	today.className = 'data-machine-events-no-events-today-link';
+	today.textContent = __( 'Show events from Today', 'data-machine-events' );
+	action.append( today );
+	empty.append( message );
+	if ( prelude ) {
+		empty.append( prelude );
+	}
+	if ( fallback?.shown && fallback.html ) {
+		// Sanitized server-side with wp_kses_post(), matching the PHP render path.
+		empty.classList.add( 'data-machine-events-has-empty-fallback' );
+		const custom = document.createElement( 'div' );
+		custom.className = 'data-machine-events-empty-fallback';
+		custom.innerHTML = fallback.html;
+		empty.append( custom );
+	}
+	empty.append( action );
+	return [ empty ];
 }
 
 function renderSearchNotice( notice: string ): HTMLElement | null {
