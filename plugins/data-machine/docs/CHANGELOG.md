@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.233.0] - 2026-12-07
+
+### Added
+- core web search ability with provider seam (Exa default)
+
 ## [0.232.1] - 2026-12-06
 
 ### Fixed
