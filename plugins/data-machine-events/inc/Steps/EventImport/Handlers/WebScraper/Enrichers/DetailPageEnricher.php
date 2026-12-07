@@ -21,6 +21,7 @@
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers;
 
 use DataMachine\Core\ExecutionContext;
+use DataMachineEvents\Core\Fetch\ProbeLimits;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers\Sources\JsonLdEventSource;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers\Sources\SourceInterface;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers\Sources\TimeTextSource;
@@ -112,9 +113,20 @@ class DetailPageEnricher implements EnricherInterface {
 	 *
 	 * Called by UniversalWebScraper at the start of each fetch cycle so
 	 * the cap spans all pages and extractors within one run.
+	 *
+	 * @param int|null $max_follows Optional per-run cap (probe limits); null keeps MAX_FOLLOWS_PER_RUN.
 	 */
-	public function resetBudget(): void {
-		$this->remaining_follows = self::MAX_FOLLOWS_PER_RUN;
+	public function resetBudget( ?int $max_follows = null ): void {
+		$this->remaining_follows = null === $max_follows
+			? self::MAX_FOLLOWS_PER_RUN
+			: max( 0, min( self::MAX_FOLLOWS_PER_RUN, $max_follows ) );
+	}
+
+	/**
+	 * Whether another follow is allowed (budget left and probe deadline not passed).
+	 */
+	private function canFollow(): bool {
+		return $this->remaining_follows > 0 && ! ProbeLimits::deadlinePassed();
 	}
 
 	/**
@@ -122,7 +134,7 @@ class DetailPageEnricher implements EnricherInterface {
 	 * No ticket fallback or retries: a teaser follows at most one URL.
 	 */
 	public function fetchSectionDetail( string $url, ExecutionContext $context ): ?string {
-		if ( $this->remaining_follows <= 0 ) {
+		if ( ! $this->canFollow() ) {
 			return null;
 		}
 		--$this->remaining_follows;
@@ -173,7 +185,7 @@ class DetailPageEnricher implements EnricherInterface {
 		$skipped  = 0;
 
 		foreach ( $events as $index => $event ) {
-			if ( $this->remaining_follows <= 0 || ! $this->needsFields( $event, $active_fields ) ) {
+			if ( ! $this->canFollow() || ! $this->needsFields( $event, $active_fields ) ) {
 				++$skipped;
 				continue;
 			}
@@ -215,7 +227,7 @@ class DetailPageEnricher implements EnricherInterface {
 		$filled_total = array();
 
 		foreach ( $this->candidateUrls( $event, $listing_url ) as $url ) {
-			if ( $this->remaining_follows <= 0 || $this->hasAllFields( $event, $fields ) ) {
+			if ( ! $this->canFollow() || $this->hasAllFields( $event, $fields ) ) {
 				break;
 			}
 

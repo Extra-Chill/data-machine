@@ -14,6 +14,7 @@ namespace DataMachineEvents\Tests\Unit;
 use DataMachineEvents\Core\Fetch\ChallengeDetector;
 use DataMachineEvents\Core\Fetch\ChromiumRenderer;
 use DataMachineEvents\Core\Fetch\HeadlessRenderer;
+use DataMachineEvents\Core\Fetch\ProbeLimits;
 use DataMachineEvents\Core\Fetch\TieredFetcher;
 use WP_UnitTestCase;
 
@@ -282,6 +283,70 @@ class TieredFetcherTest extends WP_UnitTestCase {
 
 		$this->assertCount( 1, $slept );
 		$this->assertEqualsWithDelta( 2.0, $slept[0], 0.001 );
+	}
+
+	public function test_passed_probe_deadline_skips_pacing_sleep(): void {
+		$this->fake_http( fn () => self::response( '<p>ok</p>' ) );
+		$slept   = array();
+		$fetcher = $this->fetcher(
+			array( 'host_min_interval' => 2 ),
+			null,
+			function ( float $seconds ) use ( &$slept ): void {
+				$slept[] = $seconds;
+			},
+			static fn (): float => 1000.0
+		);
+
+		ProbeLimits::run(
+			array( 'deadline' => 999.0 ),
+			static function () use ( $fetcher ): void {
+				$fetcher->fetch( 'https://probe-polite.example/a' );
+				$fetcher->fetch( 'https://probe-polite.example/b' );
+			}
+		);
+
+		$this->assertSame( array(), $slept, 'No pacing sleep once the probe deadline has passed.' );
+	}
+
+	public function test_probe_deadline_clamps_pacing_sleep(): void {
+		$this->fake_http( fn () => self::response( '<p>ok</p>' ) );
+		$slept   = array();
+		$fetcher = $this->fetcher(
+			array( 'host_min_interval' => 2 ),
+			null,
+			function ( float $seconds ) use ( &$slept ): void {
+				$slept[] = $seconds;
+			},
+			static fn (): float => 2000.0
+		);
+
+		ProbeLimits::run(
+			array( 'deadline' => 2000.5 ),
+			static function () use ( $fetcher ): void {
+				$fetcher->fetch( 'https://probe-clamp.example/a' );
+				$fetcher->fetch( 'https://probe-clamp.example/b' );
+			}
+		);
+
+		$this->assertCount( 1, $slept );
+		$this->assertEqualsWithDelta( 0.5, $slept[0], 0.001 );
+	}
+
+	public function test_passed_probe_deadline_stops_tier_escalation(): void {
+		$this->fake_http( fn () => self::response( 'Forbidden', 403 ) );
+		$fetcher = $this->fetcher( array( 'headless_enabled' => false ), null, null, static fn (): float => 3000.0 );
+
+		$result = ProbeLimits::run(
+			array( 'deadline' => 2999.0 ),
+			static fn () => $fetcher->fetch( 'https://probe-escalate.example/' )
+		);
+
+		$this->assertFalse( $result['success'] );
+		$this->assertCount( 1, $this->requests, 'Only the first tier runs after the deadline.' );
+
+		// Outside a probe scope the header tiers still retry each other.
+		$fetcher->fetch( 'https://probe-escalate-default.example/' );
+		$this->assertCount( 3, $this->requests );
 	}
 
 	public function test_challenge_detector_ignores_normal_cloudflare_pages(): void {

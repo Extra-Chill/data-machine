@@ -7,6 +7,7 @@
 
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 
+use DataMachineEvents\Core\Fetch\ProbeLimits;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers\DetailPageFetcher;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\JsonLdExtractor;
 
@@ -21,8 +22,21 @@ class LinkedEventPages {
 	/** @var array<string, bool> URLs attempted during this fetch cycle. */
 	private array $visited = array();
 
-	public function resetBudget(): void {
-		$this->visited = array();
+	/**
+	 * Fetch budget for the current fetch cycle.
+	 *
+	 * @var int
+	 */
+	private int $max_fetches = self::MAX_FETCHES;
+
+	/**
+	 * Start a new fetch cycle.
+	 *
+	 * @param int|null $max_fetches Optional per-run cap (probe limits); null keeps MAX_FETCHES.
+	 */
+	public function resetBudget( ?int $max_fetches = null ): void {
+		$this->visited     = array();
+		$this->max_fetches = null === $max_fetches ? self::MAX_FETCHES : max( 0, min( self::MAX_FETCHES, $max_fetches ) );
 	}
 
 	/**
@@ -35,7 +49,7 @@ class LinkedEventPages {
 		$extractor = new JsonLdExtractor();
 
 		foreach ( $this->candidates( $html, $source_url ) as $url ) {
-			if ( count( $this->visited ) >= self::MAX_FETCHES ) {
+			if ( count( $this->visited ) >= $this->max_fetches || ProbeLimits::deadlinePassed() ) {
 				break;
 			}
 			if ( isset( $this->visited[ $url ] ) ) {

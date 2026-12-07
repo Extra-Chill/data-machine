@@ -34,12 +34,18 @@
  * ability requests the maximum bounds by default and surfaces a truncation
  * diagnostic whenever packets were capped or omitted.
  *
+ * Issue #4345: qualification probes can bound the run with optional
+ * `max_pages`, `max_detail_follows` and `deadline` inputs. They are applied
+ * as a ProbeLimits scope around the single test-handler execution; absent
+ * inputs leave the production fetch cycle unchanged.
+ *
  * @package DataMachineEvents\Abilities
  */
 
 namespace DataMachineEvents\Abilities;
 
 use DataMachine\Abilities\PermissionHelper;
+use DataMachineEvents\Core\Fetch\ProbeLimits;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -84,12 +90,12 @@ class EventScraperTest {
 							'required'             => array( 'target_url' ),
 							'additionalProperties' => false,
 							'properties'           => array(
-								'target_url'     => array(
+								'target_url'         => array(
 									'type'        => 'string',
 									'format'      => 'uri',
 									'description' => 'Target URL to test. Overrides handler_config.source_url.',
 								),
-								'handler_config' => array(
+								'handler_config'     => array(
 									'type'                 => 'object',
 									'description'          => 'Optional persisted universal web scraper config to apply during source extraction.',
 									'additionalProperties' => false,
@@ -113,25 +119,40 @@ class EventScraperTest {
 										'max_items'        => array( 'type' => array( 'integer', 'string' ) ),
 									),
 								),
-								'output_mode'    => array(
+								'output_mode'        => array(
 									'type'        => 'string',
 									'enum'        => array( 'compact', 'raw' ),
 									'default'     => 'compact',
 									'description' => 'Compact (default) returns the event diagnostics. Raw additionally returns raw_events, the test-handler packet envelopes, and the packet omission count from the same single handler execution.',
 								),
-								'limit'          => array(
+								'limit'              => array(
 									'type'        => 'integer',
 									'minimum'     => 0,
 									'maximum'     => self::MAX_PACKET_LIMIT,
 									'default'     => self::MAX_PACKET_LIMIT,
 									'description' => 'Maximum packets materialized and returned, forwarded to datamachine/test-handler raw mode (1-100). Defaults to 100 so diagnostics do not undercount; 0 also means the default.',
 								),
-								'byte_limit'     => array(
+								'byte_limit'         => array(
 									'type'        => 'integer',
 									'minimum'     => self::MIN_BYTE_LIMIT,
 									'maximum'     => self::MAX_BYTE_LIMIT,
 									'default'     => self::MAX_BYTE_LIMIT,
 									'description' => 'Maximum serialized bytes for the delegated raw test-handler response (4096-5242880, default 5242880). Whole packets are omitted rather than partially truncated.',
+								),
+								'max_pages'          => array(
+									'type'        => 'integer',
+									'minimum'     => 1,
+									'description' => 'Probe limit: maximum listing pages the scraper paginates through for this run. Omit for the production default.',
+								),
+								'max_detail_follows' => array(
+									'type'        => 'integer',
+									'minimum'     => 0,
+									'description' => 'Probe limit: maximum detail/linked event pages followed for this run. 0 disables detail enrichment. Omit for the production default.',
+								),
+								'deadline'           => array(
+									'type'        => 'number',
+									'minimum'     => 0,
+									'description' => 'Probe limit: absolute unix timestamp. Once passed, pagination, detail follows and fetch pacing sleeps stop and the events accumulated so far are returned.',
 								),
 							),
 						),
@@ -380,7 +401,7 @@ class EventScraperTest {
 			: null;
 
 		$options = array();
-		foreach ( array( 'output_mode', 'limit', 'byte_limit' ) as $option ) {
+		foreach ( array( 'output_mode', 'limit', 'byte_limit', 'max_pages', 'max_detail_follows', 'deadline' ) as $option ) {
 			if ( array_key_exists( $option, $input ) ) {
 				$options[ $option ] = $input[ $option ];
 			}
@@ -398,12 +419,14 @@ class EventScraperTest {
 	 *
 	 * @param string     $target_url     Target URL.
 	 * @param array|null $handler_config Optional persisted handler config.
-	 * @param array      $options        Optional output_mode (compact|raw), limit, byte_limit.
+	 * @param array      $options        Optional output_mode (compact|raw), limit, byte_limit,
+	 *                                   and probe limits max_pages, max_detail_follows, deadline.
 	 * @return array|\WP_Error
 	 */
 	public function test( string $target_url, ?array $handler_config = null, array $options = array() ): array|\WP_Error {
 		$output_mode = 'raw' === ( $options['output_mode'] ?? 'compact' ) ? 'raw' : 'compact';
 		$limits      = self::normalizeLimits( $options );
+		$probe       = ProbeLimits::normalize( $options );
 
 		$logs         = array();
 		$log_listener = static function ( string $level, string $message, array $context = array() ) use ( &$logs ): void {
@@ -428,7 +451,9 @@ class EventScraperTest {
 		}
 
 		try {
-			$response = $this->runTestHandler( $config, $limits );
+			$response = ProbeLimits::isEmpty( $probe )
+				? $this->runTestHandler( $config, $limits )
+				: ProbeLimits::run( $probe, fn() => $this->runTestHandler( $config, $limits ) );
 		} finally {
 			remove_action( 'datamachine_log', $log_listener, 10 );
 		}
