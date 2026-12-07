@@ -172,7 +172,7 @@ class WebSearchAbilities {
 		 *
 		 * @since 0.233.0
 		 *
-		 * @param WebSearchProvider[] $providers Providers keyed by id.
+		 * @param array<mixed> $providers WebSearchProvider instances keyed by id. Other values are ignored.
 		 */
 		$filtered = apply_filters( self::PROVIDER_FILTER, array( $default->get_id() => $default ) );
 
@@ -210,9 +210,10 @@ class WebSearchAbilities {
 
 		if ( '' !== $requested ) {
 			if ( ! isset( $providers[ $requested ] ) ) {
+				$available = empty( $providers ) ? 'none' : implode( ', ', array_keys( $providers ) );
 				return new \WP_Error(
 					'web_search_unknown_provider',
-					sprintf( 'Unknown web search provider "%s". Available providers: %s.', $requested, implode( ', ', array_keys( $providers ) ) ?: 'none' ),
+					sprintf( 'Unknown web search provider "%s". Available providers: %s.', $requested, $available ),
 					array( 'status' => 400 )
 				);
 			}
@@ -264,10 +265,6 @@ class WebSearchAbilities {
 		if ( is_wp_error( $rows ) ) {
 			return $rows;
 		}
-		if ( ! is_array( $rows ) ) {
-			return new \WP_Error( 'web_search_failed', sprintf( '%s returned an unreadable response.', $provider->get_label() ), array( 'status' => 502 ) );
-		}
-
 		$results = array();
 		foreach ( $rows as $row ) {
 			$row    = (array) $row;
