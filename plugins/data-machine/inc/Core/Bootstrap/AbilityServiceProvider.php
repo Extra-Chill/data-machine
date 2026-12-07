@@ -98,6 +98,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\StepTypeAbilities();
 		new \DataMachine\Abilities\LocalSearchAbilities();
 		new \DataMachine\Abilities\WebFetchAbilities();
+		new \DataMachine\Abilities\WebSearchAbilities();
 		new \DataMachine\Abilities\SourceAggregateAbility();
 		new \DataMachine\Abilities\SourceInventoryAbility();
 		new \DataMachine\Abilities\SystemAbilities();
