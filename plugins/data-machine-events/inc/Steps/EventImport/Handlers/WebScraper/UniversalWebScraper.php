@@ -13,6 +13,8 @@
  * 5. Firebase Realtime Database (firebaseio.com)
  * 6. ICS Feed (direct .ics files, Tockify, Google Calendar exports)
  * 7. Embedded Calendar (Google Calendar iframe → ICS feed)
+ *    (after the chain finds nothing: advertised <link rel="alternate"
+ *    type="text/calendar"> feed → ICS, see AdvertisedCalendarFeed)
  * 7b. PatronManager / Salesforce PatronTicket (ticket page remoting → fetchEvents)
  * 8. Squarespace context (Static.SQUARESPACE_CONTEXT)
  * 9. Craftpeak/Arryved (craft brewery CMS with Label theme)
@@ -458,6 +460,17 @@ class UniversalWebScraper extends EventImportHandler {
 				$context
 			);
 
+			// Client-rendered listing pages (e.g. City Winery's vivenu widget)
+			// can still advertise an iCal feed via <link rel="alternate"
+			// type="text/calendar">. Matching extractors already ran above, so
+			// they keep precedence; the feed is only followed when they found nothing.
+			if ( null === $structured_result && 1 === $current_page && ! $is_canva ) {
+				$feed_result = $this->tryAdvertisedCalendarFeed( $html_content, $current_url, $config, $context );
+				if ( null !== $feed_result ) {
+					return $feed_result;
+				}
+			}
+
 			// Structured extractors containing only past/filtered events return null.
 			// Before AI fallbacks, look for Event JSON-LD on linked detail pages.
 			// Decoded Canva Sites skip this: their links are mostly off-site ticket
@@ -586,6 +599,63 @@ class UniversalWebScraper extends EventImportHandler {
 		}
 
 		return array();
+	}
+
+	/**
+	 * Follow an iCal feed advertised by the page and run it through the ICS path.
+	 *
+	 * @param string           $html_content Listing page HTML.
+	 * @param string           $page_url     Listing page URL.
+	 * @param array            $config       Handler config.
+	 * @param ExecutionContext $context      Execution context.
+	 * @return array|null Structured result, or null when no usable feed was found.
+	 */
+	private function tryAdvertisedCalendarFeed(
+		string $html_content,
+		string $page_url,
+		array $config,
+		ExecutionContext $context
+	): ?array {
+		$feed_url = AdvertisedCalendarFeed::discover( $html_content, $page_url );
+		if ( null === $feed_url || $feed_url === $page_url ) {
+			return null;
+		}
+
+		$context->log(
+			'info',
+			'Universal Web Scraper: Following advertised iCal feed',
+			array(
+				'source_url' => $page_url,
+				'feed_url'   => $feed_url,
+			)
+		);
+
+		try {
+			$feed_content = $this->fetch_html( $feed_url, $context );
+		} catch ( \RuntimeException $e ) {
+			// The listing page itself loaded; keep the existing fallbacks.
+			$context->log(
+				'warning',
+				'Universal Web Scraper: Advertised iCal feed fetch failed',
+				array(
+					'source_url' => $page_url,
+					'feed_url'   => $feed_url,
+					'error'      => $e->getMessage(),
+				)
+			);
+			return null;
+		}
+
+		if ( '' === $feed_content ) {
+			return null;
+		}
+
+		$ics = new IcsExtractor();
+		if ( ! $ics->canExtract( $feed_content ) ) {
+			return null;
+		}
+
+		return $this->tryStructuredDataExtraction( $feed_content, $feed_url, $config, $context, false );
 	}
 
 	/**

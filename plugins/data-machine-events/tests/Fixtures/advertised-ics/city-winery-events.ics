@@ -1,0 +1,21 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//City Winery//Events Feed//EN
+X-WR-CALNAME:City Winery Pittsburgh Events
+BEGIN:VEVENT
+UID:cw-pgh-fixture-1@citywinery.com
+DTSTART:20990501T233000Z
+DTEND:20990502T013000Z
+SUMMARY:Fixture Songwriter Night
+LOCATION:City Winery Pittsburgh
+URL:https://citywinery.com/pittsburgh/events/fixture-songwriter-night
+END:VEVENT
+BEGIN:VEVENT
+UID:cw-pgh-fixture-2@citywinery.com
+DTSTART:20990502T233000Z
+DTEND:20990503T013000Z
+SUMMARY:Fixture Jazz Trio
+LOCATION:City Winery Pittsburgh
+URL:https://citywinery.com/pittsburgh/events/fixture-jazz-trio
+END:VEVENT
+END:VCALENDAR

@@ -35,6 +35,8 @@ The handler registers extraction layers (specialized extractors + HTML fallback)
 21. **Schema.org Microdata** (`MicrodataExtractor`): Parses itemtype/itemprop markup
 22. **HTML section extraction** (fallback): Uses XPath selector rules to extract one candidate section at a time for downstream processing. Includes high-confidence selectors for `brownbearsw.com` (Sahara Lounge).
 
+**Advertised iCal feed** (`AdvertisedCalendarFeed`): When no extractor yields events on the first listing page, the handler looks for `<link rel="alternate" type="text/calendar" href="...">` (e.g. City Winery's client-rendered Shopify pages). The href is resolved against the page URL, unsafe characters such as raw spaces are percent-encoded, and the feed is parsed by `IcsExtractor` (extraction method `ics_feed`). Extractors that match the page keep precedence: the feed is tried after them and before the linked-page, HTML-section, and vision fallbacks.
+
 ### Page Venue Extraction
 
 The handler includes a `PageVenueExtractor` (@since v0.8.18) that provides multi-layered venue metadata parsing from site headers and footers. This is particularly useful when event listings are sparse but the parent site contains rich venue information.
