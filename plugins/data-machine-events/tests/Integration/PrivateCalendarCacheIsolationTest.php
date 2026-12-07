@@ -12,6 +12,7 @@
 namespace DataMachineEvents\Tests\Integration;
 
 use DataMachineEvents\Abilities\CalendarAbilities;
+use DataMachineEvents\Api\Controllers\EventIcs;
 use DataMachineEvents\Abilities\EventDateQueryAbilities;
 use DataMachineEvents\Abilities\EventUpsertAbilities;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
@@ -135,6 +136,9 @@ class PrivateCalendarCacheIsolationTest extends WP_UnitTestCase {
 		);
 		$this->assertSame( 1, $ability->executeQueryEvents( array( 'fields' => 'count' ) + $window )['total'] );
 		$this->assertSame( 2, $ability->executeQueryEvents( array( 'fields' => 'count', 'status' => array( 'publish', 'private' ) ) + $window )['total'] );
+
+		$this->assertSame( 'private, no-store', EventIcs::cache_control( get_post( $private_id ) ) );
+		$this->assertSame( 'public, max-age=300', EventIcs::cache_control( get_post( $public_id ) ) );
 
 		$this->assertSame( array( 'publish', 'private' ), EventVisibility::indexed_statuses( array( 'private', 'publish' ) ) );
 		$this->assertNull( EventVisibility::indexed_statuses( 'draft' ) );
