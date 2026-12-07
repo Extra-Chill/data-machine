@@ -21,6 +21,11 @@
  */
 
 namespace DataMachineEvents\Core {
+	class PrivateCalendar {
+		public static function current_user_can_view(): bool {
+			return true;
+		}
+	}
 	class Event_Post_Type {
 		public static function venue_display_name( $post_id, $venue ) {
 			return $venue;

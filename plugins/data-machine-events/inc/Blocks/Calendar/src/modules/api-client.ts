@@ -206,6 +206,25 @@ export async function fetchCalendarEvents(
 	}
 }
 
+/**
+ * Headers for calendar REST requests.
+ *
+ * Private calendars render `data-rest-nonce` on the calendar root so the
+ * reader's cookie auth reaches the private-only endpoints. Public calendars
+ * render none and send none (a stale nonce on a cached page would 403).
+ *
+ * @param headers Base headers.
+ * @return Headers with X-WP-Nonce added on private calendars.
+ */
+export function calendarRestHeaders(
+	headers: Record< string, string >
+): Record< string, string > {
+	const nonce =
+		document.querySelector< HTMLElement >( '[data-rest-nonce]' )?.dataset
+			.restNonce ?? '';
+	return nonce ? { ...headers, 'X-WP-Nonce': nonce } : headers;
+}
+
 export async function requestCalendarData(
 	params: URLSearchParams,
 	signal?: AbortSignal
@@ -217,10 +236,10 @@ export async function requestCalendarData(
 		`/wp-json/datamachine/v1/events/calendar?${ query.toString() }`,
 		{
 			signal,
-			headers: {
+			headers: calendarRestHeaders( {
 				Accept: 'application/json',
 				'X-Requested-With': 'XMLHttpRequest',
-			},
+			} ),
 		}
 	);
 	if ( ! response.ok ) {
@@ -306,14 +325,14 @@ export async function fetchFilters(
 	const response = await fetch( apiUrl, {
 		method: 'GET',
 		signal,
-		headers: {
+		headers: calendarRestHeaders( {
 			'Content-Type': 'application/json',
 			Accept: 'application/json',
 			// See note on the calendar fetch above. Identifies this
 			// call as an XHR so the BrowserNavigationGuard does not
 			// redirect / 404 it. Issue #297.
 			'X-Requested-With': 'XMLHttpRequest',
-		},
+		} ),
 	} );
 
 	if ( ! response.ok ) {

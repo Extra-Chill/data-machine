@@ -24,6 +24,11 @@ if ( wp_is_json_request() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
 	return '';
 }
 
+// A private calendar shows nothing to visitors who cannot read private events.
+if ( ! \DataMachineEvents\Core\PrivateCalendar::current_user_can_view() ) {
+	return '';
+}
+
 $show_search = $attributes['showSearch'] ?? true;
 
 // Resolve archive term context first so the value object can pick it up.
@@ -283,6 +288,12 @@ $wrapper_attributes = get_block_wrapper_attributes(
 );
 
 $display_mode_attr = sprintf( ' data-display-mode="%s"', esc_attr( $display_mode ) );
+// A private calendar's REST endpoints need the reader's cookie auth on
+// client-side navigation. Public calendars send no nonce, so cached pages
+// never carry a stale one.
+if ( \DataMachineEvents\Core\PrivateCalendar::is_enabled() ) {
+	$display_mode_attr .= sprintf( ' data-rest-nonce="%s"', esc_attr( wp_create_nonce( 'wp_rest' ) ) );
+}
 
 // Hydration can report the initial query without duplicating the server request.
 $initial_query = array(

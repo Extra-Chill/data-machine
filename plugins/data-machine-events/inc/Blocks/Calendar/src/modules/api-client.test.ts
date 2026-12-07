@@ -1,7 +1,7 @@
 /**
  * Internal dependencies
  */
-import { fetchCalendarEvents } from './api-client';
+import { calendarRestHeaders, fetchCalendarEvents } from './api-client';
 
 function calendarMarkup(): HTMLElement {
 	const calendar = document.createElement( 'div' );
@@ -73,5 +73,26 @@ describe( 'calendar response lifecycle', () => {
 			calendar.querySelector( '.data-machine-events-content' )!
 				.textContent
 		).toBe( 'current' );
+	} );
+} );
+
+describe( 'calendar REST auth headers', () => {
+	afterEach( () => {
+		document.body.innerHTML = '';
+	} );
+
+	it( 'sends no nonce on a public calendar', () => {
+		document.body.innerHTML = '<div class="data-machine-events-calendar"></div>';
+		expect( calendarRestHeaders( { Accept: 'application/json' } ) ).toEqual(
+			{ Accept: 'application/json' }
+		);
+	} );
+
+	it( 'sends the rendered nonce on a private calendar', () => {
+		document.body.innerHTML =
+			'<div class="data-machine-events-calendar" data-rest-nonce="abc123"></div>';
+		expect( calendarRestHeaders( { Accept: 'application/json' } ) ).toEqual(
+			{ Accept: 'application/json', 'X-WP-Nonce': 'abc123' }
+		);
 	} );
 } );

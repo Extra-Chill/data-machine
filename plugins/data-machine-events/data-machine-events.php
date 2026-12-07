@@ -209,6 +209,8 @@ class DATAMACHINE_Events {
 		$this->register_post_types();
 		// Record human edits so imports only fill empty fields (#3910).
 		\DataMachineEvents\Core\EventOwnership::register();
+		// Keep rewrite rules and caches in step with the private calendar setting (#4340).
+		\DataMachineEvents\Core\PrivateCalendar::register();
 		// Recompute ticket dedup keys once after the #4264 key change (batched on Action Scheduler).
 		\DataMachineEvents\Core\TicketUrlKeyMigration::register();
 		add_action( 'init', array( $this, 'register_taxonomies' ), 20 );

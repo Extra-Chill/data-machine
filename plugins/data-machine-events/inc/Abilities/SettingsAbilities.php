@@ -31,6 +31,7 @@ class SettingsAbilities {
 		'map_display_type'     => 'osm-standard',
 		'geonames_username'    => '',
 		'next_day_cutoff'      => '05:00',
+		'private_calendar'     => false,
 	);
 
 	private const ALLOWED_MAP_TYPES = array(
@@ -222,6 +223,7 @@ class SettingsAbilities {
 		switch ( $key ) {
 			case 'include_in_archives':
 			case 'include_in_search':
+			case 'private_calendar':
 				if ( is_string( $value ) ) {
 					$value = in_array( strtolower( $value ), array( 'true', '1', 'yes' ), true );
 				}
