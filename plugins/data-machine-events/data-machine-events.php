@@ -211,6 +211,8 @@ class DATAMACHINE_Events {
 		\DataMachineEvents\Core\EventOwnership::register();
 		// Keep rewrite rules and caches in step with the private calendar setting (#4340).
 		\DataMachineEvents\Core\PrivateCalendar::register();
+		// Keep reminder flows in step with event dates, status and deletion (#4322).
+		\DataMachineEvents\Core\EventReminders::register();
 		// Recompute ticket dedup keys once after the #4264 key change (batched on Action Scheduler).
 		\DataMachineEvents\Core\TicketUrlKeyMigration::register();
 		add_action( 'init', array( $this, 'register_taxonomies' ), 20 );
@@ -375,6 +377,7 @@ class DATAMACHINE_Events {
 		new \DataMachineEvents\Abilities\EventHealthAbilities();
 		new \DataMachineEvents\Abilities\EventUpdateAbilities();
 		new \DataMachineEvents\Abilities\EventUpsertAbilities();
+		new \DataMachineEvents\Abilities\EventReminderAbilities();
 		new \DataMachineEvents\Abilities\MoveEventAbilities();
 		new \DataMachineEvents\Abilities\DeleteEventAbilities();
 		new \DataMachineEvents\Abilities\BatchTimeFixAbilities();
