@@ -44,7 +44,8 @@ class EventIcs {
 		}
 
 		$post = get_post( $post_id );
-		if ( ! $post || 'publish' !== $post->post_status ) {
+		// Private events download only for callers who may read them.
+		if ( ! $post || ! ( 'publish' === $post->post_status || ( 'private' === $post->post_status && current_user_can( 'read_post', $post_id ) ) ) ) {
 			return new WP_Error(
 				'event_not_found',
 				__( 'Event not found.', 'data-machine-events' ),

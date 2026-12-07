@@ -361,6 +361,8 @@ class EventDateQueryAbilities {
 			: ( strtoupper( $input['order'] ?? 'ASC' ) === 'DESC' ? 'DESC' : 'ASC' );
 		$status      = $input['status'] ?? 'publish';
 		$meta_query  = is_array( $input['meta_query'] ?? null ) ? $input['meta_query'] : array();
+		// publish/private (or both) can be served from the indexed status column.
+		$indexed_statuses = EventVisibility::indexed_statuses( $status );
 
 		if ( '' !== $date_match && ! DateTimeParser::isValidYmd( $date_match ) ) {
 			return array(
@@ -515,11 +517,11 @@ class EventDateQueryAbilities {
 		}
 		global $wpdb;
 		if ( $window_query_args === $query_args && self::supportsIndexedWindowQuery()
-			&& ! $capture_sql && 'publish' === $status && '' === $search && empty( $meta_query )
+			&& ! $capture_sql && null !== $indexed_statuses && '' === $search && empty( $meta_query )
 			&& '' === $date_match && '' !== $date_start && '' !== $date_end
 			&& in_array( $fields, array( 'ids', 'all' ), true )
 			&& ! $this->hasCustomizedMatchingQuery( $input ) ) {
-			return $this->executeWindowQuery( $query_args, $date_start . ' ' . ( $time_start ? $time_start : '00:00:00' ), $date_end . ' ' . ( $time_end ? $time_end : '23:59:59' ), $fields, $order, $per_page, $page );
+			return $this->executeWindowQuery( $query_args, $date_start . ' ' . ( $time_start ? $time_start : '00:00:00' ), $date_end . ' ' . ( $time_end ? $time_end : '23:59:59' ), $fields, $order, $per_page, $page, $indexed_statuses );
 		}
 
 		// Build the posts_clauses filter for date filtering + ordering.
@@ -590,7 +592,7 @@ class EventDateQueryAbilities {
 			remove_filter( 'posts_clauses', $clauses_filter );
 			remove_filter( 'posts_search', $search_filter, 10 );
 
-			return $this->executeBoundedTaxonomyQuery( $tax_filters, $exclude, $per_page, $page, $fields, $order );
+			return $this->executeBoundedTaxonomyQuery( $tax_filters, $exclude, $per_page, $page, $fields, $order, $indexed_statuses ?? array( 'publish' ) );
 		}
 
 		// Execute query.
@@ -640,11 +642,13 @@ class EventDateQueryAbilities {
 	 * posts the driving table. UNION ALL is safe: the start ranges are disjoint
 	 * and event_dates has one row per post. Sort/page only the resulting slice.
 	 */
-	private function executeWindowQuery( array $args, string $start, string $end, string $fields, string $order, int $per_page, int $page ): array {
+	private function executeWindowQuery( array $args, string $start, string $end, string $fields, string $order, int $per_page, int $page, array $statuses = array( 'publish' ) ): array {
 		global $wpdb;
 
 		$table = EventDatesTable::table_name();
-		$where = $wpdb->prepare( "p.post_type = %s AND p.post_status = 'publish' AND ed.post_status = 'publish'", Event_Post_Type::POST_TYPE );
+		$where = $wpdb->prepare( 'p.post_type = %s', Event_Post_Type::POST_TYPE )
+			. ' AND ' . EventVisibility::status_sql( 'p.post_status', $statuses )
+			. ' AND ' . EventVisibility::status_sql( 'ed.post_status', $statuses );
 		if ( ! empty( $args['post__not_in'] ) ) {
 			$where .= ' AND ed.post_id NOT IN (' . implode( ',', array_map( 'absint', $args['post__not_in'] ) ) . ')';
 		}
@@ -710,7 +714,7 @@ class EventDateQueryAbilities {
 	 */
 	private function canUseBoundedTaxonomyCandidates( array $input, array $tax_filters, string $scope, $status, int $per_page, int $page ): bool {
 		return 'upcoming' === $scope
-			&& 'publish' === $status
+			&& null !== EventVisibility::indexed_statuses( $status )
 			&& $per_page > 0
 			&& 1 === $page
 			&& 1 === count( $tax_filters )
@@ -741,10 +745,11 @@ class EventDateQueryAbilities {
 	 * @param int    $per_page    Page size.
 	 * @param int    $page        Page number.
 	 * @param string $fields      all|ids.
-	 * @param string $order       ASC|DESC.
+	 * @param string   $order       ASC|DESC.
+	 * @param string[] $statuses    Indexed post statuses to serve.
 	 * @return array { posts: array, total: int, post_count: int }
 	 */
-	private function executeBoundedTaxonomyQuery( array $tax_filters, array $exclude, int $per_page, int $page, string $fields, string $order ): array {
+	private function executeBoundedTaxonomyQuery( array $tax_filters, array $exclude, int $per_page, int $page, string $fields, string $order, array $statuses = array( 'publish' ) ): array {
 		global $wpdb;
 
 		$taxonomy         = sanitize_key( (string) array_key_first( $tax_filters ) );
@@ -773,13 +778,14 @@ class EventDateQueryAbilities {
 
 		$now         = current_time( 'mysql' );
 		$valid_count = 0;
+		$status_sql  = EventVisibility::status_sql( 'ed.post_status', $statuses );
 		do {
 			$params = array_merge( $taxonomy_ids, $exclude, array( $now, self::TAXONOMY_CANDIDATE_BATCH, $candidate_offset ) );
 			$sql    = "SELECT ed.post_id
 				FROM {$wpdb->term_relationships} tr FORCE INDEX (term_taxonomy_id)
 				INNER JOIN {$table} ed ON ed.post_id = tr.object_id
 				WHERE tr.term_taxonomy_id IN ({$taxonomy_placeholders}){$exclude_sql}
-					AND ed.post_status = 'publish'
+					AND {$status_sql}
 					AND ed.effective_end >= %s
 				GROUP BY ed.post_id, ed.start_datetime
 				ORDER BY ed.start_datetime {$order}, ed.post_id {$order}
@@ -799,7 +805,7 @@ class EventDateQueryAbilities {
 			$validated = get_posts(
 				array(
 					'post_type'      => Event_Post_Type::POST_TYPE,
-					'post_status'    => 'publish',
+					'post_status'    => $statuses,
 					'post__in'       => $candidate_ids,
 					'posts_per_page' => count( $candidate_ids ),
 					'orderby'        => 'post__in',
@@ -986,7 +992,8 @@ class EventDateQueryAbilities {
 	public function buildMatchingTermCountSql( array $input, array $taxonomies ): string {
 		global $wpdb;
 
-		$input = $this->applyVenueTierConstraint( $input );
+		$input    = $this->applyVenueTierConstraint( $input );
+		$statuses = EventVisibility::indexed_statuses( $input['status'] ?? 'publish' );
 
 		$taxonomies = array_values(
 			array_unique(
@@ -1000,7 +1007,7 @@ class EventDateQueryAbilities {
 			\DataMachine\Core\Database\BaseRepository::is_sqlite()
 			|| true !== $wpdb->is_mysql
 			|| empty( $taxonomies )
-			|| 'publish' !== ( $input['status'] ?? 'publish' )
+			|| null === $statuses
 			|| '' !== ( $input['search'] ?? '' )
 			|| ! empty( $input['geo'] )
 			|| ! empty( $input['exclude'] )
@@ -1012,7 +1019,7 @@ class EventDateQueryAbilities {
 			return '';
 		}
 
-		$where        = array( "ed.post_status = 'publish'" );
+		$where        = array( EventVisibility::status_sql( 'ed.post_status', $statuses ) );
 		$where_values = array();
 		$scope        = $input['scope'] ?? 'upcoming';
 		$now          = current_time( 'mysql' );
@@ -1068,7 +1075,7 @@ class EventDateQueryAbilities {
 		$table                 = EventDatesTable::table_name();
 		$values                = array_merge(
 			$taxonomies,
-			array( Event_Post_Type::POST_TYPE, 'publish' ),
+			array( Event_Post_Type::POST_TYPE ),
 			$where_values
 		);
 		$sql                   = "SELECT count_tt.taxonomy, count_tt.term_id, COUNT(DISTINCT ed.post_id) AS event_count
@@ -1077,8 +1084,8 @@ class EventDateQueryAbilities {
 			INNER JOIN {$wpdb->term_relationships} count_tr ON count_tr.object_id = ed.post_id
 			INNER JOIN {$wpdb->term_taxonomy} count_tt ON count_tt.term_taxonomy_id = count_tr.term_taxonomy_id
 				AND count_tt.taxonomy IN ({$taxonomy_placeholders})
-			WHERE p.post_type = %s AND p.post_status = %s
-				AND " . implode( ' AND ', $where ) . '
+			WHERE p.post_type = %s AND " . EventVisibility::status_sql( 'p.post_status', $statuses ) . '
+				AND ' . implode( ' AND ', $where ) . '
 			GROUP BY count_tt.taxonomy, count_tt.term_id';
 
 		return $wpdb->prepare( $sql, ...$values ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Trusted tables; all values use placeholders.
@@ -1231,12 +1238,13 @@ class EventDateQueryAbilities {
 		global $wpdb;
 
 		$tax_filters = is_array( $input['tax_filters'] ?? null ) ? $input['tax_filters'] : array();
+		$statuses    = EventVisibility::indexed_statuses( $input['status'] ?? 'publish' );
 		if (
 			\DataMachine\Core\Database\BaseRepository::is_sqlite()
 			|| true !== $wpdb->is_mysql
 			|| 1 !== count( $tax_filters )
 			|| empty( reset( $tax_filters ) )
-			|| 'publish' !== ( $input['status'] ?? 'publish' )
+			|| null === $statuses
 			|| '' !== ( $input['search'] ?? '' )
 			|| ! empty( $input['geo'] )
 			|| ! empty( $input['exclude'] )
@@ -1253,7 +1261,7 @@ class EventDateQueryAbilities {
 			return '';
 		}
 
-		$where        = array( "ed.post_status = 'publish'" );
+		$where        = array( EventVisibility::status_sql( 'ed.post_status', $statuses ) );
 		$where_values = array();
 		$scope        = $input['scope'] ?? 'upcoming';
 		$now          = current_time( 'mysql' );
@@ -1294,11 +1302,12 @@ class EventDateQueryAbilities {
 
 		$placeholders = implode( ',', array_fill( 0, count( $taxonomy_ids ), '%d' ) );
 		$table        = EventDatesTable::table_name();
-		$values       = array_merge( array( Event_Post_Type::POST_TYPE, 'publish' ), $taxonomy_ids, $where_values );
+		$values       = array_merge( array( Event_Post_Type::POST_TYPE ), $taxonomy_ids, $where_values );
+		$post_status  = EventVisibility::status_sql( 'p.post_status', $statuses );
 		$sql          = "SELECT {$start_expression} AS start_date, {$end_expression} AS end_date, COUNT(*) AS bucket_count
 			FROM {$table} ed
 			INNER JOIN {$wpdb->posts} p ON p.ID = ed.post_id
-			WHERE p.post_type = %s AND p.post_status = %s
+			WHERE p.post_type = %s AND {$post_status}
 				AND EXISTS (
 					SELECT 1 FROM {$wpdb->term_relationships} tr
 					WHERE tr.object_id = ed.post_id AND tr.term_taxonomy_id IN ({$placeholders})
@@ -1317,7 +1326,7 @@ class EventDateQueryAbilities {
 
 		$query_args                                      = array(
 			'post_type'      => Event_Post_Type::POST_TYPE,
-			'post_status'    => 'publish',
+			'post_status'    => $input['status'] ?? 'publish',
 			'posts_per_page' => -1,
 			'paged'          => max( 1, (int) ( $input['page'] ?? 1 ) ),
 			'no_found_rows'  => true,
@@ -1492,8 +1501,9 @@ class EventDateQueryAbilities {
 			} else {
 				$clauses['distinct'] = 'DISTINCT';
 			}
-			if ( 'publish' === $status ) {
-				$clauses['where'] .= " AND ed.post_status = 'publish'";
+			$indexed_statuses = EventVisibility::indexed_statuses( $status );
+			if ( null !== $indexed_statuses ) {
+				$clauses['where'] .= ' AND ' . EventVisibility::status_sql( 'ed.post_status', $indexed_statuses );
 			}
 
 			$now = current_time( 'mysql' );

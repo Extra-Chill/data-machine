@@ -41,6 +41,7 @@ namespace DataMachineEvents\Blocks\EventDetails;
 
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventVisibility;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\Venue_Taxonomy;
 
@@ -122,7 +123,9 @@ class ProseSections {
 	 */
 	private static function payload( int $post_id, array $context ): array {
 		$generation = CalendarCache::get_generation();
-		$storage    = 'data-machine-events-prose-' . $post_id . '_' . $generation;
+		$scope      = EventVisibility::cache_scope();
+		// Partition by readable statuses so an owner's private rows never reach anonymous renders.
+		$storage = 'data-machine-events-prose-' . $post_id . '_' . $generation . ( '' === $scope ? '' : '_' . $scope );
 
 		$cached = get_transient( $storage );
 		if ( is_array( $cached ) && isset( $cached['generation'] ) && $cached['generation'] === $generation ) {
@@ -401,6 +404,7 @@ class ProseSections {
 				'per_page'    => $limit,
 				'fields'      => 'ids',
 				'order'       => 'ASC',
+				'status'      => EventVisibility::readable_status_arg(),
 			)
 		);
 
@@ -424,6 +428,7 @@ class ProseSections {
 				'per_page'    => $limit,
 				'fields'      => 'ids',
 				'order'       => 'DESC',
+				'status'      => EventVisibility::readable_status_arg(),
 			)
 		);
 
@@ -434,13 +439,14 @@ class ProseSections {
 	 * Hydrate post IDs into bounded link rows (title, permalink, date).
 	 *
 	 * @param int[] $post_ids Post IDs.
-	 * @return array[] Rows; unpublished or undated posts are dropped.
+	 * @return array[] Rows; unreadable or undated posts are dropped.
 	 */
 	private static function hydrate_events( array $post_ids ): array {
-		$rows = array();
+		$rows     = array();
+		$statuses = EventVisibility::readable_statuses();
 		foreach ( $post_ids as $post_id ) {
 			$post = get_post( $post_id );
-			if ( ! $post instanceof \WP_Post || 'publish' !== $post->post_status ) {
+			if ( ! $post instanceof \WP_Post || ! in_array( $post->post_status, $statuses, true ) ) {
 				continue;
 			}
 

@@ -19,6 +19,7 @@ namespace DataMachineEvents\Abilities;
 use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventVisibility;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -250,6 +251,7 @@ class UpcomingCountAbilities {
 		$upcoming_sql   = UpcomingFilter::upcoming_sql( false, 'tr.object_id' );
 		$upcoming_join  = $upcoming_sql['joins'];
 		$upcoming_where = $upcoming_sql['where'];
+		$status_where   = EventVisibility::readable_status_sql( 'p.post_status' );
 
 		$parent_clause = $exclude_roots ? 'AND tt.parent != 0' : '';
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Table names and optional clauses are internally constructed; request values remain prepared. The interpolated UpcomingFilter clause carries one %s placeholder.
@@ -273,7 +275,7 @@ class UpcomingCountAbilities {
 					WHERE tt.taxonomy = %s
 					AND {$upcoming_where}
 					AND p.post_type = %s
-					AND p.post_status = 'publish'
+					AND {$status_where}
 					AND f_tt.taxonomy = %s
 					AND f_tt.term_id = %d
 					{$parent_clause}
@@ -304,7 +306,7 @@ class UpcomingCountAbilities {
 					WHERE tt.taxonomy = %s
 					AND {$upcoming_where}
 					AND p.post_type = %s
-					AND p.post_status = 'publish'
+					AND {$status_where}
 					{$parent_clause}
 						GROUP BY tt.term_id
 					) counts

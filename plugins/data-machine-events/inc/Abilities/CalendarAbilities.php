@@ -25,6 +25,7 @@ use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Template_Loader;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\EventSearchTerms;
+use DataMachineEvents\Core\EventVisibility;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -674,10 +675,12 @@ class CalendarAbilities {
 		$future = $ability->executeQueryEvents( array(
 			'scope'  => 'upcoming',
 			'fields' => 'count',
+			'status' => EventVisibility::readable_status_arg(),
 		) );
 		$past   = $ability->executeQueryEvents( array(
 			'scope'  => 'past',
 			'fields' => 'count',
+			'status' => EventVisibility::readable_status_arg(),
 		) );
 
 		$result = array(
@@ -903,9 +906,10 @@ class CalendarAbilities {
 
 		// Fast path: no taxonomy constraint → skip posts/term joins entirely.
 		// event_dates already carries post_status, so we can aggregate against
-		// the single table + its status_start composite index.
+		// the single table + its status_start composite index. Statuses are
+		// the ones the current user can read; CalendarCache partitions by them.
 		if ( empty( $params['archive_taxonomy'] ) && ! self::has_active_tax_filter( $params['tax_filters'] ?? array() ) ) {
-			$where_clauses = array_merge( array( "ed.post_status = 'publish'" ), $temporal_where_clauses );
+			$where_clauses = array_merge( array( EventVisibility::readable_status_sql( 'ed.post_status' ) ), $temporal_where_clauses );
 
 			$where = implode( ' AND ', $where_clauses );
 			$sql   = "SELECT {$start_bucket_sql} AS start_date, DATE(ed.end_datetime) AS end_date, COUNT(*) AS bucket_count
@@ -937,6 +941,7 @@ class CalendarAbilities {
 			'search'      => $params['search_query'] ?? '',
 			'order'       => $past_view ? 'DESC' : 'ASC',
 			'scope_token' => $params['scope_token'] ?? '',
+			'status'      => EventVisibility::readable_status_arg(),
 		);
 
 		if ( ! empty( $params['search_term_taxonomy_ids'] ) ) {
