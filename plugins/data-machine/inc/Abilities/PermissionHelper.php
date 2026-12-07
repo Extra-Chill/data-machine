@@ -44,6 +44,7 @@ class PermissionHelper {
 		'view_logs'        => 'datamachine_view_logs',
 		'create_own_agent' => 'datamachine_create_own_agent',
 		'web_fetch'        => 'edit_posts',
+		'web_search'       => 'edit_posts',
 	);
 
 	/**
@@ -220,18 +221,21 @@ class PermissionHelper {
 	 * - web_fetch: reading a public http(s) page as text (SSRF-protected,
 	 *   nothing persisted) maps to core's edit_posts, so anyone who can draft
 	 *   content (contributors, submit-for-review roles) can research it.
+	 * - web_search: searching the web through the site's configured provider
+	 *   (read-only, nothing persisted) pairs with web_fetch and uses the same
+	 *   edit_posts gate.
 	 *
 	 * @since 0.37.0
 	 * @var string[]
 	 */
-	private const IMPLIED_BY_MANAGEMENT = array( 'view_analytics', 'render_images', 'upload_media', 'daily_memory', 'search_content', 'read_content', 'web_fetch' );
+	private const IMPLIED_BY_MANAGEMENT = array( 'view_analytics', 'render_images', 'upload_media', 'daily_memory', 'search_content', 'read_content', 'web_fetch', 'web_search' );
 
 	/**
 	 * Check whether current context can perform an action.
 	 *
 	 * @since 0.37.0
 	 *
-	 * @param string $action Action key (manage_agents, manage_flows, manage_settings, render_images, upload_media, search_content, daily_memory, use_tools, view_logs, create_own_agent, web_fetch, read_content).
+	 * @param string $action Action key (manage_agents, manage_flows, manage_settings, render_images, upload_media, search_content, daily_memory, use_tools, view_logs, create_own_agent, web_fetch, web_search, read_content).
 	 * @return bool
 	 */
 	public static function can( string $action ): bool {

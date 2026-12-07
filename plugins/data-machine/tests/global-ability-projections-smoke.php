@@ -133,6 +133,7 @@ $exceptions = array(
 	'inc/Engine/AI/Tools/Global/AgentMemory.php'       => 'agent_memory',
 	'inc/Engine/AI/Tools/Global/AgentDailyMemory.php'  => 'agent_daily_memory',
 	'inc/Engine/AI/Tools/Global/WebFetch.php'          => 'web_fetch',
+	'inc/Engine/AI/Tools/Global/WebSearch.php'         => 'web_search',
 );
 
 foreach ( $exceptions as $path => $tool_name ) {

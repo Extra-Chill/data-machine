@@ -78,6 +78,7 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Configuration\ImageGenerationSettings();
 		\datamachine_register_global_ability_tools();
 		new \DataMachine\Engine\AI\Tools\Global\WebFetch();
+		new \DataMachine\Engine\AI\Tools\Global\WebSearch();
 		new \DataMachine\Engine\AI\Tools\Global\ConsultAgent();
 
 		\DataMachine\Api\WebhookTrigger::register();

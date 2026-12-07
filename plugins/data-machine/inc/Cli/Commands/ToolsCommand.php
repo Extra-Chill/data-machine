@@ -69,7 +69,7 @@ class ToolsCommand extends BaseCommand {
 	 * ## OPTIONS
 	 *
 	 * <tool_id>
-	 * : Tool identifier (e.g. exa_search).
+	 * : Tool identifier (e.g. web_search).
 	 *
 	 * [--<field>=<value>]
 	 * : Save a configuration field. Use - to read its value from STDIN.
@@ -89,9 +89,9 @@ class ToolsCommand extends BaseCommand {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp datamachine tools config exa_search
-	 *     echo "$KEY" | wp datamachine tools config exa_search --api_key=-
-	 *     wp datamachine tools config exa_search --show-secrets --format=json
+	 *     wp datamachine tools config web_search
+	 *     echo "$KEY" | wp datamachine tools config web_search --exa_api_key=-
+	 *     wp datamachine tools config web_search --show-secrets --format=json
 	 */
 	public function config( array $args, array $assoc_args ): void {
 		if ( empty( $args[0] ) ) {
