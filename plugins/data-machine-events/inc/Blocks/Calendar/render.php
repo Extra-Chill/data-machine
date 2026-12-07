@@ -24,6 +24,11 @@ if ( wp_is_json_request() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
 	return '';
 }
 
+// A private calendar shows nothing to visitors who cannot read private events.
+if ( ! \DataMachineEvents\Core\PrivateCalendar::current_user_can_view() ) {
+	return '';
+}
+
 $show_search = $attributes['showSearch'] ?? true;
 
 // Resolve archive term context first so the value object can pick it up.

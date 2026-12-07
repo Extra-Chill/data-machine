@@ -26,6 +26,11 @@ if ( wp_is_json_request() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
 	return '';
 }
 
+// A private calendar shows nothing to visitors who cannot read private events.
+if ( ! \DataMachineEvents\Core\PrivateCalendar::current_user_can_view() ) {
+	return '';
+}
+
 $height   = absint( $attributes['height'] ?? 400 );
 $zoom     = absint( $attributes['zoom'] ?? 12 );
 $map_type = sanitize_text_field( $attributes['mapType'] ?? 'osm-standard' );

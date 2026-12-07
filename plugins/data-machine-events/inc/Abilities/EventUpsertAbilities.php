@@ -10,6 +10,7 @@ namespace DataMachineEvents\Abilities;
 use DataMachine\Core\EngineData;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
+use DataMachineEvents\Core\PrivateCalendar;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
 
 defined( 'ABSPATH' ) || exit;
@@ -123,7 +124,7 @@ class EventUpsertAbilities {
 		}
 
 		$config = array(
-			'post_status'    => sanitize_key( (string) ( $input['post_status'] ?? 'publish' ) ),
+			'post_status'    => sanitize_key( (string) ( $input['post_status'] ?? PrivateCalendar::default_create_status() ) ),
 			'post_author'    => absint( $input['post_author'] ?? 0 ),
 			'include_images' => false,
 		);
@@ -262,9 +263,9 @@ class EventUpsertAbilities {
 					'description' => 'Stable item ID within the source namespace.',
 				),
 				'post_status'       => array(
-					'type'    => 'string',
-					'enum'    => array( 'draft', 'publish', 'pending', 'private' ),
-					'default' => 'publish',
+					'type'        => 'string',
+					'enum'        => array( 'draft', 'publish', 'pending', 'private' ),
+					'description' => 'Defaults to publish, or private when the site has a private calendar. A private calendar stores publish as private.',
 				),
 				'post_author'       => array(
 					'type'    => 'integer',

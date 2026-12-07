@@ -113,6 +113,7 @@ class SettingsCommand extends WP_CLI_Command {
 	 *     wp data-machine-events settings set next_day_cutoff 05:00
 	 *     wp data-machine-events settings set map_display_type carto-positron
 	 *     wp data-machine-events settings set include_in_search true
+	 *     wp data-machine-events settings set private_calendar true
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
