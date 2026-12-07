@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.111.1] - 2026-12-07
+
+### Fixed
+- bounded probe mode for test-event-scraper
+
 ## [0.111.0] - 2026-12-06
 
 ### Added
