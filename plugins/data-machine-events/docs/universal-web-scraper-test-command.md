@@ -64,6 +64,18 @@ Raw HTML packets indicate AI extraction is needed for venue data.
 - **Coverage Assessment**: Check if venue data will be complete after import
 - **Platform Detection**: Identify which extractor is being used (Wix, Squarespace, etc.)
 
+## Bounded Probe Mode (Ability Inputs)
+
+The `data-machine-events/test-event-scraper` ability accepts optional probe limits so a qualification probe does not run a full production fetch cycle:
+
+- `max_pages` (integer, >= 1): maximum listing pages paginated for this run (default `UniversalWebScraper::MAX_PAGES`).
+- `max_detail_follows` (integer, >= 0): maximum detail / linked event pages followed (`DetailPageEnricher`, `LinkedEventPages`). `0` disables them.
+- `deadline` (number): absolute unix timestamp. Once it has passed, pagination, detail follows, tier escalation and `TieredFetcher` pacing sleeps stop, and the events accumulated so far are returned. The initial listing page is still fetched.
+
+The limits apply only to that one run (`ProbeLimits` scope). Without them the scraper behaves as in production.
+
+Two related changes also apply in production. Pagination ends when a page adds no new structured events. The WordPress Generic extractor also fetches its `/wp-json/wp/v2/types` probe and CPT collection only once per fetch cycle.
+
 ## Reliability & Debugging
 
 The test command is essential for verifying the scraper's **Smart Fallback** and **Browser Spoofing** capabilities. When testing URLs known to have strict bot detection, observe the logs for "retrying with standard mode" to confirm the fallback is functioning correctly.

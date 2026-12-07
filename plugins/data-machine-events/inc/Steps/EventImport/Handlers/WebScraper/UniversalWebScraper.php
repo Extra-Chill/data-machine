@@ -60,6 +60,7 @@
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 
 use DataMachine\Core\ExecutionContext;
+use DataMachineEvents\Core\Fetch\ProbeLimits;
 use DataMachineEvents\Core\Fetch\TieredFetcher;
 use DataMachine\Core\Steps\Fetch\FreshCandidateCollector;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
@@ -325,9 +326,23 @@ class UniversalWebScraper extends EventImportHandler {
 			return array();
 		}
 
+		// Optional probe limits (test-event-scraper): all null in production.
+		$probe_max_pages    = ProbeLimits::maxPages();
+		$probe_max_follows  = ProbeLimits::maxDetailFollows();
+		$max_pages          = null === $probe_max_pages ? self::MAX_PAGES : min( self::MAX_PAGES, $probe_max_pages );
+		$probe_limits_scope = ProbeLimits::current();
+		if ( ! ProbeLimits::isEmpty( $probe_limits_scope ) ) {
+			$context->log( 'info', 'Universal Web Scraper: Probe limits active', $probe_limits_scope );
+		}
+
 		// The detail-page enrichment budget spans the whole fetch cycle.
-		$this->detail_enricher->resetBudget();
-		$this->linked_event_pages->resetBudget();
+		$this->detail_enricher->resetBudget( $probe_max_follows );
+		$this->linked_event_pages->resetBudget( $probe_max_follows );
+		foreach ( $this->extractors as $extractor ) {
+			if ( method_exists( $extractor, 'resetRunCache' ) ) {
+				$extractor->resetRunCache();
+			}
+		}
 		$this->fetch_tiers     = array();
 		$this->fetch_via_proxy = array();
 
@@ -370,8 +385,22 @@ class UniversalWebScraper extends EventImportHandler {
 		$current_page      = 1;
 		$visited_urls      = array();
 		$accumulated_items = array();
+		$accumulated_keys  = array();
 
-		while ( $current_page <= self::MAX_PAGES ) {
+		while ( $current_page <= $max_pages ) {
+			// A passed probe deadline stops pagination; earlier pages are kept.
+			if ( 1 < $current_page && ProbeLimits::deadlinePassed() ) {
+				$context->log(
+					'info',
+					'Universal Web Scraper: Probe deadline passed, ending pagination',
+					array(
+						'url'  => $current_url,
+						'page' => $current_page,
+					)
+				);
+				break;
+			}
+
 			$url_hash = md5( $current_url );
 			if ( isset( $visited_urls[ $url_hash ] ) ) {
 				$context->log(
@@ -494,7 +523,32 @@ class UniversalWebScraper extends EventImportHandler {
 				// pagination instead of returning immediately. This allows
 				// multi-page APIs (e.g. Tribe Events with 9 pages) to be
 				// fully scraped in a single fetch cycle.
-				$page_items        = isset( $structured_result['items'] ) ? $structured_result['items'] : array( $structured_result );
+				$page_items = isset( $structured_result['items'] ) ? $structured_result['items'] : array( $structured_result );
+				$new_keys   = array();
+				foreach ( $page_items as $page_item ) {
+					$item_key = self::accumulationKey( $page_item );
+					if ( ! isset( $accumulated_keys[ $item_key ] ) ) {
+						$new_keys[ $item_key ] = true;
+					}
+				}
+
+				// A later page that adds no new events (e.g. a WP REST payload
+				// identical on every month page) ends pagination.
+				if ( 1 < $current_page && empty( $new_keys ) ) {
+					$context->log(
+						'info',
+						'Universal Web Scraper: Page added no new events, ending pagination',
+						array(
+							'page'       => $current_page,
+							'page_items' => count( $page_items ),
+							'source_url' => $current_url,
+						)
+					);
+					break;
+				}
+
+				$accumulated_keys += $new_keys;
+
 				$accumulated_items = array_merge( $accumulated_items, $page_items );
 
 				$context->log(
@@ -599,6 +653,25 @@ class UniversalWebScraper extends EventImportHandler {
 		}
 
 		return array();
+	}
+
+	/**
+	 * Stable key for one accumulated structured item (pagination progress check).
+	 *
+	 * @param mixed $item Structured item from StructuredDataProcessor.
+	 */
+	private static function accumulationKey( $item ): string {
+		if ( is_array( $item ) ) {
+			$identifier = (string) ( $item['metadata']['item_identifier'] ?? '' );
+			if ( '' !== $identifier ) {
+				return 'id:' . $identifier;
+			}
+			if ( isset( $item['content'] ) ) {
+				return 'content:' . md5( (string) wp_json_encode( $item['content'] ) );
+			}
+		}
+
+		return 'item:' . md5( (string) wp_json_encode( $item ) );
 	}
 
 	/**

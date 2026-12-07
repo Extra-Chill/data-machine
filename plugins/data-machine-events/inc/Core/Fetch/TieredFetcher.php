@@ -119,6 +119,11 @@ class TieredFetcher {
 				break;
 			}
 
+			// A probe deadline stops escalation; the first tier still runs.
+			if ( ! empty( $result['attempts'] ) && ProbeLimits::deadlinePassed( ( $this->clock )() ) ) {
+				break;
+			}
+
 			$this->throttle( $host );
 			$attempt = $this->attempt( $tier, $url, $host, $timeout, $context );
 
@@ -304,8 +309,17 @@ class TieredFetcher {
 
 		if ( $interval > 0 && $last > 0 && ( $now - $last ) < $interval ) {
 			$wait = $interval - ( $now - $last );
-			( $this->sleeper )( $wait );
-			$now += $wait;
+
+			// Probe deadline: never pace past it (no sleep once it has passed).
+			$remaining = ProbeLimits::remaining( $now );
+			if ( null !== $remaining ) {
+				$wait = min( $wait, $remaining );
+			}
+
+			if ( $wait > 0 ) {
+				( $this->sleeper )( $wait );
+				$now += $wait;
+			}
 		}
 
 		set_transient( $key, (string) $now, max( 60, (int) ceil( $interval ) ) );
