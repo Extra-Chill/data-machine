@@ -172,7 +172,7 @@ class WebSearchAbilities {
 		 *
 		 * @since 0.233.0
 		 *
-		 * @param array<mixed> $providers WebSearchProvider instances keyed by id. Other values are ignored.
+		 * @param mixed $providers Array of WebSearchProvider instances keyed by id. Other values are ignored.
 		 */
 		$filtered = apply_filters( self::PROVIDER_FILTER, array( $default->get_id() => $default ) );
 
