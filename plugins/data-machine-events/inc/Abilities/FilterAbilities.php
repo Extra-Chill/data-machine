@@ -20,6 +20,7 @@ use DataMachineEvents\Blocks\Calendar\Geo_Query;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Query\ScopeResolver;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventVisibility;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -456,6 +457,7 @@ class FilterAbilities {
 			'scope_token' => $query_context['scope_token'] ?? '',
 			'fields'      => 'ids',
 			'per_page'    => -1,
+			'status'      => EventVisibility::readable_status_arg(),
 		);
 
 		$result   = ( new EventDateQueryAbilities() )->executeQueryEvents( $query_input );
@@ -594,6 +596,7 @@ class FilterAbilities {
 			'time_start'  => $date_context['time_start'] ?? '',
 			'time_end'    => $date_context['time_end'] ?? '',
 			'tax_filters' => $tax_filters,
+			'status'      => EventVisibility::readable_status_arg(),
 		);
 		$is_past     = 'past' === $query_input['scope'];
 		$generation  = $is_past ? CalendarCache::get_past_generation() : CalendarCache::get_generation();

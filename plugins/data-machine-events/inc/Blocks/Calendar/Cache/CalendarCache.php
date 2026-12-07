@@ -20,6 +20,11 @@
  * variants now hit one expensive query per cache window instead of one
  * per request. See Extra-Chill/data-machine-events#246.
  *
+ * Every stored entry is partitioned by EventVisibility::cache_scope(). A
+ * viewer who can read private events gets a separate partition, so an
+ * owner's render can never be served to an anonymous visitor. Publish-only
+ * viewers get an empty scope, so public keys are unchanged.
+ *
  * @package DataMachineEvents\Blocks\Calendar\Cache
  * @since   0.14.0
  */
@@ -27,6 +32,7 @@
 namespace DataMachineEvents\Blocks\Calendar\Cache;
 
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventVisibility;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -326,7 +332,10 @@ class CalendarCache {
 	 * Resolve a logical calendar key to its current generation.
 	 */
 	private static function storage_key( string $key, ?string $generation = null ): string {
-		return $key . '_' . ( $generation ?? ( str_starts_with( $key, self::PAST_PREFIX ) ? self::get_past_generation() : self::get_generation() ) );
+		$storage_key = $key . '_' . ( $generation ?? ( str_starts_with( $key, self::PAST_PREFIX ) ? self::get_past_generation() : self::get_generation() ) );
+		$scope       = EventVisibility::cache_scope();
+
+		return '' === $scope ? $storage_key : $storage_key . '_' . $scope;
 	}
 
 	/**
@@ -381,7 +390,7 @@ class CalendarCache {
 	}
 
 	/**
-	 * Return the next datetime at which any published event leaves upcoming.
+	 * Return the next datetime at which any readable event leaves upcoming.
 	 *
 	 * @return string MySQL datetime, or an empty string when no transition exists.
 	 */
@@ -389,7 +398,8 @@ class CalendarCache {
 		global $wpdb;
 
 		$now   = current_time( 'mysql' );
-		$key   = 'transition_' . get_current_blog_id() . '_' . self::get_generation();
+		$scope = EventVisibility::cache_scope();
+		$key   = 'transition_' . get_current_blog_id() . '_' . self::get_generation() . ( '' === $scope ? '' : '_' . $scope );
 		$entry = self::$transitions[ $key ] ?? wp_cache_get( $key, self::GROUP );
 		// Inclusive eligibility: a transition is still valid at its exact second.
 		if ( is_array( $entry ) && ( '' === $entry['value'] ? $entry['expires'] >= $now : $entry['value'] >= $now ) ) {
@@ -397,12 +407,15 @@ class CalendarCache {
 			return $entry['value'];
 		}
 
+		$status_sql = EventVisibility::readable_status_sql( 'post_status' );
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Whitelisted status predicate; values use placeholders.
 		$sql = $wpdb->prepare(
 			"SELECT MIN(effective_end) FROM %i
-			WHERE post_status = 'publish' AND effective_end >= %s",
+			WHERE {$status_sql} AND effective_end >= %s",
 			EventDatesTable::table_name(),
 			$now
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// Covered by (post_status, effective_end, post_id): no table-row reads.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		$transition = $wpdb->get_var( $sql );

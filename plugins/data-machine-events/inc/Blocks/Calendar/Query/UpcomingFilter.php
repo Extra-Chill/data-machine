@@ -22,6 +22,7 @@
 namespace DataMachineEvents\Blocks\Calendar\Query;
 
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventVisibility;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -101,9 +102,9 @@ class UpcomingFilter {
 	/**
 	 * Raw SQL fragments for upcoming events (for direct $wpdb queries).
 	 *
-	 * Uses ed.post_status = 'publish' to avoid joining the posts table.
-	 * Set $include_status to false if the caller already joins posts and
-	 * filters post_status there.
+	 * Filters ed.post_status to the statuses the current user can read
+	 * (EventVisibility) to avoid joining the posts table. Set $include_status
+	 * to false if the caller already joins posts and filters post_status there.
 	 *
 	 * @param bool   $include_status Whether to include post_status filter. Default true.
 	 * @param string $join_column    Column to join ed.post_id on. Default 'p.ID'.
@@ -111,7 +112,7 @@ class UpcomingFilter {
 	 */
 	public static function upcoming_sql( bool $include_status = true, string $join_column = 'p.ID' ): array {
 		$table         = EventDatesTable::table_name();
-		$status_clause = $include_status ? " AND ed.post_status = 'publish'" : '';
+		$status_clause = $include_status ? ' AND ' . EventVisibility::readable_status_sql( 'ed.post_status' ) : '';
 
 		return array(
 			'joins'       => "INNER JOIN {$table} ed ON {$join_column} = ed.post_id",
@@ -129,7 +130,7 @@ class UpcomingFilter {
 	 */
 	public static function past_sql( bool $include_status = true, string $join_column = 'p.ID' ): array {
 		$table         = EventDatesTable::table_name();
-		$status_clause = $include_status ? " AND ed.post_status = 'publish'" : '';
+		$status_clause = $include_status ? ' AND ' . EventVisibility::readable_status_sql( 'ed.post_status' ) : '';
 
 		return array(
 			'joins'       => "INNER JOIN {$table} ed ON {$join_column} = ed.post_id",
@@ -147,7 +148,7 @@ class UpcomingFilter {
 	 */
 	public static function date_range_sql( bool $include_status = true, string $join_column = 'p.ID' ): array {
 		$table         = EventDatesTable::table_name();
-		$status_clause = $include_status ? " AND ed.post_status = 'publish'" : '';
+		$status_clause = $include_status ? ' AND ' . EventVisibility::readable_status_sql( 'ed.post_status' ) : '';
 
 		return array(
 			'joins'       => "INNER JOIN {$table} ed ON {$join_column} = ed.post_id",

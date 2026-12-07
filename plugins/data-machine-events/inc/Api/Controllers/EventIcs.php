@@ -44,7 +44,8 @@ class EventIcs {
 		}
 
 		$post = get_post( $post_id );
-		if ( ! $post || 'publish' !== $post->post_status ) {
+		// Private events download only for callers who may read them.
+		if ( ! $post || ! ( 'publish' === $post->post_status || ( 'private' === $post->post_status && current_user_can( 'read_post', $post_id ) ) ) ) {
 			return new WP_Error(
 				'event_not_found',
 				__( 'Event not found.', 'data-machine-events' ),
@@ -69,20 +70,21 @@ class EventIcs {
 			);
 		}
 
-		$slug     = $post->post_name ? $post->post_name : ( 'event-' . $post_id );
-		$filename = sanitize_file_name( $slug . '.ics' );
+		$slug          = $post->post_name ? $post->post_name : ( 'event-' . $post_id );
+		$filename      = sanitize_file_name( $slug . '.ics' );
+		$cache_control = self::cache_control( $post );
 
 		// Short-circuit the JSON serializer: emit text/calendar directly.
 		add_filter(
 			'rest_pre_serve_request',
-			static function ( $served, $response ) use ( $body, $filename ) {
+			static function ( $served, $response ) use ( $body, $filename, $cache_control ) {
 				if ( $served ) {
 					return $served;
 				}
 				if ( ! headers_sent() ) {
 					header( 'Content-Type: text/calendar; charset=utf-8' );
 					header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
-					header( 'Cache-Control: public, max-age=300' );
+					header( 'Cache-Control: ' . $cache_control );
 				}
 				echo $body; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 				return true;
@@ -94,5 +96,17 @@ class EventIcs {
 		// The body of this response is ignored because the filter above
 		// already echoed the real payload; it just needs to be a 200.
 		return new WP_REST_Response( null, 200 );
+	}
+
+	/**
+	 * Cache-Control for an event's calendar file.
+	 *
+	 * A private event's file must never land in a shared cache.
+	 *
+	 * @param \WP_Post $post Event post.
+	 * @return string Cache-Control header value.
+	 */
+	public static function cache_control( \WP_Post $post ): string {
+		return 'publish' === $post->post_status ? 'public, max-age=300' : 'private, no-store';
 	}
 }
