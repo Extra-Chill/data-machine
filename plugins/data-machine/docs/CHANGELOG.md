@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.233.1] - 2026-12-07
+
+### Fixed
+- record failure cause when stuck-job recovery fails a job
+
 ## [0.233.0] - 2026-12-07
 
 ### Added
