@@ -203,6 +203,9 @@ $hide_label = __( 'Hide map', 'data-machine-events' );
 		data-taxonomy="<?php echo esc_attr( $context['taxonomy'] ); ?>"
 		data-term-id="<?php echo esc_attr( (string) $context['term_id'] ); ?>"
 		data-rest-url="<?php echo esc_attr( $rest_url ); ?>"
+		<?php if ( \DataMachineEvents\Core\PrivateCalendar::is_enabled() ) : ?>
+			data-nonce="<?php echo esc_attr( wp_create_nonce( 'wp_rest' ) ); ?>"
+		<?php endif; ?>
 		<?php if ( $show_location_search ) : ?>
 		data-show-location-search="1"
 		data-geocode-url="<?php echo esc_attr( $geocode_rest_url ); ?>"

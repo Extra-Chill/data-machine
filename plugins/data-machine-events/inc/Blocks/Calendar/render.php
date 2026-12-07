@@ -288,6 +288,12 @@ $wrapper_attributes = get_block_wrapper_attributes(
 );
 
 $display_mode_attr = sprintf( ' data-display-mode="%s"', esc_attr( $display_mode ) );
+// A private calendar's REST endpoints need the reader's cookie auth on
+// client-side navigation. Public calendars send no nonce, so cached pages
+// never carry a stale one.
+if ( \DataMachineEvents\Core\PrivateCalendar::is_enabled() ) {
+	$display_mode_attr .= sprintf( ' data-rest-nonce="%s"', esc_attr( wp_create_nonce( 'wp_rest' ) ) );
+}
 
 // Hydration can report the initial query without duplicating the server request.
 $initial_query = array(

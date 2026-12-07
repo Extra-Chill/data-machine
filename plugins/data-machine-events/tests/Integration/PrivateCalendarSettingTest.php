@@ -59,7 +59,9 @@ class PrivateCalendarSettingTest extends WP_UnitTestCase {
 		$this->assertSame( 'publish', get_post_status( $this->upsert( null ) ) );
 		$this->assertTrue( is_post_type_viewable( Event_Post_Type::POST_TYPE ) );
 		$this->assertSame( 200, $this->restStatus( '/datamachine/v1/events/calendar' ) );
-		$this->assertNotSame( '', $this->renderBlock() );
+		$public_render = $this->renderBlock();
+		$this->assertNotSame( '', $public_render );
+		$this->assertStringNotContainsString( 'data-rest-nonce', $public_render, 'Public calendars send no nonce.' );
 	}
 
 	public function test_private_calendar_defaults_creates_to_private_and_closes_public_surfaces(): void {
@@ -108,7 +110,8 @@ class PrivateCalendarSettingTest extends WP_UnitTestCase {
 		$this->assertTrue( PrivateCalendar::current_user_can_view() );
 		$this->assertSame( 200, $this->restStatus( '/datamachine/v1/events/calendar' ) );
 		$this->assertSame( 200, $this->restStatus( "/datamachine/v1/events/{$private_id}/ics" ) );
-		$this->assertNotSame( '', $this->renderBlock() );
+		$reader_render = $this->renderBlock();
+		$this->assertStringContainsString( 'data-rest-nonce="' . wp_create_nonce( 'wp_rest' ) . '"', $reader_render, 'Client-side navigation needs the reader nonce.' );
 
 		// A logged-in user who cannot read private events is still a visitor.
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
