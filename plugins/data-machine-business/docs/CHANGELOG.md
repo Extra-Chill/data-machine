@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.38.0] - 2026-12-07
+
+### Added
+- core web search ability with provider seam (Exa default)
+
 ## [0.37.0] - 2026-12-04
 
 ### Changed
