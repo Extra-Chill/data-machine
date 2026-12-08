@@ -291,3 +291,7 @@ wp datamachine-socials instagram status
 - **Delete is limited**: The Graph API may not support deletion for all media types; archiving is more reliable
 - **Reel cover images**: Optional but recommended for better thumbnail control
 - **Token refresh**: Long-lived tokens expire after 60 days — proactive refresh handles this automatically
+
+## Comment-keyword DMs
+
+Send a private reply with the post link when someone comments a keyword (default `LINK`). See [Instagram comment-keyword DMs](instagram-keyword-dm.md) for abilities, settings, required permissions and webhook wiring.

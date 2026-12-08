@@ -97,6 +97,7 @@ function datamachine_socials_bootstrap() {
 
 	add_filter( 'datamachine_tasks', function ( array $tasks ): array {
 		$tasks['social_cross_post'] = \DataMachineSocials\Tasks\SocialCrossPostTask::class;
+		$tasks[ \DataMachineSocials\Tasks\InstagramKeywordDmTask::TASK_TYPE ] = \DataMachineSocials\Tasks\InstagramKeywordDmTask::class;
 		return $tasks;
 	} );
 
@@ -104,6 +105,10 @@ function datamachine_socials_bootstrap() {
 
 	// Meta webhook auth preset for flow triggers (Instagram messaging, etc.).
 	\DataMachineSocials\Webhooks\MetaWebhookAuthPreset::register();
+
+	// Comment-keyword DMs: dedupe table + optional polling fallback.
+	\DataMachineSocials\KeywordDm\KeywordDmStore::register();
+	\DataMachineSocials\KeywordDm\KeywordDmPollScheduler::register();
 
 	// Register image generation templates
 	add_filter( 'datamachine/image_generation/templates', function ( array $templates ): array {

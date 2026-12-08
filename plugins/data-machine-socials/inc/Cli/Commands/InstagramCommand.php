@@ -389,6 +389,155 @@ class InstagramCommand {
 	}
 
 	/**
+	 * Send a private reply (DM) to the author of an Instagram comment.
+	 *
+	 * Meta allows one private reply per comment, within 7 days of the comment.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <comment_id>
+	 * : The Instagram comment ID.
+	 *
+	 * <message>
+	 * : The direct message text.
+	 *
+	 * [--comment-timestamp=<timestamp>]
+	 * : Comment time (ISO 8601 or Unix seconds). Looked up from Graph when omitted.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine-socials instagram private-reply 1789000000000 "Here is the link: https://example.com/post"
+	 */
+	public function private_reply( $args, $assoc_args ) {
+		$input = array(
+			'comment_id' => $args[0] ?? '',
+			'message'    => $args[1] ?? '',
+		);
+		if ( ! empty( $assoc_args['comment-timestamp'] ) ) {
+			$input['comment_timestamp'] = (string) $assoc_args['comment-timestamp'];
+		}
+
+		$result = $this->require_success( $this->get_named_ability( 'datamachine/instagram-private-reply' )->execute( $input ) );
+
+		WP_CLI::success( 'Instagram private reply sent.' );
+		WP_CLI::log( 'Comment ID: ' . ( $result['data']['comment_id'] ?? '' ) );
+		WP_CLI::log( 'Message ID: ' . ( $result['data']['message_id'] ?? '' ) );
+	}
+
+	/**
+	 * Comment-keyword DMs: process one comment, poll recent comments, or manage settings.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <action>
+	 * : What to do.
+	 * ---
+	 * options:
+	 *   - process
+	 *   - poll
+	 *   - settings
+	 * ---
+	 *
+	 * [--comment-id=<id>]
+	 * : (process) Comment ID.
+	 *
+	 * [--media-id=<id>]
+	 * : (process) Media ID the comment is on. (poll) Scan only this media item.
+	 *
+	 * [--text=<text>]
+	 * : (process) Comment text.
+	 *
+	 * [--from-id=<id>]
+	 * : (process) Commenter Instagram-scoped ID.
+	 *
+	 * [--from-username=<username>]
+	 * : (process) Commenter username.
+	 *
+	 * [--timestamp=<timestamp>]
+	 * : (process) Comment time (ISO 8601 or Unix seconds).
+	 *
+	 * [--limit=<n>]
+	 * : (poll) Number of recent media items to scan.
+	 *
+	 * [--dry-run]
+	 * : (process, poll) Report what would be sent without sending.
+	 *
+	 * [--post-id=<id>]
+	 * : (settings) Read/update per-post overrides instead of site defaults.
+	 *
+	 * [--set=<json>]
+	 * : (settings) JSON settings patch, e.g. '{"keywords":["LINK"],"template":"Read it: {url}","public_reply":false}'.
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: json
+	 * options:
+	 *   - json
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine-socials instagram keyword-dm process --comment-id=178 --media-id=179 --text="LINK" --from-username=someone --dry-run
+	 *     wp datamachine-socials instagram keyword-dm poll --limit=5
+	 *     wp datamachine-socials instagram keyword-dm settings
+	 *     wp datamachine-socials instagram keyword-dm settings --set='{"poll_enabled":true,"poll_interval":15}'
+	 *     wp datamachine-socials instagram keyword-dm settings --post-id=42 --set='{"destination_url":"https://example.com/gallery"}'
+	 */
+	public function keyword_dm( $args, $assoc_args ) {
+		$action  = $args[0] ?? '';
+		$dry_run = ! empty( $assoc_args['dry-run'] );
+
+		switch ( $action ) {
+			case 'process':
+				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-process' )->execute(
+					array(
+						'comment_id'    => (string) ( $assoc_args['comment-id'] ?? '' ),
+						'media_id'      => (string) ( $assoc_args['media-id'] ?? '' ),
+						'text'          => (string) ( $assoc_args['text'] ?? '' ),
+						'from_id'       => (string) ( $assoc_args['from-id'] ?? '' ),
+						'from_username' => (string) ( $assoc_args['from-username'] ?? '' ),
+						'timestamp'     => (string) ( $assoc_args['timestamp'] ?? '' ),
+						'dry_run'       => $dry_run,
+					)
+				);
+				break;
+			case 'poll':
+				$input = array( 'dry_run' => $dry_run );
+				if ( ! empty( $assoc_args['limit'] ) ) {
+					$input['media_limit'] = absint( $assoc_args['limit'] );
+				}
+				if ( ! empty( $assoc_args['media-id'] ) ) {
+					$input['media_id'] = (string) $assoc_args['media-id'];
+				}
+				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-poll' )->execute( $input );
+				break;
+			case 'settings':
+				$input = array( 'action' => 'get' );
+				if ( ! empty( $assoc_args['post-id'] ) ) {
+					$input['post_id'] = absint( $assoc_args['post-id'] );
+				}
+				if ( isset( $assoc_args['set'] ) ) {
+					$patch = json_decode( (string) $assoc_args['set'], true );
+					if ( ! is_array( $patch ) ) {
+						WP_CLI::error( '--set must be a JSON object.' );
+						return;
+					}
+					$input['action']   = 'update';
+					$input['settings'] = $patch;
+				}
+				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-settings' )->execute( $input );
+				break;
+			default:
+				WP_CLI::error( 'Action must be one of: process, poll, settings.' );
+				return;
+		}
+
+		$result = $this->require_success( $result );
+		WP_CLI::log( (string) wp_json_encode( $result['data'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+	}
+
+	/**
 	 * Show Instagram authentication status.
 	 *
 	 * ## EXAMPLES
@@ -917,6 +1066,22 @@ class InstagramCommand {
 		$ability = wp_get_ability( 'datamachine/instagram-delete' );
 		if ( ! $ability instanceof \WP_Ability ) {
 			WP_CLI::error( 'datamachine/instagram-delete ability not registered.' );
+			exit( 1 ); // WP_CLI::error() already exited; this narrows the return type.
+		}
+
+		return $ability;
+	}
+
+	/**
+	 * Get a registered ability by name or halt.
+	 *
+	 * @param string $name Ability name.
+	 * @return \WP_Ability
+	 */
+	private function get_named_ability( string $name ) {
+		$ability = wp_get_ability( $name );
+		if ( ! $ability instanceof \WP_Ability ) {
+			WP_CLI::error( $name . ' ability not registered.' );
 			exit( 1 ); // WP_CLI::error() already exited; this narrows the return type.
 		}
 

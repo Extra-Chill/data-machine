@@ -118,6 +118,8 @@ final class PublishAuthorizationTest extends WP_UnitTestCase {
 	public function provide_account_abilities(): array {
 		return array(
 			'instagram comment reply' => array( 'datamachine/instagram-comment-reply', 'publish', array() ),
+			'instagram private reply' => array( 'datamachine/instagram-private-reply', 'publish', array() ),
+			'instagram keyword dm'    => array( 'datamachine/instagram-keyword-dm-process', 'publish', array() ),
 			'facebook comment reply'  => array( 'datamachine/facebook-comment-reply', 'publish', array() ),
 			'instagram delete'        => array( 'datamachine/instagram-delete', 'publish', array() ),
 			'twitter update'          => array( 'datamachine/twitter-update', 'publish', array() ),
