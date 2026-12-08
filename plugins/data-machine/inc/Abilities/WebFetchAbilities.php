@@ -29,6 +29,7 @@ class WebFetchAbilities {
 	public const MAX_CONTENT_CHARS  = 50000;
 	public const MAX_REDIRECTS      = 5;
 	public const TIMEOUT_SECONDS    = 20;
+	public const MAX_EMBEDS         = 10;
 
 	private static bool $registered = false;
 
@@ -63,7 +64,7 @@ class WebFetchAbilities {
 			'datamachine/web-fetch',
 			array(
 				'label'               => __( 'Web Fetch', 'data-machine' ),
-				'description'         => __( 'Fetch a public web page (http/https) and return its title and readable text (up to 50,000 characters). Use it to read an article, show listing, episode page or profile you have a link for. Internal and private network addresses are refused.', 'data-machine' ),
+				'description'         => __( 'Fetch a public web page (http/https) and return its title and readable text (up to 50,000 characters). Use it to read an article, show listing, episode page or profile you have a link for. The result also lists `embeds`: absolute URLs of iframes/frames on the page. If the page text is a shell with no real content (for example a ticket or calendar page), web_fetch the relevant embed URL to read the embedded widget. Internal and private network addresses are refused.', 'data-machine' ),
 				'category'            => 'datamachine-content',
 				'input_schema'        => array(
 					'type'                 => 'object',
@@ -86,6 +87,11 @@ class WebFetchAbilities {
 						'content_length'    => array( 'type' => 'integer' ),
 						'content_truncated' => array( 'type' => 'boolean' ),
 						'fetch_timestamp'   => array( 'type' => 'string' ),
+						'embeds'            => array(
+							'type'        => 'array',
+							'items'       => array( 'type' => 'string' ),
+							'description' => 'Absolute, deduplicated src URLs of <iframe>/<frame> elements (max 10). Fetch one when the page text is an empty shell.',
+						),
 					),
 				),
 				'execute_callback'    => array( self::class, 'execute' ),
@@ -167,6 +173,7 @@ class WebFetchAbilities {
 				'content_length'    => strlen( $content ),
 				'content_truncated' => $truncated,
 				'fetch_timestamp'   => gmdate( 'Y-m-d H:i:s' ),
+				'embeds'            => self::extract_embeds( $body, $current ),
 			);
 		}
 
@@ -272,6 +279,64 @@ class WebFetchAbilities {
 	}
 
 	/**
+	 * Extract absolute, deduplicated iframe/frame src URLs from HTML.
+	 *
+	 * Readable-text extraction strips tags, which hides content that lives in
+	 * embedded documents (ticket widgets, calendars). Surfacing the embed URLs
+	 * lets the caller decide whether to fetch them; each followed URL is still
+	 * validated by fetch().
+	 *
+	 * @param string $html_content HTML.
+	 * @param string $base_url     URL the HTML was served from (final_url).
+	 * @param int    $limit        Maximum number of embeds to return.
+	 * @return string[] Absolute http(s) URLs in document order.
+	 */
+	public static function extract_embeds( string $html_content, string $base_url, int $limit = self::MAX_EMBEDS ): array {
+		if ( $limit <= 0 ) {
+			return array();
+		}
+
+		/* Ignore embeds inside comments and scripts. */
+		$html = preg_replace( '/<!--.*?-->/s', '', $html_content );
+		$html = preg_replace( '/<script[^>]*>.*?<\/script>/is', '', (string) $html );
+
+		if ( ! preg_match_all( '/<(?:iframe|frame)\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', (string) $html, $matches, PREG_SET_ORDER ) ) {
+			return array();
+		}
+
+		$embeds = array();
+		foreach ( $matches as $match ) {
+			$src = $match[1] ?? '';
+			if ( '' === $src ) {
+				$src = $match[2] ?? '';
+			}
+			if ( '' === $src ) {
+				$src = $match[3] ?? '';
+			}
+			$src = trim( html_entity_decode( $src, ENT_QUOTES, 'UTF-8' ) );
+			if ( '' === $src || str_starts_with( $src, '#' ) ) {
+				continue;
+			}
+			if ( preg_match( '#^([a-z][a-z0-9+.-]*):#i', $src, $scheme_match ) && ! in_array( strtolower( $scheme_match[1] ), array( 'http', 'https' ), true ) ) {
+				continue;
+			}
+
+			$absolute = self::resolve_location( $base_url, $src );
+			$absolute = preg_replace( '/#.*$/', '', $absolute );
+			if ( ! preg_match( '#^https?://[^/]#i', (string) $absolute ) || in_array( $absolute, $embeds, true ) ) {
+				continue;
+			}
+
+			$embeds[] = $absolute;
+			if ( count( $embeds ) >= $limit ) {
+				break;
+			}
+		}
+
+		return $embeds;
+	}
+
+	/**
 	 * Resolve a host to IPv4 and IPv6 addresses.
 	 *
 	 * @param string $host Hostname.
@@ -373,6 +438,9 @@ class WebFetchAbilities {
 		}
 		if ( str_starts_with( $location, '/' ) ) {
 			return $origin . $location;
+		}
+		if ( str_starts_with( $location, '?' ) ) {
+			return $origin . (string) ( $parts['path'] ?? '/' ) . $location;
 		}
 		$path = isset( $parts['path'] ) ? preg_replace( '#/[^/]*$#', '/', $parts['path'] ) : '/';
 

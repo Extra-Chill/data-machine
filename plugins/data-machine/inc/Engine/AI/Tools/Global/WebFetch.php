@@ -33,6 +33,11 @@ class WebFetch extends BaseTool {
 			? "FETCH COMPLETE: Retrieved content from \"{$url}\". Content Length: {$result['content_length']} characters"
 			: "FETCH COMPLETE: No readable content found at \"{$url}\".";
 
+		$result['embeds'] = isset( $result['embeds'] ) && is_array( $result['embeds'] ) ? array_values( $result['embeds'] ) : array();
+		if ( ! empty( $result['embeds'] ) ) {
+			$result['message'] .= ' Embedded frames (web_fetch one if the page text is a shell): ' . implode( ', ', $result['embeds'] );
+		}
+
 		return array(
 			'success'   => true,
 			'data'      => $result,
@@ -50,7 +55,7 @@ class WebFetch extends BaseTool {
 		return array(
 			'class'           => __CLASS__,
 			'method'          => 'handle_tool_call',
-			'description'     => 'Fetch and extract readable content from any HTTP/HTTPS web page URL (50K character limit). Use when you have a specific URL to retrieve full article content. Automatically converts HTML to readable text. Best for single-page content analysis after discovery via Google Search.',
+			'description'     => 'Fetch and extract readable content from any HTTP/HTTPS web page URL (50K character limit). Use when you have a specific URL to retrieve full article content. Automatically converts HTML to readable text. Best for single-page content analysis after discovery via Google Search. The result includes `embeds`, the absolute URLs of iframes/frames on the page; when the page text is an empty shell (e.g. ticket or calendar widgets), call web_fetch again on the relevant embed URL.',
 			'requires_config' => false,
 			'parameters'      => array(
 				'type'       => 'object',
