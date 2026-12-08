@@ -425,7 +425,11 @@ class InstagramCommand {
 	}
 
 	/**
-	 * Comment-keyword DMs: process one comment, poll recent comments, or manage settings.
+	 * Comment-keyword DMs: enable/disable per media, list, process one comment, poll, or manage settings.
+	 *
+	 * Keyword DMs are opt-in per media item. `enable` works for any media on the
+	 * connected account, including posts not published through Data Machine and
+	 * not tied to a WordPress post.
 	 *
 	 * ## OPTIONS
 	 *
@@ -433,6 +437,9 @@ class InstagramCommand {
 	 * : What to do.
 	 * ---
 	 * options:
+	 *   - enable
+	 *   - disable
+	 *   - list
 	 *   - process
 	 *   - poll
 	 *   - settings
@@ -442,7 +449,31 @@ class InstagramCommand {
 	 * : (process) Comment ID.
 	 *
 	 * [--media-id=<id>]
-	 * : (process) Media ID the comment is on. (poll) Scan only this media item.
+	 * : (enable, disable) Media to configure. (process) Media ID the comment is on. (poll) Scan only this media item.
+	 *
+	 * [--permalink=<url>]
+	 * : (enable, disable) Instagram post URL, resolved to a media ID over the account's recent media.
+	 *
+	 * [--url=<destination>]
+	 * : (enable) Link sent in the DM. Required unless --post-id is given or the media already has one.
+	 *
+	 * [--keyword=<keyword>]
+	 * : (enable) Keyword(s), comma-separated. Site default (LINK) when omitted.
+	 *
+	 * [--template=<template>]
+	 * : (enable) DM template with {url} and optional {title}. Site default when omitted.
+	 *
+	 * [--title=<title>]
+	 * : (enable) Optional {title} value.
+	 *
+	 * [--public-reply=<bool>]
+	 * : (enable) Also post a public reply to the comment (true/false). Site default when omitted.
+	 *
+	 * [--public-reply-text=<text>]
+	 * : (enable) Public reply text.
+	 *
+	 * [--enabled-only]
+	 * : (list) Only list enabled media.
 	 *
 	 * [--text=<text>]
 	 * : (process) Comment text.
@@ -463,7 +494,7 @@ class InstagramCommand {
 	 * : (process, poll) Report what would be sent without sending.
 	 *
 	 * [--post-id=<id>]
-	 * : (settings) Read/update per-post overrides instead of site defaults.
+	 * : (settings) Read/update per-post overrides instead of site defaults. (enable) Link the media to a WordPress post (permalink is the destination fallback).
 	 *
 	 * [--set=<json>]
 	 * : (settings) JSON settings patch, e.g. '{"keywords":["LINK"],"template":"Read it: {url}","public_reply":false}'.
@@ -478,6 +509,10 @@ class InstagramCommand {
 	 *
 	 * ## EXAMPLES
 	 *
+	 *     wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --url=https://example.com/story --keyword=LINK
+	 *     wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/DgrF9tYjEjf/ --url=https://example.com/story --title="Great Show"
+	 *     wp datamachine-socials instagram keyword-dm disable --media-id=18125124394961514
+	 *     wp datamachine-socials instagram keyword-dm list
 	 *     wp datamachine-socials instagram keyword-dm process --comment-id=178 --media-id=179 --text="LINK" --from-username=someone --dry-run
 	 *     wp datamachine-socials instagram keyword-dm poll --limit=5
 	 *     wp datamachine-socials instagram keyword-dm settings
@@ -489,6 +524,49 @@ class InstagramCommand {
 		$dry_run = ! empty( $assoc_args['dry-run'] );
 
 		switch ( $action ) {
+			case 'enable':
+			case 'disable':
+				$input   = array();
+				$targets = array(
+					'media-id'  => 'media_id',
+					'permalink' => 'permalink',
+				);
+				foreach ( $targets as $flag => $key ) {
+					if ( ! empty( $assoc_args[ $flag ] ) ) {
+						$input[ $key ] = (string) $assoc_args[ $flag ];
+					}
+				}
+				if ( empty( $input ) ) {
+					WP_CLI::error( 'Pass --media-id=<id> or --permalink=<url>.' );
+					return;
+				}
+				if ( 'enable' === $action ) {
+					$map = array(
+						'url'               => 'destination_url',
+						'keyword'           => 'keywords',
+						'template'          => 'template',
+						'title'             => 'title',
+						'public-reply-text' => 'public_reply_text',
+					);
+					foreach ( $map as $flag => $key ) {
+						if ( isset( $assoc_args[ $flag ] ) && '' !== (string) $assoc_args[ $flag ] ) {
+							$input[ $key ] = (string) $assoc_args[ $flag ];
+						}
+					}
+					if ( isset( $assoc_args['public-reply'] ) ) {
+						$input['public_reply'] = filter_var( $assoc_args['public-reply'], FILTER_VALIDATE_BOOLEAN );
+					}
+					if ( ! empty( $assoc_args['post-id'] ) ) {
+						$input['post_id'] = absint( $assoc_args['post-id'] );
+					}
+				}
+				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-' . $action )->execute( $input );
+				break;
+			case 'list':
+				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-list' )->execute(
+					array( 'enabled_only' => ! empty( $assoc_args['enabled-only'] ) )
+				);
+				break;
 			case 'process':
 				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-process' )->execute(
 					array(
@@ -529,12 +607,37 @@ class InstagramCommand {
 				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-settings' )->execute( $input );
 				break;
 			default:
-				WP_CLI::error( 'Action must be one of: process, poll, settings.' );
+				WP_CLI::error( 'Action must be one of: enable, disable, list, process, poll, settings.' );
 				return;
 		}
 
 		$result = $this->require_success( $result );
 		WP_CLI::log( (string) wp_json_encode( $result['data'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+	}
+
+	/**
+	 * Build `keyword_dm` publish options from --keyword-dm* flags.
+	 *
+	 * @param array $assoc_args CLI flags.
+	 * @return array|null Null when --keyword-dm was not passed.
+	 */
+	private static function keyword_dm_publish_options( array $assoc_args ): ?array {
+		if ( ! isset( $assoc_args['keyword-dm'] ) ) {
+			return null;
+		}
+
+		$options = array( 'enabled' => true );
+		if ( is_string( $assoc_args['keyword-dm'] ) && '' !== $assoc_args['keyword-dm'] ) {
+			$options['keywords'] = $assoc_args['keyword-dm'];
+		}
+		if ( ! empty( $assoc_args['keyword-dm-url'] ) ) {
+			$options['destination_url'] = (string) $assoc_args['keyword-dm-url'];
+		}
+		if ( ! empty( $assoc_args['keyword-dm-template'] ) ) {
+			$options['template'] = (string) $assoc_args['keyword-dm-template'];
+		}
+
+		return $options;
 	}
 
 	/**
@@ -735,6 +838,15 @@ class InstagramCommand {
 	 * [--location-id=<page_id>]
 	 * : Facebook Page ID of a place to tag as the post location.
 	 *
+	 * [--keyword-dm=<keyword>]
+	 * : Opt this post into comment-keyword DMs with this keyword (comma-separated for several), e.g. LINK.
+	 *
+	 * [--keyword-dm-url=<url>]
+	 * : Link sent in the keyword DM. Defaults to --source-url.
+	 *
+	 * [--keyword-dm-template=<template>]
+	 * : Keyword DM template with {url} and optional {title}. Site default when omitted.
+	 *
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.
 	 *
@@ -795,6 +907,10 @@ class InstagramCommand {
 		if ( ! empty( $assoc_args['location-id'] ) ) {
 			$input['location_id'] = (string) $assoc_args['location-id'];
 		}
+		$keyword_dm = self::keyword_dm_publish_options( $assoc_args );
+		if ( null !== $keyword_dm ) {
+			$input['keyword_dm'] = $keyword_dm;
+		}
 		if ( ! empty( $assoc_args['publish-at'] ) ) {
 			$this->schedule_publish( $input, (string) $assoc_args['publish-at'] );
 			return;
@@ -807,6 +923,9 @@ class InstagramCommand {
 		WP_CLI::success( 'Published to Instagram!' );
 		WP_CLI::log( 'Media ID:  ' . ( $result['media_id'] ?? '' ) );
 		WP_CLI::log( 'Permalink: ' . ( $result['permalink'] ?? '' ) );
+		if ( isset( $result['keyword_dm'] ) ) {
+			WP_CLI::log( 'Keyword DM: ' . ( ! empty( $result['keyword_dm']['enabled'] ) ? 'enabled' : 'not enabled (' . ( $result['keyword_dm']['error'] ?? 'unknown' ) . ')' ) );
+		}
 	}
 
 	/**
@@ -837,6 +956,15 @@ class InstagramCommand {
 	 *
 	 * [--location-id=<page_id>]
 	 * : Facebook Page ID of a place to tag as the post location.
+	 *
+	 * [--keyword-dm=<keyword>]
+	 * : Opt this post into comment-keyword DMs with this keyword (comma-separated for several), e.g. LINK.
+	 *
+	 * [--keyword-dm-url=<url>]
+	 * : Link sent in the keyword DM. Defaults to --source-url.
+	 *
+	 * [--keyword-dm-template=<template>]
+	 * : Keyword DM template with {url} and optional {title}. Site default when omitted.
 	 *
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.
@@ -888,6 +1016,10 @@ class InstagramCommand {
 		if ( ! empty( $assoc_args['location-id'] ) ) {
 			$input['location_id'] = (string) $assoc_args['location-id'];
 		}
+		$keyword_dm = self::keyword_dm_publish_options( $assoc_args );
+		if ( null !== $keyword_dm ) {
+			$input['keyword_dm'] = $keyword_dm;
+		}
 		if ( ! empty( $assoc_args['publish-at'] ) ) {
 			$this->schedule_publish( $input, (string) $assoc_args['publish-at'] );
 			return;
@@ -903,6 +1035,9 @@ class InstagramCommand {
 		WP_CLI::success( 'Reel published to Instagram!' );
 		WP_CLI::log( 'Media ID:  ' . ( $result['media_id'] ?? '' ) );
 		WP_CLI::log( 'Permalink: ' . ( $result['permalink'] ?? '' ) );
+		if ( isset( $result['keyword_dm'] ) ) {
+			WP_CLI::log( 'Keyword DM: ' . ( ! empty( $result['keyword_dm']['enabled'] ) ? 'enabled' : 'not enabled (' . ( $result['keyword_dm']['error'] ?? 'unknown' ) . ')' ) );
+		}
 	}
 
 	/**

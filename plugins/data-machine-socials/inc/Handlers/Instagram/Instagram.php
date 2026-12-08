@@ -71,6 +71,10 @@ class Instagram extends PublishHandler {
 									'enum'        => array( '1:1', '4:5', '3:4', '1.91:1' ),
 									'default'     => '4:5',
 								),
+								'keyword_dm'   => array(
+									'type'        => 'object',
+									'description' => 'Optional: opt this post into comment-keyword DMs ("comment LINK to get the link"). Fields: enabled, keywords (string or array), template ({url}, {title}), destination_url (defaults to the source post URL).',
+								),
 							),
 							'required'   => array( 'content' ),
 						),
@@ -176,7 +180,19 @@ class Instagram extends PublishHandler {
 			$publish_input['video_file_path'] = $video_file_path;
 		}
 
+		$keyword_dm = self::keywordDmOptions( $parameters, $handler_config );
+		if ( null !== $keyword_dm ) {
+			$publish_input['keyword_dm'] = $keyword_dm;
+			$source_post_id              = $publish_input['source_url'] ? url_to_postid( (string) $publish_input['source_url'] ) : 0;
+			if ( $source_post_id > 0 ) {
+				$publish_input['post_id'] = $source_post_id;
+			}
+		}
+
 		$result = InstagramPublishAbility::execute_publish( $publish_input );
+		if ( is_wp_error( $result ) ) {
+			return $this->errorResponse( $result->get_error_message(), array( 'code' => $result->get_error_code() ), 'critical' );
+		}
 
 		if ( $result['success'] ) {
 			return $this->successResponse(
@@ -186,6 +202,7 @@ class Instagram extends PublishHandler {
 					'permalink'   => $result['permalink'] ?? '',
 					'content'     => $content,
 					'image_count' => count( $image_urls ),
+					'keyword_dm'  => $result['keyword_dm'] ?? null,
 				)
 			);
 		}
@@ -194,6 +211,35 @@ class Instagram extends PublishHandler {
 			$result['error'] ?? 'Instagram publish failed',
 			array(),
 			'critical'
+		);
+	}
+
+	/**
+	 * Keyword-DM publish options from the tool call or the handler settings.
+	 *
+	 * Opt-in: returns null unless the call passes `keyword_dm` or the flow's
+	 * handler settings enable `keyword_dm_enabled`.
+	 *
+	 * @param array $parameters     Tool parameters.
+	 * @param array $handler_config Handler settings.
+	 * @return array|null
+	 */
+	public static function keywordDmOptions( array $parameters, array $handler_config ): ?array {
+		if ( isset( $parameters['keyword_dm'] ) && is_array( $parameters['keyword_dm'] ) ) {
+			return $parameters['keyword_dm'];
+		}
+		if ( empty( $handler_config['keyword_dm_enabled'] ) ) {
+			return null;
+		}
+
+		return array_filter(
+			array(
+				'enabled'         => true,
+				'keywords'        => (string) ( $handler_config['keyword_dm_keywords'] ?? '' ),
+				'template'        => (string) ( $handler_config['keyword_dm_template'] ?? '' ),
+				'destination_url' => (string) ( $handler_config['keyword_dm_destination_url'] ?? '' ),
+			),
+			static fn( $value ) => '' !== $value
 		);
 	}
 

@@ -20,6 +20,7 @@ use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\PublishAuthorization;
 use DataMachineSocials\Auth\CredentialResolver;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
+use DataMachineSocials\KeywordDm\MediaKeywordDmConfig;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -175,6 +176,32 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 									),
 								),
 							),
+							'post_id'            => array(
+								'type'        => 'integer',
+								'description' => 'Optional WordPress post this media is published from (keyword DM destination fallback)',
+							),
+							'keyword_dm'         => array(
+								'type'        => 'object',
+								'description' => 'Opt this media into comment-keyword DMs in the same call ("comment LINK to get the link"). Persisted keyed by the returned media_id. destination_url falls back to the post_id permalink, then source_url. Not supported for stories.',
+								'properties'  => array(
+									'enabled'           => array(
+										'type'    => 'boolean',
+										'default' => true,
+									),
+									'keywords'          => array(
+										'type'  => array( 'string', 'array' ),
+										'items' => array( 'type' => 'string' ),
+									),
+									'template'          => array( 'type' => 'string' ),
+									'destination_url'   => array(
+										'type'   => 'string',
+										'format' => 'uri',
+									),
+									'title'             => array( 'type' => 'string' ),
+									'public_reply'      => array( 'type' => 'boolean' ),
+									'public_reply_text' => array( 'type' => 'string' ),
+								),
+							),
 							'user_tags'          => array(
 								'type'        => 'array',
 								'description' => 'People to tag in a single image, each with username, x, and y coordinates',
@@ -209,6 +236,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 								'type'   => 'string',
 								'format' => 'uri',
 							),
+							'keyword_dm' => array( 'type' => 'object' ),
 							'error'      => array( 'type' => 'string' ),
 						),
 					),
@@ -297,6 +325,12 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'missing_param', 'Content is required', array( 'status' => 400 ) );
 		}
 
+		// Validate keyword-DM options before any side effect so an invalid opt-in never publishes.
+		$keyword_dm = self::prepare_keyword_dm( $input, $media_kind );
+		if ( is_wp_error( $keyword_dm ) ) {
+			return $keyword_dm;
+		}
+
 		// Validate all feed images before auth/token refresh or any publishing API call.
 		if ( ! in_array( $media_kind, array( 'reel', 'story' ), true ) ) {
 			$image_urls = $input['image_urls'] ?? array();
@@ -342,14 +376,120 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 
 		// Route to appropriate publish flow.
 		if ( 'reel' === $media_kind ) {
-			return self::publish_reel( $input, $user_id, $access_token, $caption );
+			$result = self::publish_reel( $input, $user_id, $access_token, $caption );
+		} elseif ( 'story' === $media_kind ) {
+			$result = self::publish_story( $input, $user_id, $access_token );
+		} else {
+			$result = self::publish_image( $input, $user_id, $access_token, $caption );
 		}
 
+		if ( null !== $keyword_dm && is_array( $result ) && ! empty( $result['success'] ) && ! empty( $result['media_id'] ) ) {
+			$result['keyword_dm'] = self::persist_keyword_dm( (string) $result['media_id'], (string) ( $result['permalink'] ?? '' ), $keyword_dm );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Validate and normalize the optional `keyword_dm` publish option.
+	 *
+	 * Destination precedence: keyword_dm.destination_url → permalink of the
+	 * source WordPress post (`post_id`) → `source_url`.
+	 *
+	 * @param array  $input      Ability input.
+	 * @param string $media_kind Media kind.
+	 * @return array|null|\WP_Error Normalized config patch, null when not requested/disabled.
+	 */
+	private static function prepare_keyword_dm( array $input, string $media_kind ): array|null|\WP_Error {
+		$options = $input['keyword_dm'] ?? null;
+		if ( null === $options || false === $options ) {
+			return null;
+		}
+		if ( true === $options ) {
+			$options = array();
+		}
+		if ( ! is_array( $options ) ) {
+			return new \WP_Error( 'invalid_keyword_dm', 'keyword_dm must be an object', array( 'status' => 400 ) );
+		}
+		if ( array_key_exists( 'enabled', $options ) && ! filter_var( $options['enabled'], FILTER_VALIDATE_BOOLEAN ) ) {
+			return null;
+		}
 		if ( 'story' === $media_kind ) {
-			return self::publish_story( $input, $user_id, $access_token );
+			return new \WP_Error( 'unsupported_keyword_dm', 'Instagram Stories do not have comments; keyword_dm is not supported for stories', array( 'status' => 400 ) );
 		}
 
-		return self::publish_image( $input, $user_id, $access_token, $caption );
+		$post_id = absint( $input['post_id'] ?? ( $options['post_id'] ?? 0 ) );
+		if ( $post_id && ! get_post( $post_id ) ) {
+			return new \WP_Error( 'invalid_keyword_dm', 'keyword_dm post_id not found', array( 'status' => 400 ) );
+		}
+
+		$destination = trim( (string) ( $options['destination_url'] ?? '' ) );
+		if ( '' === $destination && $post_id ) {
+			$permalink   = get_permalink( $post_id );
+			$destination = is_string( $permalink ) ? $permalink : '';
+		}
+		if ( '' === $destination ) {
+			$destination = trim( (string) ( $input['source_url'] ?? '' ) );
+		}
+		if ( '' === $destination || ! wp_http_validate_url( $destination ) ) {
+			return new \WP_Error( 'invalid_keyword_dm', 'keyword_dm needs a valid destination_url (or a post_id / source_url to fall back to)', array( 'status' => 400 ) );
+		}
+
+		$patch = array(
+			'enabled'         => true,
+			'destination_url' => $destination,
+			'source'          => 'publish',
+		);
+		if ( $post_id ) {
+			$patch['post_id'] = $post_id;
+		}
+		foreach ( array( 'keywords', 'template', 'title', 'public_reply', 'public_reply_text' ) as $key ) {
+			if ( isset( $options[ $key ] ) && '' !== $options[ $key ] && array() !== $options[ $key ] ) {
+				$patch[ $key ] = $options[ $key ];
+			}
+		}
+
+		return $patch;
+	}
+
+	/**
+	 * Persist a keyword-DM config keyed by the published media ID.
+	 *
+	 * A persistence failure never fails the (already completed) publish; it is
+	 * reported in the result and logged.
+	 *
+	 * @param string $media_id  Published media ID.
+	 * @param string $permalink Published permalink.
+	 * @param array  $patch     Normalized config patch.
+	 * @return array{enabled: bool, config?: array, error?: string}
+	 */
+	private static function persist_keyword_dm( string $media_id, string $permalink, array $patch ): array {
+		if ( '' !== $permalink ) {
+			$patch['permalink'] = $permalink;
+		}
+
+		$saved = MediaKeywordDmConfig::save( $media_id, $patch );
+		if ( is_wp_error( $saved ) ) {
+			do_action(
+				'datamachine_log',
+				'error',
+				'Instagram keyword DM config could not be saved after publish',
+				array(
+					'media_id' => $media_id,
+					'error'    => $saved->get_error_message(),
+				)
+			);
+
+			return array(
+				'enabled' => false,
+				'error'   => $saved->get_error_message(),
+			);
+		}
+
+		return array(
+			'enabled' => ! empty( $saved['enabled'] ),
+			'config'  => $saved,
+		);
 	}
 
 	/**

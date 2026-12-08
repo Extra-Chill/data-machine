@@ -19,6 +19,12 @@
  *       } ]
  *     }
  *
+ * The 7-day private-reply window is measured from the COMMENT, never from
+ * the media. Each extracted comment carries the comment's own time: the
+ * change value's `timestamp`/`created_time` when Meta includes one, else the
+ * entry `time` (when the comment event happened). Media timestamps are not
+ * part of this payload and are never used.
+ *
  * @package    DataMachineSocials
  * @subpackage KeywordDm
  */
@@ -33,7 +39,7 @@ final class MetaCommentsWebhookPayload {
 	 * Normalize every `comments` change into keyword-DM process input.
 	 *
 	 * @param mixed $payload Decoded webhook body.
-	 * @return array<int, array{comment_id: string, media_id: string, text: string, from_id: string, from_username: string, timestamp: int|null}>
+	 * @return array<int, array{comment_id: string, media_id: string, text: string, from_id: string, from_username: string, timestamp: int|string|null}>
 	 */
 	public static function extract( $payload ): array {
 		if ( ! is_array( $payload ) || ! is_array( $payload['entry'] ?? null ) ) {
@@ -61,13 +67,15 @@ final class MetaCommentsWebhookPayload {
 					continue;
 				}
 
+				$comment_time = $value['timestamp'] ?? ( $value['created_time'] ?? null );
+
 				$comments[] = array(
 					'comment_id'    => $comment_id,
 					'media_id'      => $media_id,
 					'text'          => (string) ( $value['text'] ?? '' ),
 					'from_id'       => (string) ( $value['from']['id'] ?? '' ),
 					'from_username' => (string) ( $value['from']['username'] ?? '' ),
-					'timestamp'     => $time,
+					'timestamp'     => null !== $comment_time && '' !== $comment_time ? $comment_time : $time,
 				);
 			}
 		}

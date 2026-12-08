@@ -26,6 +26,21 @@ class KeywordDmSettingsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '{url}', $defaults['template'] );
 	}
 
+	public function test_keyword_dms_are_opt_in_and_cannot_be_enabled_site_wide(): void {
+		$this->assertFalse( KeywordDmSettings::get_defaults()['enabled'] );
+
+		KeywordDmSettings::update_defaults( array( 'enabled' => true ) );
+		$this->assertFalse( KeywordDmSettings::get_defaults()['enabled'] );
+
+		update_option( KeywordDmSettings::OPTION, array( 'enabled' => true ) );
+		$this->assertFalse( KeywordDmSettings::resolve( 0 )['enabled'] );
+
+		$post_id = self::factory()->post->create();
+		$this->assertFalse( KeywordDmSettings::resolve( $post_id )['enabled'] );
+		KeywordDmSettings::update_post_overrides( $post_id, array( 'enabled' => true ) );
+		$this->assertTrue( KeywordDmSettings::resolve( $post_id )['enabled'] );
+	}
+
 	public function test_update_defaults_merges_and_sanitizes(): void {
 		$saved = KeywordDmSettings::update_defaults(
 			array(

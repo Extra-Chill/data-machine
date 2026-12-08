@@ -11,6 +11,11 @@
  * - datamachine/instagram-keyword-dm-poll      Polling fallback over recent media comments.
  * - datamachine/instagram-keyword-dm-settings  Read/update default and per-post settings.
  *
+ * Opt-in: a media item sends only when its media-keyed config (set at publish
+ * time or via datamachine/instagram-keyword-dm-enable) or its post's override
+ * enables it; the site default is off. The 7-day window is measured from the
+ * comment's own timestamp, never the media's.
+ *
  * Guardrails: fixed operator-set template (`{url}`, `{title}`) — no generated
  * text; one DM per commenter per post (atomic dedupe table); the account's own
  * comments are skipped; optional public reply is off by default; every send and
@@ -30,6 +35,7 @@ use DataMachineSocials\KeywordDm\DestinationResolver;
 use DataMachineSocials\KeywordDm\KeywordDmSettings;
 use DataMachineSocials\KeywordDm\KeywordDmStore;
 use DataMachineSocials\KeywordDm\KeywordMatcher;
+use DataMachineSocials\KeywordDm\MediaKeywordDmConfig;
 use DataMachineSocials\PublishAuthorization;
 
 defined( 'ABSPATH' ) || exit;
@@ -148,7 +154,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 							),
 							'settings' => array(
 								'type'        => 'object',
-								'description' => __( 'Settings patch: enabled, keywords, template, public_reply, public_reply_text, destination_url (per-post), poll_enabled, poll_interval, poll_media_limit (defaults)', 'data-machine-socials' ),
+								'description' => __( 'Settings patch: enabled, destination_url (per-post only; keyword DMs are opt-in), keywords, template, public_reply, public_reply_text (defaults are fallbacks), poll_enabled, poll_interval, poll_media_limit (defaults)', 'data-machine-socials' ),
 							),
 						),
 					),
@@ -211,9 +217,18 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 
 		$post_id = (int) $destination['post_id'];
 		if ( empty( $settings['enabled'] ) ) {
-			return $this->skip( $comment, self::SKIP_DISABLED, array( 'post_id' => $post_id ) );
+			// Opt-in: nothing is sent unless this media/post was explicitly enabled.
+			return $this->skip(
+				$comment,
+				self::SKIP_DISABLED,
+				array(
+					'post_id' => $post_id,
+					'source'  => $destination['source'] ?? '',
+				)
+			);
 		}
 
+		// The 7-day window is measured from the comment, never from the media.
 		$comment_time = InstagramPrivateReplyAbility::parseTimestamp( $comment['timestamp'] );
 		if ( null !== $comment_time && ! InstagramPrivateReplyAbility::isWithinWindow( $comment_time ) ) {
 			return $this->skip( $comment, self::SKIP_WINDOW_EXPIRED, array( 'post_id' => $post_id ) );
@@ -287,6 +302,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 			'message'      => $message,
 			'message_id'   => $message_id,
 			'url'          => $destination['url'],
+			'source'       => $destination['source'] ?? '',
 			'public_reply' => $public_reply,
 		);
 		$this->log( 'info', 'Instagram keyword DM: private reply sent', $data );
@@ -319,6 +335,13 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 		if ( ! empty( $input['media_id'] ) ) {
 			$media_ids[] = sanitize_text_field( (string) $input['media_id'] );
 		} else {
+			// Explicitly enabled media first: they may be older than the recent-media page.
+			foreach ( MediaKeywordDmConfig::all() as $media_id => $config ) {
+				if ( ! empty( $config['enabled'] ) ) {
+					$media_ids[] = (string) $media_id;
+				}
+			}
+
 			$limit = ! empty( $input['media_limit'] ) ? min( 50, max( 1, absint( $input['media_limit'] ) ) ) : (int) $settings['poll_media_limit'];
 			$media = $this->graphGet(
 				'/' . rawurlencode( (string) $auth->get_user_id() ) . '/media',
@@ -332,11 +355,20 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 				return $media;
 			}
 			foreach ( (array) ( $media['data'] ?? array() ) as $item ) {
-				// Comments on media older than the window can still be recent, so only skip media without comments.
-				if ( ! empty( $item['id'] ) && (int) ( $item['comments_count'] ?? 1 ) > 0 ) {
+				/*
+				 * The window is per comment, not per media: an old post can have a
+				 * fresh comment, so media age is never a reason to skip. Only media
+				 * without comments or without an enabled keyword-DM config is skipped.
+				 */
+				if ( empty( $item['id'] ) || (int) ( $item['comments_count'] ?? 1 ) <= 0 ) {
+					continue;
+				}
+				$destination = DestinationResolver::resolve( (string) $item['id'], self::PLATFORM );
+				if ( null !== $destination && ! empty( $destination['settings']['enabled'] ) ) {
 					$media_ids[] = (string) $item['id'];
 				}
 			}
+			$media_ids = array_values( array_unique( $media_ids ) );
 		}
 
 		$summary = array(
@@ -367,9 +399,10 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 			}
 
 			foreach ( (array) ( $comments['data'] ?? array() ) as $comment ) {
+				// Window check on the comment's own timestamp (never the media's).
 				$time = InstagramPrivateReplyAbility::parseTimestamp( $comment['timestamp'] ?? null );
 				if ( null !== $time && $time < $cutoff ) {
-					continue; // Comments are newest-first; older ones cannot get a private reply.
+					continue;
 				}
 				++$summary['comments_scanned'];
 

@@ -1,8 +1,59 @@
 # Instagram comment-keyword DMs
 
-When someone comments a keyword (default `LINK`) on one of the connected account's Instagram posts, the account sends that person a DM with the post's destination link. Meta calls this DM a *private reply*. This is a native replacement for "Comment LINK to read" tools.
+When someone comments a keyword (default `LINK`) on an Instagram post that has keyword DMs turned on, the account sends that person a DM with the post's destination link. Meta calls this DM a *private reply*. This is a native replacement for "Comment LINK to read" tools.
 
 The DM is always a fixed template that the team writes. Nothing in this path generates text with AI.
+
+**Keyword DMs are opt-in per post.** Nothing is sent for a media item until it is explicitly enabled, either when it is published (`keyword_dm` publish option) or afterwards (`keyword-dm enable`). There is no account-wide "all posts" switch. The site-wide keywords, template and public reply settings are only fallbacks for configs that leave them out.
+
+## Turning it on
+
+### When publishing
+
+`datamachine/instagram-publish` takes a `keyword_dm` object in the same call:
+
+```json
+{
+  "content": "New feature is up. Comment LINK and I'll DM it to you.",
+  "image_urls": ["https://example.com/cover.jpg"],
+  "post_id": 42,
+  "keyword_dm": {
+    "enabled": true,
+    "keywords": ["LINK"],
+    "template": "Here you go: {url}",
+    "destination_url": "https://example.com/feature"
+  }
+}
+```
+
+- `keywords` can be a string (comma-separated) or an array. If left out, the site default keywords are used.
+- `template` falls back to the site default template.
+- `destination_url` falls back to the permalink of `post_id` (the WordPress post the media comes from), then to `source_url`. If none of these gives a valid URL, the call fails with `invalid_keyword_dm` before anything is published.
+- `title`, `public_reply` and `public_reply_text` are optional.
+- Stories have no comments, so `keyword_dm` on a story is rejected with `unsupported_keyword_dm`.
+
+After a successful publish, the config is saved under the returned `media_id` and the result includes `keyword_dm: { enabled, config }`. A failure to save the config does not undo the publish. It shows up in `keyword_dm.error` and in the log.
+
+The same option is available from:
+
+- the cross-post REST endpoint (`keyword_dm` in the JSON body; it only applies to the Instagram target, and the request's `post_id` is used as the post fallback),
+- the Instagram publish handler: either the flow's handler settings (`keyword_dm_enabled`, `keyword_dm_keywords`, `keyword_dm_template`, `keyword_dm_destination_url`) or a `keyword_dm` tool parameter. The source URL is the fallback destination, and when it is a local post, that post is linked,
+- the CLI: `wp datamachine-socials instagram publish "…" --image=… --keyword-dm=LINK --keyword-dm-url=https://example.com/feature` (also works with `publish-reel`).
+
+The durable `datamachine/enqueue-social-publish` contract does not take `keyword_dm` yet. For those posts, enable keyword DMs afterwards with `keyword-dm enable`.
+
+### On a post that is already live
+
+This works for any media on the connected account, including posts that weren't published through Data Machine and aren't linked to a WordPress post:
+
+```bash
+wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --url=https://example.com/story [--keyword=LINK] [--template="Read it: {url}"] [--title="Great Show"]
+wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/DgrF9tYjEjf/ --url=https://example.com/story
+wp datamachine-socials instagram keyword-dm disable --media-id=18125124394961514
+wp datamachine-socials instagram keyword-dm list [--enabled-only]
+```
+
+`--permalink` is turned into a media ID by checking stored configs first. If there's no match, it reads the account's recent media through `datamachine/instagram-read` (`list`, up to 5 pages of 100) and compares the `/p/`, `/reel/` or `/tv/` shortcode. If the post is older than that, pass `--media-id`. `disable` keeps the config so you can turn it back on later.
 
 ## Abilities
 
@@ -11,7 +62,10 @@ The DM is always a fixed template that the team writes. Nothing in this path gen
 | `datamachine/instagram-private-reply` | Sends a DM addressed to a comment (`POST /{page_id}/messages` with `recipient: { comment_id }`). Meta allows one private reply per comment, within 7 days of the comment. The window is checked locally: older comments fail with `instagram_private_reply_window_closed` and Graph is never called. If you don't pass `comment_timestamp`, the ability looks it up from Graph. |
 | `datamachine/instagram-keyword-dm-process` | Processes one comment (`comment_id`, `media_id`, `text`, `from_id`, `from_username`, `timestamp`, optional `dry_run`). It matches the keyword, resolves the link, renders the template, sends the private reply, records dedupe and writes a log entry. |
 | `datamachine/instagram-keyword-dm-poll` | Polling fallback. Scans comments from the last 7 days on recent media, using the same process ability for each comment. |
-| `datamachine/instagram-keyword-dm-settings` | Gets or updates the site defaults, or one post's overrides when you pass `post_id`. |
+| `datamachine/instagram-keyword-dm-settings` | Gets or updates the site defaults (fallbacks only), or one post's overrides when you pass `post_id`. |
+| `datamachine/instagram-keyword-dm-enable` | Turns on keyword DMs for one media item (`media_id` or `permalink`) with `destination_url` and optional `keywords`, `template`, `title`, `public_reply`, `public_reply_text`, `post_id`. No WordPress post is needed. |
+| `datamachine/instagram-keyword-dm-disable` | Turns off one media item (`media_id` or `permalink`) and keeps its config. |
+| `datamachine/instagram-keyword-dm-list` | Lists media-keyed configs (`enabled_only` optional). |
 
 The private reply is a separate ability, not a new option on `datamachine/instagram-message-send`. Message send only works inside an existing conversation and has a 24-hour window. A private reply needs no conversation, has a 7-day window and is limited to one per comment.
 
@@ -30,33 +84,47 @@ Every outcome is logged through `datamachine_log`. The process ability returns `
 | --- | --- |
 | `own_account` | The comment came from the connected account (matched by user ID or username). |
 | `no_keyword` | No configured keyword was found. |
-| `unmapped_media` | The media ID isn't linked to any WordPress post. |
-| `disabled` | Keyword DMs are turned off for this post. |
-| `window_expired` | The comment is more than 7 days old. |
+| `unmapped_media` | The media has no media-keyed config, no shared post and no filter result. |
+| `disabled` | The media/post is known but keyword DMs aren't enabled for it. This is the default for every post. |
+| `window_expired` | The comment is more than 7 days old (based on the comment's timestamp, not the post's). |
 | `duplicate` | This commenter already received a DM about this post, or one is being sent right now. |
 
-## Link resolution (media ID → post)
+## Link resolution (media ID → config)
 
-The media-to-post mapping uses the existing `SocialShareTracker` share history (`_datamachine_social_shares` post meta). Publishing to Instagram through Data Machine records the `media_id` there. The destination link is chosen in this order:
+Each comment's media ID is resolved in this order. The first match decides:
 
-1. The per-post override `destination_url` (in `_datamachine_keyword_dm` post meta).
-2. A `destination_url` passed in the share record's `extra` when the share was recorded.
-3. The post permalink.
+1. **Media-keyed config.** Saved at publish time or with `keyword-dm enable`. It sends only if its `enabled` is true. Destination: the config's `destination_url`, then the linked post's permalink. `{title}`: the config's `title`, then the linked post's title.
+2. **Share tracker + per-post overrides.** Media published from a WordPress post through Data Machine is recorded in `SocialShareTracker` (`_datamachine_social_shares` post meta). It sends only if the post's override (`_datamachine_keyword_dm` meta) sets `enabled: true`. Destination: the per-post `destination_url`, then a `destination_url` in the share record, then the post permalink.
+3. **The `datamachine_socials_keyword_dm_destination` filter.** It can return `array( 'url' => …, 'post_id' => …, 'title' => …, 'enabled' => true )`. Without `'enabled' => true`, the linked post's override decides. Since the site default is off, a bare URL sends nothing.
 
-`{title}` is filled with the post title. For media published outside Data Machine, the `datamachine_socials_keyword_dm_destination` filter can return `array( 'post_id' => …, 'url' => …, 'title' => … )`.
+A media item that matches none of these, or that matches without being enabled, gets no DM.
+
+### Where media configs are stored
+
+Media configs are saved in one non-autoloaded option, `datamachine_socials_keyword_dm_media`, as a map of `media_id` to config. Fields: `enabled`, `destination_url`, `keywords`, `template`, `public_reply`, `public_reply_text`, `title`, `post_id`, `permalink`, `source` (`publish` or `manual`), `created_at` and `updated_at`.
+
+An option fits here because configs are only created deliberately, by an operator or a publish call. That keeps the set small (dozens to a few hundred entries). Reading it on every comment is a single cached `get_option()`, and there's no table schema to install or migrate. The dedupe/send log grows with comment traffic, so it keeps its own table (below).
+
+## The 7-day window
+
+Meta allows a private reply within 7 days of the **comment**. How old the post is doesn't matter: a fresh comment on a post from months ago still gets a DM. Every path uses the comment's own timestamp:
+
+- **Webhook:** the change value's `timestamp`/`created_time` when Meta sends one, otherwise the entry `time` (when the comment event happened).
+- **Poll:** each comment's `timestamp`. Media age is never used to skip media. Media is only skipped when it has no comments or no enabled config.
+- **Private reply ability:** the `comment_timestamp` you pass in. If you don't pass one, it looks up `GET /{comment_id}?fields=timestamp`.
 
 ## Settings
 
-Site defaults are stored in the `datamachine_socials_keyword_dm_settings` option. Per-post overrides are stored in the `_datamachine_keyword_dm` post meta. Each post override replaces the matching default. Clear an override by setting it to `null` or `""`.
+Site defaults are stored in the `datamachine_socials_keyword_dm_settings` option. They are fallbacks only and never turn on a post. Per-post overrides are stored in the `_datamachine_keyword_dm` post meta, and media configs in `datamachine_socials_keyword_dm_media`. Each post override or media config value replaces the matching default. Clear a post override by setting it to `null` or `""`.
 
 | Setting | Default | Scope |
 | --- | --- | --- |
-| `enabled` | `true` | default + per post |
+| `enabled` | `false`. The site default is always off and can't be turned on. | per post / per media |
 | `keywords` | `["LINK"]` | default + per post |
 | `template` | `Here is the link you asked for: {url}` (placeholder wording) | default + per post |
 | `public_reply` | `false` (**off by default**) | default + per post |
 | `public_reply_text` | `Sent! Check your DMs.` | default + per post |
-| `destination_url` | (post permalink) | per post |
+| `destination_url` | (post permalink) | per post / per media |
 | `poll_enabled` | `false` | default |
 | `poll_interval` | `15` minutes (minimum 5) | default |
 | `poll_media_limit` | `10` | default |
@@ -124,13 +192,22 @@ Turn on the recurring poll. It uses Action Scheduler, or WP-Cron when Action Sch
 wp datamachine-socials instagram keyword-dm settings --set='{"poll_enabled":true,"poll_interval":15}'
 ```
 
-Each run scans recent media (`poll_media_limit`) and their comments from the last 7 days. Every comment goes through the same process ability, so dedupe stops a comment that was already handled by the webhook from getting a second DM.
+Each run scans every media item with an enabled media config, plus any enabled recent media (`poll_media_limit`), and processes their comments from the last 7 days. Every comment goes through the same process ability, so dedupe stops a comment that was already handled by the webhook from getting a second DM.
 
 ## CLI
 
 These commands are thin wrappers around the abilities above:
 
 ```bash
+# Opt a live post in or out (no WordPress post needed)
+wp datamachine-socials instagram keyword-dm enable --media-id=<id> --url=https://example.com/story [--keyword=LINK] [--template="…"] [--title="…"]
+wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/<shortcode>/ --url=https://example.com/story
+wp datamachine-socials instagram keyword-dm disable --media-id=<id>
+wp datamachine-socials instagram keyword-dm list
+
+# Publish and opt in, in one step
+wp datamachine-socials instagram publish "Comment LINK for the story" --image=https://example.com/cover.jpg --keyword-dm=LINK --keyword-dm-url=https://example.com/story
+
 # Send a private reply by hand
 wp datamachine-socials instagram private-reply <comment_id> "Here is the link: https://example.com/post"
 
@@ -144,6 +221,6 @@ wp datamachine-socials instagram keyword-dm poll --limit=5 [--media-id=<id>] [--
 wp datamachine-socials instagram keyword-dm settings
 wp datamachine-socials instagram keyword-dm settings --set='{"keywords":["LINK"],"template":"Read \"{title}\": {url}"}'
 
-# Per-post overrides
-wp datamachine-socials instagram keyword-dm settings --post-id=42 --set='{"destination_url":"https://example.com/gallery","public_reply":true}'
+# Per-post overrides (enable a post published from WordPress through Data Machine)
+wp datamachine-socials instagram keyword-dm settings --post-id=42 --set='{"enabled":true,"destination_url":"https://example.com/gallery","public_reply":true}'
 ```

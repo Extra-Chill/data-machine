@@ -7,6 +7,12 @@
  * effective settings for a post are the defaults with the non-empty per-post
  * overrides layered on top.
  *
+ * Keyword DMs are opt-in: the site default `enabled` is always false and
+ * cannot be turned on site-wide. A media item sends only when its media-keyed
+ * config (MediaKeywordDmConfig) or its post's override enables it. Site
+ * keywords, template and public reply settings are fallbacks for configs
+ * that omit them.
+ *
  * DM text is always a fixed, operator-set template. Supported placeholders:
  * `{url}` (destination link) and `{title}` (post title, optional).
  *
@@ -46,7 +52,7 @@ final class KeywordDmSettings {
 	 */
 	public static function builtin_defaults(): array {
 		return array(
-			'enabled'           => true,
+			'enabled'           => false,
 			'keywords'          => array( self::DEFAULT_KEYWORD ),
 			'template'          => self::DEFAULT_TEMPLATE,
 			'public_reply'      => false,
@@ -202,6 +208,9 @@ final class KeywordDmSettings {
 			$value         = array_key_exists( $key, $settings ) ? $settings[ $key ] : ( $fallback[ $key ] ?? $default );
 			$clean[ $key ] = self::sanitize_field( $key, $value );
 		}
+
+		// Opt-in only: there is no account-wide "all posts" rule.
+		$clean['enabled'] = false;
 
 		if ( empty( $clean['keywords'] ) ) {
 			$clean['keywords'] = ! empty( $fallback['keywords'] ) ? $fallback['keywords'] : array( self::DEFAULT_KEYWORD );

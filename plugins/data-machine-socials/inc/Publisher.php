@@ -121,6 +121,11 @@ class Publisher {
 			'cover_url'     => $cover_url,
 			'share_to_feed' => $share_to_feed,
 		);
+		// Opt-in comment-keyword DM options (Instagram only), persisted keyed by the published media_id.
+		if ( is_array( $params['keyword_dm'] ?? null ) ) {
+			$extra['keyword_dm'] = $params['keyword_dm'];
+			$extra['post_id']    = $post_id;
+		}
 
 		$results = array();
 		$errors  = array();
@@ -217,7 +222,7 @@ class Publisher {
 	 * @param array  $images     Array of image objects with 'url' key.
 	 * @param string $caption    Post caption.
 	 * @param string $source_url Source URL to attribute.
-	 * @param array  $extra      Extra params (media_kind, video_url, cover_url, share_to_feed).
+	 * @param array  $extra      Extra params (media_kind, video_url, cover_url, share_to_feed, keyword_dm, post_id).
 	 * @return array Result.
 	 */
 	public static function post_to_platform( string $platform, array $images, string $caption, string $source_url, array $extra = array() ): array {
@@ -284,6 +289,13 @@ class Publisher {
 			}
 		}
 
+		if ( 'instagram' === $platform && 'story' !== $media_kind && is_array( $extra['keyword_dm'] ?? null ) ) {
+			$input['keyword_dm'] = $extra['keyword_dm'];
+			if ( ! empty( $extra['post_id'] ) ) {
+				$input['post_id'] = absint( $extra['post_id'] );
+			}
+		}
+
 		$result = $ability->execute( $input );
 
 		if ( is_wp_error( $result ) ) {
@@ -308,13 +320,18 @@ class Publisher {
 					'delivery_state' => 'unknown',
 				);
 			}
-			return array(
+			$success = array(
 				'platform'         => $platform,
 				'success'          => true,
 				'platform_post_id' => $platform_post_id,
 				'platform_url'     => $platform_url,
 				'media_kind'       => $result['media_kind'] ?? null,
 			);
+			if ( isset( $result['keyword_dm'] ) ) {
+				$success['keyword_dm'] = $result['keyword_dm'];
+			}
+
+			return $success;
 		}
 
 		return array(

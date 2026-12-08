@@ -11,6 +11,7 @@ use DataMachineSocials\Abilities\Instagram\InstagramKeywordDmAbility;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\KeywordDm\KeywordDmSettings;
 use DataMachineSocials\KeywordDm\KeywordDmStore;
+use DataMachineSocials\KeywordDm\MediaKeywordDmConfig;
 use DataMachineSocials\Tasks\InstagramKeywordDmTask;
 use DataMachineSocials\Tracking\SocialShareTracker;
 use WP_UnitTestCase;
@@ -28,6 +29,7 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 		parent::set_up();
 		delete_site_option( 'datamachine_auth_data' );
 		delete_option( KeywordDmSettings::OPTION );
+		delete_option( MediaKeywordDmConfig::OPTION );
 		delete_option( 'datamachine_socials_keyword_dm_db_version' );
 		KeywordDmStore::install();
 
@@ -51,6 +53,8 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 			'post_status' => 'publish',
 		) );
 		SocialShareTracker::record( $this->post_id, 'instagram', 'media_1', 'https://www.instagram.com/p/abc/' );
+		// Keyword DMs are opt-in per post/media.
+		KeywordDmSettings::update_post_overrides( $this->post_id, array( 'enabled' => true ) );
 
 		$this->requests = array();
 		add_filter( 'pre_http_request', function ( $preempt, $args, $url ) {
@@ -126,6 +130,7 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 	public function test_same_user_on_different_post_is_sent(): void {
 		$other = self::factory()->post->create( array( 'post_status' => 'publish' ) );
 		SocialShareTracker::record( $other, 'instagram', 'media_2', 'https://www.instagram.com/p/def/' );
+		KeywordDmSettings::update_post_overrides( $other, array( 'enabled' => true ) );
 
 		$this->ability->execute( $this->comment() );
 		$result = $this->ability->execute( $this->comment( array( 'comment_id' => 'comment_9', 'media_id' => 'media_2' ) ) );
@@ -210,6 +215,46 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 		$result = $this->ability->execute( $this->comment( array( 'text' => 'tickets?' ) ) );
 		$this->assertSame( 'sent', $result['data']['status'] );
 		$this->assertSame( 'Tickets: https://example.com/event/1', $this->urlsMatching( '/messages' )[0]['body']['message']['text'] );
+	}
+
+	public function test_shared_post_without_opt_in_sends_nothing(): void {
+		$other = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		SocialShareTracker::record( $other, 'instagram', 'media_3', 'https://www.instagram.com/p/ghi/' );
+
+		$result = $this->ability->execute( $this->comment( array( 'media_id' => 'media_3' ) ) );
+
+		$this->assertSame( InstagramKeywordDmAbility::SKIP_DISABLED, $result['data']['reason'] );
+		$this->assertCount( 0, $this->requests );
+	}
+
+	public function test_webhook_window_uses_comment_timestamp_not_delivery_or_media_time(): void {
+		$payload = array(
+			'object' => 'instagram',
+			'entry'  => array(
+				array(
+					'id'      => 'own_ig_id',
+					'time'    => time(),
+					'changes' => array(
+						array(
+							'field' => 'comments',
+							'value' => array(
+								'id'        => 'comment_old',
+								'text'      => 'LINK',
+								'timestamp' => gmdate( 'c', time() - ( 8 * DAY_IN_SECONDS ) ),
+								'from'      => array( 'id' => 'fan_old', 'username' => 'oldfan' ),
+								'media'     => array( 'id' => 'media_1' ),
+							),
+						),
+					),
+				),
+			),
+		);
+
+		$summary = InstagramKeywordDmTask::processPayload( $payload );
+
+		$this->assertSame( 0, $summary['sent'] );
+		$this->assertSame( InstagramKeywordDmAbility::SKIP_WINDOW_EXPIRED, $summary['results'][0]['reason'] );
+		$this->assertCount( 0, $this->urlsMatching( '/messages' ) );
 	}
 
 	public function test_disabled_post_is_skipped(): void {
