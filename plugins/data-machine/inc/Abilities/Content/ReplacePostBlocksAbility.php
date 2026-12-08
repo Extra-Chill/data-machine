@@ -11,7 +11,6 @@
 
 namespace DataMachine\Abilities\Content;
 
-use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Content\ContentFormat;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use DataMachine\Engine\AI\Actions\PendingActionStore;
@@ -89,7 +88,7 @@ class ReplacePostBlocksAbility {
 						),
 					),
 					'execute_callback'    => array( self::class, 'execute' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( PostBlocksPermission::class, 'check' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -113,6 +112,13 @@ class ReplacePostBlocksAbility {
 		$authorized = ContentActionHandlers::consume_receipt( 'replace_post_blocks', $input, $payload, $receipt );
 		if ( is_wp_error( $authorized ) ) {
 			return $authorized;
+		}
+
+		// Re-check edit_post for the acting principal right before writing:
+		// capabilities may have changed since the action was staged.
+		$can_edit = PostBlocksPermission::authorize_apply( $input );
+		if ( is_wp_error( $can_edit ) ) {
+			return $can_edit;
 		}
 
 		return self::execute_with_pending_authorization( $input );
