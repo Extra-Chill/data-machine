@@ -181,7 +181,8 @@ class FirstAvenueShowsExtractor extends BaseExtractor {
 		}
 
 		$image_url = '';
-		if ( preg_match( '#class="photo"[^>]*background-image:\s*url\(([^)]+)\)#i', $card, $image_match ) ) {
+		// The live markup omits url()'s closing paren, so stop at quote, paren or whitespace.
+		if ( preg_match( '#class="photo"[^>]*background-image:\s*url\(\s*[\'"]?([^)\'"\s>]+)#i', $card, $image_match ) ) {
 			$image_url = html_entity_decode( trim( $image_match[1], " \t\"'" ), ENT_QUOTES, 'UTF-8' );
 		}
 
