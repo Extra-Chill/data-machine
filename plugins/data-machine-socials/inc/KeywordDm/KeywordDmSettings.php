@@ -13,6 +13,12 @@
  * keywords, template and public reply settings are fallbacks for configs
  * that omit them.
  *
+ * Nothing about the trigger is hardcoded: the site defaults start with no
+ * keywords and no template. Enabling a media/post requires keywords and a
+ * template, either on the media/post itself or as site defaults set through
+ * the settings ability/CLI. A config whose effective keywords or template are
+ * empty never triggers.
+ *
  * DM text is always a fixed, operator-set template. Supported placeholders:
  * `{url}` (destination link) and `{title}` (post title, optional).
  *
@@ -32,31 +38,22 @@ final class KeywordDmSettings {
 	/** Per-post override meta key. */
 	public const POST_META_KEY = '_datamachine_keyword_dm';
 
-	/** Default keyword. */
-	public const DEFAULT_KEYWORD = 'LINK';
-
-	/** Placeholder DM wording; operators are expected to replace it. */
-	public const DEFAULT_TEMPLATE = 'Here is the link you asked for: {url}';
-
-	/** Placeholder public reply wording (public reply is off by default). */
-	public const DEFAULT_PUBLIC_REPLY_TEXT = 'Sent! Check your DMs.';
-
 	/** Polling interval bounds, in minutes. */
 	public const DEFAULT_POLL_INTERVAL = 15;
 	public const MIN_POLL_INTERVAL     = 5;
 
 	/**
-	 * Built-in defaults.
+	 * Built-in defaults: no keywords, no template, no public reply text.
 	 *
 	 * @return array{enabled: bool, keywords: string[], template: string, public_reply: bool, public_reply_text: string, poll_enabled: bool, poll_interval: int, poll_media_limit: int}
 	 */
 	public static function builtin_defaults(): array {
 		return array(
 			'enabled'           => false,
-			'keywords'          => array( self::DEFAULT_KEYWORD ),
-			'template'          => self::DEFAULT_TEMPLATE,
+			'keywords'          => array(),
+			'template'          => '',
 			'public_reply'      => false,
-			'public_reply_text' => self::DEFAULT_PUBLIC_REPLY_TEXT,
+			'public_reply_text' => '',
 			'poll_enabled'      => false,
 			'poll_interval'     => self::DEFAULT_POLL_INTERVAL,
 			'poll_media_limit'  => 10,
@@ -153,6 +150,9 @@ final class KeywordDmSettings {
 		if ( empty( $settings['keywords'] ) ) {
 			$settings['keywords'] = self::get_defaults()['keywords'];
 		}
+		if ( '' === $settings['template'] ) {
+			$settings['template'] = self::get_defaults()['template'];
+		}
 
 		$settings['destination_url'] = isset( $overrides['destination_url'] ) ? esc_url_raw( (string) $overrides['destination_url'] ) : '';
 
@@ -212,14 +212,81 @@ final class KeywordDmSettings {
 		// Opt-in only: there is no account-wide "all posts" rule.
 		$clean['enabled'] = false;
 
-		if ( empty( $clean['keywords'] ) ) {
-			$clean['keywords'] = ! empty( $fallback['keywords'] ) ? $fallback['keywords'] : array( self::DEFAULT_KEYWORD );
+		return $clean;
+	}
+
+	/**
+	 * Which of the trigger requirements (keywords, template) an enable request
+	 * leaves unset, after falling back to the site defaults.
+	 *
+	 * @param mixed $keywords Requested keywords (string, array or null).
+	 * @param mixed $template Requested template (string or null).
+	 * @return string[] Missing field names (`keywords`, `template`); empty when complete.
+	 */
+	public static function missing_requirements( $keywords, $template ): array {
+		return self::missing_from(
+			array(
+				'keywords' => KeywordMatcher::normalize( $keywords ?? array() ),
+				'template' => trim( sanitize_textarea_field( (string) $template ) ),
+			),
+			self::get_defaults()
+		);
+	}
+
+	/**
+	 * Which trigger requirements an effective settings array lacks.
+	 *
+	 * @param array $settings Effective settings (already merged with site defaults).
+	 * @return string[] Missing field names (`keywords`, `template`).
+	 */
+	public static function missing_in( array $settings ): array {
+		return self::missing_from( $settings, array() );
+	}
+
+	/**
+	 * Error for an enable request that lacks keywords and/or a template.
+	 *
+	 * @param string[] $missing Missing field names.
+	 * @return \WP_Error
+	 */
+	public static function missing_requirements_error( array $missing ): \WP_Error {
+		$labels = array(
+			'keywords' => 'at least one keyword',
+			'template' => 'a DM template',
+		);
+		$parts  = array_map( static fn( string $field ): string => $labels[ $field ] ?? $field, $missing );
+
+		return new \WP_Error(
+			'keyword_dm_not_configured',
+			sprintf(
+				'Keyword DM needs %s: pass %s, or set the site default first (datamachine/instagram-keyword-dm-settings or `wp datamachine-socials instagram keyword-dm settings`). No built-in default exists.',
+				implode( ' and ', $parts ),
+				implode( ' and ', $missing )
+			),
+			array(
+				'status'  => 400,
+				'missing' => array_values( $missing ),
+			)
+		);
+	}
+
+	/**
+	 * Missing requirements given primary values and fallbacks.
+	 *
+	 * @param array $primary  Values with `keywords` and `template`.
+	 * @param array $fallback Fallback values with `keywords` and `template`.
+	 * @return string[]
+	 */
+	private static function missing_from( array $primary, array $fallback ): array {
+		$missing = array();
+		if ( empty( $primary['keywords'] ) && empty( $fallback['keywords'] ) ) {
+			$missing[] = 'keywords';
 		}
-		if ( '' === $clean['template'] ) {
-			$clean['template'] = (string) ( $fallback['template'] ?? self::DEFAULT_TEMPLATE );
+		if ( '' === trim( (string) ( $primary['template'] ?? '' ) ) && '' === trim( (string) ( $fallback['template'] ?? '' ) ) ) {
+			$missing[] = 'template';
 		}
 
-		return $clean;
+		return $missing;
 	}
 
 	/**

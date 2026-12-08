@@ -54,13 +54,13 @@ class InstagramSettings extends PublishHandlerSettings {
 			'keyword_dm_keywords'        => array(
 				'type'        => 'text',
 				'label'       => __( 'Comment-keyword DM keywords', 'data-machine-socials' ),
-				'description' => __( 'Comma-separated keywords. Leave empty to use the site default.', 'data-machine-socials' ),
+				'description' => __( 'Comma-separated keywords (text or emoji). Required when keyword DMs are on, unless site default keywords are set.', 'data-machine-socials' ),
 				'default'     => '',
 			),
 			'keyword_dm_template'        => array(
 				'type'        => 'textarea',
 				'label'       => __( 'Comment-keyword DM template', 'data-machine-socials' ),
-				'description' => __( 'DM text with {url} and optional {title}. Leave empty to use the site default.', 'data-machine-socials' ),
+				'description' => __( 'DM text with {url} and optional {title}. Required when keyword DMs are on, unless a site default template is set.', 'data-machine-socials' ),
 				'default'     => '',
 			),
 			'keyword_dm_destination_url' => array(

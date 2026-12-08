@@ -431,6 +431,10 @@ class InstagramCommand {
 	 * connected account, including posts not published through Data Machine and
 	 * not tied to a WordPress post.
 	 *
+	 * There is no built-in keyword or DM template. `enable` needs --keyword and
+	 * --template unless the matching site default was set with `settings`.
+	 * Keywords can be words or emoji.
+	 *
 	 * ## OPTIONS
 	 *
 	 * <action>
@@ -458,19 +462,19 @@ class InstagramCommand {
 	 * : (enable) Link sent in the DM. Required unless --post-id is given or the media already has one.
 	 *
 	 * [--keyword=<keyword>]
-	 * : (enable) Keyword(s), comma-separated. Site default (LINK) when omitted.
+	 * : (enable, settings) Keyword(s), comma-separated; words or emoji. Required on enable unless site default keywords are set.
 	 *
 	 * [--template=<template>]
-	 * : (enable) DM template with {url} and optional {title}. Site default when omitted.
+	 * : (enable, settings) DM template with {url} and optional {title}. Required on enable unless a site default template is set.
 	 *
 	 * [--title=<title>]
 	 * : (enable) Optional {title} value.
 	 *
 	 * [--public-reply=<bool>]
-	 * : (enable) Also post a public reply to the comment (true/false). Site default when omitted.
+	 * : (enable, settings) Also post a public reply to the comment (true/false). Site default (off) when omitted.
 	 *
 	 * [--public-reply-text=<text>]
-	 * : (enable) Public reply text.
+	 * : (enable, settings) Public reply text.
 	 *
 	 * [--enabled-only]
 	 * : (list) Only list enabled media.
@@ -497,7 +501,7 @@ class InstagramCommand {
 	 * : (settings) Read/update per-post overrides instead of site defaults. (enable) Link the media to a WordPress post (permalink is the destination fallback).
 	 *
 	 * [--set=<json>]
-	 * : (settings) JSON settings patch, e.g. '{"keywords":["LINK"],"template":"Read it: {url}","public_reply":false}'.
+	 * : (settings) JSON settings patch, e.g. '{"keywords":["GUIDE","🥶"],"template":"Here is the guide: {url}","public_reply":false}'. Merged with --keyword/--template/--public-reply flags.
 	 *
 	 * [--format=<format>]
 	 * : Output format.
@@ -509,11 +513,12 @@ class InstagramCommand {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --url=https://example.com/story --keyword=LINK
+	 *     wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --url=https://example.com/story --keyword=GUIDE --template="Here is the guide: {url}"
+	 *     wp datamachine-socials instagram keyword-dm settings --keyword="🥶,COLD" --template="Stay warm: {title} {url}"
 	 *     wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/DgrF9tYjEjf/ --url=https://example.com/story --title="Great Show"
 	 *     wp datamachine-socials instagram keyword-dm disable --media-id=18125124394961514
 	 *     wp datamachine-socials instagram keyword-dm list
-	 *     wp datamachine-socials instagram keyword-dm process --comment-id=178 --media-id=179 --text="LINK" --from-username=someone --dry-run
+	 *     wp datamachine-socials instagram keyword-dm process --comment-id=178 --media-id=179 --text="GUIDE please" --from-username=someone --dry-run
 	 *     wp datamachine-socials instagram keyword-dm poll --limit=5
 	 *     wp datamachine-socials instagram keyword-dm settings
 	 *     wp datamachine-socials instagram keyword-dm settings --set='{"poll_enabled":true,"poll_interval":15}'
@@ -595,12 +600,16 @@ class InstagramCommand {
 				if ( ! empty( $assoc_args['post-id'] ) ) {
 					$input['post_id'] = absint( $assoc_args['post-id'] );
 				}
+				$patch = array();
 				if ( isset( $assoc_args['set'] ) ) {
 					$patch = json_decode( (string) $assoc_args['set'], true );
 					if ( ! is_array( $patch ) ) {
 						WP_CLI::error( '--set must be a JSON object.' );
 						return;
 					}
+				}
+				$patch = array_merge( $patch, self::keyword_dm_settings_flags( $assoc_args ) );
+				if ( ! empty( $patch ) ) {
 					$input['action']   = 'update';
 					$input['settings'] = $patch;
 				}
@@ -612,7 +621,32 @@ class InstagramCommand {
 		}
 
 		$result = $this->require_success( $result );
-		WP_CLI::log( (string) wp_json_encode( $result['data'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+		WP_CLI::log( (string) wp_json_encode( $result['data'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+	}
+
+	/**
+	 * Settings patch from the --keyword/--template/--public-reply* flags.
+	 *
+	 * @param array $assoc_args CLI flags.
+	 * @return array
+	 */
+	private static function keyword_dm_settings_flags( array $assoc_args ): array {
+		$patch = array();
+		$map   = array(
+			'keyword'           => 'keywords',
+			'template'          => 'template',
+			'public-reply-text' => 'public_reply_text',
+		);
+		foreach ( $map as $flag => $key ) {
+			if ( isset( $assoc_args[ $flag ] ) ) {
+				$patch[ $key ] = (string) $assoc_args[ $flag ];
+			}
+		}
+		if ( isset( $assoc_args['public-reply'] ) ) {
+			$patch['public_reply'] = filter_var( $assoc_args['public-reply'], FILTER_VALIDATE_BOOLEAN );
+		}
+
+		return $patch;
 	}
 
 	/**
@@ -839,13 +873,13 @@ class InstagramCommand {
 	 * : Facebook Page ID of a place to tag as the post location.
 	 *
 	 * [--keyword-dm=<keyword>]
-	 * : Opt this post into comment-keyword DMs with this keyword (comma-separated for several), e.g. LINK.
+	 * : Opt this post into comment-keyword DMs with this keyword (comma-separated for several; words or emoji), e.g. GUIDE. Pass it bare (--keyword-dm) to use the site default keywords; fails when none are set.
 	 *
 	 * [--keyword-dm-url=<url>]
 	 * : Link sent in the keyword DM. Defaults to --source-url.
 	 *
 	 * [--keyword-dm-template=<template>]
-	 * : Keyword DM template with {url} and optional {title}. Site default when omitted.
+	 * : Keyword DM template with {url} and optional {title}. Required unless a site default template is set.
 	 *
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.
@@ -958,13 +992,13 @@ class InstagramCommand {
 	 * : Facebook Page ID of a place to tag as the post location.
 	 *
 	 * [--keyword-dm=<keyword>]
-	 * : Opt this post into comment-keyword DMs with this keyword (comma-separated for several), e.g. LINK.
+	 * : Opt this post into comment-keyword DMs with this keyword (comma-separated for several; words or emoji), e.g. GUIDE. Pass it bare (--keyword-dm) to use the site default keywords; fails when none are set.
 	 *
 	 * [--keyword-dm-url=<url>]
 	 * : Link sent in the keyword DM. Defaults to --source-url.
 	 *
 	 * [--keyword-dm-template=<template>]
-	 * : Keyword DM template with {url} and optional {title}. Site default when omitted.
+	 * : Keyword DM template with {url} and optional {title}. Required unless a site default template is set.
 	 *
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.

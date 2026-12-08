@@ -11,7 +11,7 @@
  *         "changes": [ {
  *           "field": "comments",
  *           "value": {
- *             "id": "<comment-id>", "text": "LINK",
+ *             "id": "<comment-id>", "text": "<comment text>",
  *             "from": { "id": "<igsid>", "username": "someone" },
  *             "media": { "id": "<media-id>", "media_product_type": "FEED" }
  *           }

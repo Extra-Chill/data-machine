@@ -15,7 +15,8 @@
  * keeps its own table (KeywordDmStore).
  *
  * Config fields (empty keywords/template/public reply fall back to the site
- * defaults at resolve time):
+ * defaults at resolve time; an enabled config must end up with keywords and a
+ * template from either source — there is no built-in default):
  * - media_id, enabled, destination_url, keywords, template,
  *   public_reply (null = default), public_reply_text, title, post_id,
  *   permalink, source (`publish` | `manual`), created_at, updated_at.
@@ -40,9 +41,10 @@ final class MediaKeywordDmConfig {
 	private const FIELDS = array( 'enabled', 'destination_url', 'keywords', 'template', 'public_reply', 'public_reply_text', 'title', 'post_id', 'permalink', 'source' );
 
 	/**
-	 * All stored configs keyed by media ID.
+	 * All stored configs keyed by media ID (raw option contents; entries are
+	 * validated by callers).
 	 *
-	 * @return array<string, array>
+	 * @return array<mixed>
 	 */
 	public static function all(): array {
 		$stored = get_option( self::OPTION, array() );
@@ -105,6 +107,12 @@ final class MediaKeywordDmConfig {
 
 		if ( $current['enabled'] && '' === (string) ( $current['destination_url'] ?? '' ) && empty( $current['post_id'] ) ) {
 			return new \WP_Error( 'missing_destination', 'An enabled keyword DM config needs a destination_url (or a linked post_id)', array( 'status' => 400 ) );
+		}
+		if ( $current['enabled'] ) {
+			$missing = KeywordDmSettings::missing_requirements( $current['keywords'] ?? null, $current['template'] ?? null );
+			if ( ! empty( $missing ) ) {
+				return KeywordDmSettings::missing_requirements_error( $missing );
+			}
 		}
 
 		$all[ $media_id ] = $current;

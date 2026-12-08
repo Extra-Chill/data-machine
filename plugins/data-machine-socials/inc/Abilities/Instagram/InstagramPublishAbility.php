@@ -20,6 +20,7 @@ use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\PublishAuthorization;
 use DataMachineSocials\Auth\CredentialResolver;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
+use DataMachineSocials\KeywordDm\KeywordDmSettings;
 use DataMachineSocials\KeywordDm\MediaKeywordDmConfig;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -182,7 +183,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 							),
 							'keyword_dm'         => array(
 								'type'        => 'object',
-								'description' => 'Opt this media into comment-keyword DMs in the same call ("comment LINK to get the link"). Persisted keyed by the returned media_id. destination_url falls back to the post_id permalink, then source_url. Not supported for stories.',
+								'description' => 'Opt this media into comment-keyword DMs in the same call. Persisted keyed by the returned media_id. keywords and template are required unless the matching site default has been set (no built-in default). destination_url falls back to the post_id permalink, then source_url. Not supported for stories.',
 								'properties'  => array(
 									'enabled'           => array(
 										'type'    => 'boolean',
@@ -447,6 +448,12 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 			if ( isset( $options[ $key ] ) && '' !== $options[ $key ] && array() !== $options[ $key ] ) {
 				$patch[ $key ] = $options[ $key ];
 			}
+		}
+
+		// Keywords and template must come from the call or a site default; there is no built-in value.
+		$missing = KeywordDmSettings::missing_requirements( $patch['keywords'] ?? null, $patch['template'] ?? null );
+		if ( ! empty( $missing ) ) {
+			return KeywordDmSettings::missing_requirements_error( $missing );
 		}
 
 		return $patch;

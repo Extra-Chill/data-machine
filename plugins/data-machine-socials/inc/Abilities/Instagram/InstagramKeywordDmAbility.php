@@ -2,9 +2,11 @@
 /**
  * Instagram Comment-Keyword DM Abilities
  *
- * "Comment LINK to get the link": when a comment on one of the account's
- * Instagram posts contains a configured keyword, the commenter receives a
- * private reply (DM) carrying that post's destination link.
+ * When a comment on one of the account's Instagram posts contains a
+ * configured keyword, the commenter receives a private reply (DM) carrying
+ * that post's destination link. Keywords and the DM template are always
+ * operator-configured (per media/post, or as site defaults); nothing is
+ * hardcoded, and a config without keywords or a template never triggers.
  *
  * Registers:
  * - datamachine/instagram-keyword-dm-process   Process one comment.
@@ -53,6 +55,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	const SKIP_DISABLED       = 'disabled';
 	const SKIP_WINDOW_EXPIRED = 'window_expired';
 	const SKIP_DUPLICATE      = 'duplicate';
+	const SKIP_NOT_CONFIGURED = 'not_configured';
 
 	public function __construct() {
 		$this->registerAbility( $this->registerCallback(), true );
@@ -154,7 +157,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 							),
 							'settings' => array(
 								'type'        => 'object',
-								'description' => __( 'Settings patch: enabled, destination_url (per-post only; keyword DMs are opt-in), keywords, template, public_reply, public_reply_text (defaults are fallbacks), poll_enabled, poll_interval, poll_media_limit (defaults)', 'data-machine-socials' ),
+								'description' => __( 'Settings patch: enabled, destination_url (per-post only; keyword DMs are opt-in), keywords, template, public_reply, public_reply_text (site defaults are fallbacks and start empty), poll_enabled, poll_interval, poll_media_limit (defaults)', 'data-machine-socials' ),
 							),
 						),
 					),
@@ -205,17 +208,32 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 		}
 
 		$destination = DestinationResolver::resolve( $comment['media_id'], self::PLATFORM );
-		$settings    = null !== $destination ? $destination['settings'] : KeywordDmSettings::get_defaults();
+		if ( null === $destination ) {
+			return $this->skip( $comment, self::SKIP_UNMAPPED_MEDIA );
+		}
+
+		$settings = $destination['settings'];
+		$post_id  = (int) $destination['post_id'];
+
+		// Never fall back to a hardcoded keyword/template: without both, nothing triggers.
+		$missing = KeywordDmSettings::missing_in( $settings );
+		if ( ! empty( $missing ) ) {
+			return $this->skip(
+				$comment,
+				self::SKIP_NOT_CONFIGURED,
+				array(
+					'post_id' => $post_id,
+					'source'  => $destination['source'],
+					'missing' => $missing,
+				)
+			);
+		}
 
 		$keyword = KeywordMatcher::match( $comment['text'], $settings['keywords'] );
 		if ( null === $keyword ) {
 			return $this->skip( $comment, self::SKIP_NO_KEYWORD );
 		}
-		if ( null === $destination ) {
-			return $this->skip( $comment, self::SKIP_UNMAPPED_MEDIA, array( 'keyword' => $keyword ) );
-		}
 
-		$post_id = (int) $destination['post_id'];
 		if ( empty( $settings['enabled'] ) ) {
 			// Opt-in: nothing is sent unless this media/post was explicitly enabled.
 			return $this->skip(
@@ -223,7 +241,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 				self::SKIP_DISABLED,
 				array(
 					'post_id' => $post_id,
-					'source'  => $destination['source'] ?? '',
+					'source'  => $destination['source'],
 				)
 			);
 		}
@@ -302,7 +320,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 			'message'      => $message,
 			'message_id'   => $message_id,
 			'url'          => $destination['url'],
-			'source'       => $destination['source'] ?? '',
+			'source'       => $destination['source'],
 			'public_reply' => $public_reply,
 		);
 		$this->log( 'info', 'Instagram keyword DM: private reply sent', $data );
@@ -465,6 +483,13 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 				return new \WP_Error( 'missing_param', 'settings is required for update', array( 'status' => 400 ) );
 			}
 			if ( $post_id ) {
+				$overrides = array_merge( KeywordDmSettings::get_post_overrides( $post_id ), $patch );
+				if ( ! empty( $overrides['enabled'] ) && filter_var( $overrides['enabled'], FILTER_VALIDATE_BOOLEAN ) ) {
+					$missing = KeywordDmSettings::missing_requirements( $overrides['keywords'] ?? null, $overrides['template'] ?? null );
+					if ( ! empty( $missing ) ) {
+						return KeywordDmSettings::missing_requirements_error( $missing );
+					}
+				}
 				KeywordDmSettings::update_post_overrides( $post_id, $patch );
 			} else {
 				KeywordDmSettings::update_defaults( $patch );
@@ -525,8 +550,9 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	 * Build a skip result and log the reason.
 	 */
 	private function skip( array $comment, string $reason, array $extra = array() ): array {
-		$data = array_merge( $this->resultData( $comment, 'skipped', $reason, (int) ( $extra['post_id'] ?? 0 ) ), $extra );
-		$this->log( self::SKIP_NO_KEYWORD === $reason ? 'debug' : 'info', 'Instagram keyword DM: skipped (' . $reason . ')', $data );
+		$data  = array_merge( $this->resultData( $comment, 'skipped', $reason, (int) ( $extra['post_id'] ?? 0 ) ), $extra );
+		$quiet = in_array( $reason, array( self::SKIP_NO_KEYWORD, self::SKIP_UNMAPPED_MEDIA ), true );
+		$this->log( $quiet ? 'debug' : 'info', 'Instagram keyword DM: skipped (' . $reason . ')', $data );
 
 		return array(
 			'success' => true,

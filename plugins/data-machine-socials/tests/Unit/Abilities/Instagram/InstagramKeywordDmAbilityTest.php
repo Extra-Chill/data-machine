@@ -53,6 +53,13 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 			'post_status' => 'publish',
 		) );
 		SocialShareTracker::record( $this->post_id, 'instagram', 'media_1', 'https://www.instagram.com/p/abc/' );
+		// No built-in keyword/template exists: configure site defaults explicitly.
+		KeywordDmSettings::update_defaults(
+			array(
+				'keywords' => array( 'LINK' ),
+				'template' => 'Here you go: {url}',
+			)
+		);
 		// Keyword DMs are opt-in per post/media.
 		KeywordDmSettings::update_post_overrides( $this->post_id, array( 'enabled' => true ) );
 
@@ -255,6 +262,95 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $summary['sent'] );
 		$this->assertSame( InstagramKeywordDmAbility::SKIP_WINDOW_EXPIRED, $summary['results'][0]['reason'] );
 		$this->assertCount( 0, $this->urlsMatching( '/messages' ) );
+	}
+
+	public function test_empty_effective_config_sends_nothing(): void {
+		delete_option( KeywordDmSettings::OPTION );
+
+		$result = $this->ability->execute( $this->comment() );
+
+		$this->assertSame( 'skipped', $result['data']['status'] );
+		$this->assertSame( InstagramKeywordDmAbility::SKIP_NOT_CONFIGURED, $result['data']['reason'] );
+		$this->assertSame( array( 'keywords', 'template' ), $result['data']['missing'] );
+		$this->assertCount( 0, $this->requests );
+		$this->assertNull( KeywordDmStore::find( 'instagram', 'media_1', 'id:fan_1' ) );
+	}
+
+	public function test_missing_template_sends_nothing_even_when_keyword_matches(): void {
+		delete_option( KeywordDmSettings::OPTION );
+		KeywordDmSettings::update_post_overrides( $this->post_id, array( 'keywords' => array( 'LINK' ) ) );
+
+		$result = $this->ability->execute( $this->comment() );
+
+		$this->assertSame( InstagramKeywordDmAbility::SKIP_NOT_CONFIGURED, $result['data']['reason'] );
+		$this->assertSame( array( 'template' ), $result['data']['missing'] );
+		$this->assertCount( 0, $this->requests );
+	}
+
+	public function test_per_post_emoji_keyword_sends(): void {
+		delete_option( KeywordDmSettings::OPTION );
+		KeywordDmSettings::update_post_overrides(
+			$this->post_id,
+			array(
+				'keywords' => array( '🥶' ),
+				'template' => 'Stay warm 🥶: {url}',
+			)
+		);
+
+		$this->assertSame( InstagramKeywordDmAbility::SKIP_NO_KEYWORD, $this->ability->execute( $this->comment( array( 'text' => '😎' ) ) )['data']['reason'] );
+
+		$result = $this->ability->execute( $this->comment( array( 'text' => 'so cold 🥶🥶' ) ) );
+		$this->assertSame( 'sent', $result['data']['status'] );
+		$this->assertSame( '🥶', $result['data']['keyword'] );
+		$this->assertSame( 'Stay warm 🥶: ' . get_permalink( $this->post_id ), $this->urlsMatching( '/messages' )[0]['body']['message']['text'] );
+	}
+
+	public function test_settings_rejects_per_post_enable_without_keywords_or_template(): void {
+		delete_option( KeywordDmSettings::OPTION );
+		$post_id = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+
+		$result = $this->ability->settings(
+			array(
+				'action'   => 'update',
+				'post_id'  => $post_id,
+				'settings' => array( 'enabled' => true ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'keyword_dm_not_configured', $result->get_error_code() );
+		$this->assertSame( array(), KeywordDmSettings::get_post_overrides( $post_id ) );
+
+		$ok = $this->ability->settings(
+			array(
+				'action'   => 'update',
+				'post_id'  => $post_id,
+				'settings' => array(
+					'enabled'  => true,
+					'keywords' => 'GUIDE',
+					'template' => 'Guide: {url}',
+				),
+			)
+		);
+		$this->assertTrue( $ok['success'] );
+		$this->assertTrue( $ok['data']['effective']['enabled'] );
+	}
+
+	public function test_settings_sets_site_defaults(): void {
+		delete_option( KeywordDmSettings::OPTION );
+
+		$result = $this->ability->settings(
+			array(
+				'action'   => 'update',
+				'settings' => array(
+					'keywords' => '🥶,LINK',
+					'template' => 'Brr 🥶 {url}',
+				),
+			)
+		);
+
+		$this->assertSame( array( '🥶', 'LINK' ), $result['data']['defaults']['keywords'] );
+		$this->assertSame( 'Brr 🥶 {url}', get_option( KeywordDmSettings::OPTION )['template'] );
 	}
 
 	public function test_disabled_post_is_skipped(): void {

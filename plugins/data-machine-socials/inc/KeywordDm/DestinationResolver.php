@@ -14,7 +14,8 @@
  * 3. The `datamachine_socials_keyword_dm_destination` filter.
  *
  * The site default `enabled` is false and never enables a media item on its
- * own; site keywords/template/public reply are fallbacks only.
+ * own; site keywords/template/public reply are fallbacks only. They start
+ * empty, and a resolved config without keywords or a template never sends.
  *
  * @package    DataMachineSocials
  * @subpackage KeywordDm
@@ -86,7 +87,7 @@ final class DestinationResolver {
 	 * Build a destination from a media-keyed config.
 	 *
 	 * @param array $config Stored media config.
-	 * @return array
+	 * @return array{post_id: int, url: string, title: string, settings: array, source: string}
 	 */
 	private static function from_media_config( array $config ): array {
 		$post_id  = absint( $config['post_id'] ?? 0 );
@@ -117,7 +118,7 @@ final class DestinationResolver {
 	 * Build a destination from a share-tracker hit and per-post overrides.
 	 *
 	 * @param array{post_id: int, share: array} $found Share tracker match.
-	 * @return array|null
+	 * @return array{post_id: int, url: string, title: string, settings: array, source: string}|null
 	 */
 	private static function from_shared_post( array $found ): ?array {
 		$post_id  = (int) $found['post_id'];

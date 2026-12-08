@@ -85,11 +85,11 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 							'keywords'          => array(
 								'type'        => array( 'string', 'array' ),
 								'items'       => array( 'type' => 'string' ),
-								'description' => __( 'Keyword(s); site default when omitted', 'data-machine-socials' ),
+								'description' => __( 'Keyword(s), text or emoji. Required unless the site default keywords are set.', 'data-machine-socials' ),
 							),
 							'template'          => array(
 								'type'        => 'string',
-								'description' => __( 'DM template ({url}, {title}); site default when omitted', 'data-machine-socials' ),
+								'description' => __( 'DM template ({url}, {title}). Required unless the site default template is set.', 'data-machine-socials' ),
 							),
 							'title'             => array(
 								'type'        => 'string',

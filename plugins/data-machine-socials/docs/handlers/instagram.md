@@ -99,8 +99,8 @@ All publishing follows the Instagram Graph API container pattern:
     'post_id'         => 42,                               // Optional source WP post
     'keyword_dm'      => [                                 // Optional comment-keyword DM opt-in
         'enabled'         => true,
-        'keywords'        => 'LINK',                       // string or array
-        'template'        => 'Here you go: {url}',
+        'keywords'        => 'GUIDE',                      // string or array; required unless site default keywords are set
+        'template'        => 'Here you go: {url}',         // required unless a site default template is set
         'destination_url' => 'https://...',                // falls back to post_id permalink, then source_url
     ],
 ]
@@ -301,4 +301,4 @@ wp datamachine-socials instagram status
 
 ## Comment-keyword DMs
 
-Send a private reply with the post link when someone comments a keyword (default `LINK`). This is opt-in per post: turn it on at publish time with the `keyword_dm` option, or on a live post with `wp datamachine-socials instagram keyword-dm enable`. See [Instagram comment-keyword DMs](instagram-keyword-dm.md) for abilities, settings, required permissions and webhook wiring.
+Send a private reply with the post link when someone comments a configured keyword (a word or an emoji). This is opt-in per post: turn it on at publish time with the `keyword_dm` option, or on a live post with `wp datamachine-socials instagram keyword-dm enable --media-id=<id> --url=<link> --keyword=GUIDE --template="Here is the guide: {url}"`. There is no built-in keyword or template: pass them when enabling, or set site defaults first with `wp datamachine-socials instagram keyword-dm settings --keyword=GUIDE --template="Here is the guide: {url}"`. See [Instagram comment-keyword DMs](instagram-keyword-dm.md) for abilities, settings, required permissions and webhook wiring.

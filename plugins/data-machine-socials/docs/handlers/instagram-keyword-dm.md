@@ -1,10 +1,24 @@
 # Instagram comment-keyword DMs
 
-When someone comments a keyword (default `LINK`) on an Instagram post that has keyword DMs turned on, the account sends that person a DM with the post's destination link. Meta calls this DM a *private reply*. This is a native replacement for "Comment LINK to read" tools.
+When someone comments a configured keyword on an Instagram post that has keyword DMs turned on, the account sends that person a DM with the post's destination link. Meta calls this DM a *private reply*. This is a native replacement for "comment a word to get the link" tools.
 
 The DM is always a fixed template that the team writes. Nothing in this path generates text with AI.
 
-**Keyword DMs are opt-in per post.** Nothing is sent for a media item until it is explicitly enabled, either when it is published (`keyword_dm` publish option) or afterwards (`keyword-dm enable`). There is no account-wide "all posts" switch. The site-wide keywords, template and public reply settings are only fallbacks for configs that leave them out.
+**Keyword DMs are opt-in per post.** Nothing is sent for a media item until it is explicitly enabled, either when it is published (`keyword_dm` publish option) or afterwards (`keyword-dm enable`). There is no account-wide "all posts" switch.
+
+**The plugin has no built-in keyword or template.** Keywords and the DM template are always operator-configured, either on the media/post itself or as site defaults. The site defaults start empty. Enabling a post without keywords or a template fails with `keyword_dm_not_configured` (the error names what is missing) unless the matching site default has been set. If a media/post ends up with no keywords or no template at processing time (for example, the site defaults it relied on were cleared), nothing is sent and the comment is logged as skipped with reason `not_configured`.
+
+Keywords can be words or emoji (for example `GUIDE`, `🥶`, or a mix of both).
+
+### Setting site defaults (optional)
+
+Site defaults are fallbacks for posts that don't set their own keywords, template or public reply text. Set them through `datamachine/instagram-keyword-dm-settings` or the CLI:
+
+```bash
+wp datamachine-socials instagram keyword-dm settings --keyword="GUIDE,🥶" --template="Here is the guide: {url}"
+# or, as a JSON patch
+wp datamachine-socials instagram keyword-dm settings --set='{"keywords":["GUIDE","🥶"],"template":"Here is the guide: {url}"}'
+```
 
 ## Turning it on
 
@@ -14,20 +28,20 @@ The DM is always a fixed template that the team writes. Nothing in this path gen
 
 ```json
 {
-  "content": "New feature is up. Comment LINK and I'll DM it to you.",
+  "content": "New feature is up. Comment GUIDE and I'll DM it to you.",
   "image_urls": ["https://example.com/cover.jpg"],
   "post_id": 42,
   "keyword_dm": {
     "enabled": true,
-    "keywords": ["LINK"],
+    "keywords": ["GUIDE"],
     "template": "Here you go: {url}",
     "destination_url": "https://example.com/feature"
   }
 }
 ```
 
-- `keywords` can be a string (comma-separated) or an array. If left out, the site default keywords are used.
-- `template` falls back to the site default template.
+- `keywords` can be a string (comma-separated) or an array. It is required unless site default keywords are set.
+- `template` is required unless a site default template is set. If either is missing, the call fails with `keyword_dm_not_configured` before anything is published.
 - `destination_url` falls back to the permalink of `post_id` (the WordPress post the media comes from), then to `source_url`. If none of these gives a valid URL, the call fails with `invalid_keyword_dm` before anything is published.
 - `title`, `public_reply` and `public_reply_text` are optional.
 - Stories have no comments, so `keyword_dm` on a story is rejected with `unsupported_keyword_dm`.
@@ -38,7 +52,9 @@ The same option is available from:
 
 - the cross-post REST endpoint (`keyword_dm` in the JSON body; it only applies to the Instagram target, and the request's `post_id` is used as the post fallback),
 - the Instagram publish handler: either the flow's handler settings (`keyword_dm_enabled`, `keyword_dm_keywords`, `keyword_dm_template`, `keyword_dm_destination_url`) or a `keyword_dm` tool parameter. The source URL is the fallback destination, and when it is a local post, that post is linked,
-- the CLI: `wp datamachine-socials instagram publish "…" --image=… --keyword-dm=LINK --keyword-dm-url=https://example.com/feature` (also works with `publish-reel`).
+- the CLI: `wp datamachine-socials instagram publish "…" --image=… --keyword-dm=GUIDE --keyword-dm-template="Here is the guide: {url}" --keyword-dm-url=https://example.com/feature` (also works with `publish-reel`).
+
+In the handler settings, `keyword_dm_keywords` and `keyword_dm_template` follow the same rule: leave them empty only when the site defaults are set.
 
 The durable `datamachine/enqueue-social-publish` contract does not take `keyword_dm` yet. For those posts, enable keyword DMs afterwards with `keyword-dm enable`.
 
@@ -47,11 +63,13 @@ The durable `datamachine/enqueue-social-publish` contract does not take `keyword
 This works for any media on the connected account, including posts that weren't published through Data Machine and aren't linked to a WordPress post:
 
 ```bash
-wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --url=https://example.com/story [--keyword=LINK] [--template="Read it: {url}"] [--title="Great Show"]
-wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/DgrF9tYjEjf/ --url=https://example.com/story
+wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --url=https://example.com/story --keyword=GUIDE --template="Read it: {url}" [--title="Great Show"]
+wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/DgrF9tYjEjf/ --url=https://example.com/story --keyword="🥶" --template="Stay warm: {url}"
 wp datamachine-socials instagram keyword-dm disable --media-id=18125124394961514
 wp datamachine-socials instagram keyword-dm list [--enabled-only]
 ```
+
+`--keyword` and `--template` can be left out only when the matching site default is set.
 
 `--permalink` is turned into a media ID by checking stored configs first. If there's no match, it reads the account's recent media through `datamachine/instagram-read` (`list`, up to 5 pages of 100) and compares the `/p/`, `/reel/` or `/tv/` shortcode. If the post is older than that, pass `--media-id`. `disable` keeps the config so you can turn it back on later.
 
@@ -62,8 +80,8 @@ wp datamachine-socials instagram keyword-dm list [--enabled-only]
 | `datamachine/instagram-private-reply` | Sends a DM addressed to a comment (`POST /{page_id}/messages` with `recipient: { comment_id }`). Meta allows one private reply per comment, within 7 days of the comment. The window is checked locally: older comments fail with `instagram_private_reply_window_closed` and Graph is never called. If you don't pass `comment_timestamp`, the ability looks it up from Graph. |
 | `datamachine/instagram-keyword-dm-process` | Processes one comment (`comment_id`, `media_id`, `text`, `from_id`, `from_username`, `timestamp`, optional `dry_run`). It matches the keyword, resolves the link, renders the template, sends the private reply, records dedupe and writes a log entry. |
 | `datamachine/instagram-keyword-dm-poll` | Polling fallback. Scans comments from the last 7 days on recent media, using the same process ability for each comment. |
-| `datamachine/instagram-keyword-dm-settings` | Gets or updates the site defaults (fallbacks only), or one post's overrides when you pass `post_id`. |
-| `datamachine/instagram-keyword-dm-enable` | Turns on keyword DMs for one media item (`media_id` or `permalink`) with `destination_url` and optional `keywords`, `template`, `title`, `public_reply`, `public_reply_text`, `post_id`. No WordPress post is needed. |
+| `datamachine/instagram-keyword-dm-settings` | Gets or updates the site defaults (fallbacks only; empty until set), or one post's overrides when you pass `post_id`. Enabling a post requires keywords and a template (its own or the site defaults). |
+| `datamachine/instagram-keyword-dm-enable` | Turns on keyword DMs for one media item (`media_id` or `permalink`) with `destination_url`, `keywords` and `template` (each required unless the site default is set), and optional `title`, `public_reply`, `public_reply_text`, `post_id`. No WordPress post is needed. |
 | `datamachine/instagram-keyword-dm-disable` | Turns off one media item (`media_id` or `permalink`) and keeps its config. |
 | `datamachine/instagram-keyword-dm-list` | Lists media-keyed configs (`enabled_only` optional). |
 
@@ -71,10 +89,17 @@ The private reply is a separate ability, not a new option on `datamachine/instag
 
 ### Keyword matching
 
-Matching is case-insensitive. A keyword matches when it is the whole comment or a standalone word or phrase inside it. Punctuation and emoji next to it don't matter.
+Matching is case-insensitive. A keyword matches when it is the whole comment or a standalone word or phrase inside it. Punctuation and emoji next to it don't matter. Emoji keywords work the same way, and emoji variation selectors are ignored.
 
-- Match: `link`, `LINK!`, `send me the link`, `#link`, `link 🙏`
-- No match: `linkedin`, `blink`, `links`, `link2`
+With the keyword `GUIDE`:
+
+- Match: `guide`, `GUIDE!`, `send me the guide`, `#guide`, `guide 🙏`
+- No match: `guidelines`, `guides`, `guide2`
+
+With the keyword `🥶`:
+
+- Match: `🥶`, `🥶🥶🥶`, `so cold 🥶`, `🥶️`
+- No match: `😎`
 
 ### Result statuses and skip reasons
 
@@ -83,6 +108,7 @@ Every outcome is logged through `datamachine_log`. The process ability returns `
 | Reason | Meaning |
 | --- | --- |
 | `own_account` | The comment came from the connected account (matched by user ID or username). |
+| `not_configured` | The media/post is mapped but its effective config (own values, then site defaults) has no keywords or no template. The result lists what is `missing`. Nothing is sent. |
 | `no_keyword` | No configured keyword was found. |
 | `unmapped_media` | The media has no media-keyed config, no shared post and no filter result. |
 | `disabled` | The media/post is known but keyword DMs aren't enabled for it. This is the default for every post. |
@@ -105,6 +131,8 @@ Media configs are saved in one non-autoloaded option, `datamachine_socials_keywo
 
 An option fits here because configs are only created deliberately, by an operator or a publish call. That keeps the set small (dozens to a few hundred entries). Reading it on every comment is a single cached `get_option()`, and there's no table schema to install or migrate. The dedupe/send log grows with comment traffic, so it keeps its own table (below).
 
+Emoji keywords and templates are stored as-is. Sanitization (`sanitize_text_field` / `sanitize_textarea_field`) keeps 4-byte characters such as `🥶`, and the options, post meta and dedupe tables use the site charset (`utf8mb4` on current WordPress; the dedupe table is created with `$wpdb->get_charset_collate()`).
+
 ## The 7-day window
 
 Meta allows a private reply within 7 days of the **comment**. How old the post is doesn't matter: a fresh comment on a post from months ago still gets a DM. Every path uses the comment's own timestamp:
@@ -115,15 +143,15 @@ Meta allows a private reply within 7 days of the **comment**. How old the post i
 
 ## Settings
 
-Site defaults are stored in the `datamachine_socials_keyword_dm_settings` option. They are fallbacks only and never turn on a post. Per-post overrides are stored in the `_datamachine_keyword_dm` post meta, and media configs in `datamachine_socials_keyword_dm_media`. Each post override or media config value replaces the matching default. Clear a post override by setting it to `null` or `""`.
+Site defaults are stored in the `datamachine_socials_keyword_dm_settings` option. They start empty, are fallbacks only and never turn on a post. Per-post overrides are stored in the `_datamachine_keyword_dm` post meta, and media configs in `datamachine_socials_keyword_dm_media`. Each post override or media config value replaces the matching default. Clear a post override by setting it to `null` or `""`.
 
 | Setting | Default | Scope |
 | --- | --- | --- |
 | `enabled` | `false`. The site default is always off and can't be turned on. | per post / per media |
-| `keywords` | `["LINK"]` | default + per post |
-| `template` | `Here is the link you asked for: {url}` (placeholder wording) | default + per post |
-| `public_reply` | `false` (**off by default**) | default + per post |
-| `public_reply_text` | `Sent! Check your DMs.` | default + per post |
+| `keywords` | empty; required (per post/media or as a site default) | default + per post / per media |
+| `template` | empty; required (per post/media or as a site default) | default + per post / per media |
+| `public_reply` | `false` (**off by default**) | default + per post / per media |
+| `public_reply_text` | empty; no public reply is posted without text | default + per post / per media |
 | `destination_url` | (post permalink) | per post / per media |
 | `poll_enabled` | `false` | default |
 | `poll_interval` | `15` minutes (minimum 5) | default |
@@ -175,7 +203,7 @@ The payload the task expects:
       "field": "comments",
       "value": {
         "id": "<comment-id>",
-        "text": "LINK",
+        "text": "GUIDE please",
         "from": { "id": "<igsid>", "username": "someone" },
         "media": { "id": "<media-id>", "media_product_type": "FEED" }
       }
@@ -200,27 +228,28 @@ These commands are thin wrappers around the abilities above:
 
 ```bash
 # Opt a live post in or out (no WordPress post needed)
-wp datamachine-socials instagram keyword-dm enable --media-id=<id> --url=https://example.com/story [--keyword=LINK] [--template="…"] [--title="…"]
-wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/<shortcode>/ --url=https://example.com/story
+wp datamachine-socials instagram keyword-dm enable --media-id=<id> --url=https://example.com/story --keyword=GUIDE --template="Here is the guide: {url}" [--title="…"]
+wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/<shortcode>/ --url=https://example.com/story --keyword="🥶" --template="Stay warm: {url}"
 wp datamachine-socials instagram keyword-dm disable --media-id=<id>
 wp datamachine-socials instagram keyword-dm list
 
 # Publish and opt in, in one step
-wp datamachine-socials instagram publish "Comment LINK for the story" --image=https://example.com/cover.jpg --keyword-dm=LINK --keyword-dm-url=https://example.com/story
+wp datamachine-socials instagram publish "Comment GUIDE for the story" --image=https://example.com/cover.jpg --keyword-dm=GUIDE --keyword-dm-template="Here is the guide: {url}" --keyword-dm-url=https://example.com/story
 
 # Send a private reply by hand
 wp datamachine-socials instagram private-reply <comment_id> "Here is the link: https://example.com/post"
 
 # Process one comment (dry run shows the rendered DM without sending)
-wp datamachine-socials instagram keyword-dm process --comment-id=<id> --media-id=<id> --text="LINK" --from-username=someone --dry-run
+wp datamachine-socials instagram keyword-dm process --comment-id=<id> --media-id=<id> --text="GUIDE please" --from-username=someone --dry-run
 
 # Run one polling pass
 wp datamachine-socials instagram keyword-dm poll --limit=5 [--media-id=<id>] [--dry-run]
 
-# Site defaults
+# Site defaults (empty until set; enable calls may then omit --keyword/--template)
 wp datamachine-socials instagram keyword-dm settings
-wp datamachine-socials instagram keyword-dm settings --set='{"keywords":["LINK"],"template":"Read \"{title}\": {url}"}'
+wp datamachine-socials instagram keyword-dm settings --keyword="GUIDE,🥶" --template="Read \"{title}\": {url}"
+wp datamachine-socials instagram keyword-dm settings --set='{"public_reply":true,"public_reply_text":"Sent! Check your DMs."}'
 
 # Per-post overrides (enable a post published from WordPress through Data Machine)
-wp datamachine-socials instagram keyword-dm settings --post-id=42 --set='{"enabled":true,"destination_url":"https://example.com/gallery","public_reply":true}'
+wp datamachine-socials instagram keyword-dm settings --post-id=42 --set='{"enabled":true,"keywords":["GALLERY"],"template":"Photos: {url}","destination_url":"https://example.com/gallery"}'
 ```

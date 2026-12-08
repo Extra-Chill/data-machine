@@ -73,7 +73,7 @@ class Instagram extends PublishHandler {
 								),
 								'keyword_dm'   => array(
 									'type'        => 'object',
-									'description' => 'Optional: opt this post into comment-keyword DMs ("comment LINK to get the link"). Fields: enabled, keywords (string or array), template ({url}, {title}), destination_url (defaults to the source post URL).',
+									'description' => 'Optional: opt this post into comment-keyword DMs. Fields: enabled, keywords (string or array; text or emoji), template ({url}, {title}), destination_url (defaults to the source post URL). keywords and template are required unless the site defaults set them.',
 								),
 							),
 							'required'   => array( 'content' ),
@@ -155,10 +155,12 @@ class Instagram extends PublishHandler {
 
 		switch ( $caption_source ) {
 			case 'post_excerpt':
-				$content = $engine->getPostExcerpt() ?? $parameters['content'] ?? '';
+				$content = self::sourcePostField( $engine, 'excerpt' );
+				$content = '' !== $content ? $content : ( $parameters['content'] ?? '' );
 				break;
 			case 'post_title':
-				$content = $engine->getPostTitle() ?? $parameters['content'] ?? '';
+				$content = self::sourcePostField( $engine, 'title' );
+				$content = '' !== $content ? $content : ( $parameters['content'] ?? '' );
 				break;
 			case 'content':
 			default:
@@ -212,6 +214,31 @@ class Instagram extends PublishHandler {
 			array(),
 			'critical'
 		);
+	}
+
+	/**
+	 * Title or excerpt of the WordPress post the job is publishing from.
+	 *
+	 * Resolves the post from engine data `post_id`, falling back to the
+	 * source URL. Returns an empty string when no post is found.
+	 *
+	 * @param EngineData $engine Engine data.
+	 * @param string     $field  `title` or `excerpt`.
+	 * @return string
+	 */
+	private static function sourcePostField( EngineData $engine, string $field ): string {
+		$post_id = absint( $engine->get( 'post_id', 0 ) );
+		if ( $post_id <= 0 ) {
+			$source_url = $engine->getSourceUrl();
+			$post_id    = $source_url ? url_to_postid( $source_url ) : 0;
+		}
+		if ( $post_id <= 0 ) {
+			return '';
+		}
+
+		$value = 'excerpt' === $field ? get_the_excerpt( $post_id ) : get_the_title( $post_id );
+
+		return trim( wp_strip_all_tags( html_entity_decode( (string) $value, ENT_QUOTES, 'UTF-8' ) ) );
 	}
 
 	/**

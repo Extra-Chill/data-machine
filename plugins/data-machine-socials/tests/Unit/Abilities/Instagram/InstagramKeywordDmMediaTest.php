@@ -41,6 +41,13 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 		delete_option( MediaKeywordDmConfig::OPTION );
 		delete_option( 'datamachine_socials_keyword_dm_db_version' );
 		KeywordDmStore::install();
+		// No built-in keyword/template exists: configure site defaults explicitly.
+		KeywordDmSettings::update_defaults(
+			array(
+				'keywords' => array( 'LINK' ),
+				'template' => 'Here you go: {url}',
+			)
+		);
 
 		$this->auth = new InstagramAuth();
 		\DataMachine\Abilities\AuthAbilities::clearCache();
@@ -181,6 +188,120 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 		add_filter( 'datamachine_socials_keyword_dm_destination', static fn() => array( 'url' => 'https://example.com/f', 'enabled' => true ) );
 		$this->assertTrue( DestinationResolver::resolve( 'other_media' )['settings']['enabled'] );
 		remove_all_filters( 'datamachine_socials_keyword_dm_destination' );
+	}
+
+	public function test_enable_without_keywords_or_template_and_no_site_defaults_errors(): void {
+		delete_option( KeywordDmSettings::OPTION );
+
+		$result = ( new InstagramKeywordDmMediaAbility() )->enable(
+			array(
+				'media_id'        => self::MEDIA_ID,
+				'destination_url' => 'https://example.com/story',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'keyword_dm_not_configured', $result->get_error_code() );
+		$this->assertSame( array( 'keywords', 'template' ), $result->get_error_data()['missing'] );
+		$this->assertStringContainsString( 'keyword', $result->get_error_message() );
+		$this->assertStringContainsString( 'template', $result->get_error_message() );
+		$this->assertNull( MediaKeywordDmConfig::get( self::MEDIA_ID ) );
+	}
+
+	public function test_enable_without_template_and_no_site_template_names_template(): void {
+		delete_option( KeywordDmSettings::OPTION );
+
+		$result = ( new InstagramKeywordDmMediaAbility() )->enable(
+			array(
+				'media_id'        => self::MEDIA_ID,
+				'destination_url' => 'https://example.com/story',
+				'keywords'        => 'GUIDE',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( array( 'template' ), $result->get_error_data()['missing'] );
+		$this->assertNull( MediaKeywordDmConfig::get( self::MEDIA_ID ) );
+	}
+
+	public function test_enable_by_permalink_without_config_errors(): void {
+		delete_option( KeywordDmSettings::OPTION );
+		$this->routes['/own_ig_id/media'] = array(
+			'data' => array(
+				array( 'id' => self::MEDIA_ID, 'permalink' => 'https://www.instagram.com/p/DgrF9tYjEjf/' ),
+			),
+		);
+
+		$result = ( new InstagramKeywordDmMediaAbility() )->enable(
+			array(
+				'permalink'       => 'https://www.instagram.com/p/DgrF9tYjEjf/',
+				'destination_url' => 'https://example.com/story',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'keyword_dm_not_configured', $result->get_error_code() );
+		$this->assertNull( MediaKeywordDmConfig::get( self::MEDIA_ID ) );
+	}
+
+	public function test_enable_without_keywords_uses_site_default_keywords(): void {
+		delete_option( KeywordDmSettings::OPTION );
+		KeywordDmSettings::update_defaults( array( 'keywords' => array( '🥶' ) ) );
+
+		$result = ( new InstagramKeywordDmMediaAbility() )->enable(
+			array(
+				'media_id'        => self::MEDIA_ID,
+				'destination_url' => 'https://example.com/story',
+				'template'        => 'Stay warm: {url}',
+			)
+		);
+
+		$this->assertTrue( $result['success'] );
+		$this->assertArrayNotHasKey( 'keywords', $result['data']['config'] );
+
+		$ability = new InstagramKeywordDmAbility();
+		$this->assertSame( InstagramKeywordDmAbility::SKIP_NO_KEYWORD, $ability->execute( $this->comment( array( 'text' => 'LINK' ) ) )['data']['reason'] );
+
+		$sent = $ability->execute( $this->comment( array( 'comment_id' => 'comment_2', 'text' => 'so cold 🥶' ) ) );
+		$this->assertSame( 'sent', $sent['data']['status'] );
+		$this->assertSame( '🥶', $sent['data']['keyword'] );
+		$this->assertSame( 'Stay warm: https://example.com/story', $this->sends()[0]['body']['message']['text'] );
+	}
+
+	public function test_config_that_loses_site_defaults_sends_nothing(): void {
+		MediaKeywordDmConfig::save( self::MEDIA_ID, array( 'enabled' => true, 'destination_url' => 'https://example.com/a' ) );
+		// Operator clears the site defaults the config relied on: never fall back to a hardcoded value.
+		delete_option( KeywordDmSettings::OPTION );
+
+		$result = ( new InstagramKeywordDmAbility() )->execute( $this->comment() );
+
+		$this->assertSame( InstagramKeywordDmAbility::SKIP_NOT_CONFIGURED, $result['data']['reason'] );
+		$this->assertSame( array( 'keywords', 'template' ), $result['data']['missing'] );
+		$this->assertCount( 0, $this->sends() );
+	}
+
+	public function test_emoji_keyword_and_template_round_trip_through_media_config(): void {
+		$result = ( new InstagramKeywordDmMediaAbility() )->enable(
+			array(
+				'media_id'          => self::MEDIA_ID,
+				'destination_url'   => 'https://example.com/story',
+				'keywords'          => array( '🥶', 'LINK' ),
+				'template'          => 'Stay warm 🥶❄️ "{title}": {url}',
+				'public_reply_text' => 'Sent 📩',
+				'title'             => 'Cold Snap 🥶',
+			)
+		);
+		$this->assertTrue( $result['success'] );
+		wp_cache_flush();
+
+		$config = MediaKeywordDmConfig::get( self::MEDIA_ID );
+		$this->assertSame( array( '🥶', 'LINK' ), $config['keywords'] );
+		$this->assertSame( 'Stay warm 🥶❄️ "{title}": {url}', $config['template'] );
+		$this->assertSame( 'Sent 📩', $config['public_reply_text'] );
+		$this->assertSame( 'Cold Snap 🥶', $config['title'] );
+
+		( new InstagramKeywordDmAbility() )->execute( $this->comment( array( 'text' => '🥶' ) ) );
+		$this->assertSame( 'Stay warm 🥶❄️ "Cold Snap 🥶": https://example.com/story', $this->sends()[0]['body']['message']['text'] );
 	}
 
 	public function test_enable_requires_destination(): void {
@@ -409,6 +530,45 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 		$this->assertWPError( $result );
 		$this->assertSame( 'invalid_keyword_dm', $result->get_error_code() );
 		$this->assertCount( 0, $this->requests );
+	}
+
+	public function test_publish_rejects_keyword_dm_without_keywords_and_template_before_publishing(): void {
+		delete_option( KeywordDmSettings::OPTION );
+
+		$result = InstagramPublishAbility::execute_publish(
+			array(
+				'content'    => 'Comment for the guide',
+				'image_urls' => array( 'https://example.com/flyer.jpg' ),
+				'source_url' => 'https://example.com/source',
+				'keyword_dm' => array( 'enabled' => true ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'keyword_dm_not_configured', $result->get_error_code() );
+		$this->assertSame( array( 'keywords', 'template' ), $result->get_error_data()['missing'] );
+		$this->assertCount( 0, $this->requests );
+	}
+
+	public function test_publish_keyword_dm_uses_site_default_keywords_when_omitted(): void {
+		delete_option( KeywordDmSettings::OPTION );
+		KeywordDmSettings::update_defaults( array( 'keywords' => array( 'GUIDE' ) ) );
+		$this->mockPublishGraph();
+
+		$result = InstagramPublishAbility::execute_publish(
+			array(
+				'content'    => 'Comment GUIDE',
+				'image_urls' => array( 'https://example.com/flyer.jpg' ),
+				'source_url' => 'https://example.com/source',
+				'keyword_dm' => array( 'template' => 'Guide: {url}' ),
+			)
+		);
+
+		$this->assertTrue( $result['success'] );
+		$this->assertTrue( $result['keyword_dm']['enabled'] );
+		$sent = ( new InstagramKeywordDmAbility() )->execute( $this->comment( array( 'text' => 'guide' ) ) );
+		$this->assertSame( 'sent', $sent['data']['status'] );
+		$this->assertSame( 'Guide: https://example.com/source', $this->sends()[0]['body']['message']['text'] );
 	}
 
 	public function test_publish_rejects_keyword_dm_for_stories(): void {
