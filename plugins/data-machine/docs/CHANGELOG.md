@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.235.1] - 2026-12-08
+
+### Fixed
+- gate post-blocks abilities by edit_post instead of operator caps
+
 ## [0.235.0] - 2026-12-08
 
 ### Added
