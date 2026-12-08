@@ -59,6 +59,10 @@ class SocialShareTracker {
 			'media_kind'       => sanitize_key( $extra['media_kind'] ?? '' ),
 			'job_id'           => ! empty( $extra['job_id'] ) ? intval( $extra['job_id'] ) : null,
 		);
+		// Optional destination link for comment-keyword DMs (defaults to the post permalink when absent).
+		if ( ! empty( $extra['destination_url'] ) ) {
+			$record['destination_url'] = esc_url_raw( (string) $extra['destination_url'] );
+		}
 
 		for ( $attempt = 0; $attempt < self::MAX_CAS_ATTEMPTS; ++$attempt ) {
 			$shares = self::get_shares( $post_id );
@@ -178,6 +182,59 @@ class SocialShareTracker {
 		usort( $shares, fn( $a, $b ) => ( $b['shared_at'] ?? 0 ) <=> ( $a['shared_at'] ?? 0 ) );
 
 		return $shares[0];
+	}
+
+	/**
+	 * Reverse lookup: find the WordPress post a platform post (e.g. an
+	 * Instagram media_id) was shared from.
+	 *
+	 * Searches the existing share-history meta (no parallel index) and
+	 * verifies the match against the unserialized records.
+	 *
+	 * @param string $platform         Platform slug.
+	 * @param string $platform_post_id Platform-specific post ID.
+	 * @return array{post_id: int, share: array}|null
+	 */
+	public static function find_by_platform_post_id( string $platform, string $platform_post_id ): ?array {
+		$platform_post_id = sanitize_text_field( $platform_post_id );
+		if ( '' === $platform_post_id || '' === $platform ) {
+			return null;
+		}
+
+		$needle = serialize( 'platform_post_id' ) . serialize( $platform_post_id ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Matches the serialized meta format.
+		$query  = new \WP_Query(
+			array(
+				'post_type'              => 'any',
+				'post_status'            => 'any',
+				'posts_per_page'         => 5,
+				'fields'                 => 'ids',
+				'no_found_rows'          => true,
+				'update_post_term_cache' => false,
+				'orderby'                => 'ID',
+				'order'                  => 'DESC',
+				'meta_query'             => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Rare reverse lookup on the existing share store.
+					array(
+						'key'     => self::SHARES_META_KEY,
+						'value'   => $needle,
+						'compare' => 'LIKE',
+					),
+				),
+			)
+		);
+
+		foreach ( $query->posts as $post_id ) {
+			$post_id = $post_id instanceof \WP_Post ? $post_id->ID : (int) $post_id;
+			foreach ( array_reverse( self::get_shares( (int) $post_id, $platform ) ) as $share ) {
+				if ( (string) ( $share['platform_post_id'] ?? '' ) === $platform_post_id ) {
+					return array(
+						'post_id' => (int) $post_id,
+						'share'   => $share,
+					);
+				}
+			}
+		}
+
+		return null;
 	}
 
 	/**
