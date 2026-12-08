@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.235.0] - 2026-12-08
+
+### Added
+- return iframe/frame embeds so agents can follow embedded widgets
+
 ## [0.234.0] - 2026-12-08
 
 ### Added
