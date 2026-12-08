@@ -25,6 +25,7 @@
 namespace DataMachineEvents\Tests\Unit;
 
 use WP_UnitTestCase;
+use DataMachineEvents\Core\Fetch\SiteDiscoveryCache;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\WordPressGenericExtractor;
 
 class WordPressGenericExtractorTest extends WP_UnitTestCase {
@@ -34,6 +35,7 @@ class WordPressGenericExtractorTest extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		SiteDiscoveryCache::reset();
 		$this->extractor   = new WordPressGenericExtractor();
 		$this->fixture_dir = __DIR__ . '/../Fixtures/wp-generic';
 	}

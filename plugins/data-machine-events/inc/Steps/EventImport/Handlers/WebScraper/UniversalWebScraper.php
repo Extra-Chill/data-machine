@@ -61,6 +61,7 @@ namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 
 use DataMachine\Core\ExecutionContext;
 use DataMachineEvents\Core\Fetch\ProbeLimits;
+use DataMachineEvents\Core\Fetch\SiteDiscoveryCache;
 use DataMachineEvents\Core\Fetch\TieredFetcher;
 use DataMachine\Core\Steps\Fetch\FreshCandidateCollector;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
@@ -1269,24 +1270,41 @@ class UniversalWebScraper extends EventImportHandler {
 		);
 
 		foreach ( $endpoints as $endpoint ) {
-			$result = \DataMachine\Core\HttpClient::get(
-				$endpoint,
-				array(
-					'timeout'      => 10,
-					'browser_mode' => true,
-					'context'      => 'Universal Web Scraper (API Fallback)',
-				)
+			// Site-level result (including negatives) is shared across
+			// scraper calls in this process for a short TTL (issue #4351).
+			$found = SiteDiscoveryCache::remember(
+				'api_discovery:' . $endpoint,
+				static fn(): bool => self::probeApiEndpoint( $endpoint )
 			);
-
-			if ( $result['success'] && ! empty( $result['data'] ) ) {
-				$data = json_decode( $result['data'], true );
-				if ( is_array( $data ) && ( isset( $data['events'] ) || ( isset( $data[0] ) && isset( $data[0]['id'] ) ) ) ) {
-					return $endpoint;
-				}
+			if ( $found ) {
+				return $endpoint;
 			}
 		}
 
 		return null;
+	}
+
+	/**
+	 * Whether a WP events API endpoint answers with an events payload.
+	 *
+	 * @param string $endpoint API endpoint URL.
+	 */
+	private static function probeApiEndpoint( string $endpoint ): bool {
+		$result = \DataMachine\Core\HttpClient::get(
+			$endpoint,
+			array(
+				'timeout'      => 10,
+				'browser_mode' => true,
+				'context'      => 'Universal Web Scraper (API Fallback)',
+			)
+		);
+
+		if ( ! $result['success'] || empty( $result['data'] ) ) {
+			return false;
+		}
+
+		$data = json_decode( $result['data'], true );
+		return is_array( $data ) && ( isset( $data['events'] ) || ( isset( $data[0] ) && isset( $data[0]['id'] ) ) );
 	}
 
 	/**

@@ -42,6 +42,7 @@
 
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors;
 
+use DataMachineEvents\Core\Fetch\SiteDiscoveryCache;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\PageVenueExtractor;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -104,13 +105,20 @@ class WordPressGenericExtractor extends BaseExtractor {
 	/**
 	 * Fetch a WP REST URL once per fetch cycle.
 	 *
+	 * Responses are also shared across scraper calls in this PHP process
+	 * through SiteDiscoveryCache (short TTL), so qualifying several
+	 * candidate URLs on one site probes its REST API once (issue #4351).
+	 *
 	 * @param string $url     REST URL.
 	 * @param int    $timeout HTTP timeout.
 	 * @param string $label   Log context label.
 	 */
 	private function fetchRestOnce( string $url, int $timeout, string $label ): ?string {
 		if ( ! array_key_exists( $url, $this->rest_cache ) ) {
-			$this->rest_cache[ $url ] = $this->fetchUrl( $url, array( 'timeout' => $timeout ), $label );
+			$this->rest_cache[ $url ] = SiteDiscoveryCache::remember(
+				'wp_generic:' . $url,
+				fn() => $this->fetchUrl( $url, array( 'timeout' => $timeout ), $label )
+			);
 		}
 
 		return $this->rest_cache[ $url ];
