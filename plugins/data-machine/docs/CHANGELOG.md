@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.234.0] - 2026-12-08
+
+### Added
+- portrait layout controls for content position, floor, safe area and title cap
+
 ## [0.233.1] - 2026-12-07
 
 ### Fixed
