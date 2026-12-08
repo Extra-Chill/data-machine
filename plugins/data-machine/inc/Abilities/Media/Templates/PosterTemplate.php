@@ -73,6 +73,17 @@
  *     the brand logo (which stays rightmost), all at the brand logo's
  *     height. An overwide cluster scales down together, equal heights
  *     kept, and the title's width shrinks to clear it.
+ *   - Portrait layout controls (brand-agnostic, all optional; the
+ *     landscape and QR-hero layouts ignore them):
+ *       content_position: `auto` (default, legacy spare-space split),
+ *       `top`, `center` or `bottom` (pinned above the banner/footer);
+ *       content_min_top: fraction 0-1 of the canvas height the content
+ *       block may not start above (the title shrinks to honor it);
+ *       bottom_safe_area: extra bottom inset in design px kept clear of
+ *       content; title_max_size: title size cap in design px (52-84).
+ *     With content_position/content_min_top/bottom_safe_area set, the
+ *     header logos stay pinned to the top margin and the kicker/title
+ *     only narrow for them when they overlap the logos' vertical band.
  *
  * Spare vertical space on tall canvases is distributed instead of
  * pooling at the bottom, and the title shrinks until the content clears
@@ -229,6 +240,14 @@ class PosterTemplate implements TemplateInterface {
 	private const SPARE_ABOVE = 0.4;
 
 	/**
+	 * Portrait content block positions; the first is the default. `auto`
+	 * keeps the SPARE_ABOVE split, `top` hugs the top margin, `center`
+	 * splits spare space evenly and `bottom` pins the block to the lowest
+	 * position that still clears the banner/footer.
+	 */
+	public const CONTENT_POSITIONS = array( 'auto', 'top', 'center', 'bottom' );
+
+	/**
 	 * Share of spare vertical space placed above the hero portrait content
 	 * block: half, so the content is vertically centered between the top
 	 * margin and the QR card instead of leaving one large dead band.
@@ -320,6 +339,22 @@ class PosterTemplate implements TemplateInterface {
 				'type'     => 'number',
 				'required' => false,
 			),
+			'content_position'    => $string( 'Portrait content block position: auto (default), top, center or bottom (pinned above the banner/footer and bottom_safe_area)' ),
+			'content_min_top'     => array(
+				'label'    => 'Portrait content floor: fraction (0-1) of the canvas height the content block must not start above, e.g. 0.4 keeps copy in the lower 60%; the title shrinks to fit',
+				'type'     => 'number',
+				'required' => false,
+			),
+			'bottom_safe_area'    => array(
+				'label'    => 'Portrait bottom safe area: extra bottom inset (design px at 1080 wide) kept clear of the content block',
+				'type'     => 'number',
+				'required' => false,
+			),
+			'title_max_size'      => array(
+				'label'    => 'Title size cap (design px at 1080 wide, clamped to 52-84); the title shrinks from here to fit',
+				'type'     => 'number',
+				'required' => false,
+			),
 			'list_heading'        => $string( 'List heading (small caps line above the list)' ),
 			'list_items'          => $list( 'List rows: strings, or objects with primary, secondary and meta' ),
 			'list_style'          => $string( 'List style: rows (default, ruled rows) or numbered (large accent step numbers; meta values are not drawn)' ),
@@ -378,7 +413,7 @@ class PosterTemplate implements TemplateInterface {
 	 * Normalize raw template input into the strings and lists drawn.
 	 *
 	 * @param array $data Raw template input.
-	 * @return array{title: string, kicker: string, tagline: string, subline: string, detail_lines: list<string>, accent_line: string, detail_note: string, banner_text: string, qr_url: string, qr_label: string, qr_emphasis: string, qr_quiet_modules: int, qr_label_position: string, qr_card_color: string, qr_logo: string|int|null, cta_text: string, footer_note: string, cobrand_logos: list<string>, header_logos: list<string>, scheme: string, background: string, background_strength: string, background_image: string, background_tint: string, background_overlay: float, list_heading: string, list_items: list<array{primary: non-empty-string, secondary: string, meta: string}>, list_style: string}
+	 * @return array{title: string, kicker: string, tagline: string, subline: string, detail_lines: list<string>, accent_line: string, detail_note: string, banner_text: string, qr_url: string, qr_label: string, qr_emphasis: string, qr_quiet_modules: int, qr_label_position: string, qr_card_color: string, qr_logo: string|int|null, cta_text: string, footer_note: string, cobrand_logos: list<string>, header_logos: list<string>, scheme: string, background: string, background_strength: string, background_image: string, background_tint: string, background_overlay: float, content_position: string, content_min_top: float|null, bottom_safe_area: float|null, title_max_size: int|null, list_heading: string, list_items: list<array{primary: non-empty-string, secondary: string, meta: string}>, list_style: string}
 	 */
 	public static function normalize_fields( array $data ): array {
 		$str = static fn( string $key ): string => is_scalar( $data[ $key ] ?? null ) ? trim( (string) $data[ $key ] ) : '';
@@ -444,6 +479,14 @@ class PosterTemplate implements TemplateInterface {
 		$overlay = $data['background_overlay'] ?? null;
 		$overlay = is_numeric( $overlay ) ? min( 1.0, max( 0.0, (float) $overlay ) ) : self::BACKGROUND_OVERLAY_DEFAULT;
 
+		$position = strtolower( $str( 'content_position' ) );
+		$min_top  = $data['content_min_top'] ?? null;
+		$min_top  = is_numeric( $min_top ) ? min( 1.0, max( 0.0, (float) $min_top ) ) : null;
+		$safe     = $data['bottom_safe_area'] ?? null;
+		$safe     = is_numeric( $safe ) ? min( (float) self::BASE_WIDTH, max( 0.0, (float) $safe ) ) : null;
+		$title_mx = $data['title_max_size'] ?? null;
+		$title_mx = is_numeric( $title_mx ) ? max( self::TITLE_MIN_SIZE, min( self::TITLE_MAX_SIZE, (int) round( (float) $title_mx ) ) ) : null;
+
 		return array(
 			'title'               => $str( 'title' ),
 			'kicker'              => $str( 'kicker' ),
@@ -470,6 +513,10 @@ class PosterTemplate implements TemplateInterface {
 			'background_image'    => $str( 'background_image' ),
 			'background_tint'     => $tint,
 			'background_overlay'  => $overlay,
+			'content_position'    => in_array( $position, self::CONTENT_POSITIONS, true ) ? $position : self::CONTENT_POSITIONS[0],
+			'content_min_top'     => $min_top,
+			'bottom_safe_area'    => $safe,
+			'title_max_size'      => $title_mx,
 			'list_heading'        => $str( 'list_heading' ),
 			'list_items'          => $list_items,
 			'list_style'          => in_array( $list_style, self::LIST_STYLES, true ) ? $list_style : self::LIST_STYLES[0],
@@ -569,36 +616,17 @@ class PosterTemplate implements TemplateInterface {
 		$banner_h   = $has_banner ? $px( self::BANNER_HEIGHT ) : 0;
 
 		// Content block: shrink the title until it clears the banner.
-		$title_w = $max_w - ( $logo_w ? $logo_w + $px( 30 ) : 0 );
-		$lines   = array_values( array_filter( array( $fields['tagline'], $fields['subline'] ) ) );
-
-		$title_size = $px( self::TITLE_MAX_SIZE );
-		do {
-			$content_h = $this->content_height( $r, $fields, $lines, $title_size, $title_w, $max_w, $px );
-			$plan      = self::plan_layout( $height, $margin, $content_h, $banner_h, $footer_h, $px( self::MIN_BANNER_GAP ) );
-			if ( $plan['fits'] ) {
-				break;
-			}
-			// Trim the list to a few rows before shrinking the headline,
-			// then shrink the headline, then trim the list further.
-			if ( count( $fields['list_items'] ) > self::LIST_MIN_ROWS ) {
-				array_pop( $fields['list_items'] );
-				continue;
-			}
-			if ( $title_size > $px( self::TITLE_MIN_SIZE ) ) {
-				$title_size -= $px( 4 );
-				continue;
-			}
-			if ( ! $fields['list_items'] ) {
-				break;
-			}
-			array_pop( $fields['list_items'] );
-		} while ( true );
+		$fit        = $this->plan_portrait_fit( $r, $fields, $width, $height, $cluster, $banner_h, $footer_h );
+		$fields     = $fit['fields'];
+		$plan       = $fit['plan'];
+		$title_w    = $fit['title_w'];
+		$title_size = $fit['title_size'];
+		$lines      = $fit['lines'];
 
 		$y = $plan['content_top'];
 
 		if ( $logo_w ) {
-			self::draw_header_logos( $r, $cluster, $width - $margin, max( $px( 20 ), $y - $px( 20 ) ) );
+			self::draw_header_logos( $r, $cluster, $width - $margin, $fit['logo_top'] );
 		}
 
 		$y = $r->draw_text_wrapped( $fields['kicker'], $px( self::KICKER_SIZE ), $margin, $y, $accent, 'body', $title_w, 1.3 ) + $px( 24 );
@@ -1928,6 +1956,108 @@ class PosterTemplate implements TemplateInterface {
 	}
 
 	/**
+	 * Whether any portrait layout control (content_position other than
+	 * auto, content_min_top, bottom_safe_area) is set. Without one the
+	 * portrait layout is the legacy one, byte for byte.
+	 *
+	 * @param array $fields Output of normalize_fields().
+	 */
+	public static function has_layout_controls( array $fields ): bool {
+		return 'auto' !== ( $fields['content_position'] ?? 'auto' )
+			|| null !== ( $fields['content_min_top'] ?? null )
+			|| null !== ( $fields['bottom_safe_area'] ?? null );
+	}
+
+	/**
+	 * Fit the portrait content block: pick the title size, title width and
+	 * list rows, place the block, and place the header logo cluster.
+	 *
+	 * Pure planning — measures text through the renderer but never draws.
+	 * The title starts at title_max_size (default TITLE_MAX_SIZE) and
+	 * shrinks in 4px design steps until the plan fits; with layout
+	 * controls the content_min_top floor and bottom_safe_area are part of
+	 * that fit. Without layout controls the header logos follow the content
+	 * block (legacy); with them the logos are pinned to the top margin and
+	 * the kicker/title only narrow for the logo cluster when they overlap
+	 * its vertical band.
+	 *
+	 * @param GDRenderer $r        Renderer used for text measurement.
+	 * @param array      $fields   Output of normalize_fields(), kicker resolved.
+	 * @param int        $width    Canvas width.
+	 * @param int        $height   Canvas height.
+	 * @param array      $cluster  Output of header_logo_cluster().
+	 * @param int        $banner_h Banner height (0 without a banner).
+	 * @param int        $footer_h Footer block height below the banner.
+	 * @return array{fields: array, lines: list<string>, title_size: int, title_w: int, plan: array, logo_top: int}
+	 */
+	public function plan_portrait_fit( GDRenderer $r, array $fields, int $width, int $height, array $cluster, int $banner_h, int $footer_h ): array {
+		$u      = $width / self::BASE_WIDTH;
+		$px     = static fn( float $n ): int => (int) round( $n * $u );
+		$margin = $px( self::MARGIN );
+		$max_w  = $width - 2 * $margin;
+		$logo_w = (int) ( $cluster['width'] ?? 0 );
+		$logo_h = (int) ( $cluster['height'] ?? 0 );
+		$narrow = $max_w - ( $logo_w ? $logo_w + $px( 30 ) : 0 );
+		$lines  = array_values( array_filter( array( $fields['tagline'], $fields['subline'] ) ) );
+
+		$controls = self::has_layout_controls( $fields );
+		$position = $controls ? (string) $fields['content_position'] : 'auto';
+		$min_top  = null !== ( $fields['content_min_top'] ?? null ) ? (int) ceil( (float) $fields['content_min_top'] * $height ) : 0;
+		$safe     = null !== ( $fields['bottom_safe_area'] ?? null ) ? $px( (float) $fields['bottom_safe_area'] ) : 0;
+		$min_gap  = $px( self::MIN_BANNER_GAP );
+		$pinned   = max( $px( 20 ), $margin - $px( 20 ) );
+
+		// With pinned logos, try the full width first and fall back to the
+		// narrowed width only when the kicker/title band hits the logos.
+		$widths = ( $controls && $logo_w ) ? array( $max_w, $narrow ) : array( $narrow );
+
+		$title_max  = null !== ( $fields['title_max_size'] ?? null ) ? (int) $fields['title_max_size'] : self::TITLE_MAX_SIZE;
+		$title_size = $px( $title_max );
+		do {
+			foreach ( $widths as $title_w ) {
+				$content_h = $this->content_height( $r, $fields, $lines, $title_size, $title_w, $max_w, $px );
+				$plan      = self::plan_layout( $height, $margin, $content_h, $banner_h, $footer_h, $min_gap, $position, $min_top, $safe );
+				if ( $title_w === $narrow ) {
+					break;
+				}
+				$head_bottom = $plan['content_top']
+					+ $r->measure_text_height( $fields['kicker'], $px( self::KICKER_SIZE ), 'body', $title_w, 1.3 ) + $px( 24 )
+					+ $r->measure_text_height( $fields['title'], $title_size, 'display', $title_w, 1.08 );
+				$overlaps    = $plan['content_top'] < $pinned + $logo_h && $head_bottom > $pinned;
+				if ( $plan['fits'] && ! $overlaps ) {
+					break;
+				}
+			}
+			if ( $plan['fits'] ) {
+				break;
+			}
+			// Trim the list to a few rows before shrinking the headline,
+			// then shrink the headline, then trim the list further.
+			if ( count( $fields['list_items'] ) > self::LIST_MIN_ROWS ) {
+				array_pop( $fields['list_items'] );
+				continue;
+			}
+			if ( $title_size > $px( self::TITLE_MIN_SIZE ) ) {
+				$title_size -= $px( 4 );
+				continue;
+			}
+			if ( ! $fields['list_items'] ) {
+				break;
+			}
+			array_pop( $fields['list_items'] );
+		} while ( true );
+
+		return array(
+			'fields'     => $fields,
+			'lines'      => $lines,
+			'title_size' => $title_size,
+			'title_w'    => $title_w,
+			'plan'       => $plan,
+			'logo_top'   => $controls ? $pinned : max( $px( 20 ), $plan['content_top'] - $px( 20 ) ),
+		);
+	}
+
+	/**
 	 * Height of the portrait content block (kicker through detail note).
 	 *
 	 * Mirrors the vertical advances in draw(); keep the two in sync.
@@ -1961,21 +2091,47 @@ class PosterTemplate implements TemplateInterface {
 	 * between the content block and the banner is split so the content is
 	 * not stranded at the top of tall canvases.
 	 *
-	 * @param int $height         Canvas height.
-	 * @param int $margin         Outer margin.
-	 * @param int $content_height Height of the content block.
-	 * @param int $banner_height  Banner height (0 without a banner).
-	 * @param int $footer_height  Footer height below the banner.
-	 * @param int $min_gap        Minimum gap between content and banner.
+	 * Optional controls (defaults reproduce the legacy placement exactly):
+	 * $position picks how spare space is split (see CONTENT_POSITIONS),
+	 * $min_top is a pixel floor the content block may not start above, and
+	 * $bottom_safe is an extra inset above the banner/footer kept clear of
+	 * content. The plan only fits when the block sits between the floor and
+	 * the bottom limit.
+	 *
+	 * @param int    $height         Canvas height.
+	 * @param int    $margin         Outer margin.
+	 * @param int    $content_height Height of the content block.
+	 * @param int    $banner_height  Banner height (0 without a banner).
+	 * @param int    $footer_height  Footer height below the banner.
+	 * @param int    $min_gap        Minimum gap between content and banner.
+	 * @param string $position       auto (default), top, center or bottom.
+	 * @param int    $min_top        Minimum content top in pixels (0 = none).
+	 * @param int    $bottom_safe    Extra bottom inset in pixels (0 = none).
 	 * @return array{fits: bool, content_top: int, content_bottom: int, banner_top: int, footer_bottom: int}
 	 */
-	public static function plan_layout( int $height, int $margin, int $content_height, int $banner_height, int $footer_height, int $min_gap ): array {
+	public static function plan_layout( int $height, int $margin, int $content_height, int $banner_height, int $footer_height, int $min_gap, string $position = 'auto', int $min_top = 0, int $bottom_safe = 0 ): array {
 		$banner_top = $height - $margin - $footer_height - $banner_height;
-		$spare      = $banner_top - $min_gap - ( $margin + $content_height );
-		$top        = $margin + ( $spare > 0 ? (int) floor( $spare * self::SPARE_ABOVE ) : 0 );
+		$floor      = max( $margin, $min_top );
+		$lowest     = $banner_top - $min_gap - max( 0, $bottom_safe ) - $content_height;
+		$spare      = $lowest - $margin;
+		$fits       = $lowest >= $floor;
+
+		switch ( $position ) {
+			case 'top':
+				$top = $floor;
+				break;
+			case 'center':
+				$top = max( $floor, $margin + ( $spare > 0 ? (int) floor( $spare * 0.5 ) : 0 ) );
+				break;
+			case 'bottom':
+				$top = max( $floor, $lowest );
+				break;
+			default:
+				$top = max( $floor, $margin + ( $spare > 0 ? (int) floor( $spare * self::SPARE_ABOVE ) : 0 ) );
+		}
 
 		return array(
-			'fits'           => $spare >= 0,
+			'fits'           => $fits,
 			'content_top'    => $top,
 			'content_bottom' => $top + $content_height,
 			'banner_top'     => $banner_top,
