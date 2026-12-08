@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.43.0] - 2026-12-08
+
+### Added
+- Instagram comment-keyword private-reply DMs
+
 ## [0.42.1] - 2026-12-04
 
 ### Fixed
