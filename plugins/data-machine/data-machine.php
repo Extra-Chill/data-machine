@@ -6,6 +6,7 @@
  * Version:           0.235.1
  * Requires at least: 7.0
  * Requires PHP:     8.3
+ * Update URI:      https://github.com/Extra-Chill/data-machine
  * Author:          Chris Huber
  * Author URI:      https://chubes.net
  * License:         GPL v2 or later
