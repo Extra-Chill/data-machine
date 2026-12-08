@@ -83,6 +83,7 @@ use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\SpotHoppe
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\VenuePilotExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\TurntableTicketsExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\ChsFermentoryExtractor;
+use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\FirstAvenueShowsExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\PrekindleExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\GoDaddyExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\BandzoogleExtractor;
@@ -257,6 +258,9 @@ class UniversalWebScraper extends EventImportHandler {
 			new VenuePilotExtractor(),
 			new TurntableTicketsExtractor(),
 			new ChsFermentoryExtractor(),
+			// Before WordPressGenericExtractor: first-avenue.com's event CPT REST
+			// payload has no dates or venues; its show cards do.
+			new FirstAvenueShowsExtractor(),
 			new SofarSoundsExtractor(),
 			new GigwellExtractor(),
 			new DoStuffExtractor(),
