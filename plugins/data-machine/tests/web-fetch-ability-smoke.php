@@ -181,6 +181,13 @@ namespace {
 	wf_check( ! empty( $r['content_truncated'] ) && str_ends_with( $r['content'], '[Content truncated]' ), 'content truncated at the cap' );
 	wf_check( 'web_fetch_failed' === wf_code( W::fetch( 'https://public.example/404' ) ), 'HTTP errors surface as web_fetch_failed' );
 
+	/* Embeds (#4353): iframe/frame src surfaced, resolved, deduplicated, capped. */
+	$embeds = W::extract_embeds( '<iframe src="https://msb.thundertix.com"></iframe><iframe src="/cal"></iframe><frame src="/cal"><iframe src="about:blank"></iframe>', 'https://www.example.org/tickets' );
+	wf_check( array( 'https://msb.thundertix.com', 'https://www.example.org/cal' ) === $embeds, 'embeds extracted, resolved and deduplicated' );
+	wf_check( W::MAX_EMBEDS === count( W::extract_embeds( str_repeat( '<iframe src="https://e.example/a"></iframe>', 1 ) . implode( '', array_map( fn( $i ) => "<iframe src=\"/p{$i}\"></iframe>", range( 1, 30 ) ) ), 'https://e.example/' ) ), 'embeds capped' );
+	$r = W::fetch( 'https://public.example/page' );
+	wf_check( array() === ( $r['embeds'] ?? null ), 'fetch returns an empty embeds list when the page has none' );
+
 	/* IP classifier. */
 	wf_check( W::is_public_ip( '8.8.8.8' ) && W::is_public_ip( '2606:4700::1111' ), 'public IPs allowed' );
 	wf_check( ! W::is_public_ip( 'not-an-ip' ) && ! W::is_public_ip( '0.0.0.0' ) && ! W::is_public_ip( 'fe80::1' ), 'invalid/unspecified/link-local refused' );
