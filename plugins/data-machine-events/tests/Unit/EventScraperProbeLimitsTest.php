@@ -17,6 +17,7 @@ use DataMachine\Core\ExecutionContext;
 use DataMachineEvents\Abilities\EventScraperTest;
 use DataMachineEvents\Core\Fetch\FetchTierSettings;
 use DataMachineEvents\Core\Fetch\ProbeLimits;
+use DataMachineEvents\Core\Fetch\SiteDiscoveryCache;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\WordPressGenericExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\LinkedEventPages;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\UniversalWebScraper;
@@ -36,11 +37,14 @@ class EventScraperProbeLimitsTest extends WP_UnitTestCase {
 		parent::set_up();
 		// No real pacing in the fixture runs unless a test opts in.
 		update_option( FetchTierSettings::OPTION, array( 'host_min_interval' => 0 ) );
+		SiteDiscoveryCache::reset();
 	}
 
 	public function tear_down(): void {
 		remove_all_filters( 'pre_http_request' );
 		delete_option( FetchTierSettings::OPTION );
+		SiteDiscoveryCache::setClock( null );
+		SiteDiscoveryCache::reset();
 		wp_set_current_user( 0 );
 		parent::tear_down();
 	}
@@ -177,9 +181,22 @@ class EventScraperProbeLimitsTest extends WP_UnitTestCase {
 		$rest_requests = array_values( array_filter( $this->requests, static fn( string $url ): bool => str_contains( $url, '/wp-json/' ) ) );
 		$this->assertSame( array( $base . '/wp-json/wp/v2/types', $base . '/wp-json/wp/v2/events?per_page=50&_embed' ), $rest_requests );
 
+		// A new fetch cycle reuses the site-level cache (issue #4351) until the TTL passes.
+		$now = 1000000.0;
+		SiteDiscoveryCache::setClock( static function () use ( &$now ): float {
+			return $now;
+		} );
+		SiteDiscoveryCache::reset();
+		$extractor->resetRunCache();
+		$extractor->extract( $html, $base . '/shows/' );
 		$extractor->resetRunCache();
 		$extractor->extract( $html, $base . '/shows/' );
 		$this->assertCount( 4, array_filter( $this->requests, static fn( string $url ): bool => str_contains( $url, '/wp-json/' ) ) );
+
+		$now += SiteDiscoveryCache::TTL + 1;
+		$extractor->resetRunCache();
+		$extractor->extract( $html, $base . '/shows/' );
+		$this->assertCount( 6, array_filter( $this->requests, static fn( string $url ): bool => str_contains( $url, '/wp-json/' ) ) );
 	}
 
 	private function listingUrl( int $page ): string {

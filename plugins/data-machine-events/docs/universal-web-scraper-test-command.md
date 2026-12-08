@@ -76,6 +76,8 @@ The limits apply only to that one run (`ProbeLimits` scope). Without them the sc
 
 Two related changes also apply in production. Pagination ends when a page adds no new structured events. The WordPress Generic extractor also fetches its `/wp-json/wp/v2/types` probe and CPT collection only once per fetch cycle.
 
+Site-level WP REST discovery is also cached across scraper calls in the same PHP process (`SiteDiscoveryCache`, 5-minute TTL, keyed by request URL). That covers the WordPress Generic types probe and CPT collection, and the tribe / `wp/v2/events` API discovery fallback, including negative results. Qualifying N candidate URLs on one site therefore makes one types fetch, one collection fetch and one probe per discovery endpoint.
+
 ## Reliability & Debugging
 
 The test command is essential for verifying the scraper's **Smart Fallback** and **Browser Spoofing** capabilities. When testing URLs known to have strict bot detection, observe the logs for "retrying with standard mode" to confirm the fallback is functioning correctly.
