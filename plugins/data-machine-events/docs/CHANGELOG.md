@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.111.2] - 2026-12-08
+
+### Fixed
+- cache WP REST discovery per site across scraper calls
+- extract First Avenue show-card grid
+
 ## [0.111.1] - 2026-12-07
 
 ### Fixed
