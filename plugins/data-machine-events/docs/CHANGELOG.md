@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.112.0] - 2026-12-09
+
+### Added
+- extract TicketWeb Event Discovery plugin venues (date format + AJAX calendar)
+
 ## [0.111.2] - 2026-12-08
 
 ### Fixed
