@@ -1,42 +1,7 @@
 <!DOCTYPE html><html><head><title>Calendar - The Basement Nashville (fixture, trimmed capture 2026-12-09)</title></head><body>
 <div id="tw-calendar-wrapper">
 <script>
-        function slugify(str) {
-            return str.toLowerCase().replace(/ /g, "-").replace(/[^\w-]+/g, "");
-        }
-        jQuery(document).ready(function(){
-            var calendarEl = document.getElementById('calendar1');
-            calendarEl.querySelector('.fc-today-button').addEventListener('click', function() {
-                                return false;
-            });
-
-            jQuery(document).on('click', '#calendar1 .fc-prev-button span', function() {
-                                return false;
-            });
-
-            jQuery(document).on('click', '#calendar1 .fc-next-button span', function(e) {
-                                return false;
-            });
-
-        });
-
-        function convertTimestampToDate(dateinfo) {
-            var todate = new Date(dateinfo).getDate();
-            var tomonth = new Date(dateinfo).getMonth()+1;
-            var toyear = new Date(dateinfo).getFullYear();
-            return toyear+'-'+tomonth+'-'+todate;
-        }
         function loadEvents(calcount, start_date, end_date, successCallback) {
-            if(calcount == 1) {
-                jQuery('#calendar1 .fc-button-group, #calendar1 .fc-today-button').hide();
-                jQuery('#calendar1').css('opacity', '0.2');
-            }
-            jQuery('.calendar-loader, .mobile-calendar-loader').show();
-            //jQuery('#calendar1 .fc-button-group, #calendar1 .fc-today-button').hide();
-            if(calcount === 1) {
-                jQuery('#tw-plugin-calendar-popup').html('');
-                jQuery('.cal-mobile-list').html('');
-            }
             jQuery.ajax({
                 type: 'POST',
                 dataType: 'json',
@@ -54,116 +19,9 @@
                     cityfilter: '',
                     locationfilter: '',
                     showmobilelist: 'true',
-                },
-                success: function (response) {
-                    if(response.error) {
-                        jQuery('#calendar'+response.calcount).html(response.err_message).show().css('opacity', '1');
-                    } else {
-                        const calID = parseInt(response.calcount) - 1;
-                        jQuery('#calendar'+calID).css('opacity', '1');
-                        successCallback(response.events);
-                        jQuery('.calendar-loader, .mobile-calendar-loader').hide();
-                                                    jQuery('#tw-plugin-calendar-popup').html(response.popupdata.replaceAll('\\',''));
-                            jQuery('.cal-mobile-list').html(response.mobilelistdata.replaceAll('\\',''));
-                            jQuery('#calendar1 .fc-button-group, #calendar1 .fc-today-button').show();
-                                                jQuery('#month_header_'+calID).html(jQuery('.fc-header-toolbar h2.fc-toolbar-title','#calendar'+calID).text());
-                        ajax_calendar_ada_js();
-                    }
                 }
             });
         }
-
-        function loadCalendar(divID, calcount, start_date=null, end_date=null) {
-            jQuery('#calendar'+calcount).css('opacity', '0.2').hide();
-            var calendarEl = document.getElementById(divID);
-            calendar = new FullCalendar.Calendar(calendarEl, {
-                selectable: true,
-                headerToolbar: (calcount == 1) ? { start: 'title', center: '', end: 'today prev,next'} : { start: 'title', center: '', end: ''},
-                datesSet(info) {
-                    // runs after every prev/next/view change/gotoDate
-                    syncAllButtons(info);
-                },
-                showNonCurrentDates: false,
-                fixedWeekCount: false,
-                eventOrder: "sortkey",
-                validRange: function(nowDate) {
-                    const curDateTime = (start_date == '' || start_date === null) ? nowDate : new Date(start_date);
-                    return {
-                        start: curDateTime
-                    };
-                },
-                events: function(fetchInfo, successCallback, failureCallback) {
-                    starttimestamp = fetchInfo.start.valueOf();
-                    endtimestamp = fetchInfo.end.valueOf();
-                    if(start_date == '' || start_date === null) {
-                        start_date = convertTimestampToDate(starttimestamp)+ ' ' + '00:00:00';
-                    }
-                    if(end_date == '' || end_date === null) {
-                        end_date = convertTimestampToDate(endtimestamp) + ' ' + '23:59:59';
-                    } 
-                    loadEvents(calcount, start_date, end_date, successCallback);
-                    start_date = null;
-                    end_date = null;
-                },
-                eventColor: '',
-                //timeFormat: 'h:mm TT',
-                eventContent: function(arg) {
-                    //console.log(arg.event.extendedProps);
-                    var doors_time = (!arg.event.extendedProps.doors || arg.event.extendedProps.doors === "") ? '' : 'Doors: ' + arg.event.extendedProps.doors;
-                    return {
-                        html: '<div class="fc-event-content-extension">'+ arg.event.extendedProps.imageUrl + '<div class="tw-calendar-event-content"><div class="tw-calendar-event-title" title="'+arg.event.title+'">'+ arg.event.title +'</div>' + arg.event.extendedProps.venue +'<span class="tw-calendar-event-time">Show: ' + arg.event.extendedProps.displayTime + '</span></div></div>'
-                    }
-                },
-                eventClick: function(calEvent, jsEvent, view) {
-                    jQuery.fancybox.open({
-                        src : calEvent.event.url,
-                        titlePosition: 'inside',
-                        titleShow: false,
-                        type : 'inline',
-                        scrolling : 'no',
-                        padding : '0',
-                        margin : '0',
-                        width:640,
-                        height: 'auto',
-                        autoDimensions :  true,
-                        hash: false,
-                        afterClose: function( instance, slide ) {
-                            var uri = window.location.toString();
-                            if (uri.indexOf("#") > 0) {
-                                var clean_uri = uri.substring(0, uri.indexOf("#"));
-                                window.history.replaceState({}, document.title, clean_uri);
-                            }
-                        },
-                    });
-                    return false;
-                }
-            });
-            jQuery('#calendar'+calcount).show();
-            calendar.render();
-        }
-        function syncAllButtons(info){
-            const today = new Date();
-            const isOnToday = today >= info.start && today < info.end;
-            if(isOnToday){
-                jQuery('#mobile-today-btn').addClass('disabled');
-                jQuery('#mobile-prev-btn').addClass('disabled');
-            } else {
-                jQuery('#mobile-today-btn').removeClass('disabled');
-                jQuery('#mobile-prev-btn').removeClass('disabled');
-            }
-        }
-        document.addEventListener('DOMContentLoaded', function() {
-            loadCalendar('calendar1', 1);
-            document.getElementById('mobile-prev-btn').addEventListener('click', function() {
-                document.querySelector('.fc-prev-button').click();
-            });
-            document.getElementById('mobile-next-btn').addEventListener('click', function() {
-                document.querySelector('.fc-next-button').click();
-            });
-            document.getElementById('mobile-today-btn').addEventListener('click', function() {
-                document.querySelector('.fc-today-button').click();
-            });
-        });
     </script>
     <div class="tw-plugin-calendar hide-mobile" >
         <div class="calendar-loader">Loading...</div>
