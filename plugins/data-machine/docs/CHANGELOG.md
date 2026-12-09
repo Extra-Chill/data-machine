@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.236.2] - 2026-12-09
+
+### Changed
+- cut the plugin down to the diff block and show-diff
+
 ## [0.236.1] - 2026-12-09
 
 ### Changed
