@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a2ec6cf543262efedfb2e74402dabedf",
+    "content-hash": "4ea739dcea88edf5a0afe81282d03704",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
-            "version": "v0.52.30",
+            "version": "v0.56.61",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/blocks-engine-php-transformer.git",
-                "reference": "8051c33474198786a7bd63ac3e3e2ef8f1bae8c5"
+                "reference": "8fa2525a714c38ea10726cf1f017c0ea63438553"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/blocks-engine-php-transformer/zipball/8051c33474198786a7bd63ac3e3e2ef8f1bae8c5",
-                "reference": "8051c33474198786a7bd63ac3e3e2ef8f1bae8c5",
+                "url": "https://api.github.com/repos/Automattic/blocks-engine-php-transformer/zipball/8fa2525a714c38ea10726cf1f017c0ea63438553",
+                "reference": "8fa2525a714c38ea10726cf1f017c0ea63438553",
                 "shasum": ""
             },
             "require": {
@@ -60,7 +60,7 @@
                 "issues": "https://github.com/Automattic/blocks-engine/issues",
                 "source": "https://github.com/Automattic/blocks-engine-php-transformer"
             },
-            "time": "2026-11-30T17:20:40+00:00"
+            "time": "2026-12-06T04:14:01+00:00"
         },
         {
             "name": "dflydev/dot-access-data",
@@ -328,16 +328,16 @@
         },
         {
             "name": "league/html-to-markdown",
-            "version": "5.2.3",
+            "version": "5.2.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/html-to-markdown.git",
-                "reference": "905eb9374feee6cedf9b972fc47c7c26a86bbec1"
+                "reference": "18ab72b9c26d25ad43107632e8448a63c67e7483"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/html-to-markdown/zipball/905eb9374feee6cedf9b972fc47c7c26a86bbec1",
-                "reference": "905eb9374feee6cedf9b972fc47c7c26a86bbec1",
+                "url": "https://api.github.com/repos/thephpleague/html-to-markdown/zipball/18ab72b9c26d25ad43107632e8448a63c67e7483",
+                "reference": "18ab72b9c26d25ad43107632e8448a63c67e7483",
                 "shasum": ""
             },
             "require": {
@@ -394,7 +394,7 @@
             ],
             "support": {
                 "issues": "https://github.com/thephpleague/html-to-markdown/issues",
-                "source": "https://github.com/thephpleague/html-to-markdown/tree/5.2.3"
+                "source": "https://github.com/thephpleague/html-to-markdown/tree/5.2.4"
             },
             "funding": [
                 {
@@ -414,7 +414,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-10-19T04:13:34+00:00"
+            "time": "2026-12-05T14:26:48+00:00"
         },
         {
             "name": "nette/schema",
@@ -828,16 +828,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.21.0",
+            "version": "v0.22.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "66dea12d07b38c87102a6ceb0bf3b14121c3f70d"
+                "reference": "57db981ce0865f7f5bedb7dfeb0fdca23ef4a6c9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/66dea12d07b38c87102a6ceb0bf3b14121c3f70d",
-                "reference": "66dea12d07b38c87102a6ceb0bf3b14121c3f70d",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/57db981ce0865f7f5bedb7dfeb0fdca23ef4a6c9",
+                "reference": "57db981ce0865f7f5bedb7dfeb0fdca23ef4a6c9",
                 "shasum": ""
             },
             "require": {
@@ -930,6 +930,7 @@
                     "php tests/conversation-runner-contracts-smoke.php",
                     "php tests/conversation-transcript-lock-smoke.php",
                     "php tests/cpt-conversation-store-smoke.php",
+                    "php tests/default-conversation-store-registration-smoke.php",
                     "php tests/conversation-compaction-smoke.php",
                     "php tests/tool-pair-validator-smoke.php",
                     "php tests/markdown-section-compaction-smoke.php",
@@ -1028,7 +1029,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-03T18:42:38+00:00"
+            "time": "2026-12-09T04:34:27+00:00"
         }
     ],
     "packages-dev": [],

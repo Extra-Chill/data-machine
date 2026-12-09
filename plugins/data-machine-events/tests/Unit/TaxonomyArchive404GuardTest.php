@@ -26,11 +26,6 @@ class TaxonomyArchive404GuardTest extends WP_UnitTestCase {
 	private function main_query( array $query_vars ): WP_Query {
 		global $wp_the_query, $wp_query;
 
-		// Start from a clean post-loop context regardless of what earlier
-		// test classes left behind.
-		$GLOBALS['post'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Test isolation.
-		wp_cache_flush();
-
 		$wp_the_query = new WP_Query();
 		$wp_query     = $wp_the_query;
 		$wp_query->query( $query_vars );
@@ -40,17 +35,6 @@ class TaxonomyArchive404GuardTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
-
-		// Pin reading settings: a static front page / posts page would make
-		// core treat the requested page specially.
-		update_option( 'show_on_front', 'posts' );
-		update_option( 'page_on_front', 0 );
-		update_option( 'page_for_posts', 0 );
-
-		if ( ! post_type_exists( Event_Post_Type::POST_TYPE ) ) {
-			Event_Post_Type::register();
-		}
-
 		if ( ! has_action( 'pre_get_posts', array( Event_Post_Type::class, 'prevent_taxonomy_archive_404' ) ) ) {
 			add_action( 'pre_get_posts', array( Event_Post_Type::class, 'prevent_taxonomy_archive_404' ) );
 		}
@@ -66,15 +50,17 @@ class TaxonomyArchive404GuardTest extends WP_UnitTestCase {
 		);
 		$venue   = self::factory()->term->create_and_get( array( 'taxonomy' => 'venue', 'name' => 'The Pour House' ) );
 
-		// Request the slug the page actually got: if any earlier test left a
-		// 'submit' post behind, wp_unique_post_slug() suffixes ours, and a
-		// hard-coded 'submit' would resolve to the wrong (or a stale) row.
-		$slug = get_post_field( 'post_name', $page_id );
-		$this->assertNotEmpty( $slug );
-
+		// Resolve the page by ID, not `pagename`. Since WordPress 7.2,
+		// get_page_by_path() orders by status expressions
+		// (`ORDER BY post_status = 'publish' DESC, ...`), which the suite's
+		// mdi-native database driver rejects. The lookup then returns null,
+		// `pagename` resolves to ID 0 and the query finds no post at all,
+		// independent of this guard. `page_id` builds the same singular page
+		// query (is_page, is_singular) without that lookup, which is all the
+		// guard keys off.
 		$query = $this->main_query(
 			array(
-				'pagename' => $slug,
+				'page_id'  => $page_id,
 				'venue'    => $venue->slug,
 			)
 		);
