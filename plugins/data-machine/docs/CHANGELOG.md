@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.236.0] - 2026-12-09
+
+### Added
+- require Agents API 0.22.0 for the opt-in table conversation store
+
 ## [0.235.1] - 2026-12-08
 
 ### Fixed
