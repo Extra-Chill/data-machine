@@ -1,24 +1,27 @@
 /**
- * Agents Manager provider: gives the editor chat's agent the datamachine/show-diff tool.
+ * Registers datamachine/show-diff with the WordPress client-side Abilities API, so any editor
+ * assistant that reads abilities from the @wordpress/abilities store can offer it.
  *
- * The agent stages a change with a Data Machine content ability in preview mode, which returns an
- * action_id, then calls show-diff with it. The tool shows the change as datamachine/diff blocks in
- * place of the blocks it edits and resolves once the user accepts or rejects it, so the agent's
- * next turn knows the decision.
+ * The caller stages a change with a Data Machine content ability in preview mode, which returns an
+ * action_id, then runs show-diff with it. The ability shows the change as a datamachine/diff block
+ * in place of the block it edits and resolves once the user accepts or rejects it.
  *
- * Loaded by Agents Manager as an ES module (agents_manager_agent_providers); it uses the block
- * editor's wp globals.
+ * Loaded as a script module in the block editor; it uses the editor's wp globals.
  */
+import {
+	getAbilityCategory,
+	registerAbility,
+	registerAbilityCategory,
+} from '@wordpress/abilities';
 
-export const providerId = 'data-machine-editor';
-
+const CATEGORY = 'datamachine-editor';
 const SHOW_DIFF = 'datamachine/show-diff';
 const RESOLVED_EVENT = 'datamachine-editor:resolved';
 
 const showDiffAbility = {
 	name: SHOW_DIFF,
 	label: 'Show a change for review',
-	category: 'data-machine',
+	category: CATEGORY,
 	description:
 		'Shows a staged Data Machine content change as an inline diff in the open block editor and waits for the user to accept or reject it. Input: the action_id a Data Machine content ability returned in preview mode, for the post open in the editor. Output: the decision, "accepted" or "rejected"; an accepted change is saved to the post.',
 	input_schema: {
@@ -32,12 +35,15 @@ const showDiffAbility = {
 		required: [ 'action_id' ],
 		additionalProperties: false,
 	},
+	output_schema: {
+		type: 'object',
+		properties: {
+			decision: { type: 'string', enum: [ 'accepted', 'rejected' ] },
+			action_id: { type: 'string' },
+		},
+		required: [ 'decision', 'action_id' ],
+	},
 };
-
-const result = ( success, message, details ) => ( {
-	result: { success, message, ...( details ? { details } : {} ) },
-	returnToAgent: true,
-} );
 
 const editorReady = () =>
 	typeof wp !== 'undefined' &&
@@ -101,22 +107,21 @@ function diffBlock( action, blocks ) {
 async function showDiff( args ) {
 	const actionId = typeof args?.action_id === 'string' ? args.action_id : '';
 	if ( ! actionId ) {
-		return result( false, 'action_id is required.' );
+		throw new Error( 'action_id is required.' );
 	}
 	if ( ! editorReady() ) {
-		return result( false, 'No post is open in the block editor.' );
+		throw new Error( 'No post is open in the block editor.' );
 	}
 	const action = await getAction( actionId );
 	if ( ! action || action.status !== 'pending' ) {
-		return result( false, `No pending change ${ actionId }.` );
+		throw new Error( `No pending change ${ actionId }.` );
 	}
 	const postId = wp.data.select( 'core/editor' ).getCurrentPostId();
 	const actionPostId = Number(
 		action.context?.post_id ?? action.apply_input?.post_id ?? 0
 	);
 	if ( actionPostId && actionPostId !== postId ) {
-		return result(
-			false,
+		throw new Error(
 			`Change ${ actionId } is for post ${ actionPostId }, not the open post ${ postId }.`
 		);
 	}
@@ -126,7 +131,7 @@ async function showDiff( args ) {
 		wp.data.select( 'core/block-editor' ).getBlocks()
 	);
 	if ( error ) {
-		return result( false, error );
+		throw new Error( error );
 	}
 
 	const decided = new Promise( ( resolve ) => {
@@ -145,28 +150,21 @@ async function showDiff( args ) {
 		.replaceBlock( target.clientId, block );
 
 	const outcome = await decided;
-	const details = { decision: outcome.decision, action_id: actionId };
-	return outcome.success
-		? result( true, `The user ${ outcome.decision } the change.`, details )
-		: result(
-				false,
-				`Resolving the change failed: ${
-					outcome.error ?? 'unknown error'
-				}.`,
-				details
-		  );
+	if ( ! outcome.success ) {
+		throw new Error(
+			`Resolving the change failed: ${
+				outcome.error ?? 'unknown error'
+			}.`
+		);
+	}
+	return { decision: outcome.decision, action_id: actionId };
 }
 
-export const toolProvider = {
-	// Offered on every block editor screen; the editor's own state is checked when the tool runs.
-	getAbilities: async () =>
-		document.body?.classList.contains( 'block-editor-page' )
-			? [ showDiffAbility ]
-			: [],
-	executeAbility: async ( name, args ) => {
-		if ( name !== SHOW_DIFF ) {
-			throw new Error( `Unknown ability ${ name }` );
-		}
-		return showDiff( args );
-	},
-};
+if ( ! getAbilityCategory( CATEGORY ) ) {
+	await registerAbilityCategory( CATEGORY, {
+		label: 'Data Machine Editor',
+		description:
+			'Reviewing Data Machine content changes in the block editor.',
+	} );
+}
+await registerAbility( { ...showDiffAbility, callback: showDiff } );

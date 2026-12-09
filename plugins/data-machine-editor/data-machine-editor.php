@@ -65,22 +65,7 @@ add_action( 'plugins_loaded', function () {
 
 	// Enqueue editor assets in the block editor context.
 	add_action( 'enqueue_block_editor_assets', 'datamachine_editor_enqueue_assets' );
-
-	// Give the editor chat (Agents Manager) the datamachine/show-diff tool.
-	add_filter( 'agents_manager_agent_providers', 'datamachine_editor_agents_manager_provider' );
 }, 20 );
-
-/**
- * Adds the module that gives Agents Manager's chat the datamachine/show-diff tool.
- *
- * @param mixed $providers Provider module URLs.
- * @return string[]
- */
-function datamachine_editor_agents_manager_provider( $providers ): array {
-	$providers   = is_array( $providers ) ? $providers : array();
-	$providers[] = add_query_arg( 'ver', DATAMACHINE_EDITOR_VERSION, DATAMACHINE_EDITOR_URL . 'assets/agents-manager-provider.js' );
-	return $providers;
-}
 
 /**
  * Provide editor mode guidance via the datamachine_agent_mode_editor filter.
@@ -182,6 +167,14 @@ function datamachine_editor_enqueue_assets(): void {
 	if ( wp_style_is( 'datamachine-diff-block', 'registered' ) ) {
 		wp_enqueue_style( 'datamachine-diff-block' );
 	}
+
+	// datamachine/show-diff, registered with the client-side Abilities API.
+	wp_enqueue_script_module(
+		'datamachine-editor-show-diff',
+		DATAMACHINE_EDITOR_URL . 'assets/show-diff-ability.js',
+		array( '@wordpress/abilities' ),
+		DATAMACHINE_EDITOR_VERSION
+	);
 
 	// Editor chat sidebar assets.
 	$sidebar_asset_file = DATAMACHINE_EDITOR_PATH . 'build/editor-sidebar.asset.php';

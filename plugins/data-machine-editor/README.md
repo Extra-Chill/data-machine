@@ -44,7 +44,7 @@ src/
     InlineDiffManager.tsx    # Applies backend diff wrappers to editor blocks
 
 assets/
-  agents-manager-provider.js # datamachine/show-diff tool for the Agents Manager editor chat
+  show-diff-ability.js       # datamachine/show-diff, a client-side WordPress ability
 
 inc/
   Blocks/
@@ -58,9 +58,9 @@ inc/
 
 Accept and reject call the Agents API ability `agents/resolve-pending-action` with the action ID and decision, on the editor's own login. Accepting applies the staged change to the post. The decision is then announced on the document as a `datamachine-editor:resolved` event (`detail`: `actionId`, `decision`, `success`, `error`).
 
-### Editor chat tool
+### Client-side ability
 
-Through `agents_manager_agent_providers`, the plugin gives the Agents Manager editor chat a browser tool, `datamachine/show-diff`. The agent stages a single-block edit with `datamachine/edit-post-blocks` in preview mode, then calls `show-diff` with the returned `action_id`. The tool swaps the edited block for a diff block and returns the user's decision once they accept or reject it.
+In the block editor, the plugin registers `datamachine/show-diff` with the client-side Abilities API (`@wordpress/abilities`), so any editor assistant that reads that store can offer it. Stage a single-block edit with `datamachine/edit-post-blocks` in preview mode, then run `show-diff` with the returned `action_id`. The ability swaps the edited block for a diff block and resolves to `{ decision, action_id }` once the user accepts or rejects it.
 
 ### Context memory
 
