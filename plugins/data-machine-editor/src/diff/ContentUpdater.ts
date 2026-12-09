@@ -4,6 +4,9 @@
  * Maintains block structure while only modifying the content that changed.
  */
 
+/**
+ * Internal dependencies
+ */
 import type { GutenbergBlock } from '../types';
 
 export class ContentUpdater {

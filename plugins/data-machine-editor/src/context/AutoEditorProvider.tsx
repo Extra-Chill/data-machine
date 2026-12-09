@@ -10,9 +10,18 @@
  * wrapper is a no-op (context is already provided).
  */
 
+/**
+ * WordPress dependencies
+ */
 import { useContext } from '@wordpress/element';
+/**
+ * Internal dependencies
+ */
 import { EditorContext, EditorProvider } from './EditorContext';
 import { WpAdminEditorProvider } from './WpAdminEditorProvider';
+/**
+ * External dependencies
+ */
 import type { ReactNode } from 'react';
 
 /**

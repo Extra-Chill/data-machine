@@ -2,6 +2,9 @@
  * Shared types for the Data Machine Editor plugin.
  */
 
+/**
+ * External dependencies
+ */
 import type { CanonicalDiffData, CanonicalDiffType } from '@extrachill/chat';
 
 /** Diff mode: how the change is applied to the content. */

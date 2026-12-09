@@ -6,9 +6,15 @@
  * this component only manages the initial preview setup.
  */
 
+/**
+ * WordPress dependencies
+ */
 import { useEffect, useState, useRef } from '@wordpress/element';
 import { useSelect, useDispatch } from '@wordpress/data';
 import { Button } from '@wordpress/components';
+/**
+ * Internal dependencies
+ */
 import { useEditorContext } from '../context/EditorContext';
 import { actionTracker } from './ActionTracker';
 import type { DiffContext, DiffContextItem, GutenbergBlock } from '../types';

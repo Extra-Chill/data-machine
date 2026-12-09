@@ -8,10 +8,19 @@
  * from core/editor store (wp-admin only).
  */
 
+/**
+ * WordPress dependencies
+ */
 import { registerPlugin } from '@wordpress/plugins';
 import { PluginSidebar } from '@wordpress/editor';
+/**
+ * Internal dependencies
+ */
 import { WpAdminEditorProvider } from '../context/WpAdminEditorProvider';
 import { EditorChatSidebar } from './EditorChatSidebar';
+/**
+ * External dependencies
+ */
 import '@extrachill/chat/css';
 import './sidebar.css';
 

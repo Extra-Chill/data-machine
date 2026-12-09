@@ -2,6 +2,9 @@
  * HandleAcceptAll — bulk accept/reject for all diff blocks in the editor.
  */
 
+/**
+ * Internal dependencies
+ */
 import { ActionResolver } from './ActionResolver';
 import { FindDiffBlocks } from './FindDiffBlocks';
 import { actionTracker } from '../editor/ActionTracker';

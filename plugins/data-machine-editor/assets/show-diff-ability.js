@@ -8,6 +8,9 @@
  *
  * Loaded as a script module in the block editor; it uses the editor's wp globals.
  */
+/**
+ * WordPress dependencies
+ */
 import {
 	getAbilityCategory,
 	registerAbility,

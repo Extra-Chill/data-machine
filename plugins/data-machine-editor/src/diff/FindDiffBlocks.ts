@@ -2,6 +2,9 @@
  * FindDiffBlocks — centralized utility for locating diff blocks in the editor.
  */
 
+/**
+ * Internal dependencies
+ */
 import type { DiffBlock, DiffStatus, GutenbergBlock } from '../types';
 
 const BLOCK_NAME = 'datamachine/diff';

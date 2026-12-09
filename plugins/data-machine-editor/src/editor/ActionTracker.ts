@@ -6,7 +6,13 @@
  * endpoint when all staged actions have been resolved.
  */
 
+/**
+ * WordPress dependencies
+ */
 import apiFetch from '@wordpress/api-fetch';
+/**
+ * Internal dependencies
+ */
 import type {
 	ActionDecision,
 	ActionInfo,

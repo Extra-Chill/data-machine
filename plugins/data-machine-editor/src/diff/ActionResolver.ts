@@ -6,7 +6,13 @@
  * unified ResolvePendingActionAbility.
  */
 
+/**
+ * WordPress dependencies
+ */
 import apiFetch from '@wordpress/api-fetch';
+/**
+ * Internal dependencies
+ */
 import { ContentUpdater } from './ContentUpdater';
 import { FindDiffBlocks } from './FindDiffBlocks';
 import { actionTracker } from '../editor/ActionTracker';

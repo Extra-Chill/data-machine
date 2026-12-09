@@ -5,9 +5,18 @@
  * and onToolCalls to intercept block edits and pipe them to InlineDiffManager.
  */
 
+/**
+ * WordPress dependencies
+ */
 import { useCallback, useEffect, useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
+/**
+ * Internal dependencies
+ */
 import { useEditorContext } from '../context/EditorContext';
+/**
+ * External dependencies
+ */
 import {
 	useChat,
 	ChatMessages,

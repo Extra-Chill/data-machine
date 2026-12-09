@@ -2,9 +2,18 @@
  * datamachine/diff block — entry point.
  */
 
+/**
+ * WordPress dependencies
+ */
 import { registerBlockType } from '@wordpress/blocks';
 import { __ } from '@wordpress/i18n';
+/**
+ * External dependencies
+ */
 import '@extrachill/components/styles/components.scss';
+/**
+ * Internal dependencies
+ */
 import Edit from './edit';
 import Save from './save';
 import './style.css';

@@ -5,6 +5,9 @@
  * preserving unchanged content and applying diff styling.
  */
 
+/**
+ * Internal dependencies
+ */
 import type { DiffBlockAttributes, GutenbergBlock } from '../types';
 
 export class DiffRenderer {

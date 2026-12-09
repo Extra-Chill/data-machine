@@ -6,9 +6,18 @@
  * from the wp-admin post editor.
  */
 
+/**
+ * WordPress dependencies
+ */
 import { useSelect, useDispatch } from '@wordpress/data';
+/**
+ * Internal dependencies
+ */
 import { EditorContext } from './EditorContext';
 import type { EditorContextValue } from './EditorContext';
+/**
+ * External dependencies
+ */
 import type { ReactNode } from 'react';
 
 export function WpAdminEditorProvider( { children }: { children: ReactNode } ) {

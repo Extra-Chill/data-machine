@@ -75,8 +75,6 @@ add_action( 'plugins_loaded', function () {
  *
  * @since 0.4.0
  *
- * @param string $content Current guidance text (empty for editor since no built-in default).
- * @param array  $payload Full request payload.
  * @return string Editor mode guidance.
  */
 function datamachine_editor_mode_guidance(): string {
@@ -172,7 +170,7 @@ function datamachine_editor_enqueue_assets(): void {
 	wp_enqueue_script_module(
 		'datamachine-editor-show-diff',
 		DATAMACHINE_EDITOR_URL . 'assets/show-diff-ability.js',
-		array( '@wordpress/abilities' ),
+		array( array( 'id' => '@wordpress/abilities' ) ),
 		DATAMACHINE_EDITOR_VERSION
 	);
 

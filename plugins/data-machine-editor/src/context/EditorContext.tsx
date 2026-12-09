@@ -11,7 +11,13 @@
  * wp-admin, Studio IBE, mobile app, or any future embedding.
  */
 
+/**
+ * WordPress dependencies
+ */
 import { createContext, useContext } from '@wordpress/element';
+/**
+ * External dependencies
+ */
 import type { ReactNode } from 'react';
 
 export interface EditorContextValue {

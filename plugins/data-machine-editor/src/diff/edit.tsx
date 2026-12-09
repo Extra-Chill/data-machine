@@ -2,6 +2,9 @@
  * Edit component for the datamachine/diff block.
  */
 
+/**
+ * WordPress dependencies
+ */
 import { __ } from '@wordpress/i18n';
 import {
 	useBlockProps,
@@ -17,7 +20,13 @@ import {
 } from '@wordpress/components';
 import { useState, useEffect } from '@wordpress/element';
 import { useDispatch, useSelect } from '@wordpress/data';
+/**
+ * External dependencies
+ */
 import { ActionRow, InlineStatus } from '@extrachill/components';
+/**
+ * Internal dependencies
+ */
 import { useEditorContext } from '../context/EditorContext';
 import { AutoEditorProvider } from '../context/AutoEditorProvider';
 import { DiffRenderer } from './DiffRenderer';

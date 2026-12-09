@@ -1,4 +1,10 @@
+/**
+ * WordPress dependencies
+ */
 const defaultConfig = require( '@wordpress/scripts/config/webpack.config' );
+/**
+ * External dependencies
+ */
 const path = require( 'path' );
 
 // Resolve @extrachill/chat to TypeScript source (no dist/ in git-installed package).
@@ -43,7 +49,10 @@ module.exports = {
 						options: {
 							presets: [
 								'@babel/preset-typescript',
-								[ '@babel/preset-react', { runtime: 'automatic' } ],
+								[
+									'@babel/preset-react',
+									{ runtime: 'automatic' },
+								],
 							],
 						},
 					},
