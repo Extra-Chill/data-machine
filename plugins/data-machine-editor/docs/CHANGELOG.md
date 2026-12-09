@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.11] - 2026-12-09
+
+### Changed
+- Bring data-machine-editor into the monorepo, with a client-side show-diff ability
+
 ## [0.3.10] - 2026-09-22
 
 ### Fixed
