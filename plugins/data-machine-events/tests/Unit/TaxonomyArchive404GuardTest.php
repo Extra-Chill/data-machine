@@ -83,3 +83,4 @@ class TaxonomyArchive404GuardTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'ORDER BY', $query->request );
 	}
 }
+
