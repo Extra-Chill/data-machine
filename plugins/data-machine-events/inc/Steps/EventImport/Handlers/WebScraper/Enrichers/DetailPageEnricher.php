@@ -134,7 +134,7 @@ class DetailPageEnricher implements EnricherInterface {
 	 * No ticket fallback or retries: a teaser follows at most one URL.
 	 */
 	public function fetchSectionDetail( string $url, ExecutionContext $context ): ?string {
-		if ( ! $this->canFollow() ) {
+		if ( ! $this->canFollow() || self::isBlockedHost( $url ) ) {
 			return null;
 		}
 		--$this->remaining_follows;
@@ -297,7 +297,19 @@ class DetailPageEnricher implements EnricherInterface {
 			$candidates[] = $ticket_url;
 		}
 
-		return $candidates;
+		// Ticketing hosts on the web-fetch guard's blocklist (ticketweb.com,
+		// ticketmaster.com, ...) only ever answer 403; don't spend follows on them.
+		return array_values( array_filter( $candidates, static fn( string $url ): bool => ! self::isBlockedHost( $url ) ) );
+	}
+
+	/**
+	 * Whether a URL's host is on the bot-blocked ticketing blocklist.
+	 *
+	 * @param string $url Candidate URL.
+	 */
+	private static function isBlockedHost( string $url ): bool {
+		return function_exists( '\\DataMachineEvents\\Core\\is_bot_blocked_host' )
+			&& \DataMachineEvents\Core\is_bot_blocked_host( $url );
 	}
 
 	/**
@@ -388,7 +400,8 @@ class DetailPageEnricher implements EnricherInterface {
 	 * @return bool
 	 */
 	private function hasCandidateUrl( array $event ): bool {
+		$ticket_url = (string) ( $event['ticketUrl'] ?? '' );
 		return '' !== (string) ( $event['source_url'] ?? '' )
-			|| '' !== (string) ( $event['ticketUrl'] ?? '' );
+			|| ( '' !== $ticket_url && ! self::isBlockedHost( $ticket_url ) );
 	}
 }

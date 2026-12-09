@@ -37,6 +37,10 @@ The handler registers extraction layers (specialized extractors + HTML fallback)
 
 **Advertised iCal feed** (`AdvertisedCalendarFeed`): When no extractor yields events on the first listing page, the handler looks for `<link rel="alternate" type="text/calendar" href="...">` (e.g. City Winery's client-rendered Shopify pages). The href is resolved against the page URL, unsafe characters such as raw spaces are percent-encoded, and the feed is parsed by `IcsExtractor` (extraction method `ics_feed`). Extractors that match the page keep precedence: the feed is tried after them and before the linked-page, HTML-section, and vision fallbacks.
 
+**TicketWeb plugin calendar view** (`TicketWebPluginCalendar`): The TicketWeb/Ticketmaster "Event Discovery" WordPress plugin's calendar view (`.tw-plugin-calendar`, FullCalendar) has no events in its static HTML; its inline script POSTs `action=get_events_for_calendar` with a nonce and a `params` JSON string to the site's `admin-ajax.php`. When no extractor yields events on the first page and that inline config is present, the handler sends the same request (`start`/`end` = today to +90 days, `params` verbatim, `calcount=1`) and `TicketWebPluginExtractor::extractCalendarResponse()` normalizes the `events` list plus the `popupdata` blocks (detail link, buy link, price) into `ticketweb_plugin` events. This is tried before the advertised iCal feed. The list view (`.tw-section` blocks) is handled directly by `TicketWebPluginExtractor`, including dates like `Wed Dec, 9 2026`.
+
+Detail-page enrichment never follows ticket URLs on the web-fetch guard's bot-blocked host list (`ticketweb.com`, `ticketmaster.com`, ...), which only ever answer 403.
+
 ### Page Venue Extraction
 
 The handler includes a `PageVenueExtractor` (@since v0.8.18) that provides multi-layered venue metadata parsing from site headers and footers. This is particularly useful when event listings are sparse but the parent site contains rich venue information.
