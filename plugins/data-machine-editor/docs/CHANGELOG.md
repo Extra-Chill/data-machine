@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.12] - 2026-12-09
+
+### Changed
+- cut the plugin down to the diff block and show-diff
+
 ## [0.3.11] - 2026-12-09
 
 ### Changed

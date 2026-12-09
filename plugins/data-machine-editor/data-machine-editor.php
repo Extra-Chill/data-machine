@@ -3,7 +3,7 @@
  * Plugin Name:       Data Machine Editor
  * Plugin URI:        https://github.com/Extra-Chill/data-machine
  * Description:       Review Data Machine content changes in the block editor: staged edits show as inline diffs the user accepts or rejects.
- * Version:           0.3.11
+ * Version:           0.3.12
  * Author:            Chris Huber
  * Author URI:        https://chubes.net
  * License:           GPL v2 or later
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'DATAMACHINE_EDITOR_VERSION', '0.3.11' );
+define( 'DATAMACHINE_EDITOR_VERSION', '0.3.12' );
 define( 'DATAMACHINE_EDITOR_PATH', plugin_dir_path( __FILE__ ) );
 define( 'DATAMACHINE_EDITOR_URL', plugin_dir_url( __FILE__ ) );
 
