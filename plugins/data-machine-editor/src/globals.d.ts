@@ -9,7 +9,6 @@ declare const wp: {
 	data: {
 		select: ( store: string ) => any;
 		dispatch: ( store: string ) => any;
-		subscribe: ( callback: () => void ) => () => void;
 	};
 };
 
@@ -24,6 +23,5 @@ declare module '@wordpress/block-editor' {
 	export const useBlockProps: (
 		props?: Record< string, any >
 	) => Record< string, any >;
-	export const InspectorControls: any;
 	export const InnerBlocks: any;
 }

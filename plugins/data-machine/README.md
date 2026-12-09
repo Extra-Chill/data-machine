@@ -262,7 +262,7 @@ Detailed endpoint docs live under [`docs/api/`](docs/api/). Routes under `wp-jso
 | [data-machine-code](https://github.com/Extra-Chill/data-machine-code) | Workspace management, GitHub integration, git operations |
 | [data-machine-socials](../data-machine-socials) | Publish to Instagram (images, carousels, Reels, Stories), Twitter (text + media + video), Facebook, Threads, Bluesky, Pinterest (image + video pins). Reddit fetch. |
 | [data-machine-business](../data-machine-business) | Google Sheets (fetch + publish), Slack, Discord integrations |
-| [data-machine-editor](../data-machine-editor) | Gutenberg inline diff visualization, accept/reject review, editor sidebar |
+| [data-machine-editor](../data-machine-editor) | Inline diffs in the block editor for reviewing staged content changes |
 | [data-machine-frontend-chat](https://github.com/Extra-Chill/data-machine-frontend-chat) | Floating agent chat widget for any WordPress site |
 | [data-machine-chat-bridge](https://github.com/Extra-Chill/data-machine-chat-bridge) | Message queue, webhook delivery, and REST API for external chat clients |
 | [data-machine-events](../data-machine-events) | Event calendar automation with AI + Gutenberg blocks |

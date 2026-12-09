@@ -1,7 +1,7 @@
 {
 	"name": "data-machine-editor",
 	"version": "0.1.0",
-	"description": "Editor integration extension for Data Machine",
+	"description": "Review Data Machine content changes in the block editor.",
 	"scripts": {
 		"build": "wp-scripts build",
 		"start": "wp-scripts start",
@@ -15,17 +15,11 @@
 		"@wordpress/blocks": "^17.3.0",
 		"@wordpress/components": "^34.0.0",
 		"@wordpress/data": "^10.47.0",
-		"@wordpress/editor": "^14.47.0",
 		"@wordpress/element": "^10.3.0",
-		"@wordpress/i18n": "^7.3.0",
-		"@wordpress/plugins": "^8.3.0",
 		"@wordpress/scripts": "^32.3.0",
 		"typescript": "^5.9.3"
 	},
 	"dependencies": {
-		"@extrachill/chat": "^0.11.0",
-		"@extrachill/components": "^0.8.0",
-		"@wordpress/api-fetch": "^7.0.0",
-		"@wordpress/interface": "^9.32.0"
+		"@wordpress/api-fetch": "^7.0.0"
 	}
 }

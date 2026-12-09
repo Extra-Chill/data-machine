@@ -102,7 +102,6 @@ function diffBlock( action, blocks ) {
 			summary: preview.summary ?? '',
 			status: 'pending',
 			originalBlockContent: wp.blocks.serialize( [ target ] ),
-			originalBlockType: target.name,
 		} ),
 	};
 }
@@ -148,11 +147,15 @@ async function showDiff( args ) {
 		document.addEventListener( RESOLVED_EVENT, onResolved );
 	} );
 
+	// A diff block saves nothing, so hold saves until the user decides.
+	const lock = `datamachine-diff-${ actionId }`;
+	wp.data.dispatch( 'core/editor' ).lockPostSaving( lock );
 	wp.data
 		.dispatch( 'core/block-editor' )
 		.replaceBlock( target.clientId, block );
 
 	const outcome = await decided;
+	wp.data.dispatch( 'core/editor' ).unlockPostSaving( lock );
 	if ( ! outcome.success ) {
 		throw new Error(
 			`Resolving the change failed: ${
