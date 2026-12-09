@@ -192,6 +192,35 @@ class DetailPageEnricherTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Ticket URLs on the web-fetch guard's blocklist (ticketweb.com, ...)
+	 * are never followed: they only ever answer 403 and waste the budget.
+	 */
+	public function test_blocked_ticketing_hosts_are_not_followed(): void {
+		$calls    = array();
+		$enricher = new DetailPageEnricher( $this->recordingFetcher( array(), $calls ) );
+		$events   = array(
+			array(
+				'title'     => 'TicketWeb only',
+				'startTime' => '',
+				'ticketUrl' => 'https://www.ticketweb.com/event/fixture-show-tickets/14100001',
+			),
+			array(
+				'title'      => 'Detail page plus Ticketmaster',
+				'startTime'  => '',
+				'source_url' => 'https://venue.example/tm-event/fixture/',
+				'ticketUrl'  => 'https://concerts.ticketmaster.com/event/123',
+			),
+		);
+
+		$enricher->run( $events, array( 'startTime' ), 'https://venue.example/', $this->context );
+
+		$this->assertSame( array( 'https://venue.example/tm-event/fixture/' ), $calls );
+		$this->assertFalse( $enricher->shouldEnrich( $events[0] ) );
+		$this->assertNull( $enricher->fetchSectionDetail( 'https://www.ticketweb.com/event/x/1', $this->context ) );
+		$this->assertCount( 1, $calls );
+	}
+
+	/**
 	 * shouldEnrich() reflects missing fields plus candidate URLs.
 	 */
 	public function test_should_enrich_contract(): void {

@@ -1,0 +1,34 @@
+<!DOCTYPE html><html><head><title>Calendar - The Basement Nashville (fixture, trimmed capture 2026-12-09)</title></head><body>
+<div id="tw-calendar-wrapper">
+<script>
+        function loadEvents(calcount, start_date, end_date, successCallback) {
+            jQuery.ajax({
+                type: 'POST',
+                dataType: 'json',
+                //async: false,
+                url: 'https://www.thebasementnashville.com/wp-admin/admin-ajax.php',
+                data: {
+                    action: 'get_events_for_calendar',
+                    nonce: '3a0d134b58',
+                    start: start_date,
+                    end: end_date,
+                    params: '{"id":null,"type":"calendar2","event_id":null,"event_ids":null,"tags":null,"excludetags":null,"genres":null,"start":null,"end":null,"venue":null,"org":null,"template":null,"featured":null,"sort":null,"showname":null,"showdate":null,"position":null,"width":null,"height":null,"imgwidth":null,"max_height":null,"max_width":null,"hidden":null,"sliderbgcolor":null,"sliderpadding":null,"dateformat":null,"daterange":null,"daterangesep":null,"bgcolor":null,"padding":null,"idpostfix":null,"specialtype":null,"showspecialevent":null,"showlocation":null,"locationformat":null,"showprefixtext":null,"showagelimit":null,"showprice":null,"showdoor":null,"slidestoshow":null,"slidestoscroll":null,"slidestoscrollheight":null,"slidebgcolor":null,"slidegutter":null,"slideopacity":null,"speed":null,"fade":null,"centermode":null,"variablewidth":null,"cssease":null,"dots":null,"dotsbottom":null,"arrows":null,"autoplay":null,"autoplayspeed":null,"infinite":null,"centerimg":null,"top":null,"zindex":null,"useurllink":null,"lazyLoaded":null,"imagetype":null,"padrightsidebartop":null,"infotargetpage":null,"infotargetuseevent":null,"combineartists":null,"enablesidebar":null,"sidebarclass":null,"usetabs":null,"featuredcount":null,"choosecity":"0","cityfilterlabel":"City","chooselocation":"0","locationfilterlabel":"Location","containerbgimage":null,"containerbgattach":null,"containerbgposition":null,"containerbgrepeat":null,"containerbgsize":null,"oneeventperdate":null,"pagination":null,"limit":null,"eventnameexclude":null,"eventnameincludeonly":null,"excludeeventname":null,"includeeventname":null,"excludeattractionname":null,"includeattractionname":null,"eventdate":null,"announcedate":null,"onsaledate":null,"pricelow":null,"pricehigh":null,"separatevenues":null,"venuecountry":null,"groupbydays":null,"venuenamemap":null,"breakpoints":null,"breakpoints_slides_to_show":null,"breakpoints_slides_to_scroll":null,"info_view_type":null,"maxpervenueday":null,"placeholder":null,"includedata":null,"float":"none","showfirstonly":null,"filtertargetpage":null,"force-single":"0","attraction_id":null,"thumbnail":"1","choosestate":"0","statefilterlabel":"State","attraction-list":"1","attraction_list":"1","day-of-week":"1","day_of_week":"1","day-of-week-custom-str":"","day_of_week_custom_str":"","event-date":"1","event_date":"1","event-date-custom-str":"","event_date_custom_str":"","event-time":"1","event_time":"1","event-time-custom-str":"g:i A","event_time_custom_str":"g:i A","door-time":"0","door_time":"0","door-time-custom-str":"","door_time_custom_str":"","timezone":"1","description":"1","prefix-text":"0","prefix_text":"0","additional-text":"1","additional_text":"1","venue-name":"1","venue_name":"1","venue-address":"0","venue_address":"0","link-venue-name":"0","link_venue_name":"0","link-venue-address":"0","link_venue_address":"0","event-image":"1","event_image":"1","price":"0","more-info-link":"1","more_info_link":"1","ticketing-link":"1","ticketing_link":"1","facebook-link":"0","facebook_link":"0","event-status-msg":"0","event_status_msg":"0","force_single":"0","monthview":"standard","show-noncurrent-dates":"0","show_noncurrent_dates":"0","today-background-color":"#fff79a","today_background_color":"#fff79a","popup-header-background-color":"#3366CC","popup_header_background_color":"#3366CC","calendar-event-background-color":"","calendar_event_background_color":"","event-name-color":"","event_name_color":"","event-name-size-primary":"14","event_name_size_primary":"14","venue-name-color":"#FFFFFF","venue_name_color":"#FFFFFF","venue-name-size":"14","venue_name_size":"14","event-date-color":"","event_date_color":"","event-date-size":"14","event_date_size":"14","calendar-button-color":"","calendar_button_color":"","calendar-button-background-color":"rgb(242, 38, 18)","calendar_button_background_color":"rgb(242, 38, 18)","choose-location-background-color":"#000","choose_location_background_color":"#000","choose-location-label-color":"#fff","choose_location_label_color":"#fff","choose-location-label-size":"14","choose_location_label_size":"14","choose-location-entry-color":"#aaa","choose_location_entry_color":"#aaa","choose-location-entry-hover-color":"#fff","choose_location_entry_hover_color":"#fff","choose-location-entry-size":"14","choose_location_entry_size":"14","choose-city-background-color":"#000","choose_city_background_color":"#000","choose-city-label-color":"#fff","choose_city_label_color":"#fff","choose-city-label-size":"14","choose_city_label_size":"14","choose-city-entry-color":"#aaa","choose_city_entry_color":"#aaa","choose-city-entry-hover-color":"#fff","choose_city_entry_hover_color":"#fff","choose-city-entry-size":"14","choose_city_entry_size":"14","choose-state-background-color":"#000","choose_state_background_color":"#000","choose-state-label-color":"#fff","choose_state_label_color":"#fff","choose-state-label-size":"14","choose_state_label_size":"14","choose-state-entry-color":"#aaa","choose_state_entry_color":"#aaa","choose-state-entry-hover-color":"#fff","choose_state_entry_hover_color":"#fff","choose-state-entry-size":"14","choose_state_entry_size":"14","event_recurring":false,"current_datetime":{"date":"2026-12-09 04:14:36.666422","timezone_type":3,"timezone":"America\/Chicago"},"month":"12","year":"2026","page":0}',
+                    monthview: 'standard',
+                    calcount: calcount,
+                    statefilter: '',
+                    cityfilter: '',
+                    locationfilter: '',
+                    showmobilelist: 'true',
+                }
+            });
+        }
+    </script>
+    <div class="tw-plugin-calendar hide-mobile" >
+        <div class="calendar-loader">Loading...</div>
+        <div id='calendar1'></div>
+    </div>
+    <div class="mobile-calendar-loader">Loading...</div>
+    <div id="tw-responsive" class="cal-mobile-list"></div>
+    <div style="display:none" id="tw-plugin-calendar-popup"></div>
+</div>
+</body></html>

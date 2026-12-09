@@ -15,6 +15,8 @@
  * 7. Embedded Calendar (Google Calendar iframe → ICS feed)
  *    (after the chain finds nothing: advertised <link rel="alternate"
  *    type="text/calendar"> feed → ICS, see AdvertisedCalendarFeed)
+ *    (likewise: TicketWeb plugin calendar view → admin-ajax
+ *    get_events_for_calendar, see TicketWebPluginCalendar)
  * 7b. PatronManager / Salesforce PatronTicket (ticket page remoting → fetchEvents)
  * 8. Squarespace context (Static.SQUARESPACE_CONTEXT)
  * 9. Craftpeak/Arryved (craft brewery CMS with Label theme)
@@ -499,6 +501,13 @@ class UniversalWebScraper extends EventImportHandler {
 			// type="text/calendar">. Matching extractors already ran above, so
 			// they keep precedence; the feed is only followed when they found nothing.
 			if ( null === $structured_result && 1 === $current_page && ! $is_canva ) {
+				// TicketWeb plugin calendar view: events only come from the
+				// plugin's own admin-ajax `get_events_for_calendar` request.
+				$calendar_result = $this->tryTicketWebPluginCalendar( $html_content, $current_url, $config, $context );
+				if ( null !== $calendar_result ) {
+					return $calendar_result;
+				}
+
 				$feed_result = $this->tryAdvertisedCalendarFeed( $html_content, $current_url, $config, $context );
 				if ( null !== $feed_result ) {
 					return $feed_result;
@@ -734,6 +743,67 @@ class UniversalWebScraper extends EventImportHandler {
 		}
 
 		return $this->tryStructuredDataExtraction( $feed_content, $feed_url, $config, $context, false );
+	}
+
+	/**
+	 * Follow the TicketWeb plugin calendar's admin-ajax feed advertised inline.
+	 *
+	 * @param string           $html_content Calendar page HTML.
+	 * @param string           $page_url     Calendar page URL.
+	 * @param array            $config       Handler config.
+	 * @param ExecutionContext $context      Execution context.
+	 * @return array|null Structured result, or null when no usable feed was found.
+	 */
+	private function tryTicketWebPluginCalendar(
+		string $html_content,
+		string $page_url,
+		array $config,
+		ExecutionContext $context
+	): ?array {
+		$calendar = TicketWebPluginCalendar::discover( $html_content, $page_url );
+		if ( null === $calendar ) {
+			return null;
+		}
+
+		$context->log(
+			'info',
+			'Universal Web Scraper: Requesting TicketWeb plugin calendar events',
+			array(
+				'source_url' => $page_url,
+				'ajax_url'   => $calendar['ajax_url'],
+			)
+		);
+
+		$data = TicketWebPluginCalendar::fetch( $calendar, $page_url );
+		if ( null === $data ) {
+			$context->log(
+				'warning',
+				'Universal Web Scraper: TicketWeb plugin calendar request returned no events',
+				array(
+					'source_url' => $page_url,
+					'ajax_url'   => $calendar['ajax_url'],
+				)
+			);
+			return null;
+		}
+
+		$extractor = new TicketWebPluginExtractor();
+		$events    = $extractor->extractCalendarResponse( $data, $page_url );
+		if ( empty( $events ) ) {
+			return null;
+		}
+
+		$context->log(
+			'info',
+			'Universal Web Scraper: Found structured data',
+			array(
+				'extractor'   => $extractor->getMethod(),
+				'event_count' => count( $events ),
+				'source_url'  => $page_url,
+			)
+		);
+
+		return $this->processor->process( $events, $extractor->getMethod(), $page_url, $config, $context );
 	}
 
 	/**

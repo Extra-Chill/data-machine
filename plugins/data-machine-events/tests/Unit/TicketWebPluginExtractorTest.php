@@ -82,6 +82,62 @@ class TicketWebPluginExtractorTest extends WP_UnitTestCase {
 		$this->assertCount( 3, $this->extractor->extract( $html, 'https://www.theindependentsf.com/' ) );
 	}
 
+	public function test_moes_alley_weekday_month_comma_day_year(): void {
+		$html = $this->fixture( 'moes-alley-list.html' );
+		$this->assertTrue( $this->extractor->canExtract( $html ) );
+
+		$events = $this->extractor->extract( $html, 'https://moesalley.com/' );
+		$this->assertCount( 3, $events );
+		$this->assertSame( array( '2026-12-09', '2026-12-11', '2026-12-31' ), array_column( $events, 'startDate' ) );
+		$this->assertSame( "Moe's Alley Presents: The James Hunter Six - Off The Fence Tour", $events[0]['title'] );
+		$this->assertSame( '20:00', $events[0]['startTime'] );
+		$this->assertSame( '19:00', $events[0]['doorsTime'] );
+		$this->assertSame( '$40.61', $events[0]['price'] );
+		$this->assertSame( 'https://moesalley.com/tm-event/moes-alley-presents-the-james-hunter-six-off-the-fence-tour/', $events[0]['eventUrl'] );
+		$this->assertStringStartsWith( 'https://www.ticketweb.com/event/', $events[0]['ticketUrl'] );
+	}
+
+	public function test_calendar_response_normalization(): void {
+		$data = json_decode( $this->fixture( 'basement-calendar-response.json' ), true );
+		$this->assertIsArray( $data );
+
+		$events = $this->extractor->extractCalendarResponse( $data, 'https://www.thebasementnashville.com/calendar/' );
+		$this->assertCount( 3, $events );
+
+		$by_date = array_column( $events, null, 'startDate' );
+		$first   = $by_date['2026-12-01'];
+		$this->assertSame( 'New Faces Night feat. Casey Ray, Valued Customer, Cally Cole & The Cosmos, Dan Parks, Miss Lonely, Really Regular, & BKVLT', $first['title'] );
+		$this->assertSame( '19:00', $first['startTime'] );
+		$this->assertSame( '18:30', $first['doorsTime'] );
+		$this->assertSame( 'The Basement', $first['venue'] );
+		$this->assertSame( 'https://www.thebasementnashville.com/tm-event/new-faces-night-feat-46/', $first['eventUrl'] );
+		$this->assertSame( 'https://www.ticketweb.com/event/new-faces-night-feat-casey-the-basement-tickets/13983484?pl=basement', $first['ticketUrl'] );
+		$this->assertStringStartsWith( 'https://i.ticketweb.com/', $first['imageUrl'] );
+
+		$peach = $by_date['2026-12-09'];
+		$this->assertSame( "SOLD OUT! Ben Chapman's Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more!", $peach['title'] );
+		$this->assertSame( 'The Basement East', $peach['venue'] );
+		$this->assertSame( '20:00', $peach['startTime'] );
+		$this->assertSame( 'https://www.thebasementnashville.com/tm-event/ben-chapmans-peach-jam-4/', $peach['eventUrl'] );
+	}
+
+	public function test_calendar_response_reads_popup_price_and_tolerates_missing_popups(): void {
+		$data              = json_decode( $this->fixture( 'basement-calendar-response.json' ), true );
+		$data['popupdata'] = str_replace(
+			'<div class="tw-info-price-buy-tix">',
+			'<div class="tw-info-price-buy-tix"><span class="tw-price"> $40.61 </span>',
+			$data['popupdata']
+		);
+		$events = $this->extractor->extractCalendarResponse( $data, 'https://www.thebasementnashville.com/calendar/' );
+		$this->assertSame( '$40.61', $events[0]['price'] );
+
+		unset( $data['popupdata'], $data['events'] );
+		$events = $this->extractor->extractCalendarResponse( $data, 'https://www.thebasementnashville.com/calendar/' );
+		$this->assertCount( 3, $events, 'mobile_events is the fallback list.' );
+		$this->assertArrayNotHasKey( 'eventUrl', $events[0] );
+		$this->assertSame( array(), $this->extractor->extractCalendarResponse( array( 'events' => array() ), 'https://x.example/' ) );
+	}
+
 	/**
 	 * @dataProvider date_provider
 	 */
@@ -94,6 +150,12 @@ class TicketWebPluginExtractorTest extends WP_UnitTestCase {
 		return array(
 			'full month with year' => array( 'December 05, 2026', '2026-12-05' ),
 			'weekday month day'    => array( 'Sat, Dec 5', '2026-12-05' ),
+			'comma after month'    => array( 'Wed Dec, 9 2026', '2026-12-09' ),
+			'comma after month nb' => array( 'Wed Dec, 9', '2026-12-09' ),
+			'weekday comma, year'  => array( 'Wed, Dec 9, 2026', '2026-12-09' ),
+			'day before month'     => array( 'Wed 9 Dec 2026', '2026-12-09' ),
+			'abbrev with period'   => array( 'Sept. 3, 2027', '2027-09-03' ),
+			'impossible day'       => array( 'Feb 30, 2027', '' ),
 			'numeric month.day'    => array( '12.5', '2026-12-05' ),
 			'rolls into next year' => array( '1.9', '2027-01-09' ),
 			'numeric with year'    => array( '12/05/26', '2026-12-05' ),
