@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a2ec6cf543262efedfb2e74402dabedf",
+    "content-hash": "53234a6595a87034277c5e7ee6a1b839",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -828,16 +828,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.21.0",
+            "version": "v0.22.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "66dea12d07b38c87102a6ceb0bf3b14121c3f70d"
+                "reference": "57db981ce0865f7f5bedb7dfeb0fdca23ef4a6c9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/66dea12d07b38c87102a6ceb0bf3b14121c3f70d",
-                "reference": "66dea12d07b38c87102a6ceb0bf3b14121c3f70d",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/57db981ce0865f7f5bedb7dfeb0fdca23ef4a6c9",
+                "reference": "57db981ce0865f7f5bedb7dfeb0fdca23ef4a6c9",
                 "shasum": ""
             },
             "require": {
@@ -930,6 +930,7 @@
                     "php tests/conversation-runner-contracts-smoke.php",
                     "php tests/conversation-transcript-lock-smoke.php",
                     "php tests/cpt-conversation-store-smoke.php",
+                    "php tests/default-conversation-store-registration-smoke.php",
                     "php tests/conversation-compaction-smoke.php",
                     "php tests/tool-pair-validator-smoke.php",
                     "php tests/markdown-section-compaction-smoke.php",
@@ -1028,7 +1029,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-03T18:42:38+00:00"
+            "time": "2026-12-09T04:34:27+00:00"
         }
     ],
     "packages-dev": [],
