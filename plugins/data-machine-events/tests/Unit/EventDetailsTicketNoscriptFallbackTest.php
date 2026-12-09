@@ -26,17 +26,64 @@ class EventDetailsTicketNoscriptFallbackTest extends WP_UnitTestCase {
 
 	private const WRAPPED_URL = 'https://ticketmaster.evyy.net/c/1191134/264167/4272?u=https%3A%2F%2Fwww.ticketweb.com%2Fevent%2Fx&utm_medium=affiliate';
 
-	public function setUp(): void {
-		parent::setUp();
+	private const GATE_SCRIPT = 'data-machine-events-ticket-link-gate';
+
+	/**
+	 * Post-loop globals the renderer reads (or setup_postdata() would write).
+	 * Snapshotted in set_up() and restored in tear_down() so no state leaks
+	 * into later test classes (e.g. TaxonomyArchive404GuardTest).
+	 */
+	private const POST_GLOBALS = array( 'post', 'id', 'authordata', 'currentday', 'currentmonth', 'page', 'pages', 'multipage', 'more', 'numpages', 'wp_query', 'wp_the_query' );
+
+	/** @var array<string, array{0: bool, 1: mixed}> */
+	private array $saved_globals = array();
+
+	private bool $gate_script_was_enqueued = false;
+
+	/** @var int[] */
+	private array $created_post_ids = array();
+
+	public function set_up(): void {
+		parent::set_up();
+
+		foreach ( self::POST_GLOBALS as $name ) {
+			$this->saved_globals[ $name ] = array( array_key_exists( $name, $GLOBALS ), $GLOBALS[ $name ] ?? null );
+		}
+
+		$this->gate_script_was_enqueued = wp_script_is( self::GATE_SCRIPT, 'enqueued' );
 
 		if ( ! post_type_exists( Event_Post_Type::POST_TYPE ) ) {
+			// Same idempotent bootstrap every event test uses. Deliberately not
+			// unregistered in tear_down(): unregister_post_type() would also
+			// detach the event taxonomies (venue, ...) that later tests rely on.
+			// Hooks register() adds are restored by the base class.
 			Event_Post_Type::register();
 		}
 	}
 
-	public function tearDown(): void {
-		wp_reset_postdata();
-		parent::tearDown();
+	public function tear_down(): void {
+		remove_filter( 'data_machine_events_show_ticket_button', '__return_true' );
+
+		if ( ! $this->gate_script_was_enqueued ) {
+			wp_dequeue_script( self::GATE_SCRIPT );
+		}
+
+		foreach ( $this->created_post_ids as $post_id ) {
+			wp_delete_post( $post_id, true );
+			clean_post_cache( $post_id );
+		}
+		$this->created_post_ids = array();
+
+		foreach ( $this->saved_globals as $name => list( $existed, $value ) ) {
+			if ( $existed ) {
+				$GLOBALS[ $name ] = $value; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the snapshot taken in set_up().
+			} else {
+				unset( $GLOBALS[ $name ] );
+			}
+		}
+		$this->saved_globals = array();
+
+		parent::tear_down();
 	}
 
 	public function ticket_url_provider(): array {
@@ -117,16 +164,13 @@ class EventDetailsTicketNoscriptFallbackTest extends WP_UnitTestCase {
 	 * @return array{0: string, 1: int} Rendered HTML and post ID.
 	 */
 	private function render_event_details( string $ticket_url ): array {
-		$post_id = self::factory()->post->create(
+		$post_id                  = self::factory()->post->create(
 			array(
 				'post_type'   => Event_Post_Type::POST_TYPE,
 				'post_status' => 'publish',
 			)
 		);
-
-		global $post;
-		$post = get_post( $post_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Test fixture mirrors the block renderer's current-post context.
-		setup_postdata( $post );
+		$this->created_post_ids[] = $post_id;
 
 		$attributes = array(
 			'startDate' => gmdate( 'Y-m-d', time() + 30 * DAY_IN_SECONDS ),
@@ -137,15 +181,31 @@ class EventDetailsTicketNoscriptFallbackTest extends WP_UnitTestCase {
 		$content    = '';
 		$block      = null;
 
+		// The renderer reads the current post via get_the_ID(). Point the
+		// global at the fixture only for the duration of the render and put
+		// the previous value back immediately (no setup_postdata(), whose
+		// side effects wp_reset_postdata() cannot undo without a main-query
+		// post).
+		$previous_post = $GLOBALS['post'] ?? null;
+		$GLOBALS['post'] = get_post( $post_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Scoped fixture context, restored in finally.
+
 		// The fixture post has no event-dates row, so timing resolves to
 		// 'past', which hides the ticket button by default. Force it on.
 		add_filter( 'data_machine_events_show_ticket_button', '__return_true' );
+		$level = ob_get_level();
 		try {
 			ob_start();
 			require DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Blocks/EventDetails/render.php';
 			$html = (string) ob_get_clean();
 		} finally {
+			while ( ob_get_level() > $level ) {
+				ob_end_clean();
+			}
 			remove_filter( 'data_machine_events_show_ticket_button', '__return_true' );
+			if ( ! $this->gate_script_was_enqueued ) {
+				wp_dequeue_script( self::GATE_SCRIPT );
+			}
+			$GLOBALS['post'] = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the pre-render value.
 		}
 
 		$this->assertStringContainsString( 'ticket-button', $html, 'Ticket button must render for an upcoming event.' );
