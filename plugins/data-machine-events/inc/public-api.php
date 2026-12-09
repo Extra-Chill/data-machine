@@ -456,6 +456,61 @@ if ( ! function_exists( 'datamachine_unwrap_affiliate_url' ) ) {
 	}
 }
 
+if ( ! function_exists( 'data_machine_events_plain_ticket_url' ) ) {
+	/**
+	 * Resolve the plain, non-affiliate ticket URL for a stored ticket URL.
+	 *
+	 * Same resolution extrachill-seo uses for schema.org `offers.url`
+	 * (`ec_seo_compute_offer_url`): a non-affiliate stored URL (canonical
+	 * storage per #818) is used as-is; an affiliate wrapper is unwrapped via
+	 * `datamachine_unwrap_affiliate_url()`. Safe to emit as a static `href`
+	 * (e.g. the Event Details `<noscript>` ticket fallback, issue #4360).
+	 *
+	 * Never returns an affiliate URL and never returns the first-party
+	 * `/go` redirect: when no clean plain URL can be derived (unparseable
+	 * wrapper, or the unwrapped URL is itself an affiliate wrapper) it
+	 * returns an empty string so callers render nothing.
+	 *
+	 * @since 0.111.3
+	 *
+	 * @param string $url Ticket URL as stored (either shape).
+	 * @return string Plain ticket URL, or '' when none can be derived.
+	 */
+	function data_machine_events_plain_ticket_url( string $url ): string {
+		if ( function_exists( '\DataMachineEvents\Core\datamachine_decode_stored_url_artifacts' ) ) {
+			$url = \DataMachineEvents\Core\datamachine_decode_stored_url_artifacts( $url );
+		}
+
+		$url = trim( $url );
+		if ( '' === $url || ! function_exists( 'data_machine_events_is_affiliate_ticket_url' ) ) {
+			return '';
+		}
+
+		$plain = $url;
+		if ( data_machine_events_is_affiliate_ticket_url( $url ) ) {
+			if ( ! function_exists( 'datamachine_unwrap_affiliate_url' ) ) {
+				return '';
+			}
+
+			$plain = trim( datamachine_unwrap_affiliate_url( $url ) );
+			if ( '' === $plain || $plain === $url ) {
+				return '';
+			}
+		}
+
+		if ( data_machine_events_is_affiliate_ticket_url( $plain ) ) {
+			return '';
+		}
+
+		$parsed = wp_parse_url( $plain );
+		if ( ! is_array( $parsed ) || empty( $parsed['host'] ) || ! in_array( strtolower( (string) ( $parsed['scheme'] ?? '' ) ), array( 'http', 'https' ), true ) ) {
+			return '';
+		}
+
+		return $plain;
+	}
+}
+
 if ( ! function_exists( 'data_machine_events_is_human_owned_event' ) ) {
 	/**
 	 * Whether an event is human-owned.
