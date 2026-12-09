@@ -7,7 +7,12 @@
  */
 
 import apiFetch from '@wordpress/api-fetch';
-import type { ActionDecision, ActionInfo, GutenbergBlock, TrackerStatus } from '../types';
+import type {
+	ActionDecision,
+	ActionInfo,
+	GutenbergBlock,
+	TrackerStatus,
+} from '../types';
 
 export class ActionTracker {
 	private activeDiffBlocks = new Map< string, ActionInfo >();
@@ -26,70 +31,67 @@ export class ActionTracker {
 		}
 	}
 
-	/** Initialize tracking for a new tool call. */
+	/**
+	 * Initialize tracking for a new tool call.
+	 * @param toolCallId
+	 * @param postId
+	 * @param sessionId
+	 */
 	startTracking(
 		toolCallId: string,
 		postId: number | null = null,
 		sessionId: string | null = null
 	): void {
-		console.log( 'ActionTracker: Starting tracking for tool:', toolCallId );
-
 		this.currentToolCallId = toolCallId;
 		this.currentSessionId = sessionId;
 		this.postId = postId;
 		this.activeDiffBlocks.clear();
 	}
 
-	/** Add a diff block to tracking when created in the editor. */
-	addDiffBlock( clientId: string, info: Omit< ActionInfo, 'timestamp' > ): void {
-		console.log( 'ActionTracker: Adding diff block:', clientId );
-
+	/**
+	 * Add a diff block to tracking when created in the editor.
+	 * @param clientId
+	 * @param info
+	 */
+	addDiffBlock(
+		clientId: string,
+		info: Omit< ActionInfo, 'timestamp' >
+	): void {
 		this.activeDiffBlocks.set( clientId, {
 			...info,
 			timestamp: Date.now(),
 		} );
-
-		console.log(
-			'ActionTracker: Now tracking',
-			this.activeDiffBlocks.size,
-			'active diff blocks'
-		);
 	}
 
-	/** Mark a diff block as resolved (accepted or rejected). */
+	/**
+	 * Mark a diff block as resolved (accepted or rejected).
+	 * @param clientId
+	 * @param action
+	 */
 	markDiffBlockResolved( clientId: string, action: ActionDecision ): void {
 		if ( ! this.activeDiffBlocks.has( clientId ) ) {
 			return;
 		}
 
-		console.log(
-			'ActionTracker: Marking diff block as resolved:',
-			clientId,
-			'action:',
-			action
-		);
 		this.activeDiffBlocks.delete( clientId );
 
 		const remaining = this.activeDiffBlocks.size;
-		console.log( 'ActionTracker: Remaining active diff blocks:', remaining );
 
 		if ( remaining === 0 && this.currentToolCallId ) {
-			console.log(
-				'ActionTracker: All diff blocks resolved, triggering continuation'
-			);
 			void this.triggerContinuation( action );
 		}
 	}
 
 	/** Start bulk operation tracking (suppresses individual continuations). */
 	startBulkOperation(): void {
-		console.log( 'ActionTracker: Starting bulk operation' );
 		this.isTrackingBulkOperation = true;
 	}
 
-	/** End bulk operation — triggers continuation if all resolved. */
+	/**
+	 * End bulk operation — triggers continuation if all resolved.
+	 * @param action
+	 */
 	endBulkOperation( action: ActionDecision ): void {
-		console.log( 'ActionTracker: Ending bulk operation' );
 		this.isTrackingBulkOperation = false;
 
 		if ( this.activeDiffBlocks.size === 0 && this.currentToolCallId ) {
@@ -99,10 +101,7 @@ export class ActionTracker {
 
 	/** Sync tracker state with the current editor blocks. */
 	private syncWithEditor(): void {
-		if (
-			this.activeDiffBlocks.size === 0 ||
-			! this.currentToolCallId
-		) {
+		if ( this.activeDiffBlocks.size === 0 || ! this.currentToolCallId ) {
 			return;
 		}
 
@@ -136,8 +135,9 @@ export class ActionTracker {
 		if ( typeof wp === 'undefined' || ! wp.data ) {
 			return [];
 		}
-		const blocks: GutenbergBlock[] =
-			wp.data.select( 'core/block-editor' ).getBlocks();
+		const blocks: GutenbergBlock[] = wp.data
+			.select( 'core/block-editor' )
+			.getBlocks();
 		return blocks.filter( ( b ) => b.name === 'datamachine/diff' );
 	}
 
@@ -162,16 +162,14 @@ export class ActionTracker {
 	/**
 	 * Trigger chat continuation via the DM REST API.
 	 * Falls back to a DOM event when no session is available.
+	 * @param action
 	 */
-	private async triggerContinuation( action: ActionDecision ): Promise< void > {
+	private async triggerContinuation(
+		action: ActionDecision
+	): Promise< void > {
 		if ( ! this.currentToolCallId ) {
 			return;
 		}
-
-		console.log(
-			'ActionTracker: Triggering continuation for tool:',
-			this.currentToolCallId
-		);
 
 		if ( this.currentSessionId ) {
 			try {
@@ -190,6 +188,7 @@ export class ActionTracker {
 					} )
 				);
 			} catch ( error ) {
+				// eslint-disable-next-line no-console
 				console.error(
 					'ActionTracker: Chat continuation failed:',
 					error
@@ -217,7 +216,6 @@ export class ActionTracker {
 
 	/** Reset all tracking state. */
 	reset(): void {
-		console.log( 'ActionTracker: Resetting tracking state' );
 		this.activeDiffBlocks.clear();
 		this.currentToolCallId = null;
 		this.currentSessionId = null;

@@ -9,7 +9,6 @@
  * Loaded by Agents Manager as an ES module (agents_manager_agent_providers); it uses the block
  * editor's wp globals.
  */
-/* global wp */
 
 export const providerId = 'data-machine-editor';
 
@@ -58,18 +57,31 @@ async function getAction( actionId ) {
 /**
  * The diff block for a staged single-block edit, or an error message. A diff block shows one
  * find-and-replace inside one block and resolves the whole action, so larger changes are refused.
+ *
+ * @param {Object}   action Pending action from datamachine/get-pending-action.
+ * @param {Object[]} blocks The editor's top-level blocks.
+ * @return {Object} `{ target, block }` or `{ error }`.
  */
 function diffBlock( action, blocks ) {
 	const preview = action.preview ?? {};
 	const items = Array.isArray( preview.items ) ? preview.items : [];
 	if ( preview.diffType !== 'edit' || items.length !== 1 ) {
-		return { error: 'show-diff shows one block edit per change; stage each edit as its own change.' };
+		return {
+			error: 'show-diff shows one block edit per change; stage each edit as its own change.',
+		};
 	}
 	const item = items[ 0 ];
 	const target = blocks[ Number( item.block_index ) ];
 	// block_index counts the saved post's blocks; unsaved editor changes can shift them.
-	if ( ! target || ! wp.blocks.serialize( [ target ] ).includes( item.originalContent ?? '' ) ) {
-		return { error: `Block ${ item.block_index } in the editor does not contain the text being replaced; save the post and stage the change again.` };
+	if (
+		! target ||
+		! wp.blocks
+			.serialize( [ target ] )
+			.includes( item.originalContent ?? '' )
+	) {
+		return {
+			error: `Block ${ item.block_index } in the editor does not contain the text being replaced; save the post and stage the change again.`,
+		};
 	}
 	return {
 		target,
@@ -99,12 +111,20 @@ async function showDiff( args ) {
 		return result( false, `No pending change ${ actionId }.` );
 	}
 	const postId = wp.data.select( 'core/editor' ).getCurrentPostId();
-	const actionPostId = Number( action.context?.post_id ?? action.apply_input?.post_id ?? 0 );
+	const actionPostId = Number(
+		action.context?.post_id ?? action.apply_input?.post_id ?? 0
+	);
 	if ( actionPostId && actionPostId !== postId ) {
-		return result( false, `Change ${ actionId } is for post ${ actionPostId }, not the open post ${ postId }.` );
+		return result(
+			false,
+			`Change ${ actionId } is for post ${ actionPostId }, not the open post ${ postId }.`
+		);
 	}
 
-	const { target, block, error } = diffBlock( action, wp.data.select( 'core/block-editor' ).getBlocks() );
+	const { target, block, error } = diffBlock(
+		action,
+		wp.data.select( 'core/block-editor' ).getBlocks()
+	);
 	if ( error ) {
 		return result( false, error );
 	}
@@ -120,18 +140,29 @@ async function showDiff( args ) {
 		document.addEventListener( RESOLVED_EVENT, onResolved );
 	} );
 
-	wp.data.dispatch( 'core/block-editor' ).replaceBlock( target.clientId, block );
+	wp.data
+		.dispatch( 'core/block-editor' )
+		.replaceBlock( target.clientId, block );
 
 	const outcome = await decided;
 	const details = { decision: outcome.decision, action_id: actionId };
 	return outcome.success
 		? result( true, `The user ${ outcome.decision } the change.`, details )
-		: result( false, `Resolving the change failed: ${ outcome.error ?? 'unknown error' }.`, details );
+		: result(
+				false,
+				`Resolving the change failed: ${
+					outcome.error ?? 'unknown error'
+				}.`,
+				details
+		  );
 }
 
 export const toolProvider = {
 	// Offered on every block editor screen; the editor's own state is checked when the tool runs.
-	getAbilities: async () => ( document.body?.classList.contains( 'block-editor-page' ) ? [ showDiffAbility ] : [] ),
+	getAbilities: async () =>
+		document.body?.classList.contains( 'block-editor-page' )
+			? [ showDiffAbility ]
+			: [],
 	executeAbility: async ( name, args ) => {
 		if ( name !== SHOW_DIFF ) {
 			throw new Error( `Unknown ability ${ name }` );

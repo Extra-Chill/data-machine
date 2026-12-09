@@ -12,23 +12,23 @@ import type { EditorContextValue } from './EditorContext';
 import type { ReactNode } from 'react';
 
 export function WpAdminEditorProvider( { children }: { children: ReactNode } ) {
-	const postId: number = useSelect(
-		( select ) => {
-			const editor = select( 'core/editor' ) as Record< string, CallableFunction > | undefined;
-			return editor?.getCurrentPostId?.() ?? 0;
-		},
-		[]
-	);
+	const postId: number = useSelect( ( select ) => {
+		const editor = select( 'core/editor' ) as
+			| Record< string, CallableFunction >
+			| undefined;
+		return editor?.getCurrentPostId?.() ?? 0;
+	}, [] );
 
-	const postTitle: string = useSelect(
-		( select ) => {
-			const editor = select( 'core/editor' ) as Record< string, CallableFunction > | undefined;
-			return editor?.getEditedPostAttribute?.( 'title' ) ?? '';
-		},
-		[]
-	);
+	const postTitle: string = useSelect( ( select ) => {
+		const editor = select( 'core/editor' ) as
+			| Record< string, CallableFunction >
+			| undefined;
+		return editor?.getEditedPostAttribute?.( 'title' ) ?? '';
+	}, [] );
 
-	const coreEditorDispatch = useDispatch( 'core/editor' ) as Record< string, CallableFunction > | undefined;
+	const coreEditorDispatch = useDispatch( 'core/editor' ) as
+		| Record< string, CallableFunction >
+		| undefined;
 
 	const value: EditorContextValue = {
 		postId,

@@ -5,7 +5,11 @@
  * with post context. The diff block auto-detects context via AutoEditorProvider.
  */
 
-export { EditorContext, EditorProvider, useEditorContext } from './EditorContext';
+export {
+	EditorContext,
+	EditorProvider,
+	useEditorContext,
+} from './EditorContext';
 export type { EditorContextValue } from './EditorContext';
 export { WpAdminEditorProvider } from './WpAdminEditorProvider';
 export { AutoEditorProvider } from './AutoEditorProvider';

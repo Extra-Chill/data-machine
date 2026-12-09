@@ -21,7 +21,12 @@ import type { ReactNode } from 'react';
 function hasCoreEditorStore(): boolean {
 	try {
 		const store = wp?.data?.select?.( 'core/editor' );
-		return store != null && typeof ( store as Record< string, unknown > ).getCurrentPostId === 'function';
+		return (
+			store !== null &&
+			store !== undefined &&
+			typeof ( store as Record< string, unknown > ).getCurrentPostId ===
+				'function'
+		);
 	} catch {
 		return false;
 	}

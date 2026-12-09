@@ -24,7 +24,16 @@ import { DiffRenderer } from './DiffRenderer';
 import { ActionResolver } from './ActionResolver';
 import type { DiffBlockAttributes, GutenbergBlock } from '../types';
 
-const blockEditorSelect = ( select: unknown ): { getBlocks: ( clientId?: string ) => GutenbergBlock[] } =>
+const DIFF_TYPE_LABELS: Partial< Record< string, string > > = {
+	write: 'Full Post Replacement',
+	replace: 'Content Replacement',
+	edit: 'Text Edit',
+	insert: 'Text Insertion',
+};
+
+const blockEditorSelect = (
+	select: unknown
+): { getBlocks: ( clientId?: string ) => GutenbergBlock[] } =>
 	select as { getBlocks: ( clientId?: string ) => GutenbergBlock[] };
 
 const wpBlocks = wp.blocks as {
@@ -37,11 +46,7 @@ interface EditProps {
 	clientId: string;
 }
 
-function EditInner( {
-	attributes,
-	setAttributes,
-	clientId,
-}: EditProps ) {
+function EditInner( { attributes, setAttributes, clientId }: EditProps ) {
 	const {
 		actionId,
 		diffType,
@@ -60,13 +65,19 @@ function EditInner( {
 
 	const { replaceInnerBlocks } = useDispatch( 'core/block-editor' );
 	const innerBlocks: GutenbergBlock[] = useSelect(
-		( select ) => blockEditorSelect( select( 'core/block-editor' ) ).getBlocks( clientId ),
+		( select ) =>
+			blockEditorSelect( select( 'core/block-editor' ) ).getBlocks(
+				clientId
+			),
 		[ clientId ]
 	);
 
 	// Initialize inner blocks from originalBlockContent on first render.
 	useEffect( () => {
-		const seedContent = diffType === 'insert' ? ( previewBlockContent || originalBlockContent ) : originalBlockContent;
+		const seedContent =
+			diffType === 'insert'
+				? previewBlockContent || originalBlockContent
+				: originalBlockContent;
 
 		if ( innerBlocksInitialized || ! seedContent ) {
 			return;
@@ -87,10 +98,8 @@ function EditInner( {
 				setInnerBlocksInitialized( true );
 			}
 		} catch ( error ) {
-			console.error(
-				'Error parsing original block content:',
-				error
-			);
+			// eslint-disable-next-line no-console
+			console.error( 'Error parsing original block content:', error );
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [
@@ -163,20 +172,20 @@ function EditInner( {
 						readOnly
 					/>
 					<SelectControl
-						label={ __(
-							'Diff Type',
-							'data-machine-editor'
-						) }
-					value={ diffType }
-					options={ [
-						{ label: 'Edit', value: 'edit' },
-						{ label: 'Replace', value: 'replace' },
-						{ label: 'Insert', value: 'insert' },
-						{ label: 'Write', value: 'write' },
-						{ label: 'Delete', value: 'delete' },
-					] }
+						label={ __( 'Diff Type', 'data-machine-editor' ) }
+						value={ diffType }
+						options={ [
+							{ label: 'Edit', value: 'edit' },
+							{ label: 'Replace', value: 'replace' },
+							{ label: 'Insert', value: 'insert' },
+							{ label: 'Write', value: 'write' },
+							{ label: 'Delete', value: 'delete' },
+						] }
 						onChange={ ( value: string ) =>
-							setAttributes( { diffType: value as DiffBlockAttributes[ 'diffType' ] } )
+							setAttributes( {
+								diffType:
+									value as DiffBlockAttributes[ 'diffType' ],
+							} )
 						}
 					/>
 					<SelectControl
@@ -188,14 +197,13 @@ function EditInner( {
 							{ label: 'Rejected', value: 'rejected' },
 						] }
 						onChange={ ( value: string ) =>
-							setAttributes( { status: value as DiffBlockAttributes[ 'status' ] } )
+							setAttributes( {
+								status: value as DiffBlockAttributes[ 'status' ],
+							} )
 						}
 					/>
 					<ToggleControl
-						label={ __(
-							'Case Sensitive',
-							'data-machine-editor'
-						) }
+						label={ __( 'Case Sensitive', 'data-machine-editor' ) }
 						checked={ caseSensitive }
 						onChange={ ( value: boolean ) =>
 							setAttributes( { caseSensitive: value } )
@@ -207,15 +215,7 @@ function EditInner( {
 			<div { ...blockProps }>
 				<div className="datamachine-diff-header">
 					<span className="datamachine-diff-type-label">
-						{ diffType === 'write'
-							? 'Full Post Replacement'
-							: diffType === 'replace'
-							? 'Content Replacement'
-							: diffType === 'edit'
-							? 'Text Edit'
-							: diffType === 'insert'
-							? 'Text Insertion'
-							: 'Text Change' }
+						{ DIFF_TYPE_LABELS[ diffType ] ?? 'Text Change' }
 					</span>
 					{ renderActionButtons() }
 				</div>
@@ -226,9 +226,7 @@ function EditInner( {
 
 				<div className="datamachine-diff-content">
 					<InnerBlocks
-						templateLock={
-							status === 'pending' ? 'all' : false
-						}
+						templateLock={ status === 'pending' ? 'all' : false }
 					/>
 				</div>
 			</div>
@@ -241,6 +239,7 @@ function EditInner( {
  *
  * In wp-admin: reads postId from core/editor.
  * In headless/frontend IBE: uses parent EditorProvider or defaults.
+ * @param props
  */
 export default function Edit( props: EditProps ) {
 	return (

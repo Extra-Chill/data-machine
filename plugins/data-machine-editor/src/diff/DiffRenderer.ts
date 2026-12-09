@@ -10,6 +10,8 @@ import type { DiffBlockAttributes, GutenbergBlock } from '../types';
 export class DiffRenderer {
 	/**
 	 * Apply `<ins>` / `<del>` tags directly to inner block content.
+	 * @param innerBlocks
+	 * @param attributes
 	 */
 	static applyDiffTagsToBlocks(
 		innerBlocks: GutenbergBlock[],
@@ -54,7 +56,13 @@ export class DiffRenderer {
 		return innerBlocks;
 	}
 
-	/** Apply edit diff tags to specific text. */
+	/**
+	 * Apply edit diff tags to specific text.
+	 * @param innerBlocks
+	 * @param searchText
+	 * @param originalContent
+	 * @param replacementContent
+	 */
 	static applyEditTags(
 		innerBlocks: GutenbergBlock[],
 		searchText: string,
@@ -78,7 +86,12 @@ export class DiffRenderer {
 		} );
 	}
 
-	/** Apply replacement diff tags across existing block content. */
+	/**
+	 * Apply replacement diff tags across existing block content.
+	 * @param innerBlocks
+	 * @param originalContent
+	 * @param replacementContent
+	 */
 	static applyReplaceTags(
 		innerBlocks: GutenbergBlock[],
 		originalContent: string,
@@ -103,13 +116,19 @@ export class DiffRenderer {
 		} );
 	}
 
-	/** Apply write diff tags for full content replacement. */
+	/**
+	 * Apply write diff tags for full content replacement.
+	 * @param innerBlocks
+	 * @param _originalContent
+	 * @param replacementContent
+	 */
 	static applyWriteTags(
 		innerBlocks: GutenbergBlock[],
 		_originalContent: string,
 		replacementContent: string
 	): GutenbergBlock[] {
-		const newBlocks: GutenbergBlock[] = wp.blocks.parse( replacementContent );
+		const newBlocks: GutenbergBlock[] =
+			wp.blocks.parse( replacementContent );
 		const maxBlocks = Math.max( innerBlocks.length, newBlocks.length );
 		const diffBlocks: GutenbergBlock[] = [];
 
@@ -164,12 +183,17 @@ export class DiffRenderer {
 		return diffBlocks;
 	}
 
-	/** Apply insert diff tags for new content. */
+	/**
+	 * Apply insert diff tags for new content.
+	 * @param innerBlocks
+	 * @param replacementContent
+	 */
 	static applyInsertTags(
 		innerBlocks: GutenbergBlock[],
 		replacementContent: string
 	): GutenbergBlock[] {
-		const newBlocks: GutenbergBlock[] = wp.blocks.parse( replacementContent );
+		const newBlocks: GutenbergBlock[] =
+			wp.blocks.parse( replacementContent );
 
 		const withInsTags = newBlocks.map( ( block ) => {
 			const content = block.attributes?.content as string | undefined;
@@ -188,7 +212,11 @@ export class DiffRenderer {
 		return [ ...innerBlocks, ...withInsTags ];
 	}
 
-	/** Create word-level diff between two pieces of content. */
+	/**
+	 * Create word-level diff between two pieces of content.
+	 * @param oldContent
+	 * @param newContent
+	 */
 	static createWordLevelDiff(
 		oldContent: string,
 		newContent: string
@@ -202,7 +230,12 @@ export class DiffRenderer {
 		);
 	}
 
-	/** Validate if a diff can be applied to content. */
+	/**
+	 * Validate if a diff can be applied to content.
+	 * @param content
+	 * @param searchPattern
+	 * @param originalContent
+	 */
 	static canApplyDiff(
 		content: string,
 		searchPattern: string,

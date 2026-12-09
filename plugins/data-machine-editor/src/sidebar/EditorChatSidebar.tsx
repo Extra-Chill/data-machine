@@ -24,23 +24,36 @@ import type { DiffContext, DiffContextItem } from '../types';
 /**
  * Extract diff-producing tool call results into a DiffContext
  * that InlineDiffManager can consume.
+ * @param messages
  */
-function extractDiffContextFromMessages( messages: ChatMessage[] ): DiffContextItem[] {
+function extractDiffContextFromMessages(
+	messages: ChatMessage[]
+): DiffContextItem[] {
 	const diffs: DiffContextItem[] = [];
 
 	for ( const message of messages ) {
-		if ( message.role !== 'tool_result' || ! message.toolResult?.toolName ) {
+		if (
+			message.role !== 'tool_result' ||
+			! message.toolResult?.toolName
+		) {
 			continue;
 		}
 
-		if ( ! [ 'edit_post_blocks', 'replace_post_blocks', 'insert_content' ].includes( message.toolResult.toolName ) ) {
+		if (
+			! [
+				'edit_post_blocks',
+				'replace_post_blocks',
+				'insert_content',
+			].includes( message.toolResult.toolName )
+		) {
 			continue;
 		}
 
 		const diff = parseCanonicalDiffFromJson( message.content );
 		if ( diff ) {
 			diffs.push( {
-				tool_call_id: diff.editor?.toolCallId as string ?? message.id,
+				tool_call_id:
+					( diff.editor?.toolCallId as string ) ?? message.id,
 				action_id: diff.actionId,
 				diff,
 			} );
@@ -75,8 +88,12 @@ export function EditorChatSidebar() {
 		}
 
 		setDiffContext( ( prev ) => {
-			const seen = new Set( prev.diffs.map( ( diff ) => diff.diff.actionId ) );
-			const additions = diffs.filter( ( diff ) => ! seen.has( diff.diff.actionId ) );
+			const seen = new Set(
+				prev.diffs.map( ( diff ) => diff.diff.actionId )
+			);
+			const additions = diffs.filter(
+				( diff ) => ! seen.has( diff.diff.actionId )
+			);
 			if ( additions.length === 0 ) {
 				return prev;
 			}
@@ -133,9 +150,7 @@ export function EditorChatSidebar() {
 							</span>
 							<button
 								className="datamachine-editor-sidebar__sessions-btn"
-								onClick={ () =>
-									setShowSessions( true )
-								}
+								onClick={ () => setShowSessions( true ) }
 								title="View sessions"
 								type="button"
 							>
@@ -149,14 +164,18 @@ export function EditorChatSidebar() {
 								showTools={ true }
 								emptyState={
 									<div className="datamachine-editor-sidebar__empty">
-										Ask me to edit, proofread, or
-										rewrite this post.
+										Ask me to edit, proofread, or rewrite
+										this post.
 									</div>
 								}
 							/>
 							<TypingIndicator
 								visible={ chat.isLoading }
-								label={ chat.isLoading ? `Working... (turn ${ chat.turnCount })` : undefined }
+								label={
+									chat.isLoading
+										? `Working... (turn ${ chat.turnCount })`
+										: undefined
+								}
 							/>
 						</div>
 

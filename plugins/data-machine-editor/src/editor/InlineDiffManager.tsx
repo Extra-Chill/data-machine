@@ -16,15 +16,24 @@ import type { DiffContext, DiffContextItem, GutenbergBlock } from '../types';
 const wpBlocks = wp.blocks as {
 	parse: ( content: string ) => GutenbergBlock[];
 	serialize: ( blocks: GutenbergBlock[] ) => string;
-	createBlock: ( name: string, attributes: Record< string, unknown > ) => GutenbergBlock;
+	createBlock: (
+		name: string,
+		attributes: Record< string, unknown >
+	) => GutenbergBlock;
 };
 
-const blockEditorSelect = ( select: unknown ): { getBlocks: () => GutenbergBlock[] } =>
+const blockEditorSelect = (
+	select: unknown
+): { getBlocks: () => GutenbergBlock[] } =>
 	select as { getBlocks: () => GutenbergBlock[] };
 
-function buildDiffWrapperBlock( diff: DiffContextItem, blocks: GutenbergBlock[] ): GutenbergBlock | null {
+function buildDiffWrapperBlock(
+	diff: DiffContextItem,
+	blocks: GutenbergBlock[]
+): GutenbergBlock | null {
 	const item = diff.diff.items?.[ 0 ];
-	const blockIndex = typeof item?.blockIndex === 'number' ? item.blockIndex : 0;
+	const blockIndex =
+		typeof item?.blockIndex === 'number' ? item.blockIndex : 0;
 	const targetBlock = blocks[ blockIndex ];
 
 	if ( ! targetBlock && diff.diff.diffType !== 'insert' ) {
@@ -32,7 +41,8 @@ function buildDiffWrapperBlock( diff: DiffContextItem, blocks: GutenbergBlock[] 
 	}
 
 	const originalBlocks = targetBlock ? [ targetBlock ] : [];
-	const originalBlockContent = originalBlocks.length > 0 ? wpBlocks.serialize( originalBlocks ) : '';
+	const originalBlockContent =
+		originalBlocks.length > 0 ? wpBlocks.serialize( originalBlocks ) : '';
 
 	return wpBlocks.createBlock( 'datamachine/diff', {
 		actionId: diff.diff.actionId,
@@ -50,7 +60,8 @@ function buildDiffWrapperBlock( diff: DiffContextItem, blocks: GutenbergBlock[] 
 		originalBlockType: targetBlock?.name ?? 'core/paragraph',
 		position: diff.diff.position ?? '',
 		insertionPoint: diff.diff.insertionPoint ?? '',
-		previewBlockContent: ( diff.diff.editor?.previewBlockContent as string ) ?? '',
+		previewBlockContent:
+			( diff.diff.editor?.previewBlockContent as string ) ?? '',
 	} ) as GutenbergBlock;
 }
 
@@ -67,19 +78,18 @@ export const InlineDiffManager = ( {
 }: InlineDiffManagerProps ) => {
 	const { diffs } = diffContext;
 
-	const [ originalBlocks, setOriginalBlocks ] =
-		useState< GutenbergBlock[] | null >( null );
+	const [ , setOriginalBlocks ] = useState< GutenbergBlock[] | null >( null );
 	const [ isPreviewing, setIsPreviewing ] = useState( false );
 	const processedDiffsRef = useRef< Set< string > >( new Set() );
 
 	const blocks: GutenbergBlock[] = useSelect(
-		( select ) => blockEditorSelect( select( 'core/block-editor' ) ).getBlocks(),
+		( select ) =>
+			blockEditorSelect( select( 'core/block-editor' ) ).getBlocks(),
 		[]
 	);
 
 	const { lockPostSaving, unlockPostSaving } = useEditorContext();
-	const { replaceBlock, resetBlocks } =
-		useDispatch( 'core/block-editor' );
+	const { replaceBlock, resetBlocks } = useDispatch( 'core/block-editor' );
 
 	useEffect( () => {
 		if ( diffs.length === 0 || isPreviewing ) {
@@ -87,8 +97,7 @@ export const InlineDiffManager = ( {
 		}
 
 		const currentDiff = diffs[ 0 ];
-		const actionId =
-			currentDiff.action_id ?? currentDiff.tool_call_id;
+		const actionId = currentDiff.action_id ?? currentDiff.tool_call_id;
 
 		if ( processedDiffsRef.current.has( actionId ) ) {
 			return;
@@ -125,22 +134,26 @@ export const InlineDiffManager = ( {
 				);
 
 				for ( const targetInfo of currentDiff.target_blocks ) {
-					const { block_index, diff_wrapper_block } = targetInfo;
+					const {
+						block_index: blockIndex,
+						diff_wrapper_block: diffWrapperBlock,
+					} = targetInfo;
 
-					const parsedDiffBlock = wpBlocks.parse( diff_wrapper_block )[ 0 ];
+					const parsedDiffBlock =
+						wpBlocks.parse( diffWrapperBlock )[ 0 ];
 
 					if ( ! parsedDiffBlock ) {
 						continue;
 					}
 
 					if (
-						block_index < 0 ||
-						block_index >= nonEmptyBlocks.length
+						blockIndex < 0 ||
+						blockIndex >= nonEmptyBlocks.length
 					) {
 						continue;
 					}
 
-					const targetBlock = nonEmptyBlocks[ block_index ];
+					const targetBlock = nonEmptyBlocks[ blockIndex ];
 					if ( ! targetBlock ) {
 						continue;
 					}
@@ -151,22 +164,31 @@ export const InlineDiffManager = ( {
 						parsedDiffBlock.clientId &&
 						parsedDiffBlock.attributes
 					) {
-						actionTracker.addDiffBlock(
-							parsedDiffBlock.clientId,
-							{
-								actionId: parsedDiffBlock.attributes.actionId as string,
-								toolCallId: parsedDiffBlock.attributes.toolCallId as string,
-								diffType: parsedDiffBlock.attributes.diffType as 'edit' | 'write' | 'insert' | 'delete',
-								originalBlockIndex: block_index,
-							}
-						);
+						actionTracker.addDiffBlock( parsedDiffBlock.clientId, {
+							actionId: parsedDiffBlock.attributes
+								.actionId as string,
+							toolCallId: parsedDiffBlock.attributes
+								.toolCallId as string,
+							diffType: parsedDiffBlock.attributes.diffType as
+								| 'edit'
+								| 'write'
+								| 'insert'
+								| 'delete',
+							originalBlockIndex: blockIndex,
+						} );
 					}
 				}
 			} else if ( currentDiff.diff ) {
-				const nonEmptyBlocks = blocks.filter( ( b ) => b.name !== null );
+				const nonEmptyBlocks = blocks.filter(
+					( b ) => b.name !== null
+				);
 				const item = currentDiff.diff.items?.[ 0 ];
-				const blockIndex = typeof item?.blockIndex === 'number' ? item.blockIndex : 0;
-				const diffBlock = buildDiffWrapperBlock( currentDiff, nonEmptyBlocks );
+				const blockIndex =
+					typeof item?.blockIndex === 'number' ? item.blockIndex : 0;
+				const diffBlock = buildDiffWrapperBlock(
+					currentDiff,
+					nonEmptyBlocks
+				);
 
 				if ( ! diffBlock ) {
 					setIsPreviewing( false );
@@ -175,11 +197,12 @@ export const InlineDiffManager = ( {
 				}
 
 				if ( currentDiff.diff.diffType === 'insert' ) {
-					const insertionIndex = typeof item?.blockIndex === 'number'
-						? item.blockIndex
-						: currentDiff.diff.position === 'beginning'
-							? 0
-							: nonEmptyBlocks.length;
+					let insertionIndex = nonEmptyBlocks.length;
+					if ( typeof item?.blockIndex === 'number' ) {
+						insertionIndex = item.blockIndex;
+					} else if ( currentDiff.diff.position === 'beginning' ) {
+						insertionIndex = 0;
+					}
 					const newBlocks = [ ...nonEmptyBlocks ];
 					newBlocks.splice( insertionIndex, 0, diffBlock );
 					resetBlocks( newBlocks );
@@ -197,7 +220,11 @@ export const InlineDiffManager = ( {
 				actionTracker.addDiffBlock( diffBlock.clientId, {
 					actionId: diffBlock.attributes.actionId as string,
 					toolCallId: diffBlock.attributes.toolCallId as string,
-					diffType: diffBlock.attributes.diffType as 'edit' | 'write' | 'insert' | 'delete',
+					diffType: diffBlock.attributes.diffType as
+						| 'edit'
+						| 'write'
+						| 'insert'
+						| 'delete',
 					originalBlockIndex: blockIndex,
 				} );
 			} else {
@@ -205,10 +232,8 @@ export const InlineDiffManager = ( {
 				processedDiffsRef.current.delete( actionId );
 			}
 		} catch ( error ) {
-			console.error(
-				'InlineDiffManager: Error processing diff:',
-				error
-			);
+			// eslint-disable-next-line no-console
+			console.error( 'InlineDiffManager: Error processing diff:', error );
 			setIsPreviewing( false );
 			processedDiffsRef.current.delete( actionId );
 		}

@@ -10,6 +10,8 @@ export class ContentUpdater {
 	/**
 	 * Remove the diff wrapper and convert back to original block type.
 	 * Called after accept/reject to clean up the diff block.
+	 * @param diffBlockClientId
+	 * @param accepted
 	 */
 	static removeDiffWrapper(
 		diffBlockClientId: string,
@@ -17,8 +19,7 @@ export class ContentUpdater {
 	): GutenbergBlock[] | undefined {
 		const { replaceBlocks, removeBlocks } =
 			wp.data.dispatch( 'core/block-editor' );
-		const { getBlocks, getBlock } =
-			wp.data.select( 'core/block-editor' );
+		const { getBlocks, getBlock } = wp.data.select( 'core/block-editor' );
 
 		const diffBlock = getBlock( diffBlockClientId );
 		if ( ! diffBlock ) {
@@ -45,6 +46,8 @@ export class ContentUpdater {
 	 *
 	 * Accept → remove `<del>` tags, keep `<ins>` content.
 	 * Reject → remove `<ins>` tags, keep `<del>` content.
+	 * @param block
+	 * @param accepted
 	 */
 	static removeDiffTags(
 		block: GutenbergBlock,
@@ -57,16 +60,10 @@ export class ContentUpdater {
 
 			if ( accepted ) {
 				content = content.replace( /<del[^>]*>.*?<\/del>/gi, '' );
-				content = content.replace(
-					/<ins[^>]*>(.*?)<\/ins>/gi,
-					'$1'
-				);
+				content = content.replace( /<ins[^>]*>(.*?)<\/ins>/gi, '$1' );
 			} else {
 				content = content.replace( /<ins[^>]*>.*?<\/ins>/gi, '' );
-				content = content.replace(
-					/<del[^>]*>(.*?)<\/del>/gi,
-					'$1'
-				);
+				content = content.replace( /<del[^>]*>(.*?)<\/del>/gi, '$1' );
 			}
 
 			cleaned.attributes = { ...cleaned.attributes, content };
@@ -83,6 +80,10 @@ export class ContentUpdater {
 
 	/**
 	 * Smart text replacement that only replaces visible text, not HTML attributes.
+	 * @param content
+	 * @param searchText
+	 * @param replacement
+	 * @param caseSensitive
 	 */
 	static smartTextReplace(
 		content: string,
@@ -94,10 +95,7 @@ export class ContentUpdater {
 			if ( caseSensitive ) {
 				return content.split( searchText ).join( replacement );
 			}
-			const escaped = searchText.replace(
-				/[.*+?^${}()|[\]\\]/g,
-				'\\$&'
-			);
+			const escaped = searchText.replace( /[.*+?^${}()|[\]\\]/g, '\\$&' );
 			return content.replace( new RegExp( escaped, 'gi' ), replacement );
 		}
 
@@ -124,7 +122,12 @@ export class ContentUpdater {
 		return result;
 	}
 
-	/** Check if a diff can be applied to the given content. */
+	/**
+	 * Check if a diff can be applied to the given content.
+	 * @param content
+	 * @param searchPattern
+	 * @param originalContent
+	 */
 	static canApplyDiff(
 		content: string,
 		searchPattern: string,

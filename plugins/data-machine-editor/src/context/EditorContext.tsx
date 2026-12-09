@@ -32,7 +32,8 @@ const defaultContext: EditorContextValue = {
 	unlockPostSaving: () => {},
 };
 
-export const EditorContext = createContext< EditorContextValue >( defaultContext );
+export const EditorContext =
+	createContext< EditorContextValue >( defaultContext );
 
 /**
  * Hook to consume the editor context.
@@ -44,6 +45,12 @@ export function useEditorContext(): EditorContextValue {
 /**
  * Generic provider — pass explicit values.
  * Use this for headless / frontend IBE / mobile.
+ * @param root0
+ * @param root0.postId
+ * @param root0.postTitle
+ * @param root0.lockPostSaving
+ * @param root0.unlockPostSaving
+ * @param root0.children
  */
 export function EditorProvider( {
 	postId,

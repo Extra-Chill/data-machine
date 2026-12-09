@@ -2,16 +2,14 @@
  * Global type declarations for WordPress editor globals.
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 declare const wp: {
 	blocks: {
-		parse( content: string ): any[];
+		parse: ( content: string ) => any[];
 	};
 	data: {
-		select( store: string ): any;
-		dispatch( store: string ): any;
-		subscribe( callback: () => void ): () => void;
+		select: ( store: string ) => any;
+		dispatch: ( store: string ) => any;
+		subscribe: ( callback: () => void ) => () => void;
 	};
 };
 
@@ -23,7 +21,9 @@ declare const wp: {
  * we provide a minimal ambient declaration for the editor primitives used here.
  */
 declare module '@wordpress/block-editor' {
-	export const useBlockProps: ( props?: Record< string, any > ) => Record< string, any >;
+	export const useBlockProps: (
+		props?: Record< string, any >
+	) => Record< string, any >;
 	export const InspectorControls: any;
 	export const InnerBlocks: any;
 }

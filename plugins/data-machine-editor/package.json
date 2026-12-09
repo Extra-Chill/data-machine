@@ -10,9 +10,14 @@
 		"lint:css": "wp-scripts lint-style"
 	},
 	"devDependencies": {
+		"@wordpress/block-editor": "^20.2.0",
+		"@wordpress/blocks": "^17.3.0",
 		"@wordpress/components": "^34.0.0",
 		"@wordpress/data": "^10.47.0",
 		"@wordpress/editor": "^14.47.0",
+		"@wordpress/element": "^10.3.0",
+		"@wordpress/i18n": "^7.3.0",
+		"@wordpress/plugins": "^8.3.0",
 		"@wordpress/scripts": "^32.3.0",
 		"typescript": "^5.9.3"
 	},

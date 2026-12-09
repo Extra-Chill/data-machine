@@ -9,6 +9,7 @@ import { actionTracker } from '../editor/ActionTracker';
 /**
  * Resolve the current post ID from either the provided value
  * or the core/editor store (wp-admin fallback).
+ * @param postId
  */
 function resolvePostId( postId?: number ): number {
 	if ( postId && postId > 0 ) {
@@ -17,7 +18,9 @@ function resolvePostId( postId?: number ): number {
 
 	// Fallback: try core/editor if available (wp-admin context).
 	try {
-		const editor = wp?.data?.select?.( 'core/editor' ) as Record< string, CallableFunction > | undefined;
+		const editor = wp?.data?.select?.( 'core/editor' ) as
+			| Record< string, CallableFunction >
+			| undefined;
 		return editor?.getCurrentPostId?.() ?? 0;
 	} catch {
 		return 0;
@@ -25,16 +28,13 @@ function resolvePostId( postId?: number ): number {
 }
 
 export class HandleAcceptAll {
-	/** Accept all diff blocks in the editor. */
+	/**
+	 * Accept all diff blocks in the editor.
+	 * @param postId
+	 */
 	static async acceptAll( postId?: number ): Promise< number > {
 		const currentPostId = resolvePostId( postId );
 		const diffBlocks = FindDiffBlocks.findAllDiffBlocks();
-
-		console.log(
-			'HandleAcceptAll: Processing',
-			diffBlocks.length,
-			'diff blocks'
-		);
 
 		actionTracker.startBulkOperation();
 
@@ -46,11 +46,8 @@ export class HandleAcceptAll {
 					currentPostId,
 					true
 				);
-				console.log(
-					'HandleAcceptAll: Accepted diff block',
-					diffBlock.attributes.actionId
-				);
 			} catch ( error ) {
+				// eslint-disable-next-line no-console
 				console.error(
 					'HandleAcceptAll: Error accepting diff block',
 					diffBlock.attributes.actionId,
@@ -63,16 +60,13 @@ export class HandleAcceptAll {
 		return diffBlocks.length;
 	}
 
-	/** Reject all diff blocks in the editor. */
+	/**
+	 * Reject all diff blocks in the editor.
+	 * @param postId
+	 */
 	static async rejectAll( postId?: number ): Promise< number > {
 		const currentPostId = resolvePostId( postId );
 		const diffBlocks = FindDiffBlocks.findAllDiffBlocks();
-
-		console.log(
-			'HandleAcceptAll: Rejecting',
-			diffBlocks.length,
-			'diff blocks'
-		);
 
 		actionTracker.startBulkOperation();
 
@@ -84,11 +78,8 @@ export class HandleAcceptAll {
 					currentPostId,
 					true
 				);
-				console.log(
-					'HandleAcceptAll: Rejected diff block',
-					diffBlock.attributes.actionId
-				);
 			} catch ( error ) {
+				// eslint-disable-next-line no-console
 				console.error(
 					'HandleAcceptAll: Error rejecting diff block',
 					diffBlock.attributes.actionId,

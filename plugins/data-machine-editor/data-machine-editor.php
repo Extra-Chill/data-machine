@@ -58,7 +58,7 @@ add_action( 'plugins_loaded', function () {
 	} );
 
 	// Register editor mode guidance via directive filter.
-	add_filter( 'datamachine_agent_mode_editor', 'datamachine_editor_mode_guidance', 10, 2 );
+	add_filter( 'datamachine_agent_mode_editor', 'datamachine_editor_mode_guidance', 10, 0 );
 
 	// Register the diff block (and its editor asset handles) on init.
 	add_action( 'init', 'datamachine_editor_register_blocks' );
@@ -73,7 +73,7 @@ add_action( 'plugins_loaded', function () {
 /**
  * Adds the module that gives Agents Manager's chat the datamachine/show-diff tool.
  *
- * @param string[] $providers Provider module URLs.
+ * @param mixed $providers Provider module URLs.
  * @return string[]
  */
 function datamachine_editor_agents_manager_provider( $providers ): array {
@@ -94,7 +94,7 @@ function datamachine_editor_agents_manager_provider( $providers ): array {
  * @param array  $payload Full request payload.
  * @return string Editor mode guidance.
  */
-function datamachine_editor_mode_guidance( string $content, array $payload ): string {
+function datamachine_editor_mode_guidance(): string {
 	return <<<'MD'
 # Editor Context
 
