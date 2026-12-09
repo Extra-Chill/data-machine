@@ -60,7 +60,7 @@ export interface ActionInfo {
 	timestamp: number;
 }
 
-/** Shape returned by the /editor/actions/resolve REST endpoint. */
+/** The outcome of resolving a pending action. */
 export interface ResolveResponse {
 	success: boolean;
 	continue_chat: boolean;
@@ -69,7 +69,7 @@ export interface ResolveResponse {
 	error?: string;
 }
 
-/** Payload sent to the /editor/actions/resolve endpoint. */
+/** The pending action a diff block resolves. */
 export interface ResolvePayload {
 	tool_call_id: string;
 	action_id: string;

@@ -49,9 +49,6 @@ add_action( 'plugins_loaded', function () {
 		return;
 	}
 
-	// Register abilities.
-	new DataMachineEditor\Abilities\ActionResolverAbilities();
-
 	// Register editor execution mode.
 	add_action( 'datamachine_agent_modes', function () {
 		\DataMachine\Engine\AI\AgentModeRegistry::register( 'editor', 40, array(
@@ -68,7 +65,22 @@ add_action( 'plugins_loaded', function () {
 
 	// Enqueue editor assets in the block editor context.
 	add_action( 'enqueue_block_editor_assets', 'datamachine_editor_enqueue_assets' );
+
+	// Give the editor chat (Agents Manager) the datamachine/show-diff tool.
+	add_filter( 'agents_manager_agent_providers', 'datamachine_editor_agents_manager_provider' );
 }, 20 );
+
+/**
+ * Adds the module that gives Agents Manager's chat the datamachine/show-diff tool.
+ *
+ * @param string[] $providers Provider module URLs.
+ * @return string[]
+ */
+function datamachine_editor_agents_manager_provider( $providers ): array {
+	$providers   = is_array( $providers ) ? $providers : array();
+	$providers[] = add_query_arg( 'ver', DATAMACHINE_EDITOR_VERSION, DATAMACHINE_EDITOR_URL . 'assets/agents-manager-provider.js' );
+	return $providers;
+}
 
 /**
  * Provide editor mode guidance via the datamachine_agent_mode_editor filter.

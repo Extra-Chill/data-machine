@@ -34,7 +34,7 @@ src/
     edit.tsx                 # Block editor component
     save.tsx                 # Returns null (server-managed content)
     DiffRenderer.ts          # Applies <ins>/<del> tags to block content
-    ActionResolver.ts        # Accept/reject with DM REST API communication
+    ActionResolver.ts        # Accept/reject through agents/resolve-pending-action
     ContentUpdater.ts        # Surgical cleanup of diff tags on resolution
     FindDiffBlocks.ts        # Query utility for diff blocks in the editor
     HandleAcceptAll.ts       # Bulk accept/reject operations
@@ -43,9 +43,10 @@ src/
     ActionTracker.ts         # Singleton state manager, wires to /chat/continue
     InlineDiffManager.tsx    # Applies backend diff wrappers to editor blocks
 
+assets/
+  agents-manager-provider.js # datamachine/show-diff tool for the Agents Manager editor chat
+
 inc/
-  Abilities/
-    ActionResolverAbilities.php  # Editor REST bridge → core resolve-pending-action
   Blocks/
     Diff/
       block.json             # Block metadata
@@ -53,22 +54,13 @@ inc/
 
 ## Backend
 
-### REST endpoint
+### Resolving a change
 
-```
-POST /datamachine/v1/editor/actions/resolve
-```
+Accept and reject call the Agents API ability `agents/resolve-pending-action` with the action ID and decision, on the editor's own login. Accepting applies the staged change to the post. The decision is then announced on the document as a `datamachine-editor:resolved` event (`detail`: `actionId`, `decision`, `success`, `error`).
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `decision` | `'accepted' \| 'rejected'` | User's decision |
-| `action_id` | `string` | The pending action identifier |
-| `tool_call_id` | `string` | Originating tool call |
-| `post_id` | `integer` | Post being edited |
+### Editor chat tool
 
-### Hook
-
-Fires `datamachine_editor_action_resolved` with `$decision, $action_id, $tool_call_id, $post_id` after delegating to the unified core resolver.
+Through `agents_manager_agent_providers`, the plugin gives the Agents Manager editor chat a browser tool, `datamachine/show-diff`. The agent stages a single-block edit with `datamachine/edit-post-blocks` in preview mode, then calls `show-diff` with the returned `action_id`. The tool swaps the edited block for a diff block and returns the user's decision once they accept or reject it.
 
 ### Context memory
 

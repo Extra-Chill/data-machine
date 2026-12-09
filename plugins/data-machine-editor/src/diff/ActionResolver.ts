@@ -95,23 +95,39 @@ export class ActionResolver {
 	}
 
 	/**
-	 * Send user decision to backend via Data Machine REST API.
-	 * Uses wp.apiFetch which handles nonce/auth automatically.
+	 * Resolves the pending action through the Agents API's resolve-pending-action ability, which
+	 * applies an accepted change, and announces the decision on the document as
+	 * `datamachine-editor:resolved` for whatever is waiting on it, such as the editor chat's
+	 * show-diff tool.
 	 */
 	static async sendUserDecision(
 		decision: ActionDecision,
 		data: ResolvePayload
 	): Promise< ResolveResponse > {
-		return apiFetch< ResolveResponse >( {
-			path: '/datamachine/v1/editor/actions/resolve',
-			method: 'POST',
-			data: {
+		let response: ResolveResponse;
+		try {
+			const output = await apiFetch< { success?: boolean; error?: string } >( {
+				path: '/wp-abilities/v1/abilities/agents/resolve-pending-action/run',
+				method: 'POST',
+				data: { input: { action_id: data.action_id, decision } },
+			} );
+			const success = output?.success !== false;
+			response = { success, continue_chat: success, decision, action_id: data.action_id, error: output?.error };
+		} catch ( error ) {
+			response = {
+				success: false,
+				continue_chat: false,
 				decision,
-				tool_call_id: data.tool_call_id,
 				action_id: data.action_id,
-				post_id: data.post_id,
-			},
-		} );
+				error: error instanceof Error ? error.message : ( error as { message?: string } )?.message ?? String( error ),
+			};
+		}
+		document.dispatchEvent(
+			new CustomEvent( 'datamachine-editor:resolved', {
+				detail: { actionId: data.action_id, decision, success: response.success, error: response.error },
+			} )
+		);
+		return response;
 	}
 
 	/**
