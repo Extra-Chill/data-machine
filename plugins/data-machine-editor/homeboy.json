@@ -1,0 +1,36 @@
+{
+  "auto_cleanup": false,
+  "changelog_target": "docs/CHANGELOG.md",
+  "extensions": {
+    "wordpress": {
+      "node": "24",
+      "settings": {
+        "validation_dependencies": [
+          "../data-machine"
+        ]
+      }
+    }
+  },
+  "id": "data-machine-editor",
+  "remote_path": "wp-content/plugins/data-machine-editor",
+  "scopes": {
+    "release": {
+      "exclude": [
+        "webpack.config.js"
+      ]
+    }
+  },
+  "version_targets": [
+    {
+      "file": "data-machine-editor.php",
+      "pattern": "(?m)^\\s*\\*?\\s*Version:\\s*([0-9.]+)"
+    },
+    {
+      "file": "data-machine-editor.php",
+      "pattern": "DATAMACHINE_EDITOR_VERSION.+?([0-9.]+)"
+    }
+  ],
+  "github": {
+    "release_latest": false
+  }
+}

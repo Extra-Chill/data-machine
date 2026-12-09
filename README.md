@@ -17,6 +17,7 @@ One core plugin and three extensions built on it. Each is a separate WordPress p
 | [`data-machine`](plugins/data-machine) | **Core.** Pipelines, flows and jobs; agent identity and layered markdown memory; chat, pipeline and system agent modes; policy-gated tools with pending-action approvals; abilities, REST, WP-CLI and admin. |
 | [`data-machine-events`](plugins/data-machine-events) | **Events.** AI-assisted import from Ticketmaster, Eventbrite, ICS, venue websites and more, with deduplication, venue geocoding and a block-based calendar. |
 | [`data-machine-socials`](plugins/data-machine-socials) | **Social.** Publishing, reading and engagement across X, Facebook, Instagram, Threads, Bluesky, Mastodon, LinkedIn, Pinterest, Tumblr, TikTok, YouTube and Reddit. |
+| [`data-machine-editor`](plugins/data-machine-editor) | **Editor.** AI edits as inline diffs in the block editor, accepted or rejected in place through core's pending actions. |
 | [`data-machine-business`](plugins/data-machine-business) | **Business.** Google Analytics, Search Console, Bing Webmaster Tools, PageSpeed, Google Sheets and Drive, Slack, Discord, Sendy, Mediavine, Amazon Associates and media maintenance, as abilities and agent tools. |
 
 The extensions double as the reference for building your own: each registers handlers, abilities and tools through core's public hooks, the same way a third-party plugin would.
@@ -24,7 +25,7 @@ The extensions double as the reference for building your own: each registers han
 ## How the pieces fit
 
 ```text
-data-machine-events  data-machine-socials  data-machine-business  (your extension)
+data-machine-events  data-machine-socials  data-machine-business  data-machine-editor  (your extension)
           \                    |                    /                   /
            +---------- public hooks, abilities, handlers -------------+
                                    |
@@ -58,7 +59,7 @@ Each plugin's directory is its WordPress slug: `plugins/data-machine-events` ins
 
 ## History
 
-`data-machine-events`, `data-machine-socials` and `data-machine-business` began as separate repositories. Their full histories, tags (renamed `<plugin>-vX.Y.Z`) and open issues moved here, and the original repositories are archived. The move followed the same playbook as the [Extra Chill monorepo](https://github.com/Extra-Chill/extrachill).
+`data-machine-events`, `data-machine-socials`, `data-machine-business` and `data-machine-editor` began as separate repositories. Their full histories, tags (renamed `<plugin>-vX.Y.Z`) and open issues moved here, and the original repositories are archived. The move followed the same playbook as the [Extra Chill monorepo](https://github.com/Extra-Chill/extrachill).
 
 ## License
 
