@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.112.1] - 2026-12-09
+
+### Fixed
+- link no-JS ticket fallback to plain ticket URL instead of permalink
+
 ## [0.112.0] - 2026-12-09
 
 ### Added
