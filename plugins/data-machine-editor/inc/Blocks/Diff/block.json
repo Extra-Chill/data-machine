@@ -1,34 +1,27 @@
 {
-  "apiVersion": 3,
-  "name": "datamachine/diff",
-  "title": "Data Machine Diff",
-  "category": "common",
-  "icon": "editor-code",
-  "description": "A block containing AI-suggested changes that can be accepted or rejected.",
-  "keywords": ["diff", "ai", "datamachine", "change", "revision"],
-  "attributes": {
-    "actionId": { "type": "string" },
-    "diffType": { "type": "string", "default": "edit" },
-    "originalContent": { "type": "string" },
-    "replacementContent": { "type": "string" },
-    "status": { "type": "string", "default": "pending" },
-    "toolCallId": { "type": "string" },
-    "editType": { "type": "string", "default": "content" },
-    "searchPattern": { "type": "string" },
-    "caseSensitive": { "type": "boolean", "default": false },
-    "originalBlockContent": { "type": "string" },
-    "originalBlockType": { "type": "string" }
-  },
-  "supports": {
-    "html": false,
-    "align": false,
-    "anchor": true
-  },
-  "usesContext": ["postId", "postType"],
-  "providesContext": {
-    "datamachine/actionId": "actionId",
-    "datamachine/diffType": "diffType"
-  },
-  "editorScript": "datamachine-diff-block",
-  "editorStyle": "datamachine-diff-block"
-} 
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "datamachine/diff",
+	"title": "Data Machine Diff",
+	"category": "common",
+	"icon": "editor-code",
+	"description": "A proposed change, shown inline, that the user accepts or rejects.",
+	"keywords": [ "diff", "ai", "datamachine", "change", "revision" ],
+	"attributes": {
+		"actionId": { "type": "string", "default": "" },
+		"diffType": { "type": "string", "default": "edit" },
+		"originalContent": { "type": "string", "default": "" },
+		"replacementContent": { "type": "string", "default": "" },
+		"searchPattern": { "type": "string", "default": "" },
+		"summary": { "type": "string", "default": "" },
+		"status": { "type": "string", "default": "pending" },
+		"originalBlockContent": { "type": "string", "default": "" },
+		"previewBlockContent": { "type": "string", "default": "" }
+	},
+	"supports": {
+		"html": false,
+		"inserter": false
+	},
+	"editorScript": "datamachine-diff-block",
+	"editorStyle": "datamachine-diff-block"
+}
