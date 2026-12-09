@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.236.1] - 2026-12-09
+
+### Changed
+- Bring data-machine-editor into the monorepo, with a client-side show-diff ability
+
 ## [0.236.0] - 2026-12-09
 
 ### Added
