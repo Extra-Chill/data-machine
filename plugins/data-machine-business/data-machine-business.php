@@ -46,13 +46,8 @@ if ( file_exists( $datamachine_business_autoloader ) ) {
 /**
  * Load and instantiate business handlers and abilities.
  *
- * The Data Machine core dependency is checked inside this function (at
- * plugins_loaded time) rather than at file-include time because PHP
- * autoloading of classes from sibling network-active plugins is not
- * reliably available when our plugin file is being included, even if
- * the dependency plugin is loaded first alphabetically. Checking at
- * plugins_loaded ensures every plugin's autoloader is registered before
- * we test for the dependency.
+ * By init, sibling plugins have registered their autoloaders and handler
+ * constructors can safely translate labels and descriptions.
  */
 function datamachine_business_load_handlers() {
 	if ( ! class_exists( 'DataMachine\\Core\\Steps\\Publish\\Handlers\\PublishHandler' ) || ! class_exists( 'DataMachine\\Abilities\\AbilityRegistration' ) ) {
@@ -70,8 +65,8 @@ function datamachine_business_load_handlers() {
 
 \DataMachineBusiness\Bootstrap\ProviderBootstrap::register_discovery();
 
-// Hook into plugins_loaded to ensure Data Machine core is loaded first.
-add_action( 'plugins_loaded', 'datamachine_business_load_handlers', 20 );
+// Register before Data Machine reads recurring schedules at init priority 5.
+add_action( 'init', 'datamachine_business_load_handlers', 0 );
 
 /**
  * Register the Data Machine Business AGENTS.md section.
