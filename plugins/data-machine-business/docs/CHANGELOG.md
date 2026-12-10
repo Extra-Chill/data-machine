@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.38.1] - 2026-12-10
+
+### Fixed
+- bootstrap translated handlers on init
+
 ## [0.38.0] - 2026-12-07
 
 ### Added
