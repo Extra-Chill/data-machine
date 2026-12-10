@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class KeywordDmStore {
 
-	private const DB_VERSION        = '1';
+	private const DB_VERSION        = '2';
 	private const DB_VERSION_OPTION = 'datamachine_socials_keyword_dm_db_version';
 
 	public const STATUS_PENDING = 'pending';
@@ -57,7 +57,7 @@ final class KeywordDmStore {
 				comment_id varchar(64) NOT NULL,
 				post_id bigint(20) unsigned NOT NULL DEFAULT 0,
 				status varchar(16) NOT NULL,
-				message_id varchar(128) NOT NULL DEFAULT '',
+				message_id varchar(255) NOT NULL DEFAULT '',
 				created_at bigint(20) unsigned NOT NULL,
 				updated_at bigint(20) unsigned NOT NULL,
 				PRIMARY KEY  (id),
@@ -97,11 +97,11 @@ final class KeywordDmStore {
 		return 1 === (int) $inserted;
 	}
 
-	/** Mark a claimed row as sent. */
-	public static function markSent( string $platform, string $media_id, string $commenter_key, string $message_id = '' ): void {
+	/** Mark a claimed row as sent and return whether the row was updated. */
+	public static function markSent( string $platform, string $media_id, string $commenter_key, string $message_id = '' ): bool {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Plugin-owned table.
-		$wpdb->update(
+		$updated = $wpdb->update(
 			self::tableName(),
 			array(
 				'status'     => self::STATUS_SENT,
@@ -114,6 +114,24 @@ final class KeywordDmStore {
 				'commenter_key' => $commenter_key,
 			)
 		);
+
+		if ( false === $updated || 0 === $updated ) {
+			do_action(
+				'datamachine_log',
+				'error',
+				false === $updated ? 'Keyword DM: Failed to mark send as sent' : 'Keyword DM: No rows updated when marking send as sent',
+				array(
+					'platform'      => $platform,
+					'media_id'      => $media_id,
+					'commenter_key' => $commenter_key,
+					'last_error'    => $wpdb->last_error,
+				)
+			);
+
+			return false;
+		}
+
+		return true;
 	}
 
 	/** Release a claim after a failed send so a later delivery may retry. */
