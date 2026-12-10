@@ -54,6 +54,7 @@ class CommandRegistry {
 			'data-machine-events check missing-venue-addresses' => Check\CheckMissingVenueAddressesCommand::class,
 			'data-machine-events check orphan-venues'     => Check\CheckOrphanVenuesCommand::class,
 			'data-machine-events check venue-timezones'   => Check\CheckVenueTimezonesCommand::class,
+			'data-machine-events check venue-pins'        => Check\CheckVenuePinsCommand::class,
 			'data-machine-events check orphan-pipelines'  => Check\CheckOrphanPipelinesCommand::class,
 			'data-machine-events check quality'           => Check\CheckQualityCommand::class,
 			'data-machine-events check malformed-dates'   => Check\CheckMalformedDatesCommand::class,

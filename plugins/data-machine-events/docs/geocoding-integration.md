@@ -33,6 +33,20 @@ Coordinates are stored as latitude/longitude pairs in the venue taxonomy meta fi
 - `limit`: `1` (single best result)
 - `q`: Combined address query (address + city + state + zip + country)
 
+## Auditing Saved Venue Pins
+
+Run `wp data-machine-events check venue-pins` to report saved coordinates that
+reverse-geocode to a different country or US state. The command reports
+unverified pins separately and makes no venue changes unless you pass `--apply`.
+Use `--venue-id=<id>` for a single venue or `--limit` and `--offset` to page
+through saved pins in term ID order (default batch size: 100).
+
+For a confirmed mismatch, repair tries a verified street or venue-name match
+first. If those searches fail, it tries a region-checked city centroid, which
+is approximate. A successful repair clears and re-derives the timezone. If no
+verified replacement is found, the old pin stays in place and the command
+reports the repair failure.
+
 ## Implementation Details
 
 ### Geocoding Process

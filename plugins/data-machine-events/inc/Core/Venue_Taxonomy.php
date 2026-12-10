@@ -2977,7 +2977,7 @@ class Venue_Taxonomy {
 	 *
 	 * @param int  $term_id Venue term ID
 	 * @param bool $force   Re-geocode even when coordinates exist. Existing
-	 *                      coordinates are kept when no new result is found.
+	 *                      coordinates are kept if no replacement can be found.
 	 * @return bool True if geocoding was performed, false otherwise
 	 */
 	public static function maybe_geocode_venue( $term_id, bool $force = false ) {
@@ -2991,10 +2991,14 @@ class Venue_Taxonomy {
 			return false;
 		}
 
-		$venue_data  = self::get_venue_data( $term_id );
-		$coordinates = self::geocode_address( $venue_data );
+		$venue_data   = self::get_venue_data( $term_id );
+		$pin_is_wrong = ! empty( $existing_coords ) && false === self::stored_pin_matches_region( $venue_data );
+		$coordinates  = self::geocode_address( $venue_data, $pin_is_wrong );
 
-		// A forced re-geocode that finds nothing leaves the venue as it was (#903).
+		// Keep the #903 guard unless reverse geocoding proves the pin wrong.
+		if ( ! $coordinates && $pin_is_wrong ) {
+			$coordinates = self::geocode_city_centroid( $venue_data );
+		}
 		if ( ! $coordinates && ! empty( $existing_coords ) ) {
 			return false;
 		}
@@ -3122,10 +3126,11 @@ class Venue_Taxonomy {
 	 * Tries multiple query strategies to handle messy address data from imports.
 	 * Falls back to venue name + city if structured address queries fail.
 	 *
-	 * @param array $venue_data Venue data with address fields
-	 * @return string|null Coordinates as "lat,lng" or null on failure
+	 * @param array $venue_data Venue data with address fields.
+	 * @param bool  $require_verified_region Require positive region evidence for a replacement pin.
+	 * @return string|null Coordinates as "lat,lng" or null on failure.
 	 */
-	public static function geocode_address( $venue_data ) {
+	public static function geocode_address( $venue_data, bool $require_verified_region = false ) {
 		$queries = self::build_geocode_queries( $venue_data );
 
 		if ( empty( $queries ) ) {
@@ -3135,7 +3140,7 @@ class Venue_Taxonomy {
 		$region = self::geocode_expected_region( $venue_data );
 
 		foreach ( $queries as $strategy => $query ) {
-			$coordinates = self::query_nominatim( $query, $region['country'], $region['state'] );
+			$coordinates = self::query_nominatim( $query, $region['country'], $region['state'], $require_verified_region );
 
 			if ( $coordinates ) {
 				do_action(
@@ -3378,9 +3383,12 @@ class Venue_Taxonomy {
 	 *             `"lat,lng"` return contract.
 	 *
 	 * @param string $query Search query string.
+	 * @param string $country_code Expected ISO alpha-2 country code.
+	 * @param string $state_code Expected US postal state code.
+	 * @param bool   $require_verified_region Reject results without region evidence.
 	 * @return string|null Coordinates as "lat,lng" or null on failure.
 	 */
-	public static function query_nominatim( string $query, string $country_code = '', string $state_code = '' ): ?string {
+	public static function query_nominatim( string $query, string $country_code = '', string $state_code = '', bool $require_verified_region = false ): ?string {
 		if ( empty( $query ) ) {
 			return null;
 		}
@@ -3429,6 +3437,10 @@ class Venue_Taxonomy {
 			return null;
 		}
 
+		if ( $require_verified_region && ! self::geocode_result_has_region( $result, $state_code ) ) {
+			return null;
+		}
+
 		return $result['lat'] . ',' . $result['lng'];
 	}
 
@@ -3456,6 +3468,79 @@ class Venue_Taxonomy {
 			'country' => $country,
 			'state'   => $state,
 		);
+	}
+
+	/**
+	 * Check the stored pin against the venue's known country and US state.
+	 *
+	 * @param array $venue_data Venue data including coordinates.
+	 * @return bool|null True for a match, false for a contradiction, null when unverified.
+	 */
+	public static function stored_pin_matches_region( array $venue_data ): ?bool {
+		$region = self::geocode_expected_region( $venue_data );
+		$point  = self::parse_coordinates( (string) ( $venue_data['coordinates'] ?? '' ) );
+		if ( '' === $region['country'] || null === $point ) {
+			return null;
+		}
+
+		$result = NominatimClient::reverseGeocode( ...$point );
+		if ( is_wp_error( $result ) || ! is_array( $result['address'] ?? null ) ) {
+			return null;
+		}
+
+		$address      = $result['address'];
+		$country_code = (string) ( $address['country_code'] ?? '' );
+		$region_code  = (string) ( $address['ISO3166-2-lvl4'] ?? '' );
+		if ( '' === $region_code && 'us' === strtolower( $country_code ) ) {
+			$state       = VenueTimezoneResolver::normalizeUsState( (string) ( $address['state'] ?? '' ) );
+			$region_code = '' !== $state ? 'US-' . $state : '';
+		}
+
+		return self::verified_region_match(
+			array(
+				'country_code' => $country_code,
+				'region_code'  => $region_code,
+			),
+			$region
+		);
+	}
+
+	/**
+	 * Unlike forward address matching, a verified match requires region evidence.
+	 */
+	private static function verified_region_match( array $result, array $region ): ?bool {
+		if ( ! self::geocode_result_matches_region( $result, $region['country'], $region['state'] ) ) {
+			return false;
+		}
+
+		return self::geocode_result_has_region( $result, $region['state'] ) ? true : null;
+	}
+
+	private static function geocode_result_has_region( array $result, string $state_code ): bool {
+		$required = '' !== $state_code ? 'region_code' : 'country_code';
+		return ! empty( $result[ $required ] );
+	}
+
+	/**
+	 * Last-resort approximate pin for a venue whose old pin is known wrong.
+	 */
+	private static function geocode_city_centroid( array $venue_data ): ?string {
+		$city   = html_entity_decode( trim( (string) ( $venue_data['city'] ?? '' ) ) );
+		$region = self::geocode_expected_region( $venue_data );
+		if ( '' === $city ) {
+			return null;
+		}
+
+		// Use city + state where available, always scoped by country.
+		$state  = '' !== $region['state'] ? $region['state'] : trim( (string) ( $venue_data['state'] ?? '' ) );
+		$query  = '' !== $state ? $city . ', ' . $state : $city;
+		$result = NominatimClient::geocodeOne( $query, strtolower( $region['country'] ) );
+		if ( is_wp_error( $result ) || true !== self::verified_region_match( $result, $region ) ) {
+			return null;
+		}
+
+		$coordinates = $result['lat'] . ',' . $result['lng'];
+		return null !== self::parse_coordinates( $coordinates ) ? $coordinates : null;
 	}
 
 	/**
