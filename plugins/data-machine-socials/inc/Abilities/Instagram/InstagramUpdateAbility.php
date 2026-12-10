@@ -2,8 +2,7 @@
 /**
  * Instagram Update Ability
  *
- * Abilities API primitive for updating Instagram media.
- * Supports editing captions, deleting media, and archiving posts.
+ * Abilities API primitive for toggling comments or deleting Instagram media.
  *
  * @package    DataMachineSocials
  * @subpackage Abilities\Instagram
@@ -30,11 +29,6 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 	 */
 	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
-	/**
-	 * Max caption length.
-	 */
-	const MAX_CAPTION_LENGTH = 2200;
-
 	public function __construct() {
 		$this->registerAbility( $this->registerCallback(), true );
 	}
@@ -44,25 +38,24 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 			wp_register_ability(
 				'datamachine/instagram-update',
 				array(
-					'label'               => __( 'Update Instagram Media', 'data-machine-socials' ),
-					'description'         => __( 'Edit caption, delete, or archive Instagram posts', 'data-machine-socials' ),
+					'label'               => __( 'Manage Instagram Media Comments or Delete Media', 'data-machine-socials' ),
+					'description'         => __( 'Enable or disable comments, or delete Instagram media. The Instagram Graph API cannot edit captions, archive media, or add collaborators after publishing.', 'data-machine-socials' ),
 					'category'            => 'datamachine-socials',
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
-							'action'   => array(
+							'action'          => array(
 								'type'        => 'string',
-								'enum'        => array( 'edit', 'delete', 'archive' ),
-								'description' => __( 'Action: edit (update caption), delete (remove post), archive (hide from profile)', 'data-machine-socials' ),
+								'enum'        => array( 'comments', 'delete' ),
+								'description' => __( 'Action: comments (enable or disable comments) or delete (remove media)', 'data-machine-socials' ),
 							),
-							'media_id' => array(
+							'media_id'        => array(
 								'type'        => 'string',
 								'description' => __( 'Instagram media ID', 'data-machine-socials' ),
 							),
-							'caption'  => array(
-								'type'        => 'string',
-								'maxLength'   => 2200,
-								'description' => __( 'New caption text (for edit action)', 'data-machine-socials' ),
+							'comment_enabled' => array(
+								'type'        => 'boolean',
+								'description' => __( 'Whether to enable comments. Required for the comments action.', 'data-machine-socials' ),
 							),
 						),
 						'required'   => array( 'action', 'media_id' ),
@@ -96,164 +89,75 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 	 * Execute the update ability.
 	 *
 	 * @param array $input Input parameters.
-	 * @return array Result.
+	 * @return array|\WP_Error Result or error.
 	 */
 	public function execute( array $input ): array|\WP_Error {
 		$action = $input['action'] ?? '';
 
-		// Get auth provider.
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
-		}
+		if ( ! in_array( $action, array( 'comments', 'delete' ), true ) ) {
+			$message = in_array( $action, array( 'edit', 'archive' ), true )
+				? __( 'Instagram’s Graph API cannot edit captions or archive published media. To replace a published post through the API, the only option is to delete it and republish.', 'data-machine-socials' )
+				: __( 'Unsupported Instagram update action. Use comments or delete.', 'data-machine-socials' );
 
-		$access_token = $credentials['token'];
+			return new \WP_Error( 'unsupported_action', $message, array( 'status' => 400 ) );
+		}
 
 		if ( empty( $input['media_id'] ) ) {
 			return new \WP_Error( 'missing_param', 'media_id is required', array( 'status' => 400 ) );
 		}
 
-		$media_id = $input['media_id'];
-
-		switch ( $action ) {
-			case 'edit':
-				if ( empty( $input['caption'] ) ) {
-					return new \WP_Error( 'missing_param', 'caption is required for edit action', array( 'status' => 400 ) );
-				}
-				return $this->editCaption( $access_token, $media_id, $input['caption'] );
-
-			case 'delete':
-				return $this->deleteMedia( $access_token, $media_id );
-
-			case 'archive':
-				return $this->archiveMedia( $access_token, $media_id );
-
-			default:
-				return new \WP_Error( 'api_error', "Unknown action: {$action}. Use edit, delete, or archive.", array( 'status' => 500 ) );
+		if ( 'delete' === $action ) {
+			return ( new InstagramDeleteAbility() )->execute( array( 'media_id' => $input['media_id'] ) );
 		}
+
+		if ( ! isset( $input['comment_enabled'] ) ) {
+			return new \WP_Error( 'missing_param', 'comment_enabled is required for the comments action', array( 'status' => 400 ) );
+		}
+
+		if ( ! is_bool( $input['comment_enabled'] ) ) {
+			return new \WP_Error( 'invalid_param', 'comment_enabled must be a boolean', array( 'status' => 400 ) );
+		}
+
+		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
+		if ( is_wp_error( $credentials ) ) {
+			return $credentials;
+		}
+
+		return $this->updateComments( $credentials['token'], $input['media_id'], $input['comment_enabled'] );
 	}
 
 	/**
-	 * Edit caption of a media item.
+	 * Enable or disable comments on a media item.
 	 *
-	 * @param string $access_token Valid access token.
-	 * @param string $media_id      Media ID.
-	 * @param string $caption       New caption.
-	 * @return array Result.
+	 * @param string $access_token    Valid access token.
+	 * @param string $media_id        Media ID.
+	 * @param bool   $comment_enabled Whether to enable comments.
+	 * @return array|\WP_Error Result or error.
 	 */
-	private function editCaption( string $access_token, string $media_id, string $caption ): array|\WP_Error {
-		// Truncate to max length.
-		if ( mb_strlen( $caption ) > self::MAX_CAPTION_LENGTH ) {
-			$caption = mb_substr( $caption, 0, self::MAX_CAPTION_LENGTH - 3 ) . '...';
-		}
-
+	private function updateComments( string $access_token, string $media_id, bool $comment_enabled ): array|\WP_Error {
 		$url = self::GRAPH_API_URL . '/' . rawurlencode( $media_id );
 
 		$result = HttpClient::post(
 			$url,
 			array(
-				'context' => 'Instagram Edit Caption',
+				'context' => 'Instagram Update Comments',
 				'timeout' => 30,
 				'body'    => array(
-					'access_token' => $access_token,
-					'caption'      => $caption,
+					'access_token'    => $access_token,
+					'comment_enabled' => $comment_enabled ? 'true' : 'false',
 				),
 			)
 		);
 
 		if ( empty( $result['success'] ) ) {
-			return new \WP_Error( 'api_error', $result['error'] ?? 'Failed to edit caption', array( 'status' => 500 ) );
+			return $this->apiError( $result['error'] ?? 'Failed to update Instagram comments' );
 		}
-
-		$body = json_decode( $result['data'], true );
 
 		return array(
 			'success' => true,
 			'data'    => array(
-				'media_id' => $body['id'] ?? $media_id,
-				'caption'  => $body['caption'] ?? $caption,
-			),
-		);
-	}
-
-	/**
-	 * Delete a media item.
-	 *
-	 * @param string $access_token Valid access token.
-	 * @param string $media_id      Media ID.
-	 * @return array Result.
-	 */
-	private function deleteMedia( string $access_token, string $media_id ): array|\WP_Error {
-		$url = self::GRAPH_API_URL . '/' . rawurlencode( $media_id );
-
-		$result = HttpClient::post(
-			$url,
-			array(
-				'context' => 'Instagram Delete',
-				'timeout' => 30,
-				'body'    => array(
-					'access_token' => $access_token,
-					'fields'       => 'id',
-				),
-			)
-		);
-
-		/*
-		 * Note: Instagram API doesn't have a direct delete endpoint for media.
-		 * We need to use the user media edge to delete. This is a limitation.
-		 * For now, return an error with guidance.
-		 */
-
-		if ( ! empty( $result['success'] ) ) {
-			return array(
-				'success' => true,
-				'data'    => array(
-					'media_id' => $media_id,
-					'deleted'  => true,
-				),
-			);
-		}
-
-		/*
-		 * Instagram doesn't support direct delete via API for all media types.
-		 * Return informative error.
-		 */
-				return new \WP_Error( 'api_error', $result['error'] ?? 'Delete not supported for this media type via API. Consider archiving instead.', array( 'status' => 500 ) );
-	}
-
-	/**
-	 * Archive a media item (hide from profile).
-	 *
-	 * @param string $access_token Valid access token.
-	 * @param string $media_id      Media ID.
-	 * @return array Result.
-	 */
-	private function archiveMedia( string $access_token, string $media_id ): array|\WP_Error {
-		$url = self::GRAPH_API_URL . '/' . rawurlencode( $media_id );
-
-		$result = HttpClient::post(
-			$url,
-			array(
-				'context' => 'Instagram Archive',
-				'timeout' => 30,
-				'body'    => array(
-					'access_token' => $access_token,
-					'is_hidden'    => 'true',
-				),
-			)
-		);
-
-		if ( empty( $result['success'] ) ) {
-			return new \WP_Error( 'api_error', $result['error'] ?? 'Failed to archive media', array( 'status' => 500 ) );
-		}
-
-		$body = json_decode( $result['data'], true );
-
-		return array(
-			'success' => true,
-			'data'    => array(
-				'media_id' => $body['id'] ?? $media_id,
-				'archived' => true,
+				'media_id'        => $media_id,
+				'comment_enabled' => $comment_enabled,
 			),
 		);
 	}

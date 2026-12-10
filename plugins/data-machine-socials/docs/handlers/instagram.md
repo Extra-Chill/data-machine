@@ -17,7 +17,7 @@ Social media integration for Instagram with support for images, carousels, Reels
 - `datamachine/instagram-publish` — publish images, carousels, Reels, Stories
 - `datamachine/instagram-account` — get authenticated account info
 - `datamachine/instagram-read` — list posts, get details, get comments
-- `datamachine/instagram-update` — edit caption, delete, archive
+- `datamachine/instagram-update` — enable or disable comments, or delete media
 - `datamachine/instagram-delete` — dedicated delete primitive
 - `datamachine/instagram-comment-reply` — reply to comments
 
@@ -190,8 +190,12 @@ created earlier in a failed attempt remain unpublished.
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/datamachine/v1/socials/instagram/update` | POST | Edit caption, delete, archive |
+| `/datamachine/v1/socials/instagram/update` | POST | Enable or disable comments, or delete media |
 | `/datamachine/v1/socials/instagram/comments/reply` | POST | Reply to a comment |
+
+The update endpoint and `datamachine/instagram-update` both take `action` and `media_id`.
+For `action: comments`, include `comment_enabled` as a boolean (`true` or `false`).
+For `action: delete`, only the media ID is needed. The plugin sends a `DELETE` request to `graph.facebook.com`.
 
 ### Platform Info
 
@@ -238,11 +242,9 @@ wp datamachine-socials instagram comments <media_id> [--limit=25] [--format=tabl
 ### Updating
 
 ```bash
-# Edit caption
-wp datamachine-socials instagram edit-caption <media_id> "New caption"
-
-# Archive (hide from profile)
-wp datamachine-socials instagram archive <media_id>
+# Enable or disable commenting (pass exactly one flag)
+wp datamachine-socials instagram comments <media_id> --enable
+wp datamachine-socials instagram comments <media_id> --disable
 
 # Delete
 wp datamachine-socials instagram delete <media_id>
@@ -263,7 +265,7 @@ wp datamachine-socials instagram status
 | Ability | Description |
 |---------|-------------|
 | `datamachine/instagram-read` | List posts, get details, get comments, read DM conversations |
-| `datamachine/instagram-update` | Edit caption, archive |
+| `datamachine/instagram-update` | Toggle comments (`comments`) or delete media (`delete`) |
 | `datamachine/instagram-delete` | Delete media |
 | `datamachine/instagram-comment-reply` | Reply to a comment |
 | `datamachine/instagram-publish` | Publish image, carousel, Reel (`media_kind=reel`), or Story (`media_kind=story`) |
@@ -282,7 +284,7 @@ wp datamachine-socials instagram status
 - **Container creation failure**: Invalid media URL, unsupported format, or permissions issue
 - **Processing timeout**: Video too large or server-side processing failure
 - **Publish failure**: Container not ready or quota exceeded
-- **Delete limitation**: Instagram API may not support deletion for all media types — archive recommended as alternative
+- **Delete failure**: Check the media type and whether the access token has `instagram_manage_contents`. Reconnect Instagram to grant the permission if the token predates this scope.
 
 ### Validation Errors
 
@@ -295,7 +297,9 @@ wp datamachine-socials instagram status
 
 - **No text-only posts**: Every feed post requires at least one image
 - **Stories have no captions**: The API does not support caption text on Stories
-- **Delete is limited**: The Graph API may not support deletion for all media types; archiving is more reliable
+- **No caption edits, archiving, or new collaborators after publishing**: The Graph API cannot make these changes. If you need to replace a post through the API, the only option is to delete it and republish.
+- **Comment settings**: Live video is not supported.
+- **Deletion**: Requires `instagram_manage_contents` and supports non-ad posts, Stories, Reels, and whole carousel albums. Individual carousel children cannot be deleted.
 - **Reel cover images**: Optional but recommended for better thumbnail control
 - **Token refresh**: Long-lived tokens expire after 60 days — proactive refresh handles this automatically
 

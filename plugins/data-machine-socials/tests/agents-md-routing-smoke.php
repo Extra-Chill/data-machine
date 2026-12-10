@@ -39,7 +39,7 @@ $assert( str_contains( $rendered, "`{$wp} datamachine-socials <platform> --help`
 $assert( str_contains( $rendered, 'Live `--help` output is authoritative.' ), 'live help is declared authoritative' );
 $assert( substr_count( $rendered, "\n" ) + 1 <= 20, 'section remains bounded to 20 lines' );
 
-foreach ( array( 'instagram archive', 'pinterest board-pins', 'mastodon register-app', 'shares clear' ) as $exhaustive_command ) {
+foreach ( array( 'instagram comments', 'pinterest board-pins', 'mastodon register-app', 'shares clear' ) as $exhaustive_command ) {
 	$assert( ! str_contains( $rendered, "datamachine-socials {$exhaustive_command}" ), "exhaustive command {$exhaustive_command} is not injected" );
 }
 

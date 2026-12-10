@@ -280,12 +280,21 @@ class InstagramCommand {
 	}
 
 	/**
-	 * Get comments on an Instagram post.
+	 * List comments on an Instagram post, or enable or disable commenting.
+	 *
+	 * To change the comment setting, pass exactly one of --enable or --disable.
+	 * Without either flag, the command lists comments as before.
 	 *
 	 * ## OPTIONS
 	 *
 	 * <media_id>
 	 * : The Instagram media ID.
+	 *
+	 * [--enable]
+	 * : Enable commenting on the media.
+	 *
+	 * [--disable]
+	 * : Disable commenting on the media.
 	 *
 	 * [--limit=<limit>]
 	 * : Number of comments to return.
@@ -306,10 +315,35 @@ class InstagramCommand {
 	 *
 	 *     wp datamachine-socials instagram comments 17891234567890
 	 *     wp datamachine-socials instagram comments 17891234567890 --limit=10
+	 *     wp datamachine-socials instagram comments 17891234567890 --enable
+	 *     wp datamachine-socials instagram comments 17891234567890 --disable
 	 */
 	public function comments( $args, $assoc_args ) {
 		$media_id = $args[0];
-		$ability  = $this->get_ability();
+		$enable   = isset( $assoc_args['enable'] );
+		$disable  = isset( $assoc_args['disable'] );
+
+		if ( $enable && $disable ) {
+			WP_CLI::error( 'Pass either --enable or --disable, not both.' );
+			return;
+		}
+
+		if ( $enable || $disable ) {
+			$result = $this->require_success(
+				$this->get_update_ability()->execute(
+					array(
+						'action'          => 'comments',
+						'media_id'        => $media_id,
+						'comment_enabled' => $enable,
+					)
+				)
+			);
+
+			WP_CLI::success( $result['data']['comment_enabled'] ? 'Comments enabled.' : 'Comments disabled.' );
+			return;
+		}
+
+		$ability = $this->get_ability();
 
 		$result = $ability->execute( array(
 			'action'   => 'comments',
@@ -748,42 +782,6 @@ class InstagramCommand {
 	}
 
 	/**
-	 * Edit caption of an Instagram post.
-	 *
-	 * ## OPTIONS
-	 *
-	 * <media_id>
-	 * : The Instagram media ID.
-	 *
-	 * <caption>
-	 * : New caption text.
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     wp datamachine-socials instagram edit-caption 17891234567890 "New caption here"
-	 */
-	public function edit_caption( $args) {
-		$media_id = $args[0];
-		$caption  = $args[1] ?? '';
-		$ability  = $this->get_update_ability();
-
-		if ( empty( $caption ) ) {
-			WP_CLI::error( 'Caption is required.' );
-		}
-
-		$result = $ability->execute( array(
-			'action'   => 'edit',
-			'media_id' => $media_id,
-			'caption'  => $caption,
-		) );
-
-		$result = $this->require_success( $result );
-
-		WP_CLI::success( 'Caption updated successfully!' );
-		WP_CLI::log( 'Media ID: ' . $result['data']['media_id'] );
-	}
-
-	/**
 	 * Delete an Instagram post.
 	 *
 	 * ## OPTIONS
@@ -807,34 +805,6 @@ class InstagramCommand {
 		$result = $this->require_success( $result );
 
 		WP_CLI::success( 'Post deleted successfully!' );
-		WP_CLI::log( 'Media ID: ' . $result['data']['media_id'] );
-	}
-
-	/**
-	 * Archive an Instagram post (hide from profile).
-	 *
-	 * ## OPTIONS
-	 *
-	 * <media_id>
-	 * : The Instagram media ID to archive.
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     wp datamachine-socials instagram archive 17891234567890
-	 */
-	public function archive( $args, $assoc_args ) {
-		unset( $assoc_args );
-		$media_id = $args[0];
-		$ability  = $this->get_update_ability();
-
-		$result = $ability->execute( array(
-			'action'   => 'archive',
-			'media_id' => $media_id,
-		) );
-
-		$result = $this->require_success( $result );
-
-		WP_CLI::success( 'Post archived successfully!' );
 		WP_CLI::log( 'Media ID: ' . $result['data']['media_id'] );
 	}
 

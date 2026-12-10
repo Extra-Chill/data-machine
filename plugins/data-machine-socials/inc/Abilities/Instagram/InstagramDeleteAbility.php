@@ -89,8 +89,8 @@ class InstagramDeleteAbility extends AbstractSocialAbility {
 	/**
 	 * Delete a media item via the Instagram Graph API.
 	 *
-	 * Note: The Instagram API may not support deletion for all media types.
-	 * If deletion fails, consider archiving instead (datamachine/instagram-update with action: archive).
+	 * Requires instagram_manage_contents. Supports non-ad posts, Stories,
+	 * Reels, and whole carousel albums, but not individual carousel children.
 	 *
 	 * @param string $access_token Valid access token.
 	 * @param string $media_id     Media ID to delete.
@@ -120,6 +120,6 @@ class InstagramDeleteAbility extends AbstractSocialAbility {
 			);
 		}
 
-		return $this->apiError( $result['error'] ?? 'Delete failed. The Instagram API may not support deletion for this media type. Consider archiving instead.' );
+		return $this->apiError( $result['error'] ?? 'Delete failed. Check the instagram_manage_contents permission and whether this media type supports deletion.' );
 	}
 }
