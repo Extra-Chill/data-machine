@@ -215,7 +215,7 @@ class BaseAuthProviderEncryptionTest extends TestCase {
 	public static function unreadable_secret_provider(): array {
 		return array(
 			'plaintext value'     => array( 'plaintext', 'not encrypted' ),
-			'three-part envelope' => array( 'three_part', 'malformed' ),
+			'three-part envelope' => array( 'three_part', 'legacy envelope' ),
 		);
 	}
 
@@ -244,6 +244,25 @@ class BaseAuthProviderEncryptionTest extends TestCase {
 		$this->assertNotNull( $error );
 		$this->assertSame( 'datamachine_auth_decrypt_failed', $error->get_error_code() );
 		$this->assertStringContainsString( $message_fragment, $error->get_error_message() );
+	}
+
+	public function test_decryption_errors_are_available_per_field_until_next_read(): void {
+		$decrypted = $this->provider->test_decrypt_fields(
+			array(
+				'access_token'  => 'dm:enc:v1:missingseparator',
+				'refresh_token' => 'not-an-envelope',
+			)
+		);
+
+		$this->assertNull( $decrypted['access_token'] );
+		$this->assertNull( $decrypted['refresh_token'] );
+		$this->assertSame( $this->provider->get_last_decryption_error(), $this->provider->get_field_decryption_error( 'access_token' ) );
+		$this->assertStringContainsString( 'not encrypted', $this->provider->get_field_decryption_error( 'refresh_token' )?->get_error_message() ?? '' );
+		$this->assertNull( $this->provider->get_field_decryption_error( 'client_secret' ) );
+
+		$this->provider->test_decrypt_fields( array() );
+		$this->assertNull( $this->provider->get_last_decryption_error() );
+		$this->assertNull( $this->provider->get_field_decryption_error( 'refresh_token' ) );
 	}
 
 	public function test_empty_string_not_encrypted(): void {
@@ -323,9 +342,9 @@ class BaseAuthProviderEncryptionTest extends TestCase {
 	}
 
 	public function test_malformed_envelope_invalid_base64_fails_closed(): void {
-		$data = array(
-			'access_token' => 'dm:enc:v1:!!!invalid!!!:!!!invalid!!!:!!!invalid!!!',
-		);
+		$encrypted = $this->provider->test_encrypt_fields( array( 'access_token' => 'x' ) );
+		$parts     = explode( ':', $encrypted['access_token'] );
+		$data      = array( 'access_token' => 'dm:enc:v1:!!!invalid!!!:!!!invalid!!!:!!!invalid!!!:' . end( $parts ) );
 
 		$decrypted = $this->provider->test_decrypt_fields( $data );
 
