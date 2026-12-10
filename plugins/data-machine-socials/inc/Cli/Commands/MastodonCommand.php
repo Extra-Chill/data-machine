@@ -48,8 +48,7 @@ class MastodonCommand {
 	 * <status_id>
 	 * : Status ID.
 	 */
-	public function post( $args, $assoc_args ) {
-		$assoc_args;
+	public function post( $args ) {
 		$this->output_json( $this->read( array(
 			'action'    => 'get',
 			'status_id' => $args[0] ?? '',
@@ -64,8 +63,7 @@ class MastodonCommand {
 	 * <status_id>
 	 * : Status ID.
 	 */
-	public function context( $args, $assoc_args ) {
-		$assoc_args;
+	public function context( $args ) {
 		$this->output_json( $this->read( array(
 			'action'    => 'context',
 			'status_id' => $args[0] ?? '',
@@ -75,9 +73,7 @@ class MastodonCommand {
 	/**
 	 * Show the authenticated account profile.
 	 */
-	public function profile( $args, $assoc_args ) {
-		$args;
-		$assoc_args;
+	public function profile() {
 		$this->output_json( $this->read( array( 'action' => 'profile' ) ) );
 	}
 
@@ -93,7 +89,6 @@ class MastodonCommand {
 	 * : Number of statuses to return. Default: 20.
 	 */
 	public function timeline( $args, $assoc_args ) {
-		$args;
 		$result = $this->read( array(
 			'action'   => 'timeline',
 			'timeline' => $assoc_args['timeline'] ?? 'home',
@@ -183,8 +178,7 @@ class MastodonCommand {
 	 * <status_id>
 	 * : Status ID.
 	 */
-	public function delete( $args, $assoc_args ) {
-		$assoc_args;
+	public function delete( $args ) {
 		$result = $this->ability( 'datamachine/mastodon-delete' )->execute( array( 'status_id' => $args[0] ?? '' ) );
 		$this->assert_success( $result );
 		WP_CLI::success( 'Status deleted.' );
@@ -198,8 +192,7 @@ class MastodonCommand {
 	 * <status_id>
 	 * : Status ID.
 	 */
-	public function favourite( $args, $assoc_args ) {
-		$assoc_args;
+	public function favourite( $args ) {
 		$this->engage( 'favourite', $args[0] ?? '' );
 	}
 
@@ -211,18 +204,15 @@ class MastodonCommand {
 	 * <status_id>
 	 * : Status ID.
 	 */
-	public function boost( $args, $assoc_args ) {
-		$assoc_args;
+	public function boost( $args ) {
 		$this->engage( 'reblog', $args[0] ?? '' );
 	}
 
 	/**
 	 * Show Mastodon authentication status.
 	 */
-	public function status( $args, $assoc_args ) {
-		$args;
-		$assoc_args;
-		$provider = CredentialResolver::provider( 'mastodon', 'Mastodon', false );
+	public function status() {
+		$provider = CredentialResolver::provider( 'mastodon', 'Mastodon', false, MastodonAuth::class );
 		if ( is_wp_error( $provider ) ) {
 			WP_CLI::log( 'Mastodon provider: not registered' );
 			return;
@@ -242,14 +232,17 @@ class MastodonCommand {
 	 *
 	 * <instance>
 	 * : Instance URL.
+	 *
+	 * @subcommand register-app
+	 * @alias register_app
 	 */
-	public function register_app( $args, $assoc_args ) {
-		$assoc_args;
+	public function register_app( $args ) {
 		$result = MastodonAuth::register_app( $args[0] ?? '' );
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
+			return;
 		}
-		WP_CLI::log( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+		WP_CLI::log( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 		WP_CLI::log( 'Use the returned client_id with the OAuth authorize URL, then save the resulting access token in Data Machine auth settings.' );
 	}
 
@@ -274,22 +267,26 @@ class MastodonCommand {
 		return $ability;
 	}
 
+	/**
+	 * @phpstan-assert array $result
+	 */
 	private function assert_success( $result ): void {
-		if ( is_wp_error( $result ) || empty( $result['success'] ) ) {
+		if ( ! is_array( $result ) || empty( $result['success'] ) ) {
 			WP_CLI::error( is_wp_error( $result ) ? $result->get_error_message() : ( $result['error'] ?? 'Mastodon request failed.' ) );
+			exit( 1 ); // WP_CLI::error() already exited; only successful arrays continue.
 		}
 	}
 
 	private function output_json( $result ): void {
 		$this->assert_success( $result );
-		WP_CLI::log( wp_json_encode( $result['data'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+		WP_CLI::log( (string) wp_json_encode( $result['data'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 	}
 
 	private function output_collection( $result, string $key, array $assoc_args ): void {
 		$this->assert_success( $result );
 		$data = $result['data'];
 		if ( 'json' === ( $assoc_args['format'] ?? '' ) ) {
-			WP_CLI::log( wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 		foreach ( $data[ $key ] ?? array() as $status ) {

@@ -87,6 +87,8 @@ Once authenticated, social handlers appear in the Data Machine Pipeline Builder:
 
 Every platform exposes its operations as WordPress Abilities (`datamachine/{platform}-publish`, `-read`, `-update`, `-delete`, and platform-specific extras), callable from pipelines, REST, MCP, any agents-api runtime, and the `wp datamachine-socials <platform>` CLI. Abilities resolve platform credentials server-side from the connected account; OAuth tokens are never passed as ability input.
 
+For Instagram [comment-keyword DMs](docs/handlers/instagram-keyword-dm.md), use `wp datamachine-socials instagram keyword-dm enable --media-id=<id> --destination-url=<link> --keyword=GUIDE --template="Read it: {url}"`. The underscore subcommands `keyword_dm` and `private_reply` still work as aliases for `keyword-dm` and `private-reply`.
+
 ## Architecture
 
 This plugin follows the Data Machine extension pattern:
