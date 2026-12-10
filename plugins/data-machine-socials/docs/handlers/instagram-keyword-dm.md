@@ -63,8 +63,8 @@ The durable `datamachine/enqueue-social-publish` contract does not take `keyword
 This works for any media on the connected account, including posts that weren't published through Data Machine and aren't linked to a WordPress post:
 
 ```bash
-wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --url=https://example.com/story --keyword=GUIDE --template="Read it: {url}" [--title="Great Show"]
-wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/DgrF9tYjEjf/ --url=https://example.com/story --keyword="🥶" --template="Stay warm: {url}"
+wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --destination-url=https://example.com/story --keyword=GUIDE --template="Read it: {url}" [--title="Great Show"]
+wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/DgrF9tYjEjf/ --destination-url=https://example.com/story --keyword="🥶" --template="Stay warm: {url}"
 wp datamachine-socials instagram keyword-dm disable --media-id=18125124394961514
 wp datamachine-socials instagram keyword-dm list [--enabled-only]
 ```
@@ -228,8 +228,8 @@ These commands are thin wrappers around the abilities above:
 
 ```bash
 # Opt a live post in or out (no WordPress post needed)
-wp datamachine-socials instagram keyword-dm enable --media-id=<id> --url=https://example.com/story --keyword=GUIDE --template="Here is the guide: {url}" [--title="…"]
-wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/<shortcode>/ --url=https://example.com/story --keyword="🥶" --template="Stay warm: {url}"
+wp datamachine-socials instagram keyword-dm enable --media-id=<id> --destination-url=https://example.com/story --keyword=GUIDE --template="Here is the guide: {url}" [--title="…"]
+wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/<shortcode>/ --destination-url=https://example.com/story --keyword="🥶" --template="Stay warm: {url}"
 wp datamachine-socials instagram keyword-dm disable --media-id=<id>
 wp datamachine-socials instagram keyword-dm list
 

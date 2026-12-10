@@ -73,7 +73,7 @@ class FacebookCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -141,7 +141,7 @@ class FacebookCommand {
 		$format = $assoc_args['format'] ?? 'table';
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -205,7 +205,7 @@ class FacebookCommand {
 		}
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -235,6 +235,9 @@ class FacebookCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials facebook reply-comment 987654321 "Thanks for listening!"
+	 *
+	 * @subcommand reply-comment
+	 * @alias reply_comment
 	 */
 	public function reply_comment( $args ) {
 		$comment_id = $args[0] ?? '';
@@ -258,6 +261,7 @@ class FacebookCommand {
 
 		if ( is_wp_error( $result ) || ! $result['success'] ) {
 			WP_CLI::error( is_wp_error( $result ) ? $result->get_error_message() : $result['error'] );
+			return;
 		}
 
 		WP_CLI::success( 'Facebook comment reply posted successfully!' );
@@ -272,10 +276,8 @@ class FacebookCommand {
 	 *
 	 *     wp datamachine-socials facebook status
 	 */
-	public function status( $args, $assoc_args ) {
-		$args;
-		$assoc_args;
-		$provider = CredentialResolver::provider( 'facebook', 'Facebook', false );
+	public function status() {
+		$provider = CredentialResolver::provider( 'facebook', 'Facebook', false, \DataMachineSocials\Handlers\Facebook\FacebookAuth::class );
 
 		WP_CLI::log( 'Facebook Integration Status' );
 		WP_CLI::log( '---' );
@@ -288,11 +290,9 @@ class FacebookCommand {
 		$authenticated = $provider->is_authenticated();
 		WP_CLI::log( 'Authenticated: ' . ( $authenticated ? 'Yes' : 'No' ) );
 
-		if ( method_exists( $provider, 'get_page_id' ) ) {
-			$page_id = $provider->get_page_id();
-			if ( $page_id ) {
-				WP_CLI::log( 'Page ID:       ' . $page_id );
-			}
+		$page_id = $provider->get_page_id();
+		if ( $page_id ) {
+			WP_CLI::log( 'Page ID:       ' . $page_id );
 		}
 
 		$details = $provider->get_account_details();
@@ -383,6 +383,7 @@ class FacebookCommand {
 
 		if ( is_wp_error( $result ) || ! $result['success'] ) {
 			WP_CLI::error( is_wp_error( $result ) ? $result->get_error_message() : $result['error'] );
+			return;
 		}
 
 		WP_CLI::success( 'Published to Facebook!' );
@@ -431,15 +432,11 @@ class FacebookCommand {
 		return $ability;
 	}
 
-	/**
-	 * Get the Facebook comment reply ability.
-	 *
-	 * @return \DataMachineSocials\Abilities\Facebook\FacebookCommentReplyAbility
-	 */
-	private function get_comment_reply_ability() {
+	private function get_comment_reply_ability(): \WP_Ability {
 		$ability = wp_get_ability( 'datamachine/facebook-comment-reply' );
 		if ( ! $ability ) {
 			WP_CLI::error( 'datamachine/facebook-comment-reply ability not registered.' );
+			exit( 1 ); // WP_CLI::error() already exited; this narrows the return type.
 		}
 
 		return $ability;
@@ -460,8 +457,7 @@ class FacebookCommand {
 	 *
 	 *     wp datamachine-socials facebook edit 123456789 "New message"
 	 */
-	public function edit( $args, $assoc_args ) {
-		$assoc_args;
+	public function edit( $args ) {
 		$post_id = $args[0];
 		$message = $args[1] ?? '';
 		$ability = $this->get_update_ability();
@@ -496,8 +492,7 @@ class FacebookCommand {
 	 *
 	 *     wp datamachine-socials facebook hide 123456789
 	 */
-	public function hide( $args, $assoc_args ) {
-		$assoc_args;
+	public function hide( $args ) {
 		$post_id = $args[0];
 		$ability = $this->get_update_ability();
 
@@ -525,8 +520,7 @@ class FacebookCommand {
 	 *
 	 *     wp datamachine-socials facebook delete 123456789
 	 */
-	public function delete( $args, $assoc_args ) {
-		$assoc_args;
+	public function delete( $args ) {
 		$post_id = $args[0];
 		$ability = $this->get_delete_ability();
 
@@ -550,7 +544,7 @@ class FacebookCommand {
 	 *
 	 * @subcommand ads-connect
 	 */
-	public function ads_connect( $args, $assoc_args ) {
+	public function ads_connect() {
 		$auth = CredentialResolver::provider( 'facebook', 'Facebook', false, \DataMachineSocials\Handlers\Facebook\FacebookAuth::class );
 		if ( is_wp_error( $auth ) ) {
 			WP_CLI::error( $auth->get_error_message() );
@@ -597,6 +591,7 @@ class FacebookCommand {
 		$limits = $changes ? \DataMachineSocials\Abilities\Facebook\FacebookAdsPolicy::save_limits( $changes ) : \DataMachineSocials\Abilities\Facebook\FacebookAdsPolicy::limits();
 		if ( is_wp_error( $limits ) ) {
 			WP_CLI::error( $limits->get_error_message() );
+			return;
 		}
 
 		$account = $auth->get_ad_account_id();
@@ -611,7 +606,7 @@ class FacebookCommand {
 	 *
 	 * @subcommand ad-accounts
 	 */
-	public function ad_accounts( $args, $assoc_args ) {
+	public function ad_accounts() {
 		$result = $this->run_ads_ability( 'datamachine/facebook-ad-accounts', array() );
 		foreach ( $result['accounts'] as $account ) {
 			WP_CLI::log( sprintf( '  %s  %s  %s  status=%s%s', $account['id'] ?? '', $account['currency'] ?? '', $account['name'] ?? '', $account['account_status'] ?? '', ( $account['id'] ?? '' ) === $result['selected'] ? '  (selected)' : '' ) );
@@ -628,7 +623,7 @@ class FacebookCommand {
 	 *
 	 * @subcommand ads-interests
 	 */
-	public function ads_interests( $args, $assoc_args ) {
+	public function ads_interests( $args ) {
 		$result = $this->run_ads_ability( 'datamachine/facebook-ads-interests', array( 'query' => $args[0] ) );
 		foreach ( $result['interests'] as $interest ) {
 			WP_CLI::log( sprintf( '  %s  %s  (~%s people)', $interest['id'], $interest['name'], $interest['audience_size'] ?? '?' ) );
@@ -725,7 +720,7 @@ class FacebookCommand {
 		$action_id = (string) ( $result['action_id'] ?? '' );
 
 		WP_CLI::success( 'Promotion created PAUSED. Nothing will spend until it is approved.' );
-		WP_CLI::log( wp_json_encode( $result['preview'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+		WP_CLI::log( (string) wp_json_encode( $result['preview'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 		WP_CLI::log( '' );
 		if ( ! empty( $result['links']['approve_url'] ) ) {
 			WP_CLI::log( 'Approve link: ' . $result['links']['approve_url'] );
@@ -805,7 +800,7 @@ class FacebookCommand {
 			$action_id = (string) ( $result['action_id'] ?? '' );
 
 			WP_CLI::success( 'Edit staged. Nothing changes until it is approved.' );
-			WP_CLI::log( wp_json_encode( $result['preview'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $result['preview'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			WP_CLI::log( '' );
 			if ( ! empty( $result['links']['approve_url'] ) ) {
 				WP_CLI::log( 'Approve link: ' . $result['links']['approve_url'] );
@@ -826,7 +821,7 @@ class FacebookCommand {
 	 *
 	 * @subcommand ads-report
 	 */
-	public function ads_report( $args, $assoc_args ) {
+	public function ads_report( $args ) {
 		$result = $this->run_ads_ability( 'datamachine/facebook-ads-report', array( 'campaign_id' => $args[0] ?? '' ) );
 		foreach ( $result['campaigns'] as $campaign ) {
 			$i = $campaign['insights']['data'][0] ?? array();

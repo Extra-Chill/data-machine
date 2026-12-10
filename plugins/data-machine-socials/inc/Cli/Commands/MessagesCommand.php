@@ -73,7 +73,7 @@ class MessagesCommand {
 	 * default: 25
 	 * ---
 	 *
-	 * [--user=<igsid>]
+	 * [--participant-id=<igsid>]
 	 * : Fetch only the conversation with this platform-scoped user ID.
 	 *
 	 * [--format=<format>]
@@ -108,8 +108,8 @@ class MessagesCommand {
 			'action' => 'conversations',
 			'limit'  => absint( $assoc_args['limit'] ?? 25 ),
 		);
-		if ( ! empty( $assoc_args['user'] ) ) {
-			$payload['user_id'] = $assoc_args['user'];
+		if ( ! empty( $assoc_args['participant-id'] ) ) {
+			$payload['user_id'] = $assoc_args['participant-id'];
 		}
 
 		$result = $ability->execute( $payload );

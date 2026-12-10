@@ -33,10 +33,8 @@ class YouTubeCommand {
 	 *
 	 *     wp datamachine-socials youtube status
 	 */
-	public function status( $args, $assoc_args ) {
-		$args;
-		$assoc_args;
-		$provider = CredentialResolver::provider( 'youtube', 'YouTube', false );
+	public function status() {
+		$provider = CredentialResolver::provider( 'youtube', 'YouTube', false, \DataMachineSocials\Handlers\YouTube\YouTubeAuth::class );
 
 		WP_CLI::log( 'YouTube Integration Status' );
 		WP_CLI::log( '---' );
@@ -49,11 +47,9 @@ class YouTubeCommand {
 		$authenticated = $provider->is_authenticated();
 		WP_CLI::log( 'Authenticated: ' . ( $authenticated ? 'Yes' : 'No' ) );
 
-		if ( method_exists( $provider, 'get_channel_id' ) ) {
-			$channel_id = $provider->get_channel_id();
-			if ( $channel_id ) {
-				WP_CLI::log( 'Channel ID:    ' . $channel_id );
-			}
+		$channel_id = $provider->get_channel_id();
+		if ( $channel_id ) {
+			WP_CLI::log( 'Channel ID:    ' . $channel_id );
 		}
 
 		$details = $provider->get_account_details();
@@ -93,7 +89,6 @@ class YouTubeCommand {
 	 *     wp datamachine-socials youtube account
 	 */
 	public function account( $args, $assoc_args ) {
-		$args;
 		$ability = wp_get_ability( 'datamachine/youtube-account' );
 		if ( ! $ability ) {
 			WP_CLI::error( 'datamachine/youtube-account ability not registered.' );
@@ -108,7 +103,7 @@ class YouTubeCommand {
 		$format = $assoc_args['format'] ?? 'table';
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -189,7 +184,7 @@ class YouTubeCommand {
 		$format = $assoc_args['format'] ?? 'table';
 
 		if ( 'json' === $format ) {
-			WP_CLI::log( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+			WP_CLI::log( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 			return;
 		}
 
@@ -228,7 +223,7 @@ class YouTubeCommand {
 	 * [--file=<path>]
 	 * : Local path to the video file to upload.
 	 *
-	 * [--url=<url>]
+	 * [--video-url=<url>]
 	 * : Public URL of a video to download and upload.
 	 *
 	 * [--description=<description>]
@@ -250,7 +245,7 @@ class YouTubeCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials youtube upload "Show Recap" --file=/tmp/recap.mp4
-	 *     wp datamachine-socials youtube upload "Teaser" --url=https://example.com/clip.mp4 --privacy=unlisted
+	 *     wp datamachine-socials youtube upload "Teaser" --video-url=https://example.com/clip.mp4 --privacy=unlisted
 	 */
 	public function upload( $args, $assoc_args ) {
 		$title = $args[0] ?? '';
@@ -268,10 +263,10 @@ class YouTubeCommand {
 
 		if ( ! empty( $assoc_args['file'] ) ) {
 			$input['video_file_path'] = $assoc_args['file'];
-		} elseif ( ! empty( $assoc_args['url'] ) ) {
-			$input['video_url'] = $assoc_args['url'];
+		} elseif ( ! empty( $assoc_args['video-url'] ) ) {
+			$input['video_url'] = $assoc_args['video-url'];
 		} else {
-			WP_CLI::error( 'Either --file=<path> or --url=<url> is required.' );
+			WP_CLI::error( 'Either --file=<path> or --video-url=<url> is required.' );
 		}
 
 		if ( ! empty( $assoc_args['description'] ) ) {
@@ -288,6 +283,7 @@ class YouTubeCommand {
 
 		if ( is_wp_error( $result ) || empty( $result['success'] ) ) {
 			WP_CLI::error( is_wp_error( $result ) ? $result->get_error_message() : ( $result['error'] ?? 'Upload failed' ) );
+			return;
 		}
 
 		WP_CLI::success( 'Uploaded to YouTube!' );

@@ -257,8 +257,11 @@ class InstagramCommand {
 	 * [--format=<format>] : Output format (table or json).
 	 *
 	 * ## EXAMPLES
-	 *     wp datamachine-socials instagram account_insights
-	 *     wp datamachine-socials instagram account_insights --days=7 --format=json
+	 *     wp datamachine-socials instagram account-insights
+	 *     wp datamachine-socials instagram account-insights --days=7 --format=json
+	 *
+	 * @subcommand account-insights
+	 * @alias account_insights
 	 */
 	public function account_insights( $args, $assoc_args ) {
 		$ability = wp_get_ability( 'datamachine/instagram-account-insights' );
@@ -360,6 +363,9 @@ class InstagramCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram reply-comment 1789000000000 "Thanks for listening!"
+	 *
+	 * @subcommand reply-comment
+	 * @alias reply_comment
 	 */
 	public function reply_comment( $args) {
 		$comment_id = $args[0] ?? '';
@@ -407,6 +413,9 @@ class InstagramCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram private-reply 1789000000000 "Here is the link: https://example.com/post"
+	 *
+	 * @subcommand private-reply
+	 * @alias private_reply
 	 */
 	public function private_reply( $args, $assoc_args ) {
 		$input = array(
@@ -458,7 +467,7 @@ class InstagramCommand {
 	 * [--permalink=<url>]
 	 * : (enable, disable) Instagram post URL, resolved to a media ID over the account's recent media.
 	 *
-	 * [--url=<destination>]
+	 * [--destination-url=<url>]
 	 * : (enable) Link sent in the DM. Required unless --post-id is given or the media already has one.
 	 *
 	 * [--keyword=<keyword>]
@@ -513,9 +522,9 @@ class InstagramCommand {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --url=https://example.com/story --keyword=GUIDE --template="Here is the guide: {url}"
+	 *     wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --destination-url=https://example.com/story --keyword=GUIDE --template="Here is the guide: {url}"
 	 *     wp datamachine-socials instagram keyword-dm settings --keyword="🥶,COLD" --template="Stay warm: {title} {url}"
-	 *     wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/DgrF9tYjEjf/ --url=https://example.com/story --title="Great Show"
+	 *     wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/p/DgrF9tYjEjf/ --destination-url=https://example.com/story --keyword=GUIDE --template="Read it: {url}" --title="Great Show"
 	 *     wp datamachine-socials instagram keyword-dm disable --media-id=18125124394961514
 	 *     wp datamachine-socials instagram keyword-dm list
 	 *     wp datamachine-socials instagram keyword-dm process --comment-id=178 --media-id=179 --text="GUIDE please" --from-username=someone --dry-run
@@ -523,6 +532,9 @@ class InstagramCommand {
 	 *     wp datamachine-socials instagram keyword-dm settings
 	 *     wp datamachine-socials instagram keyword-dm settings --set='{"poll_enabled":true,"poll_interval":15}'
 	 *     wp datamachine-socials instagram keyword-dm settings --post-id=42 --set='{"destination_url":"https://example.com/gallery"}'
+	 *
+	 * @subcommand keyword-dm
+	 * @alias keyword_dm
 	 */
 	public function keyword_dm( $args, $assoc_args ) {
 		$action  = $args[0] ?? '';
@@ -547,7 +559,7 @@ class InstagramCommand {
 				}
 				if ( 'enable' === $action ) {
 					$map = array(
-						'url'               => 'destination_url',
+						'destination-url'   => 'destination_url',
 						'keyword'           => 'keywords',
 						'template'          => 'template',
 						'title'             => 'title',
@@ -761,6 +773,9 @@ class InstagramCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram edit-caption 17891234567890 "New caption here"
+	 *
+	 * @subcommand edit-caption
+	 * @alias edit_caption
 	 */
 	public function edit_caption( $args) {
 		$media_id = $args[0];
@@ -1013,6 +1028,9 @@ class InstagramCommand {
 	 *
 	 *     # Reel without sharing to feed
 	 *     wp datamachine-socials instagram publish-reel "Behind the scenes" --video=https://example.com/bts.mp4 --no-feed
+	 *
+	 * @subcommand publish-reel
+	 * @alias publish_reel
 	 */
 	public function publish_reel( $args, $assoc_args ) {
 		$caption = $args[0] ?? '';
@@ -1095,6 +1113,9 @@ class InstagramCommand {
 	 *
 	 *     # Publish a video Story
 	 *     wp datamachine-socials instagram publish-story --video=https://example.com/clip.mp4
+	 *
+	 * @subcommand publish-story
+	 * @alias publish_story
 	 */
 	public function publish_story( $args, $assoc_args ) {
 		unset( $args ); // unused positional args.

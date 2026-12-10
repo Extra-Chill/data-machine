@@ -50,7 +50,7 @@ defined( 'ABSPATH' ) || exit;
  *     wp datamachine-socials reddit submit test --title="Hello World" --text="This is a test post"
  *
  *     # Submit a link post
- *     wp datamachine-socials reddit submit test --title="Check this out" --url="https://example.com"
+ *     wp datamachine-socials reddit submit test --title="Check this out" --link-url="https://example.com"
  *
  *     # Upvote a post
  *     wp datamachine-socials reddit vote t3_abc123 --up
@@ -1158,7 +1158,7 @@ class RedditCommand {
 	 * Submit a new post to a subreddit.
 	 *
 	 * Creates a self (text) post or link post in the specified subreddit.
-	 * Provide --text for a self post, or --url for a link post.
+	 * Provide --text for a self post, or --link-url for a link post.
 	 *
 	 * ## OPTIONS
 	 *
@@ -1171,7 +1171,7 @@ class RedditCommand {
 	 * [--text=<text>]
 	 * : Self-post body text (markdown). Creates a text post.
 	 *
-	 * [--url=<url>]
+	 * [--link-url=<url>]
 	 * : URL for link posts. Cannot be combined with --text.
 	 *
 	 * [--flair-id=<flair_id>]
@@ -1199,14 +1199,14 @@ class RedditCommand {
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials reddit submit test --title="Hello World" --text="Testing from WP-CLI"
-	 *     wp datamachine-socials reddit submit music --title="Check this out" --url="https://example.com/song"
+	 *     wp datamachine-socials reddit submit music --title="Check this out" --link-url="https://example.com/song"
 	 *     wp datamachine-socials reddit submit festivals --title="Festival Guide" --text="Here's our guide..." --format=json
 	 */
 	public function submit( $args, $assoc_args ) {
 		$subreddit = $args[0];
 		$title     = $assoc_args['title'] ?? '';
 		$text      = $assoc_args['text'] ?? '';
-		$url       = $assoc_args['url'] ?? '';
+		$url       = $assoc_args['link-url'] ?? '';
 		$format    = $assoc_args['format'] ?? 'table';
 
 		if ( empty( $title ) ) {
@@ -1214,7 +1214,7 @@ class RedditCommand {
 		}
 
 		if ( ! empty( $text ) && ! empty( $url ) ) {
-			WP_CLI::error( 'Cannot combine --text and --url. Use one or the other.' );
+			WP_CLI::error( 'Cannot combine --text and --link-url. Use one or the other.' );
 		}
 
 		$kind = ! empty( $url ) ? 'link' : 'self';
