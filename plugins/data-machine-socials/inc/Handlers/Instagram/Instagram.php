@@ -3,7 +3,7 @@
  * Instagram publish handler.
  *
  * Handles publishing content to Instagram with support for single images
- * and carousels (up to 10 images). Uses async container creation pattern.
+ * and carousels (up to 20 images). Uses async container creation pattern.
  *
  * Ported from post-to-instagram plugin to data-machine-socials.
  *
@@ -37,7 +37,7 @@ class Instagram extends PublishHandler {
 			'publish',
 			self::class,
 			'Instagram',
-			'Post content to Instagram with support for single images and carousels (up to 10 images)',
+			sprintf( 'Post content to Instagram with support for single images and carousels (up to %d images)', InstagramPublishAbility::MAX_CAROUSEL_IMAGES ),
 			true,
 			InstagramAuth::class,
 			InstagramSettings::class,
@@ -49,7 +49,7 @@ class Instagram extends PublishHandler {
 						'client_context_bindings' => array( 'job_id' ),
 						'method'                  => 'handle_tool_call',
 						'handler'                 => $handler_slug,
-						'description'             => 'Post content to Instagram. Supports single images and carousels (up to 10 images). Images are processed async.',
+						'description'             => sprintf( 'Post content to Instagram. Supports single images and carousels (up to %d images). Images are processed async.', InstagramPublishAbility::MAX_CAROUSEL_IMAGES ),
 						'parameters'              => array(
 							'type'       => 'object',
 							'properties' => array(
@@ -59,7 +59,8 @@ class Instagram extends PublishHandler {
 								),
 								'image_urls'   => array(
 									'type'        => 'array',
-									'description' => 'Array of image URLs (1-10 for carousel)',
+									'description' => sprintf( 'Array of image URLs (2-%d for carousel, 1 for single image)', InstagramPublishAbility::MAX_CAROUSEL_IMAGES ),
+									'maxItems'    => InstagramPublishAbility::MAX_CAROUSEL_IMAGES,
 									'items'       => array(
 										'type'   => 'string',
 										'format' => 'uri',
@@ -84,7 +85,7 @@ class Instagram extends PublishHandler {
 			'instagram',
 			array(
 				'charLimit'           => 2200,
-				'maxImages'           => 10,
+				'maxImages'           => InstagramPublishAbility::MAX_CAROUSEL_IMAGES,
 				'aspectRatios'        => array( '1:1', '4:5', '3:4', '1.91:1' ),
 				'defaultAspectRatio'  => '4:5',
 				'supportsCarousel'    => true,

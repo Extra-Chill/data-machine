@@ -8,6 +8,7 @@
 namespace DataMachineSocials\Operations;
 
 use DataMachine\Core\Database\Jobs\Jobs;
+use DataMachineSocials\Abilities\Instagram\InstagramPublishAbility;
 use DataMachineSocials\PublishComposerContract;
 
 defined( 'ABSPATH' ) || exit;
@@ -137,7 +138,9 @@ final class DelegatedCrossPostAction {
 					}
 				}
 
-				$assets = self::normalize_asset_refs( $input['asset_refs'] ?? null, $media_kind );
+				// Mixed carousels must still fit the limits of the other channels.
+				$carousel_limit = array( 'instagram' ) === $channels ? InstagramPublishAbility::MAX_CAROUSEL_IMAGES : 10;
+				$assets         = self::normalize_asset_refs( $input['asset_refs'] ?? null, $media_kind, $carousel_limit );
 				if ( is_wp_error( $assets ) ) {
 					return $assets;
 				}
@@ -579,12 +582,14 @@ final class DelegatedCrossPostAction {
 	}
 
 	/**
-	 * @param mixed  $asset_refs Raw attachment references.
-	 * @param string $media_kind Requested media kind.
+	 * @param mixed  $asset_refs     Raw attachment references.
+	 * @param string $media_kind     Requested media kind.
+	 * @param int    $carousel_limit Maximum images for the selected channels.
 	 * @return array|\WP_Error
 	 */
-	private static function normalize_asset_refs( $asset_refs, string $media_kind ) {
-		if ( ! is_array( $asset_refs ) || ! array_is_list( $asset_refs ) || count( $asset_refs ) > 11 ) {
+	private static function normalize_asset_refs( $asset_refs, string $media_kind, int $carousel_limit ) {
+		$asset_limit = 'carousel' === $media_kind ? max( 11, $carousel_limit ) : 11;
+		if ( ! is_array( $asset_refs ) || ! array_is_list( $asset_refs ) || count( $asset_refs ) > $asset_limit ) {
 			return self::error( 'social_cross_post_invalid_asset_refs', 'Asset references must be a bounded list.' );
 		}
 
@@ -668,8 +673,8 @@ final class DelegatedCrossPostAction {
 		if ( 'image' === $media_kind && 1 !== $image_count ) {
 			return self::error( 'social_cross_post_invalid_asset_refs', 'Image publishing requires exactly one image asset.' );
 		}
-		if ( 'carousel' === $media_kind && ( $image_count < 2 || $image_count > 10 ) ) {
-			return self::error( 'social_cross_post_invalid_asset_refs', 'Carousel publishing requires between two and ten image assets.' );
+		if ( 'carousel' === $media_kind && ( $image_count < 2 || $image_count > $carousel_limit ) ) {
+			return self::error( 'social_cross_post_invalid_asset_refs', sprintf( 'Carousel publishing requires between 2 and %d image assets.', $carousel_limit ) );
 		}
 		if ( 'reel' === $media_kind && '' === $video_url ) {
 			return self::error( 'social_cross_post_invalid_asset_refs', 'Reel publishing requires one video asset.' );
