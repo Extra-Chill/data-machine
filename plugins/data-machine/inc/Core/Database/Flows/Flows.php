@@ -139,6 +139,7 @@ class Flows extends BaseRepository {
 			)
 		);
 
+		do_action( 'datamachine_flow_changed', (int) $flow_id );
 		return $flow_id;
 	}
 
@@ -330,6 +331,44 @@ class Flows extends BaseRepository {
 		foreach ( $flows as &$flow ) {
 			$flow['flow_config']       = json_decode( $flow['flow_config'], true ) ?? array();
 			$flow['scheduling_config'] = json_decode( $flow['scheduling_config'], true ) ?? array();
+		}
+
+		return $flows;
+	}
+
+	/**
+	 * Get flows containing a step of the given type without loading unrelated configs.
+	 *
+	 * @param string $step_type Step type slug.
+	 * @return array Matching flows with decoded configs, ordered by ID.
+	 */
+	public function get_flows_with_step_type( string $step_type ): array {
+		// The string search is only a prefilter: the value could also occur in task params.
+		$wpdb = $this->wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the live definitions for composition.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT flow_id, flow_name, flow_config, scheduling_config FROM %i WHERE INSTR(flow_config, %s) > 0 ORDER BY flow_id ASC',
+				$this->table_name,
+				wp_json_encode( $step_type )
+			),
+			ARRAY_A
+		);
+
+		$flows = array();
+		foreach ( $rows ?? array() as $row ) {
+			$config = json_decode( $row['flow_config'], true );
+			if ( ! is_array( $config ) ) {
+				continue;
+			}
+			foreach ( $config as $step ) {
+				if ( is_array( $step ) && ( $step['step_type'] ?? null ) === $step_type ) {
+					$row['flow_config']       = $config;
+					$row['scheduling_config'] = json_decode( $row['scheduling_config'], true );
+					$flows[]                  = $row;
+					break;
+				}
+			}
 		}
 
 		return $flows;
@@ -795,6 +834,10 @@ class Flows extends BaseRepository {
 			$this->invalidate_flow_schedules_cache();
 		}
 
+		if ( $result > 0 ) {
+			do_action( 'datamachine_flow_changed', $flow_id );
+		}
+
 		return true;
 	}
 
@@ -845,6 +888,7 @@ class Flows extends BaseRepository {
 			)
 		);
 
+		do_action( 'datamachine_flow_changed', $flow_id );
 		return true;
 	}
 
@@ -877,6 +921,7 @@ class Flows extends BaseRepository {
 
 		if ( $result > 0 ) {
 			$this->invalidate_flow_schedules_cache();
+			do_action( 'datamachine_flow_changed', $flow_id );
 		}
 
 		return true;
