@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.112.2] - 2026-12-10
+
+### Fixed
+- detect and repair out-of-region venue pins
+
 ## [0.112.1] - 2026-12-09
 
 ### Fixed
