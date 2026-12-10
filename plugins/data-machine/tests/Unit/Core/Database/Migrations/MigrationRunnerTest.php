@@ -43,12 +43,12 @@ class MigrationRunnerTest extends WP_UnitTestCase {
 		parent::tear_down();
 	}
 
-	public function test_default_registry_holds_the_private_files_migrations(): void {
+	public function test_default_registry_holds_the_auth_and_private_files_migrations(): void {
 		remove_filter( 'datamachine_migrations', $this->filter );
 		$ids = array_map( static fn( Migration $migration ): string => $migration->id(), MigrationRunner::registered() );
 		add_filter( 'datamachine_migrations', $this->filter );
 
-		$this->assertSame( array( 'files.private-conflict-dedupe', 'files.private-backend-drain', 'files.private-root', 'files.private-group-writable' ), $ids, 'dedupe runs before the drain' );
+		$this->assertSame( array( 'auth.legacy-envelopes', 'files.private-conflict-dedupe', 'files.private-backend-drain', 'files.private-root', 'files.private-group-writable' ), $ids, 'dedupe runs before the drain' );
 	}
 
 	public function test_web_context_refuses_apply(): void {

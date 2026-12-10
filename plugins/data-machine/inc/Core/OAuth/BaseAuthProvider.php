@@ -1118,14 +1118,90 @@ abstract class BaseAuthProvider {
 	 */
 	private ?\WP_Error $last_decryption_error = null;
 
+	/** @var array<string, \WP_Error> Failures by field from the most recent read. */
+	private array $decryption_errors = array();
+
 	/**
-	 * Get the decryption failure recorded by the most recent credential read.
+	 * Get the first decryption failure recorded by the most recent credential read.
 	 *
 	 * @since 0.177.0
-	 * @return \WP_Error|null Error when a stored envelope failed to decrypt; null when the last read was clean.
+	 * @return \WP_Error|null Error when a stored credential was withheld.
 	 */
 	public function get_last_decryption_error(): ?\WP_Error {
 		return $this->last_decryption_error;
+	}
+
+	/**
+	 * Get the recorded decryption failure for a specific field.
+	 *
+	 * @param string $field Field to check.
+	 */
+	public function get_field_decryption_error( string $field ): ?\WP_Error {
+		return $this->decryption_errors[ $field ] ?? null;
+	}
+
+	/**
+	 * Prepare legacy three-part envelopes for the one-time storage migration.
+	 *
+	 * @param array $data Stored auth data, including all providers and scopes.
+	 * @param bool  $rewrap Whether to replace recoverable envelopes or only count them.
+	 * @return array{data: array, legacy_found: int, rewrapped: int, undecryptable: int}
+	 */
+	public static function upgrade_legacy_envelopes( array $data, bool $rewrap = true ): array {
+		$key    = function_exists( 'wp_salt' ) ? self::key_from_salt( wp_salt( 'auth' ) ) : null;
+		$counts = array(
+			'legacy_found'  => 0,
+			'rewrapped'     => 0,
+			'undecryptable' => 0,
+		);
+
+		array_walk_recursive(
+			$data,
+			static function ( mixed &$value ) use ( $key, $rewrap, &$counts ): void {
+				$parts = self::legacy_envelope_parts( $value );
+				if ( null === $parts ) {
+					return;
+				}
+
+				++$counts['legacy_found'];
+				$decoded = self::decode_envelope_payload( $parts );
+				if ( null === $key || null === $decoded ) {
+					++$counts['undecryptable'];
+					return;
+				}
+
+				$plaintext = openssl_decrypt( $decoded[2], self::CIPHER_ALGO, $key, OPENSSL_RAW_DATA, $decoded[0], $decoded[1] );
+				if ( false === $plaintext ) {
+					++$counts['undecryptable'];
+					return;
+				}
+
+				if ( $rewrap ) {
+					$envelope = self::encrypt_with_key( $plaintext, $key );
+					if ( null !== $envelope ) {
+						$value = $envelope;
+						++$counts['rewrapped'];
+					}
+				}
+			}
+		);
+
+		return array( 'data' => $data ) + $counts;
+	}
+
+	/**
+	 * Recognize the old envelope shape without attempting to decrypt it.
+	 *
+	 * @param mixed $value Stored value.
+	 * @return list<string>|null
+	 */
+	private static function legacy_envelope_parts( mixed $value ): ?array {
+		if ( ! is_string( $value ) || ! str_starts_with( $value, self::ENCRYPTION_PREFIX ) ) {
+			return null;
+		}
+
+		$parts = explode( ':', substr( $value, strlen( self::ENCRYPTION_PREFIX ) ), 4 );
+		return 3 === count( $parts ) ? $parts : null;
 	}
 
 	/**
@@ -1140,16 +1216,20 @@ abstract class BaseAuthProvider {
 	 * envelope, or an envelope without a valid fingerprint, is counted as
 	 * undecryptable because reads fail closed on it.
 	 *
+	 * Legacy counts are a subset of the undecryptable counts while readers
+	 * refuse unfingerprinted envelopes.
+	 *
 	 * Reports counts and provider slugs only. No secret material, and no
 	 * envelope, is returned.
 	 *
 	 * @since 0.177.0
-	 * @return array{has_credentials: bool, undecryptable_counts: array<string, int>}
+	 * @return array{has_credentials: bool, undecryptable_counts: array<string, int>, legacy_counts: array<string, int>}
 	 */
 	public static function audit_stored_credentials(): array {
 		$result = array(
 			'has_credentials'      => false,
 			'undecryptable_counts' => array(),
+			'legacy_counts'        => array(),
 		);
 
 		if ( ! function_exists( 'get_site_option' ) || ! function_exists( 'wp_salt' ) ) {
@@ -1161,7 +1241,7 @@ abstract class BaseAuthProvider {
 			return $result;
 		}
 
-		$fingerprint = self::fingerprint_for_key( hash( 'sha256', wp_salt( 'auth' ) . 'datamachine-oauth', true ) );
+		$fingerprint = self::fingerprint_for_key( self::key_from_salt( wp_salt( 'auth' ) ) );
 
 		foreach ( $all_auth_data as $provider_slug => $provider_data ) {
 			if ( ! is_array( $provider_data ) ) {
@@ -1173,8 +1253,13 @@ abstract class BaseAuthProvider {
 			}
 
 			$undecryptable = 0;
+			$legacy        = 0;
 			$secret_fields = array_fill_keys( self::audited_secret_fields( (string) $provider_slug ), true );
-			self::count_undecryptable_values( $provider_data, '', $secret_fields, $fingerprint, $undecryptable );
+			self::count_undecryptable_values( $provider_data, '', $secret_fields, $fingerprint, $undecryptable, $legacy );
+
+			if ( $legacy > 0 ) {
+				$result['legacy_counts'][ (string) $provider_slug ] = $legacy;
+			}
 
 			if ( $undecryptable > 0 ) {
 				$result['undecryptable_counts'][ (string) $provider_slug ] = $undecryptable;
@@ -1235,11 +1320,12 @@ abstract class BaseAuthProvider {
 	 * @param array<string, true> $secret_fields Secret field names, as keys.
 	 * @param string              $fingerprint   Fingerprint of the current key.
 	 * @param int                 $count         Running total, by reference.
+	 * @param int                 $legacy        Legacy subset of the total, by reference.
 	 */
-	private static function count_undecryptable_values( mixed $value, string $field, array $secret_fields, string $fingerprint, int &$count ): void {
+	private static function count_undecryptable_values( mixed $value, string $field, array $secret_fields, string $fingerprint, int &$count, int &$legacy ): void {
 		if ( is_array( $value ) ) {
 			foreach ( $value as $child_field => $child ) {
-				self::count_undecryptable_values( $child, (string) $child_field, $secret_fields, $fingerprint, $count );
+				self::count_undecryptable_values( $child, (string) $child_field, $secret_fields, $fingerprint, $count, $legacy );
 			}
 			return;
 		}
@@ -1256,6 +1342,9 @@ abstract class BaseAuthProvider {
 		}
 
 		$parts = explode( ':', substr( $value, strlen( self::ENCRYPTION_PREFIX ) ), 4 );
+		if ( 3 === count( $parts ) ) {
+			++$legacy;
+		}
 		if ( 4 !== count( $parts ) || ! hash_equals( $fingerprint, strtolower( $parts[3] ) ) ) {
 			++$count;
 		}
@@ -1332,37 +1421,29 @@ abstract class BaseAuthProvider {
 	 */
 	protected function decrypt_fields( array $data ): array {
 		$this->last_decryption_error = null;
+		$this->decryption_errors     = array();
 		foreach ( $this->get_encrypted_fields() as $field ) {
 			if ( ! isset( $data[ $field ] ) || ! is_string( $data[ $field ] ) || '' === $data[ $field ] ) {
 				continue;
 			}
 
+			$this->last_decryption_error = null;
 			if ( ! str_starts_with( $data[ $field ], self::ENCRYPTION_PREFIX ) ) {
 				$data[ $field ] = null;
 				$this->record_decryption_error(
 					'datamachine_auth_decrypt_failed',
 					__( 'A stored credential is not encrypted and was withheld. Re-authenticate the affected connection to store it encrypted.', 'data-machine' )
 				);
-				continue;
+			} else {
+				// Fail closed: never hand the stored envelope to a consumer.
+				$data[ $field ] = $this->decrypt_value( $data[ $field ] );
 			}
 
-			$decrypted = $this->decrypt_value( $data[ $field ] );
-			if ( null !== $decrypted ) {
-				$data[ $field ] = $decrypted;
-				continue;
+			if ( null !== $this->last_decryption_error ) {
+				$this->decryption_errors[ $field ] = $this->last_decryption_error;
 			}
-
-			/*
-			 * Fail closed. Returning the envelope here has leaked ciphertext
-			 * to remote services that read it as the secret itself. Null the
-			 * field; the stored envelope stays in storage untouched for recovery.
-			 */
-			$data[ $field ] = null;
-			$this->record_decryption_error(
-				'datamachine_auth_decrypt_failed',
-				__( 'A stored credential could not be decrypted and was withheld. Re-authenticate the affected connection to restore access.', 'data-machine' )
-			);
 		}
+		$this->last_decryption_error = $this->decryption_errors ? reset( $this->decryption_errors ) : null;
 		return $data;
 	}
 
@@ -1382,6 +1463,20 @@ abstract class BaseAuthProvider {
 			return null;
 		}
 
+		$envelope = self::encrypt_with_key( $plaintext, $key );
+		if ( null === $envelope ) {
+			$this->log_encryption_error( 'Encryption failed' );
+		}
+		return $envelope;
+	}
+
+	/**
+	 * Build a fresh fingerprinted envelope for the supplied key.
+	 *
+	 * @param string $plaintext Value to encrypt.
+	 * @param string $key       Binary encryption key.
+	 */
+	private static function encrypt_with_key( string $plaintext, string $key ): ?string {
 		$iv_length = openssl_cipher_iv_length( self::CIPHER_ALGO );
 		$iv        = openssl_random_pseudo_bytes( $iv_length );
 
@@ -1394,12 +1489,11 @@ abstract class BaseAuthProvider {
 		// be decrypted - so it is expressed with empty(), which PHPStan does
 		// not fold for by-reference output.
 		if ( false === $ciphertext || empty( $tag ) ) {
-			$this->log_encryption_error( 'Encryption failed' );
 			return null;
 		}
 
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Encoding binary crypto envelope fields, not obfuscation.
-		return self::ENCRYPTION_PREFIX . base64_encode( $iv ) . ':' . base64_encode( $tag ) . ':' . base64_encode( $ciphertext ) . ':' . $this->key_fingerprint( $key );
+		return self::ENCRYPTION_PREFIX . base64_encode( $iv ) . ':' . base64_encode( $tag ) . ':' . base64_encode( $ciphertext ) . ':' . self::fingerprint_for_key( $key );
 	}
 
 	/**
@@ -1430,6 +1524,14 @@ abstract class BaseAuthProvider {
 		$payload = substr( $envelope, strlen( self::ENCRYPTION_PREFIX ) );
 		$parts   = explode( ':', $payload, 4 );
 
+		if ( 3 === count( $parts ) ) {
+			$this->record_decryption_error(
+				'datamachine_auth_decrypt_failed',
+				__( 'A stored credential uses a legacy envelope and was withheld. Run `wp datamachine migrate run --id=auth.legacy-envelopes` to upgrade it, or re-authenticate if it cannot be recovered.', 'data-machine' )
+			);
+			return null;
+		}
+
 		if ( 4 !== count( $parts ) ) {
 			$this->log_encryption_error( 'Malformed encryption envelope: missing key fingerprint' );
 			$this->record_decryption_error(
@@ -1449,7 +1551,7 @@ abstract class BaseAuthProvider {
 			return null;
 		}
 
-		if ( ! hash_equals( $this->key_fingerprint( $key ), $fingerprint ) ) {
+		if ( ! hash_equals( self::fingerprint_for_key( $key ), $fingerprint ) ) {
 			$this->log_encryption_error( 'Key fingerprint mismatch: credential was encrypted under a different key generation' );
 			$this->record_decryption_error(
 				'datamachine_auth_key_mismatch',
@@ -1460,15 +1562,9 @@ abstract class BaseAuthProvider {
 			return null;
 		}
 
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding binary crypto envelope fields, not obfuscation.
-		$iv = base64_decode( $parts[0], true );
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding binary crypto envelope fields, not obfuscation.
-		$tag = base64_decode( $parts[1], true );
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding binary crypto envelope fields, not obfuscation.
-		$ciphertext = base64_decode( $parts[2], true );
-
-		if ( false === $iv || false === $tag || false === $ciphertext ) {
-			$this->log_encryption_error( 'Malformed encryption envelope: invalid base64' );
+		$decoded = self::decode_envelope_payload( $parts );
+		if ( null === $decoded ) {
+			$this->log_encryption_error( 'Malformed encryption envelope: invalid encoding or field lengths' );
 			$this->record_decryption_error(
 				'datamachine_auth_decrypt_failed',
 				__( 'A stored credential envelope is malformed and cannot be decrypted.', 'data-machine' )
@@ -1476,27 +1572,7 @@ abstract class BaseAuthProvider {
 			return null;
 		}
 
-		$expected_iv_length = openssl_cipher_iv_length( self::CIPHER_ALGO );
-		if ( strlen( $iv ) !== $expected_iv_length ) {
-			$this->log_encryption_error( 'Malformed encryption envelope: invalid IV length' );
-			$this->record_decryption_error(
-				'datamachine_auth_decrypt_failed',
-				__( 'A stored credential envelope is malformed and cannot be decrypted.', 'data-machine' )
-			);
-			return null;
-		}
-
-		if ( strlen( $tag ) !== self::AUTH_TAG_LENGTH ) {
-			$this->log_encryption_error( 'Malformed encryption envelope: invalid authentication tag length' );
-			$this->record_decryption_error(
-				'datamachine_auth_decrypt_failed',
-				__( 'A stored credential envelope is malformed and cannot be decrypted.', 'data-machine' )
-			);
-			return null;
-		}
-
-		$plaintext = openssl_decrypt( $ciphertext, self::CIPHER_ALGO, $key, OPENSSL_RAW_DATA, $iv, $tag );
-
+		$plaintext = openssl_decrypt( $decoded[2], self::CIPHER_ALGO, $key, OPENSSL_RAW_DATA, $decoded[0], $decoded[1] );
 		if ( false === $plaintext ) {
 			$this->log_encryption_error( 'Decryption failed (wrong key or corrupted data)' );
 			$this->record_decryption_error(
@@ -1510,25 +1586,29 @@ abstract class BaseAuthProvider {
 	}
 
 	/**
-	 * Compute the non-reversible fingerprint of an encryption key.
+	 * Decode and validate the AES-GCM fields shared by both envelope formats.
 	 *
-	 * First KEY_FINGERPRINT_LENGTH bytes of sha256(key), hex-encoded. Stored in
-	 * envelopes so a rotated key generation is detectable before decryption.
-	 *
-	 * @since 0.177.0
-	 * @param string $key Binary encryption key.
-	 * @return string Hex key fingerprint.
+	 * @param list<string> $parts Envelope components after the prefix.
+	 * @return array{string, string, string}|null
 	 */
-	private function key_fingerprint( string $key ): string {
-		return self::fingerprint_for_key( $key );
+	private static function decode_envelope_payload( array $parts ): ?array {
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding binary crypto envelope fields, not obfuscation.
+		$iv = base64_decode( $parts[0], true );
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding binary crypto envelope fields, not obfuscation.
+		$tag = base64_decode( $parts[1], true );
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding binary crypto envelope fields, not obfuscation.
+		$ciphertext = base64_decode( $parts[2], true );
+
+		if ( false === $iv || false === $tag || false === $ciphertext ||
+			strlen( $iv ) !== openssl_cipher_iv_length( self::CIPHER_ALGO ) || strlen( $tag ) !== self::AUTH_TAG_LENGTH ) {
+			return null;
+		}
+
+		return array( $iv, $tag, $ciphertext );
 	}
 
 	/**
-	 * Key fingerprint, without needing a provider instance.
-	 *
-	 * The audit in {@see self::audit_stored_credentials()} runs across every
-	 * provider at once and has no instance to ask, so the computation lives
-	 * here and the instance method above delegates to it.
+	 * Compute the non-reversible fingerprint of an encryption key.
 	 *
 	 * @since 0.177.0
 	 * @param string $key Binary encryption key.
@@ -1554,7 +1634,7 @@ abstract class BaseAuthProvider {
 	}
 
 	/**
-	 * Record the first decryption failure from the current decrypt_fields() pass.
+	 * Record the decryption failure for the field currently being read.
 	 *
 	 * @since 0.177.0
 	 * @param string $code Error code.
@@ -1593,7 +1673,15 @@ abstract class BaseAuthProvider {
 			);
 		}
 
-		// Return raw binary (32 bytes) for use as AES-256 key.
+		return self::key_from_salt( $salt );
+	}
+
+	/**
+	 * Derive the 32-byte binary key from the resolved WordPress auth salt.
+	 *
+	 * @param string $salt Resolved WordPress auth salt.
+	 */
+	private static function key_from_salt( string $salt ): string {
 		return hash( 'sha256', $salt . 'datamachine-oauth', true );
 	}
 

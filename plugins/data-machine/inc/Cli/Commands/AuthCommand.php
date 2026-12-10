@@ -17,6 +17,7 @@ use DataMachine\Cli\BaseCommand;
 use DataMachine\Cli\AgentResolver;
 use DataMachine\Abilities\AuthAbilities;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\OAuth\BaseAuthProvider;
 use DataMachine\Core\OAuth\BaseOAuth2Provider;
 use DataMachine\Core\Database\Agents\AgentAccess;
 
@@ -639,8 +640,20 @@ class AuthCommand extends BaseCommand {
 			return;
 		}
 		$authenticated = $auth_status['authenticated'];
+		$auth_error    = $provider instanceof BaseAuthProvider ? $provider->get_last_decryption_error() : null;
 		$configured    = method_exists( $provider, 'is_configured' ) ? $provider->is_configured() : false;
+		$config_error  = $provider instanceof BaseAuthProvider ? $provider->get_last_decryption_error() : null;
 		$is_oauth      = method_exists( $provider, 'get_authorization_url' );
+		$account       = $provider instanceof BaseOAuth2Provider ? $provider->get_account() : array();
+		$account_error = $provider instanceof BaseOAuth2Provider ? $provider->get_last_decryption_error() : null;
+
+		// Each credential read resets the recorded error; capture it before the next read.
+		$decryption_errors = array();
+		foreach ( array( $auth_error, $config_error, $account_error ) as $error ) {
+			if ( null !== $error && ! in_array( $error->get_error_message(), $decryption_errors, true ) ) {
+				$decryption_errors[] = $error->get_error_message();
+			}
+		}
 
 		if ( 'json' === $format ) {
 			$data = array(
@@ -650,10 +663,12 @@ class AuthCommand extends BaseCommand {
 				'authenticated' => $authenticated,
 			);
 
+			if ( ! empty( $decryption_errors ) ) {
+				$data['decryption_errors'] = $decryption_errors;
+			}
+
 			// Include token expiry info for OAuth2 providers.
 			if ( $provider instanceof BaseOAuth2Provider ) {
-				$account = $provider->get_account();
-
 				if ( ! empty( $account['token_expires_at'] ) ) {
 					$expires_at = intval( $account['token_expires_at'] );
 					$remaining  = $expires_at - time();
@@ -687,10 +702,12 @@ class AuthCommand extends BaseCommand {
 		WP_CLI::log( sprintf( 'Configured: %s', $configured ? 'yes' : 'no' ) );
 		WP_CLI::log( sprintf( 'Authenticated: %s', $authenticated ? 'yes' : 'no' ) );
 
+		foreach ( $decryption_errors as $message ) {
+			WP_CLI::warning( $message );
+		}
+
 		// Show token expiry for OAuth2 providers.
 		if ( $provider instanceof BaseOAuth2Provider ) {
-			$account = $provider->get_account();
-
 			if ( ! empty( $account['token_expires_at'] ) ) {
 				$expires_at = intval( $account['token_expires_at'] );
 				$remaining  = $expires_at - time();
@@ -704,7 +721,7 @@ class AuthCommand extends BaseCommand {
 				} else {
 					WP_CLI::log( sprintf( 'Token healthy (%s remaining).', human_time_diff( time(), $expires_at ) ) );
 				}
-			} else {
+			} elseif ( null === $account_error ) {
 				WP_CLI::log( 'Token expiry: N/A (no expiry or not connected)' );
 			}
 		}
@@ -930,8 +947,11 @@ class AuthCommand extends BaseCommand {
 			$required  = ! empty( $field_def['required'] ) ? ' (required)' : '';
 			$value     = $current_config[ $field_name ] ?? '';
 			$is_secret = $this->isSecretField( $field_name, $field_def );
+			$error     = $provider instanceof BaseAuthProvider ? $provider->get_field_decryption_error( $field_name ) : null;
 
-			if ( ! empty( $value ) ) {
+			if ( null !== $error ) {
+				$display_value = $error->get_error_message();
+			} elseif ( ! empty( $value ) ) {
 				$display_value = ( $is_secret && ! $show_secrets )
 					? $this->maskValue( $value )
 					: $value;
