@@ -15,6 +15,7 @@ namespace DataMachine\Abilities\Job;
 use DataMachine\Core\JobStatus;
 use DataMachine\Core\PendingJobRecoveryPolicy;
 use DataMachine\Core\ChildJobRecoveryPolicy;
+use DataMachine\Core\Database\BaseRepository;
 use DataMachine\Core\DirectJobEnqueuer;
 use DataMachine\Core\DirectOperationRecoveryPolicy;
 use DataMachine\Core\EngineData;
@@ -1226,12 +1227,21 @@ class RecoverStuckJobsAbility {
 	private function getExpiredPendingAIDeferrals( ?int $flow_id, ?int $job_id, int $limit ): array {
 		global $wpdb;
 		$table = $wpdb->prefix . 'datamachine_jobs';
+		$state = "JSON_EXTRACT(engine_data, '$.ai_concurrency_throttle.state')";
+		$retry = "JSON_EXTRACT(engine_data, '$.ai_concurrency_throttle.next_retry_at')";
+		// MySQL returns JSON strings; SQLite returns unquoted scalar values.
+		if ( ! BaseRepository::is_sqlite() ) {
+			$state = "JSON_UNQUOTE({$state})";
+			$retry = "JSON_UNQUOTE({$retry})";
+		}
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Both expressions are fixed SQL literals.
 		$where = $wpdb->prepare(
 			"WHERE status = 'pending'
-			 AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.ai_concurrency_throttle.state')), 'deferred') = 'deferred'
-			 AND JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.ai_concurrency_throttle.next_retry_at')) < %s",
+			 AND COALESCE({$state}, 'deferred') = 'deferred'
+			 AND {$retry} < %s",
 			gmdate( 'c' )
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( $flow_id ) {
 			$where .= $wpdb->prepare( ' AND flow_id = %d', $flow_id );
 		}
