@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.236.3] - 2026-12-10
+
+### Fixed
+- migrate legacy credential envelopes
+
 ## [0.236.2] - 2026-12-09
 
 ### Changed
