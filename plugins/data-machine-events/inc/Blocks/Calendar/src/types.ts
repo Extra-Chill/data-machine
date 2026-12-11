@@ -301,8 +301,10 @@ export interface CalendarDataNavigation {
 
 /** Search fallback state and consumer prelude for the current query. */
 export interface CalendarDataSearch {
-	/** True when a zero-result search was answered by fallback terms. */
+	/** True when a zero-result search was answered by a corrected query or fallback terms. */
 	fallback: boolean;
+	/** Host-corrected query whose full search answered the request; empty otherwise. */
+	corrected_query?: string;
 	/** Plain-text notice shown above fallback results; empty otherwise. */
 	notice: string;
 	/** Server-sanitized (wp_kses_post) prelude HTML; empty without a search. */
