@@ -676,6 +676,55 @@ class InstagramCommand {
 	}
 
 	/**
+	 * Configure or inspect Instagram webhook subscriptions.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <action>
+	 * : subscribe or status.
+	 *
+	 * [--flow=<id>]
+	 * : Flow with an enabled Meta webhook trigger (required for subscribe).
+	 *
+	 * [--fields=<fields>]
+	 * : Comma-separated Instagram fields to add (default: comments).
+	 *
+	 * [--replace-callback]
+	 * : Move all existing Instagram fields to this flow if the callback differs.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine-socials instagram webhook subscribe --flow=42 --fields=comments,messages
+	 *     wp datamachine-socials instagram webhook status
+	 */
+	public function webhook( $args, $assoc_args ): void {
+		$action = $args[0] ?? '';
+		$input  = array();
+		if ( 'subscribe' === $action ) {
+			$flow_id = filter_var( $assoc_args['flow'] ?? '', FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+			if ( false === $flow_id ) {
+				WP_CLI::error( 'Provide a positive integer with --flow=<id>.' );
+				return;
+			}
+			$input = array(
+				'flow_id'          => $flow_id,
+				'fields'           => array_map( 'trim', explode( ',', $assoc_args['fields'] ?? 'comments' ) ),
+				'replace_callback' => ! empty( $assoc_args['replace-callback'] ),
+			);
+		} elseif ( 'status' !== $action || $assoc_args ) {
+			WP_CLI::error( 'Use webhook subscribe --flow=<id> or webhook status (no options).' );
+			return;
+		}
+
+		$result = $this->get_named_ability( 'datamachine/instagram-webhook-' . $action )->execute( empty( $input ) ? null : $input );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+		WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+	}
+
+	/**
 	 * Show Instagram authentication status.
 	 *
 	 * ## EXAMPLES
