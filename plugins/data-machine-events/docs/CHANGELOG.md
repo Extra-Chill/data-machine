@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.112.3] - 2026-12-11
+
+### Changed
+- delegate calendar search corrections to hosts
+
 ## [0.112.2] - 2026-12-10
 
 ### Fixed
