@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.236.4] - 2026-12-11
+
+### Changed
+- Report the agent's model with its injectable memory files
+
 ## [0.236.3] - 2026-12-10
 
 ### Fixed
