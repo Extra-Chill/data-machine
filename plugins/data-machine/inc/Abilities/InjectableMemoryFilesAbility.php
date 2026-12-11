@@ -80,7 +80,7 @@ class InjectableMemoryFilesAbility {
 											'agent_slug' => array( 'type' => 'string' ),
 											'agent_name' => array( 'type' => 'string' ),
 											'model'      => array(
-												'type'       => 'object',
+												'type' => 'object',
 												'properties' => array(
 													'provider' => array( 'type' => 'string' ),
 													'model'    => array( 'type' => 'string' ),
