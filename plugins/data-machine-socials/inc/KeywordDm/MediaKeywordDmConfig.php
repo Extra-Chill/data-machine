@@ -17,7 +17,7 @@
  * Config fields (empty keywords/template/public reply fall back to the site
  * defaults at resolve time; an enabled config must end up with keywords and a
  * template from either source — there is no built-in default):
- * - media_id, enabled, destination_url, keywords, template,
+ * - media_id, account (absent = site), enabled, destination_url, keywords, template,
  *   public_reply (null = default), public_reply_text, title, post_id,
  *   permalink, source (`publish` | `manual`), created_at, updated_at.
  *
@@ -52,6 +52,11 @@ final class MediaKeywordDmConfig {
 		return is_array( $stored ) ? $stored : array();
 	}
 
+	/** Configs owned by the selected account. Missing account fields belong to the site. */
+	public static function forAccount( string $account ): array {
+		return array_filter( self::all(), static fn( $config ) => is_array( $config ) && ( $config['account'] ?? '' ) === $account );
+	}
+
 	/**
 	 * Config for one media item, or null when none is stored.
 	 *
@@ -76,7 +81,7 @@ final class MediaKeywordDmConfig {
 	 * @param array  $patch    Config fields.
 	 * @return array|\WP_Error Saved config.
 	 */
-	public static function save( string $media_id, array $patch ): array|\WP_Error {
+	public static function save( string $media_id, array $patch, string $account = '' ): array|\WP_Error {
 		$media_id = self::normalize_media_id( $media_id );
 		if ( '' === $media_id ) {
 			return new \WP_Error( 'invalid_media_id', 'A valid Instagram media_id is required', array( 'status' => 400 ) );
@@ -89,6 +94,13 @@ final class MediaKeywordDmConfig {
 			'enabled'    => false,
 			'created_at' => $now,
 		);
+
+		if ( isset( $all[ $media_id ] ) && ( $current['account'] ?? '' ) !== $account ) {
+			return new \WP_Error( 'media_account_conflict', 'This media already belongs to a different keyword DM account.', array( 'status' => 409 ) );
+		}
+		if ( '' !== $account ) {
+			$current['account'] = $account;
+		}
 
 		foreach ( $patch as $key => $value ) {
 			if ( ! in_array( $key, self::FIELDS, true ) ) {
@@ -127,11 +139,12 @@ final class MediaKeywordDmConfig {
 	 * @param string $media_id Instagram media ID.
 	 * @return array|null Updated config, or null when none was stored.
 	 */
-	public static function disable( string $media_id ): ?array {
-		if ( null === self::get( $media_id ) ) {
+	public static function disable( string $media_id, string $account = '' ): ?array {
+		$config = self::get( $media_id );
+		if ( null === $config || ( $config['account'] ?? '' ) !== $account ) {
 			return null;
 		}
-		$saved = self::save( $media_id, array( 'enabled' => false ) );
+		$saved = self::save( $media_id, array( 'enabled' => false ), $account );
 
 		return is_wp_error( $saved ) ? null : $saved;
 	}

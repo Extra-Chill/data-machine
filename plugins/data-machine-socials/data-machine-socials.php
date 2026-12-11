@@ -80,6 +80,7 @@ function datamachine_socials_bootstrap() {
 	new \DataMachineSocials\Abilities\ScheduledPublishAbility();
 
 	\DataMachineSocials\Bootstrap\PlatformBootstrap::instance()->register();
+	add_action( 'template_redirect', array( \DataMachineSocials\Handlers\Instagram\InstagramAuth::class, 'routeNamedCallback' ), 4 );
 
 	// Register task handlers for DM Task System.
 	// Bluesky app passwords are account credentials: encrypt them at rest.

@@ -13,6 +13,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\PublishAuthorization;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
@@ -100,6 +101,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'         => AccountAccess::SCHEMA,
 							'action'          => array(
 								'type'        => 'string',
 								'enum'        => array( 'list', 'get', 'comments', 'comments_all', 'conversations', 'messages' ),
@@ -150,8 +152,8 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 *
 	 * @return bool
 	 */
-	public function checkPermission(): bool {
-		return PublishAuthorization::can_edit();
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => PublishAuthorization::can_edit() );
 	}
 
 	/**
@@ -164,7 +166,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 		$action = $input['action'] ?? 'list';
 
 		// Get auth provider.
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class, (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $credentials ) ) {
 			return $credentials;
 		}

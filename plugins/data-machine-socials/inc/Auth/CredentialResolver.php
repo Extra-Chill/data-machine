@@ -9,7 +9,7 @@
  * the lookup, authentication, and token rules live in exactly one
  * implementation.
  *
- * Every failure is a `missing_auth` WP_Error with HTTP status 401:
+ * Resolution failures use `missing_auth` (401 for missing credentials, 403 for denied accounts):
  *
  * - "<Label> not authenticated" when the provider is not registered, is not
  *   an instance of the expected class, or (when required) reports
@@ -27,6 +27,8 @@
 namespace DataMachineSocials\Auth;
 
 use DataMachine\Abilities\AuthAbilities;
+use DataMachine\Core\OAuth\BaseAuthProvider;
+use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -55,6 +57,24 @@ final class CredentialResolver {
 		return ( new AuthAbilities() )->getAllProviders();
 	}
 
+	/** List authorized named account references for an exact owner, without exposing credentials. */
+	public static function connectedAccounts( string $platform, string $owner_type, int $owner_id ): array {
+		$provider = self::lookup( $platform, false );
+		if ( ! $provider instanceof BaseAuthProvider || ! method_exists( $provider, 'list_named_accounts' ) ) {
+			return array();
+		}
+		$names = $provider->list_named_accounts( $owner_type, $owner_id );
+		$shown = apply_filters( 'datamachine_socials_connected_account_names', $names, $platform, $owner_type, $owner_id );
+		$refs  = array();
+		foreach ( array_intersect( $names, (array) $shown ) as $name ) {
+			$ref = "$owner_type:$owner_id:$name";
+			if ( true === AccountAccess::authorize( $provider, $platform, $ref, 'list' ) ) {
+				$refs[] = $ref;
+			}
+		}
+		return $refs;
+	}
+
 	/**
 	 * Resolve a platform's auth provider.
 	 *
@@ -69,8 +89,23 @@ final class CredentialResolver {
 	 * @param class-string<T>|null $expected_class        Expected provider class, if any.
 	 * @return ($expected_class is null ? object : T|\WP_Error) The provider, or a missing_auth WP_Error.
 	 */
-	public static function provider( string $platform, string $label, bool $require_authenticated = true, ?string $expected_class = null ): object {
-		return self::check( self::lookup( $platform, false ), $label, $require_authenticated, $expected_class );
+	public static function provider( string $platform, string $label, bool $require_authenticated = true, ?string $expected_class = null, string $account = '', string $context = 'ability' ): object {
+		$provider = self::lookup( $platform, false );
+		if ( '' !== $account ) {
+			if ( ! $provider instanceof InstagramAuth ) {
+				return self::error( $label . ' not authenticated' );
+			}
+			$allowed = AccountAccess::authorize( $provider, $platform, $account, $context );
+			if ( is_wp_error( $allowed ) ) {
+				return $allowed;
+			}
+			$provider = $provider->forAccount( $account );
+			if ( is_wp_error( $provider ) ) {
+				return $provider;
+			}
+		}
+
+		return self::check( $provider, $label, $require_authenticated, $expected_class );
 	}
 
 	/**
@@ -100,8 +135,8 @@ final class CredentialResolver {
 	 * @param class-string<T>|null $expected_class        Expected provider class, if any.
 	 * @return ($expected_class is null ? array{provider: object, token: string}|\WP_Error : array{provider: T, token: string}|\WP_Error)
 	 */
-	public static function token( string $platform, string $label, bool $require_authenticated = true, ?string $expected_class = null ): array|\WP_Error {
-		$provider = self::provider( $platform, $label, false, $expected_class );
+	public static function token( string $platform, string $label, bool $require_authenticated = true, ?string $expected_class = null, string $account = '', string $context = 'ability' ): array|\WP_Error {
+		$provider = self::provider( $platform, $label, false, $expected_class, $account, $context );
 		if ( is_wp_error( $provider ) ) {
 			return $provider;
 		}

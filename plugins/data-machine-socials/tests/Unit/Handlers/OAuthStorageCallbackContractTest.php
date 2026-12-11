@@ -13,7 +13,9 @@
 
 namespace DataMachineSocials\Tests\Unit\Handlers;
 
+use DataMachine\Core\OAuth\BaseOAuth2Provider;
 use DataMachine\Core\OAuth\OAuth2Handler;
+use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use WP_UnitTestCase;
 
 /**
@@ -68,7 +70,35 @@ class OAuthStorageCallbackContractTest extends WP_UnitTestCase {
 	 * @param class-string $auth_class Provider auth class.
 	 */
 	public function test_storage_callback_returns_bool( string $auth_class ): void {
-		$auth    = new $auth_class();
+		$storage_fn = $this->capture_storage_callback( new $auth_class() );
+		$result     = $storage_fn(
+			array(
+				'access_token'      => 'tok',
+				'user_access_token' => 'user_tok',
+				'page_access_token' => 'page_tok',
+				'token_expires_at'  => time() + 3600,
+			)
+		);
+
+		$this->assertIsBool( $result, "{$auth_class} storage callback must return bool for OAuth2Handler::store_callback_account()" );
+		$this->assertTrue( $result );
+	}
+
+	public function test_instagram_storage_callback_saves_site_account_without_verified_state(): void {
+		$storage_fn = $this->capture_storage_callback( new InstagramAuth() );
+		$result     = $storage_fn(
+			array(
+				'access_token'      => 'user_tok',
+				'page_access_token' => 'page_tok',
+				'user_id'           => '12345',
+			)
+		);
+
+		$this->assertTrue( $result );
+		$this->assertSame( '12345', ( new InstagramAuth() )->get_user_id() );
+	}
+
+	private function capture_storage_callback( BaseOAuth2Provider $auth ): callable {
 		$capture = new CapturingOAuth2Handler();
 
 		// Some providers redirect away before the token exchange when app
@@ -85,18 +115,7 @@ class OAuthStorageCallbackContractTest extends WP_UnitTestCase {
 
 		$auth->handle_oauth_callback();
 
-		$this->assertIsCallable( $capture->storage_fn, "{$auth_class} must pass a storage callback" );
-
-		$result = ( $capture->storage_fn )(
-			array(
-				'access_token'      => 'tok',
-				'user_access_token' => 'user_tok',
-				'page_access_token' => 'page_tok',
-				'token_expires_at'  => time() + 3600,
-			)
-		);
-
-		$this->assertIsBool( $result, "{$auth_class} storage callback must return bool for OAuth2Handler::store_callback_account()" );
-		$this->assertTrue( $result );
+		$this->assertIsCallable( $capture->storage_fn, get_class( $auth ) . ' must pass a storage callback' );
+		return $capture->storage_fn;
 	}
 }

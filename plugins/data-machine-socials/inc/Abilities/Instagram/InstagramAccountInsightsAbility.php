@@ -13,6 +13,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
@@ -44,7 +45,8 @@ class InstagramAccountInsightsAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
-							'days' => array(
+							'account' => AccountAccess::SCHEMA,
+							'days'    => array(
 								'type'        => 'integer',
 								'minimum'     => 1,
 								'maximum'     => self::MAX_DAYS,
@@ -69,8 +71,8 @@ class InstagramAccountInsightsAbility extends AbstractSocialAbility {
 		};
 	}
 
-	public function checkPermission(): bool {
-		return \DataMachineSocials\PublishAuthorization::can_edit();
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => \DataMachineSocials\PublishAuthorization::can_edit() );
 	}
 
 	public function execute( array $input ): array|\WP_Error {
@@ -79,7 +81,7 @@ class InstagramAccountInsightsAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'invalid_param', sprintf( 'days must be between 1 and %d.', self::MAX_DAYS ), array( 'status' => 400 ) );
 		}
 
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class, (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $credentials ) ) {
 			return $credentials;
 		}

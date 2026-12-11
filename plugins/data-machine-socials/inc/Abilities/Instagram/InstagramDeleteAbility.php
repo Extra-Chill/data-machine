@@ -12,6 +12,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
@@ -44,6 +45,7 @@ class InstagramDeleteAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'  => AccountAccess::SCHEMA,
 							'media_id' => array(
 								'type'        => 'string',
 								'description' => __( 'Instagram media ID to delete', 'data-machine-socials' ),
@@ -67,12 +69,12 @@ class InstagramDeleteAbility extends AbstractSocialAbility {
 		};
 	}
 
-	public function checkPermission(): bool {
-		return PublishAuthorization::can_publish();
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => PublishAuthorization::can_publish() );
 	}
 
 	public function execute( array $input ): array|\WP_Error {
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class, (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $credentials ) ) {
 			return $credentials;
 		}

@@ -15,6 +15,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\PublishAuthorization;
@@ -52,6 +53,7 @@ class InstagramMessageSendAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'        => AccountAccess::SCHEMA,
 							'recipient_id'   => array(
 								'type'        => 'string',
 								'description' => __( 'Instagram-scoped user ID (IGSID) of the message recipient', 'data-machine-socials' ),
@@ -86,12 +88,12 @@ class InstagramMessageSendAbility extends AbstractSocialAbility {
 		};
 	}
 
-	public function checkPermission(): bool {
-		return PublishAuthorization::can_publish();
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => PublishAuthorization::can_publish() );
 	}
 
 	public function execute( array $input ): array|\WP_Error {
-		$auth = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$auth = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class, (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $auth ) ) {
 			return $auth;
 		}

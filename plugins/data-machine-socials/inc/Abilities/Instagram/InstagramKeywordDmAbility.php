@@ -30,6 +30,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
@@ -81,6 +82,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'       => AccountAccess::SCHEMA,
 							'comment_id'    => array( 'type' => 'string' ),
 							'media_id'      => array( 'type' => 'string' ),
 							'text'          => array( 'type' => 'string' ),
@@ -116,6 +118,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'     => AccountAccess::SCHEMA,
 							'media_limit' => array(
 								'type'        => 'integer',
 								'description' => __( 'Number of recent media items to scan (default from settings)', 'data-machine-socials' ),
@@ -146,6 +149,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'  => AccountAccess::SCHEMA,
 							'action'   => array(
 								'type'    => 'string',
 								'enum'    => array( 'get', 'update' ),
@@ -163,15 +167,15 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 					),
 					'output_schema'       => $result_schema,
 					'execute_callback'    => array( $this, 'settings' ),
-					'permission_callback' => array( $this, 'checkPermission' ),
+					'permission_callback' => array( PublishAuthorization::class, 'can_publish' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
 		};
 	}
 
-	public function checkPermission(): bool {
-		return PublishAuthorization::can_publish();
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => PublishAuthorization::can_publish() );
 	}
 
 	/**
@@ -181,6 +185,29 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	 * @return array|\WP_Error
 	 */
 	public function execute( array $input ): array|\WP_Error {
+		$account = (string) ( $input['account'] ?? '' );
+		$auth    = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class, $account );
+		return is_wp_error( $auth ) ? $auth : $this->process( $input, $account, $auth );
+	}
+
+	/** Process a signed webhook event in the slot that owns its campaign. */
+	public function processWebhookComment( array $input ): array|\WP_Error {
+		$site = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class );
+		if ( is_wp_error( $site ) ) {
+			return $site;
+		}
+		$account  = (string) ( MediaKeywordDmConfig::get( (string) $input['media_id'] )['account'] ?? '' );
+		$entry_id = (string) ( $input['entry_id'] ?? '' );
+		if ( '' !== $account && '' !== $entry_id && $entry_id !== $site->get_user_id() ) {
+			$auth = $site->forAccount( $account );
+			if ( ! is_wp_error( $auth ) && $entry_id === $auth->get_user_id() ) {
+				return $this->process( $input, $account, $auth );
+			}
+		}
+		return $this->process( $input, '', $site );
+	}
+
+	private function process( array $input, string $account, InstagramAuth $auth ): array|\WP_Error {
 		$comment = array(
 			'comment_id'    => sanitize_text_field( (string) ( $input['comment_id'] ?? '' ) ),
 			'media_id'      => sanitize_text_field( (string) ( $input['media_id'] ?? '' ) ),
@@ -198,16 +225,11 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'missing_param', 'media_id is required', array( 'status' => 400 ) );
 		}
 
-		$auth = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $auth ) ) {
-			return $auth;
-		}
-
 		if ( self::isOwnAccount( $comment, (array) $auth->get_account_details() ) ) {
 			return $this->skip( $comment, self::SKIP_OWN_ACCOUNT );
 		}
 
-		$destination = DestinationResolver::resolve( $comment['media_id'], self::PLATFORM );
+		$destination = DestinationResolver::resolve( $comment['media_id'], self::PLATFORM, $account );
 		if ( null === $destination ) {
 			return $this->skip( $comment, self::SKIP_UNMAPPED_MEDIA );
 		}
@@ -256,7 +278,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 		$message       = KeywordDmSettings::render( $settings['template'], $destination['url'], $destination['title'] );
 
 		if ( $dry_run ) {
-			if ( null !== KeywordDmStore::find( self::PLATFORM, $comment['media_id'], $commenter_key ) ) {
+			if ( null !== KeywordDmStore::find( self::PLATFORM, $comment['media_id'], $commenter_key, $account ) ) {
 				return $this->skip( $comment, self::SKIP_DUPLICATE, array( 'post_id' => $post_id ) );
 			}
 
@@ -270,20 +292,21 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 			);
 		}
 
-		if ( ! KeywordDmStore::claim( self::PLATFORM, $comment['media_id'], $commenter_key, $comment['comment_id'], $post_id ) ) {
+		if ( ! KeywordDmStore::claim( self::PLATFORM, $comment['media_id'], $commenter_key, $comment['comment_id'], $post_id, $account ) ) {
 			return $this->skip( $comment, self::SKIP_DUPLICATE, array( 'post_id' => $post_id ) );
 		}
 
-		$sent = ( new InstagramPrivateReplyAbility() )->execute(
+		$sent = ( new InstagramPrivateReplyAbility() )->executeWithProvider(
 			array(
 				'comment_id'        => $comment['comment_id'],
 				'message'           => $message,
 				'comment_timestamp' => $comment_time,
-			)
+			),
+			$auth
 		);
 
 		if ( is_wp_error( $sent ) ) {
-			KeywordDmStore::release( self::PLATFORM, $comment['media_id'], $commenter_key );
+			KeywordDmStore::release( self::PLATFORM, $comment['media_id'], $commenter_key, $account );
 			$this->log(
 				'error',
 				'Instagram keyword DM: private reply failed',
@@ -294,15 +317,17 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 		}
 
 		$message_id = (string) ( $sent['data']['message_id'] ?? '' );
-		KeywordDmStore::markSent( self::PLATFORM, $comment['media_id'], $commenter_key, $message_id );
+		KeywordDmStore::markSent( self::PLATFORM, $comment['media_id'], $commenter_key, $message_id, $account );
 
 		$public_reply = null;
 		if ( ! empty( $settings['public_reply'] ) && '' !== $settings['public_reply_text'] ) {
-			$reply        = ( new InstagramCommentReplyAbility() )->execute(
+			$token        = $auth->get_valid_access_token();
+			$reply        = empty( $token ) ? new \WP_Error( 'missing_auth', 'Instagram access token is missing or expired.' ) : ( new InstagramCommentReplyAbility() )->executeWithToken(
 				array(
 					'comment_id' => $comment['comment_id'],
 					'message'    => $settings['public_reply_text'],
-				)
+				),
+				$token
 			);
 			$public_reply = is_wp_error( $reply )
 				? array(
@@ -338,13 +363,39 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	 * @return array|\WP_Error
 	 */
 	public function poll( array $input = array() ): array|\WP_Error {
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$account     = (string) ( $input['account'] ?? '' );
+		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class, $account );
 		if ( is_wp_error( $credentials ) ) {
 			return $credentials;
 		}
 
-		$token    = $credentials['token'];
-		$auth     = $credentials['provider'];
+		return $this->pollAccount( $input, $account, $credentials['provider'], $credentials['token'] );
+	}
+
+	/** Cron may bind a named account only if that slot owns enabled media. */
+	public function pollConfiguredAccount( string $account ): array|\WP_Error {
+		if ( '' === $account ) {
+			return $this->poll();
+		}
+		if ( ! array_filter( MediaKeywordDmConfig::forAccount( $account ), static fn( $config ) => ! empty( $config['enabled'] ) ) ) {
+			return AccountAccess::denied();
+		}
+		$site = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class );
+		if ( is_wp_error( $site ) ) {
+			return $site;
+		}
+		$auth = $site->forAccount( $account );
+		if ( is_wp_error( $auth ) ) {
+			return $auth;
+		}
+		$token = $auth->get_valid_access_token();
+		if ( empty( $token ) ) {
+			return new \WP_Error( 'missing_auth', 'Instagram access token is missing or expired.', array( 'status' => 401 ) );
+		}
+		return $this->pollAccount( array(), $account, $auth, $token );
+	}
+
+	private function pollAccount( array $input, string $account, InstagramAuth $auth, string $token ): array|\WP_Error {
 		$settings = KeywordDmSettings::get_defaults();
 		$dry_run  = ! empty( $input['dry_run'] );
 		$cutoff   = time() - InstagramPrivateReplyAbility::REPLY_WINDOW_SECONDS;
@@ -354,36 +405,38 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 			$media_ids[] = sanitize_text_field( (string) $input['media_id'] );
 		} else {
 			// Explicitly enabled media first: they may be older than the recent-media page.
-			foreach ( MediaKeywordDmConfig::all() as $media_id => $config ) {
+			foreach ( MediaKeywordDmConfig::forAccount( $account ) as $media_id => $config ) {
 				if ( ! empty( $config['enabled'] ) ) {
 					$media_ids[] = (string) $media_id;
 				}
 			}
 
-			$limit = ! empty( $input['media_limit'] ) ? min( 50, max( 1, absint( $input['media_limit'] ) ) ) : (int) $settings['poll_media_limit'];
-			$media = $this->graphGet(
-				'/' . rawurlencode( (string) $auth->get_user_id() ) . '/media',
-				array(
-					'fields' => 'id,timestamp,comments_count',
-					'limit'  => $limit,
-				),
-				$token
-			);
-			if ( is_wp_error( $media ) ) {
-				return $media;
-			}
-			foreach ( (array) ( $media['data'] ?? array() ) as $item ) {
-				/*
-				 * The window is per comment, not per media: an old post can have a
-				 * fresh comment, so media age is never a reason to skip. Only media
-				 * without comments or without an enabled keyword-DM config is skipped.
-				 */
-				if ( empty( $item['id'] ) || (int) ( $item['comments_count'] ?? 1 ) <= 0 ) {
-					continue;
+			if ( '' === $account ) {
+				$limit = ! empty( $input['media_limit'] ) ? min( 50, max( 1, absint( $input['media_limit'] ) ) ) : (int) $settings['poll_media_limit'];
+				$media = $this->graphGet(
+					'/' . rawurlencode( (string) $auth->get_user_id() ) . '/media',
+					array(
+						'fields' => 'id,timestamp,comments_count',
+						'limit'  => $limit,
+					),
+					$token
+				);
+				if ( is_wp_error( $media ) ) {
+					return $media;
 				}
-				$destination = DestinationResolver::resolve( (string) $item['id'], self::PLATFORM );
-				if ( null !== $destination && ! empty( $destination['settings']['enabled'] ) ) {
-					$media_ids[] = (string) $item['id'];
+				foreach ( (array) ( $media['data'] ?? array() ) as $item ) {
+					/*
+					 * The window is per comment, not per media: an old post can have a
+					 * fresh comment, so media age is never a reason to skip. Only media
+					 * without comments or without an enabled keyword-DM config is skipped.
+					 */
+					if ( empty( $item['id'] ) || (int) ( $item['comments_count'] ?? 1 ) <= 0 ) {
+						continue;
+					}
+					$destination = DestinationResolver::resolve( (string) $item['id'], self::PLATFORM );
+					if ( null !== $destination && ! empty( $destination['settings']['enabled'] ) ) {
+						$media_ids[] = (string) $item['id'];
+					}
 				}
 			}
 			$media_ids = array_values( array_unique( $media_ids ) );
@@ -424,7 +477,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 				}
 				++$summary['comments_scanned'];
 
-				$result = $this->execute(
+				$result = $this->process(
 					array(
 						'comment_id'    => (string) ( $comment['id'] ?? '' ),
 						'media_id'      => $media_id,
@@ -433,7 +486,9 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 						'from_username' => (string) ( $comment['from']['username'] ?? ( $comment['username'] ?? '' ) ),
 						'timestamp'     => $comment['timestamp'] ?? null,
 						'dry_run'       => $dry_run,
-					)
+					),
+					$account,
+					$auth
 				);
 
 				if ( is_wp_error( $result ) ) {
@@ -470,6 +525,9 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	 * @return array|\WP_Error
 	 */
 	public function settings( array $input = array() ): array|\WP_Error {
+		if ( '' !== (string) ( $input['account'] ?? '' ) ) {
+			return new \WP_Error( 'invalid_param', 'Defaults and post overrides are site settings. Use media campaign commands for named accounts.', array( 'status' => 400 ) );
+		}
 		$action  = (string) ( $input['action'] ?? 'get' );
 		$post_id = absint( $input['post_id'] ?? 0 );
 		$patch   = is_array( $input['settings'] ?? null ) ? $input['settings'] : array();
@@ -485,6 +543,10 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 			if ( $post_id ) {
 				$overrides = array_merge( KeywordDmSettings::get_post_overrides( $post_id ), $patch );
 				if ( ! empty( $overrides['enabled'] ) && filter_var( $overrides['enabled'], FILTER_VALIDATE_BOOLEAN ) ) {
+					$allowed = AccountAccess::canEnableKeywordDm( '', '' );
+					if ( is_wp_error( $allowed ) ) {
+						return $allowed;
+					}
 					$missing = KeywordDmSettings::missing_requirements( $overrides['keywords'] ?? null, $overrides['template'] ?? null );
 					if ( ! empty( $missing ) ) {
 						return KeywordDmSettings::missing_requirements_error( $missing );

@@ -39,7 +39,7 @@ final class MetaCommentsWebhookPayload {
 	 * Normalize every `comments` change into keyword-DM process input.
 	 *
 	 * @param mixed $payload Decoded webhook body.
-	 * @return array<int, array{comment_id: string, media_id: string, text: string, from_id: string, from_username: string, timestamp: int|string|null}>
+	 * @return array<int, array{entry_id: string, comment_id: string, media_id: string, text: string, from_id: string, from_username: string, timestamp: int|string|null}>
 	 */
 	public static function extract( $payload ): array {
 		if ( ! is_array( $payload ) || ! is_array( $payload['entry'] ?? null ) ) {
@@ -70,6 +70,7 @@ final class MetaCommentsWebhookPayload {
 				$comment_time = $value['timestamp'] ?? ( $value['created_time'] ?? null );
 
 				$comments[] = array(
+					'entry_id'      => (string) ( $entry['id'] ?? '' ),
 					'comment_id'    => $comment_id,
 					'media_id'      => $media_id,
 					'text'          => (string) ( $value['text'] ?? '' ),

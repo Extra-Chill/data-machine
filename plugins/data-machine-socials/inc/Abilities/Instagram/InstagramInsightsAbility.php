@@ -9,6 +9,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
@@ -36,6 +37,7 @@ class InstagramInsightsAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'  => AccountAccess::SCHEMA,
 							'media_id' => array(
 								'type'        => 'string',
 								'description' => __( 'Instagram media ID.', 'data-machine-socials' ),
@@ -59,8 +61,8 @@ class InstagramInsightsAbility extends AbstractSocialAbility {
 		};
 	}
 
-	public function checkPermission(): bool {
-		return \DataMachineSocials\PublishAuthorization::can_edit();
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => \DataMachineSocials\PublishAuthorization::can_edit() );
 	}
 
 	public function execute( array $input ): array|\WP_Error {
@@ -68,7 +70,7 @@ class InstagramInsightsAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'missing_param', 'media_id is required', array( 'status' => 400 ) );
 		}
 
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class, (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $credentials ) ) {
 			return $credentials;
 		}

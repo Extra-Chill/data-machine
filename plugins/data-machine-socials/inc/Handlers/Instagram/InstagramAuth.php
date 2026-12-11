@@ -13,6 +13,7 @@
 namespace DataMachineSocials\Handlers\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -34,6 +35,86 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 * @since 0.21.1
 	 */
 	const PAGE_SUBSCRIBED_FIELDS = array( 'messages', 'messaging_postbacks', 'messaging_seen', 'message_reactions' );
+
+	private array $named_slot = array();
+
+	/** Bind an exact slot. Authorize request input before binding. */
+	public function forAccount( string $ref ): self|\WP_Error {
+		$slot = '' === $ref ? array() : AccountAccess::parse( $ref );
+		if ( null === $slot || ( $slot && false === $this->named_account_scope( $slot[1], $slot[2] ) ) ) {
+			return AccountAccess::denied();
+		}
+		$bound             = clone $this;
+		$bound->named_slot = $slot;
+		return $bound;
+	}
+
+	public function get_account(): array {
+		return $this->named_slot ? ( $this->get_named_account( ...$this->named_slot ) ?? array() ) : parent::get_account();
+	}
+
+	public function save_account( array $data ): bool {
+		if ( ! $this->named_slot ) {
+			return parent::save_account( $data );
+		}
+		list( $name, $type, $id ) = $this->named_slot;
+		return $this->save_named_account( $name, $data, $type, $id );
+	}
+
+	public function clear_account(): bool {
+		return $this->named_slot ? $this->delete_named_account( ...$this->named_slot ) : parent::clear_account();
+	}
+
+	/** Start a named connection, binding the slot and acting user to OAuth state. */
+	public function connectAccount( string $ref, string $instagram_user_id = '' ): string|\WP_Error {
+		if ( '' !== $instagram_user_id && ! ctype_digit( $instagram_user_id ) ) {
+			return new \WP_Error( 'invalid_param', 'Instagram user ID must be numeric.', array( 'status' => 400 ) );
+		}
+		$target = $this->authorizeConnection( $ref );
+		if ( is_wp_error( $target ) ) {
+			return $target;
+		}
+		return $this->authorizationUrl(
+			array(
+				'socials_account'   => $ref,
+				'socials_user_id'   => get_current_user_id(),
+				'instagram_user_id' => $target->get_user_id() ?? $instagram_user_id,
+			)
+		);
+	}
+
+	private function authorizeConnection( string $ref ): self|\WP_Error {
+		if ( ! get_current_user_id() ) {
+			return AccountAccess::denied();
+		}
+		$allowed = AccountAccess::authorize( $this, 'instagram', $ref, 'connect' );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+		$target  = $this->forAccount( $ref );
+		$allowed = is_wp_error( $target ) ? $target : AccountAccess::canAdd( 'instagram', $ref );
+		return is_wp_error( $allowed ) ? $allowed : $target;
+	}
+
+	/** Route verified named state only; leave legacy site callbacks to core. */
+	public static function routeNamedCallback(): void {
+		if ( 'instagram' !== get_query_var( 'datamachine_oauth_provider' ) ) {
+			return;
+		}
+		$auth = new self();
+		if ( empty( $auth->callbackState()['socials_account'] ) ) {
+			return;
+		}
+		$auth->handle_oauth_callback();
+		exit;
+	}
+
+	private function callbackState(): array {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Verified against the OAuth state transient.
+		$state   = isset( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : '';
+		$payload = $this->oauth2->peek_state( 'instagram', $state );
+		return is_array( $payload ) ? $payload : array();
+	}
 
 	public function __construct() {
 		parent::__construct( 'instagram' );
@@ -212,6 +293,10 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 * @return bool True if an event was scheduled, false otherwise.
 	 */
 	public function schedule_proactive_refresh(): bool {
+		// Named slots refresh on demand without changing the site cron chain.
+		if ( $this->named_slot ) {
+			return false;
+		}
 		$account = $this->get_account();
 		if ( is_array( $account ) && ! empty( $account['page_access_token'] ) ) {
 			wp_clear_scheduled_hook( $this->get_cron_hook_name() );
@@ -394,7 +479,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 		if ( empty( $account ) || ! is_array( $account ) || empty( $account['user_id'] ) ) {
 			return null;
 		}
-		return $account['user_id'];
+		return (string) $account['user_id'];
 	}
 
 	/*
@@ -408,7 +493,11 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 * @return string Authorization URL
 	 */
 	public function get_authorization_url(): string {
-		$state = $this->oauth2->create_state( 'instagram' );
+		return $this->authorizationUrl( array() );
+	}
+
+	private function authorizationUrl( array $payload ): string {
+		$state = $this->oauth2->create_state( 'instagram', $payload );
 
 		$config = $this->get_config();
 		$params = array(
@@ -427,8 +516,20 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 * Handle OAuth callback from Instagram
 	 */
 	public function handle_oauth_callback() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth state parameter provides CSRF protection via OAuth2Handler
-		$config = $this->get_config();
+		$payload = $this->callbackState();
+		$ref     = (string) ( $payload['socials_account'] ?? '' );
+		$target  = $this;
+		if ( '' !== $ref ) {
+			$target = get_current_user_id() === ( $payload['socials_user_id'] ?? 0 )
+				? $this->authorizeConnection( $ref )
+				: AccountAccess::denied();
+			if ( is_wp_error( $target ) ) {
+				wp_die( esc_html( $target->get_error_message() ), '', array( 'response' => 403 ) );
+				return;
+			}
+		}
+		$instagram_user_id = (string) ( $payload['instagram_user_id'] ?? '' );
+		$config            = $this->get_config();
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth state parameter provides CSRF protection via OAuth2Handler
 		$code = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : '';
 
@@ -442,7 +543,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 				'redirect_uri'  => $this->get_callback_url(),
 				'code'          => $code,
 			),
-			function ( $short_lived_token_data ) use ( $config ) {
+			function ( $short_lived_token_data ) use ( $config, $instagram_user_id ) {
 				$access_token = $short_lived_token_data['access_token'];
 
 				/*
@@ -459,7 +560,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 				$page_access_token = '';
 				$user_id           = $short_lived_token_data['user_id'] ?? null;
 				if ( empty( $user_id ) ) {
-					$resolved = $this->resolve_instagram_account_from_facebook_token( $access_token );
+					$resolved = $this->resolve_instagram_account_from_facebook_token( $access_token, $instagram_user_id );
 					if ( is_wp_error( $resolved ) ) {
 						return new \WP_Error( 'instagram_missing_user_id', $resolved->get_error_message() );
 					}
@@ -469,8 +570,8 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 					$page_access_token = $resolved['page_access_token'] ?? '';
 				}
 
-				if ( empty( $user_id ) ) {
-					return new \WP_Error( 'instagram_missing_user_id', 'Could not determine Instagram user ID.' );
+				if ( empty( $user_id ) || ( '' !== $instagram_user_id && $instagram_user_id !== (string) $user_id ) ) {
+					return new \WP_Error( 'instagram_missing_user_id', 'Could not determine the requested Instagram user ID.' );
 				}
 
 				/*
@@ -534,9 +635,16 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 				return $long_lived;
 			},
 			null, // No token transform needed after exchange
-			function ( $account_data ) {
-				$saved = $this->save_account( $account_data );
-				$this->schedule_proactive_refresh();
+			function ( array $account_data, array $verified = array() ) use ( $target, $ref ) {
+				if ( ( $verified['socials_account'] ?? '' ) !== $ref ) {
+					return false;
+				}
+				$existing_id = '' !== $ref ? $target->get_user_id() : null;
+				if ( null !== $existing_id && $existing_id !== (string) $account_data['user_id'] ) {
+					return false;
+				}
+				$saved = $target->save_account( $account_data );
+				$target->schedule_proactive_refresh();
 				return $saved;
 			}
 		);
@@ -553,7 +661,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 * @param string $access_token Facebook User Access Token.
 	 * @return array{id: string, username: string, page_id: string, page_access_token: string}|\WP_Error Account data or error.
 	 */
-	private function resolve_instagram_account_from_facebook_token( string $access_token ): array|\WP_Error {
+	private function resolve_instagram_account_from_facebook_token( string $access_token, string $instagram_user_id ): array|\WP_Error {
 		$url = self::FB_API_URL . '/me/accounts?fields=access_token,id,instagram_business_account{id,username}&access_token=' . $access_token;
 
 		$result = HttpClient::get( $url, array( 'context' => 'Instagram OAuth - Resolve IG Account' ) );
@@ -576,7 +684,8 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 		}
 
 		foreach ( $data['data'] as $page ) {
-			if ( ! empty( $page['instagram_business_account']['id'] ) ) {
+			$id = (string) ( $page['instagram_business_account']['id'] ?? '' );
+			if ( '' !== $id && ( '' === $instagram_user_id || $instagram_user_id === $id ) ) {
 				return array(
 					'id'                => (string) $page['instagram_business_account']['id'],
 					'username'          => (string) ( $page['instagram_business_account']['username'] ?? '' ),

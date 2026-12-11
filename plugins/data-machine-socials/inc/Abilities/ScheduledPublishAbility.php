@@ -21,6 +21,7 @@
 
 namespace DataMachineSocials\Abilities;
 
+use DataMachineSocials\Auth\CredentialResolver;
 use DataMachineSocials\PublishAuthorization;
 
 defined( 'ABSPATH' ) || exit;
@@ -195,6 +196,16 @@ class ScheduledPublishAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'missing_param', 'payload is required', array( 'status' => 400 ) );
 		}
 
+		if ( 'instagram' === $platform && ! empty( $payload['account'] ) ) {
+			$account = CredentialResolver::provider( 'instagram', 'Instagram', false, account: (string) $payload['account'], context: 'schedule' );
+			if ( is_wp_error( $account ) ) {
+				return $account;
+			}
+			if ( ! get_current_user_id() ) {
+				return new \WP_Error( 'missing_auth', 'Named Instagram schedules require a WordPress user.', array( 'status' => 403 ) );
+			}
+		}
+
 		$timestamp = self::parse_publish_at( $input['publish_at'] ?? null );
 		if ( is_wp_error( $timestamp ) ) {
 			return $timestamp;
@@ -322,7 +333,18 @@ class ScheduledPublishAbility extends AbstractSocialAbility {
 			throw new \RuntimeException( esc_html( sprintf( 'Publish ability for "%s" is not registered', $job['platform'] ) ) );
 		}
 
-		$result = $ability->execute( $job['payload'] );
+		if ( 'instagram' === $job['platform'] && ! empty( $job['payload']['account'] ) ) {
+			// Re-check the original actor's current access; cron itself grants no access.
+			$user_id = get_current_user_id();
+			wp_set_current_user( (int) ( $job['scheduled_by'] ?? 0 ) );
+			try {
+				$result = $ability->execute( $job['payload'] );
+			} finally {
+				wp_set_current_user( $user_id );
+			}
+		} else {
+			$result = $ability->execute( $job['payload'] );
+		}
 
 		if ( ! is_wp_error( $result ) && is_array( $result ) && ! empty( $result['success'] ) ) {
 			$message = sprintf(

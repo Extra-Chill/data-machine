@@ -48,9 +48,12 @@ class InstagramCommand {
 	 *
 	 * [--limit=<n>]
 	 * : Maximum posts (default 10).
+	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
 	 */
 	public function account( $args, $assoc_args ) {
-		$result = ( new \DataMachineSocials\Abilities\Instagram\FetchInstagramAccountAbility() )->execute( array(
+		$result = ( new \DataMachineSocials\Abilities\Instagram\FetchInstagramAccountAbility() )->execute( self::accountInput( $assoc_args ) + array(
 			'username'  => $args[0] ?? '',
 			'max_items' => (int) ( $assoc_args['limit'] ?? 10 ),
 		) );
@@ -93,6 +96,9 @@ class InstagramCommand {
 	 *   - json
 	 * ---
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram posts
@@ -102,7 +108,7 @@ class InstagramCommand {
 	public function posts( $args, $assoc_args ) {
 		$ability = $this->get_ability();
 
-		$result = $ability->execute( array(
+		$result = $ability->execute( self::accountInput( $assoc_args ) + array(
 			'action' => 'list',
 			'limit'  => absint( $assoc_args['limit'] ?? 25 ),
 			'after'  => $assoc_args['after'] ?? '',
@@ -178,6 +184,9 @@ class InstagramCommand {
 	 *   - json
 	 * ---
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram post 17891234567890
@@ -187,7 +196,7 @@ class InstagramCommand {
 		$media_id = $args[0];
 		$ability  = $this->get_ability();
 
-		$result = $ability->execute( array(
+		$result = $ability->execute( self::accountInput( $assoc_args ) + array(
 			'action'   => 'get',
 			'media_id' => $media_id,
 		) );
@@ -224,6 +233,9 @@ class InstagramCommand {
 	 * <media_id> : The Instagram media ID.
 	 * [--format=<format>] : Output format (table or json).
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *     wp datamachine-socials instagram insights 17891234567890
 	 */
@@ -236,7 +248,7 @@ class InstagramCommand {
 		if ( ! $ability ) {
 			WP_CLI::error( 'datamachine/instagram-insights ability not registered.' );
 		}
-		$result = $ability->execute( array( 'media_id' => $media_id ) );
+		$result = $ability->execute( self::accountInput( $assoc_args ) + array( 'media_id' => $media_id ) );
 		$result = $this->require_success( $result );
 		$data   = $result['data'];
 		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
@@ -257,6 +269,9 @@ class InstagramCommand {
 	 * [--days=<days>] : Window length in days, ending now (1-30). Default 28.
 	 * [--format=<format>] : Output format (table or json).
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *     wp datamachine-socials instagram account_insights
 	 *     wp datamachine-socials instagram account_insights --days=7 --format=json
@@ -266,7 +281,7 @@ class InstagramCommand {
 		if ( ! $ability ) {
 			WP_CLI::error( 'datamachine/instagram-account-insights ability not registered.' );
 		}
-		$result = $ability->execute( array( 'days' => (int) ( $assoc_args['days'] ?? 28 ) ) );
+		$result = $ability->execute( self::accountInput( $assoc_args ) + array( 'days' => (int) ( $assoc_args['days'] ?? 28 ) ) );
 		$result = $this->require_success( $result );
 		$data   = $result['data'];
 		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
@@ -303,6 +318,9 @@ class InstagramCommand {
 	 *   - json
 	 * ---
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram comments 17891234567890
@@ -312,7 +330,7 @@ class InstagramCommand {
 		$media_id = $args[0];
 		$ability  = $this->get_ability();
 
-		$result = $ability->execute( array(
+		$result = $ability->execute( self::accountInput( $assoc_args ) + array(
 			'action'   => 'comments',
 			'media_id' => $media_id,
 			'limit'    => absint( $assoc_args['limit'] ?? 25 ),
@@ -358,11 +376,14 @@ class InstagramCommand {
 	 * <message>
 	 * : The reply text.
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram reply-comment 1789000000000 "Thanks for listening!"
 	 */
-	public function reply_comment( $args) {
+	public function reply_comment( $args, $assoc_args = array() ) {
 		$comment_id = $args[0] ?? '';
 		$message    = $args[1] ?? '';
 		$ability    = $this->get_comment_reply_ability();
@@ -376,7 +397,7 @@ class InstagramCommand {
 		}
 
 		$result = $ability->execute(
-			array(
+			self::accountInput( $assoc_args ) + array(
 				'comment_id' => $comment_id,
 				'message'    => $message,
 			)
@@ -405,12 +426,15 @@ class InstagramCommand {
 	 * [--comment-timestamp=<timestamp>]
 	 * : Comment time (ISO 8601 or Unix seconds). Looked up from Graph when omitted.
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram private-reply 1789000000000 "Here is the link: https://example.com/post"
 	 */
 	public function private_reply( $args, $assoc_args ) {
-		$input = array(
+		$input = self::accountInput( $assoc_args ) + array(
 			'comment_id' => $args[0] ?? '',
 			'message'    => $args[1] ?? '',
 		);
@@ -512,6 +536,9 @@ class InstagramCommand {
 	 *   - json
 	 * ---
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram keyword-dm enable --media-id=18125124394961514 --url=https://example.com/story --keyword=GUIDE --template="Here is the guide: {url}"
@@ -566,16 +593,16 @@ class InstagramCommand {
 						$input['post_id'] = absint( $assoc_args['post-id'] );
 					}
 				}
-				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-' . $action )->execute( $input );
+				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-' . $action )->execute( self::accountInput( $assoc_args ) + $input );
 				break;
 			case 'list':
 				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-list' )->execute(
-					array( 'enabled_only' => ! empty( $assoc_args['enabled-only'] ) )
+					self::accountInput( $assoc_args ) + array( 'enabled_only' => ! empty( $assoc_args['enabled-only'] ) )
 				);
 				break;
 			case 'process':
 				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-process' )->execute(
-					array(
+					self::accountInput( $assoc_args ) + array(
 						'comment_id'    => (string) ( $assoc_args['comment-id'] ?? '' ),
 						'media_id'      => (string) ( $assoc_args['media-id'] ?? '' ),
 						'text'          => (string) ( $assoc_args['text'] ?? '' ),
@@ -594,7 +621,7 @@ class InstagramCommand {
 				if ( ! empty( $assoc_args['media-id'] ) ) {
 					$input['media_id'] = (string) $assoc_args['media-id'];
 				}
-				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-poll' )->execute( $input );
+				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-poll' )->execute( self::accountInput( $assoc_args ) + $input );
 				break;
 			case 'settings':
 				$input = array( 'action' => 'get' );
@@ -614,7 +641,7 @@ class InstagramCommand {
 					$input['action']   = 'update';
 					$input['settings'] = $patch;
 				}
-				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-settings' )->execute( $input );
+				$result = $this->get_named_ability( 'datamachine/instagram-keyword-dm-settings' )->execute( self::accountInput( $assoc_args ) + $input );
 				break;
 			default:
 				WP_CLI::error( 'Action must be one of: enable, disable, list, process, poll, settings.' );
@@ -678,14 +705,16 @@ class InstagramCommand {
 	/**
 	 * Show Instagram authentication status.
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram status
 	 */
 	public function status( $args, $assoc_args ) {
 		unset( $args );
-		unset( $assoc_args );
-		$provider = CredentialResolver::provider( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$provider = CredentialResolver::provider( 'instagram', 'Instagram', false, InstagramAuth::class, (string) ( $assoc_args['account'] ?? '' ), 'status' );
 
 		WP_CLI::log( 'Instagram Integration Status' );
 		WP_CLI::log( '---' );
@@ -759,11 +788,14 @@ class InstagramCommand {
 	 * <caption>
 	 * : New caption text.
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram edit-caption 17891234567890 "New caption here"
 	 */
-	public function edit_caption( $args) {
+	public function edit_caption( $args, $assoc_args = array() ) {
 		$media_id = $args[0];
 		$caption  = $args[1] ?? '';
 		$ability  = $this->get_update_ability();
@@ -772,7 +804,7 @@ class InstagramCommand {
 			WP_CLI::error( 'Caption is required.' );
 		}
 
-		$result = $ability->execute( array(
+		$result = $ability->execute( self::accountInput( $assoc_args ) + array(
 			'action'   => 'edit',
 			'media_id' => $media_id,
 			'caption'  => $caption,
@@ -792,16 +824,18 @@ class InstagramCommand {
 	 * <media_id>
 	 * : The Instagram media ID to delete.
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram delete 17891234567890
 	 */
 	public function delete( $args, $assoc_args ) {
-		unset( $assoc_args );
 		$media_id = $args[0];
 		$ability  = $this->get_delete_ability();
 
-		$result = $ability->execute( array(
+		$result = $ability->execute( self::accountInput( $assoc_args ) + array(
 			'media_id' => $media_id,
 		) );
 
@@ -819,16 +853,18 @@ class InstagramCommand {
 	 * <media_id>
 	 * : The Instagram media ID to archive.
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp datamachine-socials instagram archive 17891234567890
 	 */
 	public function archive( $args, $assoc_args ) {
-		unset( $assoc_args );
 		$media_id = $args[0];
 		$ability  = $this->get_update_ability();
 
-		$result = $ability->execute( array(
+		$result = $ability->execute( self::accountInput( $assoc_args ) + array(
 			'action'   => 'archive',
 			'media_id' => $media_id,
 		) );
@@ -885,6 +921,9 @@ class InstagramCommand {
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     # Post with caption only
@@ -908,7 +947,7 @@ class InstagramCommand {
 
 		$publish_ability = $this->get_publish_ability();
 
-		$input = array(
+		$input = self::accountInput( $assoc_args ) + array(
 			'content' => $caption,
 		);
 
@@ -1004,6 +1043,9 @@ class InstagramCommand {
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     # Publish a Reel
@@ -1028,7 +1070,7 @@ class InstagramCommand {
 
 		$publish_ability = $this->get_publish_ability();
 
-		$input = array(
+		$input = self::accountInput( $assoc_args ) + array(
 			'content'    => $caption,
 			'media_kind' => 'reel',
 			'video_url'  => $assoc_args['video'],
@@ -1089,6 +1131,9 @@ class InstagramCommand {
 	 * [--video=<url>]
 	 * : Public URL of a video for the Story. Use either --image or --video.
 	 *
+	 * [--account=<ref>]
+	 * : Connected account (owner_type:owner_id:name). Omit for the site account.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     # Publish an image Story
@@ -1112,7 +1157,7 @@ class InstagramCommand {
 
 		$publish_ability = $this->get_publish_ability();
 
-		$input = array(
+		$input = self::accountInput( $assoc_args ) + array(
 			'content'    => 'Story', // Content is required by the ability but not used for Stories.
 			'media_kind' => 'story',
 		);
@@ -1162,6 +1207,28 @@ class InstagramCommand {
 		WP_CLI::success( 'Instagram post scheduled.' );
 		WP_CLI::log( 'Schedule ID: ' . $result['schedule_id'] );
 		WP_CLI::log( 'Publishes:   ' . $result['publish_at'] );
+	}
+
+	/**
+	 * Start OAuth for a named Instagram account. Use --user for the browser user completing OAuth.
+	 *
+	 * ## OPTIONS
+	 *
+	 * --account=<ref>
+	 * : Connected account reference (owner_type:owner_id:name).
+	 */
+	public function connect( $args, $assoc_args ) {
+		$provider = CredentialResolver::provider( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$url      = is_wp_error( $provider ) ? $provider : $provider->connectAccount( (string) ( $assoc_args['account'] ?? '' ) );
+		if ( is_wp_error( $url ) ) {
+			WP_CLI::error( $url->get_error_message() );
+			return;
+		}
+		WP_CLI::line( $url );
+	}
+
+	private static function accountInput( array $assoc_args ): array {
+		return isset( $assoc_args['account'] ) ? array( 'account' => (string) $assoc_args['account'] ) : array();
 	}
 
 	/**
