@@ -12,7 +12,6 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\PublishAuthorization;
@@ -21,13 +20,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramDeleteAbility extends AbstractSocialAbility {
 
-	/**
-	 * Uses Facebook Graph API because our OAuth flow issues FB-flavored tokens.
-	 * graph.instagram.com rejects these with "Cannot parse access token" (code 190).
-	 *
-	 * @see InstagramPublishAbility::GRAPH_API_URL for full rationale.
-	 */
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	public function __construct() {
 		$this->registerAbility( $this->registerCallback(), true );
@@ -72,18 +64,19 @@ class InstagramDeleteAbility extends AbstractSocialAbility {
 	}
 
 	public function execute( array $input ): array|\WP_Error {
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
+		$graph = InstagramAuth::resolve_media_graph();
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
 		}
-
-		$access_token = $credentials['token'];
+		if ( InstagramAuth::INSTAGRAM_LOGIN === $graph['auth_method'] ) {
+			return new \WP_Error( 'instagram_media_delete_unavailable', __( 'Delete published media in the Instagram app. Instagram Login does not expose media deletion.', 'data-machine-socials' ), array( 'status' => 400 ) );
+		}
 
 		if ( empty( $input['media_id'] ) ) {
 			return new \WP_Error( 'missing_param', 'media_id is required', array( 'status' => 400 ) );
 		}
 
-		return $this->deleteMedia( $access_token, $input['media_id'] );
+		return $this->deleteMedia( $graph, $input['media_id'] );
 	}
 
 	/**
@@ -96,8 +89,8 @@ class InstagramDeleteAbility extends AbstractSocialAbility {
 	 * @param string $media_id     Media ID to delete.
 	 * @return array Result.
 	 */
-	private function deleteMedia( string $access_token, string $media_id ): array|\WP_Error {
-		$url = self::GRAPH_API_URL . '/' . rawurlencode( $media_id );
+	private function deleteMedia( array $graph, string $media_id ): array|\WP_Error {
+		$url = $graph['base_url'] . '/' . rawurlencode( $media_id );
 
 		$result = HttpClient::delete(
 			$url,
@@ -105,7 +98,7 @@ class InstagramDeleteAbility extends AbstractSocialAbility {
 				'context' => 'Instagram Delete',
 				'timeout' => 30,
 				'body'    => array(
-					'access_token' => $access_token,
+					'access_token' => $graph['access_token'],
 				),
 			)
 		);

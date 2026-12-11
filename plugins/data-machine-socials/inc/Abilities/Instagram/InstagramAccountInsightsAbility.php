@@ -14,14 +14,12 @@ namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 
 defined( 'ABSPATH' ) || exit;
 
 class InstagramAccountInsightsAbility extends AbstractSocialAbility {
 
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	/** Account metrics that support `metric_type=total_value` without a breakdown. */
 	const METRICS = array( 'reach', 'views', 'accounts_engaged', 'total_interactions', 'profile_links_taps' );
@@ -79,19 +77,18 @@ class InstagramAccountInsightsAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'invalid_param', sprintf( 'days must be between 1 and %d.', self::MAX_DAYS ), array( 'status' => 400 ) );
 		}
 
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
+		$graph = InstagramAuth::resolve_media_graph();
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
 		}
-		$token   = $credentials['token'];
-		$account = (array) $credentials['provider']->get_account_details();
-		$user_id = (string) ( $account['user_id'] ?? '' );
+		$token   = $graph['access_token'];
+		$user_id = $graph['ig_user_id'];
 		if ( '' === $user_id ) {
 			return new \WP_Error( 'missing_auth', 'Instagram account ID unavailable. Re-authenticate the Instagram account.', array( 'status' => 401 ) );
 		}
 
 		$profile = $this->graphGet(
-			self::GRAPH_API_URL . '/' . rawurlencode( $user_id ) . '?' . http_build_query(
+			$graph['base_url'] . '/' . rawurlencode( $user_id ) . '?' . http_build_query(
 				array(
 					'fields'       => 'username,followers_count,follows_count,media_count',
 					'access_token' => $token,
@@ -105,7 +102,7 @@ class InstagramAccountInsightsAbility extends AbstractSocialAbility {
 		$until    = time();
 		$since    = $until - $days * DAY_IN_SECONDS;
 		$insights = $this->graphGet(
-			self::GRAPH_API_URL . '/' . rawurlencode( $user_id ) . '/insights?' . http_build_query(
+			$graph['base_url'] . '/' . rawurlencode( $user_id ) . '/insights?' . http_build_query(
 				array(
 					'metric'       => implode( ',', self::METRICS ),
 					'period'       => 'day',

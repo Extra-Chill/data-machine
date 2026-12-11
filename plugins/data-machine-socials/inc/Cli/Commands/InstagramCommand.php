@@ -711,7 +711,15 @@ class InstagramCommand {
 		}
 
 		$details = $provider->get_account_details();
-		if ( $details && ! empty( $details['page_access_token'] ) ) {
+		$method  = $provider->get_auth_method();
+		if ( $details ) {
+			WP_CLI::log( 'Login method:  ' . $method );
+		}
+		if ( $details && InstagramAuth::INSTAGRAM_LOGIN === $method ) {
+			$fields = $details['subscribed_fields'] ?? array();
+			WP_CLI::log( 'Subscribed:   ' . ( ! empty( $details['subscribed'] ) ? 'Yes (' . implode( ', ', $fields ) . ')' : 'No' ) . ' [at connect]' );
+		}
+		if ( $details && InstagramAuth::FACEBOOK_LOGIN === $method && ! empty( $details['page_access_token'] ) ) {
 			WP_CLI::log( 'Token type:   Page token (no expiry)' );
 			if ( ! empty( $details['page_id'] ) ) {
 				WP_CLI::log( 'Page ID:      ' . $details['page_id'] );
@@ -730,7 +738,7 @@ class InstagramCommand {
 				WP_CLI::log( 'Subscribed:   ' . ( $subscribed ? 'Yes' : 'No' ) . $fields_suffix . ( null === $live ? ' [stored value; live check failed]' : '' ) );
 			}
 		} elseif ( $details && ! empty( $details['token_expires_at'] ) ) {
-			WP_CLI::log( 'Token type:   User token (legacy)' );
+			WP_CLI::log( 'Token type:   ' . ( InstagramAuth::INSTAGRAM_LOGIN === $method ? 'Instagram user token' : 'User token (legacy)' ) );
 			$expires_at = intval( $details['token_expires_at'] );
 			$remaining  = $expires_at - time();
 

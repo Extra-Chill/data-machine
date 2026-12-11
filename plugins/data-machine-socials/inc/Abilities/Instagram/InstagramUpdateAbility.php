@@ -13,7 +13,6 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\PublishAuthorization;
@@ -22,13 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramUpdateAbility extends AbstractSocialAbility {
 
-	/**
-	 * Uses Facebook Graph API because our OAuth flow issues FB-flavored tokens.
-	 * graph.instagram.com rejects these with "Cannot parse access token" (code 190).
-	 *
-	 * @see InstagramPublishAbility::GRAPH_API_URL for full rationale.
-	 */
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	/**
 	 * Max caption length.
@@ -102,12 +94,13 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 		$action = $input['action'] ?? '';
 
 		// Get auth provider.
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
+		$graph = InstagramAuth::resolve_media_graph();
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
 		}
-
-		$access_token = $credentials['token'];
+		if ( InstagramAuth::INSTAGRAM_LOGIN === $graph['auth_method'] ) {
+			return new \WP_Error( 'instagram_media_update_unavailable', __( 'Edit, archive or delete published media in the Instagram app. Instagram Login does not expose these operations.', 'data-machine-socials' ), array( 'status' => 400 ) );
+		}
 
 		if ( empty( $input['media_id'] ) ) {
 			return new \WP_Error( 'missing_param', 'media_id is required', array( 'status' => 400 ) );
@@ -120,13 +113,13 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 				if ( empty( $input['caption'] ) ) {
 					return new \WP_Error( 'missing_param', 'caption is required for edit action', array( 'status' => 400 ) );
 				}
-				return $this->editCaption( $access_token, $media_id, $input['caption'] );
+				return $this->editCaption( $graph, $media_id, $input['caption'] );
 
 			case 'delete':
-				return $this->deleteMedia( $access_token, $media_id );
+				return $this->deleteMedia( $graph, $media_id );
 
 			case 'archive':
-				return $this->archiveMedia( $access_token, $media_id );
+				return $this->archiveMedia( $graph, $media_id );
 
 			default:
 				return new \WP_Error( 'api_error', "Unknown action: {$action}. Use edit, delete, or archive.", array( 'status' => 500 ) );
@@ -141,13 +134,13 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 	 * @param string $caption       New caption.
 	 * @return array Result.
 	 */
-	private function editCaption( string $access_token, string $media_id, string $caption ): array|\WP_Error {
+	private function editCaption( array $graph, string $media_id, string $caption ): array|\WP_Error {
 		// Truncate to max length.
 		if ( mb_strlen( $caption ) > self::MAX_CAPTION_LENGTH ) {
 			$caption = mb_substr( $caption, 0, self::MAX_CAPTION_LENGTH - 3 ) . '...';
 		}
 
-		$url = self::GRAPH_API_URL . '/' . rawurlencode( $media_id );
+		$url = $graph['base_url'] . '/' . rawurlencode( $media_id );
 
 		$result = HttpClient::post(
 			$url,
@@ -155,7 +148,7 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 				'context' => 'Instagram Edit Caption',
 				'timeout' => 30,
 				'body'    => array(
-					'access_token' => $access_token,
+					'access_token' => $graph['access_token'],
 					'caption'      => $caption,
 				),
 			)
@@ -183,8 +176,8 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 	 * @param string $media_id      Media ID.
 	 * @return array Result.
 	 */
-	private function deleteMedia( string $access_token, string $media_id ): array|\WP_Error {
-		$url = self::GRAPH_API_URL . '/' . rawurlencode( $media_id );
+	private function deleteMedia( array $graph, string $media_id ): array|\WP_Error {
+		$url = $graph['base_url'] . '/' . rawurlencode( $media_id );
 
 		$result = HttpClient::post(
 			$url,
@@ -192,7 +185,7 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 				'context' => 'Instagram Delete',
 				'timeout' => 30,
 				'body'    => array(
-					'access_token' => $access_token,
+					'access_token' => $graph['access_token'],
 					'fields'       => 'id',
 				),
 			)
@@ -228,8 +221,8 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 	 * @param string $media_id      Media ID.
 	 * @return array Result.
 	 */
-	private function archiveMedia( string $access_token, string $media_id ): array|\WP_Error {
-		$url = self::GRAPH_API_URL . '/' . rawurlencode( $media_id );
+	private function archiveMedia( array $graph, string $media_id ): array|\WP_Error {
+		$url = $graph['base_url'] . '/' . rawurlencode( $media_id );
 
 		$result = HttpClient::post(
 			$url,
@@ -237,7 +230,7 @@ class InstagramUpdateAbility extends AbstractSocialAbility {
 				'context' => 'Instagram Archive',
 				'timeout' => 30,
 				'body'    => array(
-					'access_token' => $access_token,
+					'access_token' => $graph['access_token'],
 					'is_hidden'    => 'true',
 				),
 			)

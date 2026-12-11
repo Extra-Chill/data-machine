@@ -31,7 +31,6 @@ namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\KeywordDm\DestinationResolver;
 use DataMachineSocials\KeywordDm\KeywordDmSettings;
@@ -44,7 +43,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramKeywordDmAbility extends AbstractSocialAbility {
 
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	const PLATFORM = 'instagram';
 
@@ -338,13 +336,11 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	 * @return array|\WP_Error
 	 */
 	public function poll( array $input = array() ): array|\WP_Error {
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
+		$graph = InstagramAuth::resolve_media_graph();
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
 		}
 
-		$token    = $credentials['token'];
-		$auth     = $credentials['provider'];
 		$settings = KeywordDmSettings::get_defaults();
 		$dry_run  = ! empty( $input['dry_run'] );
 		$cutoff   = time() - InstagramPrivateReplyAbility::REPLY_WINDOW_SECONDS;
@@ -362,12 +358,12 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 
 			$limit = ! empty( $input['media_limit'] ) ? min( 50, max( 1, absint( $input['media_limit'] ) ) ) : (int) $settings['poll_media_limit'];
 			$media = $this->graphGet(
-				'/' . rawurlencode( (string) $auth->get_user_id() ) . '/media',
+				'/' . rawurlencode( $graph['ig_user_id'] ) . '/media',
 				array(
 					'fields' => 'id,timestamp,comments_count',
 					'limit'  => $limit,
 				),
-				$token
+				$graph
 			);
 			if ( is_wp_error( $media ) ) {
 				return $media;
@@ -406,7 +402,7 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 					'fields' => 'id,text,timestamp,username,from',
 					'limit'  => 50,
 				),
-				$token
+				$graph
 			);
 			if ( is_wp_error( $comments ) ) {
 				$summary['errors'][] = array(
@@ -581,10 +577,10 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	 *
 	 * @return array|\WP_Error
 	 */
-	private function graphGet( string $path, array $params, string $token ): array|\WP_Error {
-		$params['access_token'] = $token;
+	private function graphGet( string $path, array $params, array $graph ): array|\WP_Error {
+		$params['access_token'] = $graph['access_token'];
 		$result                 = HttpClient::get(
-			self::GRAPH_API_URL . $path . '?' . http_build_query( $params ),
+			$graph['base_url'] . $path . '?' . http_build_query( $params ),
 			array( 'context' => 'Instagram Keyword DM Poll' )
 		);
 		$body                   = isset( $result['data'] ) && is_string( $result['data'] ) ? json_decode( $result['data'], true ) : null;

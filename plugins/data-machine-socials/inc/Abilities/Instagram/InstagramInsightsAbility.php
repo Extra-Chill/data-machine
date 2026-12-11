@@ -10,16 +10,14 @@ namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 
 defined( 'ABSPATH' ) || exit;
 
 class InstagramInsightsAbility extends AbstractSocialAbility {
 
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
-	const FEED_METRICS  = array( 'views', 'reach', 'saved', 'shares', 'total_interactions' );
-	const REEL_METRICS  = array( 'views', 'reach', 'saved', 'shares', 'total_interactions', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time' );
+	const FEED_METRICS = array( 'views', 'reach', 'saved', 'shares', 'total_interactions' );
+	const REEL_METRICS = array( 'views', 'reach', 'saved', 'shares', 'total_interactions', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time' );
 
 	public function __construct() {
 		$this->registerAbility( $this->registerCallback(), true );
@@ -68,15 +66,14 @@ class InstagramInsightsAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'missing_param', 'media_id is required', array( 'status' => 400 ) );
 		}
 
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
+		$graph = InstagramAuth::resolve_media_graph();
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
 		}
-
-		$token = $credentials['token'];
+		$token = $graph['access_token'];
 
 		$media_id = rawurlencode( (string) $input['media_id'] );
-		$media    = $this->graphGet( self::GRAPH_API_URL . '/' . $media_id . '?' . http_build_query( array(
+		$media    = $this->graphGet( $graph['base_url'] . '/' . $media_id . '?' . http_build_query( array(
 			'fields'       => 'media_type,media_product_type',
 			'access_token' => $token,
 		) ), $token );
@@ -87,7 +84,7 @@ class InstagramInsightsAbility extends AbstractSocialAbility {
 		$media_type = strtoupper( (string) ( $media['media_type'] ?? '' ) );
 		$is_reel    = 'REELS' === strtoupper( (string) ( $media['media_product_type'] ?? '' ) ) || 'VIDEO' === $media_type;
 		$metrics    = $is_reel ? self::REEL_METRICS : self::FEED_METRICS;
-		$insights   = $this->graphGet( self::GRAPH_API_URL . '/' . $media_id . '/insights?' . http_build_query( array(
+		$insights   = $this->graphGet( $graph['base_url'] . '/' . $media_id . '/insights?' . http_build_query( array(
 			'metric'       => implode( ',', $metrics ),
 			'access_token' => $token,
 		) ), $token );
