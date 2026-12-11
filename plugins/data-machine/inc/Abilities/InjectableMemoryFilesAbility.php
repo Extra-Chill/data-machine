@@ -21,6 +21,7 @@ namespace DataMachine\Abilities;
 
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Core\PluginSettings;
 use DataMachine\Core\FilesRepository\AgentMemory;
 use DataMachine\Engine\AI\MemoryFileRegistry;
 
@@ -45,7 +46,7 @@ class InjectableMemoryFilesAbility {
 				'datamachine/list-injectable-memory-files',
 				array(
 					'label'               => 'List Injectable Memory Files',
-					'description'         => 'List the memory files registered for injection for an agent that exist in the active memory store, with layer metadata and each file\'s on-disk path, optionally with each file\'s content. A file supplied by a plugin\'s memory store may have no copy at that path. Agnostic to how the list is consumed.',
+					'description'         => 'List the memory files registered for injection for an agent that exist in the active memory store, with layer metadata and each file\'s on-disk path, optionally with each file\'s content. A file supplied by a plugin\'s memory store may have no copy at that path. The agent comes with the provider and model it runs on in the agent mode. Agnostic to how the list is consumed.',
 					'category'            => 'datamachine-memory',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -78,6 +79,13 @@ class InjectableMemoryFilesAbility {
 											'agent_id'   => array( 'type' => 'integer' ),
 											'agent_slug' => array( 'type' => 'string' ),
 											'agent_name' => array( 'type' => 'string' ),
+											'model'      => array(
+												'type'       => 'object',
+												'properties' => array(
+													'provider' => array( 'type' => 'string' ),
+													'model'    => array( 'type' => 'string' ),
+												),
+											),
 										),
 									),
 									array( 'type' => 'null' ),
@@ -149,6 +157,7 @@ class InjectableMemoryFilesAbility {
 				'agent_id'   => (int) $row['agent_id'],
 				'agent_slug' => (string) $row['agent_slug'],
 				'agent_name' => (string) $row['agent_name'],
+				'model'      => PluginSettings::resolveModelForAgentMode( (int) $row['agent_id'], 'agent' ),
 			);
 		}
 

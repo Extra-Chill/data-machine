@@ -72,6 +72,11 @@ class InjectableMemoryFilesStoreTest extends WP_UnitTestCase {
 		$agents   = new Agents();
 		$active   = $agents->create_if_missing( 'active-agent', 'Active Agent', $owner_id );
 		$explicit = $agents->create_if_missing( 'explicit-agent', 'Explicit Agent', $owner_id );
+		$model    = array(
+			'provider' => 'example',
+			'model'    => 'example-model',
+		);
+		$agents->update_agent( $explicit, array( 'agent_config' => array( 'mode_models' => array( 'agent' => $model ) ) ) );
 		AgentAbilities::setActiveAgent( array( 'agent' => 'active-agent' ) );
 
 		$cases = array(
@@ -80,7 +85,8 @@ class InjectableMemoryFilesStoreTest extends WP_UnitTestCase {
 		);
 		foreach ( $cases as list( $input, $expected ) ) {
 			$result = InjectableMemoryFilesAbility::listInjectableFiles( $input );
-			$this->assertSame( array_combine( array( 'agent_id', 'agent_slug', 'agent_name' ), $expected ), $result['agent'] );
+			$this->assertSame( array_combine( array( 'agent_id', 'agent_slug', 'agent_name' ), $expected ), array_diff_key( $result['agent'], array( 'model' => true ) ) );
 		}
+		$this->assertSame( $model, InjectableMemoryFilesAbility::listInjectableFiles( array( 'agent_id' => $explicit ) )['agent']['model'] );
 	}
 }
