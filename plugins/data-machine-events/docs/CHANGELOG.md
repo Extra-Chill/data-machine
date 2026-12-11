@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.113.0] - 2026-12-11
+
+### Added
+- let hosts correct zero-result calendar searches with a full re-search
+
 ## [0.112.3] - 2026-12-11
 
 ### Changed
