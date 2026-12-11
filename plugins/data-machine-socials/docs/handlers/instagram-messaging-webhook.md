@@ -27,19 +27,26 @@ Run `wp datamachine flows webhook presets` to confirm that the preset is registe
 2. **Enable the trigger** with the `meta` preset and the Instagram app secret (Meta App Dashboard > App settings > Basic > App secret):
 
    ```bash
-   wp datamachine flows webhook enable <flow_id> --preset=meta --secret=<instagram_app_secret>
+   wp datamachine flows webhook enable <flow_id> --preset=meta --secret=<app_secret> --challenge-token=<token>
    ```
 
-   Don't use `--generate-secret`. Meta signs with its own app secret, so a generated value will never match.
-3. **Set the verify token.** Choose a random string and store it as the flow's challenge token (`scheduling_config['webhook_challenge_token']`), using the webhook CLI or ability options added by #4183. Enter the same string in the Meta dashboard.
-4. **Configure Meta.** In the Meta App Dashboard, open the Instagram product's Webhooks settings:
-   - Callback URL: `https://<site>/wp-json/datamachine/v1/trigger/<flow_id>`
-   - Verify token: the token from step 3
-   - Subscribe to the `messages` field.
+   Choose a random challenge token. Don't use `--generate-secret`: Meta signs with its own app secret.
+3. **Subscribe through Graph and check status**:
 
-   Meta sends `GET ?hub.mode=subscribe&hub.verify_token=<token>&hub.challenge=<value>`. The trigger echoes back the challenge value, and Meta then starts POSTing signed events.
+   ```bash
+   wp datamachine-socials instagram webhook subscribe --flow=<flow_id> --fields=messages
+   wp datamachine-socials instagram webhook status
+   ```
 
-The Instagram connection already subscribes the connected Page to `messages` (along with postbacks, seen, and reaction events) when it authenticates. The app-level callback URL, verify token, and field subscription shown above are configured in the Meta App Dashboard.
+   The subscribe command wires the connected Page to the app and sets the app's Instagram callback using the flow's stored challenge token. Meta sends `GET ?hub.mode=subscribe&hub.verify_token=<token>&hub.challenge=<value>` during the request. The trigger echoes the challenge value, and Meta can then POST signed events.
+
+## Sharing the callback with keyword DMs
+
+Meta allows **one callback URL per app and object**. Instagram `messages` and `comments` share the `instagram` object. Do not register a second flow URL for the same app: Meta would move delivery away from the existing flow.
+
+To receive both fields, use one agent-owned flow. Put a `system_task` step with `task_type` set to `instagram_keyword_dm` **before** the `webhook_payload` fetch and `event_flyer` steps. In the system task settings set `params` to `{"forward_to_messaging":true}`. The task handles comment changes first and finishes the run unless the same payload contains a messaging attachment URL. The messaging fetch uses the mapping below and ignores comment changes. A mixed delivery can therefore process both kinds of event. The messaging steps do not reply to DMs; only matching comments can trigger a keyword DM.
+
+Enable the Meta trigger on the shared flow, then run `wp datamachine-socials instagram webhook subscribe --flow=<flow_id> --fields=comments,messages`. The command preserves existing app fields and refuses to change the callback URL by default. If migrating from a different URL, add `--replace-callback` **after** the shared flow is ready: it moves all current Instagram fields to that flow.
 
 ## Example mapping
 

@@ -14,6 +14,8 @@
 
 namespace DataMachineSocials\Tasks;
 
+use DataMachine\Core\JobStatus;
+use DataMachine\Core\Steps\Fetch\Handlers\WebhookPayload\WebhookPayload;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
 use DataMachineSocials\Abilities\Instagram\InstagramKeywordDmAbility;
 use DataMachineSocials\KeywordDm\MetaCommentsWebhookPayload;
@@ -31,14 +33,35 @@ class InstagramKeywordDmTask extends SystemTask {
 	 * @param array $params Task params; `engine_data.webhook_trigger.payload` holds the Meta body.
 	 */
 	public function executeTask( int $jobId, array $params ): void {
-		$results = self::processPayload( self::payloadFromParams( $params ) );
+		$payload = self::payloadFromParams( $params );
+		$results = self::processPayload( $payload );
 
 		if ( ! empty( $results['errors'] ) && 0 === $results['sent'] && 0 === $results['skipped'] ) {
 			$this->failJob( $jobId, 'Instagram keyword DM failed: ' . implode( '; ', $results['errors'] ) );
 			return;
 		}
 
+		// In a shared flow, only deliveries with an attachment should reach
+		// the downstream messaging fetch and flyer import steps.
+		if ( ! empty( $params['forward_to_messaging'] ) && ! self::hasMessagingAttachment( $payload ) ) {
+			$results['job_status'] = JobStatus::COMPLETED;
+		}
+
 		$this->completeJob( $jobId, $results );
+	}
+
+	/** Match the attachment path used by the documented messaging mapping. */
+	private static function hasMessagingAttachment( array $payload ): bool {
+		if ( 'instagram' !== ( $payload['object'] ?? '' ) ) {
+			return false;
+		}
+		foreach ( WebhookPayload::getItems( $payload, 'entry.*.messaging.*' ) ?? array() as $event ) {
+			$url = $event['message']['attachments'][0]['payload']['url'] ?? null;
+			if ( is_string( $url ) && '' !== trim( $url ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
