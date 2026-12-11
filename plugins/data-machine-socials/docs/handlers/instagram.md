@@ -284,7 +284,7 @@ wp datamachine-socials instagram status
 - **Container creation failure**: Invalid media URL, unsupported format, or permissions issue
 - **Processing timeout**: Video too large or server-side processing failure
 - **Publish failure**: Container not ready or quota exceeded
-- **Delete failure**: Check the media type and whether the access token has `instagram_manage_contents`. Reconnect Instagram to grant the permission if the token predates this scope.
+- **Delete failure**: Check the media type and whether the access token has `instagram_manage_contents`. The default OAuth scopes do not request it yet, so the Meta app needs that permission before deletion can work.
 
 ### Validation Errors
 
