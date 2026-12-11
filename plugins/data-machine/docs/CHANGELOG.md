@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.239.0] - 2026-12-11
+
+### Added
+- give persisted agents an avatar from config icon_url
+
 ## [0.238.0] - 2026-12-11
 
 ### Added
