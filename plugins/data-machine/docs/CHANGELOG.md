@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.238.0] - 2026-12-11
+
+### Added
+- require WordPress Agents API 0.24.0
+
 ## [0.237.1] - 2026-12-11
 
 ### Changed
