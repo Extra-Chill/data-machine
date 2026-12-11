@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.237.1] - 2026-12-11
+
+### Changed
+- cache flow schedules and persisted agents for registry rebuilds
+
 ## [0.237.0] - 2026-12-11
 
 ### Added
