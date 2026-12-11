@@ -25,6 +25,7 @@ Calendar search uses normal WordPress text search plus exact and normalized term
 
 The initial server render and REST response use the same extension points:
 
+- `data_machine_events_search_corrected_query` runs first on a zero-result search. When a host returns a different non-empty string, the calendar re-runs the full search (titles, content, terms) once with it, other filters unchanged. When that finds events, the result is marked `fallback`, the notice renders, and `corrected_query` reports the string; otherwise the term-ID fallback below runs for the typed search.
 - `data_machine_events_search_fallback_term_ids` defaults to an empty array. Hosts can return corrected `term_taxonomy_id`s to enable fallback. The query re-runs once matching events in those terms instead of the free text (other filters unchanged). When that finds events, the result is marked `fallback` and `data-machine-events-search-notice` renders above the results with "No exact matches, showing close results." (override with `data_machine_events_search_fallback_notice`).
 - `data_machine_events_search_prelude` adds sanitized HTML for every non-empty search, rendered as `data-machine-events-search-prelude` above the results, or inside `data-machine-events-no-events` below "No events found." when nothing matched.
 

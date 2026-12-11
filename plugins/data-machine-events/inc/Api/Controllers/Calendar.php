@@ -278,9 +278,10 @@ class Calendar {
 			),
 			'matched_terms' => $result['matched_terms'] ?? array(),
 			'search'        => array(
-				'fallback' => (bool) ( $result['fallback'] ?? false ),
-				'notice'   => (string) ( $result['search_notice'] ?? '' ),
-				'prelude'  => (string) ( $result['search_prelude'] ?? '' ),
+				'fallback'        => (bool) ( $result['fallback'] ?? false ),
+				'corrected_query' => (string) ( $result['corrected_query'] ?? '' ),
+				'notice'          => (string) ( $result['search_notice'] ?? '' ),
+				'prelude'         => (string) ( $result['search_prelude'] ?? '' ),
 			),
 		);
 	}

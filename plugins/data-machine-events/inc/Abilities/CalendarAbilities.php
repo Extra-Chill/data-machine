@@ -157,7 +157,11 @@ class CalendarAbilities {
 							),
 							'fallback'          => array(
 								'type'        => 'boolean',
-								'description' => 'True when a zero-result search was answered by the data_machine_events_search_fallback_term_ids filter.',
+								'description' => 'True when a zero-result search was answered by the data_machine_events_search_corrected_query or data_machine_events_search_fallback_term_ids filter.',
+							),
+							'corrected_query'   => array(
+								'type'        => 'string',
+								'description' => 'Host-corrected search string whose full search answered a zero-result search (empty otherwise).',
 							),
 							'search_notice'     => array(
 								'type'        => 'string',
@@ -277,9 +281,10 @@ class CalendarAbilities {
 			'scope_token'        => sanitize_text_field( $input['scope_token'] ?? '' ),
 		);
 
-		$search_context = array();
-		$matched_terms  = array();
-		$fallback       = false;
+		$search_context  = array();
+		$matched_terms   = array();
+		$fallback        = false;
+		$corrected_query = '';
 		if ( '' !== $search_query ) {
 			$search_context = array(
 				'scope'            => is_string( $scope ) ? $scope : '',
@@ -302,21 +307,48 @@ class CalendarAbilities {
 				'scope_token'      => $base_params['scope_token'],
 			);
 
-			$exact_terms = EventSearchTerms::exactTerms( $search_query, $search_context );
-			if ( ! empty( $exact_terms ) ) {
-				$base_params['exact_search_term_taxonomy_ids'] = array_keys( $exact_terms );
-				foreach ( $exact_terms as $term ) {
-					$matched_terms[] = array(
-						'taxonomy' => $term->taxonomy,
-						'term_id'  => (int) $term->term_id,
-						'name'     => $term->name,
-						'slug'     => $term->slug,
-					);
-				}
-			}
+			$exact         = self::exact_search_terms( $search_query, $search_context );
+			$matched_terms = $exact['matched_terms'];
+			$base_params   = self::with_exact_search_terms( $base_params, $exact['tt_ids'] );
 		}
 
 		$date_data = self::get_unique_event_dates( $base_params );
+
+		// A host-corrected query re-runs the full search (titles, content, terms) once.
+		if ( '' !== $search_query && 0 === (int) $date_data['total_events'] ) {
+			/**
+			 * Replace a zero-result calendar search with a corrected query.
+			 *
+			 * Fires once per calendar request, only when the search is
+			 * non-empty and matched no events, before the term-ID fallback.
+			 * Return a different non-empty string (for example a spelling
+			 * correction) to re-run the full search once with it; all other
+			 * filters still apply. Return an empty string, or the search
+			 * unchanged, to keep the default behavior. Return values must be
+			 * deterministic for a given search and context because calendar
+			 * responses are cached.
+			 *
+			 * @param string $corrected Corrected query. Default empty (no correction).
+			 * @param string $search    The search string.
+			 * @param array  $context   Same active query args as data_machine_events_search_fallback_term_ids.
+			 */
+			$candidate = trim( (string) apply_filters( 'data_machine_events_search_corrected_query', '', $search_query, $search_context ) );
+
+			if ( '' !== $candidate && $candidate !== $search_query ) {
+				$corrected_exact                  = self::exact_search_terms( $candidate, $search_context );
+				$corrected_params                 = $base_params;
+				$corrected_params['search_query'] = $candidate;
+				$corrected_params                 = self::with_exact_search_terms( $corrected_params, $corrected_exact['tt_ids'] );
+				$corrected_data                   = self::get_unique_event_dates( $corrected_params );
+				if ( $corrected_data['total_events'] > 0 ) {
+					$base_params     = $corrected_params;
+					$date_data       = $corrected_data;
+					$matched_terms   = $corrected_exact['matched_terms'];
+					$fallback        = true;
+					$corrected_query = $candidate;
+				}
+			}
+		}
 
 		// A zero-result fallback replaces only the free-text/term search.
 		if ( '' !== $search_query && 0 === (int) $date_data['total_events'] ) {
@@ -534,8 +566,9 @@ class CalendarAbilities {
 		$search_notice  = '';
 		$search_prelude = '';
 		if ( '' !== $search_query ) {
-			$search_context['total']    = (int) $total_event_count;
-			$search_context['fallback'] = $fallback;
+			$search_context['total']           = (int) $total_event_count;
+			$search_context['fallback']        = $fallback;
+			$search_context['corrected_query'] = $corrected_query;
 
 			if ( $fallback ) {
 				/**
@@ -591,6 +624,7 @@ class CalendarAbilities {
 			),
 			'deferred_dates'    => $deferred_dates,
 			'fallback'          => $fallback,
+			'corrected_query'   => $corrected_query,
 			'search_notice'     => $search_notice,
 			'search_prelude'    => $search_prelude,
 			'matched_terms'     => $matched_terms,
@@ -991,6 +1025,47 @@ class CalendarAbilities {
 		}
 
 		return $ability_input;
+	}
+
+	/**
+	 * Resolve exact artist/venue name matches for a search string.
+	 *
+	 * @param string $search  Search string.
+	 * @param array  $context Active calendar constraints.
+	 * @return array{tt_ids: int[], matched_terms: array<int, array<string, mixed>>}
+	 */
+	private static function exact_search_terms( string $search, array $context ): array {
+		$exact_terms   = EventSearchTerms::exactTerms( $search, $context );
+		$matched_terms = array();
+		foreach ( $exact_terms as $term ) {
+			$matched_terms[] = array(
+				'taxonomy' => $term->taxonomy,
+				'term_id'  => (int) $term->term_id,
+				'name'     => $term->name,
+				'slug'     => $term->slug,
+			);
+		}
+
+		return array(
+			'tt_ids'        => array_keys( $exact_terms ),
+			'matched_terms' => $matched_terms,
+		);
+	}
+
+	/**
+	 * Apply (or clear) exact search term IDs on calendar query params.
+	 *
+	 * @param array $params Calendar query parameters.
+	 * @param int[] $tt_ids Exact term_taxonomy_ids.
+	 * @return array
+	 */
+	private static function with_exact_search_terms( array $params, array $tt_ids ): array {
+		unset( $params['exact_search_term_taxonomy_ids'] );
+		if ( ! empty( $tt_ids ) ) {
+			$params['exact_search_term_taxonomy_ids'] = $tt_ids;
+		}
+
+		return $params;
 	}
 
 	/**
