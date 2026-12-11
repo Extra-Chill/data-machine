@@ -672,7 +672,7 @@ class RestApi {
 
 		if ( 'instagram' === $platform ) {
 			if ( isset( $params['comment_enabled'] ) ) {
-				$input['comment_enabled'] = $params['comment_enabled'];
+				$input['comment_enabled'] = rest_sanitize_boolean( $params['comment_enabled'] );
 			}
 		} elseif ( ! empty( $params['caption'] ) ) {
 			$input['caption'] = sanitize_text_field( $params['caption'] );

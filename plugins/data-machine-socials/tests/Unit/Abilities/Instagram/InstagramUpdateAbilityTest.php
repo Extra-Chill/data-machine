@@ -10,6 +10,7 @@ namespace DataMachineSocials\Tests\Unit\Abilities\Instagram;
 use DataMachine\Abilities\AuthAbilities;
 use DataMachineSocials\Abilities\Instagram\InstagramUpdateAbility;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
+use DataMachineSocials\RestApi;
 use WP_UnitTestCase;
 
 class InstagramUpdateAbilityTest extends WP_UnitTestCase {
@@ -158,5 +159,26 @@ class InstagramUpdateAbilityTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'comments', 'delete' ), $properties['action']['enum'] );
 		$this->assertSame( 'boolean', $properties['comment_enabled']['type'] );
 		$this->assertArrayNotHasKey( 'caption', $properties );
+	}
+
+	public function test_rest_form_encoded_comment_enabled_is_normalized_to_boolean(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->expect_graph_request( 'POST', array( 'comment_enabled' => 'false' ) );
+
+		$request = new \WP_REST_Request( 'POST', '/datamachine/v1/socials/instagram/update' );
+		$request->set_body_params(
+			array(
+				'action'          => 'comments',
+				'media_id'        => self::MEDIA_ID,
+				'comment_enabled' => 'false',
+			)
+		);
+
+		$response = RestApi::platform_update( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $data ) );
+		$this->assertTrue( $data['success'] );
+		$this->assertFalse( $data['data']['comment_enabled'] );
 	}
 }
