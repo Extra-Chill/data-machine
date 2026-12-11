@@ -78,8 +78,12 @@ class JobFailureAttributionTest extends WP_UnitTestCase {
 
 	public function test_timeout_dry_run_previews_reasoned_status_without_mutation(): void {
 		$parent_id = $this->createProcessingJob( 'Dry run timeout' );
-		$this->createProcessingJob( 'Dry run child', $parent_id, 'pipeline_system_task' );
+		$child_id  = $this->createProcessingJob( 'Dry run child', $parent_id, 'pipeline_system_task' );
 		$this->backdate( $parent_id, 3 );
+		$parent_before = $this->jobs->get_job( $parent_id );
+		$child_before  = $this->jobs->get_job( $child_id );
+		$this->assertSame( JobStatus::PROCESSING, $parent_before['status'] ?? null );
+		$this->assertSame( JobStatus::PROCESSING, $child_before['status'] ?? null );
 
 		$result = ( new RecoverStuckJobsAbility() )->execute(
 			array(
@@ -89,10 +93,14 @@ class JobFailureAttributionTest extends WP_UnitTestCase {
 			)
 		);
 
+		$this->assertSame( 1, $result['timed_out'] );
+		$this->assertSame( 0, $result['mutations'] );
+		$this->assertSame( $parent_id, $result['jobs'][0]['job_id'] );
 		$this->assertSame( 'would_timeout', $result['jobs'][0]['status'] );
 		$this->assertSame( 'failed - job_timeout', $result['jobs'][0]['target_status'] );
 		$this->assertSame( 1, $result['jobs'][0]['children_to_fail'] );
-		$this->assertSame( JobStatus::PROCESSING, $this->jobs->get_job( $parent_id )['status'] );
+		$this->assertSame( $parent_before, $this->jobs->get_job( $parent_id ) );
+		$this->assertSame( $child_before, $this->jobs->get_job( $child_id ) );
 	}
 
 	private function createProcessingJob( string $label, int $parent_job_id = 0, string $source = 'pipeline' ): int {
@@ -113,12 +121,13 @@ class JobFailureAttributionTest extends WP_UnitTestCase {
 
 	private function backdate( int $job_id, int $hours ): void {
 		global $wpdb;
-		$wpdb->update(
+		$updated = $wpdb->update(
 			$wpdb->prefix . 'datamachine_jobs',
 			array( 'created_at' => gmdate( 'Y-m-d H:i:s', time() - $hours * HOUR_IN_SECONDS ) ),
 			array( 'job_id' => $job_id ),
 			array( '%s' ),
 			array( '%d' )
 		);
+		$this->assertSame( 1, $updated, $wpdb->last_error );
 	}
 }
