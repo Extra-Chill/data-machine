@@ -428,20 +428,20 @@ class RestApi {
 			'callback'            => array( __CLASS__, 'platform_update' ),
 			'permission_callback' => array( __CLASS__, 'check_edit_permission' ),
 			'args'                => array(
-				'action'   => array(
+				'action'          => array(
 					'type'              => 'string',
 					'required'          => true,
-					'enum'              => array( 'edit', 'delete', 'archive' ),
+					'enum'              => array( 'comments', 'delete' ),
 					'sanitize_callback' => 'sanitize_text_field',
 				),
-				'media_id' => array(
+				'media_id'        => array(
 					'type'              => 'string',
 					'required'          => true,
 					'sanitize_callback' => 'sanitize_text_field',
 				),
-				'caption'  => array(
-					'type'              => 'string',
-					'sanitize_callback' => 'sanitize_text_field',
+				'comment_enabled' => array(
+					'type'        => 'boolean',
+					'description' => __( 'Whether to enable comments. Required for the comments action.', 'data-machine-socials' ),
 				),
 			),
 		) );
@@ -670,7 +670,11 @@ class RestApi {
 			$id_field => sanitize_text_field( $params[ $id_field ] ),
 		);
 
-		if ( ! empty( $params['caption'] ) ) {
+		if ( 'instagram' === $platform ) {
+			if ( isset( $params['comment_enabled'] ) ) {
+				$input['comment_enabled'] = rest_sanitize_boolean( $params['comment_enabled'] );
+			}
+		} elseif ( ! empty( $params['caption'] ) ) {
 			$input['caption'] = sanitize_text_field( $params['caption'] );
 		}
 
