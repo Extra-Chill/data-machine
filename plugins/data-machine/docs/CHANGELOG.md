@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.239.1] - 2026-12-11
+
+### Fixed
+- preserve timeout recovery on SQLite
+
 ## [0.239.0] - 2026-12-11
 
 ### Added
