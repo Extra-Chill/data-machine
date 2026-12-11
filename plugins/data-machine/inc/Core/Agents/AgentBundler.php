@@ -14,6 +14,7 @@
 namespace DataMachine\Core\Agents;
 
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Core\Database\RegistryInputCache;
 use DataMachine\Core\Database\Pipelines\Pipelines;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\FilesRepository\DailyMemory;
@@ -1806,6 +1807,9 @@ class AgentBundler {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		$result = $wpdb->query( 'START TRANSACTION' );
+		if ( false !== $result ) {
+			RegistryInputCache::set_bundle_transaction( true );
+		}
 
 		return false !== $result;
 	}
@@ -1820,6 +1824,10 @@ class AgentBundler {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception text is not rendered output.
 			throw new \RuntimeException( sprintf( 'Database COMMIT failed: %s', (string) ( $wpdb->last_error ?? 'unknown database error' ) ) );
 		}
+		RegistryInputCache::set_bundle_transaction( false );
+		// Another request may have refilled these snapshots before the commit.
+		$this->agents_repo->invalidate_registry_cache();
+		$this->flows_repo->invalidate_flow_schedules_cache();
 	}
 
 	private function rollback_transaction( bool $started ): ?string {
@@ -1831,6 +1839,7 @@ class AgentBundler {
 		if ( false === $wpdb->query( 'ROLLBACK' ) ) {
 			return (string) ( $wpdb->last_error ?? 'unknown database error' );
 		}
+		RegistryInputCache::set_bundle_transaction( false );
 		return null;
 	}
 
@@ -1968,10 +1977,7 @@ class AgentBundler {
 			$this->pipelines_repo->delete_pipeline( (int) $pipeline_id );
 		}
 		if ( $created_agent_id > 0 ) {
-			global $wpdb;
-			$agents_table = $wpdb->base_prefix . 'datamachine_agents';
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->delete( $agents_table, array( 'agent_id' => (int) $created_agent_id ), array( '%d' ) );
+			$this->agents_repo->delete_agent( $created_agent_id );
 			\DataMachine\Engine\Agents\AgentMaterializer::invalidate();
 		}
 	}

@@ -12,6 +12,7 @@ namespace DataMachine\Core\Database\Agents;
 
 use DataMachine\Core\Agents\AgentConfigFactory;
 use DataMachine\Core\Database\BaseRepository;
+use DataMachine\Core\Database\RegistryInputCache;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -300,6 +301,10 @@ class Agents extends BaseRepository {
 			array( '%d' )
 		);
 
+		if ( $result > 0 ) {
+			$this->invalidate_registry_cache();
+		}
+
 		// A renamed row no longer satisfies its registered definition.
 		\DataMachine\Engine\Agents\AgentMaterializer::invalidate();
 
@@ -362,6 +367,10 @@ class Agents extends BaseRepository {
 			$formats,
 			array( '%d' )
 		);
+
+		if ( $result > 0 ) {
+			$this->invalidate_registry_cache();
+		}
 
 		return false !== $result;
 	}
@@ -435,6 +444,36 @@ class Agents extends BaseRepository {
 		return $rows;
 	}
 
+	/** Get the persisted rows used to rebuild the Agents API registry. */
+	public function get_all_for_registry(): array {
+		$cached = RegistryInputCache::get( $this->table_name );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$rows = $this->get_all();
+		if ( '' === $this->wpdb->last_error ) {
+			RegistryInputCache::set( $this->table_name, $rows );
+		}
+
+		return $rows;
+	}
+
+	/** Invalidate the shared snapshot of persisted agent rows. */
+	public function invalidate_registry_cache(): void {
+		RegistryInputCache::delete( $this->table_name );
+	}
+
+	/** Delete the agent row only; callers handle grants, files, and lifecycle hooks. */
+	public function delete_agent( int $agent_id ): bool {
+		$result = $this->delete_by_id( 'agent_id', $agent_id );
+		if ( $result ) {
+			$this->invalidate_registry_cache();
+		}
+
+		return $result;
+	}
+
 	/**
 	 * Create an agent if slug does not exist.
 	 *
@@ -479,13 +518,20 @@ class Agents extends BaseRepository {
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-		$this->wpdb->insert(
+		$inserted = $this->wpdb->insert(
 			$this->table_name,
 			$data,
 			$formats
 		);
 
-		return (int) $this->wpdb->insert_id;
+		if ( false === $inserted ) {
+			return 0;
+		}
+
+		$agent_id = (int) $this->wpdb->insert_id;
+		$this->invalidate_registry_cache();
+
+		return $agent_id;
 	}
 
 	/**
@@ -519,8 +565,10 @@ class Agents extends BaseRepository {
 		$inserted = $this->insert_identity_row( $data, $formats );
 
 		if ( false !== $inserted && $this->wpdb->insert_id > 0 ) {
+			$agent_id = (int) $this->wpdb->insert_id;
+			$this->invalidate_registry_cache();
 			return array(
-				'agent_id' => (int) $this->wpdb->insert_id,
+				'agent_id' => $agent_id,
 				'created'  => true,
 			);
 		}
@@ -557,6 +605,9 @@ class Agents extends BaseRepository {
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+		if ( 1 === $updated ) {
+			$this->invalidate_registry_cache();
+		}
 		return 1 === $updated;
 	}
 
@@ -573,13 +624,16 @@ class Agents extends BaseRepository {
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+		if ( 1 === $updated ) {
+			$this->invalidate_registry_cache();
+		}
 		return 1 === $updated;
 	}
 
 	public function release_identity_provisioning( int $agent_id, string $token ): void {
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- The complete conditional update is prepared immediately below.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$this->wpdb->query(
+		$updated = $this->wpdb->query(
 			$this->wpdb->prepare(
 				"UPDATE %i SET provisioning_token = '', provisioning_started_at = NULL WHERE agent_id = %d AND provisioning_token = %s AND provisioned_at IS NULL",
 				$this->table_name,
@@ -588,6 +642,9 @@ class Agents extends BaseRepository {
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+		if ( 1 === $updated ) {
+			$this->invalidate_registry_cache();
+		}
 	}
 
 	private static function instance_key_hash( string $instance_key ): string {

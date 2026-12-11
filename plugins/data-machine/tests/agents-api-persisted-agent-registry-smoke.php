@@ -75,8 +75,7 @@ class DataMachinePersistedAgentProjectorFakeRepository extends Agents {
 		$this->rows = $rows;
 	}
 
-	public function get_all( array $args = array() ): array {
-		unset( $args );
+	public function get_all_for_registry(): array {
 		return $this->rows;
 	}
 }
