@@ -36,11 +36,14 @@ final class DestinationResolver {
 	 * @param string $platform Platform slug.
 	 * @return array{post_id: int, url: string, title: string, settings: array, source: string}|null Null when the media has no keyword-DM mapping.
 	 */
-	public static function resolve( string $media_id, string $platform = 'instagram' ): ?array {
+	public static function resolve( string $media_id, string $platform = 'instagram', string $account = '' ): ?array {
 		if ( 'instagram' === $platform ) {
 			$config = MediaKeywordDmConfig::get( $media_id );
 			if ( null !== $config ) {
-				return self::from_media_config( $config );
+				return ( $config['account'] ?? '' ) === $account ? self::from_media_config( $config ) : null;
+			}
+			if ( '' !== $account ) {
+				return null;
 			}
 		}
 

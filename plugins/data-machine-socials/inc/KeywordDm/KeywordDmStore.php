@@ -16,11 +16,13 @@
 
 namespace DataMachineSocials\KeywordDm;
 
+use DataMachine\Core\Database\BaseRepository;
+
 defined( 'ABSPATH' ) || exit;
 
 final class KeywordDmStore {
 
-	private const DB_VERSION        = '2';
+	private const DB_VERSION        = '3';
 	private const DB_VERSION_OPTION = 'datamachine_socials_keyword_dm_db_version';
 
 	public const STATUS_PENDING = 'pending';
@@ -39,9 +41,9 @@ final class KeywordDmStore {
 	}
 
 	/** Create or update the dedupe table. */
-	public static function install(): void {
+	public static function install(): bool {
 		if ( self::DB_VERSION === get_option( self::DB_VERSION_OPTION ) ) {
-			return;
+			return true;
 		}
 
 		global $wpdb;
@@ -52,6 +54,7 @@ final class KeywordDmStore {
 			"CREATE TABLE {$table} (
 				id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 				platform varchar(32) NOT NULL,
+				account varchar(128) NOT NULL DEFAULT '',
 				media_id varchar(64) NOT NULL,
 				commenter_key varchar(128) NOT NULL,
 				comment_id varchar(64) NOT NULL,
@@ -61,12 +64,32 @@ final class KeywordDmStore {
 				created_at bigint(20) unsigned NOT NULL,
 				updated_at bigint(20) unsigned NOT NULL,
 				PRIMARY KEY  (id),
-				UNIQUE KEY media_commenter (platform,media_id,commenter_key),
+				UNIQUE KEY account_media_commenter (platform,account,media_id,commenter_key),
 				KEY comment_id (comment_id),
 				KEY post_id (post_id)
 			) {$charset};"
 		);
+		// Verify the replacement before dropping the legacy key (dbDelta never drops indexes).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Plugin-owned schema inspection.
+		$indexes = $wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i', $table ), ARRAY_A );
+		$new_key = array();
+		foreach ( (array) $indexes as $index ) {
+			if ( 'account_media_commenter' === $index['Key_name'] && 0 === (int) $index['Non_unique'] ) {
+				$new_key[ (int) $index['Seq_in_index'] ] = $index['Column_name'];
+			}
+		}
+		ksort( $new_key );
+		if ( array( 'platform', 'account', 'media_id', 'commenter_key' ) !== array_values( $new_key ) ) {
+			return false;
+		}
+		try {
+			BaseRepository::drop_index( $table, 'media_commenter', $wpdb );
+		} catch ( \RuntimeException $error ) {
+			do_action( 'datamachine_log', 'error', 'Keyword DM schema upgrade failed', array( 'error' => $error->getMessage() ) );
+			return false;
+		}
 		update_option( self::DB_VERSION_OPTION, self::DB_VERSION, false );
+		return true;
 	}
 
 	/**
@@ -74,16 +97,19 @@ final class KeywordDmStore {
 	 *
 	 * @return bool True when this caller owns the claim; false when a DM was already sent or is in flight.
 	 */
-	public static function claim( string $platform, string $media_id, string $commenter_key, string $comment_id, int $post_id ): bool {
+	public static function claim( string $platform, string $media_id, string $commenter_key, string $comment_id, int $post_id, string $account = '' ): bool {
 		global $wpdb;
-		self::install();
+		if ( ! self::install() ) {
+			return false;
+		}
 
 		$now = time();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Atomic dedupe claim on a plugin-owned table.
 		$inserted = $wpdb->query(
 			$wpdb->prepare(
-				'INSERT IGNORE INTO ' . self::tableName() . ' (platform, media_id, commenter_key, comment_id, post_id, status, created_at, updated_at) VALUES (%s, %s, %s, %s, %d, %s, %d, %d)', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Table name is plugin-owned.
+				'INSERT IGNORE INTO ' . self::tableName() . ' (platform, account, media_id, commenter_key, comment_id, post_id, status, created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %d, %s, %d, %d)', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Table name is plugin-owned.
 				$platform,
+				$account,
 				$media_id,
 				$commenter_key,
 				$comment_id,
@@ -98,7 +124,7 @@ final class KeywordDmStore {
 	}
 
 	/** Mark a claimed row as sent and return whether the row was updated. */
-	public static function markSent( string $platform, string $media_id, string $commenter_key, string $message_id = '' ): bool {
+	public static function markSent( string $platform, string $media_id, string $commenter_key, string $message_id = '', string $account = '' ): bool {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Plugin-owned table.
 		$updated = $wpdb->update(
@@ -112,6 +138,7 @@ final class KeywordDmStore {
 				'platform'      => $platform,
 				'media_id'      => $media_id,
 				'commenter_key' => $commenter_key,
+				'account'       => $account,
 			)
 		);
 
@@ -135,7 +162,7 @@ final class KeywordDmStore {
 	}
 
 	/** Release a claim after a failed send so a later delivery may retry. */
-	public static function release( string $platform, string $media_id, string $commenter_key ): void {
+	public static function release( string $platform, string $media_id, string $commenter_key, string $account = '' ): void {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Plugin-owned table.
 		$wpdb->delete(
@@ -144,6 +171,7 @@ final class KeywordDmStore {
 				'platform'      => $platform,
 				'media_id'      => $media_id,
 				'commenter_key' => $commenter_key,
+				'account'       => $account,
 			)
 		);
 	}
@@ -153,14 +181,17 @@ final class KeywordDmStore {
 	 *
 	 * @return array|null
 	 */
-	public static function find( string $platform, string $media_id, string $commenter_key ): ?array {
+	public static function find( string $platform, string $media_id, string $commenter_key, string $account = '' ): ?array {
 		global $wpdb;
-		self::install();
+		if ( ! self::install() ) {
+			return null;
+		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Plugin-owned table.
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM ' . self::tableName() . ' WHERE platform = %s AND media_id = %s AND commenter_key = %s', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Table name is plugin-owned.
+				'SELECT * FROM ' . self::tableName() . ' WHERE platform = %s AND account = %s AND media_id = %s AND commenter_key = %s', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Table name is plugin-owned.
 				$platform,
+				$account,
 				$media_id,
 				$commenter_key
 			),

@@ -12,6 +12,8 @@ use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\KeywordDm\KeywordDmSettings;
 use DataMachineSocials\KeywordDm\KeywordDmStore;
 use DataMachineSocials\KeywordDm\MediaKeywordDmConfig;
+use DataMachineSocials\Auth\CredentialResolver;
+use DataMachineSocials\KeywordDm\KeywordDmPollScheduler;
 use DataMachineSocials\Tasks\InstagramKeywordDmTask;
 use DataMachineSocials\Tracking\SocialShareTracker;
 use WP_UnitTestCase;
@@ -108,6 +110,63 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 
 	private function urlsMatching( string $needle ): array {
 		return array_values( array_filter( $this->requests, static fn( $r ) => str_contains( $r['url'], $needle ) ) );
+	}
+
+	private function saveNamedCampaign( string $name, string $media ): string {
+		$ref = 'site:0:' . $name;
+		$this->assertTrue( $this->auth->save_named_account( $name, array(
+			'user_id'           => 'ig_' . $name,
+			'access_token'      => 'user_' . $name,
+			'page_access_token' => 'token_' . $name,
+			'page_id'           => 'page_' . $name,
+		) ) );
+		$this->assertIsArray( MediaKeywordDmConfig::save( $media, array( 'enabled' => true, 'destination_url' => 'https://example.com/link' ), $ref ) );
+		return $ref;
+	}
+
+	public function test_named_account_policy_prevents_token_use_and_preserves_site_slot(): void {
+		$ref = $this->saveNamedCampaign( 'stage', 'media_stage' );
+		$deny = static fn( $allowed, string $platform, string $account, int $user_id, array $context ) => false;
+		add_filter( 'datamachine_socials_can_use_account', $deny, 10, 5 );
+		try {
+			$result = $this->ability->poll( array( 'account' => $ref ) );
+			$this->assertWPError( $result );
+			$this->assertSame( 'missing_auth', $result->get_error_code() );
+			$this->assertSame( 403, $result->get_error_data()['status'] );
+			$this->assertSame( array(), $this->requests );
+			$this->assertSame( 'page_tok', CredentialResolver::token( 'instagram', 'Instagram' )['token'] );
+		} finally {
+			remove_filter( 'datamachine_socials_can_use_account', $deny );
+		}
+	}
+
+	public function test_webhook_checks_entry_id_against_campaign_account(): void {
+		$ref = $this->saveNamedCampaign( 'stage', 'media_stage' );
+		$payload = array( 'entry' => array( array(
+			'id'      => 'wrong_account',
+			'time'    => time(),
+			'changes' => array( array(
+				'field' => 'comments',
+				'value' => array( 'id' => 'comment_stage', 'text' => 'LINK', 'media' => array( 'id' => 'media_stage' ) ),
+			) ),
+		) ) );
+		$this->assertSame( 0, InstagramKeywordDmTask::processPayload( $payload )['sent'] );
+		$this->assertSame( array(), $this->requests );
+		$payload['entry'][0]['id'] = 'ig_stage';
+		$this->assertSame( 1, InstagramKeywordDmTask::processPayload( $payload )['sent'] );
+		$this->assertCount( 1, $this->urlsMatching( '/page_stage/messages' ) );
+		$this->assertNotNull( KeywordDmStore::find( 'instagram', 'media_stage', 'comment:comment_stage', $ref ) );
+	}
+
+	public function test_cron_polls_each_enabled_named_account_with_its_own_token(): void {
+		$this->saveNamedCampaign( 'stage', 'media_stage' );
+		$this->saveNamedCampaign( 'venue', 'media_venue' );
+		KeywordDmSettings::update_defaults( array( 'poll_enabled' => true ) );
+		KeywordDmPollScheduler::run();
+		$this->assertCount( 1, $this->urlsMatching( '/media_stage/comments?' ) );
+		$this->assertCount( 1, $this->urlsMatching( '/media_venue/comments?' ) );
+		$this->assertStringContainsString( 'access_token=token_stage', $this->urlsMatching( '/media_stage/comments?' )[0]['url'] );
+		$this->assertStringContainsString( 'access_token=token_venue', $this->urlsMatching( '/media_venue/comments?' )[0]['url'] );
 	}
 
 	public function test_sends_private_reply_with_rendered_template(): void {

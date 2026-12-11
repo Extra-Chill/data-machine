@@ -80,7 +80,7 @@ class InstagramKeywordDmTask extends SystemTask {
 
 		foreach ( MetaCommentsWebhookPayload::extract( $payload ) as $comment ) {
 			++$summary['comments'];
-			$result = $ability->execute( $comment );
+			$result = $ability->processWebhookComment( $comment );
 			if ( is_wp_error( $result ) ) {
 				$summary['errors'][] = $comment['comment_id'] . ': ' . $result->get_error_message();
 				continue;

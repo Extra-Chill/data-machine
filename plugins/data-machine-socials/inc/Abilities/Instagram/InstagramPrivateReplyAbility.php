@@ -18,6 +18,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
@@ -49,6 +50,7 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'           => AccountAccess::SCHEMA,
 							'comment_id'        => array(
 								'type'        => 'string',
 								'description' => __( 'Instagram comment ID the private reply is addressed to', 'data-machine-socials' ),
@@ -81,8 +83,8 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 		};
 	}
 
-	public function checkPermission(): bool {
-		return PublishAuthorization::can_publish();
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => PublishAuthorization::can_publish() );
 	}
 
 	/**
@@ -118,6 +120,16 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 	}
 
 	public function execute( array $input ): array|\WP_Error {
+		$auth = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class, (string) ( $input['account'] ?? '' ) );
+		if ( is_wp_error( $auth ) ) {
+			return $auth;
+		}
+
+		return $this->executeWithProvider( $input, $auth );
+	}
+
+	/** Send through a provider already authorized by the caller. */
+	public function executeWithProvider( array $input, InstagramAuth $auth ): array|\WP_Error {
 		$comment_id = sanitize_text_field( (string) ( $input['comment_id'] ?? '' ) );
 		$message    = trim( sanitize_textarea_field( (string) ( $input['message'] ?? '' ) ) );
 
@@ -129,11 +141,6 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 		}
 		if ( mb_strlen( $message ) > self::MAX_MESSAGE_LENGTH ) {
 			$message = mb_substr( $message, 0, self::MAX_MESSAGE_LENGTH );
-		}
-
-		$auth = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $auth ) ) {
-			return $auth;
 		}
 
 		$page = $auth->get_page_context();

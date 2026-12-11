@@ -15,6 +15,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\PublishAuthorization;
@@ -89,6 +90,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 						'type'       => 'object',
 						'required'   => array( 'content' ),
 						'properties' => array(
+							'account'            => AccountAccess::SCHEMA,
 							'content'            => array(
 								'type'        => 'string',
 								'description' => 'Post caption text (max 2200 characters)',
@@ -243,7 +245,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 						),
 					),
 					'execute_callback'    => array( self::class, 'execute_publish' ),
-					'permission_callback' => array( PublishAuthorization::class, 'can_publish' ),
+					'permission_callback' => static fn( $input ) => AccountAccess::permission( $input, array( PublishAuthorization::class, 'can_publish' ) ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -257,7 +259,9 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 					'category'            => 'datamachine-socials',
 					'input_schema'        => array(
 						'type'       => 'object',
-						'properties' => array(),
+						'properties' => array(
+							'account' => AccountAccess::SCHEMA,
+						),
 					),
 					'output_schema'       => array(
 						'type'       => 'object',
@@ -270,7 +274,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 						),
 					),
 					'execute_callback'    => array( self::class, 'get_account' ),
-					'permission_callback' => array( PublishAuthorization::class, 'can_edit' ),
+					'permission_callback' => static fn( $input ) => AccountAccess::permission( $input, array( PublishAuthorization::class, 'can_edit' ) ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -352,9 +356,16 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 		}
 
 		// Auth check.
-		$credentials = CredentialResolver::token( 'instagram', 'Instagram', true, InstagramAuth::class );
+		$account     = (string) ( $input['account'] ?? '' );
+		$credentials = CredentialResolver::token( 'instagram', 'Instagram', true, InstagramAuth::class, $account );
 		if ( is_wp_error( $credentials ) ) {
 			return $credentials;
+		}
+		if ( null !== $keyword_dm ) {
+			$allowed = AccountAccess::canEnableKeywordDm( $account, '' );
+			if ( is_wp_error( $allowed ) ) {
+				return $allowed;
+			}
 		}
 
 		$provider     = $credentials['provider'];
@@ -386,7 +397,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 		}
 
 		if ( null !== $keyword_dm && is_array( $result ) && ! empty( $result['success'] ) && ! empty( $result['media_id'] ) ) {
-			$result['keyword_dm'] = self::persist_keyword_dm( (string) $result['media_id'], (string) ( $result['permalink'] ?? '' ), $keyword_dm );
+			$result['keyword_dm'] = self::persist_keyword_dm( (string) $result['media_id'], (string) ( $result['permalink'] ?? '' ), $keyword_dm, $account );
 		}
 
 		return $result;
@@ -471,12 +482,12 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 	 * @param array  $patch     Normalized config patch.
 	 * @return array{enabled: bool, config?: array, error?: string}
 	 */
-	private static function persist_keyword_dm( string $media_id, string $permalink, array $patch ): array {
+	private static function persist_keyword_dm( string $media_id, string $permalink, array $patch, string $account ): array {
 		if ( '' !== $permalink ) {
 			$patch['permalink'] = $permalink;
 		}
 
-		$saved = MediaKeywordDmConfig::save( $media_id, $patch );
+		$saved = MediaKeywordDmConfig::save( $media_id, $patch, $account );
 		if ( is_wp_error( $saved ) ) {
 			do_action(
 				'datamachine_log',
@@ -1023,9 +1034,8 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 	 * @param array $input Ability input.
 	 * @return array Account details or error.
 	 */
-	public static function get_account( array $input ): array|\WP_Error { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- ability callback signature.
-		unset( $input );
-		$provider = CredentialResolver::provider( 'instagram', 'Instagram', true, InstagramAuth::class );
+	public static function get_account( array $input ): array|\WP_Error {
+		$provider = CredentialResolver::provider( 'instagram', 'Instagram', true, InstagramAuth::class, (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $provider ) ) {
 			return $provider;
 		}

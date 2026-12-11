@@ -22,6 +22,8 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachineSocials\Abilities\AbstractSocialAbility;
+use DataMachineSocials\Auth\AccountAccess;
+use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\KeywordDm\MediaKeywordDmConfig;
 use DataMachineSocials\PublishAuthorization;
 
@@ -58,6 +60,7 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 				),
 			);
 			$target        = array(
+				'account'   => AccountAccess::SCHEMA,
 				'media_id'  => array(
 					'type'        => 'string',
 					'description' => __( 'Instagram media ID', 'data-machine-socials' ),
@@ -136,6 +139,7 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'      => AccountAccess::SCHEMA,
 							'enabled_only' => array(
 								'type'    => 'boolean',
 								'default' => false,
@@ -154,8 +158,8 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 	/**
 	 * Same capability as publishing.
 	 */
-	public function checkPermission(): bool {
-		return PublishAuthorization::can_publish();
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => PublishAuthorization::can_publish() );
 	}
 
 	/**
@@ -165,6 +169,11 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 	 * @return array|\WP_Error
 	 */
 	public function enable( array $input ): array|\WP_Error {
+		$account = (string) ( $input['account'] ?? '' );
+		$allowed = $this->authorizeAccount( $account );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
 		$target = $this->resolveTarget( $input );
 		if ( is_wp_error( $target ) ) {
 			return $target;
@@ -177,6 +186,17 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 		$post_id = absint( $input['post_id'] ?? 0 );
 		if ( $post_id && ! get_post( $post_id ) ) {
 			return new \WP_Error( 'invalid_post', 'Post not found', array( 'status' => 404 ) );
+		}
+
+		$allowed = AccountAccess::canEnableKeywordDm( $account, $target['media_id'] );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+		if ( '' !== $account ) {
+			$owned = $this->checkMediaOwner( $target['media_id'], $account );
+			if ( is_wp_error( $owned ) ) {
+				return $owned;
+			}
 		}
 
 		$patch = array(
@@ -198,7 +218,7 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 			}
 		}
 
-		$saved = MediaKeywordDmConfig::save( $target['media_id'], $patch );
+		$saved = MediaKeywordDmConfig::save( $target['media_id'], $patch, $account );
 		if ( is_wp_error( $saved ) ) {
 			return $saved;
 		}
@@ -221,12 +241,17 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 	 * @return array|\WP_Error
 	 */
 	public function disable( array $input ): array|\WP_Error {
+		$account = (string) ( $input['account'] ?? '' );
+		$allowed = $this->authorizeAccount( $account );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
 		$target = $this->resolveTarget( $input );
 		if ( is_wp_error( $target ) ) {
 			return $target;
 		}
 
-		$saved = MediaKeywordDmConfig::disable( $target['media_id'] );
+		$saved = MediaKeywordDmConfig::disable( $target['media_id'], $account );
 		if ( null === $saved ) {
 			return new \WP_Error( 'not_found', 'No keyword DM config exists for media ' . $target['media_id'], array( 'status' => 404 ) );
 		}
@@ -248,9 +273,14 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 	 * @param array|null $input List options.
 	 * @return array
 	 */
-	public function listConfigs( $input = array() ): array {
+	public function listConfigs( $input = array() ): array|\WP_Error {
 		$input   = is_array( $input ) ? $input : array();
-		$configs = array_values( MediaKeywordDmConfig::all() );
+		$account = (string) ( $input['account'] ?? '' );
+		$allowed = $this->authorizeAccount( $account );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+		$configs = array_values( MediaKeywordDmConfig::forAccount( $account ) );
 		if ( ! empty( $input['enabled_only'] ) ) {
 			$configs = array_values( array_filter( $configs, static fn( $config ) => ! empty( $config['enabled'] ) ) );
 		}
@@ -262,6 +292,34 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 				'media' => $configs,
 			),
 		);
+	}
+
+	private function authorizeAccount( string $account ): true|\WP_Error {
+		if ( '' === $account ) {
+			return true;
+		}
+		$auth = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class, $account );
+		return is_wp_error( $auth ) ? $auth : true;
+	}
+
+	/** Check ownership before creating a campaign that can run without a user. */
+	private function checkMediaOwner( string $media_id, string $account ): true|\WP_Error {
+		$resolved = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class, $account );
+		if ( is_wp_error( $resolved ) ) {
+			return $resolved;
+		}
+		$user_id = $resolved['provider']->get_user_id();
+		$result  = \DataMachine\Core\HttpClient::get(
+			InstagramAuth::FB_API_URL . '/' . rawurlencode( $media_id ) . '?' . http_build_query(
+				array(
+					'fields'       => 'owner',
+					'access_token' => $resolved['token'],
+				)
+			),
+			array( 'context' => 'Instagram Keyword DM Media Owner' )
+		);
+		$body    = ! empty( $result['success'] ) ? json_decode( $result['data'], true ) : null;
+		return $user_id && (string) ( $body['owner']['id'] ?? '' ) === $user_id ? true : AccountAccess::denied();
 	}
 
 	/**
@@ -289,7 +347,7 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'missing_param', 'media_id or permalink is required', array( 'status' => 400 ) );
 		}
 
-		$resolved = $this->resolvePermalink( $permalink );
+		$resolved = $this->resolvePermalink( $permalink, (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $resolved ) ) {
 			return $resolved;
 		}
@@ -307,13 +365,17 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 	 * @param string $permalink Instagram post URL.
 	 * @return string|\WP_Error Media ID.
 	 */
-	public function resolvePermalink( string $permalink ): string|\WP_Error {
+	public function resolvePermalink( string $permalink, string $account = '' ): string|\WP_Error {
+		$allowed = $this->authorizeAccount( $account );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
 		$shortcode = self::shortcode( $permalink );
 		if ( '' === $shortcode ) {
 			return new \WP_Error( 'invalid_permalink', 'permalink must be an Instagram post URL like https://www.instagram.com/p/<shortcode>/', array( 'status' => 400 ) );
 		}
 
-		foreach ( MediaKeywordDmConfig::all() as $media_id => $config ) {
+		foreach ( MediaKeywordDmConfig::forAccount( $account ) as $media_id => $config ) {
 			if ( self::shortcode( (string) ( $config['permalink'] ?? '' ) ) === $shortcode ) {
 				return (string) $media_id;
 			}
@@ -323,8 +385,9 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 		$after  = '';
 		for ( $page = 0; $page < self::PERMALINK_MAX_PAGES; $page++ ) {
 			$request = array(
-				'action' => 'list',
-				'limit'  => self::PERMALINK_PAGE_SIZE,
+				'account' => $account,
+				'action'  => 'list',
+				'limit'   => self::PERMALINK_PAGE_SIZE,
 			);
 			if ( '' !== $after ) {
 				$request['after'] = $after;

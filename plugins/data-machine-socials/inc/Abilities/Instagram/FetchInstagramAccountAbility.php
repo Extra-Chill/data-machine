@@ -3,6 +3,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Abilities\PermissionHelper;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachine\Core\Steps\Fetch\FreshCandidateCollector;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
@@ -24,6 +25,7 @@ class FetchInstagramAccountAbility extends AbstractSocialAbility {
 					'type'       => 'object',
 					'required'   => array( 'username' ),
 					'properties' => array(
+						'account'        => AccountAccess::SCHEMA,
 						'username'       => array( 'type' => 'string' ),
 						'max_items'      => array(
 							'type'    => 'integer',
@@ -65,8 +67,8 @@ class FetchInstagramAccountAbility extends AbstractSocialAbility {
 		}, true );
 	}
 
-	public function checkPermission(): bool {
-		return PublishAuthorization::can_edit() && PermissionHelper::can( 'use_tools' );
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => PublishAuthorization::can_edit() && PermissionHelper::can( 'use_tools' ) );
 	}
 
 	public function execute( array $input ): array|\WP_Error {
@@ -83,7 +85,7 @@ class FetchInstagramAccountAbility extends AbstractSocialAbility {
 		if ( ! $username || $limit < 1 || $limit > 500 ) {
 			return new \WP_Error( 'invalid_param', 'A valid Instagram username and max_items between 1 and 500 are required.' );
 		}
-		$credentials = CredentialResolver::token( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$credentials = CredentialResolver::token( 'instagram', 'Instagram', false, InstagramAuth::class, (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $credentials ) ) {
 			return $credentials;
 		}

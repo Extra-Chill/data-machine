@@ -88,8 +88,8 @@ abstract class AbstractSocialAbility {
 	 * @param class-string<T>|null $expected_class        Expected provider class, if any.
 	 * @return ($expected_class is null ? object : T|\WP_Error) The provider on success, WP_Error otherwise.
 	 */
-	protected function resolveProvider( string $platform, string $label, bool $require_authenticated = true, ?string $expected_class = null ): object {
-		return CredentialResolver::provider( $platform, $label, $require_authenticated, $expected_class );
+	protected function resolveProvider( string $platform, string $label, bool $require_authenticated = true, ?string $expected_class = null, string $account = '' ): object {
+		return CredentialResolver::provider( $platform, $label, $require_authenticated, $expected_class, $account );
 	}
 
 	/**
@@ -119,8 +119,8 @@ abstract class AbstractSocialAbility {
 	 * @param class-string<T>|null $expected_class        Expected provider class, if any.
 	 * @return ($expected_class is null ? array{provider: object, token: string}|\WP_Error : array{provider: T, token: string}|\WP_Error)
 	 */
-	protected function resolveCredentials( string $platform, string $label, bool $require_authenticated = true, ?string $expected_class = null ): array|\WP_Error {
-		return CredentialResolver::token( $platform, $label, $require_authenticated, $expected_class );
+	protected function resolveCredentials( string $platform, string $label, bool $require_authenticated = true, ?string $expected_class = null, string $account = '' ): array|\WP_Error {
+		return CredentialResolver::token( $platform, $label, $require_authenticated, $expected_class, $account );
 	}
 
 	/**

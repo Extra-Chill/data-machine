@@ -17,6 +17,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Abilities\PermissionHelper;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\Auth\CredentialResolver;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
@@ -43,6 +44,7 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 					'type'       => 'object',
 					'required'   => array( 'url' ),
 					'properties' => array(
+						'account'  => AccountAccess::SCHEMA,
 						'url'      => array(
 							'type'        => 'string',
 							'description' => 'Instagram post/reel URL or bare shortcode.',
@@ -109,8 +111,8 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 		}, true );
 	}
 
-	public function checkPermission(): bool {
-		return PublishAuthorization::can_edit() && PermissionHelper::can( 'use_tools' );
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => PublishAuthorization::can_edit() && PermissionHelper::can( 'use_tools' ) );
 	}
 
 	/**
@@ -250,7 +252,7 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'instagram_owner_unknown', 'Could not determine the account that owns this post. Pass `username` (the poster\'s handle).' );
 		}
 
-		$post = $this->findPost( $username, $parsed['shortcode'] );
+		$post = $this->findPost( $username, $parsed['shortcode'], (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $post ) ) {
 			return $post;
 		}
@@ -319,8 +321,8 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 	}
 
 	/** Page the owner's Business Discovery media until the shortcode matches. */
-	private function findPost( string $username, string $shortcode ): array|\WP_Error {
-		$credentials = CredentialResolver::token( 'instagram', 'Instagram', false, InstagramAuth::class );
+	private function findPost( string $username, string $shortcode, string $account ): array|\WP_Error {
+		$credentials = CredentialResolver::token( 'instagram', 'Instagram', false, InstagramAuth::class, $account );
 		if ( is_wp_error( $credentials ) ) {
 			return $credentials;
 		}

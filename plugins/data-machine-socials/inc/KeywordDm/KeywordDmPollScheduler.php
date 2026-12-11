@@ -60,9 +60,25 @@ final class KeywordDmPollScheduler {
 			return;
 		}
 
-		$result = ( new InstagramKeywordDmAbility() )->poll( array() );
+		// Keep the legacy site scan for per-post overrides and destination filters.
+		$accounts = array( '' => true );
+		foreach ( MediaKeywordDmConfig::all() as $config ) {
+			if ( ! empty( $config['enabled'] ) && is_string( $config['account'] ?? null ) ) {
+				$accounts[ $config['account'] ] = true;
+			}
+		}
+		$ability = new InstagramKeywordDmAbility();
+		foreach ( array_keys( $accounts ) as $account ) {
+			self::logResult( $account, $ability->pollConfiguredAccount( $account ) );
+		}
+	}
+
+	private static function logResult( string $account, array|\WP_Error $result ): void {
 		if ( is_wp_error( $result ) ) {
-			do_action( 'datamachine_log', 'error', 'Instagram keyword DM poll failed', array( 'error' => $result->get_error_message() ) );
+			do_action( 'datamachine_log', 'error', 'Instagram keyword DM poll failed', array(
+				'account' => $account,
+				'error'   => $result->get_error_message(),
+			) );
 			return;
 		}
 
@@ -70,7 +86,7 @@ final class KeywordDmPollScheduler {
 			'datamachine_log',
 			'info',
 			'Instagram keyword DM poll completed',
-			array_intersect_key( $result['data'], array_flip( array( 'media_scanned', 'comments_scanned', 'sent', 'skipped', 'errors' ) ) )
+			array( 'account' => $account ) + array_intersect_key( $result['data'], array_flip( array( 'media_scanned', 'comments_scanned', 'sent', 'skipped', 'errors' ) ) )
 		);
 	}
 

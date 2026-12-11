@@ -12,6 +12,7 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\AccountAccess;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
@@ -40,6 +41,7 @@ class InstagramCommentReplyAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
+							'account'    => AccountAccess::SCHEMA,
 							'comment_id' => array(
 								'type'        => 'string',
 								'description' => __( 'Instagram comment ID to reply to', 'data-machine-socials' ),
@@ -68,17 +70,21 @@ class InstagramCommentReplyAbility extends AbstractSocialAbility {
 		};
 	}
 
-	public function checkPermission(): bool {
-		return PublishAuthorization::can_publish();
+	public function checkPermission( ?array $input = null ): bool|\WP_Error {
+		return AccountAccess::permission( $input, static fn() => PublishAuthorization::can_publish() );
 	}
 
 	public function execute( array $input ): array|\WP_Error {
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
+		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class, (string) ( $input['account'] ?? '' ) );
 		if ( is_wp_error( $credentials ) ) {
 			return $credentials;
 		}
 
-		$access_token = $credentials['token'];
+		return $this->executeWithToken( $input, $credentials['token'] );
+	}
+
+	/** Reply using credentials already authorized by the caller. */
+	public function executeWithToken( array $input, string $access_token ): array|\WP_Error {
 
 		$comment_id = sanitize_text_field( $input['comment_id'] ?? '' );
 		$message    = trim( sanitize_textarea_field( $input['message'] ?? '' ) );
