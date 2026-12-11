@@ -329,13 +329,15 @@ class CalendarAbilities {
 			 * Return values must be deterministic for a given search and
 			 * context because calendar responses are cached.
 			 *
-			 * @param int[]  $tt_ids  Default close term_taxonomy_ids. Return an empty array to disable fallback.
+			 * Hosts supply corrections; no fallback terms are provided by default.
+			 *
+			 * @param int[]  $tt_ids  Fallback term_taxonomy_ids (empty by default).
 			 * @param string $search  The search string.
 			 * @param array  $context Other active query args: scope, past, date_start,
 			 *                        date_end, month, tax_filters, venue_tier,
 			 *                        archive_taxonomy, archive_term_id, geo, scope_token.
 			 */
-			$fallback_tt_ids = (array) apply_filters( 'data_machine_events_search_fallback_term_ids', EventSearchTerms::fuzzyTermTaxonomyIds( $search_query ), $search_query, $search_context );
+			$fallback_tt_ids = (array) apply_filters( 'data_machine_events_search_fallback_term_ids', array(), $search_query, $search_context );
 			$fallback_tt_ids = array_values( array_unique( array_filter( array_map( 'absint', $fallback_tt_ids ) ) ) );
 			sort( $fallback_tt_ids, SORT_NUMERIC );
 
