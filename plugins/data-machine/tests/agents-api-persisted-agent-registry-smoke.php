@@ -125,6 +125,7 @@ $repository = new DataMachinePersistedAgentProjectorFakeRepository(
 			'owner_id'     => 8,
 			'agent_config' => array(
 				'description' => 'Maintains WooCommerce knowledge.',
+				'icon_url'    => 'https://example.test/woo.png',
 			),
 		),
 		array(
@@ -154,6 +155,7 @@ agents_api_smoke_assert_equals( array( 'coordinator', 'roadie', 'woocommerce-wik
 agents_api_smoke_assert_equals( true, $agent instanceof WP_Agent, 'persisted row resolves through wp_get_agent()', $failures, $passes );
 agents_api_smoke_assert_equals( 'WordPress.com Wiki', $agent ? $agent->get_label() : '', 'row agent_name becomes label', $failures, $passes );
 agents_api_smoke_assert_equals( 'Maintains the WordPress.com reference index.', $agent ? $agent->get_description() : '', 'extension description source is surfaced', $failures, $passes );
+agents_api_smoke_assert_equals( array( 'https://example.test/woo.png', '' ), array( wp_get_agent( 'woocommerce-wiki' )?->get_icon_url(), $agent?->get_icon_url() ), 'config icon_url becomes the agent avatar', $failures, $passes );
 agents_api_smoke_assert_equals( '', $roadie_agent ? $roadie_agent->get_description() : 'missing', 'missing config description stays empty instead of synthesizing a runtime-branded fallback', $failures, $passes );
 agents_api_smoke_assert_equals( 7, $agent && is_callable( $agent->get_owner_resolver() ) ? call_user_func( $agent->get_owner_resolver() ) : 0, 'owner_resolver returns persisted owner_id', $failures, $passes );
 agents_api_smoke_assert_equals( 'gpt-5.5', $agent ? $agent->get_default_config()['default_model'] ?? '' : '', 'agent_config becomes default_config', $failures, $passes );
