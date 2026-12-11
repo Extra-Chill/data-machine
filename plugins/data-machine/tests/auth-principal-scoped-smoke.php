@@ -223,6 +223,51 @@ smoke_assert( 'second state returns second payload', 202 === $oauth->verify_stat
 smoke_assert( 'first PKCE verifier survives second create', $pkce1['verifier'] === $oauth->get_pkce_verifier( 'example', $state1 ) );
 smoke_assert( 'second PKCE verifier survives first read', $pkce2['verifier'] === $oauth->get_pkce_verifier( 'example', $state2 ) );
 
+echo "\n[7] registered entity types own exact named account slots\n";
+$account = array( 'access_token' => 'entity-token' );
+smoke_assert( 'unregistered type cannot save', ! $provider->save_named_account( 'primary', $account, 'test-team', 10 ) );
+smoke_assert( 'unregistered type cannot read', null === $provider->get_named_account( 'primary', 'test-team', 10 ) );
+smoke_assert( 'unregistered type cannot delete', ! $provider->delete_named_account( 'primary', 'test-team', 10 ) );
+
+add_filter( 'datamachine_auth_owner_types', static fn (): array => array( 'test-team', 'Invalid', 'bad:slug', "bad\n", 123, 'site', 'user', 'agent' ) );
+foreach ( array( 'Invalid', 'bad:slug', "bad\n", '123' ) as $invalid_type ) {
+	smoke_assert( 'invalid registry entry cannot create a scope', ! $provider->save_named_account( 'primary', $account, $invalid_type, 10 ) );
+}
+smoke_assert( 'custom owner requires a positive ID', ! $provider->save_named_account( 'primary', $account, 'test-team', 0 ) );
+smoke_assert( 'registered owner can save', $provider->save_named_account( 'primary', $account, 'test-team', 10 ) );
+smoke_assert( 'registered owner can read', $account === $provider->get_named_account( 'primary', 'test-team', 10 ) );
+smoke_assert( 'another owner cannot read the first slot', null === $provider->get_named_account( 'primary', 'test-team', 20 ) );
+smoke_assert( 'account names stay unique across scopes', ! $provider->save_named_account( 'primary', $account, 'test-team', 20 ) );
+smoke_assert( 'another owner can store its own account', $provider->save_named_account( 'secondary', $account, 'test-team', 20 ) );
+smoke_assert( 'each scope lists only its own names', array( 'primary' ) === $provider->list_named_accounts( 'test-team', 10 ) && array( 'secondary' ) === $provider->list_named_accounts( 'test-team', 20 ) );
+smoke_assert(
+	'find reports the custom owner and decrypted account',
+	array( array( 'account_name' => 'primary', 'owner_type' => 'test-team', 'owner_id' => 10, 'account' => $account ) ) === $provider->find_named_accounts( 'primary' )
+);
+$raw = get_site_option( 'datamachine_auth_data', array() );
+smoke_assert( 'custom account uses an encrypted principal slot', str_starts_with( $raw['example']['principals']['test-team:10']['accounts']['primary']['access_token'] ?? '', 'dm:enc:v1:' ) );
+smoke_assert( 'authority defaults to denied', ! $provider->can_use_owner_account( 'test-team', 10, 'primary', 101 ) );
+add_filter(
+	'datamachine_auth_can_use_owner_account',
+	static fn ( bool $allowed, string $type, int $id, string $name, int $user ): bool => $allowed || ( 'test-team' === $type && 10 === $id && 'primary' === $name && 101 === $user ),
+	10,
+	5
+);
+smoke_assert( 'consumer can authorize the exact account and user', $provider->can_use_owner_account( 'test-team', 10, ' Primary ', 101 ) );
+smoke_assert( 'consumer can deny a different user', ! $provider->can_use_owner_account( 'test-team', 10, 'primary', 202 ) );
+smoke_assert( 'registered owner can delete', $provider->delete_named_account( 'primary', 'test-team', 10 ) );
+smoke_assert( 'deleted account is absent from read, list, and find', null === $provider->get_named_account( 'primary', 'test-team', 10 ) && array() === $provider->list_named_accounts( 'test-team', 10 ) && array() === $provider->find_named_accounts( 'primary' ) );
+smoke_assert( 'deletion leaves the other owner intact', $account === $provider->get_named_account( 'secondary', 'test-team', 20 ) );
+
+smoke_assert( 'built-in site named account saves', $provider->save_named_account( 'site-named', $account ) );
+smoke_assert( 'built-in user named account saves', $provider->save_named_account( 'user-named', $account, 'user', 101 ) );
+smoke_assert( 'built-in agent named account saves', $provider->save_named_account( 'agent-named', $account, 'agent', 303 ) );
+smoke_assert( 'built-in user and agent still reject ID zero', ! $provider->save_named_account( 'invalid-user', $account, 'user', 0 ) && ! $provider->save_named_account( 'invalid-agent', $account, 'agent', 0 ) );
+$raw = get_site_option( 'datamachine_auth_data', array() );
+smoke_assert( 'built-in site storage is unchanged', isset( $raw['example']['accounts']['site-named'] ) && ! isset( $raw['example']['principals']['site:0'] ) );
+smoke_assert( 'built-in user and agent storage is unchanged', isset( $raw['example']['principals']['user:101']['accounts']['user-named'], $raw['example']['principals']['agent:303']['accounts']['agent-named'] ) );
+smoke_assert( 'built-in site ignores the lookup ID', $account === $provider->get_named_account( 'site-named', 'site', 99 ) );
+
 echo "\n{$pass} passed, {$fail} failed\n";
 if ( $fail > 0 ) {
 	echo "\nFailures:\n";

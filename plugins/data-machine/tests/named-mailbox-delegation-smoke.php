@@ -46,7 +46,7 @@ namespace {
 	function get_site_option( string $name, $default = false ) { return $GLOBALS['named_mailbox_options'][ $name ] ?? $default; }
 	function update_site_option( string $name, $value ): bool { $GLOBALS['named_mailbox_options'][ $name ] = $value; $GLOBALS['named_mailbox_option_updates'][] = $value; return true; }
 	function wp_salt( string $scheme = 'auth' ): string { return 'named-mailbox-test-salt-' . $scheme; }
-	function apply_filters( string $hook, $value ) { return $value; }
+	function apply_filters( string $hook, $value ) { return 'datamachine_auth_owner_types' === $hook ? array( 'test-team' ) : $value; }
 	function do_action( string $hook, ...$args ): void {}
 
 	require_once __DIR__ . '/../inc/Core/OAuth/BaseAuthProvider.php';
@@ -113,6 +113,11 @@ namespace {
 	$raw = get_site_option( 'datamachine_auth_data', array() );
 	$assert( str_starts_with( $raw['email_imap']['principals']['user:42']['accounts']['personal']['imap_password'], 'dm:enc:v1:' ), 'IMAP passwords are encrypted at rest' );
 	$assert( array( 'folder' => 'INBOX' ) === $auth->strip_auth_config_secrets( array_merge( $credentials( 'redact@example.test' ), array( 'folder' => 'INBOX' ) ) ), 'export redacts the complete connection identity' );
+
+	$assert( $auth->save_named_account( 'shared', $credentials( 'shared@example.test' ), 'test-team', 10 ), 'base storage supports a custom owner' );
+	$assert( ! $auth->grant_agent( 'shared', 'test-team', 10, 303, array( 'read' ) ), 'mailbox grants do not authorize custom owners' );
+	$GLOBALS['named_mailbox_options']['datamachine_auth_data']['email_imap']['delegations']['test-team:10']['shared']['agent:303'] = array( 'operations' => array( 'read' ) );
+	$assert( is_wp_error( $auth->resolve_mailbox_for_principal( 'shared', 'read', array( 'agent_id' => 303 ) ) ), 'mailbox resolution denies custom owners even with a stored grant' );
 
 	if ( $failures ) {
 		exit( 1 );

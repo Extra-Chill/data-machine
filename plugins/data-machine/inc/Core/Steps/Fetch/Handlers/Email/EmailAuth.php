@@ -234,7 +234,7 @@ class EmailAuth extends BaseAuthProvider {
 
 	public function grant_agent( string $account, string $owner_type, int $owner_id, int $agent_id, array $operations ): bool {
 		$account = $this->normalize_named_account_name( $account );
-		if ( $agent_id <= 0 || null === $this->get_named_account( $account, $owner_type, $owner_id ) ) {
+		if ( $agent_id <= 0 || ! $this->is_builtin_auth_owner_type( $owner_type ) || null === $this->get_named_account( $account, $owner_type, $owner_id ) ) {
 			return false;
 		}
 		$acting_agent = class_exists( PermissionHelper::class ) ? absint( PermissionHelper::get_acting_agent_id() ) : 0;
@@ -266,7 +266,7 @@ class EmailAuth extends BaseAuthProvider {
 
 	public function revoke_agent( string $account, string $owner_type, int $owner_id, int $agent_id ): bool {
 		$account = $this->normalize_named_account_name( $account );
-		if ( '' === $account || $agent_id <= 0 ) {
+		if ( '' === $account || $agent_id <= 0 || ! $this->is_builtin_auth_owner_type( $owner_type ) ) {
 			return false;
 		}
 		$acting_agent = class_exists( PermissionHelper::class ) ? absint( PermissionHelper::get_acting_agent_id() ) : 0;
@@ -337,6 +337,10 @@ class EmailAuth extends BaseAuthProvider {
 	}
 
 	private function can_access( array $account_match, string|array $operations, int $agent_id, int $user_id ): bool {
+		// Mailbox authorization only supports built-in owners.
+		if ( ! $this->is_builtin_auth_owner_type( $account_match['owner_type'] ) ) {
+			return false;
+		}
 		$operations = (array) $operations;
 		if ( $agent_id > 0 && self::AUTH_SCOPE_AGENT === $account_match['owner_type'] && $agent_id === $account_match['owner_id'] ) {
 			return true;
