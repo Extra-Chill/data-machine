@@ -120,7 +120,7 @@ class InstagramPublishImageValidationTest extends WP_UnitTestCase {
 			} else {
 				$this->fail( 'Unexpected Graph API request: ' . $url );
 			}
-			$this->assertStringStartsWith( InstagramPublishAbility::GRAPH_API_URL . '/', $url );
+			$this->assertStringStartsWith( InstagramAuth::FB_API_URL . '/', $url );
 			return array( 'response' => array( 'code' => 200 ), 'body' => wp_json_encode( $data ) );
 		}, 20, 3 );
 

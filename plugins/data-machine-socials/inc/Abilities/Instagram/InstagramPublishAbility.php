@@ -15,7 +15,6 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\PublishAuthorization;
 use DataMachineSocials\Auth\CredentialResolver;
@@ -32,17 +31,6 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class InstagramPublishAbility extends AbstractSocialAbility {
 
-	/**
-	 * Instagram Graph API base URL.
-	 *
-	 * Uses Facebook Graph API because our OAuth flow issues FB-flavored tokens
-	 * via Facebook Login. graph.instagram.com rejects these with "Cannot parse
-	 * access token" (code 190). graph.facebook.com accepts both FB-flavored and
-	 * legacy IG Basic Display tokens for all Instagram Content Publishing endpoints.
-	 *
-	 * @see InstagramAuth — same reasoning as the v0.12.1 username lookup fix.
-	 */
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	/**
 	 * Maximum images per carousel. Verified against the live Graph API (v23.0):
@@ -352,14 +340,14 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 		}
 
 		// Auth check.
-		$credentials = CredentialResolver::token( 'instagram', 'Instagram', true, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
+		$graph = InstagramAuth::resolve_media_graph();
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
 		}
 
-		$provider     = $credentials['provider'];
-		$user_id      = $provider->get_user_id();
-		$access_token = $credentials['token'];
+		$user_id      = $graph['ig_user_id'];
+		$access_token = $graph['access_token'];
+		$base_url     = $graph['base_url'];
 
 		if ( empty( $user_id ) ) {
 			return new \WP_Error( 'missing_auth', 'Instagram account ID unavailable. Re-authorize in WP Admin > Data Machine > Settings.', array( 'status' => 401 ) );
@@ -378,11 +366,11 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 
 		// Route to appropriate publish flow.
 		if ( 'reel' === $media_kind ) {
-			$result = self::publish_reel( $input, $user_id, $access_token, $caption );
+			$result = self::publish_reel( $base_url, $input, $user_id, $access_token, $caption );
 		} elseif ( 'story' === $media_kind ) {
-			$result = self::publish_story( $input, $user_id, $access_token );
+			$result = self::publish_story( $base_url, $input, $user_id, $access_token );
 		} else {
-			$result = self::publish_image( $input, $user_id, $access_token, $caption );
+			$result = self::publish_image( $base_url, $input, $user_id, $access_token, $caption );
 		}
 
 		if ( null !== $keyword_dm && is_array( $result ) && ! empty( $result['success'] ) && ! empty( $result['media_id'] ) ) {
@@ -576,7 +564,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 	 * @param string $caption      Prepared caption text.
 	 * @return array Result.
 	 */
-	private static function publish_image( array $input, string $user_id, string $access_token, string $caption ): array|\WP_Error {
+	private static function publish_image( string $base_url, array $input, string $user_id, string $access_token, string $caption ): array|\WP_Error {
 		$image_urls = $input['image_urls'] ?? array();
 
 		// Create media containers for each image.
@@ -618,7 +606,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 			}
 
 			$result = HttpClient::post(
-				self::GRAPH_API_URL . "/{$user_id}/media",
+				$base_url . "/{$user_id}/media",
 				array(
 					'context' => 'Instagram Media Container',
 					'body'    => $container_body,
@@ -644,7 +632,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 
 			// Check initial status.
 			$status_result = HttpClient::get(
-				self::GRAPH_API_URL . "/{$container_id}?fields=status_code&access_token={$access_token}",
+				$base_url . "/{$container_id}?fields=status_code&access_token={$access_token}",
 				array(
 					'context' => 'Instagram Container Status',
 					'timeout' => 40,
@@ -667,7 +655,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 
 			// If not finished, wait for processing.
 			if ( 'FINISHED' !== $status ) {
-				$ready = self::wait_for_container( $access_token, $container_id );
+				$ready = self::wait_for_container( $base_url, $access_token, $container_id );
 				if ( ! $ready ) {
 					return new \WP_Error( 'api_error', 'Media processing failed for container' . $tag_context . ': ' . $container_id, $error_data );
 				}
@@ -680,7 +668,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 		if ( $is_carousel && count( $container_ids ) > 1 ) {
 			$children        = implode( ',', $container_ids );
 			$carousel_result = HttpClient::post(
-				self::GRAPH_API_URL . "/{$user_id}/media",
+				$base_url . "/{$user_id}/media",
 				array(
 					'context' => 'Instagram Carousel Container',
 					'body'    => array_merge(
@@ -719,7 +707,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'missing_param', 'At least one image is required for Instagram posts', array( 'status' => 400 ) );
 		}
 
-		return self::publish_container( $user_id, $access_token, $main_container_id, $media_kind );
+		return self::publish_container( $base_url, $user_id, $access_token, $main_container_id, $media_kind );
 	}
 
 	/**
@@ -736,7 +724,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 	 * @param string $caption      Prepared caption text.
 	 * @return array Result.
 	 */
-	private static function publish_reel( array $input, string $user_id, string $access_token, string $caption ): array|\WP_Error {
+	private static function publish_reel( string $base_url, array $input, string $user_id, string $access_token, string $caption ): array|\WP_Error {
 		$video_url     = $input['video_url'] ?? '';
 		$cover_url     = $input['cover_url'] ?? '';
 		$share_to_feed = $input['share_to_feed'] ?? true;
@@ -784,7 +772,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 
 		// Step 1: Create the Reel container.
 		$result = HttpClient::post(
-			self::GRAPH_API_URL . "/{$user_id}/media",
+			$base_url . "/{$user_id}/media",
 			array(
 				'context' => 'Instagram Reel Container',
 				'body'    => $container_body,
@@ -810,6 +798,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 
 		// Step 2: Wait for video processing (longer timeout than images).
 		$ready = self::wait_for_container(
+			$base_url,
 			$access_token,
 			$container_id,
 			self::VIDEO_POLL_MAX_RETRIES,
@@ -821,7 +810,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 		}
 
 		// Step 3: Publish.
-		return self::publish_container( $user_id, $access_token, $container_id, 'reel' );
+		return self::publish_container( $base_url, $user_id, $access_token, $container_id, 'reel' );
 	}
 
 	/**
@@ -838,7 +827,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 	 * @param string $access_token Valid access token.
 	 * @return array Result.
 	 */
-	private static function publish_story( array $input, string $user_id, string $access_token ): array|\WP_Error {
+	private static function publish_story( string $base_url, array $input, string $user_id, string $access_token ): array|\WP_Error {
 		$story_image_url = $input['story_image_url'] ?? '';
 		$video_url       = $input['video_url'] ?? '';
 
@@ -867,7 +856,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 
 		// Step 1: Create the Story container.
 		$result = HttpClient::post(
-			self::GRAPH_API_URL . "/{$user_id}/media",
+			$base_url . "/{$user_id}/media",
 			array(
 				'context' => 'Instagram Story Container',
 				'body'    => $container_body,
@@ -898,13 +887,13 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 				$max_retries = ! empty( $video_url ) ? self::VIDEO_POLL_MAX_RETRIES : 10;
 		$interval            = ! empty( $video_url ) ? self::VIDEO_POLL_INTERVAL : 1;
 
-		$ready = self::wait_for_container( $access_token, $container_id, $max_retries, $interval );
+		$ready = self::wait_for_container( $base_url, $access_token, $container_id, $max_retries, $interval );
 		if ( ! $ready ) {
 			return new \WP_Error( 'api_error', 'Story media processing failed or timed out for container: ' . $container_id, array( 'status' => 500 ) );
 		}
 
 		// Step 3: Publish.
-		return self::publish_container( $user_id, $access_token, $container_id, 'story' );
+		return self::publish_container( $base_url, $user_id, $access_token, $container_id, 'story' );
 	}
 
 	/**
@@ -918,9 +907,9 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 	 * @param string $media_kind     Media kind identifier (image, carousel, reel, story).
 	 * @return array Result with success, media_id, media_kind, permalink.
 	 */
-	private static function publish_container( string $user_id, string $access_token, string $container_id, string $media_kind ): array|\WP_Error {
+	private static function publish_container( string $base_url, string $user_id, string $access_token, string $container_id, string $media_kind ): array|\WP_Error {
 		$publish_result = HttpClient::post(
-			self::GRAPH_API_URL . "/{$user_id}/media_publish",
+			$base_url . "/{$user_id}/media_publish",
 			array(
 				'context' => 'Instagram Media Publish',
 				'body'    => array(
@@ -954,7 +943,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 		// Fetch permalink.
 		$permalink        = null;
 		$permalink_result = HttpClient::get(
-			self::GRAPH_API_URL . "/{$media_id}?fields=id,permalink&access_token={$access_token}",
+			$base_url . "/{$media_id}?fields=id,permalink&access_token={$access_token}",
 			array(
 				'context' => 'Instagram Permalink',
 				'timeout' => 40,
@@ -985,8 +974,8 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 	 * @param int    $interval     Seconds between polls (default 1 for images).
 	 * @return bool True if container is ready.
 	 */
-	private static function wait_for_container( string $access_token, string $container_id, int $max_retries = 10, int $interval = 1 ): bool {
-		$url = self::GRAPH_API_URL . "/{$container_id}?fields=status_code&access_token={$access_token}";
+	private static function wait_for_container( string $base_url, string $access_token, string $container_id, int $max_retries = 10, int $interval = 1 ): bool {
+		$url = $base_url . "/{$container_id}?fields=status_code&access_token={$access_token}";
 
 		for ( $i = 0; $i < $max_retries; $i++ ) {
 			$result = HttpClient::get(

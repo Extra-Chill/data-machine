@@ -105,6 +105,8 @@ function datamachine_socials_bootstrap() {
 
 	// Meta webhook auth preset for flow triggers (Instagram messaging, etc.).
 	\DataMachineSocials\Webhooks\MetaWebhookAuthPreset::register();
+	\DataMachineSocials\Handlers\Instagram\InstagramPrivacyCallbacks::register();
+	add_filter( 'datamachine_auth_encrypted_fields', array( \DataMachineSocials\Handlers\Instagram\InstagramAuth::class, 'encrypted_fields' ), 10, 2 );
 
 	// Comment-keyword DMs: dedupe table + optional polling fallback.
 	\DataMachineSocials\KeywordDm\KeywordDmStore::register();

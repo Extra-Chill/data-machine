@@ -5,10 +5,8 @@ namespace DataMachineSocials\Abilities\Instagram;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Steps\Fetch\FreshCandidateCollector;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAccountSettings;
 use DataMachineSocials\PublishAuthorization;
-use DataMachineSocials\Auth\CredentialResolver;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 
 defined( 'ABSPATH' ) || exit;
@@ -83,12 +81,12 @@ class FetchInstagramAccountAbility extends AbstractSocialAbility {
 		if ( ! $username || $limit < 1 || $limit > 500 ) {
 			return new \WP_Error( 'invalid_param', 'A valid Instagram username and max_items between 1 and 500 are required.' );
 		}
-		$credentials = CredentialResolver::token( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
+		$graph = InstagramAuth::resolve_media_graph( true );
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
 		}
-		$token   = $credentials['token'];
-		$user_id = $credentials['provider']->get_user_id();
+		$user_id = $graph['ig_user_id'];
+		$token   = $graph['access_token'];
 		if ( ! $user_id ) {
 			return new \WP_Error( 'missing_auth', 'Instagram account ID unavailable. Re-authorize in WP Admin > Data Machine > Settings.', array( 'status' => 401 ) );
 		}
@@ -104,7 +102,7 @@ class FetchInstagramAccountAbility extends AbstractSocialAbility {
 		do {
 			$media    = 'media.limit(' . $page_size . ')' . ( $after ? '.after(' . $after . ')' : '' );
 			$fields   = "business_discovery.username({$username}){username,name,followers_count,media_count,{$media}{id,timestamp,media_type,caption,media_url,thumbnail_url,permalink,children{media_url,media_type}}}";
-			$url      = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION . '/' . rawurlencode( $user_id );
+			$url      = $graph['base_url'] . '/' . rawurlencode( $user_id );
 			$response = wp_remote_get( add_query_arg( array( 'fields' => $fields ), $url ), array(
 				'timeout' => 30,
 				'headers' => array( 'Authorization' => 'Bearer ' . $token ),

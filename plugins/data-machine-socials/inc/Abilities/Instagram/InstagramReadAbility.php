@@ -14,7 +14,6 @@ namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
 use DataMachineSocials\PublishAuthorization;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 
@@ -22,13 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramReadAbility extends AbstractSocialAbility {
 
-	/**
-	 * Uses Facebook Graph API because our OAuth flow issues FB-flavored tokens.
-	 * graph.instagram.com rejects these with "Cannot parse access token" (code 190).
-	 *
-	 * @see InstagramPublishAbility::GRAPH_API_URL for full rationale.
-	 */
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	/**
 	 * Regex for extracting @mentions from comment text.
@@ -163,45 +155,46 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	public function execute( array $input ): array|\WP_Error {
 		$action = $input['action'] ?? 'list';
 
-		// Get auth provider.
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
+		if ( in_array( $action, array( 'conversations', 'messages' ), true ) ) {
+			$auth = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class );
+			if ( is_wp_error( $auth ) ) {
+				return $auth;
+			}
+			if ( 'conversations' === $action ) {
+				return $this->getConversations( $auth, $input );
+			}
+			if ( empty( $input['conversation_id'] ) ) {
+				return new \WP_Error( 'missing_param', 'conversation_id is required for the messages action', array( 'status' => 400 ) );
+			}
+			return $this->getMessages( $auth, $input['conversation_id'] );
 		}
 
-		$auth         = $credentials['provider'];
-		$access_token = $credentials['token'];
+		$graph = InstagramAuth::resolve_media_graph();
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
+		}
 
 		switch ( $action ) {
 			case 'list':
-				return $this->listMedia( $auth, $access_token, $input );
+				return $this->listMedia( $graph, $input );
 
 			case 'get':
 				if ( empty( $input['media_id'] ) ) {
 					return new \WP_Error( 'missing_param', 'media_id is required for the get action', array( 'status' => 400 ) );
 				}
-				return $this->getMedia( $access_token, $input['media_id'] );
+				return $this->getMedia( $graph, $input['media_id'] );
 
 			case 'comments':
 				if ( empty( $input['media_id'] ) ) {
 					return new \WP_Error( 'missing_param', 'media_id is required for the comments action', array( 'status' => 400 ) );
 				}
-				return $this->getComments( $access_token, $input['media_id'], $input );
+				return $this->getComments( $graph, $input['media_id'], $input );
 
 			case 'comments_all':
 				if ( empty( $input['media_id'] ) ) {
 					return new \WP_Error( 'missing_param', 'media_id is required for the comments_all action', array( 'status' => 400 ) );
 				}
-				return $this->getAllComments( $access_token, $input['media_id'] );
-
-			case 'conversations':
-				return $this->getConversations( $auth, $input );
-
-			case 'messages':
-				if ( empty( $input['conversation_id'] ) ) {
-					return new \WP_Error( 'missing_param', 'conversation_id is required for the messages action', array( 'status' => 400 ) );
-				}
-				return $this->getMessages( $auth, $input['conversation_id'] );
+				return $this->getAllComments( $graph, $input['media_id'] );
 
 			default:
 				return new \WP_Error( 'api_error', "Unknown action: {$action}. Use list, get, comments, conversations, or messages.", array( 'status' => 500 ) );
@@ -211,13 +204,13 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	/**
 	 * List recent media for the authenticated user.
 	 *
-	 * @param InstagramAuth $auth         Auth provider.
-	 * @param string        $access_token Valid access token.
+	 * @param array $graph Graph API context.
 	 * @param array         $input        Input parameters.
 	 * @return array Result.
 	 */
-	private function listMedia( InstagramAuth $auth, string $access_token, array $input ): array|\WP_Error {
-		$user_id = $auth->get_user_id();
+	private function listMedia( array $graph, array $input ): array|\WP_Error {
+		$access_token = $graph['access_token'];
+		$user_id      = $graph['ig_user_id'];
 		if ( empty( $user_id ) ) {
 			return new \WP_Error( 'missing_auth', 'Instagram user ID not available. Try re-authenticating.', array( 'status' => 401 ) );
 		}
@@ -233,7 +226,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			$params['after'] = $input['after'];
 		}
 
-		$url    = self::GRAPH_API_URL . "/{$user_id}/media?" . http_build_query( $params );
+		$url    = $graph['base_url'] . "/{$user_id}/media?" . http_build_query( $params );
 		$result = HttpClient::get( $url, array( 'context' => 'Instagram Read' ) );
 
 		if ( ! $result['success'] ) {
@@ -336,13 +329,14 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 * @param string $media_id     Instagram media ID.
 	 * @return array Result.
 	 */
-	private function getMedia( string $access_token, string $media_id ): array|\WP_Error {
-		$params = array(
+	private function getMedia( array $graph, string $media_id ): array|\WP_Error {
+		$access_token = $graph['access_token'];
+		$params       = array(
 			'fields'       => self::DETAIL_FIELDS,
 			'access_token' => $access_token,
 		);
 
-		$url    = self::GRAPH_API_URL . "/{$media_id}?" . http_build_query( $params );
+		$url    = $graph['base_url'] . "/{$media_id}?" . http_build_query( $params );
 		$result = HttpClient::get( $url, array( 'context' => 'Instagram Read' ) );
 
 		if ( ! $result['success'] ) {
@@ -371,9 +365,10 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 * @param array  $input        Input parameters.
 	 * @return array Result.
 	 */
-	private function getComments( string $access_token, string $media_id, array $input ): array|\WP_Error {
-		$limit  = min( absint( $input['limit'] ?? 25 ), 100 );
-		$params = array(
+	private function getComments( array $graph, string $media_id, array $input ): array|\WP_Error {
+		$access_token = $graph['access_token'];
+		$limit        = min( absint( $input['limit'] ?? 25 ), 100 );
+		$params       = array(
 			'fields'       => 'id,text,timestamp,username,like_count',
 			'limit'        => $limit,
 			'access_token' => $access_token,
@@ -383,7 +378,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			$params['after'] = $input['after'];
 		}
 
-		$url    = self::GRAPH_API_URL . "/{$media_id}/comments?" . http_build_query( $params );
+		$url    = $graph['base_url'] . "/{$media_id}/comments?" . http_build_query( $params );
 		$result = HttpClient::get( $url, array( 'context' => 'Instagram Read' ) );
 
 		if ( ! $result['success'] ) {
@@ -423,7 +418,8 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 * @param string $media_id     Instagram media ID.
 	 * @return array Result with normalized comments.
 	 */
-	private function getAllComments( string $access_token, string $media_id ): array|\WP_Error {
+	private function getAllComments( array $graph, string $media_id ): array|\WP_Error {
+		$access_token = $graph['access_token'];
 		$all_comments = array();
 		$after        = '';
 		$page         = 0;
@@ -441,7 +437,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 				$params['after'] = $after;
 			}
 
-			$url    = self::GRAPH_API_URL . "/{$media_id}/comments?" . http_build_query( $params );
+			$url    = $graph['base_url'] . "/{$media_id}/comments?" . http_build_query( $params );
 			$result = HttpClient::get( $url, array( 'context' => 'Instagram Comments All' ) );
 
 			if ( ! $result['success'] ) {
@@ -542,8 +538,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	/**
 	 * List direct-message conversations on the connected Instagram Business account.
 	 *
-	 * Uses the Facebook Graph Messaging API, which requires the Page access
-	 * token and page_id stored on the account.
+	 * Uses the connected Instagram user or Facebook Page messaging node.
 	 *
 	 * Meta constraint: on some Pages the Conversations API rejects any
 	 * limit > 1 with HTTP 500 code 1 ("Please reduce the amount of data
@@ -555,7 +550,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 * @return array Result with normalized conversations.
 	 */
 	private function getConversations( InstagramAuth $auth, array $input ): array|\WP_Error {
-		$page = $auth->get_page_context();
+		$page = $auth->get_messaging_context();
 		if ( is_wp_error( $page ) ) {
 			return $page;
 		}
@@ -565,7 +560,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			'platform'     => 'instagram',
 			'fields'       => self::CONVERSATION_FIELDS,
 			'limit'        => $limit,
-			'access_token' => $page['access_token'],
+			'access_token' => $page['messaging_token'],
 		);
 
 		if ( ! empty( $input['user_id'] ) ) {
@@ -576,12 +571,12 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			$params['after'] = sanitize_text_field( (string) $input['after'] );
 		}
 
-		$url    = self::GRAPH_API_URL . '/' . rawurlencode( $page['id'] ) . '/conversations?' . http_build_query( $params );
+		$url    = $page['base_url'] . '/' . rawurlencode( $page['messaging_node_id'] ) . '/conversations?' . http_build_query( $params );
 		$result = $this->graphGetWithRetry( $url );
 
 		if ( ! $result['success'] ) {
 			if ( $this->isDataVolumeRefusal( $result ) ) {
-				return $this->walkConversationsOneAtATime( $auth, $page, $limit, $input );
+				return $this->walkConversationsOneAtATime( $page, $limit, $input );
 			}
 
 			return new \WP_Error( 'api_error', 'Instagram API request failed: ' . ( $result['error'] ?? 'unknown' ), array( 'status' => 500 ) );
@@ -594,7 +589,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'api_error', $error_msg, array( 'status' => 500 ) );
 		}
 
-		$ig_user_id = (string) ( $auth->get_user_id() ?? '' );
+		$ig_user_id = $page['ig_user_id'];
 		$items      = array();
 
 		foreach ( $data['data'] ?? array() as $conversation ) {
@@ -623,14 +618,13 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 * 'count', 'cursors' (the last page's cursors), 'has_next'. Adds
 	 * 'degraded' => true plus a 'note' explaining the degraded mode.
 	 *
-	 * @param InstagramAuth $auth  Auth provider.
-	 * @param array         $page  Page context (id, access_token).
+	 * @param array $page Graph messaging context.
 	 * @param int           $limit Requested conversation count.
 	 * @param array         $input Original ability input (user_id, after).
 	 * @return array Result with normalized conversations.
 	 */
-	private function walkConversationsOneAtATime( InstagramAuth $auth, array $page, int $limit, array $input ): array|\WP_Error {
-		$ig_user_id = (string) ( $auth->get_user_id() ?? '' );
+	private function walkConversationsOneAtATime( array $page, int $limit, array $input ): array|\WP_Error {
+		$ig_user_id = $page['ig_user_id'];
 		$items      = array();
 		$after      = ! empty( $input['after'] ) ? sanitize_text_field( (string) $input['after'] ) : '';
 		$cursors    = null;
@@ -646,7 +640,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 				'platform'     => 'instagram',
 				'fields'       => self::CONVERSATION_FIELDS,
 				'limit'        => 1,
-				'access_token' => $page['access_token'],
+				'access_token' => $page['messaging_token'],
 			);
 
 			if ( ! empty( $input['user_id'] ) ) {
@@ -657,7 +651,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 				$params['after'] = $after;
 			}
 
-			$url    = self::GRAPH_API_URL . '/' . rawurlencode( $page['id'] ) . '/conversations?' . http_build_query( $params );
+			$url    = $page['base_url'] . '/' . rawurlencode( $page['messaging_node_id'] ) . '/conversations?' . http_build_query( $params );
 			$result = $this->graphGetWithRetry( $url );
 
 			if ( ! $this->isSuccessfulConversationPage( $result, $items ) ) {
@@ -754,17 +748,17 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 * @return array Result with normalized messages.
 	 */
 	private function getMessages( InstagramAuth $auth, string $conversation_id ): array|\WP_Error {
-		$page = $auth->get_page_context();
+		$page = $auth->get_messaging_context();
 		if ( is_wp_error( $page ) ) {
 			return $page;
 		}
 
 		$params = array(
 			'fields'       => self::MESSAGE_FIELDS,
-			'access_token' => $page['access_token'],
+			'access_token' => $page['messaging_token'],
 		);
 
-		$url    = self::GRAPH_API_URL . '/' . rawurlencode( $conversation_id ) . '?' . http_build_query( $params );
+		$url    = $page['base_url'] . '/' . rawurlencode( $conversation_id ) . '?' . http_build_query( $params );
 		$result = $this->graphGetWithRetry( $url );
 
 		if ( ! $result['success'] ) {
@@ -778,7 +772,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'api_error', $error_msg, array( 'status' => 500 ) );
 		}
 
-		$ig_user_id = (string) ( $auth->get_user_id() ?? '' );
+		$ig_user_id = $page['ig_user_id'];
 		$items      = array();
 
 		foreach ( $data['messages']['data'] ?? array() as $message ) {

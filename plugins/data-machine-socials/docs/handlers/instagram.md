@@ -27,20 +27,9 @@ Social media integration for Instagram with support for images, carousels, Reels
 
 **Provider**: `InstagramAuth` (extends `BaseOAuth2Provider`)
 
-**Required Scopes**:
-- `instagram_business_basic`
-- `instagram_business_content_publish`
-- `instagram_business_manage_messages`
-- `instagram_business_manage_comments`
+**Facebook Login** uses a linked Facebook Page and remains the default for existing connections. **Instagram Login** connects a professional account without a Page and uses a 60-day Instagram user token with proactive refresh.
 
-**Token Lifecycle**:
-- Initial auth returns a short-lived token
-- Automatically exchanged for a long-lived token (60 days)
-- Proactive refresh scheduled via `schedule_proactive_refresh()`
-- Cron event: `datamachine_refresh_token_instagram`
-- Refresh uses `ig_refresh_token` grant type
-
-**OAuth URLs**: `/datamachine-auth/instagram/`
+Both use `/datamachine-auth/instagram/` as the OAuth redirect. See [Instagram Login setup and endpoint compatibility](instagram-login.md) for credentials, callbacks, and API limitations.
 
 ## Publishing
 

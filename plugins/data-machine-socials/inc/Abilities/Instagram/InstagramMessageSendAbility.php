@@ -3,9 +3,7 @@
  * Instagram Message Send Ability
  *
  * Abilities API primitive for sending Instagram direct messages.
- * Uses the Facebook Graph Messaging API with the Page access token stored
- * on the account, since the user token cannot call
- * /{page_id}/messages.
+ * Sends through the connected Instagram user or Facebook Page messaging node.
  *
  * @package    DataMachineSocials
  * @subpackage Abilities\Instagram
@@ -15,7 +13,6 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\PublishAuthorization;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
@@ -24,7 +21,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramMessageSendAbility extends AbstractSocialAbility {
 
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	const MAX_MESSAGE_LENGTH = 1000;
 
@@ -96,7 +92,7 @@ class InstagramMessageSendAbility extends AbstractSocialAbility {
 			return $auth;
 		}
 
-		$page = $auth->get_page_context();
+		$page = $auth->get_messaging_context();
 		if ( is_wp_error( $page ) ) {
 			return $page;
 		}
@@ -121,27 +117,31 @@ class InstagramMessageSendAbility extends AbstractSocialAbility {
 			$messaging_type = 'RESPONSE';
 		}
 
-		return $this->sendMessage( $page['id'], $page['access_token'], $recipient_id, $message, $messaging_type );
+		return $this->sendMessage( $page, $recipient_id, $message, $messaging_type );
 	}
 
 
-	private function sendMessage( string $page_id, string $page_token, string $recipient_id, string $message, string $messaging_type ): array|\WP_Error {
-		$url = self::GRAPH_API_URL . '/' . rawurlencode( $page_id ) . '/messages';
+	private function sendMessage( array $graph, string $recipient_id, string $message, string $messaging_type ): array|\WP_Error {
+		$url     = $graph['base_url'] . '/' . rawurlencode( $graph['messaging_node_id'] ) . '/messages';
+		$headers = array( 'Content-Type' => 'application/json' );
+		$payload = array(
+			'recipient' => array( 'id' => $recipient_id ),
+			'message'   => array( 'text' => $message ),
+		);
+		if ( InstagramAuth::INSTAGRAM_LOGIN === $graph['auth_method'] ) {
+			$headers['Authorization'] = 'Bearer ' . $graph['messaging_token'];
+		} else {
+			$payload['messaging_type'] = $messaging_type;
+			$payload['access_token']   = $graph['messaging_token'];
+		}
 
 		$result = HttpClient::post(
 			$url,
 			array(
 				'context' => 'Instagram Message Send',
 				'timeout' => 30,
-				'headers' => array( 'Content-Type' => 'application/json' ),
-				'body'    => wp_json_encode(
-					array(
-						'recipient'      => array( 'id' => $recipient_id ),
-						'message'        => array( 'text' => $message ),
-						'messaging_type' => $messaging_type,
-						'access_token'   => $page_token,
-					)
-				),
+				'headers' => $headers,
+				'body'    => wp_json_encode( $payload ),
 			)
 		);
 
