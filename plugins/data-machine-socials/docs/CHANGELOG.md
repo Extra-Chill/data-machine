@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.44.1] - 2026-12-11
+
+### Fixed
+- normalize apostrophes and stretched letters in keyword DM matcher
+
 ## [0.44.0] - 2026-12-11
 
 ### Added
