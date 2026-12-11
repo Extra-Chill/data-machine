@@ -35,14 +35,17 @@ class PersistedAgentProjector {
 
 		$agents_repository = $agents_repository ?? new Agents();
 		$registered        = array();
-		$existing_agents   = wp_get_agents();
+		// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
+		$existing_agents = wp_get_agents();
 
-		foreach ( $agents_repository->get_all() as $row ) {
+		foreach ( $agents_repository->get_all_for_registry() as $row ) {
 			$slug = sanitize_title( (string) ( $row['agent_slug'] ?? '' ) );
+			// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
 			if ( '' === $slug || isset( $existing_agents[ $slug ] ) || wp_has_agent( $slug ) ) {
 				continue;
 			}
 
+			// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
 			$agent = wp_register_agent( $slug, self::definition_from_row( $row ) );
 			if ( $agent instanceof \WP_Agent ) {
 				$registered_slug                     = $agent->get_slug();
@@ -151,7 +154,7 @@ class PersistedAgentProjector {
 	 *
 	 * @param array<string,mixed> $row    Data Machine agent row.
 	 * @param array<string,mixed> $config Agent config.
-	 * @return array<int,callable>
+	 * @return array<array-key,mixed> Filtered values are checked for callability before use.
 	 */
 	private static function metadata_projectors( array $row, array $config ): array {
 		$projectors = array(

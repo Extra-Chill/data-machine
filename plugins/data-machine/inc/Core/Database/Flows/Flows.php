@@ -4,6 +4,7 @@ namespace DataMachine\Core\Database\Flows;
 
 use DataMachine\Abilities\Flow\QueueAbility;
 use DataMachine\Core\Database\BaseRepository;
+use DataMachine\Core\Database\RegistryInputCache;
 
 /**
  * Flows Database Class
@@ -125,6 +126,7 @@ class Flows extends BaseRepository {
 		}
 
 		$flow_id = $this->wpdb->insert_id;
+		$this->invalidate_flow_schedules_cache();
 
 		do_action(
 			'datamachine_log',
@@ -339,7 +341,12 @@ class Flows extends BaseRepository {
 	 * @return array Flow schedule definitions ordered by flow ID.
 	 */
 	public function get_flow_schedules(): array {
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Fresh operational coverage must be read from Data Machine's owned table.
+		$cached = RegistryInputCache::get( $this->table_name );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Cache miss for the schedule snapshot.
 		$flows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
 				'SELECT flow_id, flow_name, scheduling_config FROM %i ORDER BY flow_id ASC',
@@ -349,15 +356,23 @@ class Flows extends BaseRepository {
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 
-		if ( ! is_array( $flows ) ) {
+		if ( ! is_array( $flows ) || '' !== $this->wpdb->last_error ) {
 			return array();
 		}
 
 		foreach ( $flows as &$flow ) {
 			$flow['scheduling_config'] = json_decode( $flow['scheduling_config'], true ) ?? array();
 		}
+		unset( $flow );
+
+		RegistryInputCache::set( $this->table_name, $flows );
 
 		return $flows;
+	}
+
+	/** Invalidate the cached schedule snapshot for this site's flows table. */
+	public function invalidate_flow_schedules_cache(): void {
+		RegistryInputCache::delete( $this->table_name );
 	}
 
 	/**
@@ -737,14 +752,9 @@ class Flows extends BaseRepository {
 		}
 
 		if ( array_key_exists( 'agent_id', $flow_data ) ) {
-			$agent_id = $flow_data['agent_id'];
-			if ( null === $agent_id ) {
-				$update_data['agent_id'] = null;
-				$update_formats[]        = null;
-			} else {
-				$update_data['agent_id'] = absint( $agent_id );
-				$update_formats[]        = '%d';
-			}
+			$agent_id                = $flow_data['agent_id'];
+			$update_data['agent_id'] = null === $agent_id ? null : absint( $agent_id );
+			$update_formats[]        = '%d';
 		}
 
 		if ( empty( $update_data ) ) {
@@ -779,6 +789,10 @@ class Flows extends BaseRepository {
 				)
 			);
 			return false;
+		}
+
+		if ( $result > 0 && ( isset( $update_data['flow_name'] ) || isset( $update_data['scheduling_config'] ) ) ) {
+			$this->invalidate_flow_schedules_cache();
 		}
 
 		return true;
@@ -820,6 +834,8 @@ class Flows extends BaseRepository {
 			return false;
 		}
 
+		$this->invalidate_flow_schedules_cache();
+
 		do_action(
 			'datamachine_log',
 			'debug',
@@ -857,6 +873,10 @@ class Flows extends BaseRepository {
 				)
 			);
 			return false;
+		}
+
+		if ( $result > 0 ) {
+			$this->invalidate_flow_schedules_cache();
 		}
 
 		return true;
@@ -907,6 +927,7 @@ class Flows extends BaseRepository {
 				array( '%d', '%s' )
 			);
 			if ( 1 === $updated ) {
+				$this->invalidate_flow_schedules_cache();
 				return true;
 			}
 			if ( false === $updated ) {
@@ -1258,7 +1279,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL -- Table name from $this->table_name, not user input.
 			$result = $this->wpdb->query(
 				$this->wpdb->prepare(
-					"UPDATE {$this->table_name} SET agent_id = %d WHERE agent_id IS NULL",
+					'UPDATE %i SET agent_id = %d WHERE agent_id IS NULL',
+					$this->table_name,
 					$to_agent_id
 				)
 			);
@@ -1268,7 +1290,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL -- Table name from $this->table_name, not user input.
 			$result = $this->wpdb->query(
 				$this->wpdb->prepare(
-					"UPDATE {$this->table_name} SET agent_id = %d WHERE agent_id = %d",
+					'UPDATE %i SET agent_id = %d WHERE agent_id = %d',
+					$this->table_name,
 					$to_agent_id,
 					$from_agent_id
 				)
@@ -1325,7 +1348,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL
 			$count = $this->wpdb->get_var(
 				$this->wpdb->prepare(
-					"SELECT COUNT(*) FROM {$this->table_name} WHERE agent_id = %d",
+					'SELECT COUNT(*) FROM %i WHERE agent_id = %d',
+					$this->table_name,
 					$agent_id
 				)
 			);
@@ -1379,7 +1403,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL
 			$result = $this->wpdb->query(
 				$this->wpdb->prepare(
-					"UPDATE {$this->table_name} SET agent_id = %d WHERE pipeline_id = %d AND (agent_id IS NULL OR agent_id != %d)",
+					'UPDATE %i SET agent_id = %d WHERE pipeline_id = %d AND (agent_id IS NULL OR agent_id != %d)',
+					$this->table_name,
 					$to_agent_id,
 					$pipeline_id,
 					$to_agent_id
@@ -1391,7 +1416,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL
 			$result = $this->wpdb->query(
 				$this->wpdb->prepare(
-					"UPDATE {$this->table_name} SET agent_id = %d WHERE pipeline_id = %d AND agent_id = %d",
+					'UPDATE %i SET agent_id = %d WHERE pipeline_id = %d AND agent_id = %d',
+					$this->table_name,
 					$to_agent_id,
 					$pipeline_id,
 					$from_agent_id

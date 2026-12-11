@@ -136,7 +136,7 @@ namespace DataMachine\Core\Database\Agents {
 		/** @var array<string, array> */
 		public static array $rows = array();
 
-		public function get_all(): array {
+		public function get_all_for_registry(): array {
 			return array_values( self::$rows );
 		}
 

@@ -34,6 +34,11 @@ final class TransactionScope {
 		}
 	}
 
+	/** Whether this request has opened a transaction or savepoint through this class. */
+	public static function is_open(): bool {
+		return self::$open_scopes > 0;
+	}
+
 	/** Open a transaction or a savepoint when the connection already has a boundary. */
 	public static function begin( $wpdb ): ?self {
 		// An enclosing scope from this class already owns a transaction. Server

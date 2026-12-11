@@ -3145,9 +3145,7 @@ class AgentAbilities {
 		$wpdb->delete( $access_table, array( 'agent_id' => $agent_id ) );
 
 		// Delete agent record.
-		$agents_table = $wpdb->base_prefix . 'datamachine_agents';
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$deleted = $wpdb->delete( $agents_table, array( 'agent_id' => $agent_id ) );
+		$deleted = $agents_repo->delete_agent( $agent_id );
 		\DataMachine\Engine\Agents\AgentMaterializer::invalidate();
 
 		if ( false === $deleted ) {
