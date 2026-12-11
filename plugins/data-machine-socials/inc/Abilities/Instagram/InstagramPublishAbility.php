@@ -45,7 +45,8 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	/**
-	 * Maximum images per carousel
+	 * Maximum images per carousel. Verified against the live Graph API (v23.0):
+	 * 20 children are accepted; 21 return "(#100) Unsupported post type ... too many attachments".
 	 */
 	const MAX_CAROUSEL_IMAGES = 20;
 
@@ -82,7 +83,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 				'datamachine/instagram-publish',
 				array(
 					'label'               => __( 'Publish to Instagram', 'data-machine-socials' ),
-					'description'         => __( 'Post content to Instagram — supports single image, carousel (up to 20 images), Reel (video), and Story (image or video)', 'data-machine-socials' ),
+					'description'         => __( 'Post content to Instagram — supports single image, carousel (2-20 images; the Graph API rejects 21+ with error #100), Reel (video), and Story (image or video)', 'data-machine-socials' ),
 					'category'            => 'datamachine-socials',
 					'input_schema'        => array(
 						'type'       => 'object',
