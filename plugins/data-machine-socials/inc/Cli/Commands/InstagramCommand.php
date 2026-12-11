@@ -13,6 +13,7 @@
 namespace DataMachineSocials\Cli\Commands;
 
 use WP_CLI;
+use DataMachineSocials\Abilities\Instagram\InstagramPublishAbility;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\Auth\CredentialResolver;
 
@@ -850,7 +851,7 @@ class InstagramCommand {
 	 * : The caption text for the post.
 	 *
 	 * [--image=<url>...]
-	 * : JPEG image URL (.jpg or .jpeg). Can be specified multiple times for carousel (up to 10).
+	 * : JPEG image URL (.jpg or .jpeg). Can be specified multiple times for carousel (up to 20).
 	 *
 	 * [--aspect-ratio=<ratio>]
 	 * : Aspect ratio for images.
@@ -918,8 +919,8 @@ class InstagramCommand {
 			$images              = is_array( $assoc_args['image'] ) ? $assoc_args['image'] : array( $assoc_args['image'] );
 			$input['image_urls'] = $images;
 
-			if ( count( $images ) > 10 ) {
-				WP_CLI::error( 'Instagram supports a maximum of 10 images per carousel.' );
+			if ( count( $images ) > InstagramPublishAbility::MAX_CAROUSEL_IMAGES ) {
+				WP_CLI::error( sprintf( 'Instagram supports a maximum of %d images per carousel.', InstagramPublishAbility::MAX_CAROUSEL_IMAGES ) );
 			}
 
 			$count_label = count( $images ) > 1 ? count( $images ) . ' images (carousel)' : '1 image';

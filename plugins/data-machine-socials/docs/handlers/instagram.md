@@ -51,7 +51,7 @@ Instagram supports four distinct publishing modes via the `media_kind` parameter
 | Media Kind | API Type | Required Input | Notes |
 |------------|----------|----------------|-------|
 | `image` | `IMAGE` | `image_urls` (1) | Default. Single image post. |
-| `carousel` | `CAROUSEL` | `image_urls` (2-10) | Auto-detected from image count. |
+| `carousel` | `CAROUSEL` | `image_urls` (2-20) | Auto-detected from image count. |
 | `reel` | `REELS` | `video_url` | Video Reel. Longer processing time. |
 | `story` | `STORIES` | `story_image_url` or `video_url` | Ephemeral (24h). No captions via API. |
 
@@ -166,7 +166,7 @@ created earlier in a failed attempt remain unpublished.
 ### Platform Constraints
 
 - **Character limit**: 2200
-- **Max images**: 10 (carousel)
+- **Max images**: 20 (carousel)
 - **Supported aspect ratios**: 1:1, 4:5, 3:4, 1.91:1
 - **Text-only posts**: Not supported (Instagram API requires media)
 
@@ -289,7 +289,7 @@ wp datamachine-socials instagram status
 - **No media**: Instagram requires at least one image for feed posts
 - **Invalid URLs**: Image/video URLs validated before API calls
 - **Character limit**: Captions truncated to 2200 characters with ellipsis
-- **Carousel limit**: Maximum 10 images per carousel
+- **Carousel limit**: Maximum 20 images per carousel
 
 ## Instagram API Limitations
 

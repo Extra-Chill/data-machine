@@ -14,7 +14,7 @@ export const PLATFORMS: Record< string, PlatformConfig > = {
 		slug: 'instagram',
 		label: 'Instagram',
 		icon: 'instagram',
-		maxImages: 10,
+		maxImages: 20,
 		aspectRatios: [ '1:1', '4:5', '3:4', '1.91:1' ],
 		defaultAspectRatio: '4:5',
 		charLimit: 2200,

@@ -3,7 +3,7 @@
  * Instagram Publish Ability
  *
  * Primitive ability for publishing content to Instagram with support for
- * single images, carousels (up to 10 images), and Reels (video).
+ * single images, carousels (up to 20 images), and Reels (video).
  * Uses async container creation pattern from Instagram Graph API.
  *
  * Ported from post-to-instagram plugin.
@@ -45,9 +45,10 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	/**
-	 * Maximum images per carousel
+	 * Maximum images per carousel. Verified against the live Graph API (v23.0):
+	 * 20 children are accepted; 21 return "(#100) Unsupported post type ... too many attachments".
 	 */
-	const MAX_CAROUSEL_IMAGES = 10;
+	const MAX_CAROUSEL_IMAGES = 20;
 
 	const MAX_COLLABORATORS = 3;
 
@@ -82,7 +83,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 				'datamachine/instagram-publish',
 				array(
 					'label'               => __( 'Publish to Instagram', 'data-machine-socials' ),
-					'description'         => __( 'Post content to Instagram — supports single image, carousel (up to 10 images), Reel (video), and Story (image or video)', 'data-machine-socials' ),
+					'description'         => __( 'Post content to Instagram — supports single image, carousel (2-20 images; the Graph API rejects 21+ with error #100), Reel (video), and Story (image or video)', 'data-machine-socials' ),
 					'category'            => 'datamachine-socials',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -101,12 +102,12 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 							),
 							'image_urls'         => array(
 								'type'        => 'array',
-								'description' => 'Array of image URLs to post (1-10 for carousel, 1 for single image)',
+								'description' => 'Array of image URLs to post (2-20 for carousel, 1 for single image)',
 								'items'       => array(
 									'type'   => 'string',
 									'format' => 'uri',
 								),
-								'maxItems'    => 10,
+								'maxItems'    => self::MAX_CAROUSEL_IMAGES,
 							),
 							'video_url'          => array(
 								'type'        => 'string',
@@ -152,7 +153,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 							),
 							'carousel_user_tags' => array(
 								'type'        => 'array',
-								'description' => 'Per-slide tag arrays aligned exactly to image_urls (2-10 images). Use an empty array for an untagged slide. Do not combine with user_tags.',
+								'description' => 'Per-slide tag arrays aligned exactly to image_urls (2-20 images). Use an empty array for an untagged slide. Do not combine with user_tags.',
 								'minItems'    => 2,
 								'maxItems'    => self::MAX_CAROUSEL_IMAGES,
 								'items'       => array(

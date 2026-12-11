@@ -119,6 +119,49 @@ class InstagramPublishUserTagsTest extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'is_carousel_item', $this->bodies[0] );
 	}
 
+	private function carousel_input( int $image_count ): array {
+		return array(
+			'content'    => 'Weekly roundup',
+			'media_kind' => 'carousel',
+			'image_urls' => array_map( static fn( int $slide ): string => "https://example.com/{$slide}.jpg", range( 1, $image_count ) ),
+		);
+	}
+
+	/** @dataProvider carouselTagsProvider */
+	public function test_twenty_image_carousel_is_accepted( bool $with_tags ): void {
+		$input = $this->carousel_input( 20 );
+		if ( $with_tags ) {
+			$input['carousel_user_tags']     = array_fill( 0, 20, array() );
+			$input['carousel_user_tags'][19] = array( $this->tag() );
+		}
+
+		$ability = wp_get_ability( 'datamachine/instagram-publish' );
+		$this->assertTrue( $ability->validate_input( $input ) );
+		$result = InstagramPublishAbility::execute_publish( $input );
+		$this->assertNotWPError( $result );
+		$this->assertTrue( $result['success'] );
+		$this->assertCount( 21, $this->bodies );
+		$this->assertSame( 'CAROUSEL', $this->bodies[20]['media_type'] );
+		$this->assertCount( 20, explode( ',', $this->bodies[20]['children'] ) );
+		if ( $with_tags ) {
+			$this->assertSame( $input['carousel_user_tags'][19], json_decode( $this->bodies[19]['user_tags'], true ) );
+		}
+	}
+
+	public static function carouselTagsProvider(): array {
+		return array( 'without tags' => array( false ), 'with aligned slide tags' => array( true ) );
+	}
+
+	public function test_twenty_one_image_carousel_is_rejected_before_http(): void {
+		$input   = $this->carousel_input( 21 );
+		$ability = wp_get_ability( 'datamachine/instagram-publish' );
+		$this->assertWPError( $ability->validate_input( $input ) );
+		$result = InstagramPublishAbility::execute_publish( $input );
+		$this->assertWPError( $result );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+		$this->assertSame( array(), $this->requests );
+	}
+
 	public function test_twenty_tags_allowed_on_each_slide(): void {
 		$input = $this->input();
 		$tags = array();
