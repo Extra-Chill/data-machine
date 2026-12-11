@@ -4,7 +4,7 @@
 	"license": "GPL-2.0-or-later",
 	"require": {
 		"php": ">=8.3",
-		"wordpress/agents-api": "^0.23.0",
+		"wordpress/agents-api": "^0.24.0",
 		"woocommerce/action-scheduler": "^4.2",
 		"automattic/blocks-engine-php-transformer": "^0.56.61"
 	},
