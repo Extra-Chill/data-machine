@@ -70,6 +70,7 @@ class PersistedAgentProjector {
 		return array(
 			'label'          => self::label_from_row( $row ),
 			'description'    => self::description_from_row( $row, $config ),
+			'icon_url'       => trim( (string) ( $config['icon_url'] ?? '' ) ),
 			'owner_resolver' => static fn(): int => $owner_id,
 			'default_config' => $config,
 			'subagents'      => AgentSubagentGraph::edges_from_config( $config['subagents'] ?? array(), (string) ( $row['agent_slug'] ?? '' ) ),
