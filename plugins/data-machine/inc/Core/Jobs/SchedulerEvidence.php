@@ -23,6 +23,7 @@
 namespace DataMachine\Core\Jobs;
 
 use DataMachine\Abilities\Engine\PipelineBatchScheduler;
+use DataMachine\Abilities\Media\VideoRenderAbility;
 use DataMachine\Core\DirectJobEnqueuer;
 use DataMachine\Engine\AI\AIConcurrencyBackpressure;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
@@ -71,6 +72,7 @@ final class SchedulerEvidence {
 	public static function hookJobArgs(): array {
 		return array(
 			DirectJobEnqueuer::HOOK                => array( 'arg' => 'job_id' ),
+			VideoRenderAbility::HOOK               => array( 'arg' => 'job_id' ),
 			AIConcurrencyBackpressure::RESUME_HOOK => array( 'arg' => 'job_id' ),
 			PipelineBatchScheduler::BATCH_HOOK     => array( 'arg' => 'parent_job_id' ),
 			TaskScheduler::BATCH_HOOK              => array( 'arg' => 'parent_job_id' ),
@@ -87,12 +89,12 @@ final class SchedulerEvidence {
 	}
 
 	/**
-	 * Hooks that run one pipeline step (or its AI continuation) for a job.
+	 * Hooks that directly execute job work (not a parent dispatch action).
 	 *
 	 * @return array<int,string>
 	 */
 	public static function stepHooks(): array {
-		return array( DirectJobEnqueuer::HOOK, AIConcurrencyBackpressure::RESUME_HOOK );
+		return array( DirectJobEnqueuer::HOOK, AIConcurrencyBackpressure::RESUME_HOOK, VideoRenderAbility::HOOK );
 	}
 
 	/**
