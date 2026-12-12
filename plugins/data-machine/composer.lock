@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e48a9d73775da86c7a2b20441c242f82",
+    "content-hash": "2652657249399ca65deb12c135c74838",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
-            "version": "v0.56.61",
+            "version": "v0.57.29",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/blocks-engine-php-transformer.git",
-                "reference": "8fa2525a714c38ea10726cf1f017c0ea63438553"
+                "reference": "2970fd2030ceaca3da3a22c92458fad6fed75b7a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/blocks-engine-php-transformer/zipball/8fa2525a714c38ea10726cf1f017c0ea63438553",
-                "reference": "8fa2525a714c38ea10726cf1f017c0ea63438553",
+                "url": "https://api.github.com/repos/Automattic/blocks-engine-php-transformer/zipball/2970fd2030ceaca3da3a22c92458fad6fed75b7a",
+                "reference": "2970fd2030ceaca3da3a22c92458fad6fed75b7a",
                 "shasum": ""
             },
             "require": {
@@ -60,7 +60,7 @@
                 "issues": "https://github.com/Automattic/blocks-engine/issues",
                 "source": "https://github.com/Automattic/blocks-engine-php-transformer"
             },
-            "time": "2026-12-06T04:14:01+00:00"
+            "time": "2026-12-09T06:35:02+00:00"
         },
         {
             "name": "dflydev/dot-access-data",
@@ -139,16 +139,16 @@
         },
         {
             "name": "league/commonmark",
-            "version": "2.10.11",
+            "version": "2.10.12",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/commonmark.git",
-                "reference": "6b3e51fc89ef73ae5f0178ebe4e426492c230c07"
+                "reference": "a5f8f142e6c17e01da2a1df5b4da00488cc77f47"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/6b3e51fc89ef73ae5f0178ebe4e426492c230c07",
-                "reference": "6b3e51fc89ef73ae5f0178ebe4e426492c230c07",
+                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/a5f8f142e6c17e01da2a1df5b4da00488cc77f47",
+                "reference": "a5f8f142e6c17e01da2a1df5b4da00488cc77f47",
                 "shasum": ""
             },
             "require": {
@@ -242,7 +242,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-01T12:13:14+00:00"
+            "time": "2026-12-10T23:24:15+00:00"
         },
         {
             "name": "league/config",
@@ -828,16 +828,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.24.1",
+            "version": "v0.24.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "c6755aa20a1f6ff6bba1710f7ca0c417da5edf7f"
+                "reference": "4e4d50e655fff6dc85fe284e77d3e8fb164ac22e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/c6755aa20a1f6ff6bba1710f7ca0c417da5edf7f",
-                "reference": "c6755aa20a1f6ff6bba1710f7ca0c417da5edf7f",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/4e4d50e655fff6dc85fe284e77d3e8fb164ac22e",
+                "reference": "4e4d50e655fff6dc85fe284e77d3e8fb164ac22e",
                 "shasum": ""
             },
             "require": {
@@ -1032,7 +1032,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-11T21:31:04+00:00"
+            "time": "2026-12-12T06:57:15+00:00"
         }
     ],
     "packages-dev": [],
