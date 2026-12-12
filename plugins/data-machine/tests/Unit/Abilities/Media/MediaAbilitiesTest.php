@@ -24,7 +24,7 @@ class MediaAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Test all three abilities are registered.
+	 * Test media abilities are registered.
 	 */
 	public function test_abilities_registered(): void {
 		$upload   = wp_get_ability( 'datamachine/upload-media' );
@@ -34,6 +34,8 @@ class MediaAbilitiesTest extends WP_UnitTestCase {
 		$this->assertNotNull( $upload, 'upload-media ability should be registered' );
 		$this->assertNotNull( $validate, 'validate-media ability should be registered' );
 		$this->assertNotNull( $metadata, 'video-metadata ability should be registered' );
+		$this->assertNotNull( wp_get_ability( 'datamachine/render-video' ) );
+		$this->assertNotNull( wp_get_ability( 'datamachine/render-video-status' ) );
 	}
 
 	// ── Upload Media ──────────────────────────────────────────────────

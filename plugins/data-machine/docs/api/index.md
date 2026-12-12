@@ -67,6 +67,7 @@ Complete REST API reference for Data Machine.
 
 ### Content & Email
 
+- [Video rendering](endpoints/video-render.md)
 - [Email](endpoints/email.md)
 - [Internal Links](endpoints/internal-links.md)
 
