@@ -24,6 +24,7 @@ use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\PluginSettings;
 use DataMachine\Core\FilesRepository\AgentMemory;
 use DataMachine\Engine\AI\MemoryFileRegistry;
+use DataMachine\Engine\Agents\PersistedAgentProjector;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -46,7 +47,7 @@ class InjectableMemoryFilesAbility {
 				'datamachine/list-injectable-memory-files',
 				array(
 					'label'               => 'List Injectable Memory Files',
-					'description'         => 'List the memory files registered for injection for an agent that exist in the active memory store, with layer metadata and each file\'s on-disk path, optionally with each file\'s content. A file supplied by a plugin\'s memory store may have no copy at that path. The agent comes with the provider and model it runs on in the agent mode. Agnostic to how the list is consumed.',
+					'description'         => 'List the memory files registered for injection for an agent that exist in the active memory store, with layer metadata and each file\'s on-disk path, optionally with each file\'s content. A file supplied by a plugin\'s memory store may have no copy at that path. The agent comes with its avatar URL (empty when it has none) and the provider and model it runs on in the agent mode. Agnostic to how the list is consumed.',
 					'category'            => 'datamachine-memory',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -79,6 +80,7 @@ class InjectableMemoryFilesAbility {
 											'agent_id'   => array( 'type' => 'integer' ),
 											'agent_slug' => array( 'type' => 'string' ),
 											'agent_name' => array( 'type' => 'string' ),
+											'icon_url'   => array( 'type' => 'string' ),
 											'model'      => array(
 												'type' => 'object',
 												'properties' => array(
@@ -134,7 +136,7 @@ class InjectableMemoryFilesAbility {
 	 * is the agent the files were resolved for, or null when there is none.
 	 *
 	 * @param array $input Input parameters.
-	 * @return array{success: bool, agent: array{agent_id: int, agent_slug: string, agent_name: string}|null, files: array<int, array{filename: string, layer: string, path: string, priority: int, content?: string}>}|\WP_Error
+	 * @return array{success: bool, agent: array{agent_id: int, agent_slug: string, agent_name: string, icon_url: string, model: mixed}|null, files: array<int, array{filename: string, layer: string, path: string, priority: int, content?: string}>}|\WP_Error
 	 */
 	public static function listInjectableFiles( array $input ): array|\WP_Error {
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
@@ -157,6 +159,7 @@ class InjectableMemoryFilesAbility {
 				'agent_id'   => (int) $row['agent_id'],
 				'agent_slug' => (string) $row['agent_slug'],
 				'agent_name' => (string) $row['agent_name'],
+				'icon_url'   => PersistedAgentProjector::definition_from_row( $row )['icon_url'],
 				'model'      => PluginSettings::resolveModelForAgentMode( (int) $row['agent_id'], 'agent' ),
 			);
 		}
