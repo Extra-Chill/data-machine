@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.239.3] - 2026-12-12
+
+### Changed
+- Report the agent's avatar URL with its injectable memory context
+
 ## [0.239.2] - 2026-12-12
 
 ### Fixed
