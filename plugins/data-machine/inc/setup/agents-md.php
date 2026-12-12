@@ -31,7 +31,9 @@
 defined( 'ABSPATH' ) || exit;
 
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
+use DataMachine\Engine\AI\ComposableFileInvalidation;
 use DataMachine\Engine\AI\MemoryFileRegistry;
+use DataMachine\Engine\AI\RecurringAgentTasksSection;
 use DataMachine\Engine\AI\SectionRegistry;
 
 /**
@@ -128,6 +130,18 @@ function datamachine_register_agents_md_sections(): void {
 		)
 	);
 
+	// Keep per-site inventories distinct in a shared multisite AGENTS.md.
+	$tasks_slug = is_multisite() ? 'recurring-agent-tasks-' . get_current_blog_id() : 'recurring-agent-tasks';
+	SectionRegistry::register(
+		'AGENTS.md',
+		$tasks_slug,
+		20,
+		static function (): string {
+			return RecurringAgentTasksSection::render();
+		},
+		array_merge( $core_meta, array( 'freshness' => 'snapshot' ) )
+	);
+
 	// Multisite (only on multisite installs).
 	if ( is_multisite() ) {
 		$example_wp = preg_replace( '/--url=[^\s]+/', '--url=site.example.com', $wp );
@@ -202,3 +216,11 @@ function datamachine_agents_md_wp_cli_cmd(): string {
 // SITE.md / NETWORK.md register — so all default memory files share one
 // registration path on `plugins_loaded`.
 add_action( 'datamachine_sections', 'datamachine_register_agents_md_sections' );
+
+/** Queue recomposition after flow writes and their scheduler updates finish. */
+function datamachine_queue_flow_context_regeneration(): void {
+	if ( datamachine_agents_md_enabled() && RecurringAgentTasksSection::database_ready() ) {
+		add_action( 'shutdown', array( ComposableFileInvalidation::class, 'regenerate' ) );
+	}
+}
+add_action( 'datamachine_flow_changed', 'datamachine_queue_flow_context_regeneration' );
