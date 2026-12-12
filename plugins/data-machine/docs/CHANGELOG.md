@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.239.2] - 2026-12-12
+
+### Fixed
+- pin private files to a temporary directory in standalone smokes
+
 ## [0.239.1] - 2026-12-11
 
 ### Fixed
