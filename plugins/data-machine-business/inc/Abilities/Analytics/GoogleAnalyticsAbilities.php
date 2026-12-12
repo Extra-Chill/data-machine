@@ -365,9 +365,10 @@ class GoogleAnalyticsAbilities {
 			'start_date'  => array( 'type' => 'string' ),
 			'end_date'    => array( 'type' => 'string' ),
 			'limit'       => array(
-				'type'    => 'integer',
-				'minimum' => 1,
-				'maximum' => self::MAX_LIMIT,
+				'type'        => 'integer',
+				'minimum'     => 1,
+				'maximum'     => self::MAX_LIMIT,
+				'description' => 'Row limit (default: 25, or the number of days up to 1000 for date_stats).',
 			),
 			'page_filter' => array( 'type' => 'string' ),
 			'hostname'    => array( 'type' => 'string' ),
@@ -1070,7 +1071,7 @@ class GoogleAnalyticsAbilities {
 
 		$start_date = ! empty( $input['start_date'] ) ? sanitize_text_field( $input['start_date'] ) : gmdate( 'Y-m-d', strtotime( '-28 days' ) );
 		$end_date   = ! empty( $input['end_date'] ) ? sanitize_text_field( $input['end_date'] ) : gmdate( 'Y-m-d', strtotime( '-1 day' ) );
-		$limit      = ! empty( $input['limit'] ) ? max( 1, min( (int) $input['limit'], self::MAX_LIMIT ) ) : self::DEFAULT_LIMIT;
+		$limit      = self::resolveReportLimit( $input, $action, $start_date, $end_date );
 		$compare    = ! empty( $input['compare'] );
 
 		$dimensions = array_map(
@@ -1245,7 +1246,19 @@ class GoogleAnalyticsAbilities {
 			);
 		}
 
-		// Sort order.
+		// Sort dates at the API so a short limit keeps the earliest days, not the busiest.
+		if ( 'date_stats' === $action ) {
+			$request_body['orderBys'] = array(
+				array(
+					'dimension' => array(
+						'dimensionName' => 'date',
+						'orderType'     => 'ALPHANUMERIC',
+					),
+					'desc'      => false,
+				),
+			);
+		}
+
 		if ( ! empty( $input['sort_by'] ) ) {
 			$sort_field  = sanitize_text_field( $input['sort_by'] );
 			$sort_order  = 'asc' === strtolower( $input['order'] ?? 'desc' ) ? 'ASCENDING' : 'DESCENDING';
@@ -1273,6 +1286,27 @@ class GoogleAnalyticsAbilities {
 		}
 
 		return $request_body;
+	}
+
+	/**
+	 * Resolve the display limit, which can differ from the API limit for comparisons.
+	 *
+	 * @param array  $input      Ability input.
+	 * @param string $action     Report action.
+	 * @param string $start_date First date.
+	 * @param string $end_date   Last date.
+	 */
+	private static function resolveReportLimit( array $input, string $action, string $start_date, string $end_date ): int {
+		if ( ! empty( $input['limit'] ) ) {
+			return max( 1, min( (int) $input['limit'], self::MAX_LIMIT ) );
+		}
+
+		if ( 'date_stats' !== $action ) {
+			return self::DEFAULT_LIMIT;
+		}
+
+		$cap = DailyReportWindow::DEFAULT_MAX_ROWS;
+		return min( $cap, DailyReportWindow::countDays( $start_date, $end_date ) ?? $cap );
 	}
 
 	/**
@@ -1324,7 +1358,7 @@ class GoogleAnalyticsAbilities {
 			return new \WP_Error( 'ga_report_api_error', 'GA4 API error: ' . $error_message, array( 'status' => 502 ) );
 		}
 
-		$limit = ! empty( $input['limit'] ) ? max( 1, min( (int) $input['limit'], self::MAX_LIMIT ) ) : self::DEFAULT_LIMIT;
+		$limit = $compare ? self::resolveReportLimit( $input, $action, $start_date, $end_date ) : $request_body['limit'];
 		$rows  = $compare
 			? self::formatComparisonRows( $data, $limit )
 			: self::formatReportRows( $data );
