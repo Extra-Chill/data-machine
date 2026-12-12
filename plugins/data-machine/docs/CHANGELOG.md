@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.240.0] - 2026-12-12
+
+### Added
+- list recurring agent tasks in AGENTS.md
+
 ## [0.239.3] - 2026-12-12
 
 ### Changed
