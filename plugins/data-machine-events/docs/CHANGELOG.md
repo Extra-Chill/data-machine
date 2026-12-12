@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.113.1] - 2026-12-12
+
+### Fixed
+- don't split a known venue when the city carries a state suffix or the pin matches
+
 ## [0.113.0] - 2026-12-11
 
 ### Added
