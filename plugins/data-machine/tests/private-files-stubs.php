@@ -2,6 +2,8 @@
 /**
  * Minimal network-option and filesystem stubs for pure-PHP smokes that resolve
  * Data Machine's private root (DirectoryManager::get_private_base_directory()).
+ *
+ * @package DataMachine\Tests
  */
 
 $GLOBALS['datamachine_smoke_site_options'] = $GLOBALS['datamachine_smoke_site_options'] ?? array();
@@ -132,24 +134,23 @@ foreach ( array( 'PrivateFilesTable', 'PrivateFilesStreamWrapper', 'PrivateFiles
 unset( $datamachine_smoke_class );
 
 /*
- * Point the private root at a per-process temp directory outside the smoke's
- * uploads, as backend detection would on a real host, instead of probing
- * siblings of ABSPATH (the plugin checkout). Smokes that exercise detection
- * set $GLOBALS['datamachine_smoke_detect_private_root'] = true first.
+ * Pin the backend before resolving any private paths. A stored directory is
+ * still checked against web roots, and the backend filter only runs after
+ * detection. The constant short-circuits detection without relying on each
+ * smoke's apply_filters stub. Smokes that exercise detection set
+ * $GLOBALS['datamachine_smoke_detect_private_root'] = true first.
  */
-if ( empty( $GLOBALS['datamachine_smoke_detect_private_root'] ) && ! isset( $GLOBALS['datamachine_smoke_site_options']['datamachine_private_files_backend'] ) ) {
-	$GLOBALS['datamachine_smoke_private_root'] = sys_get_temp_dir() . '/datamachine-smoke-private-' . getmypid() . '-' . bin2hex( random_bytes( 3 ) );
-	if ( ! is_dir( $GLOBALS['datamachine_smoke_private_root'] ) ) {
-		mkdir( $GLOBALS['datamachine_smoke_private_root'], 0777, true );
+if ( empty( $GLOBALS['datamachine_smoke_detect_private_root'] ) && ! defined( 'DATAMACHINE_PRIVATE_FILES_DIR' ) ) {
+	$datamachine_smoke_private_root = sys_get_temp_dir() . '/datamachine-smoke-private-' . bin2hex( random_bytes( 8 ) );
+	if ( ! mkdir( $datamachine_smoke_private_root, 0700 ) ) {
+		throw new RuntimeException( 'Could not create a temporary private files directory for the smoke test.' );
 	}
-	$GLOBALS['datamachine_smoke_site_options']['datamachine_private_files_backend'] = array(
-		'type' => 'directory',
-		'path' => $GLOBALS['datamachine_smoke_private_root'],
-	);
+	define( 'DATAMACHINE_PRIVATE_FILES_DIR', $datamachine_smoke_private_root );
+	\DataMachine\Core\FilesRepository\PrivateFilesBackend::reset();
 	register_shutdown_function(
-		static function (): void {
-			$root = $GLOBALS['datamachine_smoke_private_root'] ?? '';
-			if ( '' === $root || ! is_dir( $root ) ) {
+		static function () use ( $datamachine_smoke_private_root ): void {
+			$root = $datamachine_smoke_private_root;
+			if ( ! is_dir( $root ) ) {
 				return;
 			}
 			$items = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $root, FilesystemIterator::SKIP_DOTS ), RecursiveIteratorIterator::CHILD_FIRST );
@@ -159,4 +160,5 @@ if ( empty( $GLOBALS['datamachine_smoke_detect_private_root'] ) && ! isset( $GLO
 			rmdir( $root );
 		}
 	);
+	unset( $datamachine_smoke_private_root );
 }
