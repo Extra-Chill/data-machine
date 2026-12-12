@@ -57,7 +57,7 @@ class GoogleSearchConsoleCommand extends BaseCommand {
 	 * : End date in YYYY-MM-DD format (default: 3 days ago).
 	 *
 	 * [--limit=<number>]
-	 * : Row limit (default: 25, max: 25000).
+	 * : Row limit (default: 25, or the number of days up to 1000 for date_stats; max: 25000).
 	 *
 	 * [--url-filter=<string>]
 	 * : Filter results to URLs containing this string.
@@ -142,6 +142,10 @@ class GoogleSearchConsoleCommand extends BaseCommand {
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
 			return;
+		}
+
+		if ( ! empty( $result['pagination']['truncated'] ) ) {
+			WP_CLI::warning( 'Search Console results were truncated. Increase --limit or narrow the date range.' );
 		}
 
 		$format = $assoc_args['format'] ?? 'table';
