@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.2] - 2026-12-13
+
+### Fixed
+- convert event descriptions with the bundled Blocks Engine
+
 ## [0.114.1] - 2026-12-13
 
 ### Fixed
