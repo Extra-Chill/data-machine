@@ -31,6 +31,7 @@ class CommandRegistry {
 	public static function map() {
 		return array(
 			'data-machine-events set-term-instagram'      => SetTermInstagramCommand::class,
+			'data-machine-events set-term-links'          => SetTermLinksCommand::class,
 			// Handler / scraper testing.
 			'data-machine-events test-event-scraper'      => UniversalWebScraperTestCommand::class,
 			'data-machine-events test-ticketmaster'       => TicketmasterTestCommand::class,

@@ -12,7 +12,10 @@
 namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\DuplicateDetection\VenueMergeHelper;
+use DataMachineEvents\Core\InstagramHandle;
+use DataMachineEvents\Core\TermLinks;
 use DataMachineEvents\Core\Venue_Taxonomy;
+use DataMachineEvents\Core\VenueProfileMutations;
 use DataMachineEvents\Core\VenueSourceAliases;
 use DataMachineEvents\Core\VenueService;
 
@@ -47,6 +50,7 @@ class VenueAbilities {
 			$this->registerHealthCheckAbility();
 			$this->registerUpdateVenueAbility();
 			$this->registerSetTermInstagramAbility();
+			$this->registerSetTermLinksAbility();
 			$this->registerUpdateVenueSourceAliasesAbility();
 			$this->registerGetVenueAbility();
 			$this->registerCheckDuplicateAbility();
@@ -204,34 +208,144 @@ class VenueAbilities {
 		);
 	}
 
+	private function registerSetTermLinksAbility(): void {
+		$link_map_schema = array(
+			'type'                 => 'object',
+			'additionalProperties' => array( 'type' => 'string' ),
+		);
+		wp_register_ability(
+			'data-machine-events/set-term-links',
+			array(
+				'label'               => 'Set Term Links',
+				'description'         => 'Set or clear selected streaming, website, or social links for an artist or venue.',
+				'category'            => 'datamachine-events-venues',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'required'   => array( 'taxonomy', 'term_id', 'links' ),
+					'properties' => array(
+						'taxonomy' => array(
+							'type' => 'string',
+							'enum' => array( 'artist', 'venue' ),
+						),
+						'term_id'  => array(
+							'type'    => 'integer',
+							'minimum' => 1,
+						),
+						'links'    => $link_map_schema + array( 'minProperties' => 1 ),
+					),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'term_id'   => array( 'type' => 'integer' ),
+						'taxonomy'  => array( 'type' => 'string' ),
+						'instagram' => array( 'type' => 'string' ),
+						'links'     => $link_map_schema,
+					),
+				),
+				'execute_callback'    => array( $this, 'executeSetTermLinks' ),
+				'permission_callback' => AbilityPermissions::canWrite(),
+				'meta'                => array( 'show_in_rest' => true ),
+			)
+		);
+	}
+
 	public function executeSetTermInstagram( array $input ): array|\WP_Error {
+		// Keep the original artist and venue response formats for existing callers.
+		$input['links'] = array( 'instagram' => $input['instagram'] ?? null );
+		return $this->applyTermLinks( $input );
+	}
+
+	public function executeSetTermLinks( array $input ): array|\WP_Error {
+		$result = $this->applyTermLinks( $input );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		$term_id  = $result['term_id'];
+		$taxonomy = $input['taxonomy'];
+		return array(
+			'term_id'   => $term_id,
+			'taxonomy'  => $taxonomy,
+			'instagram' => InstagramHandle::read( $term_id, $taxonomy ),
+			'links'     => (object) TermLinks::readForTerm( $term_id, $taxonomy ),
+		);
+	}
+
+	/** Validate the entire patch before writing any metadata. */
+	private function applyTermLinks( array $input ): array|\WP_Error {
 		$taxonomy = $input['taxonomy'] ?? '';
 		if ( ! in_array( $taxonomy, array( 'venue', 'artist' ), true ) ) {
 			return new \WP_Error( 'invalid_taxonomy', 'Expected venue or artist.', array( 'status' => 400 ) );
 		}
-		$term_id = absint( $input['term_id'] ?? 0 );
+		$term_id = $input['term_id'] ?? null;
+		if ( ! rest_is_integer( $term_id ) || (int) $term_id < 1 ) {
+			return new \WP_Error( 'invalid_term_id', 'Expected a positive term ID.', array( 'status' => 400 ) );
+		}
+		$term_id = (int) $term_id;
 		$term    = get_term( $term_id, $taxonomy );
 		if ( ! $term || is_wp_error( $term ) ) {
 			return new \WP_Error( 'term_not_found', 'Term not found.', array( 'status' => 404 ) );
 		}
-		$handle = \DataMachineEvents\Core\InstagramHandle::normalize( $input['instagram'] ?? null );
-		if ( is_wp_error( $handle ) ) {
-			return $handle;
+
+		$links = $input['links'] ?? null;
+		if ( $links instanceof \stdClass ) {
+			$links = (array) $links;
 		}
-		if ( 'venue' === $taxonomy ) {
-			return \DataMachineEvents\Core\VenueProfileMutations::updateSystem( $term_id, array( 'instagram' => $handle ) );
+		if ( ! is_array( $links ) || empty( $links ) ) {
+			return new \WP_Error( 'term_links_invalid', 'Expected a non-empty map of term links.', array( 'status' => 400 ) );
 		}
-		$result = update_term_meta( $term_id, 'instagram', $handle );
-		if ( is_wp_error( $result ) ) {
-			return $result;
+
+		$fields = array();
+		$patch  = array();
+		foreach ( $links as $platform => $value ) {
+			$url = 'instagram' === $platform ? InstagramHandle::normalize( $value ) : TermLinks::normalize( (string) $platform, $value );
+			if ( is_wp_error( $url ) ) {
+				return $url;
+			}
+			if ( 'instagram' === $platform || ( 'venue' === $taxonomy && 'website' === $platform ) ) {
+				$fields[ $platform ] = $url;
+			} else {
+				$patch[ $platform ] = $url;
+			}
 		}
-		if ( false === $result && get_term_meta( $term_id, 'instagram', true ) !== $handle ) {
-			return new \WP_Error( 'instagram_save_failed', 'Could not persist Instagram handle.', array( 'status' => 500 ) );
+
+		$result = array( 'term_id' => $term_id );
+		if ( 'venue' === $taxonomy && $fields ) {
+			$result = VenueProfileMutations::updateSystem( $term_id, $fields );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+		} elseif ( isset( $fields['instagram'] ) ) {
+			$handle = $fields['instagram'];
+			$saved  = update_term_meta( $term_id, 'instagram', $handle );
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
+			}
+			if ( false === $saved && get_term_meta( $term_id, 'instagram', true ) !== $handle ) {
+				return new \WP_Error( 'instagram_save_failed', 'Could not persist Instagram handle.', array( 'status' => 500 ) );
+			}
+			$result['instagram'] = $handle;
 		}
-		return array(
-			'term_id'   => $term_id,
-			'instagram' => $handle,
-		);
+
+		if ( $patch ) {
+			$stored = get_term_meta( $term_id, 'links', true );
+			$merged = array_replace( is_array( $stored ) ? $stored : array(), $patch );
+			foreach ( $patch as $platform => $url ) {
+				if ( '' === $url ) {
+					unset( $merged[ $platform ] );
+				}
+			}
+			$saved = $merged ? update_term_meta( $term_id, 'links', wp_slash( $merged ) ) : delete_term_meta( $term_id, 'links' );
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
+			}
+			if ( false === $saved && ( $merged ? get_term_meta( $term_id, 'links', true ) !== $merged : metadata_exists( 'term', $term_id, 'links' ) ) ) {
+				return new \WP_Error( 'term_links_save_failed', 'Could not persist term links.', array( 'status' => 500 ) );
+			}
+		}
+
+		return $result;
 	}
 
 	private function registerUpdateVenueAbility(): void {
