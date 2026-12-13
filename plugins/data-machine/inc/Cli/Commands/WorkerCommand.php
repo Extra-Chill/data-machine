@@ -399,6 +399,10 @@ class WorkerCommand extends BaseCommand {
 				}
 
 				if ( $once ) {
+					// A normal bounded pass (even an empty one) is evidence of the timer tick.
+					if ( '' === $lane && in_array( $drain['stop_reason'] ?? '', array( 'empty', 'limit', 'time_limit', 'timeout_margin' ), true ) ) {
+						WorkerDispatchHealth::recordOnceCompletion();
+					}
 					$stop_reason = 'once';
 					break;
 				}
