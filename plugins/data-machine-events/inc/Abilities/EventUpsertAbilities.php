@@ -142,8 +142,15 @@ class EventUpsertAbilities {
 			$config['explicit_festival'] = $festival;
 		}
 
-		// Explicit organizer is caller intent, not an AI guess (#849).
-		if ( '' !== trim( (string) ( $event['organizer'] ?? '' ) ) ) {
+		if ( array_key_exists( 'promoters', $event ) ) {
+			$promoter_ids = PromoterTerms::resolve( $event['promoters'] );
+			if ( is_wp_error( $promoter_ids ) ) {
+				return $promoter_ids;
+			}
+			$config['explicit_promoter_ids'] = $promoter_ids;
+			unset( $event['promoters'] );
+		} elseif ( '' !== trim( (string) ( $event['organizer'] ?? '' ) ) ) {
+			// Explicit organizer is caller intent, not an AI guess (#849).
 			$config['promoter_explicit_organizer'] = true;
 		}
 		if ( ! in_array( $config['post_status'], array( 'draft', 'publish', 'pending', 'private' ), true ) ) {
@@ -329,9 +336,10 @@ class EventUpsertAbilities {
 						),
 						'performer'         => $string,
 						'performerType'     => $string,
+						'promoters'         => PromoterTerms::inputSchema(),
 						'organizer'         => array(
 							'type'        => 'string',
-							'description' => 'Organizer/promoter name. An explicitly supplied value creates and assigns a promoter term.',
+							'description' => 'Organizer name. Creates and assigns a promoter term when promoters is omitted.',
 						),
 						'organizerType'     => array(
 							'type'        => 'string',

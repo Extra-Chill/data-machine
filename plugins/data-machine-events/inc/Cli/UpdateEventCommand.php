@@ -46,6 +46,9 @@ class UpdateEventCommand {
 	 * [--artists=<json>]
 	 * : JSON array of existing artist term IDs (replaces assigned artists).
 	 *
+	 * [--promoters=<json>]
+	 * : JSON array of existing promoter term IDs or slugs (replaces assigned promoters; [] clears them).
+	 *
 	 * [--start-date=<date>]
 	 * : New start date (any parseable format, normalized to YYYY-MM-DD).
 	 *
@@ -241,7 +244,7 @@ class UpdateEventCommand {
 			$value = $assoc_args[ $flag ];
 
 			// Parse JSON for array fields
-			if ( in_array( $field, array( 'occurrenceDates', 'artists', 'gallery' ), true ) && is_string( $value ) ) {
+			if ( in_array( $field, array( 'occurrenceDates', 'artists', 'promoters', 'gallery' ), true ) && is_string( $value ) ) {
 				$decoded = json_decode( $value, true );
 				if ( is_array( $decoded ) ) {
 					$value = $decoded;
