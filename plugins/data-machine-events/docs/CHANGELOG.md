@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.113.2] - 2026-12-13
+
+### Fixed
+- store venue country and US state canonically at write time
+
 ## [0.113.1] - 2026-12-12
 
 ### Fixed
