@@ -106,7 +106,7 @@ final class RecurringAgentTasksSection {
 		}
 
 		$lines[] = '';
-		$lines[] = "Read the live prompt with `{$wp} datamachine flows get <id>` before describing or changing a recurring process. Use `{$wp} datamachine flows update <id> --handler-config` instead of starting a parallel process.";
+		$lines[] = "Read the live prompt with `{$wp} datamachine flows get <id>` before describing or changing a recurring process. Change a recurring process by updating its existing flow with `{$wp} datamachine flows update <id> --handler-config`. Keep one flow per recurring process.";
 		return implode( "\n", $lines );
 	}
 

@@ -358,7 +358,7 @@ class ConversationManager {
 			}
 
 			if ( $prev_tool_name === $tool_name && $prev_parameters === $tool_parameters && self::hasSuccessfulToolResultAfter( $conversation_messages, $i, $tool_name ) ) {
-				$correction_message = "You already called the {$tool_name} tool with these exact parameters earlier in this conversation. That call already executed successfully. Do not retry — move on to the next step or end the conversation.";
+				$correction_message = "You already called the {$tool_name} tool with these exact parameters earlier in this conversation. That call already executed successfully. Use the earlier result to move on to the next step or end the conversation.";
 				return array(
 					'is_duplicate' => true,
 					'message'      => $correction_message,
@@ -431,12 +431,12 @@ class ConversationManager {
 	private static function buildDuplicateToolCallError( string $tool_name, string $mode ): string {
 		switch ( $mode ) {
 			case 'pipeline':
-				return "DUPLICATE REJECTED: You already called {$tool_name} with these exact parameters earlier in this conversation. Do NOT call it again. Move on to the next required pipeline action using the result you already have.";
+				return "DUPLICATE REJECTED: You already called {$tool_name} with these exact parameters earlier in this conversation. Move on to the next required pipeline action using the result you already have.";
 			case 'bridge':
-				return "DUPLICATE REJECTED: You already called {$tool_name} with these exact parameters. Do NOT call it again. Continue your response to the user using the result you already have.";
+				return "DUPLICATE REJECTED: You already called {$tool_name} with these exact parameters. Continue your response to the user using the result you already have.";
 			case 'system':
 			default:
-				return "DUPLICATE REJECTED: You already called {$tool_name} with these exact parameters earlier in this conversation and it succeeded. Do NOT call it again. Do NOT call skip_item about this. The task is done — end the conversation.";
+				return "DUPLICATE REJECTED: You already called {$tool_name} with these exact parameters earlier in this conversation and it succeeded. Use the result you already have. The task is done — end the conversation now.";
 		}
 	}
 }
