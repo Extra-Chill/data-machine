@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.1] - 2026-12-13
+
+### Fixed
+- support the promoters flag in update-event CLI
+
 ## [0.114.0] - 2026-12-13
 
 ### Added
