@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.0] - 2026-12-13
+
+### Added
+- add streaming and social links to artist and venue terms
+
 ## [0.113.2] - 2026-12-13
 
 ### Fixed
