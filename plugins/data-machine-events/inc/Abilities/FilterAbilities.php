@@ -20,6 +20,7 @@ use DataMachineEvents\Blocks\Calendar\Geo_Query;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Query\ScopeResolver;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\TermLinks;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -402,8 +403,8 @@ class FilterAbilities {
 
 		return array_map(
 			function ( $term_count ) {
-				$term = $term_count['term'];
-				return array(
+				$term      = $term_count['term'];
+				$term_data = array(
 					'term_id'     => $term->term_id,
 					'name'        => $term->name,
 					'slug'        => $term->slug,
@@ -411,6 +412,7 @@ class FilterAbilities {
 					'level'       => 0,
 					'children'    => array(),
 				);
+				return self::withTermLinks( $term, $term_data );
 			},
 			$terms_with_events
 		);
@@ -747,9 +749,7 @@ class FilterAbilities {
 					'children'    => array(),
 				);
 
-				if ( in_array( $term->taxonomy, array( 'artist', 'venue' ), true ) ) {
-					$term_data['instagram'] = \DataMachineEvents\Core\InstagramHandle::read( (int) $term->term_id, $term->taxonomy );
-				}
+				$term_data = self::withTermLinks( $term, $term_data );
 
 				$children = self::build_hierarchy_tree( $terms, $term->term_id, $level + 1 );
 				if ( ! empty( $children ) ) {
@@ -761,6 +761,14 @@ class FilterAbilities {
 		}
 
 		return $tree;
+	}
+
+	private static function withTermLinks( \WP_Term $term, array $term_data ): array {
+		if ( in_array( $term->taxonomy, array( 'artist', 'venue' ), true ) ) {
+			$term_data['instagram'] = \DataMachineEvents\Core\InstagramHandle::read( (int) $term->term_id, $term->taxonomy );
+			$term_data['links']     = (object) TermLinks::readForTerm( (int) $term->term_id, $term->taxonomy );
+		}
+		return $term_data;
 	}
 
 	/**

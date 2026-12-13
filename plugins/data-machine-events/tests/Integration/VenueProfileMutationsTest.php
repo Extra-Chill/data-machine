@@ -7,6 +7,7 @@
 
 namespace DataMachineEvents\Tests\Integration;
 
+use DataMachineEvents\Abilities\VenueAbilities;
 use DataMachineEvents\Admin\Settings_Page;
 use DataMachineEvents\Core\VenueProfileMutations;
 use DataMachineEvents\Core\Venue_Taxonomy;
@@ -73,6 +74,35 @@ class VenueProfileMutationsTest extends WP_UnitTestCase {
 		$this->assertSame( 'musicfarm', get_term_meta( $term_id, '_venue_instagram', true ) );
 		$this->assertNotWPError( VenueProfileMutations::updateSystem( $term_id, array( 'instagram' => '' ) ) );
 		$this->assertSame( '', VenueProfileMutations::read( $term_id )['instagram'] );
+	}
+
+	public function test_set_term_links_routes_venue_fields_to_canonical_meta(): void {
+		$term_id = $this->venue( 'Links Venue' );
+		$ability = new VenueAbilities();
+		$input   = array(
+			'taxonomy' => 'venue',
+			'term_id'  => $term_id,
+			'links'    => array( 'website' => 'venue.example', 'instagram' => '@LinksVenue', 'youtube' => 'youtu.be/example' ),
+		);
+		$result = $ability->executeSetTermLinks( $input );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'https://venue.example', get_term_meta( $term_id, '_venue_website', true ) );
+		$this->assertSame( 'linksvenue', get_term_meta( $term_id, '_venue_instagram', true ) );
+		$this->assertSame( array( 'youtube' => 'https://youtu.be/example' ), get_term_meta( $term_id, 'links', true ) );
+		$this->assertSame( 'https://venue.example', $result['links']->website );
+		$this->assertSame( 'linksvenue', $result['instagram'] );
+
+		$input['links'] = array( 'website' => '' );
+		$result         = $ability->executeSetTermLinks( $input );
+		$this->assertNotWPError( $result );
+		$this->assertSame( '', get_term_meta( $term_id, '_venue_website', true ) );
+		$this->assertSame( array( 'youtube' => 'https://youtu.be/example' ), (array) $result['links'] );
+
+		$legacy = $ability->executeSetTermInstagram( array( 'taxonomy' => 'venue', 'term_id' => $term_id, 'instagram' => '' ) );
+		$this->assertNotWPError( $legacy );
+		$this->assertTrue( $legacy['success'] );
+		$this->assertSame( array( 'instagram' ), $legacy['updated_fields'] );
+		$this->assertSame( '', $legacy['profile']['instagram'] );
 	}
 
 	public function test_stale_profile_write_detects_another_canonical_writer(): void {

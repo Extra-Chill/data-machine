@@ -21,6 +21,7 @@ namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\TermLinks;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -85,6 +86,10 @@ class EventsByTermAbilities {
 							'term_id'   => array( 'type' => 'integer' ),
 							'term_slug' => array( 'type' => 'string' ),
 							'instagram' => array( 'type' => 'string' ),
+							'links'     => array(
+								'type'                 => 'object',
+								'additionalProperties' => array( 'type' => 'string' ),
+							),
 							'found'     => array( 'type' => 'boolean' ),
 							'upcoming'  => array(
 								'type'  => 'array',
@@ -161,7 +166,8 @@ class EventsByTermAbilities {
 		}
 
 		$events_blog_id = $this->resolveEventsBlogId();
-		if ( ! $events_blog_id ) {
+		$switch_blog    = is_multisite();
+		if ( ! $events_blog_id || ( ! $switch_blog && get_current_blog_id() !== $events_blog_id ) ) {
 			return new \WP_Error(
 				'events_site_unresolved',
 				__( 'Could not resolve the events site blog ID.', 'data-machine-events' ),
@@ -169,7 +175,9 @@ class EventsByTermAbilities {
 			);
 		}
 
-		switch_to_blog( $events_blog_id );
+		if ( $switch_blog ) {
+			switch_to_blog( $events_blog_id );
+		}
 		try {
 			$result = $this->collectEventsForTerm( $taxonomy, $term_id, $term_slug, $scope, $limit );
 			if ( is_wp_error( $result ) ) {
@@ -189,7 +197,9 @@ class EventsByTermAbilities {
 			 */
 			return apply_filters( 'data_machine_events_events_by_term_result', $result, $input );
 		} finally {
-			restore_current_blog();
+			if ( $switch_blog ) {
+				restore_current_blog();
+			}
 		}
 	}
 
@@ -274,6 +284,7 @@ class EventsByTermAbilities {
 
 		if ( in_array( $taxonomy, array( 'artist', 'venue' ), true ) ) {
 			$result['instagram'] = \DataMachineEvents\Core\InstagramHandle::read( (int) $term->term_id, $taxonomy );
+			$result['links']     = (object) TermLinks::readForTerm( (int) $term->term_id, $taxonomy );
 		}
 
 		if ( 'past' !== $scope ) {
