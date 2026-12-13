@@ -323,6 +323,71 @@ class VenueProfileMutationsTest extends WP_UnitTestCase {
 		$this->assertSame( 'America/New_York', get_term_meta( $term_id, '_venue_timezone', true ) );
 	}
 
+	public static function geographic_import_cases(): array {
+		return array(
+			'US names'        => array( 'United States', 'California', 'US', 'CA' ),
+			'UK alias'        => array( 'United Kingdom', 'England', 'GB', 'England' ),
+			'unknown country' => array( ' Atlantis ', 'California', 'Atlantis', 'California' ),
+			'Canada'          => array( 'Canada', 'Ontario', 'CA', 'Ontario' ),
+			'unknown state'   => array( 'US', ' Unknown Region ', 'US', 'Unknown Region' ),
+			'empty country'   => array( '', 'California', '', 'California' ),
+		);
+	}
+
+	/**
+	 * @dataProvider geographic_import_cases
+	 */
+	public function test_geographic_import_stores_canonical_meta( string $country, string $state, string $expected_country, string $expected_state ): void {
+		add_filter( 'pre_http_request', array( self::class, 'blockGeocodingHttp' ) );
+		$term_id = $this->venue( 'Geographic Import' );
+
+		$this->assertTrue( Venue_Taxonomy::update_venue_meta( $term_id, array( 'country' => $country, 'state' => $state ) ) );
+		$this->assertSame( $expected_country, get_term_meta( $term_id, '_venue_country', true ) );
+		$this->assertSame( $expected_state, get_term_meta( $term_id, '_venue_state', true ) );
+	}
+
+	public function test_geographic_profile_edit_and_state_only_edit_store_postal_codes(): void {
+		add_filter( 'pre_http_request', array( self::class, 'blockGeocodingHttp' ) );
+		$term_id = $this->venue( 'Geographic Profile Edit' );
+		$profile = VenueProfileMutations::read( $term_id );
+
+		$result = VenueProfileMutations::updateProfile( $term_id, array( 'state' => 'New York', 'country' => 'United States' ), $profile['revision'] );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'US', get_term_meta( $term_id, '_venue_country', true ) );
+		$this->assertSame( 'NY', get_term_meta( $term_id, '_venue_state', true ) );
+
+		$state_only = VenueProfileMutations::updateProfile( $term_id, array( 'state' => 'Texas' ), $result['revision'] );
+		$this->assertNotWPError( $state_only );
+		$this->assertSame( 'TX', get_term_meta( $term_id, '_venue_state', true ) );
+
+		$cleared = VenueProfileMutations::updateProfile( $term_id, array( 'country' => '', 'state' => 'Texas' ), $state_only['revision'] );
+		$this->assertNotWPError( $cleared );
+		$this->assertSame( '', get_term_meta( $term_id, '_venue_country', true ) );
+		$this->assertSame( 'Texas', get_term_meta( $term_id, '_venue_state', true ) );
+	}
+
+	public function test_geographic_fill_empty_and_equivalent_overwrite(): void {
+		add_filter( 'pre_http_request', array( self::class, 'blockGeocodingHttp' ) );
+		$term_id = $this->venue( 'Geographic Fill Empty' );
+		update_term_meta( $term_id, '_venue_country', 'US' );
+		$changes = array( 'country' => 'United States', 'state' => 'California' );
+
+		$filled = VenueProfileMutations::updateSystem( $term_id, $changes, VenueProfileMutations::STRATEGY_FILL_EMPTY );
+		$this->assertNotWPError( $filled );
+		$this->assertNotContains( 'country', $filled['updated_fields'] );
+		$this->assertSame( 'US', get_term_meta( $term_id, '_venue_country', true ) );
+		$this->assertSame( 'CA', get_term_meta( $term_id, '_venue_state', true ) );
+
+		$repeated = VenueProfileMutations::updateSystem( $term_id, $changes );
+		$this->assertNotWPError( $repeated );
+		$this->assertSame( array(), $repeated['updated_fields'] );
+		$this->assertSame( $filled['revision'], $repeated['revision'] );
+	}
+
+	public static function blockGeocodingHttp(): \WP_Error {
+		return new \WP_Error( 'http_blocked', 'No network in tests.' );
+	}
+
 	public function test_system_write_drops_raw_utc_offset_timezone(): void {
 		$term_id = $this->venue( 'Offset Import' );
 

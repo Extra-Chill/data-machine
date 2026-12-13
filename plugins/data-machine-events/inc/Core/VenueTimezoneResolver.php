@@ -518,6 +518,7 @@ class VenueTimezoneResolver {
 		$aliases = array(
 			'united states'            => 'US',
 			'united states of america' => 'US',
+			'unites states'            => 'US',
 			'usa'                      => 'US',
 			'u.s.'                     => 'US',
 			'u.s.a.'                   => 'US',
@@ -530,6 +531,7 @@ class VenueTimezoneResolver {
 			'scotland'                 => 'GB',
 			'wales'                    => 'GB',
 			'canada'                   => 'CA',
+			'canadá'                   => 'CA',
 			'mexico'                   => 'MX',
 			'australia'                => 'AU',
 			'germany'                  => 'DE',
@@ -549,9 +551,14 @@ class VenueTimezoneResolver {
 			'norway'                   => 'NO',
 			'denmark'                  => 'DK',
 			'new zealand'              => 'NZ',
+			'albania'                  => 'AL',
+			'suriname'                 => 'SR',
+			'switzerland'              => 'CH',
+			'czechia'                  => 'CZ',
+			'hungary'                  => 'HU',
 		);
 
-		$key = strtolower( $country );
+		$key = mb_strtolower( $country, 'UTF-8' );
 
 		if ( isset( $aliases[ $key ] ) ) {
 			return $aliases[ $key ];

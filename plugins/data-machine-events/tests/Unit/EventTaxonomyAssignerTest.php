@@ -160,7 +160,7 @@ class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 		$term_id = (int) $terms[0]->term_id;
 
 		$this->assertSame( 'Vadstena', get_term_meta( $term_id, '_venue_city', true ) );
-		$this->assertSame( 'Sweden', get_term_meta( $term_id, '_venue_country', true ) );
+		$this->assertSame( 'SE', get_term_meta( $term_id, '_venue_country', true ) );
 		$this->assertSame(
 			'Europe/Stockholm',
 			get_term_meta( $term_id, '_venue_timezone', true ),
