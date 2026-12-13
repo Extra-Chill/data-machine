@@ -701,7 +701,7 @@ class EventUpsert extends UpsertHandler {
 					)
 				);
 			}
-			if ( ! $keep_terms( 'promoter' ) ) {
+			if ( ! isset( $handler_config['explicit_promoter_ids'] ) && ! $keep_terms( 'promoter' ) ) {
 				$this->taxonomy_assigner->processPromoter( $post_id, $parameters, $engine, $handler_config );
 			}
 
@@ -802,6 +802,16 @@ class EventUpsert extends UpsertHandler {
 				if ( is_wp_error( $term_result ) ) {
 					$lifecycle_result = $term_result;
 					return $this->lifecycleErrorResponse( $term_result, $title );
+				}
+			}
+
+			// Explicit assignments replace organizer-derived and retained terms,
+			// even when content is unchanged or the caller wants to clear the list.
+			if ( isset( $handler_config['explicit_promoter_ids'] ) ) {
+				$promoter_result = wp_set_object_terms( $post_id, $handler_config['explicit_promoter_ids'], 'promoter', false );
+				if ( is_wp_error( $promoter_result ) ) {
+					$lifecycle_result = $promoter_result;
+					return $this->lifecycleErrorResponse( $promoter_result, $title );
 				}
 			}
 

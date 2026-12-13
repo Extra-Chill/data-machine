@@ -520,6 +520,39 @@ class EventUpsertAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( 'Person', get_term_meta( $terms[0]->term_id, '_promoter_type', true ) );
 	}
 
+	public function test_explicit_promoters_override_organizer_and_clear_on_replay(): void {
+		$input                       = $this->validInput();
+		$first                       = self::factory()->term->create( array( 'taxonomy' => 'promoter' ) );
+		$second                      = self::factory()->term->create( array( 'taxonomy' => 'promoter', 'slug' => 'upsert-promoter' ) );
+		$input['event']['organizer']  = 'Ignored Organizer ' . uniqid();
+		$input['event']['promoters']  = array( $first, 'upsert-promoter' );
+		$ability                     = wp_get_ability( 'data-machine-events/upsert-event' );
+		$result                      = $ability->execute( $input );
+
+		$this->assertNotWPError( $result );
+		$event = $result['event_id'];
+		$this->assertEqualsCanonicalizing( array( $first, $second ), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
+		$this->assertFalse( get_term_by( 'name', $input['event']['organizer'], 'promoter' ) );
+
+		$input['event']['promoters'] = array();
+		$result                      = $ability->execute( $input );
+		$this->assertNotWPError( $result );
+		$this->assertSame( $event, $result['event_id'] );
+		$this->assertSame( array(), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
+	}
+
+	public function test_unknown_promoter_rejects_upsert_before_persistence(): void {
+		$input                       = $this->validInput();
+		$input['event']['promoters'] = array( PHP_INT_MAX );
+		$result                      = $this->ability->executeUpsertEvent( $input );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'invalid_promoters', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+		$this->assertSame( 0, $this->countEventsWithTitle( $input['event']['title'] ) );
+		$this->assertReservationMissing( $input );
+	}
+
 	public function test_absent_organizer_assigns_no_promoter_term(): void {
 		$input  = $this->validInput();
 		$result = $this->ability->executeUpsertEvent( $input );

@@ -59,6 +59,7 @@ class EventUpdateAbilities {
 		'title',
 		'featuredImage',
 		'artists',
+		'promoters',
 	);
 
 	private static bool $registered = false;
@@ -112,6 +113,7 @@ class EventUpdateAbilities {
 								),
 								'description' => 'Existing artist term IDs, replacing all assigned artists; an empty array clears them',
 							),
+							'promoters'         => PromoterTerms::inputSchema(),
 							'startDate'         => array(
 								'type'        => 'string',
 								'description' => 'Start date (any parseable format, normalized to YYYY-MM-DD)',
@@ -305,7 +307,7 @@ class EventUpdateAbilities {
 		}
 
 		$update = array( 'event' => $verified['event_id'] );
-		foreach ( array_merge( self::UPDATABLE_FIELDS, array( 'venue', 'description' ) ) as $field ) {
+		foreach ( array_merge( self::UPDATABLE_FIELDS, array( 'venue', 'description', 'promoters' ) ) as $field ) {
 			if ( array_key_exists( $field, $input ) ) {
 				$update[ $field ] = $input[ $field ];
 			}
@@ -402,7 +404,8 @@ class EventUpdateAbilities {
 		// In batch mode only `events` is read at the top level; anything else
 		// sent alongside it is ignored for every event (#4262).
 		$batch_warnings = array();
-		if ( $this->isBatchInput( $input ) ) {
+		$is_batch       = $this->isBatchInput( $input );
+		if ( $is_batch ) {
 			foreach ( array_keys( $input ) as $key ) {
 				if ( 'events' !== $key ) {
 					$batch_warnings[] = sprintf( 'Ignored top-level field "%s" because "events" batch input was provided; set it on each event instead', $key );
@@ -416,6 +419,9 @@ class EventUpdateAbilities {
 			}
 			$input_warnings = array_merge( $batch_warnings, $this->stripUnknownFields( $event_update ) );
 			$result         = $this->updateSingleEvent( $event_update );
+			if ( ! $is_batch && 'invalid_promoters' === ( $result['error_code'] ?? '' ) ) {
+				return new \WP_Error( $result['error_code'], $result['error'], $result['error_data'] );
+			}
 			if ( ! empty( $input_warnings ) ) {
 				$result['warnings'] = array_merge( $input_warnings, (array) ( $result['warnings'] ?? array() ) );
 			}
@@ -537,7 +543,7 @@ class EventUpdateAbilities {
 		}
 
 		// Validate post-level changes before any persistence, including in batch updates.
-		$post_fields = array_intersect( array( 'title', 'featuredImage', 'artists' ), array_keys( $event_update ) );
+		$post_fields = array_intersect( array( 'title', 'featuredImage', 'artists', 'promoters' ), array_keys( $event_update ) );
 		if ( $post_fields && ! current_user_can( 'edit_post', $post_id ) ) {
 			return $this->updateErrorResult( $post, new \WP_Error( 'event_update_forbidden', 'You cannot edit this event.', array( 'status' => 403 ) ) );
 		}
@@ -568,6 +574,13 @@ class EventUpdateAbilities {
 				}
 			}
 		}
+		if ( array_key_exists( 'promoters', $event_update ) ) {
+			$promoter_ids = PromoterTerms::resolve( $event_update['promoters'] );
+			if ( is_wp_error( $promoter_ids ) ) {
+				return $this->updateErrorResult( $post, $promoter_ids );
+			}
+			$event_update['promoters'] = $promoter_ids;
+		}
 
 		if ( array_key_exists( 'gallery', $event_update ) ) {
 			$gallery = $this->validateGalleryImages( $event_update['gallery'] );
@@ -597,8 +610,10 @@ class EventUpdateAbilities {
 		if ( isset( $event_update['featuredImage'] ) && (int) get_post_thumbnail_id( $post_id ) !== $event_update['featuredImage'] ) {
 			$updated_fields[] = 'featuredImage';
 		}
-		if ( array_key_exists( 'artists', $event_update ) ) {
-			$updated_fields[] = 'artists';
+		foreach ( array( 'artists', 'promoters' ) as $field ) {
+			if ( array_key_exists( $field, $event_update ) ) {
+				$updated_fields[] = $field;
+			}
 		}
 
 		$blocks      = parse_blocks( $post->post_content );
@@ -698,7 +713,7 @@ class EventUpdateAbilities {
 				$updated_fields[] = 'venue';
 			}
 
-			if ( ! empty( array_diff( $updated_fields, array( 'venue', 'featuredImage', 'artists' ) ) ) ) {
+			if ( ! empty( array_diff( $updated_fields, array( 'venue', 'featuredImage', 'artists', 'promoters' ) ) ) ) {
 				$blocks[ $block_index ]['attrs'] = $new_attrs;
 				/** @var array<int, array{blockName: string|null, attrs: array<string,mixed>, innerBlocks: array<int,array>, innerHTML: string, innerContent: array<int,string|null>}> $blocks Same shape parse_blocks() returns; restated because the by-reference inner-block and attrs writes above lose the element shape to static analysis (runtime shape is unchanged). */
 				$new_content         = serialize_blocks( $blocks );
@@ -741,6 +756,13 @@ class EventUpdateAbilities {
 				if ( is_wp_error( $assigned ) ) {
 					$lifecycle_result = $this->updateErrorResult( $post, $assigned );
 					return $lifecycle_result;
+				}
+			}
+			if ( in_array( 'promoters', $updated_fields, true ) ) {
+				$assigned = wp_set_object_terms( $post_id, $event_update['promoters'], 'promoter', false );
+				if ( is_wp_error( $assigned ) ) {
+					$lifecycle_result = $this->updateErrorResult( $post, $assigned );
+					return $this->rollbackSourceResult( $post_id, $lifecycle_result );
 				}
 			}
 
@@ -1209,18 +1231,31 @@ class EventUpdateAbilities {
 		}
 		$venues = array_values( array_unique( array_map( 'absint', (array) $venues ) ) );
 		sort( $venues, SORT_NUMERIC );
-		$payload = wp_json_encode(
-			array(
-				'event_id'        => $event_id,
-				'post_status'     => $post->post_status,
-				'post_title'      => $post->post_title,
-				'post_content'    => $post->post_content,
-				'venue_ids'       => $venues,
-				'source'          => $stored_source,
-				'source_id'       => $stored_id,
-				'source_identity' => $stored_identity,
-			)
+		$promoters = wp_get_object_terms( $event_id, 'promoter', array( 'fields' => 'ids' ) );
+		if ( is_wp_error( $promoters ) ) {
+			return new \WP_Error( 'source_event_promoter_read_failed', 'The event promoters could not be fingerprinted.', array(
+				'status'    => 503,
+				'retryable' => true,
+				'cause'     => $promoters->get_error_code(),
+			) );
+		}
+		$state = array(
+			'event_id'        => $event_id,
+			'post_status'     => $post->post_status,
+			'post_title'      => $post->post_title,
+			'post_content'    => $post->post_content,
+			'venue_ids'       => $venues,
+			'source'          => $stored_source,
+			'source_id'       => $stored_id,
+			'source_identity' => $stored_identity,
 		);
+		// Keep existing fingerprints valid for events without promoters.
+		if ( ! empty( $promoters ) ) {
+			$promoter_ids = array_map( 'intval', $promoters );
+			sort( $promoter_ids, SORT_NUMERIC );
+			$state['promoter_ids'] = $promoter_ids;
+		}
+		$payload = wp_json_encode( $state );
 		return false === $payload ? new \WP_Error( 'source_event_fingerprint_failed', 'The event fingerprint could not be encoded.', array(
 			'status'    => 500,
 			'retryable' => true,
@@ -1290,6 +1325,7 @@ class EventUpdateAbilities {
 					'type' => 'string',
 					'enum' => EventSchemaProvider::PERFORMER_TYPES,
 				),
+				'promoters'            => PromoterTerms::inputSchema(),
 				'organizer'            => $string,
 				'organizerType'        => $string,
 				'organizerUrl'         => array(
