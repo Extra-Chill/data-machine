@@ -1,6 +1,6 @@
 {
 	"name": "datamachine",
-	"version": "0.240.0",
+	"version": "0.240.1",
 	"description": "AI-first WordPress plugin with Pipeline+Flow architecture",
 	"private": true,
 	"scripts": {
