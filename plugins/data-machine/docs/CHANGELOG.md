@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.240.3] - 2026-12-14
+
+### Fixed
+- fence engine-data CAS on stored bytes and cap terminal-accounting replays
+
 ## [0.240.2] - 2026-12-14
 
 ### Fixed
