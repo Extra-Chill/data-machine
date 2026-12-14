@@ -843,7 +843,7 @@ class WakeBriefingTask extends SystemTask {
 	 * Reads the same WorkerDispatchHealth evidence `wp datamachine worker
 	 * status` reports, so the briefing names the cause (no worker draining the
 	 * queue) instead of only its symptoms (stuck jobs, CAS exhaustion errors).
-	 * Healthy states — fresh heartbeat or no due work — produce nothing.
+	 * A fresh heartbeat, a recent timer-driven pass, or no due work produces no signal.
 	 *
 	 * @return string Single line, or '' when healthy or evidence is unreadable.
 	 */

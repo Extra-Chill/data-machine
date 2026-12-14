@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
 class WorkerHealth {
 
 	/**
-	 * Classify worker health from scheduler, queue trigger, and lease evidence.
+	 * Classify worker health from scheduler, queue trigger, and heartbeat evidence.
 	 *
 	 * @param array<string,mixed> $evidence Normalized dispatch evidence.
 	 * @return array<string,mixed> Stable health condition and remediation.
@@ -35,8 +35,10 @@ class WorkerHealth {
 		$queue_trigger_state  = (string) ( $evidence['queue_trigger_state'] ?? 'unknown' );
 		$heartbeat_state      = (string) ( $evidence['worker_heartbeat_state'] ?? 'absent' );
 		$worker_claimed       = 'fresh' === $heartbeat_state;
+		$worker_ran_recently  = 'recent_run' === $heartbeat_state;
 		$dispatcher_starved   = $due_count > 0
 			&& ! $worker_claimed
+			&& ! $worker_ran_recently
 			&& null !== $stale_due_sample_age
 			&& $stale_due_sample_age > $stale_threshold_seconds
 			&& in_array( $queue_trigger_state, array( 'overdue', 'missing' ), true );
@@ -49,6 +51,9 @@ class WorkerHealth {
 			);
 		} elseif ( $worker_claimed ) {
 			$condition      = 'worker_claimed_with_heartbeat';
+			$recommendation = null;
+		} elseif ( $due_count > 0 && $worker_ran_recently ) {
+			$condition      = 'worker_ran_recently';
 			$recommendation = null;
 		} elseif ( $due_count > 0 ) {
 			$condition      = 'due_work_unclaimed';

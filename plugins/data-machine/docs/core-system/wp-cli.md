@@ -434,6 +434,8 @@ wp datamachine worker status --format=json
 
 **Options**: `--time-limit`, `--batch-size`, `--drain-limit`, `--drain-time-limit`, `--sleep`, `--stuck-timeout`, `--no-recover-stuck`, `--stop-on-pending-actions`, `--max-passes`, `--stop-before-timeout`, `--once`, `--format`
 
+A completed global queue `--once` pass records a heartbeat even if the queue was empty. Between ticks of the supervised two-minute timer, `worker status` can show `dispatch_evidence.worker_heartbeat_state` as `recent_run` without a held lock. Once that pass is more than four minutes old, the worker health check and WAKE.md warn if due work is waiting and there is no fresh live heartbeat.
+
 ### datamachine drain
 
 Drain due Data Machine Action Scheduler actions until the queue is empty or a budget is reached.
