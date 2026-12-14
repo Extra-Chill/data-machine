@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.240.4] - 2026-12-14
+
+### Fixed
+- preserve Exa upstream status and classify quota errors
+
 ## [0.240.3] - 2026-12-14
 
 ### Fixed
