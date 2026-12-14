@@ -35,8 +35,8 @@ final class RecurringAgentTasksSectionTest extends TestCase {
 
 		$this->assertSame( 1, substr_count( $text, "\n- #" ) );
 		$this->assertStringContainsString( '#6 Flow 6 — Weekly (next: 2027-01-01 09:00:00 UTC) — channel / recipient', $text );
-		$this->assertStringContainsString( '`wp --url=example.test datamachine flows get <id>`', $text );
-		$this->assertStringContainsString( 'datamachine flows update <id> --handler-config', $text );
+		$this->assertStringContainsString( '`wp --url=example.test datamachine flows get <id>` before describing or changing a recurring process.', $text );
+		$this->assertStringContainsString( 'Change a recurring process by updating its existing flow with `wp --url=example.test datamachine flows update <id> --handler-config`. Keep one flow per recurring process.', $text );
 	}
 
 	public function test_cap_counts_flows_and_resolves_next_runs_only_for_visible_rows(): void {
