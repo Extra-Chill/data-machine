@@ -62,6 +62,18 @@ interface WebSearchProvider {
 	 * Each result row must contain title, url, published_date, author and
 	 * snippet (strings), plus text when include_text is true and available.
 	 *
+	 * Return a WP_Error with a provider-neutral code for upstream failures:
+	 * - web_search_quota_exceeded: HTTP 402 or a provider-specific exhausted
+	 *   credit, billing budget, or quota response. Not retryable.
+	 * - web_search_rate_limited: HTTP 429 or a provider-specific temporary
+	 *   rate limit. Retryable after a delay.
+	 * - web_search_failed: other upstream failures. Retryable only when
+	 *   likely transient (e.g., an upstream timeout or server error).
+	 *
+	 * Include error data with status (502, the ability's HTTP status),
+	 * upstream_status (int, or null if no HTTP status was received), provider
+	 * (the id from get_id()), and retryable (bool, a hint for callers).
+	 *
 	 * @param array $input  Normalized search input.
 	 * @param array $config This provider's stored configuration.
 	 * @return array|\WP_Error List of result rows, or an error.
