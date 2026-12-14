@@ -46,6 +46,10 @@ namespace {
 		throw new \RuntimeException( 'Generic WordPress guidance must be registered by wp-coding-agents.' );
 	}
 
+	if ( ! str_contains( $sections['auto-generated-marker']['callback'](), '<!-- edit registered sections in their owning plugins -->' ) ) {
+		throw new \RuntimeException( 'The generated marker must direct edits to the owning plugins.' );
+	}
+
 	// Registration above must succeed before the class is loaded or wpdb is available.
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/RecurringAgentTasksSection.php';
 	if ( '' !== $sections['recurring-agent-tasks']['callback']() ) {

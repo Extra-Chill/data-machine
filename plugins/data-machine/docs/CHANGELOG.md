@@ -2,6 +2,16 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.240.2] - 2026-12-14
+
+### Fixed
+- recognize completed timer runs between ticks
+
+## [0.240.1] - 2026-12-14
+
+### Fixed
+- phrase agent guidance as positive instructions
+
 ## [0.240.0] - 2026-12-12
 
 ### Added

@@ -55,6 +55,7 @@ function datamachine_uninstall_site() {
 	delete_option( 'datamachine_schema_fingerprint' );
 	delete_option( 'datamachine_as_group_verified' );
 	delete_option( 'datamachine_agents_reconciled' );
+	delete_option( \DataMachine\Core\ActionScheduler\WorkerDispatchHealth::LAST_ONCE_COMPLETION_OPTION );
 
 	// Unified auth data.
 	delete_option( 'datamachine_auth_data' );
