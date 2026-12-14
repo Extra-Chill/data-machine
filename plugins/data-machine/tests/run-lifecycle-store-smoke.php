@@ -133,6 +133,8 @@ namespace {
 				array(
 					'job_id'       => $this->insert_id,
 					'engine_data'  => null,
+					'task_type'    => null,
+					'handler_slug' => null,
 					'created_at'   => '2026-06-19 11:59:00',
 					'completed_at' => null,
 				),
@@ -178,7 +180,16 @@ namespace {
 		public function query( $query ) {
 			if ( is_array( $query ) ) {
 				list( $sql, $args ) = $query;
-				if ( str_contains( $sql, 'SET terminal_accounting_owner = %s' ) ) {
+				if ( str_starts_with( $sql, 'UPDATE %i SET %i = %s' ) ) {
+					// Engine-data CAS binds column/value pairs, then the job ID and (for non-NULL snapshots) the old bytes in hex.
+					$expected = str_contains( $sql, 'HEX(engine_data) = %s' ) ? hex2bin( array_pop( $args ) ) : null;
+					$job_id   = (int) array_pop( $args );
+					$data     = array();
+					for ( $i = 1; $i < count( $args ); $i += 2 ) {
+						$data[ $args[ $i ] ] = $args[ $i + 1 ];
+					}
+					return $this->update( $args[0], $data, array( 'job_id' => $job_id, 'engine_data' => $expected ) );
+				} elseif ( str_contains( $sql, 'SET terminal_accounting_owner = %s' ) ) {
 					list( , $owner, $claimed_at, $job_id, $state, $cutoff ) = $args;
 					$row = $this->rows[ $job_id ];
 					if ( $state !== $row['terminal_accounting_state'] || ( null !== $row['terminal_accounting_owner'] && $row['terminal_accounting_claimed_at'] >= $cutoff ) ) {

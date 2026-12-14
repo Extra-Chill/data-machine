@@ -38,15 +38,16 @@ class Jobs extends BaseRepository {
 
 	const TABLE_NAME = 'datamachine_jobs';
 
-	private const TERMINAL_ACCOUNTING_METRICS    = 0;
-	private const TERMINAL_ACCOUNTING_CORE       = 1;
-	private const TERMINAL_ACCOUNTING_LIFECYCLE  = 2;
-	private const TERMINAL_ACCOUNTING_NOTIFY     = 3;
-	public const TERMINAL_ACCOUNTING_COMPLETE    = 4;
-	private const RECOVERY_LEASE_TTL             = 300;
-	private const IDEMPOTENT_INSERT_MAX_ATTEMPTS = 3;
-	private const IDEMPOTENT_INSERT_RETRY_US     = 10000;
-	private const INSERT_FAILURE_LOG_TTL         = 300;
+	private const TERMINAL_ACCOUNTING_METRICS      = 0;
+	private const TERMINAL_ACCOUNTING_CORE         = 1;
+	private const TERMINAL_ACCOUNTING_LIFECYCLE    = 2;
+	private const TERMINAL_ACCOUNTING_NOTIFY       = 3;
+	public const TERMINAL_ACCOUNTING_COMPLETE      = 4;
+	private const TERMINAL_PROJECTION_MAX_FAILURES = 5;
+	private const RECOVERY_LEASE_TTL               = 300;
+	private const IDEMPOTENT_INSERT_MAX_ATTEMPTS   = 3;
+	private const IDEMPOTENT_INSERT_RETRY_US       = 10000;
+	private const INSERT_FAILURE_LOG_TTL           = 300;
 
 	/** Job currently owning the connection-wide terminal transaction. */
 	private static ?int $terminalizing_job = null;
@@ -69,7 +70,7 @@ class Jobs extends BaseRepository {
 		$stack = self::$recovery_execution_fences[ $job_id ] ?? array();
 		for ( $index = count( $stack ) - 1; $index >= 0; --$index ) {
 			$current = $stack[ $index ];
-			if ( (int) ( $current['generation'] ?? 0 ) !== $generation || ! hash_equals( $token, (string) ( $current['token'] ?? '' ) ) ) {
+			if ( $current['generation'] !== $generation || ! hash_equals( $token, $current['token'] ) ) {
 				continue;
 			}
 			unset( $stack[ $index ] );
@@ -567,7 +568,7 @@ class Jobs extends BaseRepository {
 				'job_id' => $job_id,
 				'status' => JobStatus::PROCESSING,
 			),
-			array( '%s', null, '%s', null, '%s', '%d', '%d', '%s' ),
+			array( '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s' ),
 			array( '%d', '%s' )
 		);
 		if ( 1 !== (int) $updated || ! $scope->commit() ) {
@@ -600,7 +601,7 @@ class Jobs extends BaseRepository {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$updated = $this->wpdb->query(
 			$this->wpdb->prepare(
-				"UPDATE %i SET status = 'pending', status_reason = NULL, completed_at = NULL, terminal_accounting_state = NULL, terminal_accounting_owner = NULL, terminal_accounting_claimed_at = NULL, terminal_accounting_processed_count = 0, operation_state = 'preparing', operation_claimed_at = NULL, operation_claim_token = NULL, operation_action_id = NULL WHERE job_id = %d AND status = %s",
+				"UPDATE %i SET status = 'pending', status_reason = NULL, completed_at = NULL, terminal_accounting_state = NULL, terminal_accounting_owner = NULL, terminal_accounting_claimed_at = NULL, terminal_accounting_processed_count = 0, terminal_accounting_projection_failures = 0, operation_state = 'preparing', operation_claimed_at = NULL, operation_claim_token = NULL, operation_action_id = NULL WHERE job_id = %d AND status = %s",
 				$this->table_name,
 				$job_id,
 				JobStatus::FAILED
@@ -672,7 +673,11 @@ class Jobs extends BaseRepository {
 		return $this->wpdb->insert( $this->table_name, $prepared['data'], $prepared['format'] );
 	}
 
-	/** Build the canonical response for a competing idempotent insert winner. */
+	/**
+	 * Build the canonical response for a competing idempotent insert winner.
+	 *
+	 * @return array{job_id: int, created: bool, already_exists: bool, job: array}
+	 */
 	private function existing_idempotent_job_result( array $existing ): array {
 		return array(
 			'job_id'         => (int) $existing['job_id'],
@@ -711,7 +716,7 @@ class Jobs extends BaseRepository {
 	/** Emit safe, rate-limited diagnostics while keeping a per-failure signal. */
 	private function report_idempotent_insert_failure( array $prepared, string $idempotency_key, string $db_error, int $attempts ): void {
 		$error_type = $this->is_duplicate_database_error( $db_error ) ? 'duplicate_without_winner' : ( $this->is_retryable_database_error( $db_error ) ? 'contention_exhausted' : 'non_retryable' );
-		$key_type   = str_contains( $idempotency_key, ':' ) ? strstr( $idempotency_key, ':', true ) : 'untyped';
+		$key_type   = str_contains( $idempotency_key, ':' ) ? explode( ':', $idempotency_key, 2 )[0] : 'untyped';
 		$context    = array(
 			'pipeline_id'          => $prepared['pipeline_id'],
 			'flow_id'              => $prepared['flow_id'],
@@ -926,16 +931,17 @@ class Jobs extends BaseRepository {
 	}
 
 	/**
-	 * Get a bounded batch of terminal jobs needing post-commit accounting.
+	 * Get replay candidates, excluding receipts with exhausted projection retries.
 	 *
 	 * @return array<int,array<string,mixed>>
 	 */
 	public function get_incomplete_terminal_accounting( int $limit = 100 ): array {
 		$limit = max( 1, min( 5000, $limit ) );
 		$query = $this->wpdb->prepare(
-			'SELECT job_id, status, completed_at, terminal_accounting_state, terminal_accounting_owner, terminal_accounting_claimed_at, terminal_accounting_processed_count FROM %i WHERE terminal_accounting_state IS NOT NULL AND terminal_accounting_state < %d ORDER BY job_id ASC LIMIT %d',
+			'SELECT job_id, status, completed_at, terminal_accounting_state, terminal_accounting_owner, terminal_accounting_claimed_at, terminal_accounting_processed_count FROM %i WHERE terminal_accounting_state IS NOT NULL AND terminal_accounting_state < %d AND terminal_accounting_projection_failures < %d ORDER BY job_id ASC LIMIT %d',
 			$this->table_name,
 			self::TERMINAL_ACCOUNTING_COMPLETE,
+			self::TERMINAL_PROJECTION_MAX_FAILURES,
 			$limit
 		);
 
@@ -968,13 +974,18 @@ class Jobs extends BaseRepository {
 	 * @since next
 	 */
 	public function get_jobs_for_day( string $date, array $scope = array() ): array {
+		$next_day = strtotime( $date . ' +1 day UTC' );
+		if ( false === $next_day ) {
+			return array();
+		}
+
 		$where        = array(
 			'created_at >= %s',
 			'created_at < %s',
 		);
 		$where_values = array(
 			$date . ' 00:00:00',
-			gmdate( 'Y-m-d H:i:s', strtotime( $date . ' +1 day' ) ),
+			gmdate( 'Y-m-d H:i:s', $next_day ),
 		);
 
 		if ( isset( $scope['user_id'] ) ) {
@@ -1030,9 +1041,9 @@ class Jobs extends BaseRepository {
 	/**
 	 * Build WHERE SQL for aggregate summary queries.
 	 *
-	 * @param array  $args  Filter arguments.
-	 * @param string $alias Table alias.
-	 * @return array{sql:string,values:array}
+	 * @param array          $args  Filter arguments.
+	 * @param literal-string $alias Table alias.
+	 * @return array{sql:literal-string,values:array}
 	 */
 	private function build_jobs_summary_where( array $args, string $alias = 'j' ): array {
 		$prefix        = '' !== $alias ? $alias . '.' : '';
@@ -1100,6 +1111,8 @@ class Jobs extends BaseRepository {
 
 	/**
 	 * Get aggregate status summary rows.
+	 *
+	 * @param literal-string $where_sql Repository-built WHERE fragment.
 	 */
 	private function get_status_summary_rows( string $where_sql, array $where_values ): array {
 		// phpcs:disable WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders -- Dynamic clauses are fixed repository fragments; every value is passed to prepare().
@@ -1122,6 +1135,8 @@ class Jobs extends BaseRepository {
 
 	/**
 	 * Get aggregate pipeline summary rows.
+	 *
+	 * @param literal-string $where_sql Repository-built WHERE fragment.
 	 */
 	private function get_pipeline_summary_rows( string $where_sql, array $where_values ): array {
 		$pipelines_table = $this->wpdb->prefix . 'datamachine_pipelines';
@@ -1146,6 +1161,8 @@ class Jobs extends BaseRepository {
 
 	/**
 	 * Get aggregate flow summary rows.
+	 *
+	 * @param literal-string $where_sql Repository-built WHERE fragment.
 	 */
 	private function get_flow_summary_rows( string $where_sql, array $where_values ): array {
 		$flows_table = $this->wpdb->prefix . 'datamachine_flows';
@@ -1170,6 +1187,8 @@ class Jobs extends BaseRepository {
 
 	/**
 	 * Get aggregate handler summary rows without selecting engine_data blobs.
+	 *
+	 * @param literal-string $where_sql Repository-built WHERE fragment.
 	 */
 	private function get_handler_summary_rows( array $args, string $where_sql, array $where_values ): array {
 		if ( ! empty( $args['handler'] ) ) {
@@ -1256,7 +1275,7 @@ class Jobs extends BaseRepository {
 	private function summarize_job_filters( array $args ): array {
 		$filters = array();
 		foreach ( array( 'pipeline_id', 'flow_id', 'handler', 'status', 'source', 'since', 'user_id', 'agent_id', 'parent_job_id', 'hide_children' ) as $key ) {
-			if ( isset( $args[ $key ] ) && '' !== $args[ $key ] && null !== $args[ $key ] ) {
+			if ( isset( $args[ $key ] ) && '' !== $args[ $key ] ) {
 				$filters[ $key ] = $args[ $key ];
 			}
 		}
@@ -1290,7 +1309,7 @@ class Jobs extends BaseRepository {
 		$flows_table     = $this->wpdb->prefix . 'datamachine_flows';
 
 		// Validate order direction
-		$order = in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC';
+		$order = 'ASC' === $order ? 'ASC' : 'DESC';
 
 		// Validate orderby column (whitelist approach)
 		$valid_orderby = array(
@@ -1303,9 +1322,8 @@ class Jobs extends BaseRepository {
 			'p.pipeline_name',
 			'f.flow_name',
 		);
-		if ( ! in_array( $orderby, $valid_orderby, true ) ) {
-			$orderby = 'j.job_id';
-		}
+		$order_index   = array_search( $orderby, $valid_orderby, true );
+		$orderby       = false === $order_index ? 'j.job_id' : $valid_orderby[ $order_index ];
 
 		$where_clauses = array();
 		$where_values  = array();
@@ -1389,20 +1407,20 @@ class Jobs extends BaseRepository {
 
 		if ( is_array( $fields ) && ! empty( $fields ) ) {
 			$allowed_fields = array(
-				'job_id'        => 'j.job_id',
-				'user_id'       => 'j.user_id',
-				'pipeline_id'   => 'j.pipeline_id',
-				'flow_id'       => 'j.flow_id',
-				'source'        => 'j.source',
-				'label'         => 'j.label',
-				'parent_job_id' => 'j.parent_job_id',
-				'status'        => 'j.status',
-				'status_reason' => 'j.status_reason',
-				'engine_data'   => 'j.engine_data',
-				'created_at'    => 'j.created_at',
-				'completed_at'  => 'j.completed_at',
-				'pipeline_name' => 'p.pipeline_name',
-				'flow_name'     => 'f.flow_name',
+				'job_id'        => 'j.job_id AS job_id',
+				'user_id'       => 'j.user_id AS user_id',
+				'pipeline_id'   => 'j.pipeline_id AS pipeline_id',
+				'flow_id'       => 'j.flow_id AS flow_id',
+				'source'        => 'j.source AS source',
+				'label'         => 'j.label AS label',
+				'parent_job_id' => 'j.parent_job_id AS parent_job_id',
+				'status'        => 'j.status AS status',
+				'status_reason' => 'j.status_reason AS status_reason',
+				'engine_data'   => 'j.engine_data AS engine_data',
+				'created_at'    => 'j.created_at AS created_at',
+				'completed_at'  => 'j.completed_at AS completed_at',
+				'pipeline_name' => 'p.pipeline_name AS pipeline_name',
+				'flow_name'     => 'f.flow_name AS flow_name',
 			);
 
 			$requested_fields = array_values( array_unique( array_filter( array_map( 'strval', $fields ) ) ) );
@@ -1413,7 +1431,7 @@ class Jobs extends BaseRepository {
 			$select_parts = array();
 			foreach ( $requested_fields as $field ) {
 				if ( isset( $allowed_fields[ $field ] ) ) {
-					$select_parts[] = $allowed_fields[ $field ] . ' AS ' . $field;
+					$select_parts[] = $allowed_fields[ $field ];
 				}
 			}
 
@@ -1779,14 +1797,24 @@ class Jobs extends BaseRepository {
 			: array( JobStatus::fromString( $status_prefix )->getBaseStatus() );
 	}
 
-	/** Build an exact status IN predicate. */
+	/**
+	 * Build an exact status IN predicate.
+	 *
+	 * @return literal-string
+	 */
 	private function status_match_sql( array $status_values, array &$values ): string {
 		$placeholders = implode( ',', array_fill( 0, count( $status_values ), '%s' ) );
 		$values       = array_merge( $values, $status_values );
 		return "status IN ({$placeholders})";
 	}
 
-	/** Add an exact canonical status filter. */
+	/**
+	 * Add an exact canonical status filter.
+	 *
+	 * @param list<literal-string> $clauses Repository-built predicates.
+	 * @param-out list<literal-string> $clauses
+	 * @param literal-string $column Repository-selected status column.
+	 */
 	private function append_status_filter( array &$clauses, array &$values, string $column, string $status ): void {
 		$clauses[] = $column . ' = %s';
 		$values[]  = JobStatus::fromString( sanitize_text_field( $status ) )->getBaseStatus();
@@ -1833,7 +1861,7 @@ class Jobs extends BaseRepository {
 			)
 		);
 
-		return $result;
+		return false === $result ? false : (int) $result;
 	}
 
 	/**
@@ -1895,7 +1923,7 @@ class Jobs extends BaseRepository {
 			)
 		);
 
-		return $result;
+		return false === $result ? false : (int) $result;
 	}
 
 	// ---------------------------------------------------------------------
@@ -2007,7 +2035,7 @@ class Jobs extends BaseRepository {
 
 	/** Whether the current wpdb error requires restarting the complete transaction. */
 	public function has_retryable_transaction_error(): bool {
-		return $this->is_retryable_db_error( (string) $this->wpdb->last_error );
+		return $this->is_retryable_db_error( $this->database_error() );
 	}
 
 	/**
@@ -2028,10 +2056,38 @@ class Jobs extends BaseRepository {
 			);
 		}
 
-		$expected_encoded = wp_json_encode( $expected_data );
-		$new_encoded      = wp_json_encode( $new_data );
-		if ( ! is_string( $expected_encoded ) || ! is_string( $new_encoded ) ) {
-			$this->log_engine_data_write_rejection( $job_id, 'json_encode_failed', is_string( $new_encoded ) ? $new_encoded : '', is_string( $expected_encoded ) ? $expected_encoded : null, $new_data );
+		// Validate the caller's decoded baseline, then use the persisted bytes as
+		// the write fence. JSON formatting is not preserved by decoding (e.g.
+		// after JSON_REMOVE), and a shed SQL NULL is not the JSON string '[]'.
+		$baseline = $this->get_raw_engine_data_row( $job_id );
+		if ( null === $baseline ) {
+			return array(
+				'updated'  => false,
+				'conflict' => false,
+				'error'    => 'engine_data_read_failed',
+			);
+		}
+		$expected_encoded = $baseline['engine_data'];
+		$snapshot         = $expected_encoded ?? '';
+		$decoded          = '' === $snapshot ? array() : json_decode( $snapshot, true );
+		if ( ! is_array( $decoded ) ) {
+			return array(
+				'updated'  => false,
+				'conflict' => false,
+				'error'    => 'invalid_engine_data_snapshot',
+			);
+		}
+		if ( $decoded !== $expected_data ) {
+			return array(
+				'updated'  => false,
+				'conflict' => true,
+				'error'    => null,
+			);
+		}
+
+		$new_encoded = wp_json_encode( $new_data );
+		if ( ! is_string( $new_encoded ) ) {
+			$this->log_engine_data_write_rejection( $job_id, 'json_encode_failed', '', $expected_encoded, $new_data );
 			return array(
 				'updated'  => false,
 				'conflict' => false,
@@ -2039,7 +2095,7 @@ class Jobs extends BaseRepository {
 			);
 		}
 
-		$estimated_query_bytes = $this->estimate_engine_data_query_bytes( strlen( $new_encoded ), strlen( $expected_encoded ) );
+		$estimated_query_bytes = $this->estimate_engine_data_query_bytes( strlen( $new_encoded ), strlen( $snapshot ) );
 		if ( $estimated_query_bytes > $this->engine_data_query_budget() ) {
 			$this->log_engine_data_write_rejection( $job_id, 'engine_data_query_oversize', $new_encoded, $expected_encoded, $new_data );
 			return array(
@@ -2051,16 +2107,23 @@ class Jobs extends BaseRepository {
 		}
 
 		$storage_envelope = $this->engine_data_storage_envelope( $new_data, $new_encoded );
-		$result           = $this->wpdb->update(
-			$this->table_name,
-			$storage_envelope['data'],
-			array(
-				'job_id'      => $job_id,
-				'engine_data' => $expected_encoded,
-			),
-			$storage_envelope['format'],
-			array( '%d', '%s' )
-		);
+		$assignments      = array();
+		$bindings         = array( $this->table_name );
+		foreach ( $storage_envelope['data'] as $column => $value ) {
+			$assignments[] = '%i = %s';
+			$bindings[]    = $column;
+			$bindings[]    = $value;
+		}
+		$set        = implode( ', ', $assignments );
+		$bindings[] = $job_id;
+		$predicate  = 'engine_data IS NULL';
+		if ( null !== $expected_encoded ) {
+			$predicate  = 'engine_data IS NOT NULL AND HEX(engine_data) = %s';
+			$bindings[] = strtoupper( bin2hex( $expected_encoded ) );
+		}
+		// phpcs:disable WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders -- SET and predicate are fixed templates; all identifiers and values are bound.
+		$result = $this->wpdb->query( $this->wpdb->prepare( "UPDATE %i SET {$set} WHERE job_id = %d AND {$predicate}", ...$bindings ) );
+		// phpcs:enable WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders
 
 		if ( false === $result ) {
 			$db_error  = (string) $this->wpdb->last_error;
@@ -2087,32 +2150,9 @@ class Jobs extends BaseRepository {
 			);
 		}
 
-		if ( 0 === (int) $result ) {
-			if ( array() === $expected_data ) {
-				$job = $this->get_job( $job_id );
-				if ( is_array( $job ) && ( ! array_key_exists( 'engine_data', $job ) || null === $job['engine_data'] || '' === $job['engine_data'] ) ) {
-					$result = $this->wpdb->update(
-						$this->table_name,
-						$storage_envelope['data'],
-						array(
-							'job_id'      => $job_id,
-							'engine_data' => null,
-						),
-						$storage_envelope['format'],
-						array( '%d', null )
-					);
-
-					if ( false !== $result && (int) $result > 0 ) {
-						wp_cache_set( $job_id, $new_data, 'datamachine_engine_data' );
-						return array(
-							'updated'  => true,
-							'conflict' => false,
-							'error'    => null,
-						);
-					}
-				}
-			}
-
+		// An affected-row count of zero can also mean the desired values were
+		// already present (e.g. an integral float and int encode identically).
+		if ( 0 === (int) $result && ( $expected_encoded !== $new_encoded || ! $this->engine_data_values_match( $job_id, $storage_envelope['data'] ) ) ) {
 			return array(
 				'updated'  => false,
 				'conflict' => true,
@@ -2127,6 +2167,37 @@ class Jobs extends BaseRepository {
 			'conflict' => false,
 			'error'    => null,
 		);
+	}
+
+	/**
+	 * Read the raw CAS baseline, distinguishing a missing row from a SQL NULL.
+	 *
+	 * @return array{engine_data: string|null, task_type: mixed, handler_slug: mixed}|null
+	 */
+	private function get_raw_engine_data_row( int $job_id ): ?array {
+		// phpcs:disable WordPress.DB.PreparedSQL -- The nested prepare binds the plugin table identifier and job ID.
+		$row = $this->wpdb->get_row( $this->wpdb->prepare( 'SELECT engine_data, task_type, handler_slug FROM %i WHERE job_id = %d', $this->table_name, $job_id ), ARRAY_A );
+		// phpcs:enable WordPress.DB.PreparedSQL
+		if ( null === $row ) {
+			return null;
+		}
+
+		return array(
+			'engine_data'  => isset( $row['engine_data'] ) ? (string) $row['engine_data'] : null,
+			'task_type'    => $row['task_type'],
+			'handler_slug' => $row['handler_slug'],
+		);
+	}
+
+	/** Verify a zero-row update really was a no-op, including promoted columns. */
+	private function engine_data_values_match( int $job_id, array $values ): bool {
+		$row = $this->get_raw_engine_data_row( $job_id );
+		foreach ( $values as $column => $value ) {
+			if ( ( $row[ $column ] ?? null ) !== $value ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -2567,7 +2638,7 @@ class Jobs extends BaseRepository {
 				'job_id' => $job_id,
 				'status' => JobStatus::WAITING,
 			),
-			array( '%s', null ),
+			array( '%s', '%s' ),
 			array( '%d', '%s' )
 		);
 		if ( 1 !== (int) $updated ) {
@@ -2863,7 +2934,7 @@ class Jobs extends BaseRepository {
 				'job_id' => $job_id,
 				'status' => JobStatus::PROCESSING,
 			),
-			array( '%s', null, '%s' ),
+			array( '%s', '%s', '%s' ),
 			array( '%d', '%s' )
 		);
 		if ( 1 !== (int) $updated ) {
@@ -2965,7 +3036,7 @@ class Jobs extends BaseRepository {
 				'job_id' => $job_id,
 				'status' => $current_status,
 			),
-			array( '%s', $job_status->hasReason() ? '%s' : null, '%s' ),
+			array( '%s', '%s', '%s' ),
 			array( '%d', '%s' )
 		);
 
@@ -3075,7 +3146,7 @@ class Jobs extends BaseRepository {
 			return $this->transition_job_status_result( $job_id, $failure_status, true );
 		}
 
-		$status = is_string( $prepared_status ) ? $prepared_status : '';
+		$status = $this->normalize_prepared_terminal_status( $prepared_status );
 		if ( $requested_success && ! JobStatus::isStatusSuccess( $status ) ) {
 			$this->rollback_terminal_transition( $job_id, $scope );
 			$failure_status = JobStatus::isStatusFinal( $status )
@@ -3131,8 +3202,9 @@ class Jobs extends BaseRepository {
 			'terminal_accounting_owner'           => null,
 			'terminal_accounting_claimed_at'      => null,
 			'terminal_accounting_processed_count' => $processed_claim_count,
+			'terminal_accounting_projection_failures' => 0,
 		);
-		$update_formats = array( '%s', $prepared_job_status->hasReason() ? '%s' : null, '%s', '%d', null, null, '%d' );
+		$update_formats = array( '%s', '%s', '%s', '%d', '%s', '%s', '%d', '%d' );
 		$engine = $this->engine_data_with_status_reason( is_array( $job['engine_data'] ?? null ) ? $job['engine_data'] : array(), $prepared_job_status );
 		$engine = (array) apply_filters( 'datamachine_job_terminal_engine_data', $engine, $job_id, $status );
 		$update_data['engine_data'] = wp_json_encode( $engine );
@@ -3148,7 +3220,7 @@ class Jobs extends BaseRepository {
 			$update_data['operation_claim_token'] = null;
 			$update_data['operation_action_id']   = null;
 			$update_data['operation_generation']  = max( 0, (int) ( $job['operation_generation'] ?? 0 ) ) + 1;
-			array_push( $update_formats, '%s', null, null, null, '%d' );
+			array_push( $update_formats, '%s', '%s', '%s', '%d', '%d' );
 		}
 		if ( $operation_recovery ) {
 			$engine['direct_operation_recovery'] = array(
@@ -3247,6 +3319,11 @@ class Jobs extends BaseRepository {
 		return $this->status_transition_result( true, true, $current_status, $status );
 	}
 
+	/** Treat non-string terminal status filter results as invalid. */
+	private function normalize_prepared_terminal_status( mixed $status ): string {
+		return is_string( $status ) ? $status : '';
+	}
+
 	/** Keep status detail structured and clear stale detail on later transitions. */
 	private function engine_data_with_status_reason( array $engine, JobStatus $status ): array {
 		if ( $status->hasReason() ) {
@@ -3338,7 +3415,7 @@ class Jobs extends BaseRepository {
 		$status       = (string) $job['status'];
 		$completed_at = is_string( $job['completed_at'] ?? null ) ? $job['completed_at'] : null;
 
-		$reason         = is_array( $job['engine_data'] ?? null ) && is_string( $job['engine_data']['job_status_reason'] ?? null ) ? $job['engine_data']['job_status_reason'] : '';
+		$reason         = (string) ( $job['status_reason'] ?? $job['engine_data']['job_status_reason'] ?? '' );
 		$display_status = '' === $reason ? $status : $status . ' - ' . $reason;
 
 		if ( 'run_metrics' === $stage ) {
@@ -3402,7 +3479,7 @@ class Jobs extends BaseRepository {
 	/** Advance one stage only when the caller still owns it. */
 	private function complete_terminal_accounting_stage( int $job_id, int $state, string $token ): bool {
 		$query = $this->wpdb->prepare(
-			'UPDATE %i SET terminal_accounting_state = %d, terminal_accounting_owner = NULL, terminal_accounting_claimed_at = NULL WHERE job_id = %d AND terminal_accounting_state = %d AND terminal_accounting_owner = %s',
+			'UPDATE %i SET terminal_accounting_state = %d, terminal_accounting_owner = NULL, terminal_accounting_claimed_at = NULL, terminal_accounting_projection_failures = 0 WHERE job_id = %d AND terminal_accounting_state = %d AND terminal_accounting_owner = %s',
 			$this->table_name,
 			$state + 1,
 			$job_id,
@@ -3415,11 +3492,14 @@ class Jobs extends BaseRepository {
 		return $completed;
 	}
 
-	/** Release a failed stage for immediate retry without advancing it. */
+	/** Record projection failures without marking unfinished accounting complete. */
 	private function release_terminal_accounting_stage( int $job_id, int $state, string $token ): void {
-		$query = $this->wpdb->prepare(
-			'UPDATE %i SET terminal_accounting_owner = NULL, terminal_accounting_claimed_at = NULL WHERE job_id = %d AND terminal_accounting_state = %d AND terminal_accounting_owner = %s',
+		$is_projection = in_array( $state, array( self::TERMINAL_ACCOUNTING_METRICS, self::TERMINAL_ACCOUNTING_LIFECYCLE ), true );
+		$query         = $this->wpdb->prepare(
+			'UPDATE %i SET terminal_accounting_owner = NULL, terminal_accounting_claimed_at = NULL, terminal_accounting_projection_failures = CASE WHEN terminal_accounting_projection_failures < %d THEN terminal_accounting_projection_failures + %d ELSE terminal_accounting_projection_failures END WHERE job_id = %d AND terminal_accounting_state = %d AND terminal_accounting_owner = %s',
 			$this->table_name,
+			self::TERMINAL_PROJECTION_MAX_FAILURES,
+			$is_projection ? 1 : 0,
 			$job_id,
 			$state,
 			$token
@@ -3461,7 +3541,11 @@ class Jobs extends BaseRepository {
 		);
 	}
 
-	/** Build a machine-readable terminal accounting result. */
+	/**
+	 * Build a machine-readable terminal accounting result.
+	 *
+	 * @return array{success: bool, job_id: int, status: string|null, state: int|null, stage: string|null, in_progress: bool, complete: bool, errors: array}
+	 */
 	private function terminal_accounting_result( bool $success, int $job_id, ?string $status, ?int $state, ?string $stage = null, bool $in_progress = false, array $errors = array() ): array {
 		return array(
 			'success'     => $success,
@@ -3602,7 +3686,12 @@ class Jobs extends BaseRepository {
 		$this->wpdb->last_error = '';
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Exact receipt absence is the recovery ownership fence.
 		$exists = $this->wpdb->get_var( $this->wpdb->prepare( 'SELECT action_id FROM %i WHERE action_id = %d LIMIT 1', $actions_table, $action_id ) );
-		return '' === (string) $this->wpdb->last_error && null === $exists;
+		return null === $exists && '' === $this->database_error();
+	}
+
+	/** Read the error from the most recent database operation. */
+	private function database_error(): string {
+		return (string) $this->wpdb->last_error;
 	}
 
 	/** Validate the exact durable direct-operation receipt on a locked jobs row. */
@@ -3661,6 +3750,8 @@ class Jobs extends BaseRepository {
 
 	/**
 	 * Build the canonical status transition result envelope.
+	 *
+	 * @return array{success: bool, changed: bool, current_status: string|null, status: string}
 	 */
 	private function status_transition_result( bool $success, bool $changed, ?string $current_status, string $status ): array {
 		return array(
@@ -3778,7 +3869,7 @@ class Jobs extends BaseRepository {
 		$flow_id = $job['flow_id'];
 
 		// Skip direct execution jobs
-		if ( 'direct' === $flow_id || ! is_numeric( $flow_id ) ) {
+		if ( ( ! is_string( $flow_id ) && ! is_int( $flow_id ) ) || ! is_numeric( $flow_id ) ) {
 			return;
 		}
 
@@ -3892,6 +3983,7 @@ class Jobs extends BaseRepository {
 			terminal_accounting_owner varchar(64) NULL DEFAULT NULL,
 			terminal_accounting_claimed_at datetime NULL DEFAULT NULL,
 			terminal_accounting_processed_count int(10) unsigned NOT NULL DEFAULT 0,
+			terminal_accounting_projection_failures tinyint(3) unsigned NOT NULL DEFAULT 0,
             created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
             completed_at datetime NULL DEFAULT NULL,
             PRIMARY KEY  (job_id),

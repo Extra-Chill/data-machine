@@ -9,6 +9,7 @@ namespace DataMachine\Tests\Unit\Core\Database;
 
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\EngineData;
+use DataMachine\Core\JobStatus;
 use WP_UnitTestCase;
 
 class EngineDataPersistenceTest extends WP_UnitTestCase {
@@ -121,6 +122,100 @@ class EngineDataPersistenceTest extends WP_UnitTestCase {
 		$this->assertFalse( $result['updated'] );
 		$this->assertTrue( $result['conflict'] );
 		$this->assertSame( array( 'revision' => 2, 'concurrent' => true ), $jobs->retrieve_engine_data( $job_id ) );
+	}
+
+	public function test_mutation_settles_when_the_new_snapshot_encodes_to_the_same_bytes(): void {
+		$jobs   = new Jobs();
+		$job_id = $jobs->create_job( array( 'label' => 'Unchanged engine data bytes' ) );
+		$this->assertIsInt( $job_id );
+		$this->assertTrue( $jobs->store_engine_data( $job_id, array( 'ratio' => 1 ) ) );
+
+		$result = EngineData::mutate( $job_id, static fn( array $current ): array => array_replace( $current, array( 'ratio' => 1.0 ) ) );
+		$this->assertTrue( $result['success'] );
+		$this->assertSame( 1, $result['attempts'] );
+		$this->assertSame( array( 'ratio' => 1 ), $jobs->retrieve_engine_data( $job_id ) );
+	}
+
+	public function test_terminal_accounting_replay_settles_with_retained_or_shed_engine_data(): void {
+		global $wpdb;
+		$this->allow_terminal_projection_size();
+		$jobs  = new Jobs();
+		$table = $wpdb->prefix . Jobs::TABLE_NAME;
+
+		// Server-side JSON edits and older writers can leave non-canonical JSON.
+		foreach ( array( '{"unrelated":true}', '{ "unrelated": true }', null ) as $raw ) {
+			$job_id = $jobs->create_job( array( 'label' => 'Interrupted accounting replay' ) );
+			$this->assertIsInt( $job_id );
+			$this->assertSame(
+				1,
+				$wpdb->update(
+					$table,
+					array(
+						'status'                              => JobStatus::COMPLETED,
+						'status_reason'                       => 'replay-test',
+						'completed_at'                        => '2020-01-02 03:04:05',
+						'terminal_accounting_state'           => 0,
+						'terminal_accounting_processed_count' => 2,
+						'engine_data'                         => $raw,
+					),
+					array( 'job_id' => $job_id )
+				)
+			);
+
+			$result = $jobs->reconcile_terminal_accounting( $job_id );
+			$this->assertTrue( $result['complete'], wp_json_encode( $result ) );
+			$engine = $jobs->retrieve_engine_data( $job_id );
+			$this->assertSame( 2, $engine['run_metrics']['counts']['processed'] );
+			$this->assertSame( 'completed - replay-test', $engine['run_metrics']['terminal_status'] );
+			$this->assertSame( '2020-01-02 03:04:05', $engine['run_lifecycle']['completed_at'] );
+			$this->assertSame( null !== $raw, $engine['unrelated'] ?? false );
+			$this->assertTrue( $jobs->reconcile_terminal_accounting( $job_id )['complete'] );
+			$this->assertSame( $engine, $jobs->retrieve_engine_data( $job_id ) );
+			$this->assertNotContains( $job_id, array_map( 'intval', array_column( $jobs->get_incomplete_terminal_accounting(), 'job_id' ) ) );
+		}
+
+		$this->assertNotContains( 'conflict_exhausted', array_column( array_column( $this->logs, 'context' ), 'reason' ) );
+	}
+
+	public function test_terminal_accounting_stops_scheduling_non_converging_projections(): void {
+		global $wpdb;
+		$this->allow_terminal_projection_size();
+		$jobs   = new Jobs();
+		$job_id = $jobs->create_job( array( 'label' => 'Terminal projection retry limit' ) );
+		$this->assertIsInt( $job_id );
+		$this->assertSame(
+			1,
+			$wpdb->update(
+				$wpdb->prefix . Jobs::TABLE_NAME,
+				array(
+					'status'                    => JobStatus::COMPLETED,
+					'completed_at'              => '2020-01-02 03:04:05',
+					'terminal_accounting_state' => 0,
+					'engine_data'               => '{"broken snapshot',
+				),
+				array( 'job_id' => $job_id )
+			)
+		);
+
+		for ( $attempt = 0; $attempt < 5; ++$attempt ) {
+			$this->assertContains( $job_id, array_map( 'intval', array_column( $jobs->get_incomplete_terminal_accounting(), 'job_id' ) ) );
+			$result = $jobs->reconcile_terminal_accounting( $job_id );
+			$this->assertFalse( $result['complete'] );
+			$this->assertSame( 'run_metrics_failed', $result['errors'][0]['code'] );
+		}
+		$this->assertNotContains( $job_id, array_map( 'intval', array_column( $jobs->get_incomplete_terminal_accounting(), 'job_id' ) ) );
+		$this->assertSame( 1, $jobs->count_incomplete_terminal_accounting() );
+
+		// A targeted reconciliation can still settle a repaired receipt.
+		$this->assertTrue( $jobs->store_engine_data( $job_id, array( 'repaired' => true ) ) );
+		$this->assertTrue( $jobs->reconcile_terminal_accounting( $job_id )['complete'] );
+		$this->assertSame( 0, $jobs->count_incomplete_terminal_accounting() );
+	}
+
+	private function allow_terminal_projection_size(): void {
+		remove_filter( 'query', $this->budget_filter );
+		$this->budget_filter = static fn( string $query ): string => 'SELECT @@SESSION.max_allowed_packet' === $query ? 'SELECT 1048576' : $query;
+		add_filter( 'query', $this->budget_filter );
 	}
 
 	public function test_mutation_logs_bounded_context_when_conflicts_are_exhausted(): void {
