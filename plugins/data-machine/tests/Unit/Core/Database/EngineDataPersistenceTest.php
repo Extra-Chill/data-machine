@@ -124,6 +124,33 @@ class EngineDataPersistenceTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'revision' => 2, 'concurrent' => true ), $jobs->retrieve_engine_data( $job_id ) );
 	}
 
+	public function test_compare_and_swap_accepts_noncanonical_json_without_hex_predicate(): void {
+		global $wpdb;
+		$jobs   = new Jobs();
+		$job_id = $jobs->create_job( array( 'label' => 'Non-canonical engine data snapshot' ) );
+		$this->assertIsInt( $job_id );
+		$this->assertSame(
+			1,
+			$wpdb->update(
+				$wpdb->prefix . Jobs::TABLE_NAME,
+				array( 'engine_data' => '{ "revision": 1 }' ),
+				array( 'job_id' => $job_id ),
+				array( '%s' ),
+				array( '%d' )
+			)
+		);
+
+		$this->queries = array();
+		$next          = array( 'revision' => 2 );
+		$result        = $jobs->compare_and_swap_engine_data( $job_id, array( 'revision' => 1 ), $next );
+
+		// Even on backends that accept HEX(), the write must use a portable predicate.
+		$this->assertStringNotContainsString( 'HEX(', strtoupper( implode( "\n", $this->queries ) ) );
+		$this->assertTrue( $result['updated'], wp_json_encode( $result ) );
+		wp_cache_delete( $job_id, 'datamachine_engine_data' );
+		$this->assertSame( $next, $jobs->retrieve_engine_data( $job_id ) );
+	}
+
 	public function test_mutation_settles_when_the_new_snapshot_encodes_to_the_same_bytes(): void {
 		$jobs   = new Jobs();
 		$job_id = $jobs->create_job( array( 'label' => 'Unchanged engine data bytes' ) );

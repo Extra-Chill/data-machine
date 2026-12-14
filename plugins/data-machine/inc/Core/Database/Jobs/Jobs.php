@@ -2107,23 +2107,17 @@ class Jobs extends BaseRepository {
 		}
 
 		$storage_envelope = $this->engine_data_storage_envelope( $new_data, $new_encoded );
-		$assignments      = array();
-		$bindings         = array( $this->table_name );
-		foreach ( $storage_envelope['data'] as $column => $value ) {
-			$assignments[] = '%i = %s';
-			$bindings[]    = $column;
-			$bindings[]    = $value;
-		}
-		$set        = implode( ', ', $assignments );
-		$bindings[] = $job_id;
-		$predicate  = 'engine_data IS NULL';
-		if ( null !== $expected_encoded ) {
-			$predicate  = 'engine_data IS NOT NULL AND HEX(engine_data) = %s';
-			$bindings[] = strtoupper( bin2hex( $expected_encoded ) );
-		}
-		// phpcs:disable WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders -- SET and predicate are fixed templates; all identifiers and values are bound.
-		$result = $this->wpdb->query( $this->wpdb->prepare( "UPDATE %i SET {$set} WHERE job_id = %d AND {$predicate}", ...$bindings ) );
-		// phpcs:enable WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders
+		// Let wpdb build the predicate, including IS NULL for a shed snapshot.
+		$result = $this->wpdb->update(
+			$this->table_name,
+			$storage_envelope['data'],
+			array(
+				'job_id'      => $job_id,
+				'engine_data' => $expected_encoded,
+			),
+			$storage_envelope['format'],
+			array( '%d', '%s' )
+		);
 
 		if ( false === $result ) {
 			$db_error  = (string) $this->wpdb->last_error;
