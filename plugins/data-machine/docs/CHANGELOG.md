@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.240.2] - 2026-12-14
+
+### Fixed
+- recognize completed timer runs between ticks
+
 ## [0.240.1] - 2026-12-14
 
 ### Fixed
