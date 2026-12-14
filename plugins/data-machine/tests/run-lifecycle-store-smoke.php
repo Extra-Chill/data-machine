@@ -133,6 +133,8 @@ namespace {
 				array(
 					'job_id'       => $this->insert_id,
 					'engine_data'  => null,
+					'task_type'    => null,
+					'handler_slug' => null,
 					'created_at'   => '2026-06-19 11:59:00',
 					'completed_at' => null,
 				),
