@@ -130,6 +130,42 @@ class WebSearchAbilityTest extends WP_UnitTestCase {
 		$this->assertSame( 'brave: wordpress', $result['results'][0]['title'] );
 	}
 
+	/**
+	 * @dataProvider exa_http_errors
+	 */
+	public function test_exa_upstream_error_preserves_status( int $status, string $message, string $code, bool $retryable ): void {
+		$this->login_as( 'administrator' );
+		WebSearchConfig::save( array( 'providers' => array( 'exa' => array( 'api_key' => 'TEST' ) ) ) );
+		ExaWebSearchProvider::$http_post = static fn() => array(
+			'success'     => false,
+			'status_code' => $status,
+			'data'        => wp_json_encode( array( 'error' => $message ) ),
+		);
+
+		$result = wp_get_ability( 'datamachine/web-search' )->execute( array( 'query' => 'wordpress' ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( $code, $result->get_error_code() );
+		$this->assertStringContainsString( $message, $result->get_error_message() );
+		$this->assertSame(
+			array(
+				'status'          => 502,
+				'upstream_status' => $status,
+				'provider'        => 'exa',
+				'retryable'       => $retryable,
+			),
+			$result->get_error_data()
+		);
+	}
+
+	public static function exa_http_errors(): array {
+		return array(
+			'credits exhausted' => array( 402, 'You have exceeded your credits limit', 'web_search_quota_exceeded', false ),
+			'rate limited'      => array( 429, 'Rate limit exceeded', 'web_search_rate_limited', true ),
+			'server error'      => array( 500, 'Server error', 'web_search_failed', true ),
+		);
+	}
+
 	public function test_legacy_exa_search_key_is_migrated_and_used(): void {
 		$this->login_as( 'administrator' );
 		update_site_option(

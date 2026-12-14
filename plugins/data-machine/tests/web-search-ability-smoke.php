@@ -267,19 +267,36 @@ namespace {
 	ws_check( 1 === end( $exa_http )[2]['numResults'], 'lower clamp' );
 	ws_check( 'web_search_invalid_option' === W::execute( array( 'query' => 'x', 'provider_options' => array( 'type' => 'bogus' ) ) )->get_error_code(), 'invalid Exa type' );
 
-	foreach ( array(
-		array( 'success' => false, 'error' => 'Connection timeout' ),
-		array( 'success' => false, 'status_code' => 401, 'data' => '{"error":"Invalid API key"}' ),
-		array( 'success' => true, 'status_code' => 429, 'data' => '{"message":"Rate limit exceeded"}' ),
-		array( 'success' => true, 'status_code' => 200, 'data' => 'not json' ),
-		array( 'success' => true, 'status_code' => 200, 'data' => '{"results":null}' ),
-	) as $failure ) {
-		$saved          = Exa::$http_post;
-		Exa::$http_post = static fn() => $failure;
-		$r              = W::execute( array( 'query' => 'x' ) );
-		Exa::$http_post = $saved;
-		ws_check( is_wp_error( $r ) && 'web_search_failed' === $r->get_error_code() && 502 === $r->get_error_data()['status'], 'upstream failure -> web_search_failed' );
+	$failures = array(
+		'transport failure'   => array( null, false, '', 'web_search_failed', true ),
+		'invalid key'         => array( 401, false, '{"error":"Invalid API key"}', 'web_search_failed', false ),
+		'credits exhausted'   => array( 402, false, '{"error":"You have exceeded your credits limit"}', 'web_search_quota_exceeded', false ),
+		'tagged budget error' => array( 403, false, '{"tag":"TEAM_BUDGET_EXCEEDED","error":"Budget exceeded"}', 'web_search_quota_exceeded', false ),
+		'rate limit'          => array( 429, true, '{"message":"Rate limit exceeded"}', 'web_search_rate_limited', true ),
+		'server error'        => array( 500, false, '{"error":"Server error"}', 'web_search_failed', true ),
+		'invalid JSON'        => array( 200, true, 'not json', 'web_search_failed', false ),
+		'invalid results'     => array( 200, true, '{"results":null}', 'web_search_failed', false ),
+	);
+	$saved = Exa::$http_post;
+	foreach ( $failures as $label => list( $status, $success, $body, $code, $retryable ) ) {
+		Exa::$http_post = static fn() => array(
+			'success'     => $success,
+			'status_code' => $status,
+			'data'        => $body,
+		);
+		$r = W::execute( array( 'query' => 'x' ) );
+		ws_check( is_wp_error( $r ) && $code === $r->get_error_code(), "{$label}: error code" );
+		ws_check(
+			is_wp_error( $r ) && array(
+				'status'          => 502,
+				'upstream_status' => $status,
+				'provider'        => 'exa',
+				'retryable'       => $retryable,
+			) === $r->get_error_data(),
+			"{$label}: error metadata"
+		);
 	}
+	Exa::$http_post = $saved;
 
 	/* Provider selection. */
 	$fake  = new FakeProvider( 'fake', 'Fake' );
