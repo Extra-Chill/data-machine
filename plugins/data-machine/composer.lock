@@ -828,16 +828,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.25.0",
+            "version": "v0.25.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "4620aa9c0076a441678aab8d5712f01533db028a"
+                "reference": "7fe761f4f39b2102826479bffe60bf6bbee85a20"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/4620aa9c0076a441678aab8d5712f01533db028a",
-                "reference": "4620aa9c0076a441678aab8d5712f01533db028a",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/7fe761f4f39b2102826479bffe60bf6bbee85a20",
+                "reference": "7fe761f4f39b2102826479bffe60bf6bbee85a20",
                 "shasum": ""
             },
             "require": {
@@ -1032,7 +1032,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-13T02:22:19+00:00"
+            "time": "2026-12-14T19:29:45+00:00"
         }
     ],
     "packages-dev": [],
