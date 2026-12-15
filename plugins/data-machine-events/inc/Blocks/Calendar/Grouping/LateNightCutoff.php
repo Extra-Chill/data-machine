@@ -18,7 +18,7 @@ namespace DataMachineEvents\Blocks\Calendar\Grouping;
 
 use DateTime;
 use DateTimeImmutable;
-use DateTimeZone;
+use DataMachineEvents\Core\EventDateOnly;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -135,8 +135,8 @@ class LateNightCutoff {
 	 * group by display date rather than literal start date. Returns the
 	 * raw SQL fragment for the cutoff-shifted date.
 	 *
-	 * Equivalent to:
-	 *   DATE(start_datetime - INTERVAL <cutoff> HOUR)
+	 * Subtract the cutoff only for timed rows. Date-only rows keep their
+	 * literal date even though the index stores them at midnight.
 	 *
 	 * Falls back to plain DATE(start_datetime) when the feature is
 	 * disabled (cutoff = 0).
@@ -151,7 +151,8 @@ class LateNightCutoff {
 			return "DATE({$column})";
 		}
 
-		return sprintf( 'DATE(%s - INTERVAL %d HOUR)', $column, $cutoff );
+		$date_only = EventDateOnly::indexed_row_is_date_only_sql();
+		return "CASE WHEN {$date_only} THEN DATE({$column}) ELSE DATE({$column} - INTERVAL {$cutoff} HOUR) END";
 	}
 
 	/**

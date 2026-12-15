@@ -944,10 +944,11 @@ class CalendarAbilities {
 			$where_clauses = array_merge( array( "ed.post_status = 'publish'" ), $temporal_where_clauses );
 
 			$where = implode( ' AND ', $where_clauses );
-			$sql   = "SELECT {$start_bucket_sql} AS start_date, DATE(ed.end_datetime) AS end_date, COUNT(*) AS bucket_count
+			// Strict SQL modes can reject repeating the correlated bucket expression in GROUP BY.
+			$sql = "SELECT {$start_bucket_sql} AS start_date, DATE(ed.end_datetime) AS end_date, COUNT(*) AS bucket_count
 					FROM {$ed_table} ed
 					WHERE {$where}
-					GROUP BY {$start_bucket_sql}, DATE(ed.end_datetime)";
+					GROUP BY start_date, end_date";
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$rows = $wpdb->get_results( $sql );
@@ -986,6 +987,9 @@ class CalendarAbilities {
 			$ability_input['date_end']   = $params['date_end'] ?? '';
 			$ability_input['time_start'] = $params['time_start'] ?? '';
 			$ability_input['time_end']   = $params['time_end'] ?? '';
+			if ( isset( $params['calendar_floating_dates'] ) ) {
+				$ability_input['calendar_floating_dates'] = $params['calendar_floating_dates'];
+			}
 		}
 
 		if ( ! empty( $params['archive_taxonomy'] ) && ! empty( $params['archive_term_id'] ) ) {
@@ -1179,6 +1183,13 @@ class CalendarAbilities {
 			$now                  = current_datetime();
 			$bounds['date_start'] = $now->format( 'Y-m-d' );
 			$bounds['time_start'] = $now->format( 'H:i:s' );
+		}
+
+		if ( $bounds['date_end'] !== $end_date || '00:00:00' !== $bounds['time_start'] ) {
+			$bounds['calendar_floating_dates'] = array(
+				'start' => $start_date,
+				'end'   => $end_date,
+			);
 		}
 
 		return $bounds;

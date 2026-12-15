@@ -43,6 +43,22 @@ class EventDateOnly {
 	}
 
 	/**
+	 * SQL predicate for an indexed event row (the canonical `ed` alias).
+	 * Check midnight first to avoid looking up metadata for non-midnight rows.
+	 */
+	public static function indexed_row_is_date_only_sql(): string {
+		global $wpdb;
+
+		return $wpdb->prepare(
+			"(TIME(ed.start_datetime) = '00:00:00' AND EXISTS (
+				SELECT 1 FROM {$wpdb->postmeta} date_only_meta
+				WHERE date_only_meta.post_id = ed.post_id AND date_only_meta.meta_key = %s AND date_only_meta.meta_value = '1'
+			))",
+			self::META_KEY
+		);
+	}
+
+	/**
 	 * Whether Event Details block attributes describe a date-only event.
 	 *
 	 * A startDate with a missing/empty startTime is date-only. An explicit
