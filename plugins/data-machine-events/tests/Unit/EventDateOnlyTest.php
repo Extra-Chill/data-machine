@@ -16,9 +16,11 @@ namespace DataMachineEvents\Tests\Unit;
 require_once __DIR__ . '/EventUpsertTestCase.php';
 require_once dirname( __DIR__ ) . '/Support/CommittedFixtureCleanup.php';
 
+use DataMachineEvents\Abilities\CalendarAbilities;
 use DataMachineEvents\Abilities\EventUpdateAbilities;
 use DataMachineEvents\Blocks\Calendar\Data\EventHydrator;
 use DataMachineEvents\Blocks\Calendar\Display\DisplayVars;
+use DataMachineEvents\Blocks\Calendar\Grid\MonthGridBuilder;
 use DataMachineEvents\Core\EventDateOnly;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\EventSchemaProvider;
@@ -104,6 +106,64 @@ class EventDateOnlyTest extends EventUpsertTestCase {
 		$this->assertArrayNotHasKey( 'endDate', $schema );
 	}
 
+	public function test_january_22_keeps_its_calendar_date_in_new_york(): void {
+		update_option( 'timezone_string', 'America/New_York' );
+		$date    = '2027-01-22';
+		$post_id = $this->upsert_event( 'Friday show with time TBA', array( 'startDate' => $date ) );
+		$this->assertSame( $date . ' 00:00:00', EventDatesTable::get( $post_id )->start_datetime );
+
+		// An explicit midnight on the same date still belongs to Thursday night.
+		$midnight_id = $this->upsert_event( 'Thursday midnight concert', array( 'startDate' => $date, 'startTime' => '00:00' ) );
+		$calendar    = new CalendarAbilities();
+		foreach ( array( array( 'date_start' => $date, 'date_end' => $date ), array( 'month' => '2027-01' ) ) as $window ) {
+			$result = $calendar->executeGetCalendarPage( $window + array( 'include_html' => false ) );
+			$groups = array_column( $result['paged_date_groups'], 'events', 'date' );
+			$this->assertSame( isset( $window['month'] ) ? 2 : 1, $result['total_event_count'] );
+			$this->assertArrayHasKey( $date, $groups );
+			$this->assertContains( $post_id, array_column( $groups[ $date ], 'post_id' ) );
+			$this->assertNotContains( $midnight_id, array_column( $groups[ $date ], 'post_id' ) );
+		}
+		$this->assertContains( $midnight_id, array_column( $groups['2027-01-21'], 'post_id' ) );
+		$this->assertNotContains( $post_id, array_column( $groups['2027-01-21'], 'post_id' ) );
+
+		$grid  = MonthGridBuilder::build( '2027-01', $result['raw_date_groups'], '2027-01-01' );
+		$cells = array_column( array_merge( ...array_column( $grid['rows'], 'cells' ) ), 'single_day_events', 'date' );
+		$this->assertSame( array( $post_id ), array_column( $cells[ $date ], 'post_id' ) );
+
+		// Exercise automatic page bounds with only the date-only event in scope:
+		// the lower bound must not drop the placeholder at 00:00:00.
+		$list = $calendar->executeGetCalendarPage(
+			array(
+				'event_search' => 'Friday show with time TBA',
+				'include_html' => false,
+				'past'         => current_time( 'mysql' ) > $date . ' 00:00:00',
+			)
+		);
+		$this->assertSame( 1, $list['total_event_count'] );
+		$this->assertSame( $date, $list['date_boundaries']['start_date'] );
+		$list_groups = array_column( $list['paged_date_groups'], 'events', 'date' );
+		$this->assertSame( array( $post_id ), array_column( $list_groups[ $date ], 'post_id' ) );
+
+		// The unsearched venue archive can use the indexed row-query fast path.
+		$venue_ids = wp_get_post_terms( $post_id, 'venue', array( 'fields' => 'ids' ) );
+		$this->assertNotWPError( $venue_ids );
+		$this->assertNotEmpty( $venue_ids );
+		$archive = $calendar->executeGetCalendarPage(
+			array(
+				'archive_taxonomy' => 'venue',
+				'archive_term_id'  => $venue_ids[0],
+				'include_html'     => false,
+				'past'             => current_time( 'mysql' ) > $date . ' 00:00:00',
+			)
+		);
+		$archive_groups = array_column( $archive['paged_date_groups'], 'events', 'date' );
+		$this->assertSame( array( $post_id ), array_column( $archive_groups[ $date ], 'post_id' ) );
+
+		$event = EventHydrator::parse_event_data( get_post( $post_id ) );
+		$this->assertSame( $date, DisplayVars::build( $event, array(), $post_id )['iso_start_date'] );
+		$this->assertSame( $date, EventSchemaProvider::generateSchemaOrg( $event, array(), array(), $post_id )['startDate'] );
+	}
+
 	public function test_upsert_with_explicit_midnight_is_not_date_only(): void {
 		$post_id = $this->upsert_event( 'Midnight Madness at SeaWorld', array( 'startTime' => '00:00' ) );
 
@@ -133,6 +193,25 @@ class EventDateOnlyTest extends EventUpsertTestCase {
 		$event_data = EventHydrator::parse_event_data( get_post( $post_id ) );
 		$vars       = DisplayVars::build( $event_data, array(), $post_id );
 		$this->assertSame( '7:30 PM', $vars['formatted_time_display'] );
+	}
+
+	public function test_indexed_row_mirrors_date_only_flag(): void {
+		$post_id = $this->upsert_event( 'Index mirror show' );
+		$this->assertSame( 1, $this->indexed_date_only( $post_id ) );
+
+		$this->upsert_event( 'Index mirror show', array( 'startTime' => '20:00' ) );
+		$this->assertSame( 0, $this->indexed_date_only( $post_id ) );
+
+		EventDateOnly::mark( $post_id );
+		$this->assertSame( 1, $this->indexed_date_only( $post_id ) );
+		EventDateOnly::clear( $post_id );
+		$this->assertSame( 0, $this->indexed_date_only( $post_id ) );
+	}
+
+	private function indexed_date_only( int $post_id ): int {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT date_only FROM %i WHERE post_id = %d', EventDatesTable::table_name(), $post_id ) );
 	}
 
 	public function test_reupsert_with_time_clears_flag(): void {
@@ -183,13 +262,15 @@ class EventDateOnlyTest extends EventUpsertTestCase {
 	}
 
 	public function test_event_details_render_shows_time_tba_not_midnight(): void {
-		$post_id = $this->make_event_post( '{"startDate":"' . $this->date() . '"}' );
+		update_option( 'timezone_string', 'America/New_York' );
+		update_option( 'date_format', 'F j, Y' );
+		$post_id = $this->make_event_post( '{"startDate":"2027-01-22"}' );
 
 		global $post;
 		$post = get_post( $post_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Mirrors the block renderer's current-post context.
 		setup_postdata( $post );
 
-		$attributes = array( 'startDate' => $this->date() );
+		$attributes = array( 'startDate' => '2027-01-22' );
 		$content    = '';
 		$block      = null;
 
@@ -198,8 +279,9 @@ class EventDateOnlyTest extends EventUpsertTestCase {
 		$html = ob_get_clean();
 		wp_reset_postdata();
 
+		$this->assertStringContainsString( 'January 22, 2027', $html );
 		$this->assertStringContainsString( 'Time TBA', $html );
 		$this->assertStringNotContainsString( '12:00', $html );
-		$this->assertStringContainsString( '"startDate": "' . $this->date() . '"', $html );
+		$this->assertStringContainsString( '"startDate": "2027-01-22"', $html );
 	}
 }

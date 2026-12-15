@@ -21,6 +21,7 @@
 
 namespace DataMachineEvents\Blocks\Calendar\Query;
 
+use DataMachineEvents\Core\EventDateOnly;
 use DataMachineEvents\Core\EventDatesTable;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -80,6 +81,23 @@ class UpcomingFilter {
 			'(ed.effective_end >= %s)',
 			$start_dt
 		);
+	}
+
+	/**
+	 * Calendar page windows use cutoff-adjusted datetime bounds for timed
+	 * events, but date-only rows use the literal display-date bounds.
+	 *
+	 * @param string                         $start          Cutoff-adjusted lower datetime bound.
+	 * @param string                         $end            Cutoff-adjusted upper datetime bound.
+	 * @param array{start:string,end:string} $floating_dates Inclusive literal display dates.
+	 */
+	public static function calendar_window_where( string $start, string $end, array $floating_dates ): string {
+		$date_only      = EventDateOnly::indexed_row_is_date_only_sql();
+		$floating_range = self::upcoming_bounded_where( $floating_dates['start'] . ' 00:00:00', $floating_dates['end'] . ' 23:59:59' );
+		$timed_range    = self::upcoming_bounded_where( $start, $end );
+		$timed          = EventDateOnly::indexed_row_is_timed_sql();
+
+		return "(({$date_only} AND {$floating_range}) OR ({$timed} AND {$timed_range}))";
 	}
 
 	/**

@@ -36,7 +36,7 @@ class EventDatesTable {
 	 * Object cache group for per-post event date rows.
 	 */
 	public const CACHE_GROUP    = 'datamachine_event_dates';
-	public const SCHEMA_VERSION = 2;
+	public const SCHEMA_VERSION = 3;
 
 	/** Upgrade active installations as well as fresh activations. */
 	public static function maybe_upgrade(): void {
@@ -84,6 +84,7 @@ class EventDatesTable {
 			end_datetime   DATETIME DEFAULT NULL,
 			effective_end  DATETIME DEFAULT NULL,
 			post_status    VARCHAR(20) NOT NULL DEFAULT 'publish',
+			date_only      TINYINT(1) NOT NULL DEFAULT 0,
 			PRIMARY KEY (post_id),
 			KEY start_datetime (start_datetime),
 			KEY end_datetime (end_datetime),
@@ -107,9 +108,23 @@ class EventDatesTable {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$wpdb->query( $wpdb->prepare( 'UPDATE %i SET effective_end = GREATEST(start_datetime, COALESCE(end_datetime, start_datetime)) WHERE effective_end IS NULL', $table ) );
 		}
+		// date_only mirrors the EventDateOnly meta flag so Calendar buckets can
+		// exempt date-only rows from the late-night cutoff with a plain column
+		// test. Backfill flagged posts written before the column existed.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$date_only_column = $wpdb->get_row( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, 'date_only' ) );
+		if ( $date_only_column ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$flagged = $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = '1'", EventDateOnly::META_KEY ) );
+			foreach ( array_chunk( array_map( 'absint', (array) $flagged ), 500 ) as $chunk ) {
+				$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholder list is generated from the chunk size.
+				$wpdb->query( $wpdb->prepare( "UPDATE %i SET date_only = 1 WHERE post_id IN ({$placeholders})", $table, ...$chunk ) );
+			}
+		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$index = $wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name = %s', $table, 'status_effective_end' ) );
-		if ( $column && ! empty( $index ) ) {
+		if ( $column && $date_only_column && ! empty( $index ) ) {
 			update_option( 'datamachine_event_dates_schema_version', self::SCHEMA_VERSION, false );
 		}
 	}
@@ -222,8 +237,9 @@ class EventDatesTable {
 				'end_datetime'   => $end_datetime,
 				'effective_end'  => null !== $end_datetime && $end_datetime > $start_datetime ? $end_datetime : $start_datetime,
 				'post_status'    => $post_status,
+				'date_only'      => EventDateOnly::is_date_only( $post_id ) ? 1 : 0,
 			),
-			array( '%d', '%s', $end_datetime ? '%s' : null, '%s', '%s' )
+			array( '%d', '%s', $end_datetime ? '%s' : null, '%s', '%s', '%d' )
 		);
 		self::flush_cache( $post_id );
 
@@ -276,6 +292,36 @@ class EventDatesTable {
 		self::flush_cache( $post_id );
 
 		return false !== $result;
+	}
+
+	/**
+	 * Mirror the EventDateOnly flag onto an existing indexed row.
+	 *
+	 * No-op when the row is missing (upsert() derives the flag itself) or
+	 * already holds the value. Fires the dates-changed action so Calendar
+	 * caches drop buckets grouped under the old value.
+	 *
+	 * @param int  $post_id   Post ID.
+	 * @param bool $date_only Whether the event is date-only.
+	 * @return bool True when the row was updated.
+	 */
+	public static function set_date_only( int $post_id, bool $date_only ): bool {
+		global $wpdb;
+		if ( $post_id <= 0 ) {
+			return false;
+		}
+
+		$value  = $date_only ? 1 : 0;
+		$before = self::get( $post_id );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$result = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET date_only = %d WHERE post_id = %d AND date_only <> %d', self::table_name(), $value, $post_id, $value ) );
+		if ( ! $result ) {
+			return false;
+		}
+
+		self::flush_cache( $post_id );
+		do_action( 'datamachine_event_dates_changed', $post_id, $before, self::get( $post_id ) );
+		return true;
 	}
 
 	/**
