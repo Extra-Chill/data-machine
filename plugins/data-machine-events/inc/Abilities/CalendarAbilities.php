@@ -944,11 +944,10 @@ class CalendarAbilities {
 			$where_clauses = array_merge( array( "ed.post_status = 'publish'" ), $temporal_where_clauses );
 
 			$where = implode( ' AND ', $where_clauses );
-			// Strict SQL modes can reject repeating the correlated bucket expression in GROUP BY.
-			$sql = "SELECT {$start_bucket_sql} AS start_date, DATE(ed.end_datetime) AS end_date, COUNT(*) AS bucket_count
+			$sql   = "SELECT {$start_bucket_sql} AS start_date, DATE(ed.end_datetime) AS end_date, COUNT(*) AS bucket_count
 					FROM {$ed_table} ed
 					WHERE {$where}
-					GROUP BY start_date, end_date";
+					GROUP BY {$start_bucket_sql}, DATE(ed.end_datetime)";
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$rows = $wpdb->get_results( $sql );

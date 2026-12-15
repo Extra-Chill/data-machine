@@ -151,8 +151,10 @@ class LateNightCutoff {
 			return "DATE({$column})";
 		}
 
-		$date_only = EventDateOnly::indexed_row_is_date_only_sql();
-		return "CASE WHEN {$date_only} THEN DATE({$column}) ELSE DATE({$column} - INTERVAL {$cutoff} HOUR) END";
+		// Arithmetic rather than CASE keeps the expression groupable on every
+		// engine: date-only rows (date_only = 1) shift by zero hours.
+		$shift = EventDateOnly::indexed_row_timed_factor_sql();
+		return "DATE({$column} - INTERVAL ({$cutoff} * {$shift}) HOUR)";
 	}
 
 	/**

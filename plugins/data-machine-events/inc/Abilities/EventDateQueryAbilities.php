@@ -1256,8 +1256,8 @@ class EventDateQueryAbilities {
 					SELECT 1 FROM {$wpdb->term_relationships} tr
 					WHERE tr.object_id = ed.post_id AND tr.term_taxonomy_id IN ({$placeholders})
 				)
-				AND " . implode( ' AND ', $where ) . '
-			GROUP BY start_date, end_date';
+				AND " . implode( ' AND ', $where ) . "
+			GROUP BY {$start_expression}, {$end_expression}";
 
 		return $wpdb->prepare( $sql, ...$values ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Trusted table/expression fragments; all values use placeholders.
 	}

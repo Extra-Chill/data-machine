@@ -96,7 +96,9 @@ class UpcomingFilter {
 		$floating_range = self::upcoming_bounded_where( $floating_dates['start'] . ' 00:00:00', $floating_dates['end'] . ' 23:59:59' );
 		$timed_range    = self::upcoming_bounded_where( $start, $end );
 
-		return "(CASE WHEN {$date_only} THEN {$floating_range} ELSE {$timed_range} END)";
+		$timed          = EventDateOnly::indexed_row_is_timed_sql();
+
+		return "(({$date_only} AND {$floating_range}) OR ({$timed} AND {$timed_range}))";
 	}
 
 	/**

@@ -54,6 +54,20 @@ class EventDateOnly {
 	}
 
 	/**
+	 * SQL predicate for a timed indexed row (the complement of date-only).
+	 */
+	public static function indexed_row_is_timed_sql(): string {
+		return '(ed.date_only = 0)';
+	}
+
+	/**
+	 * SQL factor that is 1 for timed indexed rows and 0 for date-only rows.
+	 */
+	public static function indexed_row_timed_factor_sql(): string {
+		return '(1 - ed.date_only)';
+	}
+
+	/**
 	 * Whether Event Details block attributes describe a date-only event.
 	 *
 	 * A startDate with a missing/empty startTime is date-only. An explicit
