@@ -1185,6 +1185,9 @@ class CalendarAbilities {
 			$bounds['time_start'] = $now->format( 'H:i:s' );
 		}
 
+		// Always set the key so a narrower range (the progressive first day)
+		// replaces any wider window merged in earlier.
+		$bounds['calendar_floating_dates'] = null;
 		if ( $bounds['date_end'] !== $end_date || '00:00:00' !== $bounds['time_start'] ) {
 			$bounds['calendar_floating_dates'] = array(
 				'start' => $start_date,
