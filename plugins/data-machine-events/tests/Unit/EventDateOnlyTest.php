@@ -195,6 +195,25 @@ class EventDateOnlyTest extends EventUpsertTestCase {
 		$this->assertSame( '7:30 PM', $vars['formatted_time_display'] );
 	}
 
+	public function test_indexed_row_mirrors_date_only_flag(): void {
+		$post_id = $this->upsert_event( 'Index mirror show' );
+		$this->assertSame( 1, $this->indexed_date_only( $post_id ) );
+
+		$this->upsert_event( 'Index mirror show', array( 'startTime' => '20:00' ) );
+		$this->assertSame( 0, $this->indexed_date_only( $post_id ) );
+
+		EventDateOnly::mark( $post_id );
+		$this->assertSame( 1, $this->indexed_date_only( $post_id ) );
+		EventDateOnly::clear( $post_id );
+		$this->assertSame( 0, $this->indexed_date_only( $post_id ) );
+	}
+
+	private function indexed_date_only( int $post_id ): int {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT date_only FROM %i WHERE post_id = %d', EventDatesTable::table_name(), $post_id ) );
+	}
+
 	public function test_reupsert_with_time_clears_flag(): void {
 		$post_id = $this->upsert_event( 'Daddy Yankee at SeaWorld Orlando' );
 		$this->assertTrue( EventDateOnly::is_date_only( $post_id ) );
