@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.3] - 2026-12-15
+
+### Fixed
+- keep date-only events on their calendar date
+
 ## [0.114.2] - 2026-12-13
 
 ### Fixed
