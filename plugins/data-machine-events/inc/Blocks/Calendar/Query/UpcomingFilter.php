@@ -95,7 +95,6 @@ class UpcomingFilter {
 		$date_only      = EventDateOnly::indexed_row_is_date_only_sql();
 		$floating_range = self::upcoming_bounded_where( $floating_dates['start'] . ' 00:00:00', $floating_dates['end'] . ' 23:59:59' );
 		$timed_range    = self::upcoming_bounded_where( $start, $end );
-
 		$timed          = EventDateOnly::indexed_row_is_timed_sql();
 
 		return "(({$date_only} AND {$floating_range}) OR ({$timed} AND {$timed_range}))";

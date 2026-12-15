@@ -117,8 +117,9 @@ class EventDatesTable {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$flagged = $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = '1'", EventDateOnly::META_KEY ) );
 			foreach ( array_chunk( array_map( 'absint', (array) $flagged ), 500 ) as $chunk ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IDs are absint-sanitized.
-				$wpdb->query( $wpdb->prepare( 'UPDATE %i SET date_only = 1 WHERE post_id IN (' . implode( ',', $chunk ) . ')', $table ) );
+				$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholder list is generated from the chunk size.
+				$wpdb->query( $wpdb->prepare( "UPDATE %i SET date_only = 1 WHERE post_id IN ({$placeholders})", $table, ...$chunk ) );
 			}
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
