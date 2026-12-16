@@ -145,6 +145,7 @@ final class ActivationServiceProvider {
 		}
 
 		\DataMachine\Engine\AI\ComposableFileGenerator::regenerate_all();
+		\DataMachine\Engine\AI\WpAiClientProviderAdmin::disableApiKeyAutoload();
 		update_option( 'datamachine_db_version', DATAMACHINE_VERSION, true );
 	}
 
