@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.241.0] - 2026-12-16
+
+### Added
+- site-sender capability for non-manager tool users; replace admin_email From fallback
+
 ## [0.240.4] - 2026-12-14
 
 ### Fixed
