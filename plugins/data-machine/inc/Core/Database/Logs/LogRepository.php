@@ -74,6 +74,9 @@ class LogRepository extends BaseRepository {
 			$level = 'info';
 		}
 
+		$message = self::redact_url_secrets( $message );
+		$context = self::redact_context_url_secrets( $context );
+
 		$data = array(
 			'level'      => $level,
 			'message'    => $message,
@@ -109,12 +112,59 @@ class LogRepository extends BaseRepository {
 	}
 
 	/**
+	 * Redact credential-like query parameter values from URLs embedded in text.
+	 *
+	 * Matches query parameters whose names look like tokens, keys, secrets,
+	 * signatures, passwords, or auth codes and replaces their values.
+	 *
+	 * @param string $text Text that may contain URLs.
+	 * @return string
+	 */
+	public static function redact_url_secrets( string $text ): string {
+		if ( false === strpos( $text, '=' ) ) {
+			return $text;
+		}
+
+		$redacted = preg_replace(
+			'/([?&;](?:[A-Za-z0-9_.\-\[\]]*(?:token|secret|passw|pwd|api[_\-]?key|apikey|access[_\-]?key|private[_\-]?key|signature|credential|session|auth)[A-Za-z0-9_.\-\[\]]*|key|sig|code|hash)=)[^&#\s"\'<>]+/i',
+			'$1[redacted]',
+			$text
+		);
+
+		return is_string( $redacted ) ? $redacted : $text;
+	}
+
+	/**
+	 * Apply redact_url_secrets() to every string in a log context array.
+	 *
+	 * @param array $context Log context.
+	 * @param int   $depth   Current recursion depth.
+	 * @return array
+	 */
+	private static function redact_context_url_secrets( array $context, int $depth = 0 ): array {
+		if ( $depth > 8 ) {
+			return $context;
+		}
+
+		foreach ( $context as $key => $value ) {
+			if ( is_string( $value ) ) {
+				$context[ $key ] = self::redact_url_secrets( $value );
+			} elseif ( is_array( $value ) ) {
+				$context[ $key ] = self::redact_context_url_secrets( $value, $depth + 1 );
+			}
+		}
+
+		return $context;
+	}
+
+	/**
 	 * Get log entries with filters and pagination.
 	 *
 	 * @param array $filters {
 	 *     Optional filters.
 	 *
 	 *     @type int|null $agent_id    Filter by agent ID. Null = all agents.
+	 *     @type int[]    $agent_ids   Restrict to these agent IDs (empty = no rows).
 	 *     @type string   $level       Filter by level (exact match).
 	 *     @type string   $since       ISO datetime — entries after this time.
 	 *     @type string   $before      ISO datetime — entries before this time.
@@ -146,6 +196,10 @@ class LogRepository extends BaseRepository {
 				$where[]  = 'agent_id = %d';
 				$params[] = (int) $filters['agent_id'];
 			}
+		}
+
+		if ( isset( $filters['agent_ids'] ) && is_array( $filters['agent_ids'] ) ) {
+			$where[] = $this->agent_ids_clause( $filters['agent_ids'], $params );
 		}
 
 		if ( ! empty( $filters['level'] ) && in_array( $filters['level'], self::VALID_LEVELS, true ) ) {
@@ -276,16 +330,26 @@ class LogRepository extends BaseRepository {
 	/**
 	 * Get log metadata (row counts and time range).
 	 *
-	 * @param int|null $agent_id Optional agent ID filter. Null = all.
+	 * @param int|null   $agent_id  Optional agent ID filter. Null = all.
+	 * @param int[]|null $agent_ids Optional agent ID allow-list used when $agent_id is null.
 	 * @return array {
 	 *     @type int         $total_entries Total log entry count.
 	 *     @type string|null $oldest        Oldest entry datetime (or null).
 	 *     @type string|null $newest        Newest entry datetime (or null).
 	 * }
 	 */
-	public function get_metadata( ?int $agent_id = null ): array {
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL -- Table name from $wpdb->prefix, not user input.
-		if ( null !== $agent_id ) {
+	public function get_metadata( ?int $agent_id = null, ?array $agent_ids = null ): array {
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders -- Table name from $wpdb->prefix, not user input.
+		if ( null === $agent_id && null !== $agent_ids ) {
+			$row = $this->wpdb->get_row(
+				$this->wpdb->prepare(
+					'SELECT COUNT(*) AS total_entries, MIN(created_at) AS oldest, MAX(created_at) AS newest FROM %i WHERE FIND_IN_SET(agent_id, %s) > 0',
+					$this->table_name,
+					$this->agent_ids_csv( $agent_ids )
+				),
+				ARRAY_A
+			);
+		} elseif ( null !== $agent_id ) {
 			$row = $this->wpdb->get_row(
 				$this->wpdb->prepare(
 					'SELECT COUNT(*) AS total_entries, MIN(created_at) AS oldest, MAX(created_at) AS newest FROM %i WHERE agent_id = %d',
@@ -303,7 +367,7 @@ class LogRepository extends BaseRepository {
 				ARRAY_A
 			);
 		}
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders
 
 		return array(
 			'total_entries' => (int) ( $row['total_entries'] ?? 0 ),
@@ -315,12 +379,22 @@ class LogRepository extends BaseRepository {
 	/**
 	 * Get level distribution counts.
 	 *
-	 * @param int|null $agent_id Optional agent ID filter. Null = all.
+	 * @param int|null   $agent_id  Optional agent ID filter. Null = all.
+	 * @param int[]|null $agent_ids Optional agent ID allow-list used when $agent_id is null.
 	 * @return array<string, int> Level => count mapping.
 	 */
-	public function get_level_counts( ?int $agent_id = null ): array {
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL -- Table name from $wpdb->prefix, not user input.
-		if ( null !== $agent_id ) {
+	public function get_level_counts( ?int $agent_id = null, ?array $agent_ids = null ): array {
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders -- Table name from $wpdb->prefix, not user input.
+		if ( null === $agent_id && null !== $agent_ids ) {
+			$rows = $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					'SELECT level, COUNT(*) AS cnt FROM %i WHERE FIND_IN_SET(agent_id, %s) > 0 GROUP BY level',
+					$this->table_name,
+					$this->agent_ids_csv( $agent_ids )
+				),
+				ARRAY_A
+			);
+		} elseif ( null !== $agent_id ) {
 			$rows = $this->wpdb->get_results(
 				$this->wpdb->prepare(
 					'SELECT level, COUNT(*) AS cnt FROM %i WHERE agent_id = %d GROUP BY level',
@@ -338,7 +412,7 @@ class LogRepository extends BaseRepository {
 				ARRAY_A
 			);
 		}
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders
 
 		$counts = array();
 		if ( $rows ) {
@@ -348,5 +422,45 @@ class LogRepository extends BaseRepository {
 		}
 
 		return $counts;
+	}
+
+	/**
+	 * Build an `agent_id IN (...)` clause, appending placeholders to $params.
+	 *
+	 * @param array $agent_ids Agent IDs; an empty list matches no rows.
+	 * @param array $params    Prepared-statement parameters (by reference).
+	 * @return string
+	 */
+	private function agent_ids_clause( array $agent_ids, array &$params ): string {
+		$agent_ids = $this->normalize_agent_ids( $agent_ids );
+		if ( empty( $agent_ids ) ) {
+			return '1=0';
+		}
+
+		foreach ( $agent_ids as $id ) {
+			$params[] = $id;
+		}
+
+		return 'agent_id IN (' . implode( ',', array_fill( 0, count( $agent_ids ), '%d' ) ) . ')';
+	}
+
+	/**
+	 * Normalize an agent ID allow-list to unique positive integers.
+	 *
+	 * @param array $agent_ids Raw agent IDs.
+	 * @return int[]
+	 */
+	private function normalize_agent_ids( array $agent_ids ): array {
+		return array_values( array_unique( array_filter( array_map( 'intval', $agent_ids ), static fn( int $id ) => $id > 0 ) ) );
+	}
+
+	/**
+	 * Comma-separated agent ID allow-list for FIND_IN_SET(); empty matches no rows.
+	 *
+	 * @param array $agent_ids Raw agent IDs.
+	 * @return string
+	 */
+	private function agent_ids_csv( array $agent_ids ): string {
+		return implode( ',', $this->normalize_agent_ids( $agent_ids ) );
 	}
 }
