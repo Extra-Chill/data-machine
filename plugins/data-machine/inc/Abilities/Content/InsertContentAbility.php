@@ -248,7 +248,8 @@ class InsertContentAbility {
 			return new \WP_Error( 'insert_post_not_found', sprintf( 'Post #%d not found.', $post_id ), array( 'status' => 404 ) );
 		}
 
-		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		// Evaluated inside the target blog context entered above.
+		if ( ! PermissionHelper::can_wp_capability( 'edit_post', $post_id ) ) {
 			return new \WP_Error( 'insert_post_forbidden', 'You do not have permission to edit this post.', array( 'status' => 403 ) );
 		}
 
