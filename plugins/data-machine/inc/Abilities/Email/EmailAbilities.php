@@ -14,6 +14,7 @@
 namespace DataMachine\Abilities\Email;
 
 use DataMachine\Abilities\AbilityRegistration;
+use DataMachine\Core\Email\MailboxEndpointPolicy;
 use DataMachine\Core\Email\MailboxTransport;
 
 defined( 'ABSPATH' ) || exit;
@@ -491,9 +492,10 @@ class EmailAbilities {
 
 		$moved = imap_mail_move( $connection, (string) $uid, $destination, CP_UID );
 		if ( ! $moved ) {
-			$error = imap_last_error();
+			$error = (string) imap_last_error();
 			imap_close( $connection );
-			return new \WP_Error( 'email_move_failed', 'Move failed: ' . $error, array( 'status' => 400 ) );
+			$message = MailboxEndpointPolicy::is_restricted( $this->activeMailbox['credentials'] ?? array() ) ? 'Move failed. Check the destination folder.' : 'Move failed: ' . $error;
+			return new \WP_Error( 'email_move_failed', $message, array( 'status' => 400 ) );
 		}
 
 		imap_expunge( $connection );
@@ -556,6 +558,10 @@ class EmailAbilities {
 			return $resolved;
 		}
 		$credentials = $resolved['credentials'];
+		$endpoint    = MailboxEndpointPolicy::check( $credentials, 'imap' );
+		if ( is_wp_error( $endpoint ) ) {
+			return $endpoint;
+		}
 
 		$mailbox = $this->buildMailboxString(
 			$credentials['imap_host'],
@@ -568,7 +574,7 @@ class EmailAbilities {
 		$connection = @imap_open( $mailbox, $credentials['imap_user'], $credentials['imap_password'] );
 
 		if ( false === $connection ) {
-			return new \WP_Error( 'email_imap_connection_failed', 'Connection failed: ' . imap_last_error(), array( 'status' => 400 ) );
+			return new \WP_Error( 'email_imap_connection_failed', MailboxEndpointPolicy::connection_error( $credentials, 'Connection failed: ', (string) imap_last_error() ), array( 'status' => 400 ) );
 		}
 
 		$check = imap_check( $connection );
@@ -1134,6 +1140,10 @@ class EmailAbilities {
 			return $mailbox;
 		}
 		$credentials = $mailbox['credentials'];
+		$endpoint    = MailboxEndpointPolicy::check( $credentials, 'imap' );
+		if ( is_wp_error( $endpoint ) ) {
+			return $endpoint;
+		}
 
 		$mailbox = $this->buildMailboxString(
 			$credentials['imap_host'],
@@ -1146,7 +1156,7 @@ class EmailAbilities {
 		$connection = @imap_open( $mailbox, $credentials['imap_user'], $credentials['imap_password'] );
 
 		if ( false === $connection ) {
-			return new \WP_Error( 'email_imap_connection_failed', 'IMAP connection failed: ' . imap_last_error(), array( 'status' => 400 ) );
+			return new \WP_Error( 'email_imap_connection_failed', MailboxEndpointPolicy::connection_error( $credentials, 'IMAP connection failed: ', (string) imap_last_error() ), array( 'status' => 400 ) );
 		}
 
 		return $connection;

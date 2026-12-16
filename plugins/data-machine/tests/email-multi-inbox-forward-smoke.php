@@ -117,6 +117,11 @@ namespace {
 	class WP_Error { public function __construct( public string $code, public string $message, public array $data = array() ) {} public function get_error_code(): string { return $this->code; } public function get_error_message(): string { return $this->message; } }
 	function check( bool $result, string $name ): void { if ( ! $result ) { throw new RuntimeException( $name ); } echo "PASS: {$name}\n"; }
 	require_once dirname( __DIR__ ) . '/inc/Core/OAuth/BaseAuthProvider.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Http/PublicAddressGuard.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxEndpointPolicy.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/AttachmentPathPolicy.php';
+	// Test hosts resolve to a public address.
+	\DataMachine\Core\Http\PublicAddressGuard::$resolver = static fn() => array( '93.184.216.34' );
 	require_once dirname( __DIR__ ) . '/inc/Core/Steps/Fetch/Handlers/Email/EmailAuth.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/MailboxAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxTransport.php';
