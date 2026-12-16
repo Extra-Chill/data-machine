@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.242.0] - 2026-12-16
+
+### Added
+- autop plain-text bodies and a principal-scoped site default template
+
 ## [0.241.0] - 2026-12-16
 
 ### Added
