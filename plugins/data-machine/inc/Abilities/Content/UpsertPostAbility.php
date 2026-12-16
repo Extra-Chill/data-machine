@@ -135,7 +135,7 @@ class UpsertPostAbility {
 
 							'post_status'            => array(
 								'type'        => 'string',
-								'description' => 'Post status for create path. Defaults to publish.',
+								'description' => 'Post status. Defaults to publish when creating; updates keep the existing status unless one is given.',
 							),
 							'post_author'            => array(
 								'type'        => 'integer',
@@ -329,7 +329,9 @@ class UpsertPostAbility {
 
 		$add_source_attribution = ! empty( $input['add_source_attribution'] );
 
-		$post_status  = sanitize_key( $input['post_status'] ?? 'publish' );
+		// Empty means "not supplied": creates default to publish, updates keep
+		// the stored status (resolved in execute_resolved_write()).
+		$post_status  = self::supplied_status( $input );
 		$post_author  = absint( $input['post_author'] ?? 0 );
 		$post_excerpt = $input['post_excerpt'] ?? '';
 		$taxonomies   = $input['taxonomies'] ?? array();
@@ -467,7 +469,7 @@ class UpsertPostAbility {
 
 		$post_id = absint( $input['post_id'] ?? 0 );
 		if ( $post_id > 0 && get_post( $post_id ) instanceof \WP_Post ) {
-			return self::authorize_existing_post( $post_id, sanitize_key( (string) ( $input['post_status'] ?? 'publish' ) ) );
+			return self::authorize_existing_post( $post_id, self::effective_request_status( $input ) );
 		}
 
 		return true;
@@ -488,7 +490,7 @@ class UpsertPostAbility {
 	 */
 	private static function authorize_request( array $input ): bool|\WP_Error {
 		$post_type   = sanitize_key( (string) ( $input['post_type'] ?? '' ) );
-		$post_status = sanitize_key( (string) ( $input['post_status'] ?? 'publish' ) );
+		$post_status = self::effective_request_status( $input );
 		$post_author = absint( $input['post_author'] ?? 0 );
 		$taxonomies  = $input['taxonomies'] ?? array();
 
@@ -547,6 +549,42 @@ class UpsertPostAbility {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Caller-supplied post status, or '' when none was given.
+	 *
+	 * @param array $input Raw ability input.
+	 * @return string
+	 */
+	private static function supplied_status( array $input ): string {
+		return is_scalar( $input['post_status'] ?? null ) ? sanitize_key( (string) $input['post_status'] ) : '';
+	}
+
+	/**
+	 * Status a request will write, for up-front authorization.
+	 *
+	 * Uses the supplied status; otherwise the stored status of an explicit
+	 * post_id target (updates keep it); otherwise publish (the create default).
+	 * Targets resolved later by slug or identity are authorized as creates
+	 * here, which is the stricter case.
+	 *
+	 * @param array $input Raw ability input.
+	 * @return string
+	 */
+	private static function effective_request_status( array $input ): string {
+		$supplied = self::supplied_status( $input );
+		if ( '' !== $supplied ) {
+			return $supplied;
+		}
+
+		$post_id = absint( $input['post_id'] ?? 0 );
+		$post    = $post_id > 0 ? get_post( $post_id ) : null;
+		if ( $post instanceof \WP_Post && sanitize_key( (string) ( $input['post_type'] ?? '' ) ) === $post->post_type ) {
+			return (string) $post->post_status;
+		}
+
+		return 'publish';
 	}
 
 	/**
@@ -717,6 +755,14 @@ class UpsertPostAbility {
 		// authorize_request() already covered. Every other resolved post is an
 		// update and must be editable by the acting principal.
 		$is_own_allocation = $has_reservation && ! empty( $reservation['allocated'] );
+		$is_update         = $existing_id > 0 && ! $is_own_allocation && $post instanceof \WP_Post;
+
+		// Updates keep the stored status unless the caller supplied one; a
+		// supplied publish/future/private status was gated by authorize_request().
+		if ( '' === $post_status ) {
+			$post_status = $is_update ? (string) $post->post_status : 'publish';
+		}
+
 		if ( $existing_id > 0 && ! $is_own_allocation ) {
 			$authorized = self::authorize_existing_post( $existing_id, $post_status );
 			if ( is_wp_error( $authorized ) ) {
@@ -823,6 +869,8 @@ class UpsertPostAbility {
 				$post_data['post_author']    = $reservation['shell']['post_author'];
 				$post_data['comment_status'] = $reservation['shell']['comment_status'];
 				$post_data['ping_status']    = $reservation['shell']['ping_status'];
+			} elseif ( $post instanceof \WP_Post ) {
+				$post_data = self::carry_existing_fields( $post_data, $post );
 			}
 		} else {
 			$action = 'created';
@@ -919,6 +967,39 @@ class UpsertPostAbility {
 			'post_url' => get_permalink( (int) $id ),
 			'path'     => ResolvePostByPath::build_path( (int) $id ),
 		);
+	}
+
+	/**
+	 * Carry stored fields the caller did not supply onto an update.
+	 *
+	 * wp_insert_post() with an ID does not merge omitted fields with the
+	 * stored row (wp_update_post() does): an empty author becomes the current
+	 * user, and password, parent, excerpt, comment and ping status fall back
+	 * to defaults. Keep the stored values unless the request set them.
+	 *
+	 * @param array    $post_data Post data built from the request.
+	 * @param \WP_Post $post      Stored post.
+	 * @return array
+	 */
+	private static function carry_existing_fields( array $post_data, \WP_Post $post ): array {
+		$carried = array(
+			'post_author'    => (int) $post->post_author,
+			'post_password'  => (string) wp_slash( (string) $post->post_password ),
+			'post_parent'    => (int) $post->post_parent,
+			'post_excerpt'   => (string) wp_slash( (string) $post->post_excerpt ),
+			'post_name'      => (string) $post->post_name,
+			'comment_status' => (string) $post->comment_status,
+			'ping_status'    => (string) $post->ping_status,
+			'menu_order'     => (int) $post->menu_order,
+		);
+
+		foreach ( $carried as $field => $value ) {
+			if ( ! array_key_exists( $field, $post_data ) ) {
+				$post_data[ $field ] = $value;
+			}
+		}
+
+		return $post_data;
 	}
 
 	/**
