@@ -57,6 +57,7 @@ final class AttachmentPathPolicy {
 		 *
 		 * @param string[] $directories Absolute directory paths.
 		 */
+		/** @var mixed[] $directories Filter output is untrusted. */
 		$directories = (array) apply_filters( 'datamachine_email_attachment_allowed_directories', $directories );
 
 		$resolved = array();

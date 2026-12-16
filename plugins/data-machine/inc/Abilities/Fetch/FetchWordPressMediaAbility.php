@@ -263,7 +263,7 @@ class FetchWordPressMediaAbility {
 			$exposed_path = $is_manager ? $file_path : '';
 			$file_info    = array(
 				'file_path'           => $exposed_path,
-				'file_url'            => (string) wp_get_attachment_url( $post->ID ),
+				'file_url'            => (string) wp_get_attachment_url( (int) $post_id ),
 				'file_name'           => basename( (string) $file_path ),
 				'title'               => $title,
 				'alt_text'            => $alt_text,
