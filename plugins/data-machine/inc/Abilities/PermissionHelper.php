@@ -769,6 +769,81 @@ class PermissionHelper {
 	}
 
 	/**
+	 * Whether the current token scope names an ability explicitly.
+	 *
+	 * Category-level grants are not enough for this check: it is used for
+	 * abilities that must be opted into one by one (for example bundle import).
+	 * Outside an agent token context, or for a full-ceiling token, it returns true.
+	 *
+	 * @param string $ability_slug Ability slug.
+	 * @return bool
+	 */
+	public static function token_explicitly_allows_ability( string $ability_slug ): bool {
+		if ( null === self::$acting_agent_id || null === self::$agent_token_scope ) {
+			return true;
+		}
+
+		$scope = AgentTokens::normalize_capability_payload( self::$agent_token_scope )['stored_payload'];
+		if ( null === $scope ) {
+			return true;
+		}
+
+		if ( in_array( $ability_slug, (array) ( $scope['ability_deny'] ?? array() ), true ) ) {
+			return false;
+		}
+
+		return in_array( $ability_slug, (array) ( $scope['ability_allow'] ?? array() ), true );
+	}
+
+	/**
+	 * Whether the acting agent's owner holds a Data Machine action capability.
+	 *
+	 * Checks the owner's own WordPress capabilities (the agent ceiling). Only
+	 * meaningful in an agent context; returns false otherwise.
+	 *
+	 * @param string $action Action key.
+	 * @return bool
+	 */
+	public static function agent_owner_can( string $action ): bool {
+		if ( null === self::$acting_agent_id || self::$agent_owner_id <= 0 ) {
+			return false;
+		}
+
+		return self::user_can( self::$agent_owner_id, $action );
+	}
+
+	/**
+	 * Whether the current context may administer any agent.
+	 *
+	 * True for WP-CLI and Action Scheduler runs, system/pre-authenticated
+	 * contexts, and principals that can manage agents while acting as a site
+	 * administrator. Used where a caller may act on agents it neither owns nor
+	 * holds an admin grant for (cross-owner import upgrades, choosing an owner).
+	 *
+	 * @return bool
+	 */
+	public static function can_administer_agents(): bool {
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			return true;
+		}
+
+		if ( doing_action( 'action_scheduler_run_queue' ) ) {
+			return true;
+		}
+
+		if ( ! self::can( 'manage_agents' ) ) {
+			return false;
+		}
+
+		if ( null === self::$acting_agent_id && self::$authenticated_context ) {
+			return true;
+		}
+
+		$user_id = self::acting_user_id();
+		return $user_id > 0 && user_can( $user_id, 'manage_options' );
+	}
+
+	/**
 	 * Check if an agent can perform an action.
 	 *
 	 * Enforces the capability ceiling:

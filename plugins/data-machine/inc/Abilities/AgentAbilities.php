@@ -445,8 +445,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'importAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage()
-						|| ( PermissionHelper::in_agent_context() && PermissionHelper::can_use_ability( 'datamachine/import-agent', 'datamachine-agent' ) ),
+					'permission_callback' => array( self::class, 'canImportAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -1463,6 +1462,18 @@ class AgentAbilities {
 	public static function importAgent( array $input ): array|\WP_Error {
 		$has_inline_bundle = isset( $input['bundle'] ) && is_array( $input['bundle'] );
 		$source            = trim( (string) ( $input['source'] ?? '' ) );
+		$is_agent_admin    = PermissionHelper::can_administer_agents();
+
+		// Reading local paths, remote archives, and environment-held
+		// credentials is reserved for agent administrators. Everyone else
+		// imports an inline bundle.
+		if ( ! $is_agent_admin && ( ( ! $has_inline_bundle && '' !== $source ) || '' !== trim( (string) ( $input['token_env'] ?? '' ) ) || '' !== trim( (string) ( $input['token'] ?? '' ) ) ) ) {
+			return new \WP_Error(
+				'agent_import_source_forbidden',
+				'Importing from a bundle source requires agent administrator access. Pass an inline bundle instead.',
+				array( 'status' => 403 )
+			);
+		}
 		if ( ! $has_inline_bundle && '' === $source ) {
 			return new \WP_Error(
 				'invalid_agent_bundle_source',
@@ -1516,7 +1527,11 @@ class AgentAbilities {
 			);
 		}
 
-		$owner_id = self::resolve_import_owner_id( isset( $input['owner_id'] ) ? (int) $input['owner_id'] : 0 );
+		// Only agent administrators choose the owner; everyone else imports
+		// as themselves (which also scopes any USER.md template to them).
+		$owner_id = $is_agent_admin
+			? self::resolve_import_owner_id( isset( $input['owner_id'] ) ? (int) $input['owner_id'] : 0 )
+			: PermissionHelper::acting_user_id();
 		if ( $owner_id <= 0 ) {
 			if ( null !== $resolved ) {
 				BundleSource::cleanup( $resolved, $source );
@@ -1576,27 +1591,45 @@ class AgentAbilities {
 		$bundle          = $auth_resolution['bundle'];
 		$auth_warnings   = $auth_resolution['warnings'];
 
+		$existing_visible = $existing && ( $is_agent_admin || PermissionHelper::can_access_agent( (int) $existing['agent_id'] ) );
+
 		if ( $existing && 'skip' === $on_conflict ) {
-			return array(
+			$skipped = array(
 				'success'       => true,
 				'skipped'       => true,
-				'agent_id'      => (int) $existing['agent_id'],
 				'agent_slug'    => $slug,
 				'auth_warnings' => $auth_warnings,
 				'message'       => sprintf( 'Agent "%s" already exists; import skipped.', $slug ),
 			);
+			if ( $existing_visible ) {
+				$skipped = array( 'agent_id' => (int) $existing['agent_id'] ) + $skipped;
+			}
+			return $skipped;
 		}
 
 		if ( $existing && 'upgrade' !== $on_conflict ) {
+			$conflict_data = array(
+				'status'     => 409,
+				'agent_slug' => $slug,
+			);
+			if ( $existing_visible ) {
+				$conflict_data = array( 'agent_id' => (int) $existing['agent_id'] ) + $conflict_data;
+			}
 			return new \WP_Error(
 				'agent_slug_conflict',
 				sprintf( 'Agent slug "%s" already exists. Use on_conflict=skip to no-op, on_conflict=upgrade to reconcile bundle artifacts, or import with a new slug.', $slug ),
-				array(
-					'status'     => 409,
-					'agent_id'   => (int) $existing['agent_id'],
-					'agent_slug' => $slug,
-				)
+				$conflict_data
 			);
+		}
+
+		// Upgrading writes into existing agents (the coordinator and any
+		// subagents named by the bundle). Non-administrators may only write
+		// into agents they own or hold an admin grant for.
+		if ( ! $is_agent_admin ) {
+			$target_error = self::import_target_access_error( $bundle, $slug, $existing ? $existing : null );
+			if ( null !== $target_error ) {
+				return $target_error;
+			}
 		}
 
 		$result = $bundler->import(
@@ -2106,6 +2139,74 @@ class AgentAbilities {
 		return null;
 	}
 
+	/**
+	 * Permission callback for datamachine/import-agent.
+	 *
+	 * Management callers pass. A bearer-token agent context also passes when
+	 * the token names the ability explicitly and the token owner can manage
+	 * agents. Token scope deny-lists apply to both paths.
+	 *
+	 * @return bool
+	 */
+	public static function canImportAgent(): bool {
+		if ( ! PermissionHelper::can_use_ability( 'datamachine/import-agent', 'datamachine-agent' ) ) {
+			return false;
+		}
+
+		if ( PermissionHelper::can_manage() ) {
+			return true;
+		}
+
+		return PermissionHelper::in_agent_context()
+			&& PermissionHelper::token_explicitly_allows_ability( 'datamachine/import-agent' )
+			&& PermissionHelper::agent_owner_can( 'manage_agents' );
+	}
+
+	/**
+	 * Refuse imports that would write into agents the caller cannot administer.
+	 *
+	 * @param array      $bundle   Import bundle.
+	 * @param string     $slug     Target coordinator slug.
+	 * @param array|null $existing Existing coordinator row, when any.
+	 * @return \WP_Error|null
+	 */
+	private static function import_target_access_error( array $bundle, string $slug, ?array $existing ): ?\WP_Error {
+		$targets = array();
+		if ( $existing ) {
+			$targets[ $slug ] = $existing;
+		}
+
+		$children = is_array( $bundle['subagents'] ?? null ) ? $bundle['subagents'] : array();
+		if ( array() !== $children ) {
+			$agents_repo = new Agents();
+			foreach ( $children as $child ) {
+				$child_slug = is_array( $child ) && is_string( $child['slug'] ?? null ) ? trim( $child['slug'] ) : '';
+				if ( '' === $child_slug || isset( $targets[ $child_slug ] ) ) {
+					continue;
+				}
+				$child_row = $agents_repo->get_by_slug( $child_slug );
+				if ( $child_row ) {
+					$targets[ $child_slug ] = $child_row;
+				}
+			}
+		}
+
+		foreach ( $targets as $target_slug => $target ) {
+			if ( ! PermissionHelper::can_access_agent( (int) $target['agent_id'], 'admin' ) ) {
+				return new \WP_Error(
+					'agent_slug_conflict',
+					sprintf( 'Agent slug "%s" already exists and cannot be updated by this import.', $target_slug ),
+					array(
+						'status'     => 409,
+						'agent_slug' => (string) $target_slug,
+					)
+				);
+			}
+		}
+
+		return null;
+	}
+
 	private static function resolve_import_owner_id( int $explicit_owner_id ): int {
 		if ( $explicit_owner_id > 0 ) {
 			return $explicit_owner_id;
@@ -2202,7 +2303,7 @@ class AgentAbilities {
 		$slug     = sanitize_title( $input['agent_slug'] ?? '' );
 		$name     = sanitize_text_field( $input['agent_name'] ?? '' );
 		$owner_id = (int) ( $input['owner_id'] ?? 0 );
-		$config   = $input['config'] ?? array();
+		$config   = is_array( $input['config'] ?? null ) ? $input['config'] : array();
 
 		// Default the owner to the acting user when unspecified — the
 		// datamachine/v1 wrapper route used to inject this default.
@@ -2239,6 +2340,14 @@ class AgentAbilities {
 		if ( ! $is_admin ) {
 			// Force owner to the acting user — non-admins cannot create agents for others.
 			$owner_id = PermissionHelper::acting_user_id();
+
+			// Self-service agents keep only descriptive config. Redirect
+			// allow-lists, token scope defaults, and tool/directive/memory
+			// policies stay with administrators.
+			$config = self::self_service_agent_config( $config );
+
+			// Self-service agents are scoped to the site they were created on.
+			$site_scope = ( function_exists( 'is_multisite' ) && is_multisite() ) ? (int) get_current_blog_id() : false;
 
 			if ( $owner_id <= 0 ) {
 				return new \WP_Error( 'agent_owner_unresolved', 'Could not determine acting user for self-service agent creation.', array( 'status' => 403 ) );
@@ -2285,13 +2394,25 @@ class AgentAbilities {
 		// Check for conflict.
 		$existing = $agents_repo->get_by_slug( $slug );
 		if ( $existing ) {
+			// Only reveal the existing agent's ID to callers who can see it.
+			if ( $is_admin || PermissionHelper::can_access_agent( (int) $existing['agent_id'] ) ) {
+				return new \WP_Error(
+					'agent_slug_conflict',
+					sprintf( 'Agent with slug "%s" already exists (ID: %d).', $slug, $existing['agent_id'] ),
+					array(
+						'status'     => 409,
+						'agent_slug' => $slug,
+						'agent_id'   => (int) $existing['agent_id'],
+					)
+				);
+			}
+
 			return new \WP_Error(
 				'agent_slug_conflict',
-				sprintf( 'Agent with slug "%s" already exists (ID: %d).', $slug, $existing['agent_id'] ),
+				sprintf( 'Agent slug "%s" is not available. Choose a different slug.', $slug ),
 				array(
 					'status'     => 409,
 					'agent_slug' => $slug,
-					'agent_id'   => (int) $existing['agent_id'],
 				)
 			);
 		}
@@ -2351,6 +2472,33 @@ class AgentAbilities {
 			'site_scope' => ( false === $site_scope ) ? null : $site_scope,
 			'message'    => sprintf( 'Agent "%s" created (ID: %d).', $slug, $agent_id ),
 		);
+	}
+
+	/**
+	 * Reduce agent config to the keys self-service creators may set.
+	 *
+	 * @param array $config Requested agent config.
+	 * @return array
+	 */
+	private static function self_service_agent_config( array $config ): array {
+		$allowed_keys = array( 'description', 'mode_models' );
+
+		/**
+		 * Filter the agent config keys non-administrators may set on create.
+		 *
+		 * Privileged keys (allowed_redirect_uris, default_scope, tool_policy,
+		 * directive_policy, memory_policy, bundle/subagent metadata) are not
+		 * accepted from self-service creators by default.
+		 *
+		 * @param string[] $allowed_keys Allowed top-level config keys.
+		 */
+		$filtered_keys = apply_filters( 'datamachine_self_service_agent_config_keys', $allowed_keys );
+		$allowed_keys  = array_diff(
+			array_map( 'strval', (array) $filtered_keys ),
+			array( 'allowed_redirect_uris', 'default_scope' )
+		);
+
+		return array_intersect_key( $config, array_flip( $allowed_keys ) );
 	}
 
 	/**
