@@ -378,34 +378,47 @@ class SendEmailAbility {
 		}
 
 		// 3. Format the supplied body and resolve any template before replacing placeholders.
-		$template_id  = is_string( $config['template'] ) ? trim( $config['template'] ) : '';
-		$body_source  = $config['body'];
-		$has_body     = '' !== trim( (string) $body_source );
-		$is_default   = false;
-		$has_auth_ref = ! empty( $config['auth_ref'] );
-		if ( in_array( $template_id, array( '', 'none' ), true ) && $has_body && 'text/html' === $content_type && wp_strip_all_tags( $body_source ) === trim( $body_source ) ) {
+		$template_id      = is_string( $config['template'] ) ? trim( $config['template'] ) : '';
+		$body_source      = $config['body'];
+		$has_body         = '' !== trim( (string) $body_source );
+		$is_default       = false;
+		$has_auth_ref     = ! empty( $config['auth_ref'] );
+		$is_html_document = 1 === preg_match( '/<(?:!doctype|html)(?=[\s\/>]|$)/i', (string) $body_source );
+		// Queued sends use the verified issuer, not the worker's ambient context.
+		$is_system = null === $queued_context ? PermissionHelper::is_system_context() : 'system' === $queued_context['issuer_type'];
+		if ( in_array( $template_id, array( '', 'none' ), true ) && $has_body && 'text/html' === $content_type && ! $is_html_document && wp_strip_all_tags( $body_source ) === trim( $body_source ) ) {
 			$body_source = wpautop( $body_source );
 		}
 
 		if ( 'none' === $template_id ) {
 			$template_id = '';
-		} elseif ( '' === $template_id && ! $has_auth_ref && 'text/html' === $content_type && $has_body ) {
+		} elseif ( '' === $template_id && ! $has_auth_ref && 'text/html' === $content_type && $has_body && ! $is_system && ! $is_html_document ) {
 			$input_context = array(
 				'has_auth_ref' => $has_auth_ref,
 				'content_type' => $content_type,
+				'is_system'    => $is_system,
 			);
 			/**
-			 * Selects a registered template for HTML email with a body and no explicit template or mailbox ref.
+			 * Selects a registered template for user or agent HTML email with a body and no explicit template or mailbox ref.
+			 *
+			 * System sends (including system-issued queued sends) choose their own template.
+			 * Bodies containing a document root (`<!doctype` or `<html`, case-insensitive)
+			 * also bypass this filter and are not passed through wpautop().
 			 *
 			 * The default renderer receives the caller's context plus missing keys:
 			 * `body_html` (formatted body), `subject` (raw subject), and `subject_html`
 			 * (subject escaped with esc_html()). Placeholders are replaced after rendering.
 			 * An unknown default id logs a warning and sends the formatted body without a wrapper.
+			 * A non-string return is treated as no default.
 			 *
 			 * @param string $template_id   ID from datamachine_email_templates, or an empty string for no default.
-			 * @param array  $input_context Eligibility context with `has_auth_ref` (bool) and `content_type` (string).
+			 * @param array  $input_context Eligibility context with `has_auth_ref` (bool), `content_type` (string),
+			 *                              and `is_system` (bool, false for eligible sends).
+			 *
+			 * @var mixed $template_id Filter callbacks can return values outside the documented contract.
 			 */
-			$template_id = trim( apply_filters( 'datamachine_email_default_template', '', $input_context ) );
+			$template_id = apply_filters( 'datamachine_email_default_template', '', $input_context );
+			$template_id = is_string( $template_id ) ? trim( $template_id ) : '';
 			$is_default  = '' !== $template_id;
 		}
 

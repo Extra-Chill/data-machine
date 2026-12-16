@@ -55,9 +55,11 @@ The site sender defaults to the site name and `wordpress@` plus the WordPress ne
 
 ## Email body formatting and templates
 
-Both send abilities default to `text/html`. A supplied body without HTML tags is passed through `wpautop()` for HTML delivery: blank lines separate paragraphs and single newlines become line breaks. Existing HTML and `text/plain` bodies are not auto-formatted. Subject and body placeholders are still resolved after template rendering.
+Both send abilities default to `text/html`. A supplied body without HTML tags is passed through `wpautop()` for HTML delivery: blank lines separate paragraphs and single newlines become line breaks. Existing HTML and `text/plain` bodies are not auto-formatted. A body containing a document root (`<!doctype` or `<html`, case-insensitive) skips both `wpautop()` and the default wrapper. Subject and body placeholders are still resolved after template rendering.
 
-To set a site default, register a callable under an ID in `datamachine_email_templates`, then return that ID from `datamachine_email_default_template`. The default filter is called with `''` (no default) and an input context array containing `has_auth_ref` (bool) and `content_type` (the effective content type). It runs only when there is no explicit `template`, no `auth_ref`, the effective type is `text/html`, and the caller supplied a non-blank `body`. For queued sends, the worker resolves the default at delivery time.
+To set a site default, register a callable under an ID in `datamachine_email_templates`, then return that ID from `datamachine_email_default_template`. The default filter is called with `''` (no default) and an input context array containing `has_auth_ref` (bool), `content_type` (the effective content type), and `is_system` (bool, false for eligible sends). Non-string returns are treated as no default.
+
+The filter runs only for user or agent sends with no explicit `template`, no `auth_ref`, an effective type of `text/html`, and a non-blank `body` without a document root. Direct sends in system context and system-issued queued sends skip the filter: trusted server code can select a template explicitly. For eligible queued sends, the worker resolves the default at delivery time based on the verified issuer, not the worker's ambient context.
 
 The default renderer receives the caller's `context` array, with these keys filled only if absent:
 
