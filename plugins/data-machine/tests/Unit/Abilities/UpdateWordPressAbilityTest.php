@@ -12,6 +12,33 @@ use WP_UnitTestCase;
 
 class UpdateWordPressAbilityTest extends WP_UnitTestCase {
 
+	public function set_up(): void {
+		parent::set_up();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+	}
+
+	public function test_update_requires_edit_post_for_the_acting_user(): void {
+		$post_id = self::factory()->post->create(
+			array(
+				'post_status' => 'private',
+				'post_title'  => 'Original title',
+				'post_author' => self::factory()->user->create( array( 'role' => 'editor' ) ),
+			)
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'author' ) ) );
+
+		$result = ( new UpdateWordPressAbility() )->execute(
+			array(
+				'source_url' => home_url( '/?p=' . $post_id ),
+				'title'      => 'Changed title',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'wordpress_update_forbidden', $result->get_error_code() );
+		$this->assertSame( 'Original title', get_post( $post_id )->post_title );
+	}
+
 	public function test_missing_source_url_returns_bad_request_error(): void {
 		$result = ( new UpdateWordPressAbility() )->execute( array() );
 

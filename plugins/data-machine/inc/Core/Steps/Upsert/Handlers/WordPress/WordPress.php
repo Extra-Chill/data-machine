@@ -9,6 +9,7 @@
 
 namespace DataMachine\Core\Steps\Upsert\Handlers\WordPress;
 
+use DataMachine\Core\EngineData;
 use DataMachine\Core\Steps\Upsert\Handlers\UpsertHandler;
 use DataMachine\Core\Steps\HandlerRegistrationTrait;
 use DataMachine\Core\Steps\Upsert\Handlers\WordPress\WordPressSettings;
@@ -41,7 +42,7 @@ class WordPress extends UpsertHandler {
 				'client_context_bindings' => array( 'job_id' ),
 				'method'                  => 'handle_tool_call',
 				'handler'                 => 'wordpress_update',
-				'description'             => 'Update an existing WordPress post. Supports surgical text find/replace, block-level edits by index, full content replacement, title updates, and taxonomy assignment. Requires source_url from previous fetch step.',
+				'description'             => 'Update an existing WordPress post. Supports surgical text find/replace, block-level edits by index, full content replacement, title updates, and taxonomy assignment. The target is the item fetched by the previous step.',
 				'parameters'              => array(
 					'type'       => 'object',
 					'properties' => array(
@@ -105,16 +106,16 @@ class WordPress extends UpsertHandler {
 	}
 
 	protected function executeUpsert( array $parameters, array $handler_config ): array {
-		$job_id     = $parameters['job_id'] ?? null;
-		$source_url = $parameters['source_url'] ?? '';
-
-		if ( empty( $source_url ) ) {
+		$job_id = $parameters['job_id'] ?? null;
+		$target = self::resolveTargetUrl( $parameters, $job_id );
+		if ( is_wp_error( $target ) ) {
 			return array(
 				'success'   => false,
-				'error'     => 'source_url parameter is required for WordPress Update handler',
+				'error'     => $target->get_error_message(),
 				'tool_name' => 'wordpress_update',
 			);
 		}
+		$source_url = $target;
 
 		$input = array(
 			'source_url'    => $source_url,
@@ -183,6 +184,56 @@ class WordPress extends UpsertHandler {
 				'changes_applied'  => $result['changes_applied'] ?? array(),
 			),
 			'tool_name' => 'wordpress_update',
+		);
+	}
+
+	/**
+	 * Resolve the post URL this update may target.
+	 *
+	 * The job's fetched item (engine source_url) is authoritative. A
+	 * model-supplied source_url is accepted only when it resolves to the same
+	 * post. Without an engine item, a model-supplied URL is refused unless
+	 * the datamachine_wordpress_update_allow_unbound_target filter opts in.
+	 *
+	 * @param array           $parameters Tool parameters (engine set by UpsertHandler).
+	 * @param int|string|null $job_id     Job ID.
+	 * @return string|\WP_Error Target URL or error.
+	 */
+	public static function resolveTargetUrl( array $parameters, $job_id ) {
+		$engine     = $parameters['engine'] ?? null;
+		$engine_url = $engine instanceof EngineData ? (string) $engine->getSourceUrl() : '';
+		$model_url  = is_string( $parameters['source_url'] ?? null ) ? trim( $parameters['source_url'] ) : '';
+
+		if ( '' !== $engine_url ) {
+			if ( '' !== $model_url && $model_url !== $engine_url ) {
+				$engine_post = (int) url_to_postid( $engine_url );
+				if ( $engine_post <= 0 || (int) url_to_postid( $model_url ) !== $engine_post ) {
+					return new \WP_Error(
+						'wordpress_update_target_mismatch',
+						'source_url must match the item fetched for this job.'
+					);
+				}
+			}
+			return $engine_url;
+		}
+
+		/**
+		 * Whether wordpress_update may target a model-supplied URL when the job
+		 * has no fetched item.
+		 *
+		 * @param bool            $allow     Default false.
+		 * @param string          $model_url Model-supplied source_url.
+		 * @param int|string|null $job_id    Job ID.
+		 */
+		$allow = '' !== $model_url && function_exists( 'apply_filters' )
+			&& true === apply_filters( 'datamachine_wordpress_update_allow_unbound_target', false, $model_url, $job_id );
+		if ( $allow ) {
+			return $model_url;
+		}
+
+		return new \WP_Error(
+			'wordpress_update_target_unbound',
+			'WordPress Update needs a source_url from the item fetched for this job.'
 		);
 	}
 
