@@ -207,11 +207,16 @@ class DirectoryManager {
 		}
 		self::$protected_roots[ $root ] = true;
 
-		if ( ! is_dir( $root ) && ! wp_mkdir_p( $root ) ) {
-			return;
+		$created = false;
+		if ( ! is_dir( $root ) ) {
+			if ( ! wp_mkdir_p( $root ) ) {
+				return;
+			}
+			$created = true;
 		}
 
 		self::write_index_file( $root );
+		PrivateRootOwnership::claim( $root, $created );
 
 		$htaccess = $root . '/.htaccess';
 		if ( ! file_exists( $htaccess ) ) {

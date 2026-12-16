@@ -126,7 +126,7 @@ function datamachine_smoke_drive_private_files_migration( int $limit = 1000, int
 	return $migration->isComplete();
 }
 
-foreach ( array( 'PrivateFilesTable', 'PrivateFilesStreamWrapper', 'PrivateFilesBackend' ) as $datamachine_smoke_class ) {
+foreach ( array( 'PrivateFilesTable', 'PrivateFilesStreamWrapper', 'PrivateFilesBackend', 'PrivateRootOwnership' ) as $datamachine_smoke_class ) {
 	if ( ! class_exists( 'DataMachine\\Core\\FilesRepository\\' . $datamachine_smoke_class ) ) {
 		require_once __DIR__ . '/../inc/Core/FilesRepository/' . $datamachine_smoke_class . '.php';
 	}

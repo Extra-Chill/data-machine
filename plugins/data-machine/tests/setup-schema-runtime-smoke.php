@@ -38,6 +38,13 @@ eval(
 );
 
 eval(
+	'namespace DataMachine\Engine\AI;
+	class WpAiClientProviderAdmin {
+		public static function disableApiKeyAutoload(): array { $GLOBALS["setup_calls"][] = "provider-key-autoload"; return array(); }
+	}'
+);
+
+eval(
 	'namespace DataMachine\Core\Database\PostIdentityReservations;
 	class PostIdentityReservations {
 		public const SCHEMA_VERSION = 1;
@@ -68,7 +75,7 @@ $assert( array() === $GLOBALS['setup_calls'], 'current version gate is a cheap n
 $GLOBALS['setup_options']['datamachine_db_version'] = 'stale';
 datamachine_maybe_ensure_current_schema();
 $assert( DATAMACHINE_VERSION === $GLOBALS['setup_options']['datamachine_db_version'], 'successful setup advances version gate' );
-$assert( array( 'schema', 'capabilities', 'defaults' ) === $GLOBALS['setup_calls'], 'deferred setup converges schema, capabilities, and defaults' );
+$assert( array( 'schema', 'capabilities', 'defaults', 'provider-key-autoload' ) === $GLOBALS['setup_calls'], 'deferred setup converges schema, capabilities, defaults, and provider key autoload' );
 
 $GLOBALS['setup_calls']                           = array();
 $GLOBALS['setup_schema_succeeds']                 = false;

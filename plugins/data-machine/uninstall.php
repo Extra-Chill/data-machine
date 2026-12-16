@@ -111,7 +111,7 @@ function datamachine_uninstall_site() {
 	// outside the web root or in the database (dropped with the tables).
 	if ( ! \DataMachine\Core\FilesRepository\PrivateFilesBackend::uses_database() ) {
 		$datamachine_private_dir = ( new \DataMachine\Core\FilesRepository\DirectoryManager() )->get_private_base_directory();
-		if ( is_dir( $datamachine_private_dir ) ) {
+		if ( is_dir( $datamachine_private_dir ) && datamachine_uninstall_may_delete_private_root( $datamachine_private_dir ) ) {
 			datamachine_recursive_delete( $datamachine_private_dir );
 		}
 	}
@@ -227,6 +227,37 @@ function datamachine_uninstall_network_options() {
 	foreach ( $datamachine_network_options as $datamachine_option ) {
 		delete_site_option( $datamachine_option );
 	}
+}
+
+/**
+ * Whether uninstall may recursively remove the private root.
+ *
+ * Only Data Machine's own root qualifies: the default detected
+ * `datamachine-private-<hash>` directory or one carrying the ownership
+ * marker. An operator-configured directory that Data Machine did not create
+ * (e.g. a shared data or home directory) is left in place. Core, content,
+ * uploads and home directories, and their ancestors, are never removed, even
+ * through the filter.
+ *
+ * @param string $dir Private root directory.
+ * @return bool
+ */
+function datamachine_uninstall_may_delete_private_root( $dir ) {
+	if ( \DataMachine\Core\FilesRepository\PrivateRootOwnership::is_protected_path( $dir ) ) {
+		return false;
+	}
+
+	/**
+	 * Filter whether uninstall removes the private files root.
+	 *
+	 * @param bool   $delete Whether Data Machine owns the directory.
+	 * @param string $dir    Private root directory.
+	 */
+	return (bool) apply_filters(
+		'datamachine_uninstall_delete_private_root',
+		\DataMachine\Core\FilesRepository\PrivateRootOwnership::is_owned( $dir ),
+		$dir
+	);
 }
 
 /**
