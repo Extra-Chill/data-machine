@@ -365,7 +365,10 @@ class ExternalCommand extends BaseCommand {
 		$redirect_uri = (string) ( $assoc_args['redirect-uri'] ?? '' );
 		$label        = (string) ( $assoc_args['label'] ?? '' );
 
-		$url = RemoteAgentClient::build_authorize_url( $site, $agent_slug, $redirect_uri, $label );
+		// Single-use pending authorization: the callback only accepts a token
+		// that carries this state, and stores it under this site + agent.
+		$state = AgentAuthCallback::create_pending_state( $site, $agent_slug );
+		$url   = RemoteAgentClient::build_authorize_url( $site, $agent_slug, $redirect_uri, $label, $state );
 
 		WP_CLI::log( '' );
 		WP_CLI::log( 'Open the following URL in a browser while logged in to the remote site as a user with access to the agent:' );
@@ -373,6 +376,7 @@ class ExternalCommand extends BaseCommand {
 		WP_CLI::log( '  ' . $url );
 		WP_CLI::log( '' );
 		WP_CLI::log( sprintf( 'After you click Authorize, a bearer token will be delivered to this site and stored as "%s/%s".', $site, $agent_slug ) );
+		WP_CLI::log( sprintf( 'This authorization link is single-use and expires in %d minutes.', (int) ( AgentAuthCallback::STATE_TTL / 60 ) ) );
 		WP_CLI::log( 'Verify afterwards with: wp datamachine external list' );
 
 		if ( ! empty( $assoc_args['open'] ) ) {

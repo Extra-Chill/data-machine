@@ -266,13 +266,17 @@ class RemoteAgentClient {
 	 * @param string $redirect_uri     Callback URL on the receiving site.
 	 *                                 Defaults to this site's /agent/auth/callback.
 	 * @param string $label            Optional token label.
+	 * @param string $state            Pending-authorization state echoed back
+	 *                                 to the callback (see
+	 *                                 AgentAuthCallback::create_pending_state()).
 	 * @return string The authorize URL.
 	 */
 	public static function build_authorize_url(
 		string $remote_site,
 		string $remote_agent,
 		string $redirect_uri = '',
-		string $label = ''
+		string $label = '',
+		string $state = ''
 	): string {
 		$remote_site = self::normalize_site( $remote_site );
 
@@ -287,6 +291,10 @@ class RemoteAgentClient {
 
 		if ( '' !== $label ) {
 			$query['label'] = $label;
+		}
+
+		if ( '' !== $state ) {
+			$query['state'] = $state;
 		}
 
 		return add_query_arg(
