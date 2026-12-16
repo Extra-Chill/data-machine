@@ -437,6 +437,11 @@ class AgentFileAbilities {
 		$filename = sanitize_file_name( $input['filename'] ?? '' );
 		$content  = $input['content'] ?? '';
 
+		$invalid = $this->invalidFilenameError( $filename );
+		if ( null !== $invalid ) {
+			return $invalid;
+		}
+
 		// Editability gate: check before any write.
 		$user_id_for_edit = (int) ( $input['user_id'] ?? 0 );
 		if ( $user_id_for_edit <= 0 ) {
@@ -609,6 +614,15 @@ class AgentFileAbilities {
 		$target_layer = $input['layer'] ?? MemoryFileRegistry::LAYER_AGENT;
 		$filename     = sanitize_file_name( (string) $file['name'] );
 
+		$invalid = $this->invalidFilenameError( $filename );
+		if ( null !== $invalid ) {
+			return $invalid;
+		}
+
+		if ( ! $this->isAllowedUploadSource( (string) $file['tmp_name'] ) ) {
+			return new \WP_Error( 'agent_file_upload_invalid_source', 'Uploaded file source is not an uploaded temporary file.', array( 'status' => 400 ) );
+		}
+
 		// Read tmp content via the WP filesystem helper. The uploaded
 		// tmp_name lives on the local FS (PHP's upload mechanism); we then
 		// hand bytes off to the store, which decides where they land.
@@ -654,6 +668,49 @@ class AgentFileAbilities {
 	// =========================================================================
 	// Helpers
 	// =========================================================================
+
+	/**
+	 * Reject filenames that are not valid memory filenames.
+	 *
+	 * @param string $filename Sanitized filename.
+	 * @return \WP_Error|null
+	 */
+	private function invalidFilenameError( string $filename ): ?\WP_Error {
+		$error = AgentMemory::filename_error( $filename );
+		if ( null === $error ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'agent_file_invalid_filename',
+			$error,
+			array(
+				'status'   => 400,
+				'filename' => $filename,
+			)
+		);
+	}
+
+	/**
+	 * Whether an upload's tmp_name may be read.
+	 *
+	 * Only files received through PHP's upload mechanism qualify by default.
+	 *
+	 * @param string $tmp_name Path from the upload array.
+	 * @return bool
+	 */
+	private function isAllowedUploadSource( string $tmp_name ): bool {
+		$allowed = '' !== $tmp_name && is_uploaded_file( $tmp_name );
+
+		/**
+		 * Filter whether an agent file upload may read its source path.
+		 *
+		 * @since next
+		 * @param bool   $allowed  Whether the path is a PHP upload.
+		 * @param string $tmp_name Path from the upload array.
+		 */
+		return (bool) apply_filters( 'datamachine_agent_file_upload_source_allowed', $allowed, $tmp_name );
+	}
 
 	/**
 	 * Locate a filename across layers and return the AgentMemory facade

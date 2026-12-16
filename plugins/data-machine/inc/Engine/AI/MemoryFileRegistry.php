@@ -189,7 +189,7 @@ class MemoryFileRegistry {
 	 */
 	public static function is_registered( string $filename ): bool {
 		$resolved = self::get_resolved();
-		return isset( $resolved[ sanitize_file_name( $filename ) ] );
+		return isset( $resolved[ self::lookup_key( $filename ) ] );
 	}
 
 	/**
@@ -200,7 +200,7 @@ class MemoryFileRegistry {
 	 */
 	public static function is_protected( string $filename ): bool {
 		$resolved = self::get_resolved();
-		$filename = sanitize_file_name( $filename );
+		$filename = self::lookup_key( $filename );
 		return isset( $resolved[ $filename ] ) && $resolved[ $filename ]['protected'];
 	}
 
@@ -221,7 +221,7 @@ class MemoryFileRegistry {
 	 */
 	public static function is_editable( string $filename, int $user_id = 0 ): bool {
 		$resolved = self::get_resolved();
-		$filename = sanitize_file_name( $filename );
+		$filename = self::lookup_key( $filename );
 
 		if ( ! isset( $resolved[ $filename ] ) ) {
 			return true; // Unregistered files are editable.
@@ -286,7 +286,7 @@ class MemoryFileRegistry {
 	 */
 	public static function get_edit_capability( string $filename ) {
 		$resolved = self::get_resolved();
-		$filename = sanitize_file_name( $filename );
+		$filename = self::lookup_key( $filename );
 		return $resolved[ $filename ]['editable'] ?? null;
 	}
 
@@ -298,7 +298,7 @@ class MemoryFileRegistry {
 	 */
 	public static function get_layer( string $filename ): ?string {
 		$resolved = self::get_resolved();
-		$filename = sanitize_file_name( $filename );
+		$filename = self::lookup_key( $filename );
 		return $resolved[ $filename ]['layer'] ?? null;
 	}
 
@@ -334,6 +334,23 @@ class MemoryFileRegistry {
 	}
 
 	/**
+	 * Registry key for a caller-supplied filename.
+	 *
+	 * Classification uses the exact name: a name that core's
+	 * sanitize_file_name() would rewrite (path separators, leading dots,
+	 * `..` segments, ...) never matches a registered file, so a relative
+	 * path cannot borrow the layer, editability or permissions of a
+	 * registered basename.
+	 *
+	 * @param string $filename Caller-supplied filename.
+	 * @return string Registry key, or '' when the name is not a plain filename.
+	 */
+	private static function lookup_key( string $filename ): string {
+		$key = sanitize_file_name( $filename );
+		return $key === $filename ? $key : '';
+	}
+
+	/**
 	 * Get metadata for a single file.
 	 *
 	 * @param string $filename Filename to look up.
@@ -341,7 +358,7 @@ class MemoryFileRegistry {
 	 */
 	public static function get( string $filename ): ?array {
 		$resolved = self::get_resolved();
-		return $resolved[ sanitize_file_name( $filename ) ] ?? null;
+		return $resolved[ self::lookup_key( $filename ) ] ?? null;
 	}
 
 	/**

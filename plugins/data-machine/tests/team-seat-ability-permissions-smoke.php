@@ -20,6 +20,12 @@ namespace DataMachine\Engine\AI {
 
 namespace DataMachine\Core\FilesRepository {
 	class AgentMemory {
+		public static function filename_error( string $filename ): ?string {
+			return str_contains( $filename, '..' ) ? 'invalid' : null;
+		}
+		public static function is_valid_filename( string $filename ): bool {
+			return null === self::filename_error( $filename );
+		}
 		public static function resolve_layer_for( string $filename ): string {
 			$map = array(
 				'USER_MEMORY.md' => 'principal',
