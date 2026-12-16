@@ -27,7 +27,7 @@ Message operations take `auth_ref`, a non-secret mailbox handle such as `email_i
 
 | Ability slug | Purpose |
 | --- | --- |
-| `datamachine/send-email` | Send an email (`to`, `subject`, `body`, optional `cc`, `bcc`, `from_name`, `from_email`, `reply_to`, `content_type`, `attachments`, `on_behalf_of`). Subject supports `{month}`, `{year}`, `{site_name}`, and `{date}` placeholders. |
+| `datamachine/send-email` | Send an email (`to`, `subject`, `body` or `template`, optional `context`, `cc`, `bcc`, `from_name`, `from_email`, `reply_to`, `content_type`, `attachments`, `on_behalf_of`). Subject supports `{month}`, `{year}`, `{site_name}`, and `{date}` placeholders. |
 | `datamachine/send-email-queued` | Queue an email for delivery via Action Scheduler (`send_at`, `priority`, optional `correlation`). See [Queued email result](#queued-email-result). |
 | `datamachine/fetch-email` | Fetch messages (`folder`, `search_criteria`, `max_messages`, `offset`, `headers_only`, `mark_as_read`, `download_attachments`) or read one by `uid`. |
 | `datamachine/email-reply` | Reply with threading headers (`in_reply_to`, optional `references`). |
@@ -52,6 +52,24 @@ Both send abilities accept an authorized mailbox `auth_ref`. To omit it, callers
 Non-managers using this capability cannot override `from_email` or `from_name`. They can set a valid `reply_to`. Managers and system calls retain From overrides when sending without a mailbox ref.
 
 The site sender defaults to the site name and `wordpress@` plus the WordPress network home host (without `www.`), with the address passed through `wp_mail_from`. Use `datamachine_email_site_sender` to filter the `['name' => ..., 'email' => ...]` defaults. The `admin_email` option is no longer a From fallback; the `{admin_email}` message placeholder still works.
+
+## Email body formatting and templates
+
+Both send abilities default to `text/html`. A supplied body without HTML tags is passed through `wpautop()` for HTML delivery: blank lines separate paragraphs and single newlines become line breaks. Existing HTML and `text/plain` bodies are not auto-formatted. Subject and body placeholders are still resolved after template rendering.
+
+To set a site default, register a callable under an ID in `datamachine_email_templates`, then return that ID from `datamachine_email_default_template`. The default filter is called with `''` (no default) and an input context array containing `has_auth_ref` (bool) and `content_type` (the effective content type). It runs only when there is no explicit `template`, no `auth_ref`, the effective type is `text/html`, and the caller supplied a non-blank `body`. For queued sends, the worker resolves the default at delivery time.
+
+The default renderer receives the caller's `context` array, with these keys filled only if absent:
+
+| Key | Value |
+| --- | --- |
+| `body_html` | The formatted body, before placeholder replacement. |
+| `subject` | The raw subject, before placeholder replacement. |
+| `subject_html` | The raw subject escaped with `esc_html()`. |
+
+An unknown default ID logs a warning and sends the formatted body without a wrapper. An explicit registered ID takes precedence and its renderer receives only the caller's `context`. An unknown explicit ID still fails the send.
+
+Pass `"template": "none"` to either send ability, or `--template=none` to `wp datamachine email send` or `send-queued`, to skip the default template. The opt-out still requires a body and does not disable auto-formatting for HTML delivery.
 
 ## Approval before sending
 

@@ -11,6 +11,7 @@ function current_user_can( $cap, ...$args ) { return user_can( get_current_user_
 function user_can( $id, $cap, ...$args ) { return in_array( (int) $id, array( 123, 456 ), true ); }
 function get_userdata( $id ) { return $id > 0 ? (object) array( 'ID' => $id ) : false; }
 function is_email( $email ) { return filter_var( $email, FILTER_VALIDATE_EMAIL ); }
+function wpautop( string $text ): string { return '<p>' . $text . "</p>\n"; }
 function get_bloginfo( $key ) { return 'Test site'; }
 function network_home_url() { return 'https://example.test'; }
 function wp_parse_url( $url, $component ) { return parse_url( $url, $component ); }
@@ -46,7 +47,7 @@ email_assert( ! empty( $staged['staged'] ) && empty( $GLOBALS['email_sent'] ), '
 email_assert( 123 === PendingActionStore::get( $staged['action_id'] )['apply_input']['on_behalf_of'], 'staging persists the principal and action' );
 $result = ResolvePendingActionAbility::execute( array( 'action_id' => $staged['action_id'], 'decision' => 'accepted' ) );
 email_assert( ! is_wp_error( $result ) && ! empty( $result['success'] ) && count( $GLOBALS['email_sent'] ) === 1, 'principal acceptance replays send without restaging' );
-email_assert( 'Approved body' === $GLOBALS['email_sent'][0]['message'], 'approved mail keeps its body' );
+email_assert( "<p>Approved body</p>\n" === $GLOBALS['email_sent'][0]['message'], 'approved mail formats the original body for HTML delivery' );
 $replay = ResolvePendingActionAbility::execute( array( 'action_id' => $staged['action_id'], 'decision' => 'accepted' ) );
 email_assert( ( is_wp_error( $replay ) || empty( $replay['success'] ) ) && count( $GLOBALS['email_sent'] ) === 1, 'resolved send cannot be replayed twice' );
 $staged = $ability->execute( $input + array( 'on_behalf_of' => 123 ) );

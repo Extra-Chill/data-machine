@@ -167,7 +167,7 @@ namespace {
 	check( $GLOBALS['closed'] >= 5, 'IMAP connections close on success, duplicates, and attachment errors' );
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Publish/SendEmailAbility.php';
 	$send = ( new ReflectionClass( \DataMachine\Abilities\Publish\SendEmailAbility::class ) )->newInstanceWithoutConstructor();
-	$result = $send->execute( array( 'auth_ref' => 'email_imap:personal', 'to' => 'receipt@example.test', 'subject' => 'Follow-up', 'body' => 'Invoice follow-up', 'from_email' => 'spoof@example.test' ) );
+	$result = $send->execute( array( 'auth_ref' => 'email_imap:personal', 'to' => 'receipt@example.test', 'subject' => 'Follow-up', 'body' => 'Invoice follow-up', 'content_type' => 'text/plain', 'from_email' => 'spoof@example.test' ) );
 	check( ! is_wp_error( $result ) && $result['success'] && array( 'personal@example.test', 'personal-smtp-secret' ) === end( TestSMTP::$auth ), 'existing send ability uses mailbox SMTP rather than site mail' );
 	check( str_contains( end( TestSMTP::$messages ), 'personal@example.test' ) && ! str_contains( end( TestSMTP::$messages ), 'spoof@example.test' ), 'existing send ability pins authenticated sender and rejects supplied spoof identity' );
 	echo "Multi-inbox forwarding smoke passed. No external mail sent.\n";

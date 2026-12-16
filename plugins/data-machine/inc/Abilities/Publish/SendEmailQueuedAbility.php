@@ -207,17 +207,17 @@ class SendEmailQueuedAbility {
 						'body'         => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Email body. Ignored when `template` is supplied.', 'data-machine' ),
+							'description' => __( 'Email body (HTML or plain text). Ignored when an explicit template id other than `none` is supplied.', 'data-machine' ),
 						),
 						'template'     => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Template id resolved via datamachine_email_templates at worker run time.', 'data-machine' ),
+							'description' => __( 'Template id resolved at worker run time. Omit to allow the site default for HTML mail without a mailbox ref, or pass `none` to send the supplied body without a template.', 'data-machine' ),
 						),
 						'context'      => array(
 							'type'        => 'object',
 							'default'     => array(),
-							'description' => __( 'Opaque context passed to the template callable.', 'data-machine' ),
+							'description' => __( 'Context passed to the template callable. For the site default, missing body_html, subject, and subject_html keys are filled automatically.', 'data-machine' ),
 						),
 						'mail_site_id' => array(
 							'type'        => 'integer',
