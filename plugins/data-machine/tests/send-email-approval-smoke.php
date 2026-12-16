@@ -12,6 +12,8 @@ function user_can( $id, $cap, ...$args ) { return in_array( (int) $id, array( 12
 function get_userdata( $id ) { return $id > 0 ? (object) array( 'ID' => $id ) : false; }
 function is_email( $email ) { return filter_var( $email, FILTER_VALIDATE_EMAIL ); }
 function get_bloginfo( $key ) { return 'Test site'; }
+function network_home_url() { return 'https://example.test'; }
+function wp_parse_url( $url, $component ) { return parse_url( $url, $component ); }
 function wp_date( $format ) { return '2026-01-01'; }
 function wp_salt( $scheme ) { return 'test-salt'; }
 function wp_generate_uuid4() { return '00000000-0000-4000-8000-' . bin2hex( random_bytes( 6 ) ); }

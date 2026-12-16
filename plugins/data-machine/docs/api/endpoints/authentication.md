@@ -85,6 +85,7 @@ Endpoints check Data Machine permissions through `PermissionHelper`, not a singl
 | `manage_flows` | `datamachine_manage_flows` | Flow, pipeline, jobs, analytics, internal link tools, and workflow operations. |
 | `manage_settings` | `datamachine_manage_settings` | Settings and system operations. |
 | `use_tools` | `datamachine_use_tools` | Tool execution where enforced by the tool layer. |
+| `send_site_email` | `datamachine_send_site_email` | Opt-in [site sender access](email.md#sending-as-the-site) for non-managers with tool access. |
 | `view_logs` | `datamachine_view_logs` | Log access where enforced by the logs layer. |
 | `create_own_agent` | `datamachine_create_own_agent` | Self-service agent creation. |
 

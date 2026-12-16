@@ -45,6 +45,14 @@ Message operations take `auth_ref`, a non-secret mailbox handle such as `email_i
 | `datamachine/email-mailbox-grant` | Delegate explicit `operations` on an owned inbox to `agent_id`. |
 | `datamachine/email-forward` | Forward an original message by `uid` from `auth_ref` to `to`, with optional `folder` and introductory `body`. Includes every attachment and an `original.eml` copy. |
 
+## Sending as the site
+
+Both send abilities accept an authorized mailbox `auth_ref`. To omit it, callers must be managers, run in trusted system context, or hold `datamachine_send_site_email` in addition to the usual tool permission. No role receives the new capability by default. Integrators can grant it through a role or `user_has_cap`; scoped agent tokens must also allow `datamachine_send_site_email` when the caller relies on it. Queued sends recheck the issuer's access at delivery time.
+
+Non-managers using this capability cannot override `from_email` or `from_name`. They can set a valid `reply_to`. Managers and system calls retain From overrides when sending without a mailbox ref.
+
+The site sender defaults to the site name and `wordpress@` plus the WordPress network home host (without `www.`), with the address passed through `wp_mail_from`. Use `datamachine_email_site_sender` to filter the `['name' => ..., 'email' => ...]` defaults. The `admin_email` option is no longer a From fallback; the `{admin_email}` message placeholder still works.
+
 ## Approval before sending
 
 Pass `on_behalf_of` as an existing positive WordPress user ID to `datamachine/send-email` to stage, rather than send, the email. The result is the canonical `approval_required` envelope with top-level `staged: true` and `action_id`. No mail is sent while staging.
