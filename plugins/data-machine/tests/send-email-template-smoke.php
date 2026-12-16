@@ -227,6 +227,23 @@ function delete_option( string $key ): bool {
 	return true;
 }
 
+function wp_strip_all_tags( string $text ): string {
+	return trim( strip_tags( $text ) );
+}
+
+// Model paragraph and line break output for these plain-text fixtures only.
+function wpautop( string $text ): string {
+	$GLOBALS['ec_wpautop_calls'] = ( $GLOBALS['ec_wpautop_calls'] ?? 0 ) + 1;
+	return implode( "\n", array_map(
+		static fn ( string $paragraph ): string => '<p>' . str_replace( "\n", "<br />\n", $paragraph ) . '</p>',
+		explode( "\n\n", trim( $text ) )
+	) ) . "\n";
+}
+
+function esc_html( string $text ): string {
+	return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8', false );
+}
+
 function wp_date( string $format, ?int $timestamp = null ): string {
 	return gmdate( $format, $timestamp ?? time() );
 }
@@ -324,7 +341,7 @@ if ( ! function_exists( '__' ) ) {
  * -------------------------------------------------------------------------*/
 
 if ( ! class_exists( '\\DataMachine\\Abilities\\PermissionHelper' ) ) {
-	eval( 'namespace DataMachine\\Abilities; class PermissionHelper { public static bool $manage = true; public static int $user_id = 1; public static int $agent_id = 0; public static int $token_id = 0; public static function can_manage(): bool { return self::$manage; } public static function can( string $action ): bool { return self::$manage || \user_can( self::$user_id, "datamachine_" . $action ); } public static function acting_user_id(): int { return self::$user_id; } public static function get_acting_agent_id(): ?int { return self::$agent_id ?: null; } public static function get_acting_token_id(): ?int { return self::$token_id ?: null; } public static function is_authenticated_context(): bool { return false; } public static function is_system_context(): bool { return false; } }' );
+	eval( 'namespace DataMachine\\Abilities; class PermissionHelper { public static bool $manage = true; public static int $user_id = 1; public static int $agent_id = 0; public static int $token_id = 0; public static bool $system = false; public static function can_manage(): bool { return self::$manage; } public static function can( string $action ): bool { return self::$manage || \user_can( self::$user_id, "datamachine_" . $action ); } public static function acting_user_id(): int { return self::$user_id; } public static function get_acting_agent_id(): ?int { return self::$agent_id ?: null; } public static function get_acting_token_id(): ?int { return self::$token_id ?: null; } public static function is_authenticated_context(): bool { return self::$system; } public static function is_system_context(): bool { return self::$system; } }' );
 }
 
 if ( ! class_exists( 'WP_Agent_Token' ) ) {
@@ -574,16 +591,17 @@ $large_body = 'body secret recovery-code-123 ' . str_repeat( 'large-private-emai
 $GLOBALS['ec_options']         = array();
 $GLOBALS['ec_option_autoload'] = array();
 $res = $queued->execute( array(
-	'to'          => 'user@example.com',
-	'cc'          => 'private-cc@example.com',
-	'bcc'         => 'private-bcc@example.com',
-	'subject'     => 'Subject',
-	'body'        => $large_body,
-	'context'     => array( 'authorization' => 'Bearer secret-auth-material' ),
-	'from_name'   => 'Private Sender',
-	'from_email'  => 'private-sender@example.com',
-	'reply_to'    => 'private-reply@example.com',
-	'attachments' => array( '/private/mailbox-grant-file.pdf' ),
+	'to'           => 'user@example.com',
+	'cc'           => 'private-cc@example.com',
+	'bcc'          => 'private-bcc@example.com',
+	'subject'      => 'Subject',
+	'body'         => $large_body,
+	'content_type' => 'text/plain',
+	'context'      => array( 'authorization' => 'Bearer secret-auth-material' ),
+	'from_name'    => 'Private Sender',
+	'from_email'   => 'private-sender@example.com',
+	'reply_to'     => 'private-reply@example.com',
+	'attachments'  => array( '/private/mailbox-grant-file.pdf' ),
 ) );
 
 ec_assert( 'queued async success', true === ( $res['success'] ?? false ), $res['error'] ?? '' );
@@ -1002,6 +1020,121 @@ ec_assert( 'revoked mailbox terminal retry cleans stored envelope', 0 === count(
 \DataMachine\Abilities\PermissionHelper::$manage   = true;
 \DataMachine\Abilities\PermissionHelper::$user_id  = 1;
 \DataMachine\Abilities\PermissionHelper::$agent_id = 0;
+
+echo "\nCase 9c: HTML formatting and default templates\n";
+$GLOBALS['ec_mailbox_revoked'] = false;
+$body_input = array(
+	'to'      => 'user@example.com',
+	'subject' => 'A & B {site_name}',
+	'body'    => "First line\nSecond line\n\nNext paragraph",
+);
+$formatted = "<p>First line<br />\nSecond line</p>\n<p>Next paragraph</p>\n";
+$html_body = "  <div>First line\nSecond line</div>\n";
+
+$send->execute( $body_input );
+ec_assert( 'text body for HTML delivery gains paragraphs and breaks', $formatted === ( end( $GLOBALS['ec_wp_mail_calls'] )['body'] ?? null ) );
+$send->execute( array_replace( $body_input, array( 'body' => $html_body ) ) );
+ec_assert( 'existing HTML body is left unchanged', $html_body === ( end( $GLOBALS['ec_wp_mail_calls'] )['body'] ?? null ) );
+
+$default_id       = 'site-wrapper';
+$default_contexts = array();
+add_filter( 'datamachine_email_default_template', static function ( string $id, array $input_context ) use ( &$default_id, &$default_contexts ): string|array {
+	$default_contexts[] = $input_context;
+	return $default_id;
+}, 10, 2 );
+$render_context = array();
+add_filter( 'datamachine_email_templates', static function ( array $templates ) use ( &$render_context ): array {
+	$templates['site-wrapper'] = static function ( array $context ) use ( &$render_context ): string {
+		$render_context = $context;
+		return '<main><h1>' . $context['subject_html'] . '</h1>' . $context['body_html'] . '</main>';
+	};
+	return $templates;
+} );
+
+$wrapped_body = '<main><h1>A &amp; B Test Site</h1>' . $formatted . '</main>';
+$send->execute( $body_input );
+ec_assert( 'default selector receives effective send context', array( array( 'has_auth_ref' => false, 'content_type' => 'text/html', 'is_system' => false ) ) === $default_contexts );
+ec_assert( 'default template receives formatted body, raw subject and escaped subject before replacement', array(
+	'body_html'    => $formatted,
+	'subject'      => 'A & B {site_name}',
+	'subject_html' => 'A &amp; B {site_name}',
+) === $render_context );
+ec_assert( 'default wrapper is sent after replacing placeholders', $wrapped_body === ( end( $GLOBALS['ec_wp_mail_calls'] )['body'] ?? null ) );
+
+$caller_context = array( 'body_html' => '<p>Caller body</p>', 'subject' => 'Caller subject', 'subject_html' => 'Caller heading', 'extra' => 42 );
+$send->execute( $body_input + array( 'context' => $caller_context ) );
+ec_assert( 'caller context keys win over generated defaults', $caller_context === $render_context );
+
+$send->execute( $body_input + array( 'content_type' => 'text/plain' ) );
+ec_assert( 'text/plain body is left unchanged', $body_input['body'] === ( end( $GLOBALS['ec_wp_mail_calls'] )['body'] ?? null ) );
+$send->execute( $body_input + array( 'template' => 'fake-digest', 'context' => array( 'title' => 'Explicit template' ) ) );
+ec_assert( 'explicit template wins over default', str_starts_with( end( $GLOBALS['ec_wp_mail_calls'] )['body'] ?? '', '<h1>Explicit template</h1>' ) );
+$send->execute( $body_input + array( 'template' => 'none' ) );
+ec_assert( 'template none skips wrapping but still formats plain text', $formatted === ( end( $GLOBALS['ec_wp_mail_calls'] )['body'] ?? null ) );
+$GLOBALS['ec_wp_mail_calls'] = array();
+$send->execute( $body_input + array( 'auth_ref' => 'email_imap:delegated' ) );
+ec_assert( 'named mailbox skips default wrapper but still formats plain text', $formatted === ( $GLOBALS['ec_wp_mail_calls'][0]['body'] ?? null ) );
+$missing_body = $send->execute( array_replace( $body_input, array( 'body' => " \n" ) ) );
+ec_assert( 'default does not supply a missing body', is_wp_error( $missing_body ) && 'email_body_required' === $missing_body->get_error_code() );
+
+$GLOBALS['ec_scheduled']                          = array();
+$GLOBALS['ec_wp_mail_calls']                      = array();
+\DataMachine\Abilities\PermissionHelper::$manage  = false;
+\DataMachine\Abilities\PermissionHelper::$user_id = 0;
+\DataMachine\Abilities\PermissionHelper::$system  = true;
+$system_fragment = array_replace( $body_input, array( 'body' => $html_body ) );
+$send->execute( $system_fragment );
+ec_assert( 'direct system send leaves an HTML fragment unwrapped', $html_body === ( $GLOBALS['ec_wp_mail_calls'][0]['body'] ?? null ) );
+$system_result = $queued->execute( $system_fragment );
+$system_action = $GLOBALS['ec_scheduled'][ $system_result['action_id'] ?? 0 ] ?? array();
+\DataMachine\Abilities\PermissionHelper::$system  = false;
+\DataMachine\Abilities\PermissionHelper::$user_id = 2;
+$worker->runWorker( $system_action['args'][0] ?? array() );
+ec_assert( 'system-issued queued send leaves an HTML fragment unwrapped outside system context', $html_body === ( $GLOBALS['ec_wp_mail_calls'][1]['body'] ?? null ) );
+
+$GLOBALS['ec_sender_caps']['datamachine_send_site_email'] = true;
+$send->execute( $body_input );
+ec_assert( 'non-manager with site-sender capability gets the default template', $wrapped_body === ( $GLOBALS['ec_wp_mail_calls'][2]['body'] ?? null ) );
+unset( $GLOBALS['ec_sender_caps']['datamachine_send_site_email'] );
+\DataMachine\Abilities\PermissionHelper::$manage  = true;
+\DataMachine\Abilities\PermissionHelper::$user_id = 1;
+
+$documents = array(
+	'mixed-case doctype without an html tag' => "<!DoCtYpE html>\nDocument body",
+	'mixed-case html root without a doctype' => "<HtMl lang=\"en\"><body>First line\nSecond line</body></HtMl>",
+);
+foreach ( $documents as $label => $document ) {
+	$GLOBALS['ec_wp_mail_calls'] = array();
+	$autop_calls                = $GLOBALS['ec_wpautop_calls'];
+	$send->execute( array_replace( $body_input, array( 'body' => $document ) ) );
+	ec_assert( "$label is sent unchanged", $document === ( $GLOBALS['ec_wp_mail_calls'][0]['body'] ?? null ) );
+	ec_assert( "$label skips wpautop", $autop_calls === $GLOBALS['ec_wpautop_calls'] );
+}
+ec_assert( 'only eligible sends invoke the default selector', 3 === count( $default_contexts ) );
+
+$default_id                  = array( 'site-wrapper' );
+$GLOBALS['ec_wp_mail_calls'] = array();
+$non_string_result           = $send->execute( $body_input );
+ec_assert( 'non-string default sends the formatted body unwrapped', ! is_wp_error( $non_string_result ) && $formatted === ( $GLOBALS['ec_wp_mail_calls'][0]['body'] ?? null ) );
+
+$default_id                 = 'unregistered-default';
+$GLOBALS['ec_logs']          = array();
+$GLOBALS['ec_wp_mail_calls'] = array();
+$fallback_result = $send->execute( $body_input );
+ec_assert( 'unregistered default sends the formatted body', ! is_wp_error( $fallback_result ) && $formatted === ( end( $GLOBALS['ec_wp_mail_calls'] )['body'] ?? null ) );
+$warning = $GLOBALS['ec_logs'][0] ?? array();
+ec_assert( 'unregistered default emits a warning with the id', 'warning' === ( $warning[0] ?? null ) && $default_id === ( $warning[2]['template'] ?? null ) );
+
+$GLOBALS['ec_scheduled'] = array();
+$GLOBALS['ec_wp_mail_calls'] = array();
+$queued_result = $queued->execute( $body_input );
+$queued_action = $GLOBALS['ec_scheduled'][ $queued_result['action_id'] ?? 0 ] ?? array();
+$default_id = 'site-wrapper';
+\DataMachine\Abilities\PermissionHelper::$system = true;
+$worker->runWorker( $queued_action['args'][0] ?? array() );
+\DataMachine\Abilities\PermissionHelper::$system = false;
+ec_assert( 'worker formats and wraps a user-issued body at dispatch time even in ambient system context', 1 === count( $GLOBALS['ec_wp_mail_calls'] ) && $wrapped_body === $GLOBALS['ec_wp_mail_calls'][0]['body'] );
+unset( $GLOBALS['ec_filters']['datamachine_email_default_template'] );
 
 echo "\nCase 10: queued named-mailbox issuer authority revalidation\n";
 $enqueue_named = static function () use ( $queued ): array {

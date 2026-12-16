@@ -150,17 +150,17 @@ class SendEmailAbility {
 						'body'         => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Email body content (HTML or plain text). Ignored when `template` is supplied. Supports {month}, {year}, {site_name}, {date}, {admin_email} placeholders.', 'data-machine' ),
+							'description' => __( 'Email body content (HTML or plain text). Plain text is formatted for HTML delivery. Ignored when an explicit template id other than `none` is supplied. Supports {month}, {year}, {site_name}, {date}, {admin_email} placeholders.', 'data-machine' ),
 						),
 						'template'     => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Optional template id resolved via the datamachine_email_templates filter. When set, the registered callable receives `context` and its return value is used as the body before placeholder replacement. When empty, `body` is used verbatim.', 'data-machine' ),
+							'description' => __( 'Optional template id resolved via datamachine_email_templates. Omit to allow a site default for HTML mail without a mailbox ref, or pass `none` to send the supplied body without a template.', 'data-machine' ),
 						),
 						'context'      => array(
 							'type'        => 'object',
 							'default'     => array(),
-							'description' => __( 'Opaque context array passed to the template callable. Each template owns its own context contract.', 'data-machine' ),
+							'description' => __( 'Context passed to the template callable. For the site default, missing body_html, subject, and subject_html keys are filled automatically.', 'data-machine' ),
 						),
 						'mail_site_id' => array(
 							'type'        => 'integer',
@@ -377,32 +377,87 @@ class SendEmailAbility {
 			}
 		}
 
-		// 3. Resolve body — template (if any) renders before placeholder replacement.
-		$template_id = is_string( $config['template'] ) ? trim( $config['template'] ) : '';
-		$body_source = $config['body'];
+		// 3. Format the supplied body and resolve any template before replacing placeholders.
+		$template_id      = is_string( $config['template'] ) ? trim( $config['template'] ) : '';
+		$body_source      = $config['body'];
+		$has_body         = '' !== trim( (string) $body_source );
+		$is_default       = false;
+		$has_auth_ref     = ! empty( $config['auth_ref'] );
+		$is_html_document = 1 === preg_match( '/<(?:!doctype|html)(?=[\s\/>]|$)/i', (string) $body_source );
+		// Queued sends use the verified issuer, not the worker's ambient context.
+		$is_system = null === $queued_context ? PermissionHelper::is_system_context() : 'system' === $queued_context['issuer_type'];
+		if ( in_array( $template_id, array( '', 'none' ), true ) && $has_body && 'text/html' === $content_type && ! $is_html_document && wp_strip_all_tags( $body_source ) === trim( $body_source ) ) {
+			$body_source = wpautop( $body_source );
+		}
 
+		if ( 'none' === $template_id ) {
+			$template_id = '';
+		} elseif ( '' === $template_id && ! $has_auth_ref && 'text/html' === $content_type && $has_body && ! $is_system && ! $is_html_document ) {
+			$input_context = array(
+				'has_auth_ref' => $has_auth_ref,
+				'content_type' => $content_type,
+				'is_system'    => $is_system,
+			);
+			/**
+			 * Selects a registered template for user or agent HTML email with a body and no explicit template or mailbox ref.
+			 *
+			 * System sends (including system-issued queued sends) choose their own template.
+			 * Bodies containing a document root (`<!doctype` or `<html`, case-insensitive)
+			 * also bypass this filter and are not passed through wpautop().
+			 *
+			 * The default renderer receives the caller's context plus missing keys:
+			 * `body_html` (formatted body), `subject` (raw subject), and `subject_html`
+			 * (subject escaped with esc_html()). Placeholders are replaced after rendering.
+			 * An unknown default id logs a warning and sends the formatted body without a wrapper.
+			 * A non-string return is treated as no default.
+			 *
+			 * @param string $template_id   ID from datamachine_email_templates, or an empty string for no default.
+			 * @param array  $input_context Eligibility context with `has_auth_ref` (bool), `content_type` (string),
+			 *                              and `is_system` (bool, false for eligible sends).
+			 *
+			 * @var mixed $template_id Filter callbacks can return values outside the documented contract.
+			 */
+			$template_id = apply_filters( 'datamachine_email_default_template', '', $input_context );
+			$template_id = is_string( $template_id ) ? trim( $template_id ) : '';
+			$is_default  = '' !== $template_id;
+		}
+
+		$renderer = null;
 		if ( '' !== $template_id ) {
 			// Apply the filter lazily inside execute() so consumers can hook at any
 			// priority before the first call. Shape: [ id => callable( array $context ): string ].
 			$templates = apply_filters( 'datamachine_email_templates', array() );
+			$renderer  = is_array( $templates ) ? ( $templates[ $template_id ] ?? null ) : null;
 
-			if ( ! is_array( $templates ) || ! isset( $templates[ $template_id ] ) || ! is_callable( $templates[ $template_id ] ) ) {
-				$error  = sprintf( 'Unknown email template: %s', $template_id );
-				$logs[] = array(
-					'level'   => 'error',
-					'message' => 'Email: ' . $error,
-					'data'    => array(
-						'template'             => $template_id,
-						'registered_templates' => is_array( $templates ) ? array_keys( $templates ) : array(),
-					),
+			if ( ! is_callable( $renderer ) ) {
+				if ( ! $is_default ) {
+					return new \WP_Error( 'email_template_not_found', sprintf( 'Unknown email template: %s', $template_id ), array( 'status' => 400 ) );
+				}
+
+				$message = 'Email: Unknown default template; sending without a wrapper';
+				$data    = array( 'template' => $template_id );
+				$logs[]  = array(
+					'level'   => 'warning',
+					'message' => $message,
+					'data'    => $data,
 				);
-				return new \WP_Error( 'email_template_not_found', $error, array( 'status' => 400 ) );
+				do_action( 'datamachine_log', 'warning', $message, $data );
+				$template_id = '';
+			}
+		}
+
+		if ( is_callable( $renderer ) ) {
+			$context = is_array( $config['context'] ) ? $config['context'] : array();
+			if ( $is_default ) {
+				$context += array(
+					'body_html'    => $body_source,
+					'subject'      => $config['subject'],
+					'subject_html' => esc_html( $config['subject'] ),
+				);
 			}
 
-			$context = is_array( $config['context'] ) ? $config['context'] : array();
-
 			try {
-				$rendered = call_user_func( $templates[ $template_id ], $context );
+				$rendered = call_user_func( $renderer, $context );
 			} catch ( \Throwable $e ) {
 				$logs[] = array(
 					'level'   => 'error',
@@ -434,7 +489,7 @@ class SendEmailAbility {
 					'body_length' => strlen( $body_source ),
 				),
 			);
-		} elseif ( '' === trim( (string) $body_source ) ) {
+		} elseif ( ! $has_body ) {
 			// No template and no body — nothing to send.
 			$logs[] = array(
 				'level'   => 'error',

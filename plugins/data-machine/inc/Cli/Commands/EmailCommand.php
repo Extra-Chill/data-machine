@@ -167,8 +167,11 @@ class EmailCommand extends BaseCommand {
 	 * --subject=<subject>
 	 * : Email subject. Supports {month}, {year}, {site_name}, {date} placeholders.
 	 *
-	 * --body=<body>
-	 * : Email body content (HTML or plain text).
+	 * [--body=<body>]
+	 * : Email body content (HTML or plain text). Required unless a registered template id is supplied.
+	 *
+	 * [--template=<id>]
+	 * : Registered template id, or `none` to skip the site default and send the supplied body.
 	 *
 	 * [--cc=<emails>]
 	 * : Comma-separated CC addresses.
@@ -206,7 +209,8 @@ class EmailCommand extends BaseCommand {
 			'auth_ref'     => $this->mailboxRef( $assoc_args, false ),
 			'to'           => $assoc_args['to'],
 			'subject'      => $assoc_args['subject'],
-			'body'         => $assoc_args['body'],
+			'body'         => $assoc_args['body'] ?? '',
+			'template'     => $assoc_args['template'] ?? '',
 			'cc'           => $assoc_args['cc'] ?? '',
 			'bcc'          => $assoc_args['bcc'] ?? '',
 			'from_name'    => $assoc_args['from-name'] ?? '',
@@ -257,10 +261,10 @@ class EmailCommand extends BaseCommand {
 	 * : Email subject. Supports {month}, {year}, {site_name}, {date} placeholders.
 	 *
 	 * [--body=<body>]
-	 * : Email body content (HTML or plain text). Optional when --template is supplied.
+	 * : Email body content (HTML or plain text). Required unless a registered template id is supplied.
 	 *
 	 * [--template=<id>]
-	 * : Template id resolved via the datamachine_email_templates filter at worker run time.
+	 * : Registered template id resolved at worker run time, or `none` to skip the site default.
 	 *
 	 * [--template-context=<json>]
 	 * : JSON-encoded context object passed to the template callable.
