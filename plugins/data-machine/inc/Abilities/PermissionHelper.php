@@ -41,6 +41,7 @@ class PermissionHelper {
 		'read_content'     => 'read',
 		'daily_memory'     => 'datamachine_daily_memory',
 		'use_tools'        => 'datamachine_use_tools',
+		'send_site_email'  => 'datamachine_send_site_email',
 		'view_logs'        => 'datamachine_view_logs',
 		'create_own_agent' => 'datamachine_create_own_agent',
 		'web_fetch'        => 'edit_posts',
@@ -235,7 +236,7 @@ class PermissionHelper {
 	 *
 	 * @since 0.37.0
 	 *
-	 * @param string $action Action key (manage_agents, manage_flows, manage_settings, render_images, upload_media, search_content, daily_memory, use_tools, view_logs, create_own_agent, web_fetch, web_search, read_content).
+	 * @param string $action Action key (manage_agents, manage_flows, manage_settings, render_images, upload_media, search_content, daily_memory, use_tools, send_site_email, view_logs, create_own_agent, web_fetch, web_search, read_content).
 	 * @return bool
 	 */
 	public static function can( string $action ): bool {

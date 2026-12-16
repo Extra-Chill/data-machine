@@ -232,12 +232,12 @@ class SendEmailQueuedAbility {
 						'from_name'    => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender name. Falls back to site name.', 'data-machine' ),
+							'description' => __( 'Sender name override for managers or system sends without a mailbox ref. Defaults to the site sender name.', 'data-machine' ),
 						),
 						'from_email'   => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender email. Falls back to admin email.', 'data-machine' ),
+							'description' => __( 'Sender address override for managers or system sends without a mailbox ref. Defaults to the site sender address.', 'data-machine' ),
 						),
 						'reply_to'     => array(
 							'type'        => 'string',
@@ -369,8 +369,12 @@ class SendEmailQueuedAbility {
 			if ( ! is_object( $auth ) || ! method_exists( $auth, 'resolve_mailbox' ) || is_wp_error( $auth->resolve_mailbox( $input['auth_ref'], 'send' ) ) ) {
 				return $this->queueError( 'email_queue_authorization_failed', 'Mailbox send authorization failed.', 403, $logs );
 			}
-		} elseif ( ! $this->canUseLegacySender() ) {
-			return $this->queueError( 'email_queue_mailbox_required', 'An authorized mailbox ref is required to queue email.', 403, $logs );
+		} elseif ( ! $this->canOverrideLegacySender() ) {
+			if ( ! $this->canUseLegacySender() ) {
+				return $this->queueError( 'email_queue_mailbox_required', 'An authorized mailbox ref is required to queue email.', 403, $logs );
+			}
+			// Do not sign overrides the issuer is not currently allowed to use.
+			unset( $input['from_name'], $input['from_email'] );
 		}
 
 		// Validate the bare minimum here. The underlying ability re-validates
@@ -1164,6 +1168,10 @@ class SendEmailQueuedAbility {
 	}
 
 	private function canUseLegacySender(): bool {
+		return PermissionHelper::acting_user_id() > 0 && PermissionHelper::can( 'send_site_email' );
+	}
+
+	private function canOverrideLegacySender(): bool {
 		// Trusted server code sending as the system (PermissionHelper::run_as_system())
 		// carries the same trust as WP-CLI for the site default sender.
 		if ( PermissionHelper::is_system_context() ) {

@@ -175,12 +175,12 @@ class SendEmailAbility {
 						'from_name'    => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender name. Falls back to site name.', 'data-machine' ),
+							'description' => __( 'Sender name override for managers or system sends without a mailbox ref. Defaults to the site sender name.', 'data-machine' ),
 						),
 						'from_email'   => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender email. Falls back to admin email.', 'data-machine' ),
+							'description' => __( 'Sender address override for managers or system sends without a mailbox ref. Defaults to the site sender address.', 'data-machine' ),
 						),
 						'reply_to'     => array(
 							'type'        => 'string',
@@ -312,11 +312,22 @@ class SendEmailAbility {
 			$config['reply_to']   = $resolved['credentials']['imap_user'];
 			$config['from_name']  = (string) ( $resolved['credentials']['display_name'] ?? '' );
 		} else {
-			$legacy_sender_allowed = is_array( $queued_context )
-				? ! empty( $queued_context['legacy_sender'] ) && ( 'system' === ( $queued_context['issuer_type'] ?? '' ) || $this->userCanManageLegacySender( absint( $queued_context['user_id'] ?? 0 ) ) )
-				: $this->canUseLegacySender();
+			if ( null === $queued_context ) {
+				$can_override_sender   = $this->canOverrideLegacySender();
+				$legacy_sender_allowed = $can_override_sender || $this->canUseLegacySender();
+			} else {
+				// Use the signed issuer, never the worker's ambient permissions.
+				$user_id             = absint( $queued_context['user_id'] ?? 0 );
+				$can_override_sender = 'system' === $queued_context['issuer_type'] || $this->userCanManageLegacySender( $user_id );
+				// phpcs:ignore WordPress.WP.Capabilities.Unknown -- Data Machine defines this opt-in capability; no role receives it by default.
+				$legacy_sender_allowed = $queued_context['legacy_sender'] && ( $can_override_sender || ( $user_id > 0 && user_can( $user_id, 'datamachine_send_site_email' ) ) );
+			}
 			if ( ! $legacy_sender_allowed ) {
 				return new \WP_Error( 'email_auth_ref_required', 'An authorized mailbox ref is required to send email.', array( 'status' => 403 ) );
+			}
+			if ( ! $can_override_sender ) {
+				$config['from_name']  = '';
+				$config['from_email'] = '';
 			}
 		}
 
@@ -331,10 +342,14 @@ class SendEmailAbility {
 		$headers[] = "Content-Type: {$content_type}; charset=UTF-8";
 
 		// From.
-		$from_name  = ! empty( $config['from_name'] ) ? $config['from_name'] : get_bloginfo( 'name' );
-		$from_email = ! empty( $config['from_email'] ) ? $config['from_email'] : get_option( 'admin_email' );
-		if ( $from_name && $from_email ) {
-			$headers[] = sprintf( 'From: %s <%s>', $from_name, $from_email );
+		$site_sender = empty( $config['from_name'] ) || empty( $config['from_email'] ) ? self::siteSender() : array(
+			'name'  => '',
+			'email' => '',
+		);
+		$from_name   = ! empty( $config['from_name'] ) ? $config['from_name'] : $site_sender['name'];
+		$from_email  = ! empty( $config['from_email'] ) ? $config['from_email'] : $site_sender['email'];
+		if ( $from_email ) {
+			$headers[] = $from_name ? sprintf( 'From: %s <%s>', $from_name, $from_email ) : 'From: ' . $from_email;
 		}
 
 		// Reply-To.
@@ -659,6 +674,10 @@ class SendEmailAbility {
 	}
 
 	private function canUseLegacySender(): bool {
+		return PermissionHelper::acting_user_id() > 0 && PermissionHelper::can( 'send_site_email' );
+	}
+
+	private function canOverrideLegacySender(): bool {
 		// Trusted server code sending as the system (PermissionHelper::run_as_system())
 		// carries the same trust as WP-CLI for the site default sender.
 		if ( PermissionHelper::is_system_context() ) {
@@ -680,6 +699,26 @@ class SendEmailAbility {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Resolve the site From identity using the same default address as wp_mail().
+	 *
+	 * @return array{name: string, email: string}
+	 */
+	public static function siteSender(): array {
+		$host = (string) wp_parse_url( network_home_url(), PHP_URL_HOST );
+		if ( str_starts_with( $host, 'www.' ) ) {
+			$host = substr( $host, 4 );
+		}
+
+		return apply_filters(
+			'datamachine_email_site_sender',
+			array(
+				'name'  => get_bloginfo( 'name' ),
+				'email' => apply_filters( 'wp_mail_from', 'wordpress@' . $host ),
+			)
+		);
 	}
 
 	/**
