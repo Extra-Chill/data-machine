@@ -11,6 +11,12 @@
  *
  * Resolution: `defined('DATAMACHINE_COMPOSE_AGENTS_MD') && DATAMACHINE_COMPOSE_AGENTS_MD`.
  *
+ * Location: the composed file lands in the private shared memory directory by
+ * default. It is written to the install root only when the operator also
+ * defines `DATAMACHINE_CONVENTION_FILES_DIR` (e.g. `ABSPATH`) and denies
+ * public `.md` requests at the web server
+ * ({@see \DataMachine\Engine\AI\MemoryFileRegistry::convention_files_dir()}).
+ *
  * - OFF (constant unset or false): core registers NO AGENTS.md composable file
  *   and NO AGENTS.md sections — zero footprint, reproducing the historical
  *   no-noise behavior on installs with no coding agent.

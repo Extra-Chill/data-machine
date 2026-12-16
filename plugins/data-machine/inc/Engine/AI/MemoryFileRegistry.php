@@ -94,8 +94,11 @@ class MemoryFileRegistry {
 	 *     @type bool        $composable      Whether this file is auto-generated from registered sections
 	 *                                        via SectionRegistry. Composable files are regenerated on
 	 *                                        demand and are not hand-editable. Default false.
-	 *     @type string      $convention_path Relative path from ABSPATH where a convention copy of this
-	 *                                        file should also be written (e.g. 'AGENTS.md'). Optional.
+	 *     @type string      $convention_path Path, relative to the convention files directory, where this
+	 *                                        file is written instead of its layer directory (e.g. 'AGENTS.md').
+	 *                                        Only honored when a convention files directory is configured
+	 *                                        ({@see self::convention_files_dir()}); otherwise the file stays
+	 *                                        in its private layer directory. Optional.
 	 * }
 	 * @return void
 	 */
@@ -305,8 +308,8 @@ class MemoryFileRegistry {
 	/**
 	 * Resolve the canonical filepath for a registered file.
 	 *
-	 * For files with a convention_path, returns the convention path
-	 * (ABSPATH-relative). For all other files, returns the standard
+	 * For files with a convention_path, returns the convention path under
+	 * the configured convention files directory ({@see self::convention_files_dir()}). For all other files, returns the standard
 	 * layer directory path. Returns null if the file is not registered.
 	 *
 	 * This is the single source of truth for "where does this file live
@@ -325,12 +328,71 @@ class MemoryFileRegistry {
 			return null;
 		}
 
-		// Convention path takes precedence — file lives at ABSPATH + convention_path.
-		if ( ! empty( $meta['convention_path'] ) ) {
-			return rtrim( ABSPATH, '/' ) . '/' . $meta['convention_path'];
+		// Convention path takes precedence when a convention directory is configured.
+		$convention = self::convention_filepath( $meta );
+		if ( null !== $convention ) {
+			return $convention;
 		}
 
 		return trailingslashit( $layer_dir ) . $filename;
+	}
+
+	/**
+	 * Directory convention-path files (e.g. AGENTS.md) are written to.
+	 *
+	 * Convention files are composed agent context: install paths, flow names,
+	 * recipients. They are never placed in a web-served directory by default.
+	 * An operator opts in by defining `DATAMACHINE_CONVENTION_FILES_DIR` (for
+	 * example `ABSPATH` when a coding agent reads AGENTS.md from the install
+	 * root and the web server denies `.md` requests). Without it, convention
+	 * files live in their private layer directory.
+	 *
+	 * @since next
+	 * @return string|null Absolute directory without trailing slash, or null when not configured.
+	 */
+	public static function convention_files_dir(): ?string {
+		$dir = defined( 'DATAMACHINE_CONVENTION_FILES_DIR' ) ? constant( 'DATAMACHINE_CONVENTION_FILES_DIR' ) : null;
+
+		/**
+		 * Filter the directory convention-path files are written to.
+		 *
+		 * Return null to keep convention files in their private layer directory.
+		 *
+		 * @since next
+		 * @param string|null $dir Absolute directory, or null.
+		 */
+		$dir = apply_filters( 'datamachine_convention_files_dir', is_string( $dir ) && '' !== trim( $dir ) ? $dir : null );
+
+		if ( ! is_string( $dir ) || '' === trim( $dir ) ) {
+			return null;
+		}
+
+		$dir = rtrim( $dir, '/' );
+		return '' === $dir ? null : $dir;
+	}
+
+	/**
+	 * Absolute convention-path target for a registered file, if any.
+	 *
+	 * @since next
+	 * @param array $meta Registry metadata.
+	 * @return string|null Absolute path, or null when the file has no
+	 *                     convention path or none is configured.
+	 */
+	public static function convention_filepath( array $meta ): ?string {
+		$relative = is_string( $meta['convention_path'] ?? null ) ? ltrim( $meta['convention_path'], '/' ) : '';
+		if ( '' === $relative || str_contains( $relative, "\0" ) || str_contains( $relative, '\\' ) ) {
+			return null;
+		}
+
+		foreach ( explode( '/', $relative ) as $segment ) {
+			if ( '' === $segment || '.' === $segment || '..' === $segment ) {
+				return null;
+			}
+		}
+
+		$dir = self::convention_files_dir();
+		return null === $dir ? null : $dir . '/' . $relative;
 	}
 
 	/**

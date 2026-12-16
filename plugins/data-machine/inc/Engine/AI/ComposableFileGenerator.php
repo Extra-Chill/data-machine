@@ -24,8 +24,10 @@ class ComposableFileGenerator {
 	 * Regenerate a single composable file from its registered sections.
 	 *
 	 * Generates content via SectionRegistry. For files with a `convention_path`
-	 * the file is written ONLY at `ABSPATH + convention_path`. Files without a
-	 * `convention_path` write to their layer directory.
+	 * the file is written ONLY at the convention path under the configured
+	 * convention files directory ({@see MemoryFileRegistry::convention_files_dir()}).
+	 * Files without a `convention_path`, or when no convention directory is
+	 * configured, write to their layer directory.
 	 *
 	 * @since 0.66.0
 	 * @since 0.67.0 Convention-path files write only to the convention path.
@@ -112,7 +114,7 @@ class ComposableFileGenerator {
 			// A root convention path is shared by every site in a multisite install.
 			// Persist each site's rendered ownership snapshot before aggregating so a
 			// request-local plugin set cannot erase another site's valid sections.
-			if ( ! empty( $meta['convention_path'] ) && is_multisite() ) {
+			if ( null !== MemoryFileRegistry::convention_filepath( $meta ) && is_multisite() ) {
 				$content = MultisiteSectionAggregator::compose( $filename, $context );
 			} else {
 				$content = SectionRegistry::generate( $filename, $context );
@@ -346,8 +348,8 @@ class ComposableFileGenerator {
 	 * @return array{success:true,directory:string,filepath:string}|array{success:false,message:string}
 	 */
 	private static function resolve_target( string $filename, array $meta, array $context ): array {
-		if ( ! empty( $meta['convention_path'] ) ) {
-			$filepath = rtrim( ABSPATH, '/' ) . '/' . $meta['convention_path'];
+		$filepath = MemoryFileRegistry::convention_filepath( $meta );
+		if ( null !== $filepath ) {
 			return array(
 				'success'   => true,
 				'directory' => dirname( $filepath ),
