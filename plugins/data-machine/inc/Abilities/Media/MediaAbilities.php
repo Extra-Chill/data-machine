@@ -378,10 +378,17 @@ class MediaAbilities {
 			return new \WP_Error( 'media_upload_invalid', "Downloaded file is not a valid {$media_type}: " . implode( '; ', $validation['errors'] ), array( 'status' => 422 ) );
 		}
 
-		// Optionally sideload to media library.
+		// Optionally sideload to media library. The repository copy only exists
+		// to feed the sideload, so it never outlives a failed import.
 		$media_id = null;
 		if ( ! empty( $input['to_media_library'] ) ) {
-			$media_id = $this->sideloadToMediaLibrary( $file_info['path'], $filename );
+			$media_id = $this->sideloadToMediaLibrary( $file_info['path'], $file_info['filename'] );
+			if ( null === $media_id ) {
+				if ( file_exists( $file_info['path'] ) ) {
+					wp_delete_file( $file_info['path'] );
+				}
+				return new \WP_Error( 'media_sideload_failed', 'Failed to import the downloaded media into the Media Library.', array( 'status' => 422 ) );
+			}
 		}
 
 		return $this->applyAttachmentResult(

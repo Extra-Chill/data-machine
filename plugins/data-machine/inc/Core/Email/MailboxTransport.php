@@ -14,6 +14,19 @@ final class MailboxTransport {
 		if ( ! in_array( $credentials['smtp_encryption'] ?? 'tls', array( 'ssl', 'tls' ), true ) ) {
 			return new \WP_Error( 'email_tls_required', 'SMTP delivery requires TLS or SSL.' );
 		}
+		$endpoint = MailboxEndpointPolicy::check( $credentials, 'smtp' );
+		if ( is_wp_error( $endpoint ) ) {
+			return $endpoint;
+		}
+		foreach ( $attachments as $index => $attachment ) {
+			if ( is_string( $attachment ) ) {
+				$resolved = AttachmentPathPolicy::resolve( $attachment );
+				if ( is_wp_error( $resolved ) ) {
+					return $resolved;
+				}
+				$attachments[ $index ] = $resolved;
+			}
+		}
 		if ( ! class_exists( '\PHPMailer\PHPMailer\PHPMailer' ) ) {
 			foreach ( array( 'Exception', 'PHPMailer', 'SMTP' ) as $class ) {
 				// @phpstan-ignore constant.notFound (WordPress defines WPINC during bootstrap.)

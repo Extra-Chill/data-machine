@@ -191,7 +191,7 @@ class SendEmailAbility {
 							'type'        => 'array',
 							'items'       => array( 'type' => 'string' ),
 							'default'     => array(),
-							'description' => __( 'Array of server file paths to attach', 'data-machine' ),
+							'description' => __( 'Array of server file paths to attach. Files must be inside the uploads or Data Machine files directories.', 'data-machine' ),
 						),
 					),
 				),
@@ -503,25 +503,26 @@ class SendEmailAbility {
 		$subject = $this->replacePlaceholders( $config['subject'] );
 		$body    = $this->replacePlaceholders( $body_source );
 
-		// 5. Validate attachments exist.
+		// 5. Validate attachments: real files inside the allowed directories only.
 		$attachments = array();
-		foreach ( $config['attachments'] as $path ) {
-			if ( file_exists( $path ) && is_readable( $path ) ) {
-				$attachments[] = $path;
-				$logs[]        = array(
-					'level'   => 'info',
-					'message' => 'Email: Attachment validated: ' . basename( $path ),
-					'data'    => array(
-						'path' => $path,
-						'size' => filesize( $path ),
-					),
-				);
-			} else {
+		foreach ( (array) $config['attachments'] as $path ) {
+			$resolved_path = \DataMachine\Core\Email\AttachmentPathPolicy::resolve( $path );
+			if ( is_wp_error( $resolved_path ) ) {
 				$logs[] = array(
 					'level'   => 'warning',
-					'message' => 'Email: Attachment not found or not readable: ' . $path,
+					'message' => 'Email: Attachment skipped: ' . ( is_string( $path ) ? basename( $path ) : '(invalid)' ) . '. ' . $resolved_path->get_error_message(),
 				);
+				continue;
 			}
+
+			$attachments[] = $resolved_path;
+			$logs[]        = array(
+				'level'   => 'info',
+				'message' => 'Email: Attachment validated: ' . basename( $resolved_path ),
+				'data'    => array(
+					'size' => filesize( $resolved_path ),
+				),
+			);
 		}
 
 		// 6. Resolve optional per-site SMTP routing.

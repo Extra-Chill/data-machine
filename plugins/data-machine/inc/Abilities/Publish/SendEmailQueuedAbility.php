@@ -248,7 +248,7 @@ class SendEmailQueuedAbility {
 							'type'        => 'array',
 							'items'       => array( 'type' => 'string' ),
 							'default'     => array(),
-							'description' => __( 'Array of server file paths to attach.', 'data-machine' ),
+							'description' => __( 'Array of server file paths to attach. Files must be inside the uploads or Data Machine files directories.', 'data-machine' ),
 						),
 						'send_at'      => array(
 							'type'        => 'string',

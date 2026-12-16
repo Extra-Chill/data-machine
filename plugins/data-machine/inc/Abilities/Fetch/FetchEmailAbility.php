@@ -19,6 +19,7 @@
 namespace DataMachine\Abilities\Fetch;
 
 use DataMachine\Abilities\Email\EmailMailboxPermission;
+use DataMachine\Core\Email\MailboxEndpointPolicy;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
@@ -210,6 +211,11 @@ class FetchEmailAbility {
 		}
 		$config = array_merge( $config, $resolved['credentials'] );
 
+		$endpoint = MailboxEndpointPolicy::check( $resolved['credentials'], 'imap' );
+		if ( is_wp_error( $endpoint ) ) {
+			return $endpoint;
+		}
+
 		$mailbox = $this->buildMailboxString(
 			$config['imap_host'],
 			$config['imap_port'],
@@ -221,8 +227,8 @@ class FetchEmailAbility {
 		$connection = @imap_open( $mailbox, $config['imap_user'], $config['imap_password'] );
 
 		if ( false === $connection ) {
-			$imap_error = imap_last_error();
-			return new \WP_Error( 'email_imap_connection_failed', 'IMAP connection failed: ' . $imap_error, array( 'status' => 400 ) );
+			$imap_error = (string) imap_last_error();
+			return new \WP_Error( 'email_imap_connection_failed', MailboxEndpointPolicy::connection_error( $resolved['credentials'], 'IMAP connection failed: ', $imap_error ), array( 'status' => 400 ) );
 		}
 
 		// Single message fetch by UID (detail mode).

@@ -50,6 +50,7 @@ namespace {
 	function do_action( string $hook, ...$args ): void {}
 
 	require_once __DIR__ . '/../inc/Core/OAuth/BaseAuthProvider.php';
+	require_once __DIR__ . '/../inc/Core/Email/MailboxEndpointPolicy.php';
 	require_once __DIR__ . '/../inc/Core/Steps/Fetch/Handlers/Email/EmailAuth.php';
 
 	use DataMachine\Abilities\PermissionHelper;

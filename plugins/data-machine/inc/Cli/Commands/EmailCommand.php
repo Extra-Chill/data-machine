@@ -195,7 +195,9 @@ class EmailCommand extends BaseCommand {
 	 * ---
 	 *
 	 * [--attachments=<paths>]
-	 * : Comma-separated file paths to attach.
+	 * : Comma-separated file paths to attach. Files named here may come from
+	 * any directory for this immediate send; queued and staged sends only read
+	 * the uploads and Data Machine files directories.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -228,7 +230,24 @@ class EmailCommand extends BaseCommand {
 			$input['attachments'] = array_map( 'trim', explode( ',', $assoc_args['attachments'] ) );
 		}
 
-		$result = $this->runAbility( 'send-email', $input );
+		// The operator named these files on the command line: allow their
+		// directories for this call only.
+		$operator_dirs = array();
+		foreach ( $input['attachments'] as $attachment ) {
+			$real = realpath( $attachment );
+			if ( false !== $real && is_file( $real ) ) {
+				$operator_dirs[] = dirname( $real );
+			}
+		}
+		$allow_operator_dirs = static function ( $directories ) use ( $operator_dirs ) {
+			return array_merge( (array) $directories, $operator_dirs );
+		};
+		add_filter( 'datamachine_email_attachment_allowed_directories', $allow_operator_dirs );
+		try {
+			$result = $this->runAbility( 'send-email', $input );
+		} finally {
+			remove_filter( 'datamachine_email_attachment_allowed_directories', $allow_operator_dirs );
+		}
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
