@@ -223,7 +223,7 @@ class ChatPersonResolver {
 				$candidates[ (string) $filename ] = array(
 					'layer'           => $layer,
 					'priority'        => (int) ( $meta['priority'] ?? 50 ),
-					'convention_path' => is_string( $meta['convention_path'] ?? null ) ? $meta['convention_path'] : '',
+					'convention_path' => null !== MemoryFileRegistry::convention_filepath( $meta ) && is_string( $meta['convention_path'] ?? null ) ? $meta['convention_path'] : '',
 				);
 			}
 		}

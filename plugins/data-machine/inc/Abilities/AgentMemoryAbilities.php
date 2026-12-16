@@ -341,7 +341,10 @@ class AgentMemoryAbilities {
 	public static function canAccessOwnUserMemory( $input = null ): bool {
 		$input    = is_array( $input ) ? $input : array();
 		$filename = isset( $input['file'] ) && is_string( $input['file'] ) && '' !== $input['file'] ? $input['file'] : 'MEMORY.md';
-		$layer    = AgentMemory::resolve_layer_for( $filename );
+		if ( ! AgentMemory::is_valid_filename( $filename ) ) {
+			return false;
+		}
+		$layer = AgentMemory::resolve_layer_for( $filename );
 
 		if ( ! in_array(
 			$layer,
@@ -427,7 +430,7 @@ class AgentMemoryAbilities {
 		$mode    = $input['mode'];
 
 		// Check editability for non-MEMORY.md files.
-		$filename = $input['file'] ?? 'MEMORY.md';
+		$filename = $scope->filename;
 		if ( 'MEMORY.md' !== $filename ) {
 			$editable = \DataMachine\Engine\AI\MemoryFileRegistry::is_editable( $filename );
 			if ( ! $editable ) {
@@ -500,7 +503,7 @@ class AgentMemoryAbilities {
 			);
 		}
 
-		$filename = $input['file'] ?? 'MEMORY.md';
+		$filename = $scope->filename;
 		if ( 'MEMORY.md' !== $filename && ! \DataMachine\Engine\AI\MemoryFileRegistry::is_editable( $filename ) ) {
 			return new \WP_Error(
 				'memory_file_read_only',
@@ -600,9 +603,15 @@ class AgentMemoryAbilities {
 		$user_id           = $requested_user_id;
 		$agent_id          = (int) ( $input['agent_id'] ?? 0 );
 		$filename          = $input['file'] ?? 'MEMORY.md';
-		$principal         = PermissionHelper::get_execution_principal();
-		$layer             = AgentMemory::resolve_layer_for( $filename );
-		$user_scoped       = in_array(
+		$filename          = is_string( $filename ) && '' !== $filename ? $filename : 'MEMORY.md';
+		$filename_error    = AgentMemory::filename_error( $filename );
+		if ( null !== $filename_error ) {
+			return new \WP_Error( 'invalid_memory_filename', $filename_error, array( 'status' => 400 ) );
+		}
+
+		$principal   = PermissionHelper::get_execution_principal();
+		$layer       = AgentMemory::resolve_layer_for( $filename );
+		$user_scoped = in_array(
 			$layer,
 			array(
 				\DataMachine\Engine\AI\MemoryFileRegistry::LAYER_USER,
