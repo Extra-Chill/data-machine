@@ -224,6 +224,39 @@ class DirectoryManager {
 	}
 
 	/**
+	 * Add protection files to the public repository root, once per request.
+	 *
+	 * The public root only ever holds downloaded media. A silent index.php
+	 * stops directory listing, and an Apache .htaccess (inherited by every
+	 * pipeline/flow files directory below it) refuses script and markup
+	 * extensions as defense in depth behind download type validation.
+	 */
+	public function protect_public_root(): void {
+		$root = $this->get_public_base_directory();
+		if ( isset( self::$protected_roots[ $root ] ) ) {
+			return;
+		}
+		self::$protected_roots[ $root ] = true;
+
+		if ( ! is_dir( $root ) && ! wp_mkdir_p( $root ) ) {
+			return;
+		}
+
+		self::write_index_file( $root );
+
+		$htaccess = $root . '/.htaccess';
+		if ( ! file_exists( $htaccess ) ) {
+			$rules = "# Data Machine public files. Static media only.\n"
+				. "<FilesMatch \"(?i)\\.(php[0-9]?|phtml|pht|phar|phps|s?html?|xhtml|svgz?|js|mjs|cgi|pl|py|sh|asp|aspx|jsp)$\">\n"
+				. "\t<IfModule mod_authz_core.c>\n\t\tRequire all denied\n\t</IfModule>\n"
+				. "\t<IfModule !mod_authz_core.c>\n\t\tOrder deny,allow\n\t\tDeny from all\n\t</IfModule>\n"
+				. "</FilesMatch>\n";
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Bootstrap protection file; WP_Filesystem may not be initialized.
+			file_put_contents( $htaccess, $rules );
+		}
+	}
+
+	/**
 	 * Write a silent index.php so the directory is never listed.
 	 *
 	 * @param string $directory Existing directory.

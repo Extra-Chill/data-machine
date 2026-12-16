@@ -113,18 +113,15 @@ class WordPressAPI extends FetchHandler {
 			// Download image if present in file_info.
 			if ( isset( $item['file_info'] ) && ! empty( $item['file_info']['url'] ) ) {
 				$image_url = $item['file_info']['url'];
-				$url_path  = wp_parse_url( $image_url, PHP_URL_PATH );
-				$extension = $url_path ? pathinfo( $url_path, PATHINFO_EXTENSION ) : 'jpg';
-				if ( empty( $extension ) ) {
-					$extension = 'jpg';
-				}
-				$filename = 'wp_api_image_' . time() . '_' . sanitize_file_name( basename( $url_path ? $url_path : 'image' ) ) . '.' . $extension;
+				$url_path  = (string) wp_parse_url( $image_url, PHP_URL_PATH );
+				$basename  = sanitize_file_name( basename( '' !== $url_path ? $url_path : 'image' ) );
+				// The downloader validates the content and supplies a media extension when none is present.
+				$filename = 'wp_api_image_' . time() . '_' . ( '' !== $basename ? $basename : 'image' );
 
 				$download_result = $context->downloadFile( $image_url, $filename );
 
 				if ( $download_result ) {
-					$file_check        = wp_check_filetype( $filename );
-					$mime_type         = $file_check['type'] ? $file_check['type'] : 'image/jpeg';
+					$mime_type         = ! empty( $download_result['mime_type'] ) ? $download_result['mime_type'] : 'image/jpeg';
 					$item['file_info'] = array(
 						'file_path' => $download_result['path'],
 						'mime_type' => $mime_type,
