@@ -35,10 +35,14 @@ trait FlowStepHelpers {
 	/**
 	 * Permission callback for abilities.
 	 *
+	 * Requires a management capability plus access to every flow, pipeline,
+	 * and agent referenced by the input.
+	 *
+	 * @param mixed $input Optional ability input.
 	 * @return bool True if user has permission.
 	 */
-	public function checkPermission(): bool {
-		return PermissionHelper::can_manage();
+	public function checkPermission( $input = null ): bool {
+		return PermissionHelper::can_manage_workflow_input( $input );
 	}
 
 	/**
