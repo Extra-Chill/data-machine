@@ -570,14 +570,24 @@ class AgentAuthorize {
 	 * @param array<string,array<string,mixed>> $presets Scope presets.
 	 */
 	private function get_default_scope_key( array $agent, string $redirect_uri, array $presets ): string {
-		$config  = $agent['agent_config'] ?? array();
-		$default = is_array( $config ) ? sanitize_key( (string) ( $config['default_scope'] ?? '' ) ) : '';
+		unset( $redirect_uri );
 
-		if ( '' !== $default && isset( $presets[ $default ] ) ) {
+		$config      = $agent['agent_config'] ?? array();
+		$default     = is_array( $config ) ? sanitize_key( (string) ( $config['default_scope'] ?? '' ) ) : '';
+		$user_id     = get_current_user_id();
+		$is_operator = $user_id > 0 && user_can( $user_id, 'manage_options' );
+
+		// Only administrators default to the full owner ceiling; everyone else
+		// starts from the narrowest preset and must opt into broader scopes.
+		if ( '' !== $default && isset( $presets[ $default ] ) && ( $is_operator || 'full_owner_ceiling' !== $default ) ) {
 			return $default;
 		}
 
-		return isset( $presets['full_owner_ceiling'] ) ? 'full_owner_ceiling' : (string) array_key_first( $presets );
+		if ( $is_operator && isset( $presets['full_owner_ceiling'] ) ) {
+			return 'full_owner_ceiling';
+		}
+
+		return isset( $presets['read_only'] ) ? 'read_only' : (string) array_key_first( $presets );
 	}
 
 	/**
