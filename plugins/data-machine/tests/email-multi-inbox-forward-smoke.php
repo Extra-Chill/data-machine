@@ -109,6 +109,8 @@ namespace {
 	function is_wp_error( mixed $value ): bool { return $value instanceof WP_Error; }
 	function wp_register_ability( string $name, array $definition ): void { $GLOBALS['registered_abilities'][ $name ] = $definition; }
 	function get_bloginfo( string $key ): string { return 'Fixture site'; }
+	function network_home_url(): string { return 'https://fixture.test'; }
+	function wp_parse_url( string $url, int $component = -1 ): mixed { return parse_url( $url, $component ); }
 	function wp_date( mixed $format ): string { return '2026-10-01'; }
 	function wp_mail( mixed ...$args ): bool { throw new RuntimeException( 'Named SMTP delivery must not fall back to site mail.' ); }
 	class WP_Error { public function __construct( public string $code, public string $message, public array $data = array() ) {} public function get_error_code(): string { return $this->code; } public function get_error_message(): string { return $this->message; } }
