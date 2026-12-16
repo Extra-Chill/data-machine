@@ -35,6 +35,7 @@ namespace DataMachine\Abilities {
 		public static function can_manage(): bool { return self::$user === 1 && self::$agent === 0; }
 		public static function acting_user_id(): int { return self::$user; }
 		public static function get_acting_agent_id(): int { return self::$agent; }
+		public static function is_system_context(): bool { return false; }
 	}
 	class AbilityRegistration {
 		public static function on_abilities_api_init( callable $callback ): void { $callback(); }
