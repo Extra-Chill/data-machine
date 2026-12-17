@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.242.1] - 2026-12-17
+
+### Fixed
+- auto-resolve single system_task step in flows update --handler-config
+
 ## [0.242.0] - 2026-12-16
 
 ### Added
