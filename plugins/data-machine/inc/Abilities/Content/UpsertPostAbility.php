@@ -993,6 +993,12 @@ class UpsertPostAbility {
 			'menu_order'     => (int) $post->menu_order,
 		);
 
+		// A trashed post's stored slug carries core's `__trashed` suffix. Let the
+		// write derive the slug again (as before) instead of keeping the suffix.
+		if ( 'trash' === $post->post_status || str_ends_with( (string) $post->post_name, '__trashed' ) ) {
+			unset( $carried['post_name'] );
+		}
+
 		foreach ( $carried as $field => $value ) {
 			if ( ! array_key_exists( $field, $post_data ) ) {
 				$post_data[ $field ] = $value;
