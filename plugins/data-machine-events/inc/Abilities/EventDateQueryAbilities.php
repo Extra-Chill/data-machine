@@ -1428,7 +1428,9 @@ class EventDateQueryAbilities {
 
 			// JOIN — only add once.
 			if ( strpos( $clauses['join'], $table ) === false ) {
-				$join_type        = $count_sql && $can_count_rows_directly ? 'STRAIGHT_JOIN' : 'INNER JOIN';
+				// The SQLite drop-in does not support MySQL's STRAIGHT_JOIN hint.
+				$use_join_hint    = $count_sql && $can_count_rows_directly && ! \DataMachine\Core\Database\BaseRepository::is_sqlite();
+				$join_type        = $use_join_hint ? 'STRAIGHT_JOIN' : 'INNER JOIN';
 				$clauses['join'] .= " {$join_type} {$table} AS ed ON {$wpdb->posts}.ID = ed.post_id";
 			}
 
