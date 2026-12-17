@@ -7,10 +7,14 @@
  * this endpoint captures the token and stores it securely.
  *
  * Flow (from this site's perspective — we are the RECEIVING side):
- * 1. Our agent initiates auth on a remote site (e.g., remote.example)
+ * 1. `wp datamachine external connect` records a single-use pending
+ *    authorization (state) for a remote site + agent and opens the remote
+ *    authorize URL with that state.
  * 2. Human approves on remote site
- * 3. Remote site redirects to: our-site.com/wp-json/datamachine/v1/agent/auth/callback?token=X&agent_slug=Y
- * 4. This handler stores the token and shows a success page
+ * 3. Remote site redirects to: our-site.com/wp-json/datamachine/v1/agent/auth/callback?token=X&agent_slug=Y&state=S
+ * 4. This handler accepts the token only for a matching, unexpired pending
+ *    state, consumes the state, and stores the token under the remote site
+ *    recorded at connect time.
  *
  * Storage: tokens are stored in a network option keyed by remote site + agent slug.
  * Format: datamachine_external_tokens = { "remote.example/content-agent": { token, agent_slug, agent_id, received_at } }
@@ -31,6 +35,21 @@ class AgentAuthCallback {
 	 * Option key for storing received external tokens.
 	 */
 	const OPTION_KEY = 'datamachine_external_tokens';
+
+	/**
+	 * Site transient prefix for pending authorizations.
+	 */
+	const STATE_TRANSIENT_PREFIX = 'datamachine_ext_auth_';
+
+	/**
+	 * Lifetime of a pending authorization, in seconds.
+	 */
+	const STATE_TTL = 900;
+
+	/**
+	 * Maximum accepted bearer token length.
+	 */
+	const MAX_TOKEN_LENGTH = 512;
 
 	/**
 	 * Register hooks.
@@ -67,6 +86,10 @@ class AgentAuthCallback {
 						'required' => false,
 						'type'     => 'string',
 					),
+					'state'      => array(
+						'required' => false,
+						'type'     => 'string',
+					),
 				),
 			)
 		);
@@ -79,29 +102,35 @@ class AgentAuthCallback {
 	 * @return void Renders HTML result page.
 	 */
 	public function handle_callback( \WP_REST_Request $request ) {
-		$error = sanitize_text_field( $request->get_param( 'error' ) );
+		$pending = self::consume_pending_state( (string) $request->get_param( 'state' ) );
+		$error   = sanitize_text_field( (string) $request->get_param( 'error' ) );
+
+		if ( null === $pending ) {
+			$this->render_result_page( false, 'This authorization request was not started from this site or has expired. Run <code>wp datamachine external connect</code> again.' );
+			exit;
+		}
 
 		if ( ! empty( $error ) ) {
 			$this->render_result_page( false, $this->get_error_message( $error ) );
 			exit;
 		}
 
-		$token      = sanitize_text_field( $request->get_param( 'token' ) );
-		$agent_slug = sanitize_text_field( $request->get_param( 'agent_slug' ) );
+		$token      = sanitize_text_field( (string) $request->get_param( 'token' ) );
+		$agent_slug = sanitize_text_field( (string) $request->get_param( 'agent_slug' ) );
 		$agent_id   = (int) $request->get_param( 'agent_id' );
 
-		if ( empty( $token ) ) {
-			$this->render_result_page( false, 'No token received in callback.' );
+		if ( ! self::is_valid_token( $token ) ) {
+			$this->render_result_page( false, 'No valid token received in callback.' );
 			exit;
 		}
 
-		if ( empty( $agent_slug ) ) {
-			$this->render_result_page( false, 'No agent_slug received in callback.' );
+		if ( '' === $agent_slug || $agent_slug !== $pending['agent_slug'] ) {
+			$this->render_result_page( false, 'The callback agent does not match the pending authorization.' );
 			exit;
 		}
 
-		// Detect the remote site from the Referer header or token prefix.
-		$remote_site = $this->detect_remote_site( $request );
+		// The remote site comes from the pending authorization, not request headers.
+		$remote_site = $pending['remote_site'];
 
 		// Store the token.
 		$storage_key = $this->store_token( $remote_site, $agent_slug, $token, $agent_id );
@@ -111,10 +140,11 @@ class AgentAuthCallback {
 			'info',
 			'External agent token received via callback',
 			array(
-				'remote_site' => $remote_site,
-				'agent_slug'  => $agent_slug,
-				'agent_id'    => $agent_id,
-				'storage_key' => $storage_key,
+				'remote_site'  => $remote_site,
+				'agent_slug'   => $agent_slug,
+				'agent_id'     => $agent_id,
+				'storage_key'  => $storage_key,
+				'initiated_by' => $pending['user_id'],
 			)
 		);
 
@@ -128,6 +158,85 @@ class AgentAuthCallback {
 			)
 		);
 		exit;
+	}
+
+	/**
+	 * Record a single-use pending authorization for a remote site + agent.
+	 *
+	 * @param string $remote_site Normalized remote site host.
+	 * @param string $agent_slug  Agent slug on the remote site.
+	 * @return string Opaque state value to send with the authorize request.
+	 */
+	public static function create_pending_state( string $remote_site, string $agent_slug ): string {
+		$state = bin2hex( random_bytes( 24 ) );
+
+		set_site_transient(
+			self::state_transient_key( $state ),
+			array(
+				'remote_site' => $remote_site,
+				'agent_slug'  => $agent_slug,
+				'user_id'     => get_current_user_id(),
+				'blog_id'     => get_current_blog_id(),
+				'expires'     => time() + self::STATE_TTL,
+			),
+			self::STATE_TTL
+		);
+
+		return $state;
+	}
+
+	/**
+	 * Look up and consume a pending authorization.
+	 *
+	 * @param string $state State value from the callback.
+	 * @return array|null Pending record, or null when absent, expired, or for another site.
+	 */
+	public static function consume_pending_state( string $state ): ?array {
+		if ( ! preg_match( '/^[a-f0-9]{48}$/', $state ) ) {
+			return null;
+		}
+
+		$key     = self::state_transient_key( $state );
+		$pending = get_site_transient( $key );
+		if ( ! is_array( $pending ) ) {
+			return null;
+		}
+
+		delete_site_transient( $key );
+
+		if ( (int) ( $pending['expires'] ?? 0 ) < time()
+			|| (int) ( $pending['blog_id'] ?? 0 ) !== get_current_blog_id()
+			|| '' === (string) ( $pending['remote_site'] ?? '' )
+			|| '' === (string) ( $pending['agent_slug'] ?? '' ) ) {
+			return null;
+		}
+
+		return array(
+			'remote_site' => (string) $pending['remote_site'],
+			'agent_slug'  => (string) $pending['agent_slug'],
+			'user_id'     => (int) ( $pending['user_id'] ?? 0 ),
+		);
+	}
+
+	/**
+	 * Whether a value looks like a Data Machine agent bearer token.
+	 *
+	 * @param string $token Candidate token.
+	 * @return bool
+	 */
+	public static function is_valid_token( string $token ): bool {
+		return strlen( $token ) <= self::MAX_TOKEN_LENGTH
+			&& (bool) preg_match( '/^datamachine_[A-Za-z0-9_%\-]+$/', $token );
+	}
+
+	/**
+	 * Transient key for a state value.
+	 *
+	 * @param string $state State value.
+	 * @return string
+	 */
+	private static function state_transient_key( string $state ): string {
+		return self::STATE_TRANSIENT_PREFIX . substr( hash( 'sha256', $state ), 0, 32 );
 	}
 
 	/**
@@ -157,34 +266,6 @@ class AgentAuthCallback {
 	}
 
 	/**
-	 * Detect the remote site from the request context.
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 * @return string Remote site domain.
-	 */
-	private function detect_remote_site( \WP_REST_Request $request ): string {
-		// Try Referer header first.
-		$referer = $request->get_header( 'referer' );
-		if ( ! empty( $referer ) ) {
-			$parsed = wp_parse_url( $referer );
-			if ( ! empty( $parsed['host'] ) ) {
-				return $parsed['host'];
-			}
-		}
-
-		// Fall back to Origin header.
-		$origin = $request->get_header( 'origin' );
-		if ( ! empty( $origin ) ) {
-			$parsed = wp_parse_url( $origin );
-			if ( ! empty( $parsed['host'] ) ) {
-				return $parsed['host'];
-			}
-		}
-
-		return 'unknown';
-	}
-
-	/**
 	 * Get human-readable error message.
 	 *
 	 * @param string $error Error code.
@@ -197,6 +278,7 @@ class AgentAuthCallback {
 			'agent_not_found'       => 'The requested agent was not found on the remote site.',
 			'token_creation_failed' => 'The remote site failed to create a token.',
 			'invalid_nonce'         => 'Security validation failed. Please try again.',
+			'invalid_scope'         => 'The requested token scope is not available on the remote site.',
 		);
 
 		return $messages[ $error ] ?? sprintf( 'Authorization failed: %s', esc_html( $error ) );

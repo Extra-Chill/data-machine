@@ -62,7 +62,7 @@ class Email extends PublishHandler {
 								'attachments' => array(
 									'type'        => 'array',
 									'items'       => array( 'type' => 'string' ),
-									'description' => 'Array of server file paths to attach to the email.',
+									'description' => 'Array of server file paths to attach to the email. Files must be inside the uploads or Data Machine files directories.',
 								),
 							),
 							'required'   => array( 'subject', 'body' ),

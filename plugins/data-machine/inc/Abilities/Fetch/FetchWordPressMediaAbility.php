@@ -249,7 +249,7 @@ class FetchWordPressMediaAbility {
 			$content_data = array();
 			if ( $include_parent_content && $post->post_parent > 0 ) {
 				$parent_post = get_post( $post->post_parent );
-				if ( $parent_post && 'publish' === $parent_post->post_status ) {
+				if ( $parent_post && 'publish' === $parent_post->post_status && ( $is_manager || $this->canReadParentContent( $parent_post ) ) ) {
 					$parent_title = ! empty( $parent_post->post_title ) ? $parent_post->post_title : 'Untitled';
 					$content_data = array(
 						'title'   => $parent_title,
@@ -258,9 +258,13 @@ class FetchWordPressMediaAbility {
 				}
 			}
 
-			$file_info = array(
-				'file_path'           => $file_path,
-				'file_name'           => basename( $file_path ),
+			// Absolute server paths are for operators (pipelines); others get the
+			// public attachment URL.
+			$exposed_path = $is_manager ? $file_path : '';
+			$file_info    = array(
+				'file_path'           => $exposed_path,
+				'file_url'            => (string) wp_get_attachment_url( (int) $post_id ),
+				'file_name'           => basename( (string) $file_path ),
 				'title'               => $title,
 				'alt_text'            => $alt_text,
 				'caption'             => $caption,
@@ -281,9 +285,9 @@ class FetchWordPressMediaAbility {
 				'source_url' => $source_url,
 			);
 			if ( strpos( $file_type, 'video/' ) === 0 ) {
-				$engine_data['video_file_path'] = $file_path;
+				$engine_data['video_file_path'] = $exposed_path;
 			} else {
-				$engine_data['image_file_path'] = $file_path;
+				$engine_data['image_file_path'] = $exposed_path;
 			}
 
 			$eligible_items[] = array(
@@ -300,7 +304,7 @@ class FetchWordPressMediaAbility {
 					'file_size'         => $file_size,
 					'site_name'         => $site_name,
 					'source_url'        => $source_url,
-					'image_file_path'   => strpos( $file_type, 'video/' ) !== 0 ? $file_path : '',
+					'image_file_path'   => strpos( $file_type, 'video/' ) !== 0 ? $exposed_path : '',
 					'_engine_data'      => $engine_data,
 				),
 				'file_info' => $file_info,
@@ -331,6 +335,23 @@ class FetchWordPressMediaAbility {
 			'data'    => array( 'items' => $eligible_items ),
 			'logs'    => $logs,
 		);
+	}
+
+	/**
+	 * Whether a non-operator may read a parent post's content.
+	 *
+	 * Public, unprotected posts are readable; password-protected posts and
+	 * posts in non-viewable post types need edit_post, matching what core
+	 * shows such users.
+	 *
+	 * @param \WP_Post $parent_post Parent post.
+	 * @return bool
+	 */
+	private function canReadParentContent( $parent_post ): bool {
+		if ( '' === (string) $parent_post->post_password && is_post_publicly_viewable( $parent_post ) ) {
+			return true;
+		}
+		return PermissionHelper::can_wp_capability( 'edit_post', (int) $parent_post->ID );
 	}
 
 	/**

@@ -35,7 +35,7 @@ Ability inputs are passed as `{ "input": { ... } }` in the run-request body. Err
 |---|---|---|---|
 | GET | `/agent/authorize` | Browser session | Show consent or redirect to login. |
 | POST | `/agent/authorize` | Browser session plus nonce | Approve or deny authorization. |
-| GET | `/agent/auth/callback` | Callback payload | Receive and store an external token. |
+| GET | `/agent/auth/callback` | Pending `state` | Receive and store an external token for an authorization started by `wp datamachine external connect`. |
 
 Stored external tokens are not exposed over REST. Inspect them with `wp datamachine external list` and `wp datamachine external show <key>`.
 
@@ -49,7 +49,7 @@ Stored external tokens are not exposed over REST. Inspect them with `wp datamach
 | `code_challenge` | `/agent/authorize` | string | Optional PKCE-style challenge. |
 | `code_challenge_method` | `/agent/authorize` | string | Optional challenge method. |
 | `state` | `/agent/authorize` | string | Optional opaque client state echoed through redirects. |
-| `token`, `agent_slug`, `agent_id`, `error` | `/agent/auth/callback` | mixed | Callback result fields from the remote authorizing site. |
+| `token`, `agent_slug`, `agent_id`, `error`, `state` | `/agent/auth/callback` | mixed | Callback result fields from the remote authorizing site. `state` must match a single-use pending authorization (15 minute lifetime) recorded by `external connect`; the token is stored under the remote site recorded there. |
 
 ## Response Shapes
 

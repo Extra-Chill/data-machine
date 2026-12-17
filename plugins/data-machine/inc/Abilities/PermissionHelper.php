@@ -164,6 +164,20 @@ class PermissionHelper {
 	}
 
 	/**
+	 * Whether the acting principal may change global settings or read secrets.
+	 *
+	 * Global settings, the system agent, providers, tool credentials, and
+	 * unmasked secrets require the dedicated settings capability
+	 * (datamachine_manage_settings, or manage_options); manage_flows and
+	 * manage_agents alone are not sufficient.
+	 *
+	 * @return bool
+	 */
+	public static function can_manage_settings(): bool {
+		return self::can( 'manage_settings' );
+	}
+
+	/**
 	 * Check object visibility before returning content from read-only abilities.
 	 *
 	 * Draft-like statuses are owner-scoped for non-operators, even editors.
@@ -247,17 +261,9 @@ class PermissionHelper {
 			return true;
 		}
 
-		// WP-CLI always allowed.
-		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			return true;
-		}
-
-		// Action Scheduler background processing context.
-		if ( doing_action( 'action_scheduler_run_queue' ) ) {
-			return true;
-		}
-
-		// Agent context: token-based authentication with capability ceiling.
+		// Agent context: evaluated first so an acting agent is always bounded
+		// by its owner's capabilities and token ceiling, including inside
+		// WP-CLI and Action Scheduler runs (pipeline AI steps).
 		if ( null !== self::$acting_agent_id ) {
 			return self::agent_can( $action );
 		}
@@ -268,6 +274,11 @@ class PermissionHelper {
 				return self::user_can( self::$authenticated_user_id, $action );
 			}
 
+			return true;
+		}
+
+		// Operator WP-CLI and Action Scheduler runs with no acting principal.
+		if ( self::is_trusted_runtime() ) {
 			return true;
 		}
 
@@ -285,13 +296,13 @@ class PermissionHelper {
 	 * assign_terms, ...) that the Data Machine action map cannot express. The
 	 * trusted-context rules mirror can():
 	 *
-	 * - WP-CLI and Action
-	 *   Scheduler queue runs are trusted.
-	 * - Agent token context checks the agent owner's capabilities, bounded by
+	 * - Agent context (bearer token or pipeline agent) checks the agent owner's capabilities, bounded by
 	 *   the token's capability ceiling: every primitive capability the meta
 	 *   capability maps to must be allowed by the ceiling.
 	 * - Pre-authenticated context checks the acting user; without an acting
 	 *   user (system context) it is trusted.
+	 * - WP-CLI and Action Scheduler queue runs with no acting principal are
+	 *   trusted (see is_trusted_runtime()).
 	 * - Otherwise the logged-in user must hold the capability.
 	 *
 	 * Unlike user_can() via can(), manage_options is NOT treated as a blanket
@@ -306,14 +317,6 @@ class PermissionHelper {
 		$capability = trim( $capability );
 		if ( '' === $capability ) {
 			return false;
-		}
-
-		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			return true;
-		}
-
-		if ( doing_action( 'action_scheduler_run_queue' ) ) {
-			return true;
 		}
 
 		if ( null !== self::$acting_agent_id ) {
@@ -331,6 +334,10 @@ class PermissionHelper {
 					&& user_can( self::$authenticated_user_id, $capability, ...$args );
 			}
 
+			return true;
+		}
+
+		if ( self::is_trusted_runtime() ) {
 			return true;
 		}
 
@@ -769,6 +776,81 @@ class PermissionHelper {
 	}
 
 	/**
+	 * Whether the current token scope names an ability explicitly.
+	 *
+	 * Category-level grants are not enough for this check: it is used for
+	 * abilities that must be opted into one by one (for example bundle import).
+	 * Outside an agent token context, or for a full-ceiling token, it returns true.
+	 *
+	 * @param string $ability_slug Ability slug.
+	 * @return bool
+	 */
+	public static function token_explicitly_allows_ability( string $ability_slug ): bool {
+		if ( null === self::$acting_agent_id || null === self::$agent_token_scope ) {
+			return true;
+		}
+
+		$scope = AgentTokens::normalize_capability_payload( self::$agent_token_scope )['stored_payload'];
+		if ( null === $scope ) {
+			return true;
+		}
+
+		if ( in_array( $ability_slug, (array) ( $scope['ability_deny'] ?? array() ), true ) ) {
+			return false;
+		}
+
+		return in_array( $ability_slug, (array) ( $scope['ability_allow'] ?? array() ), true );
+	}
+
+	/**
+	 * Whether the acting agent's owner holds a Data Machine action capability.
+	 *
+	 * Checks the owner's own WordPress capabilities (the agent ceiling). Only
+	 * meaningful in an agent context; returns false otherwise.
+	 *
+	 * @param string $action Action key.
+	 * @return bool
+	 */
+	public static function agent_owner_can( string $action ): bool {
+		if ( null === self::$acting_agent_id || self::$agent_owner_id <= 0 ) {
+			return false;
+		}
+
+		return self::user_can( self::$agent_owner_id, $action );
+	}
+
+	/**
+	 * Whether the current context may administer any agent.
+	 *
+	 * True for WP-CLI and Action Scheduler runs, system/pre-authenticated
+	 * contexts, and principals that can manage agents while acting as a site
+	 * administrator. Used where a caller may act on agents it neither owns nor
+	 * holds an admin grant for (cross-owner import upgrades, choosing an owner).
+	 *
+	 * @return bool
+	 */
+	public static function can_administer_agents(): bool {
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			return true;
+		}
+
+		if ( doing_action( 'action_scheduler_run_queue' ) ) {
+			return true;
+		}
+
+		if ( ! self::can( 'manage_agents' ) ) {
+			return false;
+		}
+
+		if ( null === self::$acting_agent_id && self::$authenticated_context ) {
+			return true;
+		}
+
+		$user_id = self::acting_user_id();
+		return $user_id > 0 && user_can( $user_id, 'manage_options' );
+	}
+
+	/**
 	 * Check if an agent can perform an action.
 	 *
 	 * Enforces the capability ceiling:
@@ -872,7 +954,260 @@ class PermissionHelper {
 	 * @return bool
 	 */
 	public static function has_privileged_resource_access( string $action = 'manage_flows' ): bool {
-		return self::can( $action ) && ( self::is_authenticated_context() || current_user_can( 'manage_options' ) );
+		return self::can( $action ) && ( self::is_authenticated_context() || self::is_trusted_runtime() || current_user_can( 'manage_options' ) );
+	}
+
+	/**
+	 * Whether this is an operator WP-CLI or Action Scheduler run with no acting principal.
+	 *
+	 * Trusted runtime contexts never apply while an acting agent (bearer token
+	 * or pipeline AI step) or an authenticated acting user is installed: those
+	 * principals are always evaluated against their own capabilities.
+	 *
+	 * @return bool
+	 */
+	public static function is_trusted_runtime(): bool {
+		if ( null !== self::$acting_agent_id ) {
+			return false;
+		}
+
+		if ( self::$authenticated_context && self::$authenticated_user_id > 0 ) {
+			return false;
+		}
+
+		$trusted = ( defined( 'WP_CLI' ) && WP_CLI ) || doing_action( 'action_scheduler_run_queue' );
+
+		/**
+		 * Filter whether a principal-less runtime context is trusted as an operator.
+		 *
+		 * @param bool $trusted Whether the context is WP-CLI or an Action Scheduler queue run.
+		 */
+		return (bool) apply_filters( 'datamachine_trusted_runtime_context', $trusted );
+	}
+
+	/**
+	 * Whether the acting scope may access a flow row.
+	 *
+	 * @param array|int $flow Flow row or flow ID. Missing flows return true so callers report not-found.
+	 * @return bool
+	 */
+	public static function can_access_flow( $flow ): bool {
+		if ( ! is_array( $flow ) ) {
+			$flow_id = (int) $flow;
+			if ( $flow_id <= 0 ) {
+				return true;
+			}
+			$flow = ( new \DataMachine\Core\Database\Flows\Flows() )->get_flow( $flow_id );
+			if ( ! is_array( $flow ) ) {
+				return true;
+			}
+		}
+
+		return self::can_access_owned_row( $flow );
+	}
+
+	/**
+	 * Whether the acting scope may access a pipeline row.
+	 *
+	 * @param array|int $pipeline Pipeline row or pipeline ID. Missing pipelines return true so callers report not-found.
+	 * @return bool
+	 */
+	public static function can_access_pipeline( $pipeline ): bool {
+		if ( ! is_array( $pipeline ) ) {
+			$pipeline_id = (int) $pipeline;
+			if ( $pipeline_id <= 0 ) {
+				return true;
+			}
+			$pipeline = ( new \DataMachine\Core\Database\Pipelines\Pipelines() )->get_pipeline( $pipeline_id );
+			if ( ! is_array( $pipeline ) ) {
+				return true;
+			}
+		}
+
+		return self::can_access_owned_row( $pipeline );
+	}
+
+	/**
+	 * Whether the acting scope may access a job row referenced by workflow input.
+	 *
+	 * @param int $job_id Job ID. Missing jobs return true so callers report not-found.
+	 * @return bool
+	 */
+	public static function can_access_job_id( int $job_id ): bool {
+		if ( $job_id <= 0 ) {
+			return true;
+		}
+
+		$job = ( new \DataMachine\Core\Database\Jobs\Jobs() )->get_job( $job_id );
+		return ! is_array( $job ) || self::can_access_owned_row( $job );
+	}
+
+	/**
+	 * Check ownership of a row carrying user_id / agent_id columns.
+	 *
+	 * @param array $row Flow, pipeline, or job row.
+	 * @return bool
+	 */
+	public static function can_access_owned_row( array $row ): bool {
+		$agent_id = isset( $row['agent_id'] ) && (int) $row['agent_id'] > 0 ? (int) $row['agent_id'] : null;
+		$user_id  = max( 0, (int) ( $row['user_id'] ?? 0 ) );
+
+		if ( null === $agent_id && 0 === $user_id ) {
+			return self::can_manage();
+		}
+
+		return self::owns_agent_resource( $agent_id, $user_id );
+	}
+
+	/**
+	 * Validate every flow, pipeline, job, and agent reference in workflow ability input.
+	 *
+	 * Shared permission gate for Flow, FlowStep, Pipeline, Queue, Webhook
+	 * trigger, memory-file, and Engine abilities. Recognised keys: flow_id,
+	 * source_flow_id, flow_ids, flow_step_id, pipeline_id, source_pipeline_id,
+	 * target_pipeline_id, pipeline_ids, pipeline_step_id, job_id, and the agent
+	 * target key agent_id. Nested `updates` / `steps` / `flow_configs` / `flows` / `pipelines`
+	 * entries are checked too, and cross-owner `global_scope` operations
+	 * require privileged resource access.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function can_access_workflow_input( $input ): bool {
+		if ( ! is_array( $input ) ) {
+			return true;
+		}
+
+		foreach ( array( 'flow_id', 'source_flow_id' ) as $key ) {
+			if ( isset( $input[ $key ] ) && is_scalar( $input[ $key ] ) && ! self::can_access_flow( (int) $input[ $key ] ) ) {
+				return false;
+			}
+		}
+
+		foreach ( array( 'pipeline_id', 'source_pipeline_id', 'target_pipeline_id' ) as $key ) {
+			if ( isset( $input[ $key ] ) && is_scalar( $input[ $key ] ) && ! self::can_access_pipeline( (int) $input[ $key ] ) ) {
+				return false;
+			}
+		}
+
+		foreach ( (array) ( $input['flow_ids'] ?? array() ) as $flow_id ) {
+			if ( is_scalar( $flow_id ) && ! self::can_access_flow( (int) $flow_id ) ) {
+				return false;
+			}
+		}
+
+		foreach ( (array) ( $input['pipeline_ids'] ?? array() ) as $pipeline_id ) {
+			if ( is_scalar( $pipeline_id ) && ! self::can_access_pipeline( (int) $pipeline_id ) ) {
+				return false;
+			}
+		}
+
+		if ( isset( $input['flow_step_id'] ) && is_string( $input['flow_step_id'] ) ) {
+			$position = strrpos( $input['flow_step_id'], '_' );
+			if ( false !== $position ) {
+				$flow_id = substr( $input['flow_step_id'], $position + 1 );
+				if ( ctype_digit( $flow_id ) && ! self::can_access_flow( (int) $flow_id ) ) {
+					return false;
+				}
+			}
+		}
+
+		if ( isset( $input['pipeline_step_id'] ) && is_string( $input['pipeline_step_id'] ) ) {
+			$position = strpos( $input['pipeline_step_id'], '_' );
+			if ( false !== $position ) {
+				$pipeline_id = substr( $input['pipeline_step_id'], 0, $position );
+				if ( ctype_digit( $pipeline_id ) && ! self::can_access_pipeline( (int) $pipeline_id ) ) {
+					return false;
+				}
+			}
+		}
+
+		if ( isset( $input['job_id'] ) && is_scalar( $input['job_id'] ) && ! self::can_access_job_id( (int) $input['job_id'] ) ) {
+			return false;
+		}
+
+		if ( isset( $input['agent_id'] ) && is_scalar( $input['agent_id'] ) && (int) $input['agent_id'] > 0
+			&& ! self::can_access_agent( (int) $input['agent_id'] ) ) {
+			return false;
+		}
+
+		if ( ! empty( $input['global_scope'] ) && ! self::has_privileged_resource_access( 'manage_flows' ) ) {
+			return false;
+		}
+
+		foreach ( array( 'updates', 'steps', 'flow_configs', 'flows', 'pipelines' ) as $key ) {
+			foreach ( (array) ( $input[ $key ] ?? array() ) as $entry ) {
+				if ( is_array( $entry ) && ! self::can_access_workflow_input( $entry ) ) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Scope list filters to rows the acting principal may access.
+	 *
+	 * Privileged operators keep the caller-supplied filters. Other callers keep
+	 * an explicit agent_id (validated by can_access_workflow_input()) and are
+	 * otherwise restricted to rows they own.
+	 *
+	 * @param int|null $user_id  Requested user filter.
+	 * @param int|null $agent_id Requested agent filter.
+	 * @param string   $action   Action key for the privileged check.
+	 * @return array{0: int|null, 1: int|null} Scoped [user_id, agent_id].
+	 */
+	public static function scope_owner_filters( ?int $user_id, ?int $agent_id, string $action = 'manage_flows' ): array {
+		if ( self::has_privileged_resource_access( $action ) ) {
+			return array( $user_id, $agent_id );
+		}
+
+		if ( null !== $agent_id && $agent_id > 0 && self::can_access_agent( $agent_id ) ) {
+			return array( null, $agent_id );
+		}
+
+		return array( self::acting_user_id(), null );
+	}
+
+	/**
+	 * Agent IDs the acting user owns or holds an access grant for.
+	 *
+	 * @return int[]
+	 */
+	public static function accessible_agent_ids(): array {
+		$user_id = self::acting_user_id();
+		if ( $user_id <= 0 ) {
+			return array();
+		}
+
+		$owned = array_map(
+			static fn( $agent ) => (int) ( $agent['agent_id'] ?? 0 ),
+			( new \DataMachine\Core\Database\Agents\Agents() )->get_all_by_owner_id( $user_id )
+		);
+
+		$granted = ( new \DataMachine\Core\Database\Agents\AgentAccess() )->get_agent_ids_for_user( $user_id );
+
+		return array_values( array_unique( array_filter( array_merge( $owned, array_map( 'intval', $granted ) ) ) ) );
+	}
+
+	/**
+	 * Whether the acting principal may read logs for every agent.
+	 *
+	 * @return bool
+	 */
+	public static function can_view_all_logs(): bool {
+		return self::has_privileged_resource_access( 'view_logs' );
+	}
+
+	/**
+	 * Workflow ability permission gate: management capability plus row access.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function can_manage_workflow_input( $input = null ): bool {
+		return self::can_manage() && self::can_access_workflow_input( $input );
 	}
 
 	/**
@@ -982,8 +1317,8 @@ class PermissionHelper {
 	 * @return bool True if the acting user can access this agent.
 	 */
 	public static function can_access_agent( int $agent_id, string $minimum_role = 'viewer' ): bool {
-		// Admins can access any agent.
-		if ( self::can( 'manage_agents' ) && ( self::is_authenticated_context() || current_user_can( 'manage_options' ) ) ) {
+		// Admins and principal-less operator runtimes can access any agent.
+		if ( self::is_trusted_runtime() || ( self::can( 'manage_agents' ) && ( self::is_authenticated_context() || current_user_can( 'manage_options' ) ) ) ) {
 			return true;
 		}
 

@@ -246,6 +246,7 @@ class AgentAuthorize {
 		$action       = sanitize_text_field( $request->get_param( 'action' ) );
 		$scope_key    = sanitize_key( (string) $request->get_param( 'scope_preset' ) );
 		$nonce        = $request->get_param( '_authorize_nonce' );
+		$state        = substr( sanitize_text_field( (string) $request->get_param( 'state' ) ), 0, 128 );
 
 		// Look up agent for redirect URI validation.
 		$agents_repo   = new Agents();
@@ -260,19 +261,19 @@ class AgentAuthorize {
 
 		// Must be logged in.
 		if ( ! is_user_logged_in() ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'not_authenticated', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'not_authenticated' ), $redirect_uri, $state ) );
 			exit;
 		}
 
 		// Verify nonce.
 		if ( ! wp_verify_nonce( $nonce, self::NONCE_ACTION ) ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'invalid_nonce', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'invalid_nonce' ), $redirect_uri, $state ) );
 			exit;
 		}
 
 		// Handle deny.
 		if ( 'deny' === $action ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'access_denied', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'access_denied' ), $redirect_uri, $state ) );
 			exit;
 		}
 
@@ -281,14 +282,14 @@ class AgentAuthorize {
 		$agent       = $agents_repo->get_by_slug( $agent_slug );
 
 		if ( ! $agent ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'agent_not_found', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'agent_not_found' ), $redirect_uri, $state ) );
 			exit;
 		}
 
 		// Verify access.
 		$user_id = get_current_user_id();
 		if ( ! $this->user_can_authorize( $user_id, $agent ) ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'access_denied', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'access_denied' ), $redirect_uri, $state ) );
 			exit;
 		}
 
@@ -298,7 +299,7 @@ class AgentAuthorize {
 		}
 
 		if ( ! isset( $scope_presets[ $scope_key ] ) ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'invalid_scope', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'invalid_scope' ), $redirect_uri, $state ) );
 			exit;
 		}
 
@@ -317,7 +318,7 @@ class AgentAuthorize {
 		);
 
 		if ( ! $result ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'token_creation_failed', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'token_creation_failed' ), $redirect_uri, $state ) );
 			exit;
 		}
 
@@ -336,17 +337,34 @@ class AgentAuthorize {
 		);
 
 		// Redirect with token.
-		$callback_url = add_query_arg(
+		$callback_url = $this->callback_url(
 			array(
 				'token'      => $result['raw_token'],
 				'agent_slug' => $agent['agent_slug'],
 				'agent_id'   => (int) $agent['agent_id'],
 			),
-			$redirect_uri
+			$redirect_uri,
+			$state
 		);
 
 		$this->redirect_to_allowed_external_uri( $callback_url );
 		exit;
+	}
+
+	/**
+	 * Build a callback URL, echoing the client's state value when present.
+	 *
+	 * @param array  $args         Callback query args.
+	 * @param string $redirect_uri Validated redirect URI.
+	 * @param string $state        Client-supplied state ('' when absent).
+	 * @return string
+	 */
+	private function callback_url( array $args, string $redirect_uri, string $state ): string {
+		if ( '' !== $state ) {
+			$args['state'] = $state;
+		}
+
+		return add_query_arg( array_map( 'rawurlencode', array_map( 'strval', $args ) ), $redirect_uri );
 	}
 
 	/**
@@ -570,14 +588,24 @@ class AgentAuthorize {
 	 * @param array<string,array<string,mixed>> $presets Scope presets.
 	 */
 	private function get_default_scope_key( array $agent, string $redirect_uri, array $presets ): string {
-		$config  = $agent['agent_config'] ?? array();
-		$default = is_array( $config ) ? sanitize_key( (string) ( $config['default_scope'] ?? '' ) ) : '';
+		unset( $redirect_uri );
 
-		if ( '' !== $default && isset( $presets[ $default ] ) ) {
+		$config      = $agent['agent_config'] ?? array();
+		$default     = is_array( $config ) ? sanitize_key( (string) ( $config['default_scope'] ?? '' ) ) : '';
+		$user_id     = get_current_user_id();
+		$is_operator = $user_id > 0 && user_can( $user_id, 'manage_options' );
+
+		// Only administrators default to the full owner ceiling; everyone else
+		// starts from the narrowest preset and must opt into broader scopes.
+		if ( '' !== $default && isset( $presets[ $default ] ) && ( $is_operator || 'full_owner_ceiling' !== $default ) ) {
 			return $default;
 		}
 
-		return isset( $presets['full_owner_ceiling'] ) ? 'full_owner_ceiling' : (string) array_key_first( $presets );
+		if ( $is_operator && isset( $presets['full_owner_ceiling'] ) ) {
+			return 'full_owner_ceiling';
+		}
+
+		return isset( $presets['read_only'] ) ? 'read_only' : (string) array_key_first( $presets );
 	}
 
 	/**

@@ -164,7 +164,7 @@ class AgentFileAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeWriteAgentFile' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'checkWritePermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -201,7 +201,7 @@ class AgentFileAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeDeleteAgentFile' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'checkWritePermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -250,7 +250,7 @@ class AgentFileAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeUploadAgentFile' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'checkWritePermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -261,10 +261,72 @@ class AgentFileAbilities {
 	// =========================================================================
 
 	/**
+	 * Read permission: management capability plus viewer access to the target agent and user.
+	 *
+	 * @param mixed $input Optional ability input.
 	 * @return bool
 	 */
-	public function checkPermission(): bool {
-		return PermissionHelper::can_manage();
+	public function checkPermission( $input = null ): bool {
+		return $this->canAccessTarget( $input, 'viewer' );
+	}
+
+	/**
+	 * Write permission: management capability plus operator access to the target agent and user.
+	 *
+	 * @param mixed $input Optional ability input.
+	 * @return bool
+	 */
+	public function checkWritePermission( $input = null ): bool {
+		return $this->canAccessTarget( $input, 'operator' );
+	}
+
+	/**
+	 * Check access to the agent and user whose memory files are addressed.
+	 *
+	 * A user other than the acting user requires privileged agent management
+	 * (the same rule can_access_agent() applies to non-owned agents).
+	 *
+	 * @param mixed  $input        Ability input.
+	 * @param string $minimum_role Minimum agent access role.
+	 * @return bool
+	 */
+	private function canAccessTarget( $input, string $minimum_role ): bool {
+		if ( ! PermissionHelper::can_manage() ) {
+			return false;
+		}
+
+		$input    = is_array( $input ) ? $input : array();
+		$agent_id = (int) ( $input['agent_id'] ?? 0 );
+		if ( $agent_id > 0 && ! PermissionHelper::can_access_agent( $agent_id, $minimum_role ) ) {
+			return false;
+		}
+
+		if ( PermissionHelper::has_privileged_resource_access( 'manage_agents' ) ) {
+			return true;
+		}
+
+		return $this->resolveUserId( $input ) === PermissionHelper::acting_user_id();
+	}
+
+	/**
+	 * Resolve the user whose memory layer is addressed.
+	 *
+	 * Without an explicit user_id, non-privileged callers address their own
+	 * layer; privileged operators keep the default-agent-user fallback.
+	 *
+	 * @param array $input Ability input.
+	 * @return int
+	 */
+	private function resolveUserId( array $input ): int {
+		$requested = (int) ( $input['user_id'] ?? 0 );
+		if ( $requested <= 0 && ! PermissionHelper::has_privileged_resource_access( 'manage_agents' ) ) {
+			$acting = PermissionHelper::acting_user_id();
+			if ( $acting > 0 ) {
+				return $acting;
+			}
+		}
+
+		return ( new DirectoryManager() )->get_effective_user_id( $requested );
 	}
 
 	// =========================================================================
@@ -280,8 +342,7 @@ class AgentFileAbilities {
 	public function executeListAgentFiles( array $input ): array {
 		DirectoryManager::ensure_agent_files();
 
-		$dm       = new DirectoryManager();
-		$user_id  = $dm->get_effective_user_id( (int) ( $input['user_id'] ?? 0 ) );
+		$user_id  = $this->resolveUserId( $input );
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 
 		$files = array();
@@ -389,8 +450,7 @@ class AgentFileAbilities {
 		DirectoryManager::ensure_agent_files();
 
 		$filename = sanitize_file_name( $input['filename'] ?? '' );
-		$dm       = new DirectoryManager();
-		$user_id  = $dm->get_effective_user_id( (int) ( $input['user_id'] ?? 0 ) );
+		$user_id  = $this->resolveUserId( $input );
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 
 		$located = $this->locateMemory( $filename, $user_id, $agent_id );
@@ -437,6 +497,11 @@ class AgentFileAbilities {
 		$filename = sanitize_file_name( $input['filename'] ?? '' );
 		$content  = $input['content'] ?? '';
 
+		$invalid = $this->invalidFilenameError( $filename );
+		if ( null !== $invalid ) {
+			return $invalid;
+		}
+
 		// Editability gate: check before any write.
 		$user_id_for_edit = (int) ( $input['user_id'] ?? 0 );
 		if ( $user_id_for_edit <= 0 ) {
@@ -482,8 +547,7 @@ class AgentFileAbilities {
 		$registry_layer = MemoryFileRegistry::get_layer( $filename );
 		$target_layer   = $explicit_layer ?? $registry_layer ?? MemoryFileRegistry::LAYER_AGENT;
 
-		$dm       = new DirectoryManager();
-		$user_id  = $dm->get_effective_user_id( (int) ( $input['user_id'] ?? 0 ) );
+		$user_id  = $this->resolveUserId( $input );
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 
 		$memory = new AgentMemory( $user_id, $agent_id, $filename, $target_layer );
@@ -537,8 +601,7 @@ class AgentFileAbilities {
 			);
 		}
 
-		$dm       = new DirectoryManager();
-		$user_id  = $dm->get_effective_user_id( (int) ( $input['user_id'] ?? 0 ) );
+		$user_id  = $this->resolveUserId( $input );
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 		$located  = $this->locateMemory( $filename, $user_id, $agent_id );
 
@@ -603,11 +666,19 @@ class AgentFileAbilities {
 			return new \WP_Error( 'agent_file_upload_missing', 'No file data provided', array( 'status' => 400 ) );
 		}
 
-		$dm           = new DirectoryManager();
-		$user_id      = $dm->get_effective_user_id( (int) ( $input['user_id'] ?? 0 ) );
+		$user_id      = $this->resolveUserId( $input );
 		$agent_id     = (int) ( $input['agent_id'] ?? 0 );
 		$target_layer = $input['layer'] ?? MemoryFileRegistry::LAYER_AGENT;
 		$filename     = sanitize_file_name( (string) $file['name'] );
+
+		$invalid = $this->invalidFilenameError( $filename );
+		if ( null !== $invalid ) {
+			return $invalid;
+		}
+
+		if ( ! $this->isAllowedUploadSource( (string) $file['tmp_name'] ) ) {
+			return new \WP_Error( 'agent_file_upload_invalid_source', 'Uploaded file source is not an uploaded temporary file.', array( 'status' => 400 ) );
+		}
 
 		// Read tmp content via the WP filesystem helper. The uploaded
 		// tmp_name lives on the local FS (PHP's upload mechanism); we then
@@ -654,6 +725,49 @@ class AgentFileAbilities {
 	// =========================================================================
 	// Helpers
 	// =========================================================================
+
+	/**
+	 * Reject filenames that are not valid memory filenames.
+	 *
+	 * @param string $filename Sanitized filename.
+	 * @return \WP_Error|null
+	 */
+	private function invalidFilenameError( string $filename ): ?\WP_Error {
+		$error = AgentMemory::filename_error( $filename );
+		if ( null === $error ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'agent_file_invalid_filename',
+			$error,
+			array(
+				'status'   => 400,
+				'filename' => $filename,
+			)
+		);
+	}
+
+	/**
+	 * Whether an upload's tmp_name may be read.
+	 *
+	 * Only files received through PHP's upload mechanism qualify by default.
+	 *
+	 * @param string $tmp_name Path from the upload array.
+	 * @return bool
+	 */
+	private function isAllowedUploadSource( string $tmp_name ): bool {
+		$allowed = '' !== $tmp_name && is_uploaded_file( $tmp_name );
+
+		/**
+		 * Filter whether an agent file upload may read its source path.
+		 *
+		 * @since next
+		 * @param bool   $allowed  Whether the path is a PHP upload.
+		 * @param string $tmp_name Path from the upload array.
+		 */
+		return (bool) apply_filters( 'datamachine_agent_file_upload_source_allowed', $allowed, $tmp_name );
+	}
 
 	/**
 	 * Locate a filename across layers and return the AgentMemory facade

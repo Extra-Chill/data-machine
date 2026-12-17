@@ -56,6 +56,7 @@ namespace DataMachine\Core {
 }
 
 namespace {
+	require dirname( __DIR__ ) . '/inc/Core/Http/PublicAddressGuard.php';
 	require dirname( __DIR__ ) . '/inc/Abilities/WebFetchAbilities.php';
 
 	use DataMachine\Abilities\WebFetchAbilities as W;
@@ -79,6 +80,12 @@ namespace {
 		'cgnat.example'    => array( '100.64.1.1' ),
 		'v6local.example'  => array( 'fd00::1' ),
 		'mapped.example'   => array( '::ffff:127.0.0.1' ),
+		'nat64.example'    => array( '64:ff9b::a9fe:a9fe' ),
+		'sixto4.example'   => array( '2002:a9fe:a9fe::1' ),
+		'compat.example'   => array( '::7f00:1' ),
+		'sitelocal.example' => array( 'fec0::1' ),
+		'bench.example'    => array( '198.18.0.1' ),
+		'mcast.example'    => array( '224.0.0.1' ),
 		'redirect.example' => array( '93.184.216.34' ),
 	);
 	W::$resolver = static function ( $host ) use ( $dns ) {
@@ -138,6 +145,7 @@ namespace {
 	$text = (string) ( $r['content'] ?? '' );
 	wf_check( false !== strpos( $text, 'Gavin Hamilton live' ) && false === strpos( $text, 'evil' ) && false === strpos( $text, 'menu' ), 'readable text without script or nav' );
 	wf_check( W::MAX_RESPONSE_BYTES === ( $requests[0][1]['limit_response_size'] ?? 0 ), 'response size is capped' );
+	wf_check( array( '93.184.216.34' ) === ( $requests[0][1]['pinned_ips'] ?? null ), 'request is pinned to the validated address' );
 
 	/* Blocked targets never reach HTTP. */
 	$requests = array();
@@ -159,6 +167,14 @@ namespace {
 		'https://v6local.example/'          => 'web_fetch_blocked_host',
 		'https://mapped.example/'           => 'web_fetch_blocked_host',
 		'https://rebind.example/'           => 'web_fetch_blocked_host',
+		'https://nat64.example/'            => 'web_fetch_blocked_host',
+		'https://sixto4.example/'           => 'web_fetch_blocked_host',
+		'https://compat.example/'           => 'web_fetch_blocked_host',
+		'https://sitelocal.example/'        => 'web_fetch_blocked_host',
+		'https://bench.example/'            => 'web_fetch_blocked_host',
+		'https://mcast.example/'            => 'web_fetch_blocked_host',
+		'http://intranet/'                  => 'web_fetch_blocked_host',
+		'http://[64:ff9b::7f00:1]/'         => 'web_fetch_blocked_host',
 		'https://nowhere.example/'          => 'web_fetch_unresolvable',
 	) as $url => $expected ) {
 		wf_check( $expected === wf_code( W::fetch( $url ) ), "{$url} => {$expected}" );
@@ -191,6 +207,12 @@ namespace {
 	/* IP classifier. */
 	wf_check( W::is_public_ip( '8.8.8.8' ) && W::is_public_ip( '2606:4700::1111' ), 'public IPs allowed' );
 	wf_check( ! W::is_public_ip( 'not-an-ip' ) && ! W::is_public_ip( '0.0.0.0' ) && ! W::is_public_ip( 'fe80::1' ), 'invalid/unspecified/link-local refused' );
+	foreach ( array( '64:ff9b::a9fe:a9fe', '64:ff9b::7f00:1', '::7f00:1', '::a9fe:a9fe', '::ffff:8.8.8.8', '2002:a9fe:a9fe::1', '2002:7f00:1::', 'fec0::1', '2001::1', '2001:db8::1', 'ff02::1', '198.18.0.1', '198.19.255.255', '224.0.0.1', '239.255.255.250', '240.0.0.1', '255.255.255.255', '192.0.0.8', '100.64.0.1', '169.254.169.254' ) as $ip ) {
+		wf_check( ! W::is_public_ip( $ip ), "{$ip} refused" );
+	}
+	foreach ( array( '64:ff9b::808:808', '2002:808:808::1', '1.1.1.1', '198.20.0.1', '2a00:1450:4001::200e' ) as $ip ) {
+		wf_check( W::is_public_ip( $ip ), "{$ip} allowed" );
+	}
 
 	/* The web_fetch tool delegates to the ability implementation. */
 	$tool = (string) file_get_contents( dirname( __DIR__ ) . '/inc/Engine/AI/Tools/Global/WebFetch.php' );

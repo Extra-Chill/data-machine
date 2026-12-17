@@ -12,7 +12,9 @@
 namespace DataMachine\Engine\AI\Tools;
 
 use AgentsAPI\AI\Tools\WP_Agent_Action_Policy;
+use AgentsAPI\AI\Tools\WP_Agent_Tool_Declaration;
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Execution_Core;
+use AgentsAPI\AI\Tools\WP_Agent_Tool_Parameters;
 use AgentsAPI\Core\Workspace\WP_Agent_Workspace_Scope;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Jobs\Jobs;
@@ -28,6 +30,19 @@ defined( 'ABSPATH' ) || exit;
 
 class ToolExecutor {
 
+	/**
+	 * Run identifiers owned by the host runtime.
+	 *
+	 * When a tool binds one of these from context, the bound value is
+	 * authoritative: a model-supplied argument with the same name never
+	 * replaces it.
+	 */
+	private const HOST_BOUND_PARAMETERS = array( 'job_id', 'flow_step_id', 'flow_id', 'pipeline_id', 'pipeline_step_id', 'step_id' );
+
+	/**
+	 * Runtime-only handler inputs that never come from model arguments.
+	 */
+	private const HOST_ONLY_PARAMETERS = array( 'engine', 'engine_data' );
 
 	/**
 	 * Execute tool with parameter preparation and comprehensive error handling.
@@ -89,6 +104,8 @@ class ToolExecutor {
 		$tool_context                   = array_merge( $client_context, $payload );
 		$tool_context['client_context'] = $client_context;
 		$tool_context['caller_context'] = $caller_context;
+		$available_tools                  = self::withAuthoritativeHostBindings( $tool_name, $available_tools );
+		$tool_parameters                  = self::withoutUndeclaredHostParameters( $tool_name, $tool_parameters, $available_tools );
 		$prepared                         = $core->prepareWP_Agent_Tool_Call( $tool_name, $tool_parameters, $available_tools, $tool_context );
 		if ( empty( $prepared['ready'] ) ) {
 			unset( $prepared['ready'] );
@@ -439,6 +456,119 @@ class ToolExecutor {
 			'automatic_replay_blocked' => true,
 			'error'                  => $message,
 		);
+	}
+
+	/**
+	 * Run identifiers treated as host-owned for a tool.
+	 *
+	 * @param string $tool_name Canonical tool name.
+	 * @return string[]
+	 */
+	private static function hostBoundParameters( string $tool_name ): array {
+		if ( ! function_exists( 'apply_filters' ) ) {
+			return self::HOST_BOUND_PARAMETERS;
+		}
+
+		/**
+		 * Filter the run identifiers owned by the host runtime.
+		 *
+		 * Context bindings for these names are authoritative, and model
+		 * arguments with these names are dropped unless the tool schema
+		 * declares them.
+		 *
+		 * @param string[] $parameters Parameter names.
+		 * @param string   $tool_name  Canonical tool name.
+		 */
+		$host_bound = (array) apply_filters( 'datamachine_host_bound_tool_parameters', self::HOST_BOUND_PARAMETERS, $tool_name );
+
+		return array_values( array_filter( $host_bound, 'is_string' ) );
+	}
+
+	/**
+	 * Make context bindings for host-owned run identifiers authoritative.
+	 *
+	 * Legacy `client_context_bindings` are non-authoritative in Agents API:
+	 * model arguments with the same name win. For run identifiers such as
+	 * job_id the bound context value is the only valid source, so each such
+	 * binding is re-declared as an authoritative `parameter_binding` with the
+	 * same source and path. When the context lacks the value the parameter is
+	 * left unset rather than taken from the model.
+	 *
+	 * @param string $tool_name       Tool name as called by the provider.
+	 * @param array  $available_tools Available tool declarations.
+	 * @return array Tool declarations with authoritative host bindings.
+	 */
+	public static function withAuthoritativeHostBindings( string $tool_name, array $available_tools ): array {
+		$canonical = WP_Agent_Tool_Declaration::canonicalNameForProviderToolName( $tool_name, $available_tools );
+		$tool_def  = $available_tools[ $canonical ] ?? null;
+		if ( ! is_array( $tool_def ) ) {
+			return $available_tools;
+		}
+
+		try {
+			$bindings = WP_Agent_Tool_Parameters::normalizeParameterBindings( $tool_def );
+		} catch ( \InvalidArgumentException $error ) {
+			unset( $error );
+			return $available_tools;
+		}
+
+		$host_bound = self::hostBoundParameters( $canonical );
+
+		$parameter_bindings = is_array( $tool_def['parameter_bindings'] ?? null ) ? $tool_def['parameter_bindings'] : array();
+		$changed            = false;
+		foreach ( $bindings as $parameter_name => $binding ) {
+			if ( ! in_array( $parameter_name, $host_bound, true ) || ! empty( $binding['authoritative'] ) ) {
+				continue;
+			}
+
+			$parameter_bindings[ $parameter_name ] = array_merge( $binding, array( 'authoritative' => true ) );
+			$changed                               = true;
+		}
+
+		if ( ! $changed ) {
+			return $available_tools;
+		}
+
+		$tool_def['parameter_bindings'] = $parameter_bindings;
+		$available_tools[ $canonical ]  = $tool_def;
+
+		return $available_tools;
+	}
+
+	/**
+	 * Drop model arguments that name host-owned run inputs the tool does not accept.
+	 *
+	 * Handlers read run identifiers (job_id, flow_step_id, ...) and engine
+	 * snapshots from their parameter array. A tool that declares such a
+	 * parameter in its schema keeps receiving it from the model; for every
+	 * other tool these keys are runtime-only and a model-supplied value is
+	 * discarded before parameters are built. Bound identifiers are restored
+	 * from context by the authoritative binding.
+	 *
+	 * @param string $tool_name       Tool name as called by the provider.
+	 * @param array  $tool_parameters Model-supplied arguments.
+	 * @param array  $available_tools Available tool declarations.
+	 * @return array Arguments without undeclared host-owned keys.
+	 */
+	public static function withoutUndeclaredHostParameters( string $tool_name, array $tool_parameters, array $available_tools ): array {
+		$canonical = WP_Agent_Tool_Declaration::canonicalNameForProviderToolName( $tool_name, $available_tools );
+		$tool_def  = is_array( $available_tools[ $canonical ] ?? null ) ? $available_tools[ $canonical ] : array();
+		$schema    = is_array( $tool_def['parameters'] ?? null ) ? $tool_def['parameters'] : array();
+		$declared  = is_array( $schema['properties'] ?? null ) ? $schema['properties'] : $schema;
+
+		$host_bound = self::hostBoundParameters( $canonical );
+
+		foreach ( array_merge( $host_bound, self::HOST_ONLY_PARAMETERS ) as $key ) {
+			if ( ! array_key_exists( $key, $tool_parameters ) ) {
+				continue;
+			}
+			if ( ! in_array( $key, self::HOST_ONLY_PARAMETERS, true ) && array_key_exists( $key, $declared ) ) {
+				continue;
+			}
+			unset( $tool_parameters[ $key ] );
+		}
+
+		return $tool_parameters;
 	}
 
 	/**

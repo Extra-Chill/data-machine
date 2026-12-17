@@ -342,6 +342,7 @@ namespace DataMachine\Engine\AI\Actions {
 
 namespace DataMachine\Engine\AI {
 	class ComposableFileGenerator extends \DataMachineTestRepository {}
+	class WpAiClientProviderAdmin extends \DataMachineTestRepository {}
 }
 
 namespace DataMachine\Core\FilesRepository {

@@ -59,7 +59,7 @@ class ComposableFileInvalidation {
 
 		if ( is_multisite() ) {
 			foreach ( MemoryFileRegistry::get_composable() as $filename => $meta ) {
-				if ( ! empty( $meta['convention_path'] ) && ! MultisiteSectionAggregator::has_current_snapshot( $filename ) ) {
+				if ( null !== MemoryFileRegistry::convention_filepath( $meta ) && ! MultisiteSectionAggregator::has_current_snapshot( $filename ) ) {
 					// Run after the complete site-local plugin set has registered its
 					// sections. Incomplete network aggregation leaves the root untouched.
 					add_action( 'shutdown', $callback );
