@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.4] - 2026-12-17
+
+### Changed
+- Harden core plugin permissions, file handling, and agent authentication
+
 ## [0.114.3] - 2026-12-15
 
 ### Fixed
