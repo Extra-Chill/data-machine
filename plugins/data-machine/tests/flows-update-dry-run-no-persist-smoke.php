@@ -96,6 +96,23 @@ $GLOBALS['__smoke_stored_flow'] = array(
 	),
 );
 
+// Stub the flow_config lookup used when --step is omitted.
+if ( ! defined( 'ARRAY_A' ) ) {
+	define( 'ARRAY_A', 'ARRAY_A' );
+}
+
+$GLOBALS['wpdb'] = new class() {
+	public string $prefix = 'wp_';
+
+	public function prepare( string $query, int $flow_id ): string {
+		return sprintf( $query, $flow_id );
+	}
+
+	public function get_row( string $query, string $output ): array {
+		return array( 'flow_config' => json_encode( $GLOBALS['__smoke_stored_flow']['flow_config'] ) );
+	}
+};
+
 // ─── WP function stubs ────────────────────────────────────────────────
 
 if ( ! function_exists( 'wp_unslash' ) ) {
@@ -410,14 +427,15 @@ namespace {
 		implode( ' | ', $dry['success'] )
 	);
 
-	echo "\n[2] --handler-config WITHOUT --dry-run DOES persist (write path intact):\n";
+	echo "\n[2] --handler-config without --step updates the sole system_task step (#4451):\n";
 
 	$wet = smoke_run_update(
 		array(
-			'step'           => 'step_abc',
 			'handler-config' => '{"params":{"message":"DRYRUN_SENTINEL_SHOULD_NOT_PERSIST","connection":{"token":"NESTED_TOKEN_SENTINEL","password":"NESTED_PASSWORD_SENTINEL","cookie":"NESTED_COOKIE_SENTINEL"}}}',
 		)
 	);
+
+	smoke_assert_equals( 'step_abc', $wet['persist_calls'][0]['flow_step_id'] ?? null, 'non-dry-run handler-config: resolves the sole system_task step' );
 
 	smoke_assert(
 		1 === count( $wet['persist_calls'] ),

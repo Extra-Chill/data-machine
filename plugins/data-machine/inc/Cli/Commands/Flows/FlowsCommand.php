@@ -1247,7 +1247,7 @@ class FlowsCommand extends BaseCommand {
 		}
 
 		// Validate step resolution BEFORE any writes (atomic: fail fast, change nothing).
-		// AI prompt updates target AI steps; handler config updates target handler-backed steps.
+		// AI prompt updates target AI steps; handler config updates also allow handler-free settings.
 		$message_step = $step;
 		$handler_step = $step;
 
@@ -1261,7 +1261,7 @@ class FlowsCommand extends BaseCommand {
 		}
 
 		if ( $has_handler_config && null === $handler_step ) {
-			$resolved = $this->resolveHandlerStep( $flow_id );
+			$resolved = $this->resolveHandlerStep( $flow_id, include_step_settings: true );
 			if ( ! empty( $resolved['error'] ) ) {
 				WP_CLI::error( $resolved['error'] );
 				return;
@@ -2016,10 +2016,11 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Resolve the handler step for a flow when --step is not provided.
 	 *
-	 * @param int $flow_id Flow ID.
+	 * @param int  $flow_id               Flow ID.
+	 * @param bool $include_step_settings Whether to also match handler-free settings steps.
 	 * @return array{step_id: string|null, error: string|null}
 	 */
-	private function resolveHandlerStep( int $flow_id ): array {
+	private function resolveHandlerStep( int $flow_id, bool $include_step_settings = false ): array {
 		global $wpdb;
 
 		$flow = $wpdb->get_row(
@@ -2038,6 +2039,17 @@ class FlowsCommand extends BaseCommand {
 		}
 
 		$flow_config = json_decode( $flow['flow_config'], true );
+		return self::resolveHandlerStepFromConfig( is_array( $flow_config ) ? $flow_config : array(), $include_step_settings );
+	}
+
+	/**
+	 * Pick the sole eligible step from a decoded flow configuration.
+	 *
+	 * @param array $flow_config           Decoded flow configuration.
+	 * @param bool  $include_step_settings Whether to also match handler-free settings steps.
+	 * @return array{step_id: string|null, error: string|null}
+	 */
+	private static function resolveHandlerStepFromConfig( array $flow_config, bool $include_step_settings ): array {
 		if ( empty( $flow_config ) ) {
 			return array(
 				'step_id' => null,
@@ -2045,32 +2057,43 @@ class FlowsCommand extends BaseCommand {
 			);
 		}
 
-		$handler_steps = array();
+		$candidates = array();
 		foreach ( $flow_config as $step_id => $step_data ) {
-			if ( ! empty( FlowStepConfig::getConfiguredHandlerSlugs( $step_data ) ) ) {
-				$handler_steps[] = $step_id;
+			$step_type = is_array( $step_data ) ? ( $step_data['step_type'] ?? '' ) : '';
+			if ( ! is_string( $step_type ) || '' === $step_type || 'ai' === $step_type ) {
+				continue;
+			}
+
+			// The effective slug is the handler slug or the handler-free settings slug.
+			$matches = $include_step_settings
+				? '' !== FlowStepConfig::getEffectiveSlug( $step_data )
+				: ! empty( FlowStepConfig::getConfiguredHandlerSlugs( $step_data ) );
+			if ( $matches ) {
+				$candidates[] = (string) $step_id;
 			}
 		}
 
-		if ( empty( $handler_steps ) ) {
+		if ( empty( $candidates ) ) {
 			return array(
 				'step_id' => null,
-				'error'   => 'Flow has no handler steps',
+				'error'   => $include_step_settings ? 'Flow has no steps that accept --handler-config' : 'Flow has no handler steps',
 			);
 		}
 
-		if ( count( $handler_steps ) > 1 ) {
+		if ( count( $candidates ) > 1 ) {
 			return array(
 				'step_id' => null,
 				'error'   => sprintf(
-					'Flow has multiple handler steps. Use --step=<id> to specify. Available: %s',
-					implode( ', ', $handler_steps )
+					$include_step_settings
+						? 'Flow has multiple steps that accept --handler-config. Use --step=<id> to specify. Available: %s'
+						: 'Flow has multiple handler steps. Use --step=<id> to specify. Available: %s',
+					implode( ', ', $candidates )
 				),
 			);
 		}
 
 		return array(
-			'step_id' => $handler_steps[0],
+			'step_id' => $candidates[0],
 			'error'   => null,
 		);
 	}
