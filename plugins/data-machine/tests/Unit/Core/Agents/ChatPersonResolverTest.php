@@ -425,6 +425,9 @@ class ChatPersonResolverTest extends WP_UnitTestCase {
 	// -- Convention path -----------------------------------------------------
 
 	public function test_section_carries_convention_path_when_registry_declares_one(): void {
+		// Convention copies are only written when a convention directory is configured.
+		add_filter( 'datamachine_convention_files_dir', static fn() => get_temp_dir() . 'datamachine-convention-test' );
+
 		MemoryFileRegistry::register(
 			self::CONVENTION_FILE,
 			15,
