@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.5] - 2026-12-17
+
+### Fixed
+- use SQLite-compatible joins for calendar counts
+
 ## [0.114.4] - 2026-12-17
 
 ### Changed
