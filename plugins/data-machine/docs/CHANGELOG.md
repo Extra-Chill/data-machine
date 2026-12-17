@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.242.2] - 2026-12-17
+
+### Changed
+- Harden core plugin permissions, file handling, and agent authentication
+
 ## [0.242.1] - 2026-12-17
 
 ### Fixed
