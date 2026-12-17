@@ -425,11 +425,11 @@ class LogRepository extends BaseRepository {
 	}
 
 	/**
-	 * Build an `agent_id IN (...)` clause, appending placeholders to $params.
+	 * Build an agent_id allow-list clause, appending its parameter to $params.
 	 *
 	 * @param array $agent_ids Agent IDs; an empty list matches no rows.
 	 * @param array $params    Prepared-statement parameters (by reference).
-	 * @return string
+	 * @return literal-string
 	 */
 	private function agent_ids_clause( array $agent_ids, array &$params ): string {
 		$agent_ids = $this->normalize_agent_ids( $agent_ids );
@@ -437,11 +437,9 @@ class LogRepository extends BaseRepository {
 			return '1=0';
 		}
 
-		foreach ( $agent_ids as $id ) {
-			$params[] = $id;
-		}
+		$params[] = implode( ',', $agent_ids );
 
-		return 'agent_id IN (' . implode( ',', array_fill( 0, count( $agent_ids ), '%d' ) ) . ')';
+		return 'FIND_IN_SET(agent_id, %s) > 0';
 	}
 
 	/**
