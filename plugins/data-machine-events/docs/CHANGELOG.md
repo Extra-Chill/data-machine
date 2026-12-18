@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.6] - 2026-12-18
+
+### Fixed
+- support identity-backed post upserts and late-night calendar SQL
+
 ## [0.114.5] - 2026-12-17
 
 ### Fixed
