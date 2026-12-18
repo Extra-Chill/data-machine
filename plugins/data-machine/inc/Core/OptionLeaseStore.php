@@ -247,6 +247,46 @@ class OptionLeaseStore {
 	}
 
 	/**
+	 * Atomically delete a lease only while the exact owner payload is stored.
+	 *
+	 * Unlike release(), the delete is one compare-and-delete statement, so a
+	 * holder whose expired lease was taken over cannot delete the new owner's
+	 * row, and the caller learns whether it still owned the lease.
+	 *
+	 * @param string              $option_name Option name.
+	 * @param array<string,mixed> $payload     Exact payload the caller acquired.
+	 * @return bool True only when this call deleted the caller's own lease.
+	 */
+	public static function releaseOwned( string $option_name, array $payload ): bool {
+		if ( '' === (string) ( $payload['token'] ?? '' ) ) {
+			return false;
+		}
+
+		global $wpdb;
+		if ( isset( $wpdb->options ) && method_exists( $wpdb, 'query' ) && method_exists( $wpdb, 'prepare' ) ) {
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Exact-value compare-and-delete is the ownership fence.
+			$deleted = $wpdb->query(
+				$wpdb->prepare(
+					'DELETE FROM %i WHERE option_name = %s AND option_value = %s',
+					$wpdb->options,
+					$option_name,
+					maybe_serialize( $payload )
+				)
+			);
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+
+			wp_cache_delete( $option_name, 'options' );
+			return 1 === $deleted;
+		}
+
+		// Lightweight test runtimes may not provide wpdb; retain exact-payload verification.
+		if ( get_option( $option_name, null ) !== $payload ) {
+			return false;
+		}
+		return delete_option( $option_name );
+	}
+
+	/**
 	 * Atomically extend a lease only while the caller still owns its token.
 	 *
 	 * @param string   $option_name Option name.
