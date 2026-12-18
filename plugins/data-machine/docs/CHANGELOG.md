@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.242.3] - 2026-12-18
+
+### Fixed
+- support identity-backed post upserts and late-night calendar SQL
+
 ## [0.242.2] - 2026-12-17
 
 ### Changed
