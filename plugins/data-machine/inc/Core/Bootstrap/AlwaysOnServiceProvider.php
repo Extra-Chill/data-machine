@@ -43,6 +43,7 @@ final class AlwaysOnServiceProvider {
 	 * Register lightweight WordPress host hooks.
 	 */
 	public static function register_wordpress_hooks(): void {
+		add_action( 'transition_post_status', array( \DataMachine\Core\WordPress\EmailSourcePublicationReply::class, 'onTransition' ), 10, 3 );
 		add_filter( 'upload_mimes', array( self::class, 'allow_json_upload' ) );
 		add_action( 'update_option_datamachine_settings', array( \DataMachine\Core\PluginSettings::class, 'clearCache' ) );
 		// Front-end requests skip the full runtime; fill empty image alt from attachment meta at render.

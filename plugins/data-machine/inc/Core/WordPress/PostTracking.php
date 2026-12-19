@@ -38,9 +38,10 @@ defined( 'ABSPATH' ) || exit;
  */
 class PostTracking {
 
-	public const HANDLER_META_KEY    = '_datamachine_post_handler';
-	public const FLOW_ID_META_KEY    = '_datamachine_post_flow_id';
-	public const SOURCE_URL_META_KEY = '_datamachine_source_url';
+	public const HANDLER_META_KEY            = '_datamachine_post_handler';
+	public const FLOW_ID_META_KEY            = '_datamachine_post_flow_id';
+	public const SOURCE_URL_META_KEY         = '_datamachine_source_url';
+	public const EMAIL_SOURCE_REPLY_META_KEY = '_datamachine_email_source_reply';
 
 	/**
 	 * Store post tracking metadata from tool call context.

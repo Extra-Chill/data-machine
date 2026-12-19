@@ -70,10 +70,24 @@ class WordPressSettings extends PublishHandlerSettings {
 	 * @return array Settings fields.
 	 */
 	private static function get_wordpress_common_fields(): array {
-		$common_fields = parent::get_common_fields();
-
-		// Align field names and add WordPress-specific fields
-		return $common_fields;
+		return parent::get_common_fields() + array(
+			'reply_to_email_source'       => array(
+				'type'        => 'checkbox',
+				'label'       => __( 'Reply to email source on publication', 'data-machine' ),
+				'description' => __( 'Send a threaded reply only when a post from an email source becomes published.', 'data-machine' ),
+				'default'     => false,
+			),
+			'email_source_reply_body'     => array(
+				'type'        => 'textarea',
+				'label'       => __( 'Publication reply body', 'data-machine' ),
+				'description' => __( 'Optional plain-text template. Supports {post_url}, {post_title}, and {site_name}.', 'data-machine' ),
+			),
+			'email_source_reply_auth_ref' => array(
+				'type'        => 'text',
+				'label'       => __( 'Publication reply mailbox', 'data-machine' ),
+				'description' => __( 'Optional mailbox auth ref (email_imap:account). Leave blank to use the source mailbox.', 'data-machine' ),
+			),
+		);
 	}
 
 	/**
@@ -114,6 +128,10 @@ class WordPressSettings extends PublishHandlerSettings {
 				)
 			)
 		);
+
+		$sanitized['reply_to_email_source']       = filter_var( $raw_settings['reply_to_email_source'] ?? false, FILTER_VALIDATE_BOOLEAN );
+		$sanitized['email_source_reply_body']     = sanitize_textarea_field( $raw_settings['email_source_reply_body'] ?? '' );
+		$sanitized['email_source_reply_auth_ref'] = strtolower( sanitize_text_field( $raw_settings['email_source_reply_auth_ref'] ?? '' ) );
 
 		return $sanitized;
 	}
