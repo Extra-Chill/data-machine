@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.243.0] - 2026-12-19
+
+### Added
+- reply to email sources when WordPress posts publish
+
 ## [0.242.3] - 2026-12-18
 
 ### Fixed
