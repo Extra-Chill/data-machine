@@ -8,6 +8,7 @@
 namespace DataMachine\Core\Database\Migrations;
 
 use DataMachine\Core\Bootstrap\RuntimeEnvironment;
+use DataMachine\Core\Database\Flows\DispatchMessageConnectorMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesBackendDrainMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesConflictDedupeMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesGroupWritableMigration;
@@ -73,6 +74,7 @@ class MigrationRunner {
 			new PrivateFilesBackendDrainMigration(),
 			new PrivateFilesMigration(),
 			new PrivateFilesGroupWritableMigration(),
+			new DispatchMessageConnectorMigration(),
 		);
 
 		/**

@@ -34,7 +34,7 @@ final class RecurringAgentTasksSectionTest extends TestCase {
 		);
 
 		$this->assertSame( 1, substr_count( $text, "\n- #" ) );
-		$this->assertStringContainsString( '#6 Flow 6 — Weekly (next: 2027-01-01 09:00:00 UTC) — channel / recipient', $text );
+		$this->assertStringContainsString( '#6 Flow 6 — Weekly (next: 2027-01-01 09:00:00 UTC) — connector / recipient', $text );
 		$this->assertStringContainsString( '`wp --url=example.test datamachine flows get <id>` before describing or changing a recurring process.', $text );
 		$this->assertStringContainsString( 'Change a recurring process by updating its existing flow with `wp --url=example.test datamachine flows update <id> --handler-config`. Keep one flow per recurring process.', $text );
 	}
@@ -104,7 +104,7 @@ final class RecurringAgentTasksSectionTest extends TestCase {
 					'flow_step_settings' => array(
 						'task_type' => 'dispatch_message',
 						'params'    => array(
-							'channel'   => 'channel',
+							'connector' => 'connector',
 							'recipient' => 'recipient',
 							'message'   => 'Standing prompt',
 						),
