@@ -87,7 +87,7 @@ $GLOBALS['__smoke_stored_flow'] = array(
 			'flow_step_settings' => array(
 				'task'   => 'dispatch_message',
 				'params' => array(
-					'channel'   => 'extra-chill',
+					'connector' => 'extra-chill',
 					'recipient' => 'chubes',
 					'message'   => str_repeat( 'A', 16104 ), // The 16k-char prod prompt this bug clobbered.
 				),
@@ -285,7 +285,7 @@ namespace DataMachine\Abilities\FlowStep {
 					'effective_handler_config' => array(
 						'task'   => 'dispatch_message',
 						'params' => array(
-							'channel'      => 'extra-chill',
+							'connector'    => 'extra-chill',
 							'recipient'    => 'chubes',
 							'message'      => $params['message'] ?? '',
 							'connection'   => $params['connection'] ?? array(),
@@ -397,7 +397,7 @@ namespace {
 		$dry_text
 	);
 	smoke_assert(
-		false !== strpos( $dry_text, '"channel":"extra-chill"' ) && false !== strpos( $dry_text, '"recipient":"chubes"' ),
+		false !== strpos( $dry_text, '"connector":"extra-chill"' ) && false !== strpos( $dry_text, '"recipient":"chubes"' ),
 		'dry-run handler-config: previews effective merged sibling values',
 		$dry_text
 	);

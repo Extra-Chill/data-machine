@@ -255,6 +255,17 @@ request:
 
 Routine wakes are schedule-scoped because one task can have multiple schedules with different params or cadences.
 
+## Outbound message tasks
+
+`dispatch_message` forwards `connector`, `recipient`, and `message` to the
+`agents/dispatch-message` ability. The connector is an opaque, product-defined
+identifier. The job result records the connector returned by the ability.
+
+With Agents API 0.26.0, use `connector` instead of `channel` in new task
+configs. The per-site `flows.dispatch-message-connector` migration renames the
+key in stored flow steps. Action Scheduler runs it in batches, or operators
+can run `wp datamachine migrate run --id=flows.dispatch-message-connector`.
+
 ## SystemTaskStep
 
 **Source:** `inc/Core/Steps/SystemTask/SystemTaskStep.php`
