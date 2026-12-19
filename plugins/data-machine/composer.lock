@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "602d1024c0b9c9c72ed96b89330e7372",
+    "content-hash": "97c38af670024cff60e4e4afb2e017b8",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -828,16 +828,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.25.1",
+            "version": "v0.26.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "7fe761f4f39b2102826479bffe60bf6bbee85a20"
+                "reference": "38514b44d40af071be6e7bc709396410ebb04a75"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/7fe761f4f39b2102826479bffe60bf6bbee85a20",
-                "reference": "7fe761f4f39b2102826479bffe60bf6bbee85a20",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/38514b44d40af071be6e7bc709396410ebb04a75",
+                "reference": "38514b44d40af071be6e7bc709396410ebb04a75",
                 "shasum": ""
             },
             "require": {
@@ -968,7 +968,7 @@
                     "php tests/run-control-atomic-mutations-smoke.php",
                     "php tests/run-control-option-store-failures-smoke.php",
                     "php tests/canonical-run-lifecycle-smoke.php",
-                    "php tests/channels-smoke.php",
+                    "php tests/connectors-smoke.php",
                     "php tests/chat-run-control-smoke.php",
                     "php tests/chat-run-control-multisite-smoke.php",
                     "php tests/chat-run-write-smoke.php",
@@ -1032,7 +1032,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-14T19:29:45+00:00"
+            "time": "2026-12-19T21:33:37+00:00"
         }
     ],
     "packages-dev": [],

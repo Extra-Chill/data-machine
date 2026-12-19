@@ -95,7 +95,7 @@ final class RecurringAgentTasksSection {
 				self::first_line( $name ),
 				self::first_line( $schedule ),
 				isset( $runs[ $id ] ) ? $runs[ $id ] . ' UTC' : 'not scheduled',
-				self::first_line( $params['channel'] ?? '' ),
+				self::first_line( $params['destination_type'] ?? '' ),
 				self::first_line( $params['recipient'] ?? '' ),
 				'' === $summary ? '' : ' — ' . $summary
 			);
@@ -124,7 +124,11 @@ final class RecurringAgentTasksSection {
 	/** Normalize the two agent-delivery task configs. */
 	private static function dispatch_details( string $type, array $params ): array {
 		if ( 'dispatch_message' === $type ) {
-			return $params;
+			return array(
+				'destination_type' => $params['connector'] ?? '',
+				'recipient'        => $params['recipient'] ?? '',
+				'message'          => $params['message'] ?? '',
+			);
 		}
 
 		// Agent-call targets can be secret-bearing URLs. Show only their host.
@@ -132,9 +136,9 @@ final class RecurringAgentTasksSection {
 		$target = self::first_line( is_array( $target ) ? reset( $target ) : $target );
 		$host   = wp_parse_url( $target, PHP_URL_HOST );
 		return array(
-			'channel'   => $params['target']['type'] ?? '',
-			'recipient' => is_string( $host ) && '' !== $host ? $host : '(see flow)',
-			'message'   => $params['input']['task'] ?? '',
+			'destination_type' => $params['target']['type'] ?? '',
+			'recipient'        => is_string( $host ) && '' !== $host ? $host : '(see flow)',
+			'message'          => $params['input']['task'] ?? '',
 		);
 	}
 
