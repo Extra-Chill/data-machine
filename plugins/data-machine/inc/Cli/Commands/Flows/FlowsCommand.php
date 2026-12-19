@@ -1144,10 +1144,11 @@ class FlowsCommand extends BaseCommand {
 	 *   `pipeline update --set-system-prompt`.
 	 *
 	 * [--handler-config=<json>]
-	 * : Config to deep-merge into a step. Key handler-backed (fetch/publish)
-	 *   steps by handler slug, e.g. {"reddit":{"subreddit":"music"}}. Nest
-	 *   handler-free (system_task/dispatch) settings under `params`; the flat
-	 *   shape shown by `flows get` is auto-wrapped into `params`.
+	 * : Config to deep-merge into a step. For handler-backed steps, use a
+	 *   currently configured handler slug, e.g. {"reddit":{"subreddit":"music"}}.
+	 *   This option does not change handler selection. For handler-free steps,
+	 *   nest settings under `params`; the flat shape shown by `flows get` is
+	 *   auto-wrapped into `params`.
 	 *
 	 * [--step=<flow_step_id>]
 	 * : Target step. Auto-resolved when the flow has exactly one matching step.
@@ -1310,28 +1311,7 @@ class FlowsCommand extends BaseCommand {
 			}
 		}
 
-		// Phase 2: Step-level updates (user_message, handler config).
-		if ( null !== $user_message ) {
-			if ( $dry_run ) {
-				WP_CLI::log( sprintf( '[dry-run] would update user_message for step %s (%d chars); no changes written', $message_step, mb_strlen( $user_message ) ) );
-			} else {
-				$step_result = AbilityRunner::execute(
-					'datamachine/update-flow-step',
-					array(
-						'flow_step_id' => $message_step,
-						'user_message' => $user_message,
-					)
-				);
-
-				if ( is_wp_error( $step_result ) ) {
-					WP_CLI::error( $step_result->get_error_message() );
-					return;
-				}
-
-				WP_CLI::success( 'User message updated for step: ' . $message_step );
-			}
-		}
-
+		// Phase 2: Reject handler config errors before any user_message write to flow_config.
 		if ( $has_handler_config ) {
 			$step_config      = $this->loadFlowStepConfig( $flow_id, (string) $handler_step );
 			$handler_slug     = null;
@@ -1364,8 +1344,8 @@ class FlowsCommand extends BaseCommand {
 				'handler_config' => $unwrapped_config,
 			);
 
-			if ( $handler_slug ) {
-				$step_input['handler_slug'] = $handler_slug;
+			if ( null !== $handler_slug ) {
+				$step_input['handler_slug'] = (string) $handler_slug;
 			}
 
 			$updated_keys = implode( ', ', array_keys( $unwrapped_config ) );
@@ -1374,6 +1354,7 @@ class FlowsCommand extends BaseCommand {
 				$step_input['validate_only'] = true;
 			}
 
+			// This is a config patch, so never opt into changing handler selection.
 			$step_result = AbilityRunner::execute( 'datamachine/update-flow-step', $step_input );
 
 			if ( is_wp_error( $step_result ) ) {
@@ -1394,6 +1375,27 @@ class FlowsCommand extends BaseCommand {
 				);
 			} else {
 				WP_CLI::success( sprintf( 'Handler config updated for step %s: %s', $handler_step, $updated_keys ) );
+			}
+		}
+
+		if ( null !== $user_message ) {
+			if ( $dry_run ) {
+				WP_CLI::log( sprintf( '[dry-run] would update user_message for step %s (%d chars); no changes written', $message_step, mb_strlen( $user_message ) ) );
+			} else {
+				$step_result = AbilityRunner::execute(
+					'datamachine/update-flow-step',
+					array(
+						'flow_step_id' => $message_step,
+						'user_message' => $user_message,
+					)
+				);
+
+				if ( is_wp_error( $step_result ) ) {
+					WP_CLI::error( $step_result->get_error_message() );
+					return;
+				}
+
+				WP_CLI::success( 'User message updated for step: ' . $message_step );
 			}
 		}
 	}
