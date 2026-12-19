@@ -58,14 +58,8 @@ class ComposableFileInvalidation {
 		add_action( 'deactivated_plugin', $callback );
 
 		if ( is_multisite() ) {
-			foreach ( MemoryFileRegistry::get_composable() as $filename => $meta ) {
-				if ( null !== MemoryFileRegistry::convention_filepath( $meta ) && ! MultisiteSectionAggregator::has_current_snapshot( $filename ) ) {
-					// Run after the complete site-local plugin set has registered its
-					// sections. Incomplete network aggregation leaves the root untouched.
-					add_action( 'shutdown', $callback );
-					break;
-				}
-			}
+			// File owners may register on init, after these hooks are wired.
+			add_action( 'wp_loaded', array( self::class, 'queue_missing_snapshots' ) );
 		}
 
 		/**
@@ -87,6 +81,18 @@ class ComposableFileInvalidation {
 		foreach ( $extra_hooks as $hook ) {
 			if ( is_string( $hook ) && '' !== $hook ) {
 				add_action( $hook, $callback );
+			}
+		}
+	}
+
+	/** Queue regeneration if a convention file needs this site's first snapshot. */
+	public static function queue_missing_snapshots(): void {
+		foreach ( MemoryFileRegistry::get_composable() as $filename => $meta ) {
+			if ( null !== MemoryFileRegistry::convention_filepath( $meta ) && ! MultisiteSectionAggregator::has_current_snapshot( $filename ) ) {
+				// Run after the complete site-local plugin set has registered its
+				// sections. Incomplete network aggregation leaves the root untouched.
+				add_action( 'shutdown', array( self::class, 'regenerate' ) );
+				break;
 			}
 		}
 	}
