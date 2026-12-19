@@ -4,7 +4,7 @@
  *
  * Regenerates composable memory files from their registered sections.
  * Works with SectionRegistry for content and MemoryFileRegistry for
- * file metadata (layer, convention_path).
+ * file metadata (layer, convention_path, convention_dir).
  *
  * @package DataMachine\Engine\AI
  * @since   0.66.0
@@ -24,10 +24,9 @@ class ComposableFileGenerator {
 	 * Regenerate a single composable file from its registered sections.
 	 *
 	 * Generates content via SectionRegistry. For files with a `convention_path`
-	 * the file is written ONLY at the convention path under the configured
-	 * convention files directory ({@see MemoryFileRegistry::convention_files_dir()}).
-	 * Files without a `convention_path`, or when no convention directory is
-	 * configured, write to their layer directory.
+	 * the file is written only at the convention path under the per-file or
+	 * global convention directory. If no convention target is configured, the
+	 * file is written to its layer directory.
 	 *
 	 * @since 0.66.0
 	 * @since 0.67.0 Convention-path files write only to the convention path.

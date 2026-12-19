@@ -147,14 +147,6 @@ function datamachine_register_default_memory_files(): void {
 			'description' => 'Auto-generated multisite network topology. Composable — extend via SectionRegistry.',
 		) );
 	}
-
-	// AGENTS.md — gated default-OFF behind DATAMACHINE_COMPOSE_AGENTS_MD.
-	// Registration is a no-op when the constant is unset/false, so installs
-	// with no coding agent keep zero AGENTS.md footprint. Defined in
-	// inc/setup/agents-md.php.
-	if ( function_exists( 'datamachine_register_agents_md_file' ) ) {
-		datamachine_register_agents_md_file();
-	}
 }
 
 \DataMachine\Core\Bootstrap\HostIntegrationServiceProvider::register();

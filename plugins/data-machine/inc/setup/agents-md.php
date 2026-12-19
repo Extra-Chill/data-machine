@@ -1,35 +1,10 @@
 <?php
 /**
- * Data Machine - AGENTS.md composition (gated).
+ * Data Machine's contributions to AGENTS.md.
  *
- * AGENTS.md is the agent-instruction file that lives at the WordPress install
- * root. Unlike SITE.md / NETWORK.md (always composed), AGENTS.md composition is
- * **gated default-OFF** behind the `DATAMACHINE_COMPOSE_AGENTS_MD` wp-config
- * constant. The gate is constant-only — no option fallback — because the signal
- * has exactly one rightful writer (the external coding-agent runtime installer),
- * and an option would be a second source of truth.
- *
- * Resolution: `defined('DATAMACHINE_COMPOSE_AGENTS_MD') && DATAMACHINE_COMPOSE_AGENTS_MD`.
- *
- * Location: the composed file lands in the private shared memory directory by
- * default. It is written to the install root only when the operator also
- * defines `DATAMACHINE_CONVENTION_FILES_DIR` (e.g. `ABSPATH`) and denies
- * public `.md` requests at the web server
- * ({@see \DataMachine\Engine\AI\MemoryFileRegistry::convention_files_dir()}).
- *
- * - OFF (constant unset or false): core registers NO AGENTS.md composable file
- *   and NO AGENTS.md sections — zero footprint, reproducing the historical
- *   no-noise behavior on installs with no coding agent.
- * - ON: core registers the AGENTS.md composable file (so `wp datamachine memory
- *   compose AGENTS.md` writes it and auto-regeneration keeps it fresh) and the
- *   core-owned sections, including concise Data Machine routing and discovery
- *   guidance. The live CLI help remains the complete command authority.
- *
- * Why composition lives in core: core already owns SectionRegistry,
- * MemoryFileRegistry, ComposableFileGenerator, ComposableFileInvalidation, and
- * CliCommandIntrospector. AGENTS.md previously lived in data-machine-code only
- * for noise-gating — but gating is not ownership. Core owns the composition; the
- * gate decides whether it runs. (Extra-Chill/data-machine#2640, #2613.)
+ * The plugin that registers AGENTS.md (such as wp-coding-agents) owns the
+ * memory file and chooses its location. Data Machine provides the composition
+ * engine and contributes its own sections only when the file is registered.
  *
  * @package DataMachine
  */
@@ -45,52 +20,20 @@ use DataMachine\Engine\AI\SectionRegistry;
 /**
  * Whether AGENTS.md composition is enabled for this install.
  *
- * Constant-only gate. The external coding-agent runtime installer writes the
- * constant into wp-config (mirroring the `DATAMACHINE_WORKSPACE_PATH` writer);
- * core never writes it. Absence means "no coding agent lives here" → zero
- * AGENTS.md footprint.
+ * Resolve against the registry at call time so extension and late
+ * registrations are visible.
  *
  * @return bool
  */
 function datamachine_agents_md_enabled(): bool {
-	return defined( 'DATAMACHINE_COMPOSE_AGENTS_MD' ) && DATAMACHINE_COMPOSE_AGENTS_MD;
+	return class_exists( 'WP_Agent_Memory_Registry' ) && MemoryFileRegistry::is_registered( 'AGENTS.md' );
 }
 
 /**
- * Register AGENTS.md as a composable memory file — gated.
+ * Register core-owned sections for a registered AGENTS.md file.
  *
- * Mirrors the SITE.md / NETWORK.md registration in
- * datamachine_register_default_memory_files(), but only when the gate is on so
- * an install with no coding agent never advertises or writes AGENTS.md.
- *
- * @return void
- */
-function datamachine_register_agents_md_file(): void {
-	if ( ! datamachine_agents_md_enabled() ) {
-		return;
-	}
-
-	MemoryFileRegistry::register(
-		'AGENTS.md',
-		5,
-		array(
-			'layer'           => MemoryFileRegistry::LAYER_SHARED,
-			'protected'       => true,
-			'composable'      => true,
-			'convention_path' => 'AGENTS.md',
-			'modes'           => array( MemoryFileRegistry::MODE_ALL ),
-			'label'           => 'Agent Instructions',
-			'description'     => 'Auto-generated from registered sections. Regenerate via: wp datamachine memory compose AGENTS.md',
-		)
-	);
-}
-
-/**
- * Register core-owned AGENTS.md sections — gated.
- *
- * Fires on `datamachine_sections` (once per request, lazily). When the gate is
- * off this is a no-op, so even if a stray AGENTS.md file exists it composes to
- * nothing from core.
+ * Runs on the lazy `datamachine_sections` action, or when the file is
+ * registered after that action has already run.
  *
  * Sections registered here describe Data Machine itself. The external coding
  * runtime installer owns generic WordPress coding guidance, while Data Machine
@@ -108,7 +51,7 @@ function datamachine_register_agents_md_sections(): void {
 	$core_meta = array(
 		'owner'      => GroupRegistrar::GROUP,
 		'freshness'  => 'static',
-		'conditions' => 'Registered when DATAMACHINE_COMPOSE_AGENTS_MD is enabled.',
+		'conditions' => 'Registered when AGENTS.md is in the memory file registry.',
 	);
 
 	// Auto-generated marker.
@@ -129,11 +72,7 @@ function datamachine_register_agents_md_sections(): void {
 		'datamachine',
 		10,
 		'datamachine_agents_md_render_datamachine_section',
-		array(
-			'owner'      => GroupRegistrar::GROUP,
-			'freshness'  => 'static',
-			'conditions' => 'Registered when DATAMACHINE_COMPOSE_AGENTS_MD is enabled.',
-		)
+		$core_meta
 	);
 
 	// Keep per-site inventories distinct in a shared multisite AGENTS.md.
@@ -162,7 +101,7 @@ function datamachine_register_agents_md_sections(): void {
 					. "```\n{$example_wp} <command>\n```\n"
 					. 'Commands target the main site by default.';
 			},
-			array_merge( $core_meta, array( 'conditions' => 'Only registered on multisite installs when the gate is enabled.' ) )
+			array_merge( $core_meta, array( 'conditions' => 'Only registered on multisite installs with AGENTS.md registered.' ) )
 		);
 	}
 }
@@ -215,13 +154,19 @@ function datamachine_agents_md_wp_cli_cmd(): string {
 	return apply_filters( 'datamachine_wp_cli_cmd', implode( ' ', $parts ) );
 }
 
-// Sections register on `datamachine_sections` (fired lazily, once per request,
-// when a composable file is generated). The AGENTS.md composable-file
-// registration itself is wired alongside the other default memory files in
-// datamachine_register_default_memory_files() (inc/bootstrap.php), mirroring how
-// SITE.md / NETWORK.md register — so all default memory files share one
-// registration path on `plugins_loaded`.
 add_action( 'datamachine_sections', 'datamachine_register_agents_md_sections' );
+
+/**
+ * Register only our sections if lazy section discovery already ran.
+ *
+ * @param string $filename Newly registered memory filename.
+ */
+function datamachine_register_late_agents_md_sections( string $filename ): void {
+	if ( 'AGENTS.md' === $filename && did_action( 'datamachine_sections' ) ) {
+		datamachine_register_agents_md_sections();
+	}
+}
+add_action( 'datamachine_memory_file_registered', 'datamachine_register_late_agents_md_sections' );
 
 /** Queue recomposition after flow writes and their scheduler updates finish. */
 function datamachine_queue_flow_context_regeneration(): void {

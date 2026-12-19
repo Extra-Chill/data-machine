@@ -1,15 +1,8 @@
 <?php
 /**
- * Pure-PHP smoke test: composed AGENTS.md stays out of the install root by default.
- *
- * The convention path is only honored when the operator configures a
- * convention files directory (DATAMACHINE_CONVENTION_FILES_DIR or the
- * datamachine_convention_files_dir filter). Otherwise the composed file is
- * written to its private layer directory.
+ * Pure-PHP smoke test for registrant-owned AGENTS.md composition targets.
  *
  * Run with: php tests/agents-md-private-location-smoke.php
- *
- * Refs BET-213.
  *
  * @package DataMachine\Tests
  */
@@ -19,35 +12,50 @@ declare( strict_types=1 );
 namespace DataMachine\Abilities\File {
 	class ScaffoldAbilities {
 		public static function resolve_directory( string $layer, array $context = array() ): ?string {
-			unset( $context );
-			return '/private/datamachine/' . $layer;
+			return dirname( ABSPATH ) . '/private/' . $layer;
+		}
+	}
+}
+
+namespace DataMachine\Core\FilesRepository {
+	class DirectoryManager {
+		public function ensure_directory_exists( string $directory ): bool {
+			return is_dir( $directory ) || mkdir( $directory, 0700, true );
+		}
+	}
+
+	class FilesystemHelper {
+		public static function inherit_shared_group( string $filepath, string $directory ): bool {
+			return true;
+		}
+
+		public static function make_group_writable( string $filepath ): bool {
+			return true;
 		}
 	}
 }
 
 namespace {
-	define( 'ABSPATH', '/srv/www/site/' );
-	define( 'DATAMACHINE_COMPOSE_AGENTS_MD', true );
+	use DataMachine\Engine\AI\ComposableFileGenerator;
+	use DataMachine\Engine\AI\MemoryFileRegistry;
 
-	$GLOBALS['agents_md_location_filters'] = array();
-
-	function add_filter( string $hook, callable $callback, int $priority = 10, int $accepted_args = 1 ): void {
-		$GLOBALS['agents_md_location_filters'][ $hook ][] = array( $callback, $accepted_args );
-	}
-	function add_action( ...$_args ): bool {
-		return true;
-	}
-	function apply_filters( string $hook, $value, ...$args ) {
-		foreach ( $GLOBALS['agents_md_location_filters'][ $hook ] ?? array() as $filter ) {
-			$value = $filter[0]( ...array_slice( array_merge( array( $value ), $args ), 0, $filter[1] ) );
+	$root = sys_get_temp_dir() . '/dm-agents-md-' . bin2hex( random_bytes( 8 ) );
+	define( 'ABSPATH', $root . '/site/' );
+	mkdir( ABSPATH, 0700, true );
+	register_shutdown_function( static function () use ( $root ): void {
+		$files = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $root, FilesystemIterator::SKIP_DOTS ), RecursiveIteratorIterator::CHILD_FIRST );
+		foreach ( $files as $file ) {
+			if ( $file->isDir() ) {
+				rmdir( $file->getPathname() );
+			} else {
+				unlink( $file->getPathname() );
+			}
 		}
-		return $value;
-	}
-	function sanitize_file_name( string $filename ): string {
-		return trim( (string) preg_replace( '/[^a-zA-Z0-9._-]/', '', $filename ), '.-_' );
-	}
-	function sanitize_key( $key ): string {
-		return (string) preg_replace( '/[^a-z0-9_\-]/', '', strtolower( (string) $key ) );
+		rmdir( $root );
+	} );
+
+	function sanitize_key( string $key ): string {
+		return (string) preg_replace( '/[^a-z0-9_\-]/', '', strtolower( $key ) );
 	}
 	function trailingslashit( string $value ): string {
 		return rtrim( $value, '/' ) . '/';
@@ -56,14 +64,15 @@ namespace {
 		return false;
 	}
 
-	require_once __DIR__ . '/agents-api-loader.php';
-	datamachine_tests_require_agents_api();
+	require_once __DIR__ . '/agents-api-smoke-helpers.php';
+	require_once __DIR__ . '/../inc/Core/ActionScheduler/GroupRegistrar.php';
+	require_once __DIR__ . '/../inc/Core/FilesRepository/PrivateFilesStreamWrapper.php';
 	require_once __DIR__ . '/../inc/Engine/AI/MemoryFileRegistry.php';
+	require_once __DIR__ . '/../inc/Engine/AI/SectionRegistry.php';
+	require_once __DIR__ . '/../inc/Engine/AI/RecurringAgentTasksSection.php';
+	require_once __DIR__ . '/../inc/Engine/AI/ComposableFileLock.php';
 	require_once __DIR__ . '/../inc/Engine/AI/ComposableFileGenerator.php';
 	require_once __DIR__ . '/../inc/setup/agents-md.php';
-
-	use DataMachine\Engine\AI\ComposableFileGenerator;
-	use DataMachine\Engine\AI\MemoryFileRegistry;
 
 	$failures = array();
 	$assert   = static function ( bool $condition, string $label ) use ( &$failures ): void {
@@ -75,28 +84,47 @@ namespace {
 		echo "FAIL {$label}\n";
 	};
 
-	datamachine_register_agents_md_file();
+	$args         = array(
+		'layer'           => MemoryFileRegistry::LAYER_SHARED,
+		'composable'      => true,
+		'convention_path' => 'AGENTS.md',
+	);
+	$private_dir  = $root . '/private/shared';
+	$private_file = $private_dir . '/AGENTS.md';
+	$site_file    = ABSPATH . 'AGENTS.md';
+
+	add_action( 'agents_api_loaded', static function () use ( $args, $assert, $site_file, $private_file ): void {
+		$result = ComposableFileGenerator::regenerate( 'AGENTS.md' );
+		$assert( ! $result['success'] && ! is_file( $site_file ) && ! is_file( $private_file ), 'nothing is written before AGENTS.md is registered' );
+		MemoryFileRegistry::register( 'AGENTS.md', 5, $args );
+	}, 20 );
+	agents_api_smoke_require_module();
+	$assert( datamachine_agents_md_enabled(), 'registration enables AGENTS.md with no legacy constant' );
+	$assert( null === MemoryFileRegistry::convention_files_dir(), 'no global convention directory is configured by default' );
+	$assert( $private_file === MemoryFileRegistry::resolve_filepath( 'AGENTS.md', $private_dir ), 'reads resolve to the private layer by default' );
+	$result = ComposableFileGenerator::regenerate( 'AGENTS.md' );
+	$assert( $result['success'] && $private_file === $result['filepath'] && is_file( $private_file ) && ! is_file( $site_file ), 'composition writes to the private layer when neither directory is set' );
+
+	define( 'DATAMACHINE_CONVENTION_FILES_DIR', $root );
+	MemoryFileRegistry::register( 'OTHER.md', 10, array( 'convention_path' => 'OTHER.md' ) );
+	$other = MemoryFileRegistry::get( 'OTHER.md' );
+	$assert( $root . '/OTHER.md' === MemoryFileRegistry::convention_filepath( $other ), 'other files still use the global constant' );
+	add_filter( 'datamachine_convention_files_dir', static fn() => $private_dir . '/' );
+	$assert( $private_dir . '/OTHER.md' === MemoryFileRegistry::convention_filepath( $other ), 'the global directory is still filterable' );
+
+	MemoryFileRegistry::register( 'AGENTS.md', 5, $args + array( 'convention_dir' => '  ' . ABSPATH . '/  ' ) );
 	$meta = MemoryFileRegistry::get( 'AGENTS.md' );
-	$assert( is_array( $meta ) && 'AGENTS.md' === ( $meta['convention_path'] ?? '' ), 'AGENTS.md registers its convention path' );
+	$assert( rtrim( ABSPATH, '/' ) === $meta['convention_dir'], 'per-file directory is trimmed and trailing slashes are removed' );
+	$assert( $site_file === MemoryFileRegistry::resolve_filepath( 'AGENTS.md', $private_dir ), 'per-file directory overrides the global directory for reads' );
+	$result = ComposableFileGenerator::regenerate( 'AGENTS.md' );
+	$assert( $result['success'] && $site_file === $result['filepath'] && is_file( $site_file ), 'composition writes to the registrant directory' );
+	$assert( is_file( $site_file ) && str_contains( (string) file_get_contents( $site_file ), '## Data Machine' ), 'the composed file includes the core section' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read the local smoke output.
 
-	$target = new ReflectionMethod( ComposableFileGenerator::class, 'resolve_target' );
-
-	// Default: no convention directory configured.
-	$assert( null === MemoryFileRegistry::convention_files_dir(), 'no convention directory is configured by default' );
-	$assert( null === MemoryFileRegistry::convention_filepath( $meta ), 'convention path is not honored by default' );
-	$path = MemoryFileRegistry::resolve_filepath( 'AGENTS.md', '/private/datamachine/shared' );
-	$assert( '/private/datamachine/shared/AGENTS.md' === $path, 'memory reads resolve AGENTS.md in the private layer directory' );
-	$resolved = $target->invoke( null, 'AGENTS.md', $meta, array() );
-	$assert( '/private/datamachine/shared/AGENTS.md' === ( $resolved['filepath'] ?? '' ), 'composition writes AGENTS.md to the private layer directory' );
-	$assert( ! str_starts_with( (string) ( $resolved['filepath'] ?? '' ), ABSPATH ), 'composition target is outside ABSPATH by default' );
-
-	// Explicit opt-in: install root.
-	add_filter( 'datamachine_convention_files_dir', static fn() => ABSPATH );
-	$assert( '/srv/www/site/AGENTS.md' === MemoryFileRegistry::convention_filepath( $meta ), 'opt-in directory places AGENTS.md at the configured root' );
-	$resolved = $target->invoke( null, 'AGENTS.md', $meta, array() );
-	$assert( '/srv/www/site/AGENTS.md' === ( $resolved['filepath'] ?? '' ), 'composition honors the opt-in directory' );
-
-	// Convention paths cannot climb out of the configured directory.
+	foreach ( array( 'relative/path', "\0" . ABSPATH, true, '  ' ) as $invalid_dir ) {
+		MemoryFileRegistry::register( 'AGENTS.md', 5, $args + array( 'convention_dir' => $invalid_dir ) );
+		$meta = MemoryFileRegistry::get( 'AGENTS.md' );
+		$assert( null === $meta['convention_dir'] && $private_file === MemoryFileRegistry::convention_filepath( $meta ), 'invalid per-file directories fall back to the global directory' );
+	}
 	$assert( null === MemoryFileRegistry::convention_filepath( array( 'convention_path' => '../AGENTS.md' ) ), 'dot-segment convention path is refused' );
 	$assert( null === MemoryFileRegistry::convention_filepath( array( 'convention_path' => 'a\\AGENTS.md' ) ), 'backslash convention path is refused' );
 

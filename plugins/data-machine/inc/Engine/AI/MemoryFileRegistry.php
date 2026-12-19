@@ -96,9 +96,10 @@ class MemoryFileRegistry {
 	 *                                        demand and are not hand-editable. Default false.
 	 *     @type string      $convention_path Path, relative to the convention files directory, where this
 	 *                                        file is written instead of its layer directory (e.g. 'AGENTS.md').
-	 *                                        Only honored when a convention files directory is configured
-	 *                                        ({@see self::convention_files_dir()}); otherwise the file stays
-	 *                                        in its private layer directory. Optional.
+	 *                                        Uses `convention_dir` or the global convention files directory;
+	 *                                        without either, the file stays in its private layer. Optional.
+	 *     @type string      $convention_dir  Absolute directory overriding the global convention files
+	 *                                        directory for this file's `convention_path`. Optional.
 	 * }
 	 * @return void
 	 */
@@ -118,6 +119,13 @@ class MemoryFileRegistry {
 			self::source_id_for_filename( $filename ),
 			self::to_agents_api_source( $metadata )
 		);
+
+		/**
+		 * Fires after a memory file is registered, including late registrations.
+		 *
+		 * @param string $filename Registered filename.
+		 */
+		do_action( 'datamachine_memory_file_registered', $filename );
 	}
 
 	/**
@@ -191,8 +199,14 @@ class MemoryFileRegistry {
 	 * @return bool
 	 */
 	public static function is_registered( string $filename ): bool {
+		$key = self::lookup_key( $filename );
+		// A registration listener may run inside the Agents API's lazy source hook.
+		if ( isset( self::$files[ $key ] ) ) {
+			return true;
+		}
+
 		$resolved = self::get_resolved();
-		return isset( $resolved[ self::lookup_key( $filename ) ] );
+		return isset( $resolved[ $key ] );
 	}
 
 	/**
@@ -309,8 +323,8 @@ class MemoryFileRegistry {
 	 * Resolve the canonical filepath for a registered file.
 	 *
 	 * For files with a convention_path, returns the convention path under
-	 * the configured convention files directory ({@see self::convention_files_dir()}). For all other files, returns the standard
-	 * layer directory path. Returns null if the file is not registered.
+	 * the per-file directory or global convention files directory. Otherwise,
+	 * returns the standard layer directory path. Returns null if not registered.
 	 *
 	 * This is the single source of truth for "where does this file live
 	 * on disk?" — all read and write paths should use this method.
@@ -338,14 +352,13 @@ class MemoryFileRegistry {
 	}
 
 	/**
-	 * Directory convention-path files (e.g. AGENTS.md) are written to.
+	 * Default directory for convention-path files without a per-file directory.
 	 *
 	 * Convention files are composed agent context: install paths, flow names,
-	 * recipients. They are never placed in a web-served directory by default.
-	 * An operator opts in by defining `DATAMACHINE_CONVENTION_FILES_DIR` (for
-	 * example `ABSPATH` when a coding agent reads AGENTS.md from the install
-	 * root and the web server denies `.md` requests). Without it, convention
-	 * files live in their private layer directory.
+	 * recipients. Without a per-file directory or a global override they stay
+	 * in their private layer. Operators can set the global default with
+	 * `DATAMACHINE_CONVENTION_FILES_DIR`; deny public `.md` requests if using
+	 * a web-served directory such as `ABSPATH`.
 	 *
 	 * @since next
 	 * @return string|null Absolute directory without trailing slash, or null when not configured.
@@ -389,6 +402,11 @@ class MemoryFileRegistry {
 			if ( '' === $segment || '.' === $segment || '..' === $segment ) {
 				return null;
 			}
+		}
+
+		$dir = $meta['convention_dir'] ?? null;
+		if ( is_string( $dir ) && '' !== $dir ) {
+			return rtrim( $dir, '/' ) . '/' . $relative;
 		}
 
 		$dir = self::convention_files_dir();
@@ -570,6 +588,7 @@ class MemoryFileRegistry {
 					'editable'           => $source['editable'] ?? true,
 					'composable'         => (bool) ( $source['composable'] ?? false ),
 					'convention_path'    => is_string( $source['convention_path'] ?? null ) ? $source['convention_path'] : '',
+					'convention_dir'     => $source['meta']['convention_dir'] ?? null,
 					'modes'              => is_array( $source['modes'] ?? null ) ? $source['modes'] : self::MODES_NONE,
 					'injection_contexts' => self::normalize_injection_contexts( $source['injection_contexts'] ?? ( $source['meta']['injection_contexts'] ?? array() ) ),
 					'label'              => is_string( $source['label'] ?? null ) ? $source['label'] : self::filename_to_label( $filename ),
@@ -600,6 +619,17 @@ class MemoryFileRegistry {
 		$modes              = is_array( $args['modes'] ?? null ) ? array_values( array_unique( array_map( 'sanitize_key', $args['modes'] ) ) ) : self::MODES_NONE;
 		$injection_contexts = self::normalize_injection_contexts( $args['injection_contexts'] ?? array() );
 		$retrieval_policy   = $args['retrieval_policy'] ?? self::default_retrieval_policy( empty( $modes ) && empty( $injection_contexts ) );
+		$convention_dir     = $args['convention_dir'] ?? null;
+		$convention_dir     = is_string( $convention_dir ) && ! str_contains( $convention_dir, "\0" ) ? trim( $convention_dir ) : '';
+		if ( str_starts_with( $convention_dir, '/' ) || ( '\\' === DIRECTORY_SEPARATOR && preg_match( '~^(?:[a-z]:[/\\\\]|\\\\\\\\)~i', $convention_dir ) ) ) {
+			$convention_dir = rtrim( $convention_dir, '/' );
+			// Preserve filesystem roots as absolute directories.
+			if ( '' === $convention_dir || preg_match( '~^[a-z]:$~i', $convention_dir ) ) {
+				$convention_dir .= '/';
+			}
+		} else {
+			$convention_dir = null;
+		}
 
 		return array(
 			'filename'           => $filename,
@@ -609,6 +639,7 @@ class MemoryFileRegistry {
 			'editable'           => $editable,
 			'composable'         => $composable,
 			'convention_path'    => isset( $args['convention_path'] ) ? ltrim( (string) $args['convention_path'], '/' ) : '',
+			'convention_dir'     => $convention_dir,
 			'modes'              => $modes,
 			'injection_contexts' => $injection_contexts,
 			'label'              => $args['label'] ?? self::filename_to_label( $filename ),
@@ -643,6 +674,7 @@ class MemoryFileRegistry {
 			'description'        => $metadata['description'],
 			'meta'               => array(
 				'filename'           => $filename,
+				'convention_dir'     => $metadata['convention_dir'],
 				'authority_tier'     => $metadata['authority_tier'],
 				'provenance'         => $metadata['provenance'],
 				'injection_contexts' => $metadata['injection_contexts'],
