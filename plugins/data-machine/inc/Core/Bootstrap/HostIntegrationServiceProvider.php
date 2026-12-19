@@ -12,6 +12,7 @@ defined( 'ABSPATH' ) || exit;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store;
 use DataMachine\Abilities\AbilityScopePermissionFilter;
 use DataMachine\Abilities\AgentAbilities;
+use DataMachine\Core\Agents\ChatIdentityLinks;
 use DataMachine\Core\Auth\AgentAccessFilterBridge;
 use DataMachine\Core\Auth\AgentAccessStoreAdapter;
 use DataMachine\Core\Content\ContentFormat;
@@ -55,6 +56,7 @@ final class HostIntegrationServiceProvider {
 			add_action( 'agents_api_loaded', array( AgentIdentityStoreAdapter::class, 'register' ) );
 		}
 		AgentAccessFilterBridge::register();
+		add_filter( 'agents_api_identity_links', array( ChatIdentityLinks::class, 'append_agents_api_identity_links' ), 10, 2 );
 
 		add_filter( 'wp_agent_pending_action_store', array( self::class, 'pending_action_store' ) );
 		add_filter( 'wp_agent_pending_action_resolver', array( self::class, 'pending_action_resolver' ) );

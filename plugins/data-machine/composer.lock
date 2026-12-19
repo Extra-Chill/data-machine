@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "97c38af670024cff60e4e4afb2e017b8",
+    "content-hash": "30c44887dfe25deed80f7501eaf5e91b",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -828,16 +828,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.26.0",
+            "version": "v0.27.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "38514b44d40af071be6e7bc709396410ebb04a75"
+                "reference": "7b583c0f540aa7fa22b6a6c2a46cfeda53d0cb1a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/38514b44d40af071be6e7bc709396410ebb04a75",
-                "reference": "38514b44d40af071be6e7bc709396410ebb04a75",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/7b583c0f540aa7fa22b6a6c2a46cfeda53d0cb1a",
+                "reference": "7b583c0f540aa7fa22b6a6c2a46cfeda53d0cb1a",
                 "shasum": ""
             },
             "require": {
@@ -896,6 +896,7 @@
                     "php tests/agents-access-ability-smoke.php",
                     "php tests/agents-access-write-ability-smoke.php",
                     "php tests/agents-conversation-session-abilities-smoke.php",
+                    "php tests/agents-channel-abilities-smoke.php",
                     "php tests/conversation-session-authz-smoke.php",
                     "php tests/conversation-session-store-contract-smoke.php",
                     "php tests/action-policy-values-smoke.php",
@@ -1032,7 +1033,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-19T21:33:37+00:00"
+            "time": "2026-12-20T00:50:09+00:00"
         }
     ],
     "packages-dev": [],
