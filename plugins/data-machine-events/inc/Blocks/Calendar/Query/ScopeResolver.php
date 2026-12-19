@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DateTime.CurrentTimeTimestamp.Requested -- Existing callback contracts, trusted identifiers, and renderer boundaries are reviewed and intentional.
 /**
  * Scope Resolver
  *
@@ -154,7 +153,13 @@ class ScopeResolver {
 		if ( 'current' === $scope || '' === $scope ) {
 			return null;
 		}
-		$now         = $now ?? current_time( 'timestamp' );
+
+		if ( null === $now ) {
+			// Preserve the site-local clock expected by the gmdate() helpers and injected timestamps.
+			$site_now = current_datetime();
+			$now      = $site_now->getTimestamp() + $site_now->getOffset();
+		}
+
 		$literal_day = gmdate( 'Y-m-d', $now );
 		$time        = gmdate( 'H:i:s', $now );
 		$display_day = LateNightCutoff::display_date_from_strings( $literal_day, $time );
