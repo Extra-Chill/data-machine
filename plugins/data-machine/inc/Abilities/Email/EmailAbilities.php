@@ -16,6 +16,7 @@ namespace DataMachine\Abilities\Email;
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Core\Email\MailboxEndpointPolicy;
 use DataMachine\Core\Email\MailboxTransport;
+use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -380,6 +381,15 @@ class EmailAbilities {
 	 * Reply to an email with threading headers.
 	 */
 	public function executeReply( array $input ): array|\WP_Error {
+		return $this->sendReply( $input );
+	}
+
+	/** Internal publication callback; the principal comes from the verified fetch context. */
+	public function executePublicationReply( array $input, array $principal ): array|\WP_Error {
+		return $this->sendReply( $input, $principal );
+	}
+
+	private function sendReply( array $input, ?array $principal = null ): array|\WP_Error {
 		$headers = array();
 
 		$content_type = $input['content_type'] ?? 'text/html';
@@ -416,18 +426,25 @@ class EmailAbilities {
 			return new \WP_Error( 'invalid_email_recipient', 'No valid recipient address', array( 'status' => 400 ) );
 		}
 
-		$mailbox = $this->resolveMailbox( $input, 'reply' );
+		$mailbox = $this->resolveMailbox( $input, 'reply', $principal );
 		if ( is_wp_error( $mailbox ) ) {
 			return $mailbox;
+		}
+		if ( null !== $principal ) {
+			if ( $this->isConfiguredMailboxRecipient( $to, $cc_list ) ) {
+				return new \WP_Error( 'email_reply_mailbox_sender' );
+			}
+			$headers[] = 'Auto-Submitted: auto-replied';
 		}
 		$headers[] = 'From: ' . $mailbox['credentials']['imap_user'];
 
 		if ( ! empty( $mailbox['credentials']['smtp_host'] ) ) {
 			$delivery = MailboxTransport::send( $mailbox['credentials'], $to, $input['subject'], $input['body'], array(), array(
-				'content_type' => $content_type,
-				'cc'           => $input['cc'] ?? '',
-				'In-Reply-To'  => $input['in_reply_to'] ?? '',
-				'References'   => $references,
+				'content_type'   => $content_type,
+				'cc'             => $input['cc'] ?? '',
+				'In-Reply-To'    => $input['in_reply_to'] ?? '',
+				'References'     => $references,
+				'Auto-Submitted' => null !== $principal ? 'auto-replied' : '',
 			) );
 			if ( is_wp_error( $delivery ) ) {
 				return $delivery;
@@ -439,7 +456,7 @@ class EmailAbilities {
 
 		if ( $sent ) {
 			if ( ! $this->isConfiguredMailboxRecipient( $to, $cc_list ) ) {
-				$this->saveToSentFolder( $to, $input['subject'], $input['body'], $headers, $input );
+				$this->saveToSentFolder( $to, $input['subject'], $input['body'], $headers, $input, $principal );
 			}
 
 			return array(
@@ -1128,14 +1145,15 @@ class EmailAbilities {
 	 *
 	 * @param array  $input Input containing auth_ref and folder.
 	 * @param string|array $operation Required mailbox operation(s).
+	 * @param array|null   $principal Trusted source principal for publication replies.
 	 * @return \IMAP\Connection|\WP_Error IMAP connection or error.
 	 */
-	private function connect( array $input, string|array $operation ) {
+	private function connect( array $input, string|array $operation, ?array $principal = null ) {
 		if ( ! function_exists( 'imap_open' ) ) {
 			return new \WP_Error( 'email_imap_unavailable', 'PHP IMAP extension is not installed', array( 'status' => 400 ) );
 		}
 
-		$mailbox = $this->resolveMailbox( $input, $operation );
+		$mailbox = $this->resolveMailbox( $input, $operation, $principal );
 		if ( is_wp_error( $mailbox ) ) {
 			return $mailbox;
 		}
@@ -1172,12 +1190,21 @@ class EmailAbilities {
 		return $providers['email_imap'] ?? null;
 	}
 
-	private function resolveMailbox( array $input, string|array $operation ): array|\WP_Error {
+	private function resolveMailbox( array $input, string|array $operation, ?array $principal = null ): array|\WP_Error {
 		$auth = $this->getAuthProvider();
+		if ( null !== $principal && ! $auth ) {
+			// A publish transition can run without loading the pipeline handlers.
+			$auth = new EmailAuth();
+		}
 		if ( ! $auth || ! method_exists( $auth, 'resolve_mailbox' ) ) {
 			return new \WP_Error( 'email_imap_not_configured', 'IMAP credentials not configured', array( 'status' => 400 ) );
 		}
-		$mailbox = $auth->resolve_mailbox( $input['auth_ref'] ?? 'email_imap:default', $operation );
+		$ref     = $input['auth_ref'] ?? 'email_imap:default';
+		$mailbox = null === $principal
+			? $auth->resolve_mailbox( $ref, $operation )
+			: ( method_exists( $auth, 'resolve_mailbox_for_principal' )
+				? $auth->resolve_mailbox_for_principal( $ref, $operation, $principal )
+				: new \WP_Error( 'email_imap_not_configured' ) );
 		if ( ! is_wp_error( $mailbox ) ) {
 			$this->activeMailbox = $mailbox;
 		}
@@ -1239,18 +1266,20 @@ class EmailAbilities {
 	 * @param string $subject Email subject.
 	 * @param string $body    Email body.
 	 * @param array  $headers Email headers (Content-Type, In-Reply-To, References, etc.).
+	 * @param array  $input   Original reply input containing the mailbox reference.
+	 * @param array|null $principal Trusted source principal for publication replies.
 	 */
-	private function saveToSentFolder( array $to, string $subject, string $body, array $headers, array $input ): void {
+	private function saveToSentFolder( array $to, string $subject, string $body, array $headers, array $input, ?array $principal = null ): void {
 		// Determine the Sent folder name. Gmail uses "[Gmail]/Sent Mail".
 		$sent_folder = '[Gmail]/Sent Mail';
 
 		$input['folder'] = $sent_folder;
-		$connection      = $this->connect( $input, 'reply' );
+		$connection      = $this->connect( $input, 'reply', $principal );
 		if ( is_wp_error( $connection ) ) {
 			// Non-Gmail server or folder not found — try common alternatives.
 			foreach ( array( 'Sent', 'Sent Items', 'INBOX.Sent' ) as $fallback ) {
 				$input['folder'] = $fallback;
-				$connection      = $this->connect( $input, 'reply' );
+				$connection      = $this->connect( $input, 'reply', $principal );
 				if ( ! is_wp_error( $connection ) ) {
 					$sent_folder = $fallback;
 					break;

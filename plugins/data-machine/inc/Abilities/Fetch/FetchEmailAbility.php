@@ -20,6 +20,7 @@ namespace DataMachine\Abilities\Fetch;
 
 use DataMachine\Abilities\Email\EmailMailboxPermission;
 use DataMachine\Core\Email\MailboxEndpointPolicy;
+use DataMachine\Core\Email\SourceReplyContext;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
@@ -209,7 +210,8 @@ class FetchEmailAbility {
 		if ( is_wp_error( $resolved ) ) {
 			return $resolved;
 		}
-		$config = array_merge( $config, $resolved['credentials'] );
+		$config                              = array_merge( $config, $resolved['credentials'] );
+		$config['capture_publication_reply'] = ! empty( $context );
 
 		$endpoint = MailboxEndpointPolicy::check( $resolved['credentials'], 'imap' );
 		if ( is_wp_error( $endpoint ) ) {
@@ -593,6 +595,16 @@ class FetchEmailAbility {
 			'in_reply_to'       => $in_reply,
 			'references'        => $references,
 		);
+
+		// Only retain the loop-prevention decision, not the raw headers.
+		if ( ! empty( $config['capture_publication_reply'] ) && is_email( $from_email ) ) {
+			$raw_headers                        = imap_fetchheader( $connection, $uid, FT_UID );
+			$metadata['publication_reply_skip'] = SourceReplyContext::skipReason(
+				$from_email,
+				$config['imap_user'],
+				$raw_headers
+			);
+		}
 
 		// Expose every downloaded attachment under metadata.files so callers
 		// that need access to attachments beyond the first can read them.

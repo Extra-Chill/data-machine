@@ -13,6 +13,7 @@
 namespace DataMachine\Core\Steps\Fetch\Handlers\Email;
 
 use DataMachine\Abilities\Fetch\FetchEmailAbility;
+use DataMachine\Core\Email\SourceReplyContext;
 use DataMachine\Core\ExecutionContext;
 use DataMachine\Core\Steps\Fetch\Handlers\FetchHandler;
 use DataMachine\Core\Steps\HandlerRegistrationTrait;
@@ -104,6 +105,16 @@ class Email extends FetchHandler {
 		if ( empty( $items ) ) {
 			return array();
 		}
+
+		$principal             = array_intersect_key( $trusted_context, array_flip( array( 'user_id', 'agent_id', 'principal_less_system' ) ) );
+		$principal['agent_id'] = (int) $principal['agent_id'];
+		foreach ( $items as &$item ) {
+			$reply = SourceReplyContext::fromFetch( $item, $ability_input['auth_ref'], $principal );
+			if ( $reply ) {
+				$item['metadata']['_engine_data'][ SourceReplyContext::ENGINE_KEY ] = $reply;
+			}
+		}
+		unset( $item );
 
 		// Items already have item_identifier (message_id) set by ability.
 		return array( 'items' => $items );

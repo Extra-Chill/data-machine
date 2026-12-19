@@ -70,7 +70,7 @@ final class MailboxTransport {
 					$mailer->addStringAttachment( $attachment['data'], $attachment['filename'], 'base64', $attachment['mime_type'] );
 				}
 			}
-			foreach ( array( 'In-Reply-To', 'References' ) as $header ) {
+			foreach ( array( 'In-Reply-To', 'References', 'Auto-Submitted' ) as $header ) {
 				if ( ! empty( $options[ $header ] ) ) {
 					$mailer->addCustomHeader( $header, $options[ $header ] );
 				}
