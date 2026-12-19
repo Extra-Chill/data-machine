@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.244.0] - 2026-12-19
+
+### Changed
+- rename dispatch-message channel param to connector
+
 ## [0.243.0] - 2026-12-19
 
 ### Added
