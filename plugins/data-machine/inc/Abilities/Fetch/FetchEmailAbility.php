@@ -469,6 +469,7 @@ class FetchEmailAbility {
 		$from       = $header_info->from[0] ?? null;
 		$from_email = $from ? ( $from->mailbox . '@' . $from->host ) : '';
 		$from_name  = isset( $from->personal ) ? imap_utf8( $from->personal ) : '';
+		$reply_to   = $this->replyToAddress( $header_info );
 		$date       = isset( $header_info->date ) ? gmdate( 'Y-m-d\TH:i:s\Z', strtotime( $header_info->date ) ) : '';
 		$message_id = $header_info->message_id ?? '';
 
@@ -496,6 +497,7 @@ class FetchEmailAbility {
 				'item_identifier'   => $message_id,
 				'from'              => $from_email,
 				'from_name'         => $from_name,
+				'reply_to'          => $reply_to,
 				'to'                => $to_address,
 				'date'              => $date,
 				'original_date_gmt' => $date,
@@ -505,6 +507,25 @@ class FetchEmailAbility {
 				'in_reply_to'       => $header_info->in_reply_to ?? '',
 			),
 		);
+	}
+
+	/**
+	 * First valid Reply-To address from parsed headers, or an empty string.
+	 *
+	 * Bulk mailers commonly send From a shared mailer address while Reply-To
+	 * names the real person, so replies should prefer this address.
+	 *
+	 * @param object $header_info Result of imap_headerinfo().
+	 * @return string
+	 */
+	private function replyToAddress( object $header_info ): string {
+		$reply_to = $header_info->reply_to[0] ?? null;
+		if ( ! is_object( $reply_to ) || empty( $reply_to->mailbox ) || empty( $reply_to->host ) ) {
+			return '';
+		}
+
+		$address = $reply_to->mailbox . '@' . $reply_to->host;
+		return is_email( $address ) ? $address : '';
 	}
 
 	/**
@@ -530,6 +551,7 @@ class FetchEmailAbility {
 		$from       = $header_info->from[0] ?? null;
 		$from_email = $from ? ( $from->mailbox . '@' . $from->host ) : '';
 		$from_name  = isset( $from->personal ) ? imap_utf8( $from->personal ) : '';
+		$reply_to   = $this->replyToAddress( $header_info );
 		$date       = isset( $header_info->date ) ? gmdate( 'Y-m-d\TH:i:s\Z', strtotime( $header_info->date ) ) : '';
 		$message_id = $header_info->message_id ?? '';
 		$in_reply   = $header_info->in_reply_to ?? '';
@@ -585,6 +607,7 @@ class FetchEmailAbility {
 			'item_identifier'   => $message_id,
 			'from'              => $from_email,
 			'from_name'         => $from_name,
+			'reply_to'          => $reply_to,
 			'to'                => $to_address,
 			'date'              => $date,
 			'original_date_gmt' => $date,
@@ -602,7 +625,8 @@ class FetchEmailAbility {
 			$metadata['publication_reply_skip'] = SourceReplyContext::skipReason(
 				$from_email,
 				$config['imap_user'],
-				$raw_headers
+				$raw_headers,
+				$reply_to
 			);
 		}
 

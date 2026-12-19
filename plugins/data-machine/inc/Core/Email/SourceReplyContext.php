@@ -13,13 +13,26 @@ final class SourceReplyContext {
 
 	public const ENGINE_KEY = 'email_source_reply';
 
-	/** Determine whether an original message is unsafe to auto-reply to. */
-	public static function skipReason( string $sender, string $mailbox, string|false $headers ): string {
-		if ( 0 === strcasecmp( $sender, $mailbox ) ) {
+	/** Address a publication reply goes to: a valid Reply-To, else From. */
+	public static function recipient( string $from, string $reply_to = '' ): string {
+		$reply_to = trim( $reply_to );
+		return '' !== $reply_to && is_email( $reply_to ) ? $reply_to : $from;
+	}
+
+	/**
+	 * Determine whether an original message is unsafe to auto-reply to.
+	 *
+	 * Address checks run against the address actually being replied to
+	 * (Reply-To when valid, else From). Header-based checks still consider
+	 * From, since bulk mailers mark automation on the sending address.
+	 */
+	public static function skipReason( string $from, string $mailbox, string|false $headers, string $reply_to = '' ): string {
+		$recipient = self::recipient( $from, $reply_to );
+		if ( 0 === strcasecmp( $recipient, $mailbox ) ) {
 			return 'source_mailbox_sender';
 		}
 
-		$local = strtolower( (string) strstr( $sender, '@', true ) );
+		$local = self::localPart( $recipient );
 		if ( preg_match( '/(?:no[._-]*reply|do[._-]*not[._-]*reply|mailer[._-]*daemon)/', $local ) ) {
 			return 'no_reply_sender';
 		}
@@ -32,16 +45,24 @@ final class SourceReplyContext {
 			array_filter( $values[1], static fn ( string $value ): bool => 0 !== strcasecmp( trim( explode( ';', $value, 2 )[0] ), 'no' ) ) ) {
 			return 'auto_submitted';
 		}
-		if ( preg_match( '/(?:^|[._+-])(?:list|bounce[s]?|notifications?|automated|bulk|newsletter|postmaster)(?:$|[._+\d-])/', $local ) &&
-			preg_match( '/^(?:List-[\w-]+:|Precedence:[ \t]*(?:list|bulk|junk)\b)/im', $headers ) ) {
-			return 'automated_list_sender';
+		if ( preg_match( '/^(?:List-[\w-]+:|Precedence:[ \t]*(?:list|bulk|junk)\b)/im', $headers ) ) {
+			foreach ( array_unique( array( self::localPart( $from ), $local ) ) as $candidate ) {
+				if ( preg_match( '/(?:^|[._+-])(?:list|bounce[s]?|notifications?|automated|bulk|newsletter|postmaster)(?:$|[._+\d-])/', $candidate ) ) {
+					return 'automated_list_sender';
+				}
+			}
 		}
 		return '';
+	}
+
+	private static function localPart( string $address ): string {
+		return strtolower( (string) strstr( $address, '@', true ) );
 	}
 
 	/** Build a signed seed from actual email-fetch output, not AI tool arguments. */
 	public static function fromFetch( array $item, string $auth_ref, array $principal ): array {
 		$sender     = $item['metadata']['from'] ?? '';
+		$reply_to   = self::recipient( $sender, $item['metadata']['reply_to'] ?? '' );
 		$message_id = trim( $item['metadata']['message_id'] ?? '' );
 		if ( ! is_email( $sender ) || ! preg_match( '/\A<[^<>\s\x00-\x1f\x7f@]+@[^<>\s\x00-\x1f\x7f@]+>\z/', $message_id ) ) {
 			return array();
@@ -52,6 +73,7 @@ final class SourceReplyContext {
 				'auth_ref'   => strtolower( trim( $auth_ref ) ),
 				'message_id' => $message_id,
 				'from'       => $sender,
+				'reply_to'   => $reply_to === $sender ? '' : $reply_to,
 				'subject'    => sanitize_text_field( $item['title'] ?? '' ),
 				'skip'       => $item['metadata']['publication_reply_skip'] ?? 'missing_headers',
 				'principal'  => $principal,

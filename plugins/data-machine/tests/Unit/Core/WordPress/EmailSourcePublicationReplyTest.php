@@ -50,15 +50,16 @@ class EmailSourcePublicationReplyTest extends WP_UnitTestCase {
 		return array( 'credentials' => array( 'imap_user' => 'inbox@example.test', MailboxEndpointPolicy::RESTRICTED => true ) );
 	}
 
-	private function publish( string $status, array $settings, string $from = 'person@example.test', string $headers = 'Auto-Submitted: no' ): int {
+	private function publish( string $status, array $settings, string $from = 'person@example.test', string $headers = 'Auto-Submitted: no', string $reply_to = '' ): int {
 		$id   = '<original@example.test>';
 		$seed = SourceReplyContext::fromFetch(
 			array(
 				'title'    => 'Original subject',
 				'metadata' => array(
 					'from'                   => $from,
+					'reply_to'               => $reply_to,
 					'message_id'             => $id,
-					'publication_reply_skip' => SourceReplyContext::skipReason( $from, 'source@example.test', $headers ),
+					'publication_reply_skip' => SourceReplyContext::skipReason( $from, 'source@example.test', $headers, $reply_to ),
 				),
 			),
 			'email_imap:source',
@@ -131,5 +132,39 @@ class EmailSourcePublicationReplyTest extends WP_UnitTestCase {
 		$this->publish( 'publish', $settings, 'inbox@example.test' );
 		$this->assertSame( array(), $this->mail );
 		$this->assertSame( array( 'no_reply_sender', 'auto_submitted', 'automated_list_sender', 'source_mailbox_sender', 'email_reply_mailbox_sender' ), $this->logs );
+	}
+
+	public function test_reply_goes_to_reply_to_when_present_and_valid(): void {
+		$settings = array( 'reply_to_email_source' => true );
+		$headers  = "Auto-Submitted: no\r\nList-Unsubscribe: <https://mailer.example.test/u>";
+		$post_id  = $this->publish( 'pending', $settings, 'person=example.test@shared.mailer.example.test', $headers, 'person@example.test' );
+		$meta     = get_post_meta( $post_id, PostTracking::EMAIL_SOURCE_REPLY_META_KEY, true );
+		$this->assertSame( 'person=example.test@shared.mailer.example.test', $meta['context']['from'] );
+		$this->assertSame( 'person@example.test', $meta['context']['reply_to'] );
+
+		wp_publish_post( $post_id );
+		$this->assertCount( 1, $this->mail );
+		$this->assertSame( array( 'person@example.test' ), $this->mail[0]['to'] );
+	}
+
+	public function test_absent_or_invalid_reply_to_falls_back_to_from(): void {
+		$settings = array( 'reply_to_email_source' => true );
+		$absent   = $this->publish( 'publish', $settings, 'person@example.test' );
+		$this->publish( 'publish', $settings, 'other@example.test', 'Auto-Submitted: no', 'not-an-address' );
+
+		$this->assertSame( '', get_post_meta( $absent, PostTracking::EMAIL_SOURCE_REPLY_META_KEY, true )['context']['reply_to'] );
+		$this->assertCount( 2, $this->mail );
+		$this->assertSame( array( 'person@example.test' ), $this->mail[0]['to'] );
+		$this->assertSame( array( 'other@example.test' ), $this->mail[1]['to'] );
+	}
+
+	public function test_automated_reply_to_is_skipped_even_with_human_from(): void {
+		$settings = array( 'reply_to_email_source' => true );
+		$this->publish( 'publish', $settings, 'person@example.test', 'Auto-Submitted: no', 'no-reply@example.test' );
+		$this->publish( 'publish', $settings, 'person@example.test', 'Auto-Submitted: no', 'source@example.test' );
+		$this->publish( 'publish', $settings, 'newsletter@example.test', "Auto-Submitted: no\r\nPrecedence: bulk", 'person@example.test' );
+		$this->publish( 'publish', $settings, 'person@example.test', 'Auto-Submitted: auto-generated', 'other@example.test' );
+		$this->assertSame( array(), $this->mail );
+		$this->assertSame( array( 'no_reply_sender', 'source_mailbox_sender', 'automated_list_sender', 'auto_submitted' ), $this->logs );
 	}
 }

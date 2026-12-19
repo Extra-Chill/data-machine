@@ -103,7 +103,7 @@ final class EmailSourcePublicationReply {
 			$result = ( new EmailAbilities() )->executePublicationReply(
 				array(
 					'auth_ref'     => $context['reply_auth_ref'] ? $context['reply_auth_ref'] : $context['auth_ref'],
-					'to'           => $context['from'],
+					'to'           => SourceReplyContext::recipient( $context['from'], $context['reply_to'] ?? '' ),
 					'subject'      => str_starts_with( strtolower( $context['subject'] ), 're:' ) ? $context['subject'] : 'Re: ' . $context['subject'],
 					'body'         => $body,
 					'content_type' => 'text/plain',
