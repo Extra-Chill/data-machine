@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.39.0] - 2026-12-20
+
+### Added
+- recurring Mediavine revenue-ledger refresh
+
 ## [0.38.3] - 2026-12-20
 
 ### Fixed
