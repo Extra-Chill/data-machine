@@ -46,7 +46,9 @@ New flows stay manual. Schedule them only after the rollout SLOs pass.
 - On HTTP 429 or 403 the run sends no more requests. Events fetched before the block are kept. The block is recorded in the step result through `RunMetrics::recordStepResult()`:
   - `diagnostic_reason`, for example `axs_rate_limited: HTTP 429`.
   - `source_block`, with `status_code`, `reason` (`rate_limited`, `forbidden` or `access_token_rejected`), `challenge` (`cloudflare_managed_challenge` when the body is a Cloudflare challenge), `retry_after`, `page` and `events_fetched`.
-- If nothing was fetched, the run fails with `axs_source_blocked` ("AXS API returned HTTP 403 ..."). Source health then reports the source as `blocked`.
+- An HTTP 403 starts a 24-hour cooldown per flow step on the current WordPress site. Runs without importable data end as `completed_no_items` with reason `axs_forbidden_backoff`, not a failed job. Runs during the cooldown send no AXS requests and do not repeat the warning. Source health reports `blocked` from `source_block`, which includes the next allowed attempt (`retry_at`, Unix timestamp).
+- A 401 that survives the token refresh or a 429 with no data still returns `axs_source_blocked`; neither starts the 403 cooldown.
+- A 403 does not prove the public API changed. Verify the configured request from the WordPress host before changing the endpoint, authentication, or headers. The AI Web Fetch guard is not a fallback for the structured API. If the host continues to receive 403s, pause the affected flows using the flow pause control and verify city coverage from the Ticketmaster Discovery and DICE handlers before resuming. Those sources do not guarantee coverage of AXS-exclusive events.
 
 ## Mapping, identity and updates
 
