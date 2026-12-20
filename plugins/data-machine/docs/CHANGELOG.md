@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.248.1] - 2026-12-20
+
+### Fixed
+- accept typed values for handler checkboxes
+
 ## [0.248.0] - 2026-12-20
 
 ### Added
