@@ -12,6 +12,7 @@ namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 
 use DataMachine\Core\ExecutionContext;
 use DataMachineEvents\Core\EventTimeLocalizer;
+use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
 use DataMachineEvents\Steps\EventImport\Handlers\EventImportHandler;
 use DataMachineEvents\Utilities\EventSourceIdentity;
@@ -37,7 +38,7 @@ class StructuredDataProcessor {
 	 * @param string           $source_url        Source URL
 	 * @param array            $config            Handler configuration
 	 * @param ExecutionContext $context           Execution context
-	 * @return array|null Array with 'items' key, or null if no eligible events
+	 * @return array|null Array with 'items' key (possibly empty after a venue rejection), or null to allow fallback.
 	 */
 	public function process(
 		array $events,
@@ -47,6 +48,7 @@ class StructuredDataProcessor {
 		ExecutionContext $context
 	): ?array {
 		$eligible_items = array();
+		$venue_rejected = false;
 		$url_counts     = array();
 		$id_counts      = array();
 		foreach ( $events as $event ) {
@@ -97,7 +99,10 @@ class StructuredDataProcessor {
 				continue;
 			}
 
-			$this->applyVenueConfigOverride( $event, $event_config );
+			if ( ! $this->applyVenueConfigOverride( $event, $event_config, $context ) ) {
+				$venue_rejected = true;
+				continue;
+			}
 			$event = $this->handler->applyVenueSourceAliases( $event );
 			$event = EventTimeLocalizer::localize( $event, EventTimeLocalizer::venueTimezone( $event, $event_config ) );
 
@@ -189,7 +194,8 @@ class StructuredDataProcessor {
 			);
 		}
 
-		if ( empty( $eligible_items ) ) {
+		// Do not let a less precise extractor or AI fallback re-import rejected rows.
+		if ( empty( $eligible_items ) && ! $venue_rejected ) {
 			return null;
 		}
 
@@ -199,22 +205,56 @@ class StructuredDataProcessor {
 	/**
 	 * Apply static venue config override from handler settings.
 	 *
-	 * @param array &$event Event data (modified in place)
-	 * @param array $config Handler configuration
+	 * @param array            &$event Event data (modified in place).
+	 * @param array            $config  Handler configuration.
+	 * @param ExecutionContext $context Execution context.
+	 * @return bool False when the source venue conflicts with the configured venue.
 	 */
-	private function applyVenueConfigOverride( array &$event, array $config ): void {
+	private function applyVenueConfigOverride( array &$event, array $config, ExecutionContext $context ): bool {
+		$term       = null;
+		$venue_name = '';
+		$venue_meta = array();
 		if ( ! empty( $config['venue'] ) && is_numeric( $config['venue'] ) ) {
 			$term = get_term( (int) $config['venue'], 'venue' );
-			if ( $term && ! is_wp_error( $term ) ) {
-				$event['venue']         = $term->name;
-				$event['venue_term_id'] = (int) $term->term_id;
-				$venue_meta             = \DataMachineEvents\Core\Venue_Taxonomy::get_venue_data( (int) $config['venue'] );
-				$this->applyVenueMeta( $event, $venue_meta );
+			if ( ! $term instanceof \WP_Term ) {
+				return true;
 			}
+			$venue_name = $term->name;
+			$venue_meta = Venue_Taxonomy::get_venue_data( $term->term_id );
 		} elseif ( ! empty( $config['venue_name'] ) ) {
-			$event['venue'] = sanitize_text_field( $config['venue_name'] );
+			$venue_name = sanitize_text_field( $config['venue_name'] );
+		}
+
+		$source_venue = trim( (string) ( $event['venue'] ?? '' ) );
+		if ( '' !== $venue_name && '' !== $source_venue && 0 !== strcasecmp( $source_venue, $venue_name ) && ! Venue_Taxonomy::venue_names_are_variants(
+			$source_venue,
+			$venue_name,
+			$event['venueState'] ?? '',
+			$venue_meta['state'] ?? $config['venue_state'] ?? '',
+			$event['venueCity'] ?? '',
+			$venue_meta['city'] ?? $config['venue_city'] ?? ''
+		) ) {
+			$context->log(
+				'warning',
+				'Universal Web Scraper: Skipping event at a different venue than configured',
+				array(
+					'title'            => $event['title'],
+					'source_venue'     => $source_venue,
+					'configured_venue' => $venue_name,
+				)
+			);
+			return false;
+		}
+
+		if ( $term ) {
+			$event['venue']         = $venue_name;
+			$event['venue_term_id'] = (int) $term->term_id;
+			$this->applyVenueMeta( $event, $venue_meta );
+		} elseif ( ! empty( $config['venue_name'] ) ) {
+			$event['venue'] = $venue_name;
 			$this->applyVenueConfigFields( $event, $config );
 		}
+		return true;
 	}
 
 	/**

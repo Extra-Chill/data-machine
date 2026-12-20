@@ -278,6 +278,8 @@ class UniversalWebScraper extends EventImportHandler {
 			new BandsintownWidgetExtractor(),
 			new EventbriteExtractor(),
 			new TicketWebPluginExtractor(),
+			// Prefer RHP's per-row venue links to generic page-level structured data.
+			new RhpEventsExtractor(),
 			new JsonLdExtractor(),
 			new GenericHtmlEventsExtractor(),
 			new WordPressExtractor(),
@@ -286,7 +288,6 @@ class UniversalWebScraper extends EventImportHandler {
 			new WixEventsExtractor(),
 			new WeeblyExtractor(),
 			new MusicItemExtractor(),
-			new RhpEventsExtractor(),
 			new OpenDateExtractor(),
 			new MicrodataExtractor(),
 			// Most generic heuristic: only after every platform extractor declines.
@@ -443,8 +444,10 @@ class UniversalWebScraper extends EventImportHandler {
 			}
 			if ( empty( $html_content ) ) {
 				if ( 1 === $current_page ) {
-					// If initial page fails, try WordPress API discovery as a last resort
-					$discovered_api = $this->attemptWordPressApiDiscovery( $current_url, $context );
+					// The REST API cannot honor the RHP venue-link filter.
+					$discovered_api = null === RhpEventsExtractor::venueFilterFromUrl( $url )
+						? $this->attemptWordPressApiDiscovery( $current_url, $context )
+						: null;
 					if ( $discovered_api ) {
 						$context->log(
 							'info',
@@ -546,9 +549,9 @@ class UniversalWebScraper extends EventImportHandler {
 					}
 				}
 
-				// A later page that adds no new events (e.g. a WP REST payload
-				// identical on every month page) ends pagination.
-				if ( 1 < $current_page && empty( $new_keys ) ) {
+				// Repeated results end pagination, but an empty page produced by
+				// venue filtering can still lead to a page with matching rows.
+				if ( 1 < $current_page && ! empty( $page_items ) && empty( $new_keys ) ) {
 					$context->log(
 						'info',
 						'Universal Web Scraper: Page added no new events, ending pagination',
@@ -816,12 +819,19 @@ class UniversalWebScraper extends EventImportHandler {
 		ExecutionContext $context,
 		bool $resolve_embeds = true
 	): ?array {
-		foreach ( $this->extractors as $extractor ) {
+		// Read the configured URL on every page, since next links can drop the filter.
+		$rhp_filter  = RhpEventsExtractor::venueFilterFromUrl( $config['source_url'] ?? $current_url );
+		$extractors  = null !== $rhp_filter ? array( new RhpEventsExtractor() ) : $this->extractors;
+		$extract_url = null !== $rhp_filter
+			? add_query_arg( RhpEventsExtractor::VENUE_QUERY_PARAM, rawurlencode( implode( ',', $rhp_filter ) ), $current_url )
+			: $current_url;
+
+		foreach ( $extractors as $extractor ) {
 			if ( ! $extractor->canExtract( $html_content ) ) {
 				continue;
 			}
 
-			$events = $extractor->extract( $html_content, $current_url );
+			$events = $extractor->extract( $html_content, $extract_url );
 			if ( empty( $events ) ) {
 				continue;
 			}
@@ -854,20 +864,21 @@ class UniversalWebScraper extends EventImportHandler {
 
 		// Only resolve after the top-level chain fails. Run the same chain on
 		// each embed, retaining the original page URL for processing and provenance.
-		if ( $resolve_embeds ) {
-			$items = array();
+		if ( $resolve_embeds && null === $rhp_filter ) {
+			$items = null;
 			foreach ( ( new WixEmbedResolver() )->resolve( $html_content ) as $embed_html ) {
 				$result = $this->tryStructuredDataExtraction( $embed_html, $current_url, $config, $context, false );
 				if ( null !== $result ) {
-					$items = array_merge( $items, $result['items'] ?? array( $result ) );
+					$items = array_merge( $items ?? array(), $result['items'] ?? array( $result ) );
 				}
 			}
-			if ( ! empty( $items ) ) {
+			if ( null !== $items ) {
 				return array( 'items' => $items );
 			}
 		}
 
-		return null;
+		// A slug filter must never fall through to HTML, vision or linked events.
+		return null !== $rhp_filter ? array( 'items' => array() ) : null;
 	}
 
 	/**
@@ -1157,7 +1168,7 @@ class UniversalWebScraper extends EventImportHandler {
 	 */
 	private function fetch_html( string $url, ExecutionContext $context ): string {
 		$fetch = ( new TieredFetcher() )->fetch(
-			$url,
+			null === RhpEventsExtractor::venueFilterFromUrl( $url ) ? $url : remove_query_arg( RhpEventsExtractor::VENUE_QUERY_PARAM, $url ),
 			array(
 				'timeout' => 30,
 				'context' => 'Universal Web Scraper',
