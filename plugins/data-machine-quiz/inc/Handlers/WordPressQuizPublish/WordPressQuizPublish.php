@@ -52,7 +52,7 @@ class WordPressQuizPublish extends PublishHandler {
                         'method' => 'handle_tool_call',
                         'handler' => 'wordpress_quiz_publish',
                         'description' => 'Create WordPress quiz posts with Schema.org structured data markup for SEO-optimized interactive quiz content.',
-                        'parameters' => array_merge($base_params, $taxonomy_params),
+                        'parameters' => self::to_tool_schema( array_merge( $base_params, $taxonomy_params ) ),
                         'handler_config' => $handler_config
                     ];
                 }
@@ -153,6 +153,37 @@ class WordPressQuizPublish extends PublishHandler {
         ]);
     }
     
+    /**
+     * Build the canonical JSON Schema object Data Machine core expects for tool parameters.
+     *
+     * Core stopped converting property-level `required` flags and bare property maps
+     * in 0.107.0, so the flat map is wrapped here and the flags become a root `required` list.
+     *
+     * @param array $properties Flat property map, optionally with per-property `required` flags.
+     * @return array JSON Schema object.
+     */
+    private static function to_tool_schema( array $properties ): array {
+        $required = [];
+        foreach ( $properties as $name => $property ) {
+            if ( is_array( $property ) && true === ( $property['required'] ?? null ) ) {
+                $required[] = $name;
+            }
+            if ( is_array( $property ) ) {
+                unset( $properties[ $name ]['required'] );
+            }
+        }
+
+        $schema = [
+            'type'       => 'object',
+            'properties' => $properties,
+        ];
+        if ( ! empty( $required ) ) {
+            $schema['required'] = $required;
+        }
+
+        return $schema;
+    }
+
     /**
      * Get base quiz parameters.
      *
