@@ -149,7 +149,7 @@ function block_ticketing_web_fetch( $preempt, $args, $url ) {
 			$host
 		),
 		array(
-			'host'                           => $host,
+			'host'                            => $host,
 			'datamachine_http_policy_blocked' => true,
 		)
 	);
