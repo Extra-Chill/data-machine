@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.246.0] - 2026-12-20
+
+### Added
+- resolve recording bridge agent tokens to agent slugs
+
 ## [0.245.0] - 2026-12-20
 
 ### Added
