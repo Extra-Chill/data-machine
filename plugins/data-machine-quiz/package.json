@@ -8,8 +8,7 @@
     "start": "wp-scripts start",
     "lint:js": "wp-scripts lint-js",
     "lint:css": "wp-scripts lint-style",
-    "format": "wp-scripts format",
-    "preinstall": "npx npm-force-resolutions"
+    "format": "wp-scripts format"
   },
   "keywords": [
     "wordpress",
@@ -21,8 +20,7 @@
   "author": "Chris Huber",
   "license": "GPL-2.0-or-later",
   "devDependencies": {
-    "@wordpress/scripts": "^30.7.0",
-    "npm-force-resolutions": "^0.0.10"
+    "@wordpress/scripts": "^30.7.0"
   },
   "dependencies": {
     "@wordpress/block-editor": "^14.7.0",
@@ -33,10 +31,6 @@
     "@wordpress/interactivity": "^1.0.0"
   },
   "overrides": {
-    "@babel/runtime": "^7.28.4",
-    "webpack-dev-server": "^5.2.2"
-  },
-  "resolutions": {
     "@babel/runtime": "^7.28.4",
     "webpack-dev-server": "^5.2.2"
   }
