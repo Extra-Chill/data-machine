@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.246.1] - 2026-12-20
+
+### Fixed
+- skip policy-blocked fetches without connection errors
+
 ## [0.246.0] - 2026-12-20
 
 ### Added
