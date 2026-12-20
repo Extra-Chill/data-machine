@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.7] - 2026-12-20
+
+### Fixed
+- back off after AXS 403s without failing scheduled jobs
+
 ## [0.114.6] - 2026-12-18
 
 ### Fixed
