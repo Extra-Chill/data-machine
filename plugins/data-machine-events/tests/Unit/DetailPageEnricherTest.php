@@ -220,6 +220,32 @@ class DetailPageEnricherTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $calls );
 	}
 
+	public function test_blocked_detail_urls_preserve_import_data_and_follow_budget(): void {
+		$calls    = array();
+		$allowed  = 'https://venue.example/show/1';
+		$enricher = new DetailPageEnricher( $this->recordingFetcher( array( $allowed => '<p>Startar 20:00</p>' ), $calls ), null, 1 );
+		$event    = array(
+			'title'      => 'Imported title',
+			'venue'      => 'Imported venue',
+			'startTime'  => '',
+			'source_url' => 'https://www.axs.com/events/1',
+			'ticketUrl'  => 'https://tixr.com/events/1',
+		);
+
+		$this->assertFalse( $enricher->shouldEnrich( $event ) );
+		$this->assertNull( $enricher->fetchSectionDetail( $event['source_url'], $this->context ) );
+		$result = $enricher->run(
+			array( $event, array( 'ticketUrl' => $allowed ) ),
+			array( 'startTime' ),
+			'https://www.axs.com/',
+			$this->context
+		);
+
+		$this->assertSame( $event, $result[0] );
+		$this->assertSame( '20:00', $result[1]['startTime'] );
+		$this->assertSame( array( $allowed ), $calls );
+	}
+
 	/**
 	 * shouldEnrich() reflects missing fields plus candidate URLs.
 	 */

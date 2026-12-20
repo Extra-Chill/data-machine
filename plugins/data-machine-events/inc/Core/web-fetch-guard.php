@@ -17,12 +17,8 @@
  * Discovery API handler (inc/Steps/EventImport/Handlers/Ticketmaster/), so the
  * AI never needs to scrape ticketmaster.com at all.
  *
- * This guard hooks WordPress core's `pre_http_request` filter and refuses the
- * request before it leaves the server when the target host is a known
- * bot-blocked ticketing domain AND the request originates from the AI
- * web_fetch tool (identified by the browser-mode header fingerprint the tool
- * sends). It returns an instructive WP_Error so the AI is steered away from
- * re-fetching the same blocked source instead of burning more turns.
+ * Advertise the policy on the resolved tool and enforce it before dispatch
+ * for browser-mode GETs. Structured API requests do not use that fingerprint.
  *
  * @package DataMachineEvents
  * @subpackage Core
@@ -40,6 +36,22 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 function register_web_fetch_guard(): void {
 	add_filter( 'pre_http_request', __NAMESPACE__ . '\\block_ticketing_web_fetch', 10, 3 );
+	add_filter( 'datamachine_resolved_tools', __NAMESPACE__ . '\\describe_web_fetch_policy' );
+}
+
+/** Tell the model which URLs to avoid before it decides whether to call the tool. */
+function describe_web_fetch_policy( array $tools ): array {
+	if ( ! isset( $tools['web_fetch']['description'] ) ) {
+		return $tools;
+	}
+
+	$hosts = blocked_web_fetch_hosts();
+	if ( ! empty( $hosts ) ) {
+		$tools['web_fetch']['description'] .= ' Do not fetch URLs (including embedded frames) on these blocked domains or their subdomains: '
+			. implode( ', ', $hosts ) . '. Use structured data already supplied by the import source instead. Do not retry a policy-blocked URL.';
+	}
+
+	return $tools;
 }
 
 /**
@@ -92,8 +104,8 @@ function blocked_web_fetch_hosts(): array {
  *
  * We only intervene when BOTH conditions hold:
  *   1. The target host matches a blocked ticketing domain.
- *   2. The request looks like the Data Machine web_fetch tool (browser-mode
- *      GET with the navigate Sec-Fetch fingerprint), so we never interfere
+ *   2. The request uses the browser-mode GET fingerprint shared by web_fetch
+ *      and the scraper, so we do not interfere
  *      with the plugin's own structured API calls (Ticketmaster Discovery,
  *      DICE, etc.) which use a different header profile.
  *
@@ -112,9 +124,8 @@ function block_ticketing_web_fetch( $preempt, $args, $url ) {
 		return $preempt;
 	}
 
-	// Only target the AI web_fetch tool's request fingerprint. The tool calls
-	// HttpClient::get() with browser_mode=true, which sends a navigate
-	// Sec-Fetch-Mode header. Structured API handlers in this plugin do not.
+	// HttpClient sends Sec-Fetch-Mode: navigate in browser mode.
+	// Structured API handlers in this plugin do not use that mode.
 	$headers = is_array( $args['headers'] ?? null ) ? $args['headers'] : array();
 	if ( ! is_web_fetch_request( $headers, $args ) ) {
 		return $preempt;
@@ -129,27 +140,18 @@ function block_ticketing_web_fetch( $preempt, $args, $url ) {
 		return $preempt;
 	}
 
-	if ( function_exists( 'do_action' ) ) {
-		do_action(
-			'datamachine_log',
-			'info',
-			'Web Fetch Tool: blocked bot-protected ticketing domain before dispatch',
-			array(
-				'context' => 'Web Fetch Guard',
-				'url'     => $url,
-				'host'    => $host,
-			)
-		);
-	}
-
+	// HttpClient logs the policy refusal once; it is not a connection failure.
 	return new \WP_Error(
 		'web_fetch_blocked_ticketing_domain',
 		sprintf(
 			/* translators: %s: target host name. */
-			__( 'Fetching "%s" is blocked: this ticketing platform structurally blocks automated requests (HTTP 403) and its event data is already imported through a structured API handler. Do not web_fetch ticketing pages — use the imported event data instead.', 'data-machine-events' ),
+			__( 'Fetching "%s" was blocked by policy before dispatch. Do not retry this ticketing URL. Use structured data already supplied by the import source instead.', 'data-machine-events' ),
 			$host
 		),
-		array( 'host' => $host )
+		array(
+			'host'                           => $host,
+			'datamachine_http_policy_blocked' => true,
+		)
 	);
 }
 
