@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.247.1] - 2026-12-20
+
+### Fixed
+- prevent implicit handler switches in flow updates
+
 ## [0.247.0] - 2026-12-20
 
 ### Added
