@@ -1,0 +1,33 @@
+{
+  "auto_cleanup": false,
+  "changelog_target": "docs/CHANGELOG.md",
+  "extensions": {
+    "wordpress": {
+      "node": "24",
+      "settings": {
+        "validation_dependencies": [
+          "../data-machine"
+        ]
+      }
+    }
+  },
+  "id": "data-machine-quiz",
+  "remote_path": "wp-content/plugins/data-machine-quiz",
+  "version_targets": [
+    {
+      "file": "data-machine-quiz.php",
+      "pattern": "(?m)^\\s*\\*?\\s*Version:\\s*([0-9.]+)"
+    },
+    {
+      "file": "data-machine-quiz.php",
+      "pattern": "DATA_MACHINE_QUIZ_VERSION.+?([0-9.]+)"
+    },
+    {
+      "file": "package.json",
+      "pattern": "\"version\":\\s*\"([0-9.]+)\""
+    }
+  ],
+  "github": {
+    "release_latest": false
+  }
+}

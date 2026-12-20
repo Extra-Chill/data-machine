@@ -1,7 +1,18 @@
 {
-  "modules": {
-    "wordpress": {}
+  "auto_cleanup": false,
+  "changelog_target": "docs/CHANGELOG.md",
+  "extensions": {
+    "wordpress": {
+      "node": "24",
+      "settings": {
+        "validation_dependencies": [
+          "../data-machine"
+        ]
+      }
+    }
   },
+  "id": "datamachine-recipes",
+  "remote_path": "wp-content/plugins/datamachine-recipes",
   "version_targets": [
     {
       "file": "datamachine-recipes.php",
@@ -9,9 +20,14 @@
     },
     {
       "file": "datamachine-recipes.php",
-      "pattern": "DATAMACHINE_RECIPES_VERSION',\\s*'([0-9.]+)'"
+      "pattern": "DATAMACHINE_RECIPES_VERSION.+?([0-9.]+)"
+    },
+    {
+      "file": "package.json",
+      "pattern": "\"version\":\\s*\"([0-9.]+)\""
     }
   ],
-  "changelog_target": "docs/CHANGELOG.md",
-  "auto_cleanup": false
+  "github": {
+    "release_latest": false
+  }
 }

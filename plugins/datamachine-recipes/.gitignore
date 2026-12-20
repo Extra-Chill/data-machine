@@ -27,3 +27,5 @@ wp-content/uploads/
 # Debug files
 debug.log
 error_log
+# Build artifacts: the release pipeline builds them.
+build/
