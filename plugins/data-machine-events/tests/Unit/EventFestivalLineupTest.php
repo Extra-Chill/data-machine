@@ -178,6 +178,9 @@ class EventFestivalLineupTest extends EventUpsertTestCase {
 			'description' => 'Festival listing from an artist feed',
 		) );
 		$this->assertSame( $this->festival, $result['data']['post_id'] ?? 0, wp_json_encode( $result ) );
+		$dates = EventDatesTable::get( $this->festival );
+		$this->assertSame( '2027-10-31 19:00:00', $dates->start_datetime );
+		$this->assertNull( $dates->end_datetime, 'The old 18:00 end must not follow the revised start into the updated listing.' );
 	}
 
 	public function test_festival_listing_matches_by_term_when_canonical_title_differs(): void {
