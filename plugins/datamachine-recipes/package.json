@@ -1,0 +1,36 @@
+{
+  "name": "datamachine-recipes",
+  "version": "1.1.5",
+  "description": "Data Machine Recipes WordPress plugin with Schema.org Recipe Gutenberg block",
+  "main": "index.js",
+  "scripts": {
+    "build": "wp-scripts build",
+    "start": "wp-scripts start",
+    "lint:js": "wp-scripts lint-js",
+    "lint:css": "wp-scripts lint-style",
+    "format": "wp-scripts format"
+  },
+  "keywords": [
+    "wordpress",
+    "gutenberg",
+    "block",
+    "recipe",
+    "schema.org"
+  ],
+  "author": "Chris Huber",
+  "license": "GPL-2.0-or-later",
+  "devDependencies": {
+    "@wordpress/scripts": "^30.7.0"
+  },
+  "dependencies": {
+    "@wordpress/block-editor": "^14.7.0",
+    "@wordpress/blocks": "^14.7.0",
+    "@wordpress/components": "^30.7.0",
+    "@wordpress/element": "^6.7.0",
+    "@wordpress/i18n": "^6.7.0"
+  },
+  "overrides": {
+    "@babel/runtime": "^7.28.4",
+    "webpack-dev-server": "^5.2.2"
+  }
+}
