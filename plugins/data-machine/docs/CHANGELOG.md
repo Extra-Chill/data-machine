@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.247.0] - 2026-12-20
+
+### Added
+- require Agents API 0.31
+
 ## [0.246.1] - 2026-12-20
 
 ### Fixed
