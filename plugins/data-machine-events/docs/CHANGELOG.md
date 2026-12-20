@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.8] - 2026-12-20
+
+### Fixed
+- skip policy-blocked fetches without connection errors
+
 ## [0.114.7] - 2026-12-20
 
 ### Fixed
