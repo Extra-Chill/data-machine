@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Recipes will be documented in this file.
 
+## [1.1.6] - 2026-12-20
+
+### Changed
+- Bring datamachine-recipes and data-machine-quiz into the monorepo
+
 ## [1.1.5] - 2026-03-03
 
 ### Fixed
