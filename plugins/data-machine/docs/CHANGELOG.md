@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.245.0] - 2026-12-20
+
+### Added
+- supply Data Machine chat identity links to Agents API
+
 ## [0.244.1] - 2026-12-19
 
 ### Fixed
