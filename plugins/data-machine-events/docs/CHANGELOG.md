@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.11] - 2026-12-20
+
+### Fixed
+- ignore stale stored ends on reimport
+
 ## [0.114.10] - 2026-12-20
 
 ### Fixed
