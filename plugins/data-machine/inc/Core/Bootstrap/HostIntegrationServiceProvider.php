@@ -16,6 +16,7 @@ use DataMachine\Core\Agents\ChatIdentityLinks;
 use DataMachine\Core\Auth\AgentAccessFilterBridge;
 use DataMachine\Core\Auth\AgentAccessStoreAdapter;
 use DataMachine\Core\Content\ContentFormat;
+use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\DiskAgentMemoryStore;
 use DataMachine\Core\Identity\AgentIdentityStoreAdapter;
 use DataMachine\Core\OAuth\HttpBasicAuthProvider;
@@ -57,6 +58,7 @@ final class HostIntegrationServiceProvider {
 		}
 		AgentAccessFilterBridge::register();
 		add_filter( 'agents_api_identity_links', array( ChatIdentityLinks::class, 'append_agents_api_identity_links' ), 10, 2 );
+		add_filter( 'agents_api_principal_agent_slug', array( self::class, 'principal_agent_slug' ) );
 
 		add_filter( 'wp_agent_pending_action_store', array( self::class, 'pending_action_store' ) );
 		add_filter( 'wp_agent_pending_action_resolver', array( self::class, 'pending_action_resolver' ) );
@@ -91,6 +93,21 @@ final class HostIntegrationServiceProvider {
 		}
 
 		add_action( 'init', array( \DataMachine\Engine\AI\ComposableFileInvalidation::class, 'register_hooks' ) );
+	}
+
+	/** Map Data Machine's numeric agent identity to the Agents API slug. */
+	public static function principal_agent_slug( mixed $slug ): mixed {
+		if ( ! is_string( $slug ) ) {
+			return $slug;
+		}
+
+		$id = str_starts_with( $slug, 'agent:' ) ? substr( $slug, 6 ) : $slug;
+		if ( ! ctype_digit( $id ) ) {
+			return $slug;
+		}
+
+		$agent = ( new Agents() )->get_agent( (int) $id );
+		return $agent['agent_slug'] ?? $slug;
 	}
 
 	/** Register Data Machine's disk-backed default through the canonical store seam. */
