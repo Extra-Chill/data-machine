@@ -75,7 +75,7 @@ wp datamachine flows run 10 --count=5 --timestamp="2026-01-01 00:00:00"
 wp datamachine flows update 10 --name="New Name"
 wp datamachine flows update 10 --scheduling=daily
 wp datamachine flows update 10 --set-user-message="Summarize this week's source data" --step=ai_2
-wp datamachine flows update 10 --handler-config='{"key":"val"}' --step=fetch_1
+wp datamachine flows update 10 --handler-config='{"rss":{"max_items":10}}' --step=fetch_1
 
 # Delete a flow
 wp datamachine flows delete 10 --yes
@@ -92,6 +92,8 @@ wp datamachine flows memory-files 10 --add=context.md
 **Options**: `--per_page`, `--offset`, `--handler`, `--format`, `--fields`, `--dry-run`, `--yes`
 
 Flows own runnable configuration. Put handler config, prompt queues, per-flow task settings, schedules, and run-time overrides on flows, not on the pipeline template.
+
+`flows update --handler-config` merges settings without changing the step's handler selection. A handler key must name a handler already configured on that step; otherwise the command lists the current handlers and leaves `flow_config` unchanged. For handler-free steps, use `{"params":{...}}`.
 
 ### datamachine flows queue
 

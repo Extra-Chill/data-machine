@@ -521,7 +521,8 @@ trait FlowHelpers {
 			$update_input = array( 'flow_step_id' => $flow_step_id );
 
 			if ( ! empty( $single_slug ) ) {
-				$update_input['handler_slug'] = $single_slug;
+				$update_input['handler_slug']         = $single_slug;
+				$update_input['allow_handler_switch'] = true;
 			}
 			if ( ! empty( $single_config ) ) {
 				$update_input['handler_config'] = $single_config;
@@ -674,9 +675,10 @@ trait FlowHelpers {
 
 			$result = $update_flow_step_ability->execute(
 				array(
-					'flow_step_id'   => $flow_step_id,
-					'handler_slug'   => $default_handler_slug,
-					'handler_config' => $default_handler_config,
+					'flow_step_id'         => $flow_step_id,
+					'handler_slug'         => $default_handler_slug,
+					'handler_config'       => $default_handler_config,
+					'allow_handler_switch' => true,
 				)
 			);
 
