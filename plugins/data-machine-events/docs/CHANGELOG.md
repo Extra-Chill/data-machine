@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.9] - 2026-12-20
+
+### Fixed
+- keep RHP shows at their listed venues
+
 ## [0.114.8] - 2026-12-20
 
 ### Fixed
