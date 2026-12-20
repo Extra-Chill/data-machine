@@ -3,7 +3,7 @@
  * Plugin Name: Data Machine Quiz
  * Plugin URI: https://github.com/Sarai-Chinwag/data-machine-quiz
  * Description: Extends Data Machine to publish interactive quizzes with Schema.org structured data via WordPress Quiz Publish Handler and Quiz Schema Gutenberg Block.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Chris Huber
  * Author URI: https://chubes.net
  * License: GPL v2 or later
@@ -21,7 +21,7 @@
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
-define( 'DATA_MACHINE_QUIZ_VERSION', '1.0.0' );
+define( 'DATA_MACHINE_QUIZ_VERSION', '1.0.1' );
 define( 'DATA_MACHINE_QUIZ_PLUGIN_FILE', __FILE__ );
 define( 'DATA_MACHINE_QUIZ_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DATA_MACHINE_QUIZ_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

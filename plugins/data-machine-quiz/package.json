@@ -1,6 +1,6 @@
 {
   "name": "data-machine-quiz",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Data Machine Quiz WordPress plugin with Schema.org Quiz Gutenberg block",
   "main": "index.js",
   "scripts": {

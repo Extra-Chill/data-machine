@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Quiz will be documented in this file.
 
+## [1.0.1] - 2026-12-20
+
+### Changed
+- Bring datamachine-recipes and data-machine-quiz into the monorepo
+
 ## [1.0.0] - 2026-03-03
 
 ### Added
