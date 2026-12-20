@@ -475,6 +475,10 @@ class EventUpsert extends UpsertHandler {
 		// Fill-only candidates come from the import alone, never from values
 		// hydrated back out of the human event's own date index.
 		$event_data = $this->buildEventData( $parameters, $handler_config, $engine, $fill_only ? 0 : $existing_post_id );
+		$event_data = $this->validator->normalizeEventRange( $event_data );
+		if ( is_wp_error( $event_data ) ) {
+			return $this->lifecycleErrorResponse( $event_data, $title );
+		}
 		if ( ( '' !== $festival_venue['festival'] || 'source_alias' === ( $venue_resolution['matched_via'] ?? '' ) ) && $authoritative_venue_id > 0 ) {
 			// Import handlers canonicalize aliased venues before the AI step;
 			// this covers items queued before the alias existed (#878).
@@ -1663,7 +1667,10 @@ class EventUpsert extends UpsertHandler {
 	}
 
 	private function hydrateEndDateFromMeta( int $post_id, array &$event_data ): void {
-		if ( ! empty( $event_data['endDate'] ) && array_key_exists( 'endTime', $event_data ) ) {
+		// An incoming end time without a date belongs to the incoming start,
+		// not the previously indexed end date (which may be from a reschedule).
+		if ( array_key_exists( 'endTime', $event_data )
+			&& ( ! empty( $event_data['endDate'] ) || '' !== trim( (string) $event_data['endTime'] ) ) ) {
 			return;
 		}
 
@@ -1679,6 +1686,11 @@ class EventUpsert extends UpsertHandler {
 		}
 
 		if ( empty( $event_data['endDate'] ) ) {
+			$start = self::composeIdentityStart( trim( (string) ( $event_data['startDate'] ?? '' ) ), trim( (string) ( $event_data['startTime'] ?? '' ) ) );
+			// A revised start can make the previous end stale even on the same day.
+			if ( $date_obj->format( 'Y-m-d H:i:s' ) < $start ) {
+				return;
+			}
 			$event_data['endDate'] = $date_obj->format( 'Y-m-d' );
 		}
 
