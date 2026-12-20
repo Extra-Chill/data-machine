@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.10] - 2026-12-20
+
+### Fixed
+- protect pinned venue identity on flow settings saves
+
 ## [0.114.9] - 2026-12-20
 
 ### Fixed
