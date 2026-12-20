@@ -294,10 +294,10 @@ class RetentionCommand extends BaseCommand {
 		$eligible    = RetentionCleanup::countEngineDataTerminalJobs();
 		$reclaimable = RetentionCleanup::countEngineDataReclaimableBytes();
 
-		WP_CLI::log( sprintf( 'Terminal window: %s after completion', $this->format_days( $days ) ) );
-		WP_CLI::log( sprintf( 'Eligible jobs:   %d (row kept, engine_data blob shed)', $eligible ) );
-		WP_CLI::log( sprintf( 'Reclaimable:     %.1f MB of engine_data blob', $reclaimable / 1024 / 1024 ) );
-		WP_CLI::log( sprintf( 'Batch size:      %d rows/iteration', RetentionCleanup::actionSchedulerBatchSize() ) );
+		WP_CLI::log( sprintf( 'Terminal window: %s after successful completion', $this->format_days( $days ) ) );
+		WP_CLI::log( sprintf( 'Eligible jobs:   %d (only runtime fields shed)', $eligible ) );
+		WP_CLI::log( sprintf( 'Reclaimable:     %.1f MB of engine_data', $reclaimable / 1024 / 1024 ) );
+		WP_CLI::log( sprintf( 'Batch size:      %d rows/iteration', RetentionCleanup::ENGINE_DATA_BATCH_SIZE ) );
 	}
 
 	/**
