@@ -11,8 +11,12 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\Database\TrackedItems\TrackedItems;
+use DataMachine\Core\EngineData;
+use DataMachineEvents\Core\SourceHealth;
+use DataMachineEvents\Steps\EventImport\EventImportStep;
 use DataMachineEvents\Steps\EventImport\Handlers\Axs\Axs;
 use DataMachineEvents\Steps\EventImport\Handlers\Axs\AxsSettings;
 use WP_UnitTestCase;
@@ -41,7 +45,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 
 	public function tearDown(): void {
 		remove_action( 'datamachine_log', array( $this, 'captureLog' ), 10 );
-		remove_all_filters( 'pre_http_request' );
+		remove_all_filters( 'pre_http_request', 11 );
 		remove_filter( 'data_machine_events_axs_request_delay_ms', '__return_zero' );
 		delete_transient( Axs::TOKEN_TRANSIENT );
 		parent::tearDown();
@@ -200,7 +204,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 
 		// AXS moves the Bad Plus show an hour later: only that event re-emits,
 		// under the same stable identity so the upsert updates the same post.
-		remove_all_filters( 'pre_http_request' );
+		remove_all_filters( 'pre_http_request', 11 );
 		$events[0]['eventDateTime'] = substr( $events[0]['eventDateTime'], 0, 11 ) . '21:00:00';
 		$this->mockPages( array( $events ) );
 
@@ -222,7 +226,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 
 		$this->markProcessed( $this->fetch( $config ) );
 
-		remove_all_filters( 'pre_http_request' );
+		remove_all_filters( 'pre_http_request', 11 );
 		$events[0]['ticketing']['statusId'] = 2;
 		$events[0]['ticketing']['status']   = 'Cancelled';
 		$this->mockPages( array( $events ) );
@@ -248,17 +252,79 @@ class AxsHandlerTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->logsMatching( 'backing off' ) );
 	}
 
-	public function test_block_on_first_page_returns_error_with_block_reason(): void {
+	public function test_forbidden_after_first_page_keeps_items_and_pauses_next_fetch(): void {
+		$this->mockPages( $this->generatedPages( 101 ), 101, array( 2 => 403 ) );
+		$overrides = array( 'venue_ids' => '100811, 101385' );
+		$config    = $this->handlerConfig( $overrides );
+		$key       = 'dme_axs_forbidden_' . md5( $config['flow_id'] . ':' . $this->flow_step_id );
+
+		try {
+			$this->assertCount( 100, $this->fetch( $overrides ) );
+			$this->assertCount( 2, $this->queries );
+			$result = ( new Axs() )->get_fetch_data( 1, $config );
+			$this->assertWPError( $result );
+			$this->assertSame( Axs::DEFERRED_ERROR, $result->get_error_code() );
+			$this->assertCount( 2, $this->queries );
+		} finally {
+			delete_transient( $key );
+		}
+	}
+
+	public function test_forbidden_flow_finishes_without_failure_and_skips_fetches_until_retry(): void {
 		$this->mockPages( array( array() ), 0, array( 1 => 403 ) );
+		$config = $this->handlerConfig( array() );
+		$key    = 'dme_axs_forbidden_' . md5( $config['flow_id'] . ':' . $this->flow_step_id );
+		$engine = array(
+			'flow_config' => array(
+				$this->flow_step_id => array_merge(
+					$config,
+					array(
+						'handler_slugs'   => array( 'axs' ),
+						'handler_configs' => array( 'axs' => array( 'venue_ids' => '100811, 101385' ) ),
+					)
+				),
+			),
+		);
 
-		$handler = new Axs();
-		$result  = $handler->get_fetch_data( 1, $this->handlerConfig( array( 'venue_ids' => '100811' ) ), (string) wp_rand( 10000, 99999 ) );
+		$jobs = new Jobs();
+		$jobs->create_table();
+		try {
+			for ( $run = 0; $run < 2; ++$run ) {
+				$job_id = $jobs->create_job( array( 'pipeline_id' => 1, 'flow_id' => $config['flow_id'] ) );
+				$this->assertIsInt( $job_id );
+				$result = ( new EventImportStep() )->execute(
+					array(
+						'job_id'       => $job_id,
+						'flow_step_id' => $this->flow_step_id,
+						'engine'       => new EngineData( $engine, $job_id ),
+					)
+				);
+				$this->assertSame( 'completed_no_items', $result['status'] );
+				$this->assertSame( Axs::DEFERRED_ERROR, $result['reason'] );
+				$this->assertSame( array(), $result['packets'] );
+				$job_engine = datamachine_get_engine_data( $job_id );
+				$block      = $job_engine['step_results'][ $this->flow_step_id ]['source_block'] ?? array();
+				$this->assertSame( 403, $block['status_code'] ?? null );
+				$this->assertSame( 'cloudflare_managed_challenge', $block['challenge'] );
+				$this->assertGreaterThan( time(), $block['retry_at'] );
+				$health = SourceHealth::classify( array( 'latest_status' => $result['status'] ), $job_engine );
+				$this->assertSame( 'blocked', $health['status'] );
+				$this->assertTrue( $health['needs_attention'] );
+			}
+			$this->assertCount( 1, $this->queries );
+			$this->assertCount( 1, $this->logsMatching( 'pausing requests for 24 hours' ) );
+			$this->assertEmpty( $this->logsMatching( 'Event import handler failed' ) );
 
-		$this->assertWPError( $result );
-		$this->assertSame( 'axs_source_blocked', $result->get_error_code() );
-		$this->assertStringContainsString( 'HTTP 403', $result->get_error_message() );
-		$this->assertSame( 'cloudflare_managed_challenge', $result->get_error_data()['challenge'] );
-		$this->assertCount( 1, $this->queries );
+			// Simulate time passing without sleeping or waiting for WP to evict the transient.
+			$block['retry_at'] = time() - 1;
+			set_transient( $key, $block, DAY_IN_SECONDS );
+			remove_all_filters( 'pre_http_request', 11 );
+			$this->mockPages( array( $this->fixtureEvents() ) );
+			$this->assertNotEmpty( $this->fetch( array( 'venue_ids' => '100811' ) ) );
+			$this->assertCount( 2, $this->queries );
+		} finally {
+			delete_transient( $key );
+		}
 	}
 
 	public function test_rejected_token_is_refreshed_from_axs_homepage(): void {
@@ -403,6 +469,16 @@ class AxsHandlerTest extends WP_UnitTestCase {
 					return $pre;
 				}
 
+				$this->assertFalse( $pre, 'The AI Web Fetch guard must not block the structured AXS request.' );
+				$this->assertSame( '/v1/events', wp_parse_url( $url, PHP_URL_PATH ) );
+				$this->assertSame( 'GET', $args['method'] );
+				$this->assertSame( 'https://www.axs.com', $args['headers']['Origin'] );
+				$this->assertSame( 'https://www.axs.com/', $args['headers']['Referer'] );
+				$this->assertSame( 'application/json, text/plain, */*', $args['headers']['Accept'] );
+				$this->assertSame( 'en-US,en;q=0.9', $args['headers']['Accept-Language'] );
+				$this->assertSame( Axs::BROWSER_USER_AGENT, $args['headers']['User-Agent'] );
+				$this->assertArrayNotHasKey( 'Sec-Fetch-Mode', $args['headers'] );
+
 				$query = array();
 				parse_str( (string) wp_parse_url( (string) $url, PHP_URL_QUERY ), $query );
 				$this->queries[] = $query;
@@ -430,7 +506,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 					)
 				);
 			},
-			10,
+			11,
 			3
 		);
 	}

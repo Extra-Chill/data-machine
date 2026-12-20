@@ -4,10 +4,8 @@
  *
  * Imports public AXS listings from the AXS events API (api.axs.com/v1/events),
  * the same endpoint family the axs.com frontend and AEG venue sites read. The
- * public pages on www.axs.com sit behind a Cloudflare managed challenge, but
- * the API host does not; it accepts the public access token the axs.com
- * frontend ships to every visitor. See docs/axs-handler.md for the decision
- * record and probe evidence.
+ * API accepts the public frontend token, but may deny access from a given
+ * WordPress install. See docs/axs-handler.md for the request and backoff policy.
  *
  * @package DataMachineEvents\Steps\EventImport\Handlers\Axs
  */
@@ -50,6 +48,10 @@ class Axs extends EventImportHandler {
 	const TOKEN_DISCOVERY_URL = 'https://www.axs.com/';
 
 	const TOKEN_TRANSIENT = 'data_machine_events_axs_access_token';
+
+	private const FORBIDDEN_COOLDOWN = DAY_IN_SECONDS;
+
+	public const DEFERRED_ERROR = 'axs_forbidden_backoff';
 
 	/** Events per API page. The API allows more; 100 keeps responses small. */
 	const PAGE_SIZE = 100;
@@ -157,6 +159,16 @@ class Axs extends EventImportHandler {
 			return array();
 		}
 
+		$cooldown_key = $context->isFlow() && '' !== $flow_step_id
+			? 'dme_axs_forbidden_' . md5( $context->getFlowId() . ':' . $flow_step_id )
+			: '';
+		$cooldown     = '' !== $cooldown_key ? get_transient( $cooldown_key ) : false;
+		if ( is_array( $cooldown ) && ( $cooldown['retry_at'] ?? 0 ) > time() ) {
+			$this->block = $cooldown;
+			$this->recordBlock( $context, 0 );
+			return $this->deferredResult();
+		}
+
 		$horizon_days = max( 0, (int) ( $config['horizon_days'] ?? 0 ) );
 		$horizon_ts   = $horizon_days > 0 ? time() + ( $horizon_days * DAY_IN_SECONDS ) : 0;
 
@@ -170,8 +182,17 @@ class Axs extends EventImportHandler {
 
 		$block = $this->currentBlock();
 		if ( null !== $block ) {
+			if ( 403 === $block['status_code'] && '' !== $cooldown_key ) {
+				$this->block['retry_at'] = time() + self::FORBIDDEN_COOLDOWN;
+				set_transient( $cooldown_key, $this->block, self::FORBIDDEN_COOLDOWN );
+				$context->log( 'warning', 'AXS: API returned HTTP 403; pausing requests for 24 hours. Check access from this site before resuming regular imports.', $this->block );
+			}
 			$this->recordBlock( $context, count( $raw_events ) );
 			if ( empty( $raw_events ) ) {
+				if ( isset( $this->block['retry_at'] ) ) {
+					return $this->deferredResult();
+				}
+
 				return new \WP_Error(
 					'axs_source_blocked',
 					sprintf(
@@ -247,7 +268,7 @@ class Axs extends EventImportHandler {
 		);
 
 		if ( empty( $events ) ) {
-			return array();
+			return isset( $this->block['retry_at'] ) ? $this->deferredResult() : array();
 		}
 
 		$items = array();
@@ -258,7 +279,15 @@ class Axs extends EventImportHandler {
 		$items = self::sortItemsByStart( $items );
 		$items = $this->selectChangedOrNew( $items, $config, $context );
 
+		if ( empty( $items ) && isset( $this->block['retry_at'] ) ) {
+			return $this->deferredResult();
+		}
+
 		return empty( $items ) ? array() : array( 'items' => $items );
+	}
+
+	private function deferredResult(): \WP_Error {
+		return new \WP_Error( self::DEFERRED_ERROR, 'AXS API returned HTTP 403; requests are on cooldown.', $this->block );
 	}
 
 	/**
@@ -411,15 +440,9 @@ class Axs extends EventImportHandler {
 			$status = (int) ( $result['status_code'] ?? 0 );
 			if ( 429 === $status || 403 === $status ) {
 				$this->markBlocked( $status, 429 === $status ? 'rate_limited' : 'forbidden', $result, $page );
-				$context->log(
-					'warning',
-					'AXS: Source blocked the request; backing off for this run',
-					array(
-						'status_code' => $status,
-						'page'        => $page,
-						'retry_after' => $this->block['retry_after'] ?? '',
-					)
-				);
+				if ( 429 === $status ) {
+					$context->log( 'warning', 'AXS: Rate limited; backing off for this run', $this->block );
+				}
 				return null;
 			}
 
