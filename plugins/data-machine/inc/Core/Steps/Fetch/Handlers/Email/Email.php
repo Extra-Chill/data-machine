@@ -123,18 +123,18 @@ class Email extends FetchHandler {
 	/**
 	 * Build IMAP search criteria from handler config.
 	 *
-	 * Starts with the base search criteria and augments it with the sender,
-	 * subject and timeframe filters. PHP's c-client imap_search() rejects the
-	 * IMAP OR keyword, so comma-separated sender/subject values produce one
-	 * criteria string per combination; the ability merges and dedupes the UIDs.
+	 * Builds separate FROM, TO and CC alternatives, each constrained by the
+	 * base criteria, subject and timeframe. PHP's c-client imap_search() rejects
+	 * the IMAP OR keyword, so the ability merges and dedupes the matching UIDs.
 	 *
 	 * @param array $config Handler configuration.
 	 * @return string|string[] One criteria string, or a list of OR'd alternatives.
 	 */
 	private function buildSearchCriteria( array $config ): string|array {
-		$base     = (string) ( $config['search_criteria'] ?? 'UNSEEN' );
-		$senders  = $this->splitFilterValues( (string) ( $config['from_filter'] ?? '' ) );
-		$subjects = $this->splitFilterValues( (string) ( $config['subject_filter'] ?? '' ) );
+		$base       = (string) ( $config['search_criteria'] ?? 'UNSEEN' );
+		$senders    = $this->splitFilterValues( (string) ( $config['from_filter'] ?? '' ) );
+		$recipients = $this->splitFilterValues( (string) ( $config['to_filter'] ?? '' ) );
+		$subjects   = $this->splitFilterValues( (string) ( $config['subject_filter'] ?? '' ) );
 
 		$since = '';
 		if ( ! empty( $config['timeframe_limit'] ) && 'all_time' !== $config['timeframe_limit'] ) {
@@ -144,13 +144,23 @@ class Email extends FetchHandler {
 			}
 		}
 
+		$address_filters = array(
+			'FROM' => $senders,
+			'TO'   => $recipients,
+			'CC'   => $recipients,
+		);
+
+		$address_searches = array();
+		foreach ( $address_filters as $field => $addresses ) {
+			foreach ( $addresses as $address ) {
+				$address_searches[] = $base . ' ' . $field . ' "' . $this->quoteImapString( $address ) . '"';
+			}
+		}
+
 		$searches = array();
-		foreach ( ( empty( $senders ) ? array( '' ) : $senders ) as $sender ) {
+		foreach ( ( empty( $address_searches ) ? array( $base ) : $address_searches ) as $address_search ) {
 			foreach ( ( empty( $subjects ) ? array( '' ) : $subjects ) as $subject ) {
-				$search = $base;
-				if ( '' !== $sender ) {
-					$search .= ' FROM "' . $this->quoteImapString( $sender ) . '"';
-				}
+				$search = $address_search;
 				if ( '' !== $subject ) {
 					$search .= ' SUBJECT "' . $this->quoteImapString( $subject ) . '"';
 				}

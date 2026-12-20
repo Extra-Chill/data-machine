@@ -1,7 +1,7 @@
 <?php
 /**
  * Email fetch filters: shared keyword filters, timeframe mapping, and OR'd
- * sender/subject searches, against a deterministic in-memory IMAP mailbox.
+ * sender/recipient/subject searches, against a deterministic in-memory IMAP mailbox.
  *
  * @package DataMachine\Tests
  */
@@ -122,6 +122,9 @@ namespace {
 	require_once $root . '/inc/Abilities/Email/EmailMailboxPermission.php';
 	require_once $root . '/inc/Abilities/Fetch/FetchEmailAbility.php';
 	require_once $root . '/inc/Core/Steps/Fetch/Handlers/Email/Email.php';
+	require_once $root . '/inc/Core/Steps/Settings/SettingsHandler.php';
+	require_once $root . '/inc/Core/Steps/Fetch/Handlers/FetchHandlerSettings.php';
+	require_once $root . '/inc/Core/Steps/Fetch/Handlers/Email/EmailFetchSettings.php';
 
 	$failures = array();
 	$assert   = static function ( bool $condition, string $message ) use ( &$failures ): void {
@@ -222,7 +225,24 @@ namespace {
 	$single = $call( $ability, 'searchUids', null, 'A' );
 	$assert( array( 104, 101 ) === $single, 'a single criteria string still works' );
 
+	$fields = DataMachine\Core\Steps\Fetch\Handlers\Email\EmailFetchSettings::get_fields();
+	$assert( 'text' === ( $fields['to_filter']['type'] ?? null ), 'recipient filter is exposed as a text setting' );
+
 	// Handler criteria building.
+	$criteria = $call( $handler, 'buildSearchCriteria', array() );
+	$assert( 'UNSEEN' === $criteria, 'no filters keep the default criteria as a single string' );
+
+	$criteria = $call(
+		$handler,
+		'buildSearchCriteria',
+		array(
+			'search_criteria' => 'FLAGGED',
+			'from_filter'     => ' , ',
+			'to_filter'       => '',
+		)
+	);
+	$assert( 'FLAGGED' === $criteria, 'blank address filters keep the custom base as a single string' );
+
 	$criteria = $call( $handler, 'buildSearchCriteria', array(
 		'search_criteria' => 'ALL',
 		'timeframe_limit' => 'all_time',
@@ -246,9 +266,50 @@ namespace {
 	$criteria = $call(
 		$handler,
 		'buildSearchCriteria',
+		array( 'to_filter' => ' press@example.test, , news@example.test ' )
+	);
+	$assert(
+		array(
+			'UNSEEN TO "press@example.test"',
+			'UNSEEN TO "news@example.test"',
+			'UNSEEN CC "press@example.test"',
+			'UNSEEN CC "news@example.test"',
+		) === $criteria,
+		'recipient filters trim values and make independent TO and CC searches'
+	);
+
+	$criteria = $call( $handler, 'buildSearchCriteria', array( 'from_filter' => 'sue@thesyn.test, chad@pitchperfect.test' ) );
+	$assert(
+		array( 'UNSEEN FROM "sue@thesyn.test"', 'UNSEEN FROM "chad@pitchperfect.test"' ) === $criteria,
+		'sender-only filters keep one search per address'
+	);
+	$criteria = $call( $handler, 'buildSearchCriteria', array( 'from_filter' => 'sue@thesyn.test' ) );
+	$assert( 'UNSEEN FROM "sue@thesyn.test"' === $criteria, 'one sender still returns a single string' );
+
+	$criteria = $call(
+		$handler,
+		'buildSearchCriteria',
+		array(
+			'from_filter' => 'sue@thesyn.test',
+			'to_filter'   => 'press@example.test',
+		)
+	);
+	$GLOBALS['search_results'] = array(
+		'UNSEEN FROM "sue@thesyn.test"'   => array( 102 ),
+		'UNSEEN TO "press@example.test"' => array( 101, 104 ),
+		'UNSEEN CC "press@example.test"' => array( 104, 106 ),
+	);
+	$assert( array_keys( $GLOBALS['search_results'] ) === $criteria, 'sender and recipient criteria are alternatives, not ANDed' );
+	$merged = $call( $ability, 'searchUids', null, $criteria );
+	$assert( array( 106, 104, 102, 101 ) === $merged, 'sender, To and Cc matches form a deduplicated union' );
+
+	$criteria = $call(
+		$handler,
+		'buildSearchCriteria',
 		array(
 			'search_criteria' => 'ALL',
-			'from_filter'     => 'sue@thesyn.test, chad@pitchperfect.test',
+			'from_filter'     => 'sue@thesyn.test',
+			'to_filter'       => 'press@example.test',
 			'subject_filter'  => 'lineup,festival',
 			'timeframe_limit' => '7_days',
 		)
@@ -258,10 +319,12 @@ namespace {
 		array(
 			'ALL FROM "sue@thesyn.test" SUBJECT "lineup"' . $since,
 			'ALL FROM "sue@thesyn.test" SUBJECT "festival"' . $since,
-			'ALL FROM "chad@pitchperfect.test" SUBJECT "lineup"' . $since,
-			'ALL FROM "chad@pitchperfect.test" SUBJECT "festival"' . $since,
+			'ALL TO "press@example.test" SUBJECT "lineup"' . $since,
+			'ALL TO "press@example.test" SUBJECT "festival"' . $since,
+			'ALL CC "press@example.test" SUBJECT "lineup"' . $since,
+			'ALL CC "press@example.test" SUBJECT "festival"' . $since,
 		) === $criteria,
-		'comma-separated sender and subject filters expand to one search per combination'
+		'every address alternative gets all subject combinations and the same SINCE date'
 	);
 
 	$criteria = $call( $handler, 'buildSearchCriteria', array(

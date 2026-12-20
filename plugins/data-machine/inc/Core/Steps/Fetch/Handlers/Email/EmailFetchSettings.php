@@ -44,7 +44,12 @@ class EmailFetchSettings extends FetchHandlerSettings {
 			'from_filter'          => array(
 				'type'        => 'text',
 				'label'       => __( 'From Filter', 'data-machine' ),
-				'description' => __( 'Only fetch emails from these sender addresses; separate multiple values with commas (OR).', 'data-machine' ),
+				'description' => __( 'Match emails from any of these sender addresses; separate multiple values with commas. A To Filter match also qualifies.', 'data-machine' ),
+			),
+			'to_filter'            => array(
+				'type'        => 'text',
+				'label'       => __( 'To Filter', 'data-machine' ),
+				'description' => __( 'Match emails sent to any of these addresses in To or Cc; separate multiple values with commas. A From Filter match also qualifies.', 'data-machine' ),
 			),
 			'subject_filter'       => array(
 				'type'        => 'text',
