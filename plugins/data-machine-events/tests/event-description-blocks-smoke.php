@@ -3,7 +3,8 @@
  * Smoke test: event descriptions convert block-level HTML without nesting it in paragraphs.
  *
  * Run: php tests/event-description-blocks-smoke.php
- * Requires the sibling data-machine plugin with its Composer dependencies installed.
+ * Requires the sibling data-machine plugin. With its Composer dependencies installed,
+ * also exercises the real Blocks Engine conversion.
  *
  * @package DataMachineEvents\Tests
  */
@@ -75,7 +76,7 @@ foreach ( array( 'heading' => $heading, 'list' => $list, 'figure' => $figure, 'b
 
 $core = dirname( __DIR__, 2 ) . '/data-machine';
 require_once $core . '/inc/Core/Content/ContentFormat.php';
-require_once $core . '/vendor/automattic/blocks-engine-php-transformer/php-transformer.php';
+require_once $core . '/inc/setup/blocks-engine-php-transformer.php';
 
 $assert( class_exists( ContentFormat::class ), 'ContentFormat is loaded for the conversion phase' );
 $GLOBALS['conversion_calls']    = array();
@@ -88,11 +89,19 @@ $cases = array(
 	'buttons'        => array( $buttons, 'href="https://example.com/t"' ),
 	'standalone img' => array( $img, '<!-- wp:image' ),
 );
+$has_transformer = function_exists( 'blocks_engine_php_transformer_convert_format' );
+if ( ! $has_transformer ) {
+	echo "SKIP: real Blocks Engine conversion (sibling Composer dependencies not installed); testing fallback instead.\n";
+}
 foreach ( $cases as $label => list( $html, $expected ) ) {
 	$GLOBALS['conversion_calls'] = array();
 	$out                         = $gen( $html );
 	$assert( array( array( $html, 'html', 'blocks', array() ) ) === $GLOBALS['conversion_calls'], "ContentFormat receives whole $label HTML unsplit" );
-	$assert( str_contains( $out, $expected ) && $fallback( $html ) !== $out, "Blocks Engine converts $label" );
+	if ( $has_transformer ) {
+		$assert( str_contains( $out, $expected ) && $fallback( $html ) !== $out, "Blocks Engine converts $label" );
+	} else {
+		$assert( $fallback( $html ) === $out, "missing Blocks Engine preserves $label intact in core/html" );
+	}
 	// Includes the figure-in-paragraph regression from event 714188.
 	$assert( $no_nested_block_in_p( $out ), "$label output has no block-level HTML nested in <p>" );
 }

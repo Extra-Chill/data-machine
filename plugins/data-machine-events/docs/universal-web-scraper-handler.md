@@ -104,7 +104,8 @@ The handler provides high-fidelity extraction for venues using the Prekindle tic
 The handler extracts events from WordPress sites using the RHP Events plugin:
 
 - **Automatic Detection**: Identifies `.rhpSingleEvent` elements in page HTML
-- **Event Data**: Extracts title, date, doors/show times, venue, price, age restriction, and images
+- **Event Data**: Extracts title, date, doors/show times, venue, price, age restriction, and images. Venue names come from each row's venue link, with the legacy tagline as a fallback.
+- **Venue Filter**: On shared listings, append `?rhp_venue=the-broadberry-2` to the source URL (or use `&` if the URL already has a query). Use commas for multiple slugs, e.g. `rhp_venue=the-broadberry-2,richmond-music-hall`. Only rows with a matching `/venue/<slug>/` link are imported; this query parameter is not sent to the origin.
 - **Year Detection**: Parses month separators (e.g., "December 2025") to determine event year
 - **Ticket Links**: Captures external ticket URLs (Etix, etc.) and event detail URLs
 - **Price Parsing**: Handles advance and day-of pricing formats
@@ -162,7 +163,7 @@ The handler uses VenueFieldsTrait for venue configuration:
 - **Venue Dropdown**: Select from existing venue taxonomy terms
 - **Create New Venue**: Enter venue name and address details
 - **Address Autocomplete**: Venue fields support coordinate lookup via the plugin's OpenStreetMap/Nominatim-based geocoding endpoint
-- **Override Behavior**: Handler venue config overrides extracted venue data
+- **Override Behavior**: For structured events, the configured venue is applied when the extracted venue is blank, matches, or is a recognized name variant. Rows that name a different venue are skipped and logged.
 
 ## Configuration Notes
 
