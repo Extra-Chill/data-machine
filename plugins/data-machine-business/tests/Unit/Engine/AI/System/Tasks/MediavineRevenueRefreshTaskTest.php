@@ -154,13 +154,17 @@ class MediavineRevenueRefreshTaskTest extends WP_UnitTestCase {
 		$this->assertStringStartsWith( 'failed', strtolower( $jobs->get_job( $failed_id )['status'] ) );
 		foreach ( $periods as $period ) {
 			$query = RevenueLedgerAbilities::query( array(
-				'source'     => 'mediavine',
-				'account'    => '912345',
-				'start_date' => $period['start_date'],
-				'end_date'   => $period['end_date'],
+				'source'       => 'mediavine',
+				'account'      => '912345',
+				'start_date'   => $period['start_date'],
+				'end_date'     => $period['end_date'],
+				'include_rows' => true,
+				'limit'        => 1000,
 			) );
 			$this->assertIsArray( $query );
-			$this->assertSame( 2.5 * $count, (float) $query['totals'][0]['amount'] );
+			// Page rows are breakdowns, excluded from ledger totals; verify the stored snapshot survived.
+			$this->assertSame( $count, $query['counts']['page_breakdown_rows'] );
+			$this->assertSame( array( 2.5 ), array_values( array_unique( array_map( static fn( array $row ): float => (float) $row['amount'], $query['rows'] ) ) ) );
 		}
 	}
 }
