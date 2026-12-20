@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.250.0] - 2026-12-20
+
+### Added
+- fetch mail by recipient or approved sender
+
 ## [0.249.0] - 2026-12-20
 
 ### Added
