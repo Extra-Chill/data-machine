@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.38.3] - 2026-12-20
+
+### Fixed
+- separate Mediavine page breakdowns from totals
+
 ## [0.38.2] - 2026-12-12
 
 ### Fixed
