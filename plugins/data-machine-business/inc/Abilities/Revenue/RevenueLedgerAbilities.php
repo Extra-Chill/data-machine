@@ -49,7 +49,7 @@ class RevenueLedgerAbilities {
 			) );
 			wp_register_ability( self::QUERY_ABILITY, array(
 				'label'               => 'Revenue Query',
-				'description'         => 'Read the generic revenue ledger: totals by source, kind and currency (never converted), per-currency totals, optional rows, and coverage (which windows each source/account has stored data for, plus gaps).',
+				'description'         => 'Read the generic revenue ledger: totals by source, kind and currency (never converted), per-currency totals, optional rows, and coverage with gaps. Mediavine page breakdowns are excluded from totals and have separate coverage.',
 				'category'            => 'datamachine-analytics',
 				'input_schema'        => self::queryInputSchema(),
 				'output_schema'       => self::queryOutputSchema(),
@@ -226,6 +226,10 @@ class RevenueLedgerAbilities {
 						'properties' => array(
 							'source'     => array( 'type' => 'string' ),
 							'account'    => array( 'type' => 'string' ),
+							'scope'      => array(
+								'type' => 'string',
+								'enum' => array( 'totals', 'page_breakdown' ),
+							),
 							'kinds'      => array(
 								'type'  => 'array',
 								'items' => array( 'type' => 'string' ),
@@ -256,6 +260,7 @@ class RevenueLedgerAbilities {
 					'type'       => 'object',
 					'properties' => array(
 						'matched_rows'         => array( 'type' => 'integer' ),
+						'page_breakdown_rows'  => array( 'type' => 'integer' ),
 						'partial_overlap_rows' => array( 'type' => 'integer' ),
 						'returned_rows'        => array( 'type' => 'integer' ),
 						'offset'               => array( 'type' => 'integer' ),
@@ -455,12 +460,17 @@ class RevenueLedgerAbilities {
 		$currency_totals = array();
 		$contained       = array();
 		$partial         = 0;
+		$page_breakdowns = 0;
 		foreach ( $overlapping as $row ) {
 			if ( ( null !== $start && $row['period_start'] < $start ) || ( null !== $end && $row['period_end'] > $end ) ) {
 				++$partial;
 				continue;
 			}
-			$contained[]                         = $row;
+			$contained[] = $row;
+			if ( self::isPageBreakdown( $row ) ) {
+				++$page_breakdowns;
+				continue;
+			}
 			$micros                              = RevenueDecimal::to_micros( $row['amount'] ) ?? 0;
 			$key                                 = $row['source'] . '|' . $row['kind'] . '|' . $row['currency'];
 			$totals[ $key ]                      = array(
@@ -498,6 +508,7 @@ class RevenueLedgerAbilities {
 			'coverage'        => self::coverage( $overlapping, $start, $end ),
 			'counts'          => array(
 				'matched_rows'         => count( $contained ),
+				'page_breakdown_rows'  => $page_breakdowns,
 				'partial_overlap_rows' => $partial,
 				'returned_rows'        => $include_rows ? min( $limit, max( 0, count( $contained ) - $offset ) ) : 0,
 				'offset'               => $offset,
@@ -506,7 +517,7 @@ class RevenueLedgerAbilities {
 				'ability'            => self::QUERY_ABILITY,
 				'table'              => $ledger->get_table_name(),
 				'filters'            => array_filter( $filters, static fn( $v ) => null !== $v ),
-				'total_semantics'    => 'Totals include rows whose period lies fully inside the window; partially overlapping rows are counted in partial_overlap_rows and never prorated.',
+				'total_semantics'    => 'Totals exclude Mediavine page breakdowns and include only rows whose period lies fully inside the window; partially overlapping rows are counted in partial_overlap_rows and never prorated.',
 				'currency_semantics' => 'Amounts are never converted; totals are per currency.',
 				'amount_units'       => 'major',
 			),
@@ -517,10 +528,15 @@ class RevenueLedgerAbilities {
 		return $result;
 	}
 
+	/** Identify page-level Mediavine earnings, including legacy URL snapshot imports. */
+	private static function isPageBreakdown( array $row ): bool {
+		return 'mediavine' === $row['source'] && 'ad_revenue' === $row['kind'] && '' !== ( $row['url'] ?? '' );
+	}
+
 	/**
 	 * Derive coverage from stored periods.
 	 *
-	 * Groups rows by source/account, merges their periods (clipped to the
+	 * Groups rows by source/account/scope, merges their periods (clipped to the
 	 * window) into contiguous day ranges, and reports the gaps inside the
 	 * window (or between the first and last stored day when unbounded).
 	 *
@@ -529,11 +545,13 @@ class RevenueLedgerAbilities {
 	public static function coverage( array $rows, ?string $start = null, ?string $end = null ): array {
 		$groups = array();
 		foreach ( $rows as $row ) {
-			$key = $row['source'] . "\0" . $row['account'];
+			$scope = self::isPageBreakdown( $row ) ? 'page_breakdown' : 'totals';
+			$key   = $row['source'] . "\0" . $row['account'] . "\0" . $scope;
 			if ( ! isset( $groups[ $key ] ) ) {
 				$groups[ $key ] = array(
 					'source'    => $row['source'],
 					'account'   => $row['account'],
+					'scope'     => $scope,
 					'kinds'     => array(),
 					'grains'    => array(),
 					'intervals' => array(),
@@ -594,6 +612,7 @@ class RevenueLedgerAbilities {
 			$coverage[] = array(
 				'source'     => $group['source'],
 				'account'    => $group['account'],
+				'scope'      => $group['scope'],
 				'kinds'      => $kinds,
 				'grains'     => $grains,
 				'first_date' => $first,
