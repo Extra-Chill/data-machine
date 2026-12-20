@@ -9,9 +9,9 @@
  * stage never overwrites a value the listing page already provided.
  *
  * Bounded by policy owned here rather than re-decided per extractor:
- * max follows per fetch run, single attempt per URL, no retries, all
- * requests through BaseExtractor::fetchUrl() so existing HTTP guards
- * apply. Provenance for every filled field is recorded on the event
+ * blocked hosts are skipped before spending the per-run follow budget.
+ * Allowed follows use DetailPageFetcher and the shared HTTP guards.
+ * Provenance for every filled field is recorded on the event
  * under an `enrichment` key (source method + URL), which surfaces in the
  * data packet's raw_source and the test-event-scraper output.
  *
@@ -134,7 +134,7 @@ class DetailPageEnricher implements EnricherInterface {
 	 * No ticket fallback or retries: a teaser follows at most one URL.
 	 */
 	public function fetchSectionDetail( string $url, ExecutionContext $context ): ?string {
-		if ( ! $this->canFollow() || self::isBlockedHost( $url ) ) {
+		if ( ! $this->canFollow() || self::skipBlockedUrl( $url, $context ) ) {
 			return null;
 		}
 		--$this->remaining_follows;
@@ -185,7 +185,7 @@ class DetailPageEnricher implements EnricherInterface {
 		$skipped  = 0;
 
 		foreach ( $events as $index => $event ) {
-			if ( ! $this->canFollow() || ! $this->needsFields( $event, $active_fields ) ) {
+			if ( ! $this->canFollow() || $this->hasAllFields( $event, $active_fields ) ) {
 				++$skipped;
 				continue;
 			}
@@ -193,6 +193,9 @@ class DetailPageEnricher implements EnricherInterface {
 			$result           = $this->enrichEvent( $event, $active_fields, $listing_url, $context );
 			$events[ $index ] = $result['event'];
 			$followed        += $result['followed'];
+			if ( 0 === $result['followed'] ) {
+				++$skipped;
+			}
 
 			foreach ( $result['filled'] as $field ) {
 				$filled[ $field ] = ( $filled[ $field ] ?? 0 ) + 1;
@@ -229,6 +232,10 @@ class DetailPageEnricher implements EnricherInterface {
 		foreach ( $this->candidateUrls( $event, $listing_url ) as $url ) {
 			if ( ! $this->canFollow() || $this->hasAllFields( $event, $fields ) ) {
 				break;
+			}
+
+			if ( self::skipBlockedUrl( $url, $context ) ) {
+				continue;
 			}
 
 			--$this->remaining_follows;
@@ -297,9 +304,17 @@ class DetailPageEnricher implements EnricherInterface {
 			$candidates[] = $ticket_url;
 		}
 
-		// Ticketing hosts on the web-fetch guard's blocklist (ticketweb.com,
-		// ticketmaster.com, ...) only ever answer 403; don't spend follows on them.
-		return array_values( array_filter( $candidates, static fn( string $url ): bool => ! self::isBlockedHost( $url ) ) );
+		return $candidates;
+	}
+
+	/** Skip locally, retaining the event data already supplied by the source. */
+	private static function skipBlockedUrl( string $url, ExecutionContext $context ): bool {
+		if ( ! self::isBlockedHost( $url ) ) {
+			return false;
+		}
+
+		$context->log( 'debug', 'Detail Page Enricher: Skipped host blocked by policy', array( 'host' => wp_parse_url( $url, PHP_URL_HOST ) ) );
+		return true;
 	}
 
 	/**
@@ -362,22 +377,6 @@ class DetailPageEnricher implements EnricherInterface {
 	}
 
 	/**
-	 * Whether the event is missing any of the given fields and has a URL to try.
-	 *
-	 * @param array<string, mixed> $event  Event data.
-	 * @param string[]             $fields Fields to check.
-	 * @return bool
-	 */
-	private function needsFields( array $event, array $fields ): bool {
-		foreach ( $fields as $field ) {
-			if ( empty( $event[ $field ] ) && $this->hasCandidateUrl( $event ) ) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
 	 * Whether every given field is non-empty.
 	 *
 	 * @param array<string, mixed> $event  Event data.
@@ -400,8 +399,9 @@ class DetailPageEnricher implements EnricherInterface {
 	 * @return bool
 	 */
 	private function hasCandidateUrl( array $event ): bool {
+		$source_url = (string) ( $event['source_url'] ?? '' );
 		$ticket_url = (string) ( $event['ticketUrl'] ?? '' );
-		return '' !== (string) ( $event['source_url'] ?? '' )
+		return ( '' !== $source_url && ! self::isBlockedHost( $source_url ) )
 			|| ( '' !== $ticket_url && ! self::isBlockedHost( $ticket_url ) );
 	}
 }
