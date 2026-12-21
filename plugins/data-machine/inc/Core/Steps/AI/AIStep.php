@@ -404,6 +404,12 @@ class AIStep extends Step {
 				$payload['tool_recorders'] = $tool_recorders;
 			}
 
+			// Opt-in: allow several handler calls (one record each) per input packet.
+			$max_handler_calls = HandlerCallLimit::resolve( $this->flow_step_config, $pipeline_step_config );
+			if ( $max_handler_calls > HandlerCallLimit::DEFAULT_LIMIT ) {
+				$payload[ HandlerCallLimit::FIELD ] = $max_handler_calls;
+			}
+
 			// Tool categories can be specified at the pipeline step level or pipeline level.
 			// This allows pipelines to declare which ability categories are relevant,
 			// reducing tool bloat by excluding irrelevant tools from the AI context.
@@ -1352,9 +1358,41 @@ class AIStep extends Step {
 		}
 
 		$input_source_type = $inputDataPackets[0]['metadata']['source_type'] ?? 'unknown';
+		$max_handler_calls = HandlerCallLimit::fromPayload( $payload );
+		$multi_call        = $max_handler_calls > HandlerCallLimit::DEFAULT_LIMIT;
+		$handler_calls     = array();
+		$seen_call_keys    = array();
+
+		// Assign per-call identities in execution order. Calls past the cap and
+		// exact repeats are not emitted as additional handler results.
+		if ( $multi_call ) {
+			foreach ( $tool_execution_results as $index => $tool_execution_result ) {
+				$candidate_name   = (string) ( $tool_execution_result['tool_name'] ?? '' );
+				$candidate_result = is_array( $tool_execution_result['result'] ?? null ) ? $tool_execution_result['result'] : array();
+				if ( '' === $candidate_name || empty( $tool_execution_result['is_handler_tool'] ) || empty( $candidate_result['success'] ) ) {
+					continue;
+				}
+				$candidate_parameters = is_array( $tool_execution_result['parameters'] ?? null ) ? $tool_execution_result['parameters'] : array();
+				$call_key             = HandlerCallLimit::callKey( $candidate_name, $candidate_parameters );
+				if ( isset( $seen_call_keys[ $call_key ] ) || count( $seen_call_keys ) >= $max_handler_calls ) {
+					$handler_calls[ $index ] = false;
+					continue;
+				}
+				$seen_call_keys[ $call_key ] = true;
+				$handler_calls[ $index ]     = array(
+					HandlerCallLimit::CALL_KEY_METADATA   => $call_key,
+					HandlerCallLimit::CALL_INDEX_METADATA => count( $seen_call_keys ),
+					HandlerCallLimit::FIELD               => $max_handler_calls,
+				);
+			}
+		}
 
 		// DataPacket::addTo() prepends, so reverse iteration preserves execution order.
-		foreach ( array_reverse( $tool_execution_results ) as $tool_execution_result ) {
+		foreach ( array_reverse( $tool_execution_results, true ) as $result_index => $tool_execution_result ) {
+			if ( $multi_call && false === ( $handler_calls[ $result_index ] ?? null ) ) {
+				continue;
+			}
+
 			$tool_name         = $tool_execution_result['tool_name'] ?? '';
 			$tool_result       = $tool_execution_result['result'] ?? array();
 			$tool_parameters   = $tool_execution_result['parameters'] ?? array();
@@ -1418,7 +1456,8 @@ class AIStep extends Step {
 							'step_execution_success' => true,
 							'packet_disposition'     => $packet_disposition,
 						),
-						$packet_claim_metadata
+						$packet_claim_metadata,
+						is_array( $handler_calls[ $result_index ] ?? null ) ? $handler_calls[ $result_index ] : array()
 					),
 					'ai_handler_complete'
 				);

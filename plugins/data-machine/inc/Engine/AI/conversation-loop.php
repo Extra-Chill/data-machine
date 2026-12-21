@@ -27,6 +27,7 @@ use AgentsAPI\AI\WP_Agent_Run_Outcome;
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Executor;
 use DataMachine\Core\JobArtifacts;
 use DataMachine\Core\PluginSettings;
+use DataMachine\Core\Steps\AI\HandlerCallLimit;
 use DataMachine\Core\Workspace\WordPressWorkspaceScope;
 use DataMachine\Engine\AI\Tools\ToolExecutor;
 
@@ -741,6 +742,23 @@ function datamachine_build_pre_tool_mediator( array $tools, array $loop_payload,
 			);
 		}
 
+		// Opt-in multi-call mode: refuse handler calls past the configured cap
+		// before any side effect runs. Default (cap 1) flows never reach this.
+		$max_handler_calls = HandlerCallLimit::fromPayload( $loop_payload );
+		if ( $max_handler_calls > 1 && is_array( $tool_def ) && isset( $tool_def['handler'] ) ) {
+			$prior_results = is_array( $context['prior_tool_results'] ?? null ) ? $context['prior_tool_results'] : array();
+			if ( HandlerCallLimit::countSuccessfulHandlerCalls( $prior_results, $tools ) >= $max_handler_calls ) {
+				return array(
+					'action'   => 'reject',
+					'error'    => sprintf( 'Handler call limit reached (%d). Do not call handler tools again for this input; end the conversation.', $max_handler_calls ),
+					'metadata' => array(
+						'error_type'        => 'handler_call_limit_reached',
+						'max_handler_calls' => $max_handler_calls,
+					),
+				);
+			}
+		}
+
 		$runtime_rule_result = $tool_runtime_rules->evaluate( $tool_name, $policy_messages );
 		if ( ! $runtime_rule_result['allowed'] ) {
 			do_action(
@@ -925,7 +943,7 @@ function datamachine_enrich_mediated_tool_results( array $tool_results, array $t
 		$parameters = is_array( $tool_result_entry['parameters'] ?? null ) ? $tool_result_entry['parameters'] : array();
 		$result     = is_array( $tool_result_entry['result'] ?? null ) ? $tool_result_entry['result'] : array();
 		$metadata   = is_array( $result['metadata'] ?? null ) ? $result['metadata'] : array();
-		if ( in_array( (string) ( $metadata['error_type'] ?? '' ), array( 'duplicate_tool_call', 'tool_runtime_rule_rejected' ), true ) ) {
+		if ( in_array( (string) ( $metadata['error_type'] ?? '' ), array( 'duplicate_tool_call', 'tool_runtime_rule_rejected', 'handler_call_limit_reached' ), true ) ) {
 			continue;
 		}
 
@@ -1915,7 +1933,7 @@ function datamachine_resolve_completion_policy( array $modes, array $payload, ?D
 	$configured_handlers = is_array( $configured_handlers ) ? array_values( $configured_handlers ) : array();
 
 	if ( ! empty( $configured_handlers ) || in_array( 'pipeline', $modes, true ) ) {
-		return new DataMachineHandlerCompletionPolicy( $configured_handlers, $assertions );
+		return new DataMachineHandlerCompletionPolicy( $configured_handlers, $assertions, HandlerCallLimit::fromPayload( $payload ) );
 	}
 
 	return new DefaultAgentConversationCompletionPolicy( $assertions );

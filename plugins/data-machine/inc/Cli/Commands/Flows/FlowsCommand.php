@@ -24,6 +24,7 @@ use DataMachine\Cli\JsonInput;
 use DataMachine\Cli\Commands\DrainCommand;
 use DataMachine\Core\Database\Flows\FlowConfigEscaping;
 use DataMachine\Core\PluginSettings;
+use DataMachine\Core\Steps\AI\HandlerCallLimit;
 use DataMachine\Core\Steps\FlowStepConfig;
 use DataMachine\Engine\Debug\SyncRunner;
 
@@ -1143,6 +1144,13 @@ class FlowsCommand extends BaseCommand {
 	 *   prompt_queue. For the pipeline-wide system prompt use
 	 *   `pipeline update --set-system-prompt`.
 	 *
+	 * [--max-handler-calls=<n>]
+	 * : AI steps only. Maximum successful handler-tool calls per input packet
+	 *   (1-100). Default 1 ends the AI conversation after the first handler
+	 *   call; higher values let one input packet produce several records, each
+	 *   handled by the downstream publish/upsert step. Set 1 to restore the
+	 *   default.
+	 *
 	 * [--handler-config=<json>]
 	 * : Config to deep-merge into a step. For handler-backed steps, use a
 	 *   currently configured handler slug, e.g. {"reddit":{"subreddit":"music"}}.
@@ -1163,6 +1171,7 @@ class FlowsCommand extends BaseCommand {
 	 *     wp datamachine flows update 42 --agent=events-bot
 	 *     wp datamachine flows update 42 --step=<flow_step_id> \
 	 *       --handler-config='{"params":{"message":"New message body"}}'
+	 *     wp datamachine flows update 42 --max-handler-calls=20
 	 */
 	public function update( array $args, array $assoc_args ): void {
 		$flow_id = (int) $args[0];
@@ -1190,6 +1199,16 @@ class FlowsCommand extends BaseCommand {
 			: null;
 		$step         = $assoc_args['step'] ?? null;
 
+		$max_handler_calls = null;
+		if ( isset( $assoc_args['max-handler-calls'] ) ) {
+			try {
+				$max_handler_calls = HandlerCallLimit::normalize( (string) $assoc_args['max-handler-calls'] );
+			} catch ( \InvalidArgumentException $e ) {
+				WP_CLI::error( $e->getMessage() );
+				return;
+			}
+		}
+
 		// Track whether --handler-config was *passed* separately from whether it
 		// decoded to a usable object. A provided-but-malformed flag must report
 		// the real reason (bad JSON / wrong shape) instead of falling through to
@@ -1214,8 +1233,8 @@ class FlowsCommand extends BaseCommand {
 			$scheduling = 'one_time';
 		}
 
-		if ( null === $name && null === $scheduling && null === $user_message && ! $has_handler_config && ! $has_agent ) {
-			WP_CLI::error( 'Must provide --name, --scheduling, --set-user-message, --scheduled-at, --handler-config, or --agent to update' );
+		if ( null === $name && null === $scheduling && null === $user_message && ! $has_handler_config && ! $has_agent && null === $max_handler_calls ) {
+			WP_CLI::error( 'Must provide --name, --scheduling, --set-user-message, --scheduled-at, --handler-config, --max-handler-calls, or --agent to update' );
 			return;
 		}
 
@@ -1259,6 +1278,16 @@ class FlowsCommand extends BaseCommand {
 				return;
 			}
 			$message_step = $resolved['step_id'];
+		}
+
+		$limit_step = $step;
+		if ( null !== $max_handler_calls && null === $limit_step ) {
+			$resolved = $this->resolveAiStep( $flow_id );
+			if ( ! empty( $resolved['error'] ) ) {
+				WP_CLI::error( $resolved['error'] );
+				return;
+			}
+			$limit_step = $resolved['step_id'];
 		}
 
 		if ( $has_handler_config && null === $handler_step ) {
@@ -1396,6 +1425,27 @@ class FlowsCommand extends BaseCommand {
 				}
 
 				WP_CLI::success( 'User message updated for step: ' . $message_step );
+			}
+		}
+
+		if ( null !== $max_handler_calls ) {
+			if ( $dry_run ) {
+				WP_CLI::log( sprintf( '[dry-run] would set max_handler_calls=%d for step %s; no changes written', $max_handler_calls, $limit_step ) );
+			} else {
+				$step_result = AbilityRunner::execute(
+					'datamachine/update-flow-step',
+					array(
+						'flow_step_id'      => $limit_step,
+						'max_handler_calls' => $max_handler_calls,
+					)
+				);
+
+				if ( is_wp_error( $step_result ) ) {
+					WP_CLI::error( $step_result->get_error_message() );
+					return;
+				}
+
+				WP_CLI::success( sprintf( 'max_handler_calls set to %d for step: %s', $max_handler_calls, $limit_step ) );
 			}
 		}
 	}

@@ -20,6 +20,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\EngineData;
+use DataMachine\Core\Steps\AI\HandlerCallLimit;
 use DataMachine\Core\Workspace\WordPressWorkspaceScope;
 use DataMachine\Core\WordPress\PostTracking;
 use DataMachine\Engine\AI\Actions\ActionPolicyResolver;
@@ -96,6 +97,7 @@ class ToolExecutor {
 			}
 			$tool_parameters['disposition_id'] = $disposition_claim['disposition_id'];
 		}
+		$execution_key = self::packetExecutionKey( $tool_name, $raw_tool_def, $tool_parameters, $payload );
 
 		$core                             = new WP_Agent_Tool_Execution_Core();
 		$execution                        = new ToolExecutionCore();
@@ -219,8 +221,12 @@ class ToolExecutor {
 		}
 
 		// Policy is 'direct' — execute the tool normally.
+		// Packet reservations are keyed per handler tool by default. Opt-in
+		// multi-call AI steps key handler reservations per call so distinct
+		// records for one packet can execute while identical calls stay
+		// idempotent.
 		if ( is_array( $disposition_claim ) ) {
-			$reservation = self::beginPacketExecution( $tool_name, $disposition_claim['disposition_id'], $payload );
+			$reservation = self::beginPacketExecution( $execution_key, $disposition_claim['disposition_id'], $payload );
 			if ( empty( $reservation['acquired'] ) ) {
 				return $reservation['result'];
 			}
@@ -232,19 +238,19 @@ class ToolExecutor {
 			if ( is_array( $disposition_claim ) ) {
 				$tool_result['disposition_id'] = $disposition_claim['disposition_id'];
 				$state = ! empty( $tool_result['success'] ) ? 'succeeded' : 'failed';
-				$reservation_finalized = self::finishPacketExecution( $tool_name, $disposition_claim['disposition_id'], $payload, $reservation_token, $state );
+				$reservation_finalized = self::finishPacketExecution( $execution_key, $disposition_claim['disposition_id'], $payload, $reservation_token, $state );
 				if ( ! $reservation_finalized ) {
-					return self::ambiguousPacketExecutionResult( $tool_name, $disposition_claim['disposition_id'], 'Handler returned, but its durable execution outcome could not be persisted.' );
+					return self::ambiguousPacketExecutionResult( $execution_key, $disposition_claim['disposition_id'], 'Handler returned, but its durable execution outcome could not be persisted.' );
 				}
 			}
 		} catch ( \Throwable $exception ) {
 			if ( is_array( $disposition_claim ) ) {
-				$reservation_finalized = self::finishPacketExecution( $tool_name, $disposition_claim['disposition_id'], $payload, $reservation_token, 'ambiguous' );
+				$reservation_finalized = self::finishPacketExecution( $execution_key, $disposition_claim['disposition_id'], $payload, $reservation_token, 'ambiguous' );
 			}
 			throw $exception;
 		} finally {
 			if ( is_array( $disposition_claim ) && ! $reservation_finalized ) {
-				self::finishPacketExecution( $tool_name, $disposition_claim['disposition_id'], $payload, $reservation_token, 'ambiguous' );
+				self::finishPacketExecution( $execution_key, $disposition_claim['disposition_id'], $payload, $reservation_token, 'ambiguous' );
 			}
 		}
 		$tool_result = self::attachToolAuditContext( $tool_result, array_merge( $audit_context, array( 'result_status' => ! empty( $tool_result['success'] ) ? 'success' : 'error' ) ) );
@@ -269,11 +275,45 @@ class ToolExecutor {
 		return $tool_result;
 	}
 
+	/**
+	 * Reservation key for one packet-bound tool execution.
+	 *
+	 * Defaults to the tool name (one execution per tool and packet). When the
+	 * payload opts into multiple handler calls, handler tools are keyed per call
+	 * (tool name plus canonical parameters).
+	 *
+	 * @param string $tool_name  Tool name.
+	 * @param array  $tool_def   Tool declaration.
+	 * @param array  $parameters Tool parameters.
+	 * @param array  $payload    Tool payload.
+	 * @return string
+	 */
+	public static function packetExecutionKey( string $tool_name, array $tool_def, array $parameters, array $payload ): string {
+		if ( ! isset( $tool_def['handler'] ) || ! HandlerCallLimit::isMultiCall( $payload ) ) {
+			return $tool_name;
+		}
+
+		return HandlerCallLimit::callKey( $tool_name, $parameters );
+	}
+
+	/** Strip a per-call suffix from a reservation key. */
+	private static function baseToolName( string $execution_key ): string {
+		$position = strpos( $execution_key, '#' );
+		return false === $position ? $execution_key : substr( $execution_key, 0, $position );
+	}
+
 	/** Return an idempotent success before repeating one handler/disposition side effect. */
 	public static function existingPacketExecutionResult( string $tool_name, string $disposition_id, array $payload ): ?array {
+		$base_tool_name = self::baseToolName( $tool_name );
 		foreach ( (array) ( $payload['prior_tool_results'] ?? array() ) as $entry ) {
-			if ( ! is_array( $entry ) || $tool_name !== (string) ( $entry['tool_name'] ?? $entry['name'] ?? '' ) ) {
+			if ( ! is_array( $entry ) || $base_tool_name !== (string) ( $entry['tool_name'] ?? $entry['name'] ?? '' ) ) {
 				continue;
+			}
+			if ( $base_tool_name !== $tool_name ) {
+				$entry_parameters = is_array( $entry['parameters'] ?? null ) ? $entry['parameters'] : array();
+				if ( HandlerCallLimit::callKey( $base_tool_name, $entry_parameters ) !== $tool_name ) {
+					continue;
+				}
 			}
 			$result = is_array( $entry['result'] ?? null ) ? $entry['result'] : array();
 			if ( ! empty( $result['success'] ) && empty( $result['staged'] ) && empty( $result['pending'] ) && hash_equals( $disposition_id, (string) ( $result['disposition_id'] ?? '' ) ) ) {
@@ -440,7 +480,7 @@ class ToolExecutor {
 	private static function duplicatePacketExecutionResult( string $tool_name, string $disposition_id ): array {
 		return array(
 			'success'               => true,
-			'tool_name'             => $tool_name,
+			'tool_name'             => self::baseToolName( $tool_name ),
 			'disposition_id'        => $disposition_id,
 			'already_dispositioned' => true,
 			'message'               => 'This handler already completed successfully for the packet identity.',
@@ -450,7 +490,7 @@ class ToolExecutor {
 	private static function ambiguousPacketExecutionResult( string $tool_name, string $disposition_id, string $message ): array {
 		return array(
 			'success'                => false,
-			'tool_name'              => $tool_name,
+			'tool_name'              => self::baseToolName( $tool_name ),
 			'disposition_id'         => $disposition_id,
 			'code'                   => 'packet_execution_outcome_ambiguous',
 			'automatic_replay_blocked' => true,

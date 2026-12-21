@@ -36,6 +36,7 @@ final class AgentBundleFlowFile {
 		'queue_mode',
 		'completion_assertions',
 		'tool_runtime_rules',
+		'max_handler_calls',
 		'enabled',
 	);
 

@@ -77,6 +77,7 @@ require_once $root . '/inc/Abilities/Flow/FlowHelpers.php';
 require_once $root . '/inc/Abilities/Flow/QueueAbility.php';
 require_once $root . '/inc/Core/Steps/FlowStepConfig.php';
 require_once $root . '/inc/Core/Steps/FlowStepConfigFactory.php';
+require_once $root . '/inc/Core/Steps/AI/HandlerCallLimit.php';
 require_once $root . '/inc/Core/Steps/WorkflowConfigFactory.php';
 $runner_reflection = new ReflectionClass( DataMachine\Engine\Bundle\AgentBundleRunner::class );
 $runner_instance   = $runner_reflection->newInstanceWithoutConstructor();
