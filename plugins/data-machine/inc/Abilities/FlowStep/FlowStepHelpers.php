@@ -16,6 +16,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Abilities\HandlerAbilities;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
+use DataMachine\Core\Steps\AI\HandlerCallLimit;
 use DataMachine\Core\Steps\FlowStepConfig;
 
 defined( 'ABSPATH' ) || exit;
@@ -773,5 +774,46 @@ trait FlowStepHelpers {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Persist the opt-in AI step handler call limit (`max_handler_calls`).
+	 *
+	 * A value of 1 removes the field so the step returns to the default
+	 * single-handler-call behavior.
+	 *
+	 * @param string $flow_step_id      Flow step ID.
+	 * @param int    $max_handler_calls Normalized limit.
+	 * @return bool
+	 */
+	protected function updateMaxHandlerCalls( string $flow_step_id, int $max_handler_calls ): bool {
+		$parts = apply_filters( 'datamachine_split_flow_step_id', null, $flow_step_id );
+		if ( ! $parts ) {
+			return false;
+		}
+		$flow_id = $parts['flow_id'];
+
+		$flow = $this->db_flows->get_flow( $flow_id );
+		if ( ! $flow ) {
+			return false;
+		}
+
+		$flow_config = $flow['flow_config'] ?? array();
+		if ( ! isset( $flow_config[ $flow_step_id ] ) ) {
+			return false;
+		}
+
+		if ( $max_handler_calls > HandlerCallLimit::DEFAULT_LIMIT ) {
+			$flow_config[ $flow_step_id ][ HandlerCallLimit::FIELD ] = $max_handler_calls;
+		} else {
+			unset( $flow_config[ $flow_step_id ][ HandlerCallLimit::FIELD ] );
+		}
+
+		return (bool) $this->db_flows->update_flow(
+			$flow_id,
+			array(
+				'flow_config' => $flow_config,
+			)
+		);
 	}
 }

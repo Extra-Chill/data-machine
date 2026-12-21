@@ -1566,6 +1566,14 @@ class ExecuteStepAbility {
 			}
 
 			$dedupe_key = '' !== $disposition_id ? $tool_name . ':' . $disposition_id : $tool_name;
+
+			// Opt-in multi-call AI steps (max_handler_calls > 1) emit one packet
+			// per distinct handler call for the same input packet. Each call has
+			// its own identity, so only exact repeats collapse.
+			$handler_call_key = (string) ( $packet['metadata']['handler_call_key'] ?? '' );
+			if ( '' !== $handler_call_key ) {
+				$dedupe_key .= '|' . $handler_call_key;
+			}
 			if ( isset( $seen_tools[ $dedupe_key ] ) ) {
 				continue;
 			}
