@@ -112,6 +112,29 @@ Updates existing event posts with changed data.
 4. Reassign taxonomies
 5. Maintain existing relationships
 
+## Source Identity and Multi-Event Items
+
+A stable source identity (`source` + `source_id`) claims an event before
+venue/date duplicate detection runs, so later revisions of a listing follow
+corrected titles, dates, and times.
+
+- An explicit `source_id` from a direct caller is used verbatim.
+- When the fetched item is one event, the job's `item_identifier` is the source ID.
+- When the item may list several events (an email, article, or file), the
+  source ID is `item_identifier` plus a hash of that event's title, start, and
+  venue. Each event gets its own claim and its own duplicate detection, and
+  replaying the item resolves to the same posts. If a revised item changes an
+  event's title, start, or venue, only duplicate detection links it to the
+  earlier post.
+
+An item counts as one event when its engine data has a `startDate` or a
+`submission`, or when its `source_type` is a registered `event_import` handler.
+A source can state it directly by setting the boolean `item_is_event` in the
+packet's `_engine_data`; that value wins over the other checks.
+
+A job's `post_id` engine value is ignored for multi-event items, because an
+earlier call for a different event may have written it.
+
 ## Human-Owned Events
 
 Imports must not overwrite events a person created or edited. When an import
