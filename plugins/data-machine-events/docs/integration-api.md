@@ -107,6 +107,13 @@ signatures are stable.
 | `data_machine_events_show_add_to_calendar` | `(bool $show, int $post_id, string $timing)` | Whether to render the Add-to-Calendar button. Defaults to `false` on `past` timing and `true` otherwise. |
 | `data_machine_events_max_occurrence_display` | `(int $max)` | Cap on multi-occurrence display rows. |
 | `data_machine_events_non_ticket_price_patterns` | `(array $patterns)` | Strings that suppress the ticket button. |
+| `data_machine_events_prose_sections` | `(array $sections, int $post_id, array $context)` | Filter an ordered map of section keys to escaped HTML. The only built-in key is `venue`, present when there is venue context to render. Callbacks may add, remove, or reorder sections; an empty string emits nothing. Context includes `venue_term_id` (int, `0` if none), `venue_data` (array), `start_date` (`Y-m-d` or `''`), and `cache_generation` (string). The final HTML is cached by event and calendar cache generation, so callbacks must not vary output by visitor. |
+
+### AI event schema filters
+
+| Filter | Signature | Purpose |
+|---|---|---|
+| `data_machine_events_schema_fields` | `(array $fields)` | Filter the field definitions keyed by parameter name before they are converted to tool parameters. Integrations can override `description` to supply domain-specific guidance. The filter applies to both core and enrichment parameters. |
 
 ### Events Map block filters
 

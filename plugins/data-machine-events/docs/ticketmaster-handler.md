@@ -5,7 +5,7 @@ The Ticketmaster handler (`inc/Steps/EventImport/Handlers/Ticketmaster/Ticketmas
 ## Configuration & Authentication
 
 - **Auth**: Ticketmaster uses an auth provider (`TicketmasterAuth`) that supplies an `api_key`.
-- **Handler settings** (from `TicketmasterSettings`): `classification_type` (required), `location` (lat,lng string), `radius` (miles), optional `genre`, optional `venue_id`, optional `search`, optional `exclude_keywords`, and optional `max_items`.
+- **Handler settings** (from `TicketmasterSettings`): optional `classification_type` (defaults to all event types), `location` (lat,lng string), `radius` (miles), optional `genre`, optional `venue_id`, optional `search`, optional `exclude_keywords`, and optional `max_items`.
 
 ## Data Mapping
 

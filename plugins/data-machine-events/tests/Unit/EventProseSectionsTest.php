@@ -7,6 +7,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\EventDetails\ProseSections;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventDatesTable;
@@ -34,9 +35,7 @@ class EventProseSectionsTest extends WP_UnitTestCase {
 		if ( ! taxonomy_exists( 'venue' ) ) {
 			Venue_Taxonomy::register();
 		}
-		// Production registers `artist` network-wide (shared with the artist
-		// platform); standalone installs degrade gracefully without it. Register
-		// the shared shape here so the tour/artist-city sections are exercised.
+		// Exercise the default renderer even when a site has an artist taxonomy.
 		if ( ! taxonomy_exists( 'artist' ) ) {
 			register_taxonomy( 'artist', Event_Post_Type::POST_TYPE );
 		}
@@ -147,33 +146,19 @@ class EventProseSectionsTest extends WP_UnitTestCase {
 		return count( $this->captured_queries );
 	}
 
-	public function test_tour_section_renders_substantial_paragraph_when_data_exists(): void {
-		$venue_id  = $this->seed_venue( 'The Royal American' );
+	public function test_default_prose_renders_only_venue_even_with_artist_events(): void {
+		$venue_id  = $this->seed_venue( 'The Royal American', 'Charleston', 'SC' );
 		$artist_id = $this->seed_artist( 'Phish' );
-		$post_id   = $this->seed_event( 'Phish at The Royal American', '2027-07-21 19:00:00', $venue_id, $artist_id );
-		$tour_a    = $this->seed_event( 'Phish in Columbia', '2027-07-23 19:00:00', $venue_id, $artist_id );
-		$tour_b    = $this->seed_event( 'Phish in Atlanta', '2027-07-25 19:00:00', $venue_id, $artist_id );
+		$post_id   = $this->seed_event( 'Phish at The Royal American', '2099-07-21 19:00:00', $venue_id, $artist_id );
+		$this->seed_event( 'Phish in Columbia', '2099-07-23 19:00:00', $venue_id, $artist_id );
+		$this->seed_event( 'Past Phish event', '2020-07-23 19:00:00', $venue_id, $artist_id );
 
 		$html = ProseSections::render( $post_id );
 
-		$this->assertStringContainsString( 'event-prose--tour', $html );
-		$this->assertStringContainsString( '<h2 class="event-prose-heading">', $html );
-		$this->assertStringContainsString( '<p>', $html );
-
-		$this->assertStringContainsString( get_permalink( $tour_a ), $html );
-		$this->assertStringContainsString( get_permalink( $tour_b ), $html );
-		$this->assertStringContainsString( 'See all upcoming Phish shows.', $html );
-
-		// The practical ad-insertion unit from #830: a <p> with >100 chars of text.
-		$paragraphs = array();
-		preg_match_all( '/<p>(.*?)<\/p>/s', $html, $paragraphs );
-		$substantial = array_filter(
-			$paragraphs[1],
-			static function ( $p ) {
-				return strlen( wp_strip_all_tags( $p ) ) > 100;
-			}
-		);
-		$this->assertNotEmpty( $substantial, 'Prose sections must produce substantial <p> paragraphs.' );
+		$this->assertSame( 1, substr_count( $html, '<section ' ) );
+		$this->assertStringContainsString( 'event-prose--venue-context', $html );
+		$this->assertStringNotContainsString( 'event-prose--tour', $html );
+		$this->assertStringNotContainsString( 'event-prose--artist-city', $html );
 	}
 
 	public function test_prose_html_appears_exactly_once_inside_block_output(): void {
@@ -204,9 +189,7 @@ class EventProseSectionsTest extends WP_UnitTestCase {
 		$artist_id = $this->seed_artist( 'Sparse Act' );
 		$post_id   = $this->seed_event( 'Sparse Act at Quiet Hall', '2027-08-05 20:00:00', $venue_id, $artist_id );
 
-		// No other events anywhere: tour, venue-past, and
-		// artist-city slices are all empty. Nothing may render at all —
-		// no wrapper div, no heading, no filler text.
+		// No location or recent venue events: no wrapper div, heading, or filler.
 		$html = $this->render_block_template( $post_id );
 
 		$this->assertStringNotContainsString( 'event-details-prose', $html );
@@ -230,30 +213,58 @@ class EventProseSectionsTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( get_permalink( $other_upcoming ), $html );
 		$this->assertStringContainsString( 'event-prose--venue-context', $html );
 		$this->assertStringContainsString( 'is located in Charleston, SC.', $html );
-		$this->assertStringContainsString( 'Recent shows at Charleston Pour House include', $html );
+		$this->assertStringContainsString( 'Recent events at Charleston Pour House include', $html );
 		$this->assertStringContainsString( get_permalink( $past_show ), $html );
-		$this->assertStringNotContainsString( 'event-prose--tour', $html, 'No artist term means no tour section.' );
-		$this->assertStringNotContainsString( 'event-prose--artist-city', $html, 'No artist term means no artist-city section.' );
 	}
 
-	public function test_artist_city_section_matches_most_recent_past_show_in_city(): void {
-		$home_city_venue  = $this->seed_venue( 'Charleston Music Hall', 'Charleston', 'SC' );
-		$other_city_venue = $this->seed_venue( 'Atlanta Auditorium', 'Atlanta', 'GA' );
-		$artist_id        = $this->seed_artist( 'The Gaskets' );
+	public function test_filtered_sections_render_in_order_and_are_cached_by_generation(): void {
+		$venue_id = $this->seed_venue( 'Community Hall', 'Charleston', 'SC' );
+		$post_id  = $this->seed_event( 'Community meeting', '2027-10-01 20:00:00', $venue_id );
+		$calls    = 0;
+		$filter   = function ( array $sections, int $event_id, array $context ) use ( &$calls, $post_id, $venue_id ): array {
+			++$calls;
+			$this->assertSame( array( 'venue' ), array_keys( $sections ) );
+			$this->assertSame( $post_id, $event_id );
+			$this->assertSame( $venue_id, $context['venue_term_id'] );
+			$this->assertSame( 'Charleston', $context['venue_data']['city'] );
+			$this->assertSame( '2027-10-01', $context['start_date'] );
+			$this->assertSame( CalendarCache::get_generation(), $context['cache_generation'] );
 
-		$post_id = $this->seed_event( 'The Gaskets at Charleston Music Hall', '2027-10-01 20:00:00', $home_city_venue, $artist_id );
+			$sections['second'] = '<section><p>First extension.</p></section>';
+			$sections['empty']  = '';
+			$sections['first']  = '<section><p>Second extension.</p></section>';
 
-		// Two past shows: an older one in the same city, a newer one elsewhere.
-		$past_in_city    = $this->seed_event( 'The Gaskets past Charleston show', '2026-03-01 20:00:00', $home_city_venue, $artist_id );
-		$past_other_city = $this->seed_event( 'The Gaskets past Atlanta show', '2026-08-01 20:00:00', $other_city_venue, $artist_id );
+			return $sections;
+		};
 
-		$html = ProseSections::render( $post_id );
+		add_filter( 'data_machine_events_prose_sections', $filter, 10, 3 );
+		try {
+			$html = ProseSections::render( $post_id );
+			$this->assertStringContainsString( '</section><section><p>First extension.</p></section><section><p>Second extension.</p></section></div>', $html );
+			$this->assertSame( $html, ProseSections::render( $post_id ) );
+			$this->assertSame( 1, $calls );
 
-		$this->assertStringContainsString( 'event-prose--artist-city', $html );
-		$this->assertStringContainsString( 'has a history in Charleston', $html );
-		// The most recent in-city show is the March one, not the newer Atlanta one.
-		$this->assertStringContainsString( get_permalink( $past_in_city ), $html );
-		$this->assertStringNotContainsString( get_permalink( $past_other_city ), $html );
+			CalendarCache::invalidate();
+			$this->assertSame( $html, ProseSections::render( $post_id ) );
+			$this->assertSame( 2, $calls );
+		} finally {
+			remove_filter( 'data_machine_events_prose_sections', $filter );
+		}
+	}
+
+	public function test_empty_filtered_output_has_no_wrapper(): void {
+		$venue_id = $this->seed_venue( 'Community Hall', 'Charleston' );
+		$post_id  = $this->seed_event( 'Community meeting', '2027-10-01 20:00:00', $venue_id );
+		$filter   = static fn() => array( 'venue' => '' );
+
+		add_filter( 'data_machine_events_prose_sections', $filter );
+		try {
+			$this->assertSame( '', ProseSections::render( $post_id ) );
+		} finally {
+			remove_filter( 'data_machine_events_prose_sections', $filter );
+		}
+
+		$this->assertSame( '', ProseSections::render( $post_id ), 'Empty results are cached too.' );
 	}
 
 	public function test_warm_cache_hit_stays_within_query_budget_and_output_is_stable(): void {
@@ -262,15 +273,13 @@ class EventProseSectionsTest extends WP_UnitTestCase {
 		$post_id   = $this->seed_event( 'Dead Cover Band at The Granada', '2027-11-01 20:00:00', $venue_id, $artist_id );
 		$this->seed_event( 'Dead Cover Band tomorrow night', '2027-11-02 20:00:00', $venue_id, $artist_id );
 
-		// Cold render: builds the payload. Budget is 3 bounded section queries
-		// plus per-row date/term point lookups; allow generous headroom for
-		// cached-post hydration but keep the ceiling explicit.
+		// Cold render does one bounded venue query plus context and row lookups.
 		$this->start_query_capture();
 		$first = ProseSections::render( $post_id );
 		$cold  = $this->captured_query_count();
 		$this->stop_query_capture();
 
-		// Warm render: payload comes from the generation-keyed transient;
+		// Warm render: HTML comes from the generation-keyed transient;
 		// at most a couple of option-table reads, zero section queries.
 		$this->start_query_capture();
 		$second = ProseSections::render( $post_id );
