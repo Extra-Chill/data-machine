@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.251.1] - 2026-12-21
+
+### Fixed
+- honor internal linking candidates for custom post types
+
 ## [0.251.0] - 2026-12-21
 
 ### Added
