@@ -60,6 +60,7 @@ final class CliServiceProvider {
 			'datamachine memory files'      => \DataMachine\Cli\Commands\Memory\FilesCommand::class,
 			'datamachine batch'             => \DataMachine\Cli\Commands\BatchCommand::class,
 			'datamachine image'             => \DataMachine\Cli\Commands\ImageCommand::class,
+			'datamachine media'             => \DataMachine\Cli\Commands\MediaCommand::class,
 			'datamachine auth'              => \DataMachine\Cli\Commands\AuthCommand::class,
 			'datamachine tools'             => \DataMachine\Cli\Commands\ToolsCommand::class,
 			'datamachine email'             => \DataMachine\Cli\Commands\EmailCommand::class,

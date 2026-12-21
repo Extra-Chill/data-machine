@@ -94,6 +94,7 @@ require_once __DIR__ . '/../inc/Core/JobStatus.php';
 require_once __DIR__ . '/../inc/Abilities/Job/JobHelpers.php';
 require_once __DIR__ . '/../inc/Abilities/Job/RecoverStuckJobsAbility.php';
 
+use DataMachine\Abilities\Media\VideoRenderAbility;
 use DataMachine\Core\DirectJobEnqueuer;
 use DataMachine\Core\Jobs\JobLiveness;
 use DataMachine\Core\Jobs\SchedulerEvidence;
@@ -124,6 +125,8 @@ $insert( 10, 'some_other_plugin_hook', SchedulerEvidence::STATUS_PENDING, '{"job
 $insert( 11, DirectJobEnqueuer::HOOK, SchedulerEvidence::STATUS_PENDING, '{"job_id":12,"flow_step_id":"s1"}' );
 $insert( 12, DirectJobEnqueuer::HOOK, SchedulerEvidence::STATUS_PENDING, '{"job_id":123,"flow_step_id":"s1"}' );
 
+$insert( 13, VideoRenderAbility::HOOK, SchedulerEvidence::STATUS_PENDING, '{"job_id":110}' );
+
 echo "[1] ONE batch query serves every DM hook\n";
 $evidence = SchedulerEvidence::load();
 assert_evidence( 'exactly one scheduler query per load', 1 === count( $wpdb->queries ) );
@@ -144,6 +147,7 @@ assert_evidence( 'pipeline batch chunk by parent_job_id', array( 3 ) === $map[10
 assert_evidence( 'run_flow_now by positional job id', array( 4 ) === $map[103] );
 assert_evidence( 'task batch chunk by parent_job_id', array( 5 ) === $map[104] );
 assert_evidence( 'task retry by positional job id', array( 6 ) === $map[105] );
+assert_evidence( 'video render by job_id', array( 13 ) === $map[110] && 1 === count( $evidence->actionsFor( 110, SchedulerEvidence::stepHooks() ) ) );
 assert_evidence( 'md5-args action resolves through extended_args', array( 7 ) === $map[106] );
 assert_evidence( 'stale in-progress action is not live', ! isset( $map[107] ) );
 assert_evidence( 'complete actions are never loaded', ! isset( $map[108] ) && array() === $evidence->actionsFor( 108 ) );

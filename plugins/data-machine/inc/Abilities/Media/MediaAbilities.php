@@ -36,6 +36,7 @@ class MediaAbilities {
 			return;
 		}
 
+		add_action( VideoRenderAbility::HOOK, array( VideoRenderAbility::class, 'run' ) );
 		$this->registerAbilities();
 		self::$registered = true;
 	}
@@ -45,6 +46,7 @@ class MediaAbilities {
 			$this->registerUploadMedia();
 			$this->registerValidateMedia();
 			$this->registerVideoMetadata();
+			VideoRenderAbility::register();
 		};
 
 		\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( $register_callback );
