@@ -144,6 +144,34 @@ These share the same on-disk shape as the principal-scoped API
 readable through the other. Like the per-user API, these methods never consult
 auth scope policy and never fall back to site-wide storage.
 
+### Named accounts owned by custom entities
+
+To store a named account independently of any individual user or agent, append
+an owner slug to `datamachine_auth_owner_types`. Slugs must match
+`^[a-z0-9][a-z0-9_-]*$`, cannot replace `site`, `user`, or `agent`, and require
+an owner ID greater than zero.
+
+```php
+add_filter( 'datamachine_auth_owner_types', static function ( array $types ): array {
+	$types[] = 'example-team';
+	return $types;
+} );
+```
+
+Use `save_named_account()`, `get_named_account()`, and `delete_named_account()`
+with that slug and ID to target the exact scope. Custom accounts are stored in
+`principals[<type>:<id>][accounts][<name>]`. `list_named_accounts( $owner_type,
+$owner_id )` returns names only, and `find_named_accounts( $account_name )`
+includes registered owners. Names remain unique across scopes for a provider.
+
+These storage methods do not authorize access. Before exposing or using a
+custom-owned account on behalf of a user, check
+`can_use_owner_account( $owner_type, $owner_id, $account_name, $user_id )`.
+It denies by default and passes those four arguments after `$allowed` to
+`datamachine_auth_can_use_owner_account`. Consumers should grant access only for
+types they own, using the acting user's current authority over the entity.
+Built-in owners continue to use their existing authorization paths.
+
 ### Policy-resolved account context API (@since v0.136.0)
 
 `get_account_for_policy_context()` is the explicit account lookup for callers

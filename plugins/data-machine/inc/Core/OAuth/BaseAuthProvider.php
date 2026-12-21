@@ -321,8 +321,8 @@ abstract class BaseAuthProvider {
 	 * Named account lookups never consult scope policy and never fall back.
 	 *
 	 * @param string      $account_name Stable account name.
-	 * @param string      $owner_type   site, user, or agent.
-	 * @param int         $owner_id     User/agent ID; ignored for site accounts.
+	 * @param string      $owner_type   Built-in or registered owner type.
+	 * @param int         $owner_id     Owner ID; ignored for site accounts.
 	 * @return array|null Decrypted account data, or null when missing.
 	 */
 	public function get_named_account( string $account_name, string $owner_type = self::AUTH_SCOPE_SITE, int $owner_id = 0 ): ?array {
@@ -397,9 +397,53 @@ abstract class BaseAuthProvider {
 	}
 
 	/**
+	 * List account names in an exact owner scope without reading credentials.
+	 *
+	 * @return string[] Account names; empty for an invalid or empty scope.
+	 */
+	public function list_named_accounts( string $owner_type = self::AUTH_SCOPE_SITE, int $owner_id = 0 ): array {
+		$scope = $this->named_account_scope( $owner_type, $owner_id );
+		if ( false === $scope ) {
+			return array();
+		}
+
+		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
+		$accounts      = null === $scope
+			? ( $provider_data['accounts'] ?? array() )
+			: ( $provider_data['principals'][ $scope ]['accounts'] ?? array() );
+
+		return is_array( $accounts ) ? array_map( 'strval', array_keys( $accounts ) ) : array();
+	}
+
+	/**
+	 * Check a user's authority to use a custom-owned named account.
+	 *
+	 * Built-in scopes retain their existing authorization paths. Storage methods
+	 * do not perform authorization; consumers must check it before exposing accounts.
+	 */
+	public function can_use_owner_account( string $owner_type, int $owner_id, string $account_name, int $user_id ): bool {
+		$account_name = $this->normalize_named_account_name( $account_name );
+		if ( '' === $account_name || $owner_id <= 0 || ! $this->is_registered_auth_owner_type( $owner_type ) ) {
+			return false;
+		}
+
+		/**
+		 * Authorize a user to use a named account owned by a custom entity.
+		 *
+		 * @param bool   $allowed      Whether use is allowed. Default false.
+		 * @param string $owner_type   Registered owner type.
+		 * @param int    $owner_id     Owner entity ID.
+		 * @param string $account_name Normalized account name.
+		 * @param int    $user_id      Acting user ID supplied by the caller.
+		 */
+		return true === apply_filters( 'datamachine_auth_can_use_owner_account', false, $owner_type, $owner_id, $account_name, $user_id );
+	}
+
+	/**
 	 * Find every exact owner of a named account. Ambiguity is left to callers.
 	 *
-	 * @return array<int,array{owner_type:string,owner_id:int,account:array}>
+	 * @return array<int,array{account_name:string,owner_type:string,owner_id:int,account:array}>
 	 */
 	public function find_named_accounts( string $account_name ): array {
 		$account_name = $this->normalize_named_account_name( $account_name );
@@ -424,7 +468,11 @@ abstract class BaseAuthProvider {
 			if ( ! isset( $principal_data['accounts'][ $account_name ] ) || ! is_array( $principal_data['accounts'][ $account_name ] ) ) {
 				continue;
 			}
-			if ( ! preg_match( '/^(user|agent):(\d+)$/', (string) $scope, $parts ) ) {
+			if ( ! preg_match( '/^([a-z0-9][a-z0-9_-]*):(\d+)$/', (string) $scope, $parts ) ) {
+				continue;
+			}
+			// Preserve legacy user/agent matches; require a valid, registered scope for other owners.
+			if ( ! in_array( $parts[1], array( self::AUTH_SCOPE_USER, self::AUTH_SCOPE_AGENT ), true ) && $scope !== $this->named_account_scope( $parts[1], (int) $parts[2] ) ) {
 				continue;
 			}
 			$matches[] = array(
@@ -450,10 +498,28 @@ abstract class BaseAuthProvider {
 		if ( self::AUTH_SCOPE_SITE === $owner_type ) {
 			return null;
 		}
-		if ( ! in_array( $owner_type, array( self::AUTH_SCOPE_USER, self::AUTH_SCOPE_AGENT ), true ) || $owner_id <= 0 ) {
+		if ( $owner_id <= 0 || ( ! $this->is_builtin_auth_owner_type( $owner_type ) && ! $this->is_registered_auth_owner_type( $owner_type ) ) ) {
 			return false;
 		}
 		return $owner_type . ':' . $owner_id;
+	}
+
+	protected function is_builtin_auth_owner_type( string $owner_type ): bool {
+		return in_array( $owner_type, array( self::AUTH_SCOPE_SITE, self::AUTH_SCOPE_USER, self::AUTH_SCOPE_AGENT ), true );
+	}
+
+	private function is_registered_auth_owner_type( string $owner_type ): bool {
+		if ( $this->is_builtin_auth_owner_type( $owner_type ) || ! preg_match( '/^[a-z0-9][a-z0-9_-]*$/D', $owner_type ) ) {
+			return false;
+		}
+
+		/**
+		 * Register custom owner types for named auth accounts.
+		 *
+		 * @param mixed $owner_types Array of extra owner type slugs; non-arrays and built-ins are ignored.
+		 */
+		$owner_types = apply_filters( 'datamachine_auth_owner_types', array() );
+		return is_array( $owner_types ) && in_array( $owner_type, $owner_types, true );
 	}
 
 	/**
