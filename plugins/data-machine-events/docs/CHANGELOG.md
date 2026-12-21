@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.14] - 2026-12-21
+
+### Changed
+- expose prose and AI field filters
+
 ## [0.114.13] - 2026-12-21
 
 ### Fixed
