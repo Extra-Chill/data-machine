@@ -29,6 +29,8 @@
 
 namespace DataMachineEvents\Core\DuplicateDetection;
 
+use DataMachineEvents\Core\EventPerformers;
+
 use DataMachineEvents\Abilities\EventDateQueryAbilities;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
 use DataMachineEvents\Core\Event_Post_Type;
@@ -243,8 +245,7 @@ class EventDuplicateStrategy {
 		$performers  = array_filter(
 			array_merge(
 				(array) ( $context['performer'] ?? array() ),
-				(array) ( $context['artist'] ?? array() ),
-				(array) ( $context['headliner'] ?? array() )
+				EventPerformers::fromPayload( $context )
 			),
 			static fn( $name ): bool => is_string( $name ) && '' !== trim( $name )
 		);

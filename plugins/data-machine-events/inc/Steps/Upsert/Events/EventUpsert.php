@@ -34,6 +34,7 @@ use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\DuplicateDetection\EventMergeHelper;
 use DataMachineEvents\Core\VenueParameterProvider;
 use DataMachineEvents\Core\EventSchemaProvider;
+use DataMachineEvents\Core\EventPerformers;
 use function DataMachineEvents\Core\datamachine_normalize_ticket_url;
 use function DataMachineEvents\Core\datamachine_extract_ticket_identity;
 use DataMachine\Core\Steps\Upsert\Handlers\UpsertHandler;
@@ -163,7 +164,12 @@ class EventUpsert extends UpsertHandler {
 		// of duplicating them. See issue #417.
 		$start_time  = trim( (string) ( $engine->get( 'startTime' ) ?? $parameters['startTime'] ?? '' ) );
 		$source_type = (string) ( $engine->get( 'source_type' ) ?? $parameters['source_type'] ?? '' );
-		$artist      = sanitize_text_field( TextNormalization::decode_entities( (string) ( $engine->get( 'performer' ) ?? $parameters['performer'] ?? $parameters['artist'] ?? '' ) ) );
+		$performers  = array_merge(
+			EventPerformers::fromPayload( $parameters ),
+			EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ),
+			array( (string) ( $engine->get( 'performer' ) ?? $parameters['performer'] ?? '' ) )
+		);
+		$performers  = array_map( static fn( string $name ): string => sanitize_text_field( TextNormalization::decode_entities( $name ) ), $performers );
 
 		$rejection = $this->validateForPublish(
 			array(
@@ -172,7 +178,7 @@ class EventUpsert extends UpsertHandler {
 				'startDate'   => $startDate,
 				'startTime'   => $start_time,
 				'source_type' => $source_type,
-				'artist'      => $artist,
+				'performers'  => $performers,
 			),
 			$parameters,
 			$engine
@@ -257,6 +263,30 @@ class EventUpsert extends UpsertHandler {
 	 */
 	private function validateForPublish( array $evidence, array $parameters, EngineData $engine ): ?array {
 		return $this->validator->validateForPublish( $evidence, $parameters, $engine );
+	}
+
+	/** Resolve the bill before passing it to the existing artist taxonomy logic. */
+	private function resolveArtistBilling( array $parameters, EngineData $engine, string $performer, bool $festival_set = false ): array {
+		$input      = EventPerformers::billing( $parameters );
+		$stored     = EventPerformers::billing( EventPerformers::enginePayload( $engine ) );
+		$additional = array_merge( $input['additional'], $stored['additional'] );
+
+		// The source's structured bill leads. Legacy jobs retain their original
+		// primary selection and append the source's additional names.
+		if ( $stored['canonical'] ) {
+			$primary     = $stored['primary'];
+			$input_names = is_array( $input['primary'] ) ? $input['primary'] : $this->taxonomy_assigner->splitLineup( $input['primary'] );
+			$additional  = array_merge( $input_names, $additional );
+		} elseif ( $input['canonical'] ) {
+			$primary = $input['primary'];
+		} else {
+			$primary = $festival_set
+				? ( $stored['primary'] ?: $input['primary'] ?: $performer )
+				: ( $input['primary'] ?: $performer ?: $stored['primary'] );
+		}
+
+		$artists = array_values( array_filter( $this->taxonomy_assigner->normalizeArtists( $primary ) ) );
+		return $this->taxonomy_assigner->mergeLineup( $artists, $additional );
 	}
 
 	/**
@@ -398,9 +428,7 @@ class EventUpsert extends UpsertHandler {
 		if ( $existing_post_id > 0 && 'festival_lineup' === ( $festival_match['merge_mode'] ?? '' ) ) {
 			// A set contributes lineup taxonomy only. Never persist incoming event
 			// fields, source identity, or ticket data over the canonical festival.
-			$artists   = $engine->get( 'artist' ) ?: ( $parameters['artist'] ?? '' );
-			$artists   = $artists ?: ( $engine->get( 'performer' ) ?: ( $parameters['performer'] ?? '' ) );
-			$artists   = $this->taxonomy_assigner->mergeLineup( array_values( array_filter( $this->taxonomy_assigner->normalizeArtists( $artists ) ) ), $engine->get( 'lineup' ) );
+			$artists   = $this->resolveArtistBilling( $parameters, $engine, (string) ( $engine->get( 'performer' ) ?: ( $parameters['performer'] ?? '' ) ), true );
 			$selection = $handler_config['taxonomy_artist_selection'] ?? '';
 			if ( is_numeric( $selection ) ) {
 				$artists[] = (int) $selection;
@@ -727,11 +755,6 @@ class EventUpsert extends UpsertHandler {
 				$this->taxonomy_assigner->processEventType( $post_id, $parameters, $engine );
 			}
 
-			// Map performer to artist taxonomy if not explicitly provided.
-			if ( empty( $parameters['artist'] ) && ! empty( $event_data['performer'] ) ) {
-				$parameters['artist'] = $event_data['performer'];
-			}
-
 			$handler_config_for_tax                                = $handler_config;
 			$handler_config_for_tax['taxonomy_venue_selection']    = 'skip';
 			$handler_config_for_tax['taxonomy_promoter_selection'] = 'skip';
@@ -767,8 +790,7 @@ class EventUpsert extends UpsertHandler {
 
 			$engine_data_array = $engine->all();
 			// Normalize the actual generic-pass input, including its engine fallback.
-			$parameters['artist'] = $this->taxonomy_assigner->normalizeArtists( ! empty( $parameters['artist'] ) ? $parameters['artist'] : ( $engine_data_array['artist'] ?? '' ) );
-			$parameters['artist'] = $this->taxonomy_assigner->mergeLineup( array_values( array_filter( $parameters['artist'], static fn( $artist ) => '' !== $artist ) ), $engine_data_array['lineup'] ?? null );
+			$parameters['artist'] = $this->resolveArtistBilling( $parameters, $engine, (string) ( $event_data['performer'] ?? '' ) );
 			$artist_selection     = $handler_config_for_tax['taxonomy_artist_selection'] ?? 'skip';
 			if ( ! is_numeric( $artist_selection ) && ! in_array( $artist_selection, array( 'skip', 'ai_decides' ), true ) ) {
 				$artist_selection = $this->taxonomy_assigner->normalizeArtists( array( $artist_selection ) )[0];

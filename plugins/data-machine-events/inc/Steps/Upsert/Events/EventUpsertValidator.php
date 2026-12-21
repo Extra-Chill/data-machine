@@ -18,6 +18,7 @@ namespace DataMachineEvents\Steps\Upsert\Events;
 use DataMachine\Core\EngineData;
 use DataMachineEvents\Core\DateTimeParser;
 use DataMachineEvents\Core\EventSchemaProvider;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
 use DataMachineEvents\Steps\EventImport\JunkPayloadFilter;
 
@@ -116,7 +117,7 @@ class EventUpsertValidator {
 	 *     @type string $startDate
 	 *     @type string $startTime
 	 *     @type string $source_type
-	 *     @type string $artist
+	 *     @type string[] $performers
 	 * }
 	 * @param array      $parameters Full tool parameters.
 	 * @param EngineData $engine     Engine data.
@@ -241,7 +242,7 @@ class EventUpsertValidator {
 		$junk_evidence = array(
 			'source_id'        => (string) ( $engine->get( 'item_identifier' ) ?? $parameters['item_identifier'] ?? '' ),
 			'title'            => $title,
-			'artist'           => (string) ( $evidence['artist'] ?? '' ),
+			'performers'       => EventPerformers::fromPayload( $evidence ),
 			// The raw upstream test flag is evaluated at fetch time; at the
 			// upsert boundary it is unknown, so leave it null and let the
 			// title/id pattern buckets do the work.

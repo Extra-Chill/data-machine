@@ -180,6 +180,7 @@ namespace DataMachineEvents\Steps\Upsert\Events {
 
 namespace {
 	require_once dirname( __DIR__ ) . '/inc/Utilities/EventIdentifierGenerator.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/EventPerformers.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/DuplicateDetection/EventIdentity.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/DuplicateDetection/PreAIEventDedupGate.php';
 

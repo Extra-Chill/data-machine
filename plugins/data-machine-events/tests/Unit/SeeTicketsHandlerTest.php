@@ -97,6 +97,7 @@ class SeeTicketsHandlerTest extends WP_UnitTestCase {
 		$this->assertCount( 4, $events );
 
 		$headline = $events['Night Swimmers + Support'];
+		$this->assertSame( array( 'Night Swimmers', 'Paper Lanterns' ), $headline['performers'] );
 		$this->assertSame( '2031-06-12', $headline['startDate'] );
 		$this->assertSame( '19:30', $headline['startTime'] );
 		$this->assertSame( '23:00', $headline['endTime'] );

@@ -58,6 +58,8 @@ Main entry point for event upsert operations.
 - `$parameters`: AI-provided event data (title, venue, startDate, etc.)
 - `$handler_config`: Handler configuration (post status, taxonomy settings, etc.)
 
+**Performer fields:** Send `performers` (an array of names, top-billed first) in import payloads and in the `event` object for `data-machine-events/upsert-event`. Keep `performer` as the separate schema.org display string. An ordered bill is assigned to the existing `artist` taxonomy. A nonempty source bill leads when both the importer and the upsert parameters supply `performers`. Queued and stored payloads can still use `lineup` or `headliner`, and callers can still use `artist` (a billing string or an array) as a deprecated alias. The payload shape change can cause one new source revision for previously imported listings; it does not change their source identity.
+
 **Returns:** Success response with action type and post data
 
 **Actions:**

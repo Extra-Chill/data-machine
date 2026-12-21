@@ -335,6 +335,16 @@ class EventUpsertAbilities {
 							'format' => 'date-time',
 						),
 						'performer'         => $string,
+						'performers'        => array(
+							'type'        => 'array',
+							'items'       => $string,
+							'description' => 'Performer names in billing order, top-billed first.',
+						),
+						'artist'            => array(
+							'type'        => array( 'string', 'array' ),
+							'items'       => array( 'type' => array( 'string', 'integer' ) ),
+							'description' => 'Deprecated alias for performers. Accepts a billing string or an array of names or artist term IDs.',
+						),
 						'performerType'     => $string,
 						'promoters'         => PromoterTerms::inputSchema(),
 						'organizer'         => array(
