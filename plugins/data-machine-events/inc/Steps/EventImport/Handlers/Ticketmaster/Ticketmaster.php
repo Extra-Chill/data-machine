@@ -623,27 +623,23 @@ class Ticketmaster extends EventImportHandler {
 			)
 		);
 
-		if ( empty( $handler_config['classification_type'] ) ) {
-			throw new \Exception( 'Ticketmaster handler requires classification_type setting. Job failed.' );
+		$classification_slug = strtolower( $handler_config['classification_type'] ?? '' );
+		if ( '' !== $classification_slug ) {
+			$classifications = self::get_classifications( $api_key );
+			if ( ! isset( $classifications[ $classification_slug ] ) ) {
+				throw new \Exception( 'Invalid Ticketmaster classification_type: ' . esc_html( $classification_slug ) );
+			}
+
+			$params['segmentName'] = $classifications[ $classification_slug ];
+			$context->log(
+				'info',
+				'Ticketmaster: Added segment filter',
+				array(
+					'slug'         => $classification_slug,
+					'segment_name' => $params['segmentName'],
+				)
+			);
 		}
-
-		$classifications     = self::get_classifications( $api_key );
-		$classification_slug = strtolower( $handler_config['classification_type'] );
-
-		if ( ! isset( $classifications[ $classification_slug ] ) ) {
-			throw new \Exception( 'Invalid Ticketmaster classification_type: ' . esc_html( $classification_slug ) );
-		}
-
-		$params['segmentName'] = $classifications[ $classification_slug ];
-
-		$context->log(
-			'info',
-			'Ticketmaster: Added segment filter',
-			array(
-				'slug'         => $classification_slug,
-				'segment_name' => $classifications[ $classification_slug ],
-			)
-		);
 
 		$attraction_ids = self::normalize_attraction_ids( (string) ( $handler_config['attraction_ids'] ?? '' ) );
 		if ( '' !== $attraction_ids ) {

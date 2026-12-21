@@ -952,6 +952,16 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( Ticketmaster::DEFAULT_MAX_ITEMS, TicketmasterSettings::get_defaults()['max_items'] );
 	}
 
+	public function test_default_classification_searches_all_event_types(): void {
+		$config  = TicketmasterSettings::get_defaults();
+		$handler = new Ticketmaster();
+		$method  = new \ReflectionMethod( $handler, 'build_search_params' );
+		$params  = $method->invoke( $handler, $config, 'key', ExecutionContext::direct( 'ticketmaster' ) );
+
+		$this->assertSame( '', $config['classification_type'] );
+		$this->assertArrayNotHasKey( 'segmentName', $params );
+	}
+
 	public function test_attraction_ids_are_normalized(): void {
 		$this->assertSame( 'K8vZ9171FAV,K8vZ9174G2V', Ticketmaster::normalize_attraction_ids( " K8vZ9171FAV,  K8vZ9174G2V\nK8vZ9171FAV, <b>x</b>, " ) );
 		$this->assertSame( '', Ticketmaster::normalize_attraction_ids( '' ) );
@@ -971,6 +981,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 			'location'            => '32.7765,-79.9311',
 			'attraction_ids'      => 'K8vZ9171FAV, K8vZ9174G2V',
 		), 'key', $context );
+		$this->assertSame( 'Music', $artist['segmentName'] );
 		$this->assertSame( 'K8vZ9171FAV,K8vZ9174G2V', $artist['attractionId'] );
 		$this->assertArrayNotHasKey( 'geoPoint', $artist );
 		$this->assertArrayNotHasKey( 'radius', $artist );
