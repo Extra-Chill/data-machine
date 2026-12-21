@@ -7,6 +7,8 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
+
 require_once dirname( __DIR__ ) . '/Support/CommittedFixtureCleanup.php';
 
 use DataMachineEvents\Abilities\EventUpdateAbilities;
@@ -17,6 +19,8 @@ use DataMachineEvents\Core\Venue_Taxonomy;
 use WP_Error;
 use WP_UnitTestCase;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 
 	use \DataMachineEvents\Tests\Support\CommittedFixtureCleanup;
@@ -25,6 +29,10 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
+		// A fresh install points the privacy policy at post ID 3; recycled test
+		// IDs can land an event there, which core then refuses to let editors edit.
+		update_option( 'wp_page_for_privacy_policy', 0 );
 		$this->trackCommittedFixtures();
 
 		$this->registerEventObjects();

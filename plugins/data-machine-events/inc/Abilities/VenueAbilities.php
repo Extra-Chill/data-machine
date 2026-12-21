@@ -12,6 +12,7 @@
 namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\DuplicateDetection\VenueMergeHelper;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\InstagramHandle;
 use DataMachineEvents\Core\TermLinks;
 use DataMachineEvents\Core\Venue_Taxonomy;
@@ -190,8 +191,8 @@ class VenueAbilities {
 					'required'   => array( 'taxonomy', 'term_id', 'instagram' ),
 					'properties' => array(
 						'taxonomy'  => array(
-							'type' => 'string',
-							'enum' => array( 'venue', 'artist' ),
+							'type'        => 'string',
+							'description' => 'venue, or the configured performer taxonomy.',
 						),
 						'term_id'   => array(
 							'type'    => 'integer',
@@ -224,8 +225,8 @@ class VenueAbilities {
 					'required'   => array( 'taxonomy', 'term_id', 'links' ),
 					'properties' => array(
 						'taxonomy' => array(
-							'type' => 'string',
-							'enum' => array( 'artist', 'venue' ),
+							'type'        => 'string',
+							'description' => 'venue, or the configured performer taxonomy.',
 						),
 						'term_id'  => array(
 							'type'    => 'integer',
@@ -248,6 +249,16 @@ class VenueAbilities {
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
+	}
+
+	/**
+	 * Taxonomies whose terms carry Instagram and link metadata.
+	 *
+	 * @return string[] `venue` plus the configured performer taxonomy, if any.
+	 */
+	private static function linkableTaxonomies(): array {
+		$performer_taxonomy = EventPerformers::taxonomy();
+		return '' === $performer_taxonomy ? array( 'venue' ) : array( 'venue', $performer_taxonomy );
 	}
 
 	public function executeSetTermInstagram( array $input ): array|\WP_Error {
@@ -275,8 +286,8 @@ class VenueAbilities {
 	/** Validate the entire patch before writing any metadata. */
 	private function applyTermLinks( array $input ): array|\WP_Error {
 		$taxonomy = $input['taxonomy'] ?? '';
-		if ( ! in_array( $taxonomy, array( 'venue', 'artist' ), true ) ) {
-			return new \WP_Error( 'invalid_taxonomy', 'Expected venue or artist.', array( 'status' => 400 ) );
+		if ( ! is_string( $taxonomy ) || ! in_array( $taxonomy, self::linkableTaxonomies(), true ) ) {
+			return new \WP_Error( 'invalid_taxonomy', 'Expected venue or the configured performer taxonomy.', array( 'status' => 400 ) );
 		}
 		$term_id = $input['term_id'] ?? null;
 		if ( ! rest_is_integer( $term_id ) || (int) $term_id < 1 ) {

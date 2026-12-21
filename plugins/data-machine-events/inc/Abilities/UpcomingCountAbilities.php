@@ -19,6 +19,7 @@ namespace DataMachineEvents\Abilities;
 use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventPerformers;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -37,7 +38,7 @@ class UpcomingCountAbilities {
 	 * @return array<int,array{taxonomy:string,exclude_roots:bool}>
 	 */
 	public static function inventoryCacheShapes(): array {
-		return array(
+		$shapes = array(
 			array(
 				'taxonomy'      => 'location',
 				'exclude_roots' => true,
@@ -50,15 +51,31 @@ class UpcomingCountAbilities {
 				'taxonomy'      => 'venue',
 				'exclude_roots' => false,
 			),
-			array(
-				'taxonomy'      => 'artist',
-				'exclude_roots' => false,
-			),
-			array(
-				'taxonomy'      => 'festival',
-				'exclude_roots' => false,
-			),
 		);
+
+		$performer_taxonomy = EventPerformers::taxonomy();
+		if ( '' !== $performer_taxonomy ) {
+			$shapes[] = array(
+				'taxonomy'      => $performer_taxonomy,
+				'exclude_roots' => false,
+			);
+		}
+
+		$shapes[] = array(
+			'taxonomy'      => 'festival',
+			'exclude_roots' => false,
+		);
+
+		return $shapes;
+	}
+
+	/**
+	 * Taxonomies the upcoming-counts ability accepts.
+	 *
+	 * @return string[]
+	 */
+	public static function countableTaxonomies(): array {
+		return array_values( array_filter( array( 'venue', 'location', EventPerformers::taxonomy(), 'festival' ) ) );
 	}
 
 	/**
@@ -98,8 +115,7 @@ class UpcomingCountAbilities {
 						'properties' => array(
 							'taxonomy'        => array(
 								'type'        => 'string',
-								'enum'        => array( 'venue', 'location', 'artist', 'festival' ),
-								'description' => __( 'Taxonomy to count events for.', 'data-machine-events' ),
+								'description' => __( 'Taxonomy to count events for: venue, location, festival, or the configured performer taxonomy.', 'data-machine-events' ),
 							),
 							'exclude_roots'   => array(
 								'type'        => 'boolean',
@@ -210,6 +226,9 @@ class UpcomingCountAbilities {
 
 		if ( ! taxonomy_exists( $taxonomy ) ) {
 			return new \WP_Error( 'invalid_taxonomy', "Taxonomy '{$taxonomy}' does not exist.", array( 'status' => 400 ) );
+		}
+		if ( ! in_array( $taxonomy, self::countableTaxonomies(), true ) ) {
+			return new \WP_Error( 'invalid_taxonomy', "Taxonomy '{$taxonomy}' is not countable for events.", array( 'status' => 400 ) );
 		}
 
 		// Rollup mode: ancestor terms report distinct upcoming events across

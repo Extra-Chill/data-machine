@@ -21,6 +21,7 @@ namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\TermLinks;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -282,7 +283,7 @@ class EventsByTermAbilities {
 			'past'      => array(),
 		);
 
-		if ( in_array( $taxonomy, array( 'artist', 'venue' ), true ) ) {
+		if ( 'venue' === $taxonomy || EventPerformers::isTaxonomy( $taxonomy ) ) {
 			$result['instagram'] = \DataMachineEvents\Core\InstagramHandle::read( (int) $term->term_id, $taxonomy );
 			$result['links']     = (object) TermLinks::readForTerm( (int) $term->term_id, $taxonomy );
 		}
