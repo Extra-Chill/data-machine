@@ -737,7 +737,6 @@ class Axs extends EventImportHandler {
 			'startTime'                     => '',
 			'endTime'                       => '',
 			'venue'                         => $this->sanitizeText( self::plainText( (string) ( $venue['title'] ?? '' ) ) ),
-			'artist'                        => $this->sanitizeText( $headliner ),
 			'organizer'                     => $this->sanitizeText( self::plainText( (string) ( $title_data['presentedByText'] ?? '' ) ) ),
 			'price'                         => $this->extractPrice( $raw ),
 			'ticketUrl'                     => $ticket_url,
@@ -764,11 +763,9 @@ class Axs extends EventImportHandler {
 			$event['offerAvailability'] = 'SoldOut';
 		}
 
-		if ( '' !== $support ) {
-			$support_acts    = preg_split( '/\s*,\s*/', $support );
-			$lineup          = array_merge( array( $headliner ), is_array( $support_acts ) ? $support_acts : array() );
-			$event['lineup'] = array_values( array_filter( array_map( array( $this, 'sanitizeText' ), $lineup ) ) );
-		}
+		$support_acts        = preg_split( '/\s*,\s*/', $support );
+		$lineup              = array_merge( array( $headliner ), false === $support_acts ? array() : $support_acts );
+		$event['performers'] = array_values( array_filter( array_map( array( $this, 'sanitizeText' ), $lineup ) ) );
 
 		return $event;
 	}

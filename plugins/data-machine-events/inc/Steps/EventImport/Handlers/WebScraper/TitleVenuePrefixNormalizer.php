@@ -7,6 +7,8 @@
 
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 
+use DataMachineEvents\Core\EventPerformers;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -57,12 +59,16 @@ class TitleVenuePrefixNormalizer {
 
 			$event['title'] = trim( preg_replace( $pattern, '', $event['title'], 1 ) );
 			// Some HTML extractors infer a performer directly from the title.
-			foreach ( array( 'performer', 'artist' ) as $field ) {
-				if ( isset( $event[ $field ] ) && is_string( $event[ $field ] ) ) {
-					$event[ $field ] = 0 === strcasecmp( trim( $event[ $field ] ), $prefix )
-						? '' : preg_replace( $pattern, '', $event[ $field ], 1 );
-				}
+			$strip_prefix = static fn( string $name ): string => 0 === strcasecmp( trim( $name ), $prefix )
+				? '' : trim( preg_replace( $pattern, '', $name, 1 ) );
+			if ( isset( $event['performer'] ) && is_string( $event['performer'] ) ) {
+				$event['performer'] = $strip_prefix( $event['performer'] );
 			}
+			$performers = EventPerformers::fromPayload( $event );
+			if ( ! empty( $performers ) ) {
+				$event['performers'] = array_values( array_filter( array_map( $strip_prefix, $performers ) ) );
+			}
+			unset( $event['artist'], $event['lineup'], $event['headliner'] );
 
 			if ( '' !== $room ) {
 				$event['room'] = $room;

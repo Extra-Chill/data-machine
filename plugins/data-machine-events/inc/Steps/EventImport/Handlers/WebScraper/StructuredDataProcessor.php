@@ -123,19 +123,18 @@ class StructuredDataProcessor {
 				);
 			}
 
-			// Extractors that read a structured bill (Bandsintown, DoStuff)
-			// emit `artists` as [{title}]; carry it as the source lineup so
-			// upsert tags every act instead of relying on the AI step.
-			if ( empty( $event['lineup'] ) && ! empty( $event['artists'] ) && is_array( $event['artists'] ) ) {
-				$lineup = array();
+			// DoStuff also supplies rich performer metadata in `artists`.
+			// Carry the names separately, so upsert doesn't rely on the AI step.
+			if ( empty( $event['performers'] ) && ! empty( $event['artists'] ) && is_array( $event['artists'] ) ) {
+				$performers = array();
 				foreach ( $event['artists'] as $act ) {
 					$name = trim( (string) ( is_array( $act ) ? ( $act['title'] ?? $act['name'] ?? '' ) : $act ) );
 					if ( '' !== $name ) {
-						$lineup[] = $name;
+						$performers[] = $name;
 					}
 				}
-				if ( ! empty( $lineup ) ) {
-					$event['lineup'] = $lineup;
+				if ( ! empty( $performers ) ) {
+					$event['performers'] = $performers;
 				}
 			}
 

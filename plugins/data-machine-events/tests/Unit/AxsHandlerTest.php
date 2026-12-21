@@ -94,7 +94,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( 'axs', $bad_plus['metadata']['source_type'] );
 
 		$chrissy = $bodies['1511128'];
-		$this->assertSame( array( 'Chrissy Chlapecka', 'Slajer' ), $chrissy['metadata']['_engine_data']['lineup'] );
+		$this->assertSame( array( 'Chrissy Chlapecka', 'Slajer' ), $chrissy['metadata']['_engine_data']['performers'] );
 
 		$cancelled = $bodies['1455615'];
 		$this->assertSame( 'EventCancelled', $cancelled['metadata']['_engine_data']['eventStatus'] );

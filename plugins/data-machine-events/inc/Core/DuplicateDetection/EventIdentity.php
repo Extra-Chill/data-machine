@@ -33,6 +33,8 @@
 
 namespace DataMachineEvents\Core\DuplicateDetection;
 
+use DataMachineEvents\Core\EventPerformers;
+
 use DataMachine\Core\EngineData;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\VenueParameterProvider;
@@ -152,8 +154,7 @@ class EventIdentity {
 				'source'        => (string) ( $event['source'] ?? '' ),
 				'festival'      => $engine->get( 'festival' ) ?? $event['festival'] ?? '',
 				'performer'     => $engine->get( 'performer' ) ?? $event['performer'] ?? '',
-				'artist'        => $event['artist'] ?? $engine->get( 'artist' ) ?? '',
-				'headliner'     => $engine->get( 'headliner' ) ?? $event['headliner'] ?? '',
+				'performers'    => array_merge( EventPerformers::fromPayload( $event ), EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ) ),
 				'room'          => $engine->get( 'room' ) ?? $event['room'] ?? $event['_event_room'] ?? '',
 			)
 		);

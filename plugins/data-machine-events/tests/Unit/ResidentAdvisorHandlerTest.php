@@ -158,7 +158,7 @@ class ResidentAdvisorHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( 'United States', $bijou['venueCountry'] );
 		$this->assertSame( 'https://ra.co/events/2527846', $bijou['source_url'] );
 		$this->assertSame( 'https://ra.co/events/2527846', $bijou['ticketUrl'] );
-		$this->assertSame( 'Sangarang, Soluna', $bijou['artist'] );
+		$this->assertSame( array( 'Sangarang', 'Soluna' ), $bijou['performers'] );
 		// RA's rounded 41,-74 point is dropped rather than trusted.
 		$this->assertSame( '', $bijou['venueCoordinates'] );
 

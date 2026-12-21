@@ -406,7 +406,7 @@ class DiceFm extends EventImportHandler {
 			'startTime'        => $start_parsed['time'],
 			'endTime'          => $end_parsed['time'],
 			'venue'            => sanitize_text_field( $venue_data['venue_name'] ),
-			'artist'           => '',
+			'performers'       => array(),
 			'price'            => $price,
 			'ticketUrl'        => esc_url_raw( $event['url'] ?? '' ),
 			'source_url'       => esc_url_raw( $event['url'] ?? '' ),

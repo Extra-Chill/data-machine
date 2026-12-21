@@ -196,11 +196,12 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'Vacations', 'TWEN', 'Unclassified Opener' ), Ticketmaster::lineupFromEvent( $tm_event ) );
 
 		$result = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $tm_event );
-		$this->assertSame( 'Vacations', $result['artist'] );
-		$this->assertSame( array( 'Vacations', 'TWEN', 'Unclassified Opener' ), $result['lineup'] );
+		$this->assertSame( array( 'Vacations', 'TWEN', 'Unclassified Opener' ), $result['performers'] );
+		$this->assertArrayNotHasKey( 'artist', $result );
+		$this->assertArrayNotHasKey( 'lineup', $result );
 	}
 
-	public function test_single_act_event_has_no_lineup_so_revision_is_unchanged(): void {
+	public function test_single_act_event_has_one_performer(): void {
 		$tm_event = array(
 			'name'      => 'Vacations',
 			'dates'     => array( 'start' => array( 'localDate' => '2099-03-05' ) ),
@@ -208,11 +209,11 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		);
 
 		$result = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $tm_event );
-		$this->assertSame( 'Vacations', $result['artist'] );
-		$this->assertArrayNotHasKey( 'lineup', $result );
+		$this->assertSame( array( 'Vacations' ), $result['performers'] );
+		$this->assertArrayNotHasKey( 'artist', $result );
 	}
 
-	public function test_engine_data_carries_lineup(): void {
+	public function test_engine_data_carries_legacy_lineup_as_performers(): void {
 		$engine = \DataMachineEvents\Steps\EventImport\EventEngineData::buildEngineData(
 			array(
 				'title'     => 'Vacations',
@@ -221,7 +222,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 			),
 			array()
 		);
-		$this->assertSame( array( 'Vacations', 'TWEN' ), $engine['lineup'] );
+		$this->assertSame( array( 'Vacations', 'TWEN' ), $engine['performers'] );
 	}
 
 	public function test_map_event_does_not_store_box_office_line_as_venue_phone(): void {
@@ -785,7 +786,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 				'startTime',
 				'endTime',
 				'venue',
-				'artist',
+				'performers',
 				'organizer',
 				'price',
 				'ticketUrl',
@@ -800,7 +801,6 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 				'venueCoordinates',
 				'venueTimezone',
 				'eventStatus',
-				'lineup',
 			),
 			array_keys( $content ),
 			'Mapped field changes must be reviewed for source revision compatibility.'
@@ -1270,7 +1270,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$this->assertContains( 'CCPER-', $result['title'] );
 		$this->assertContains( 'Standalone Upsell', $result['title'] );
 		$this->assertContains( 'Test Event', $result['title'] );
-		$this->assertContains( 'Upcoming Event', $result['title_prefix_no_artist'] );
+		$this->assertContains( 'Upcoming Event', $result['title_prefix_no_performer'] );
 		$this->assertTrue( $result['honor_test_flag'] );
 	}
 
@@ -1289,7 +1289,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 
 		$this->assertNotEmpty( $patterns['id'] );
 		$this->assertNotEmpty( $patterns['title'] );
-		$this->assertNotEmpty( $patterns['title_prefix_no_artist'] );
+		$this->assertNotEmpty( $patterns['title_prefix_no_performer'] );
 	}
 
 	public function test_is_junk_payload_drops_ccper_event() {

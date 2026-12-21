@@ -146,8 +146,8 @@ class Ticketmaster extends EventImportHandler {
 			)
 		);
 
-		$patterns['title_prefix_no_artist'] = array_merge(
-			(array) ( $patterns['title_prefix_no_artist'] ?? array() ),
+		$patterns['title_prefix_no_performer'] = array_merge(
+			(array) ( $patterns['title_prefix_no_performer'] ?? array() ),
 			array(
 				// Ticketmaster placeholder title prefix when no real attraction is attached.
 				'Upcoming Event',
@@ -1070,7 +1070,7 @@ class Ticketmaster extends EventImportHandler {
 		$evidence = array(
 			'source_id'        => (string) ( $raw_event['id'] ?? '' ),
 			'title'            => (string) ( $standardized['title'] ?? '' ),
-			'artist'           => (string) ( $standardized['artist'] ?? '' ),
+			'performers'       => $standardized['performers'] ?? array(),
 			'is_explicit_test' => array_key_exists( 'test', $raw_event ) ? (bool) $raw_event['test'] : null,
 		);
 
@@ -1082,9 +1082,9 @@ class Ticketmaster extends EventImportHandler {
 			'info',
 			'Ticketmaster: Dropped test/placeholder payload',
 			array(
-				'title'     => $evidence['title'],
-				'source_id' => $evidence['source_id'],
-				'artist'    => $evidence['artist'],
+				'title'      => $evidence['title'],
+				'source_id'  => $evidence['source_id'],
+				'performers' => $evidence['performers'],
 			)
 		);
 
@@ -1151,7 +1151,9 @@ class Ticketmaster extends EventImportHandler {
 		}
 
 		$lineup = self::lineupFromEvent( $tm_event );
-		$artist = $lineup[0] ?? ( $tm_event['_embedded']['attractions'][0]['name'] ?? '' );
+		if ( empty( $lineup ) ) {
+			$lineup = array( $tm_event['_embedded']['attractions'][0]['name'] ?? '' );
+		}
 
 		$organizer = '';
 		if ( ! empty( $tm_event['promoter']['name'] ) ) {
@@ -1225,7 +1227,7 @@ class Ticketmaster extends EventImportHandler {
 			'startTime'                     => $start_parsed['time'],
 			'endTime'                       => '',
 			'venue'                         => $this->sanitizeText( $venue_name ),
-			'artist'                        => $this->sanitizeText( $artist ),
+			'performers'                    => array_values( array_filter( array_map( array( $this, 'sanitizeText' ), $lineup ) ) ),
 			'organizer'                     => $this->sanitizeText( $organizer ),
 			'price'                         => $this->sanitizeText( $price ),
 			'ticketUrl'                     => $this->sanitizeUrl( $ticket_url ),
@@ -1251,14 +1253,6 @@ class Ticketmaster extends EventImportHandler {
 		$status     = $tm_event['dates']['status']['code'] ?? '';
 		if ( isset( $status_map[ $status ] ) ) {
 			$event['eventStatus'] = $status_map[ $status ];
-		}
-
-		// Only multi-act bills carry a lineup. Single-act events keep their
-		// existing payload, so their source revision (and import cost) is
-		// unchanged; bills with support acts get a new revision once and are
-		// re-upserted with the full lineup.
-		if ( count( $lineup ) > 1 ) {
-			$event['lineup'] = array_map( array( $this, 'sanitizeText' ), $lineup );
 		}
 
 		return $event;
