@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.255.0] - 2026-12-21
+
+### Added
+- opt-in max_handler_calls for multiple handler calls per packet
+
 ## [0.254.0] - 2026-12-21
 
 ### Added
