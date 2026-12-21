@@ -19,6 +19,7 @@
 namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventRevisions;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -516,7 +517,7 @@ class BatchTimeFixAbilities {
 		$blocks[ $block_index ]              = $updated_block;
 		$new_content                         = serialize_blocks( $blocks );
 
-		$result = wp_update_post(
+		$result = EventRevisions::update_post(
 			array(
 				'ID'           => $post_id,
 				'post_content' => $new_content,

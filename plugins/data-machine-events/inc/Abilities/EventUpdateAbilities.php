@@ -14,6 +14,7 @@ namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\DateTimeParser;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventSchemaProvider;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
@@ -725,7 +726,7 @@ class EventUpdateAbilities {
 				};
 				add_action( 'datamachine_event_dates_sync_failed', $capture_dates_error, 10, 2 );
 				try {
-					$update_result = wp_update_post(
+					$update_result = EventRevisions::update_post(
 						array(
 							'ID'           => $post_id,
 							'post_content' => (string) wp_slash( $new_content ),
