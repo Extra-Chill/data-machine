@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.13] - 2026-12-21
+
+### Fixed
+- load EventPerformers in event identity smoke test
+
 ## [0.114.12] - 2026-12-21
 
 ### Fixed
