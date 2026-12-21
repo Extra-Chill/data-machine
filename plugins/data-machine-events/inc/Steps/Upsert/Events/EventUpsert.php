@@ -29,6 +29,7 @@ use DataMachineEvents\Core\EventTitleCleaner;
 use DataMachineEvents\Steps\EventImport\JunkPayloadFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CacheInvalidator;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\DuplicateDetection\EventMergeHelper;
 use DataMachineEvents\Core\VenueParameterProvider;
@@ -643,7 +644,10 @@ class EventUpsert extends UpsertHandler {
 					'action'  => 'no_change',
 				)
 				: TextNormalization::with_kses_suspended(
-					static fn() => $ability->execute( $upsert_input )
+					static fn() => EventRevisions::without_revisions(
+						$existing_post_id,
+						static fn() => $ability->execute( $upsert_input )
+					)
 				);
 
 			if ( is_wp_error( $result ) ) {

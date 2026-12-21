@@ -65,6 +65,7 @@ class CommandRegistry {
 			'data-machine-events check all'               => Check\CheckAllCommand::class,
 
 			// Event + venue maintenance.
+			'data-machine-events cleanup-event-revisions' => CleanupEventRevisionsCommand::class,
 			'data-machine-events update-event'            => UpdateEventCommand::class,
 			'data-machine-events event-ownership'         => EventOwnershipCommand::class,
 			'data-machine-events batch-time-fix'          => BatchTimeFixCommand::class,

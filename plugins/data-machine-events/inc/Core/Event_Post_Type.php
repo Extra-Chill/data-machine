@@ -116,11 +116,8 @@ class Event_Post_Type {
 			)
 		);
 
-		// Limit revisions to prevent unbounded table growth. Events are
-		// machine-generated and frequently updated by pipelines, so unlimited
-		// revisions cause the posts table to bloat (e.g. 114K revisions for
-		// 23K events). Two revisions provides a safety net for rollback
-		// without the storage cost.
+		// Keep a small rollback history for editor saves. EventRevisions skips
+		// revision creation during imports and automated maintenance.
 		add_filter( 'wp_revisions_to_keep', array( __CLASS__, 'limit_event_revisions' ), 10, 2 );
 
 		// Prevent WordPress core from stamping a 404 status on paginated XML

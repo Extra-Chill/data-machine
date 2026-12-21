@@ -20,6 +20,7 @@
 
 namespace DataMachineEvents\Core\DuplicateDetection;
 
+use DataMachineEvents\Core\EventRevisions;
 use DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
@@ -134,7 +135,7 @@ class EventMergeHelper {
 		$trashed = false;
 		if ( ! is_wp_error( $handoff ) ) {
 			update_post_meta( $loser_id, self::MERGED_INTO_META_KEY, $winner_id );
-			$trashed = wp_trash_post( $loser_id );
+			$trashed = EventRevisions::trash_post( $loser_id );
 		}
 		if ( ! $trashed ) {
 			if ( ! is_wp_error( $handoff ) ) {

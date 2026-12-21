@@ -20,6 +20,7 @@
 namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
 
@@ -246,7 +247,7 @@ class DeleteEventAbilities {
 		$start_date = $this->lookupStartDate( $post );
 
 		// An already-trashed event can still be upgraded to a protected cancellation.
-		$trashed = 'trash' === $post->post_status ? $post : wp_trash_post( $post_id );
+		$trashed = 'trash' === $post->post_status ? $post : EventRevisions::trash_post( $post_id );
 
 		if ( ! $trashed ) {
 			return array(

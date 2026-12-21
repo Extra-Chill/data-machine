@@ -22,6 +22,7 @@ namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\AffiliateRedirectShape;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventRevisions;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -236,7 +237,7 @@ class AffiliateRedirectRepairAbilities {
 				$blocks[ $block_index ]['attrs'][ $attr ] = $after;
 			}
 
-			wp_update_post(
+			EventRevisions::update_post(
 				array(
 					'ID'           => $event->ID,
 					'post_content' => serialize_blocks( $blocks ),
