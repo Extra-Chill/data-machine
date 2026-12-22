@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Recipes will be documented in this file.
 
+## [1.1.7] - 2026-12-22
+
+### Fixed
+- enforce record, token and tool scope consistently
+
 ## [1.1.6] - 2026-12-20
 
 ### Changed
