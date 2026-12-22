@@ -676,6 +676,17 @@ class AgentFileAbilities {
 			return $invalid;
 		}
 
+		if ( ! MemoryFileRegistry::is_editable( $filename, $user_id > 0 ? $user_id : PermissionHelper::acting_user_id() ) ) {
+			return new \WP_Error(
+				'agent_file_forbidden',
+				sprintf( 'You do not have permission to edit %s.', $filename ),
+				array(
+					'status'   => 403,
+					'filename' => $filename,
+				)
+			);
+		}
+
 		if ( ! $this->isAllowedUploadSource( (string) $file['tmp_name'] ) ) {
 			return new \WP_Error( 'agent_file_upload_invalid_source', 'Uploaded file source is not an uploaded temporary file.', array( 'status' => 400 ) );
 		}
