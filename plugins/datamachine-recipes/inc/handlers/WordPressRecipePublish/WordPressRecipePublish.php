@@ -265,8 +265,14 @@ Use ordered lists for recipe instructions and cooking steps to ensure proper for
                 'items' => [
                     'type' => 'object',
                     'properties' => [
-                        'url' => ['type' => 'string', 'description' => 'Image URL'],
-                        'alt' => ['type' => 'string', 'description' => 'Alternative text']
+                        'url' => [
+                            'type' => 'string',
+                            'description' => 'Image URL'
+                        ],
+                        'alt' => [
+                            'type' => 'string',
+                            'description' => 'Alternative text'
+                        ]
                     ]
                 ],
                 'description' => 'Images of the finished recipe'

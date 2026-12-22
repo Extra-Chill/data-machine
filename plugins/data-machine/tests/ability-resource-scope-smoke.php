@@ -467,13 +467,21 @@ namespace {
 	$as( 1 );
 	$check( array( 'user_id' => 5, 'agent_id' => 6 ) === $daily( array( 'user_id' => 5, 'agent_id' => 6 ), 'operator' ), 'administrator names any daily memory scope' );
 	$check( ! is_wp_error( $memory( array( 'agent_id' => 6, 'user_id' => 5 ) ) ), 'administrator reads any agent memory' );
-	$check( 'memory_scope_denied' !== ( static function () use ( $files ) {
+	$lists = static function ( array $input ) use ( $files ): bool {
 		try {
-			return $files( array( 'agent_id' => 6 ) );
+			return 'memory_scope_denied' !== $files( $input );
 		} catch ( \Throwable $e ) {
-			return 'reached-listing';
+			return true; // Reached the listing.
 		}
-	} )(), 'administrator lists any agent injectable files' );
+	};
+	$slug = static fn( int $id ): array => array( 'agent_slug' => $GLOBALS['ars_agents'][ $id ]['agent_slug'] );
+	$check( $lists( array( 'agent_id' => 6 ) ), 'administrator lists any agent injectable files' );
+	$check( $lists( $slug( 6 ) ), 'administrator lists any agent injectable files by slug' );
+	$as( 8 );
+	$check( $lists( $slug( 6 ) ), 'viewer grant lists agent injectable files by slug' );
+	$check( ! $lists( $slug( 6 ) + array( 'user_id' => 5 ) ), 'viewer grant is refused another user injectable files' );
+	$as( 5 );
+	$check( ! $lists( $slug( 2 ) ), 'manager is refused another agent injectable files by slug' );
 
 	if ( $failures ) {
 		fwrite( STDERR, "{$failures} failure(s)\n" );
