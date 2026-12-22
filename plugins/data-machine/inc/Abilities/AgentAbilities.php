@@ -204,7 +204,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'renameAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canRenameAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -506,7 +506,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema(),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'inspectAgentBundle' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -526,7 +526,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema(),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'validateAgentBundle' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -575,7 +575,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema(),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'planAgentBundleUpgrade' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -595,7 +595,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema( true ),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'rebaseAgentBundleArtifacts' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -615,7 +615,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema( true ),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'applyAgentBundleUpgrade' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -629,7 +629,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema(),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'adoptAgentBundle' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -649,7 +649,7 @@ class AgentAbilities {
 					),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'resolveAgentBundleUpgradeAction' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -663,7 +663,7 @@ class AgentAbilities {
 					'input_schema'        => self::runAgentBundleInputSchema(),
 					'output_schema'       => self::runAgentBundleOutputSchema(),
 					'execute_callback'    => array( self::class, 'runAgentBundle' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -714,7 +714,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'getAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canReadAgent' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -765,7 +765,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'updateAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerTargetAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -809,7 +809,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'deleteAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerTargetAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -843,7 +843,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'pruneAgents' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -886,7 +886,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'grantAgentAudienceAccess' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerTargetAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -1685,7 +1685,15 @@ class AgentAbilities {
 	 */
 	public static function listAgentBundles( array $input = array() ): array {
 		unset( $input );
-		return self::bundleLifecycleService()->list_installed();
+		$response            = self::bundleLifecycleService()->list_installed();
+		$response['bundles'] = array_values(
+			array_filter(
+				$response['bundles'],
+				static fn( array $bundle ): bool => PermissionHelper::can_access_agent( (int) $bundle['agent_id'] )
+			)
+		);
+
+		return $response;
 	}
 
 	/** @return array<string,mixed> */
@@ -1700,7 +1708,16 @@ class AgentAbilities {
 	 * @return array<string,mixed>
 	 */
 	public static function getAgentBundleStatus( array $input ): array {
-		return self::bundleLifecycleService()->status( (string) ( $input['slug'] ?? '' ) );
+		$status   = self::bundleLifecycleService()->status( (string) ( $input['slug'] ?? '' ) );
+		$agent_id = (int) ( $status['agent_id'] ?? 0 );
+		if ( $agent_id > 0 && ! PermissionHelper::can_access_agent( $agent_id, 'admin' ) ) {
+			return array(
+				'success' => false,
+				'error'   => 'Installed bundle not found.',
+			);
+		}
+
+		return $status;
 	}
 
 	/**
@@ -2140,6 +2157,79 @@ class AgentAbilities {
 	}
 
 	/**
+	 * Permission callback for abilities that span agents or load bundle sources.
+	 *
+	 * An acting agent stays bounded by its owner and token, including inside
+	 * WP-CLI and scheduled runs, where the runtime itself is trusted.
+	 *
+	 * @return bool
+	 */
+	public static function canAdministerAgents(): bool {
+		if ( ! PermissionHelper::can( 'manage_agents' ) || ! PermissionHelper::can_administer_agents() ) {
+			return false;
+		}
+
+		return ! PermissionHelper::in_agent_context() || user_can( PermissionHelper::acting_user_id(), 'manage_options' );
+	}
+
+	/**
+	 * Permission callback for abilities that change one existing agent.
+	 *
+	 * Requires a management capability plus administrative access to the agent
+	 * the input resolves to. Unresolvable input passes so the executor can
+	 * report it as not found.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function canAdministerTargetAgent( $input = null ): bool {
+		if ( ! PermissionHelper::can_manage() ) {
+			return false;
+		}
+
+		$agent_id = self::resolve_agent_input_id( is_array( $input ) ? $input : array() );
+		return is_wp_error( $agent_id ) || PermissionHelper::can_access_agent( $agent_id, 'admin' );
+	}
+
+	/**
+	 * Permission callback for datamachine/get-agent.
+	 *
+	 * `me` lookups resolve to the caller's own agent; any other lookup returns
+	 * the agent's configuration and grants, so it needs administrative access.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function canReadAgent( $input = null ): bool {
+		$input = is_array( $input ) ? $input : array();
+		return self::is_me_lookup( $input ) ? PermissionHelper::can_manage() : self::canAdministerTargetAgent( $input );
+	}
+
+	/**
+	 * Permission callback for datamachine/rename-agent.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function canRenameAgent( $input = null ): bool {
+		if ( ! PermissionHelper::can_manage() ) {
+			return false;
+		}
+
+		$old_slug = is_array( $input ) ? sanitize_title( (string) ( $input['old_slug'] ?? '' ) ) : '';
+		$agent    = '' !== $old_slug ? ( new Agents() )->get_by_slug( $old_slug ) : null;
+		return ! $agent || PermissionHelper::can_access_agent( (int) $agent['agent_id'], 'admin' );
+	}
+
+	/** Whether get-agent input asks for the acting principal's own agent. */
+	private static function is_me_lookup( array $input ): bool {
+		return ! empty( $input['me'] )
+			&& empty( $input['agent'] )
+			&& empty( $input['agent_slug'] )
+			&& empty( $input['agent_id'] );
+	}
+
+	/**
 	 * Permission callback for datamachine/import-agent.
 	 *
 	 * Management callers pass. A bearer-token agent context also passes when
@@ -2335,7 +2425,7 @@ class AgentAbilities {
 		}
 
 		// Self-service creation: non-admins can only create agents for themselves.
-		$is_admin = PermissionHelper::can_manage();
+		$is_admin = self::canAdministerAgents();
 
 		if ( ! $is_admin ) {
 			// Force owner to the acting user — non-admins cannot create agents for others.
@@ -2551,10 +2641,7 @@ class AgentAbilities {
 	 * @return array Agent data or error.
 	 */
 	public static function getAgent( array $input ): array|\WP_Error {
-		$me_mode = ! empty( $input['me'] )
-			&& empty( $input['agent'] )
-			&& empty( $input['agent_slug'] )
-			&& empty( $input['agent_id'] );
+		$me_mode = self::is_me_lookup( $input );
 
 		if ( $me_mode ) {
 			$agent_id = self::resolve_acting_agent_id();
