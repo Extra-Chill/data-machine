@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.15] - 2026-12-22
+
+### Fixed
+- give each event in a multi-event item its own source identity
+
 ## [0.114.14] - 2026-12-21
 
 ### Changed
