@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.115.3] - 2026-12-22
+
+### Changed
+- data-machine-events: automatic checks for wrong artists and false festivals on imported events
+
 ## [0.115.2] - 2026-12-22
 
 ### Fixed
