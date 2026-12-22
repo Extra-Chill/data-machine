@@ -283,6 +283,27 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'mcp' => 5 ), $flow['scheduling_config']['max_items'] ?? null, 'Importer preserves bundle max item caps.' );
 	}
 
+	public function test_cron_schedule_survives_moving_an_agent_through_a_directory(): void {
+		$bundle                                  = $this->fixture_bundle( 'cron-agent' );
+		$bundle['flows'][0]['scheduling_config'] = array( 'interval' => '0 9 * * 1' );
+		$this->assertTrue( $this->bundler->import( $bundle, null, $this->owner_id )['success'] ?? false );
+
+		$exported = $this->bundler->export( 'cron-agent' );
+		$this->assertTrue( $exported['success'] ?? false );
+		$directory = sys_get_temp_dir() . '/' . uniqid( 'cron-agent-', true );
+		$this->assertTrue( $this->bundler->to_directory( $exported['bundle'], $directory ) );
+		$moved = $this->bundler->from_directory( $directory );
+		$this->remove_tree( $directory );
+
+		$result = $this->bundler->import( $moved, 'cron-agent-moved', $this->owner_id );
+		$this->assertTrue( $result['success'] ?? false, $result['error'] ?? '' );
+		$pipelines = $this->pipelines_repo->get_all_pipelines( null, (int) $result['summary']['agent_id'] );
+		$flow      = $this->flows_repo->get_flows_for_pipeline( (int) $pipelines[0]['pipeline_id'] )[0];
+
+		$this->assertSame( 'cron', $flow['scheduling_config']['interval'] ?? null );
+		$this->assertSame( '0 9 * * 1', $flow['scheduling_config']['cron_expression'] ?? null );
+	}
+
 	public function test_first_root_bundle_install_becomes_active_without_overriding_a_preference(): void {
 		$first = $this->bundler->import( $this->fixture_bundle( 'first-root-agent' ), null, $this->owner_id );
 

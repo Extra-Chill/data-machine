@@ -214,7 +214,7 @@ class AgentBundler {
 					$portable_slug,
 					(string) $flow['flow_name'],
 					$pipeline_slugs_by_id[ $pipeline_id ] ?? 'pipeline',
-					(string) ( $scheduling['interval'] ?? 'manual' ),
+					\DataMachine\Engine\Scheduling\FlowRoutines::portable_schedule( $scheduling ),
 					is_array( $scheduling['max_items'] ?? null ) ? $scheduling['max_items'] : array(),
 					self::flow_document_steps_from_config(
 						is_array( $flow['flow_config'] ?? null ) ? $flow['flow_config'] : array(),
