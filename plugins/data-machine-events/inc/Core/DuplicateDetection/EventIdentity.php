@@ -76,6 +76,15 @@ class EventIdentity {
 	public const ITEM_SHOW_META_KEY = '_datamachine_event_item_show';
 
 	/**
+	 * `merge_mode` of a match that only adds terms to the matched event.
+	 *
+	 * The match carries `append_terms`, a map of taxonomy => term names. The
+	 * upsert adds those terms and the incoming performers and writes nothing
+	 * else, so a difference in date or start time does not void the match.
+	 */
+	public const MERGE_APPEND_TERMS = 'append_terms';
+
+	/**
 	 * Resolve the canonical identity of an incoming event.
 	 *
 	 * Event fields read from `$event` (engine data wins for venue fields, the
@@ -469,7 +478,7 @@ class EventIdentity {
 	private static function matchItemShow( array $duplicate, array $event, EngineData $engine, int $venue_term_id ): array {
 		$item_key = self::itemKey( $engine );
 		$start    = (string) ( $event['startDate'] ?? '' );
-		if ( '' === $item_key || '' === $start || 'festival_lineup' === ( $duplicate['match']['merge_mode'] ?? '' ) ) {
+		if ( '' === $item_key || '' === $start || self::MERGE_APPEND_TERMS === ( $duplicate['match']['merge_mode'] ?? '' ) ) {
 			return $duplicate;
 		}
 
@@ -510,10 +519,13 @@ class EventIdentity {
 	/**
 	 * Run event duplicate detection through the canonical contract.
 	 *
-	 * Only the event identity strategy counts; title-only core strategies are
-	 * ignored. A match on a different calendar date, or more than two hours
-	 * apart when both sides carry a time, is a distinct occurrence of a
-	 * recurring series (#1108).
+	 * Only event strategies count: the plugin's own, and one registered by
+	 * another plugin that builds its result with
+	 * EventDuplicateStrategy::duplicateResult() or asks for a terms-only merge.
+	 * Title-only core strategies are ignored. A match on a different calendar
+	 * date, or more than two hours apart when both sides carry a time, is a
+	 * distinct occurrence of a recurring series (#1108), unless it only adds
+	 * terms.
 	 *
 	 * @param array $context check-duplicate context, plus `title`.
 	 * @return array{post_id:int, strategy:string, match:array, reason?:string}|\WP_Error
@@ -552,10 +564,12 @@ class EventIdentity {
 			)
 		);
 
-		if (
-			! is_array( $result )
-			|| 'duplicate' !== ( $result['verdict'] ?? '' )
-			|| 'event_identity_index' !== ( $result['strategy'] ?? '' )
+		if ( ! is_array( $result ) || 'duplicate' !== ( $result['verdict'] ?? '' ) ) {
+			return $clear;
+		}
+		if ( 'event_identity_index' !== ( $result['strategy'] ?? '' )
+			&& EventDuplicateStrategy::RESULT_SOURCE !== ( $result['source'] ?? '' )
+			&& self::MERGE_APPEND_TERMS !== ( $result['match']['merge_mode'] ?? '' )
 		) {
 			return $clear;
 		}
@@ -572,7 +586,7 @@ class EventIdentity {
 			'reason'   => (string) ( $result['reason'] ?? '' ),
 		);
 
-		if ( 'festival_lineup' === ( $match['match']['merge_mode'] ?? '' ) || '' === $startDate ) {
+		if ( self::MERGE_APPEND_TERMS === ( $match['match']['merge_mode'] ?? '' ) || '' === $startDate ) {
 			return $match;
 		}
 

@@ -1007,7 +1007,7 @@ class Venue_Taxonomy {
 	 * @return array{term: \WP_Term|null, term_id: int|null, match_status: string, matched_via: string, conflicting_term_ids: int[], venue_name: string, room?: string}
 	 */
 	public static function resolve_venue_identity( string $venue_name, array $venue_data = array() ): array {
-		$venue_name        = self::parse_festival_venue( $venue_name, $venue_data )['venue'];
+		$venue_name        = EventTermContributions::parseVenueName( $venue_name, $venue_data )['venue'];
 		$extracted_address = self::extract_address_from_name( $venue_name );
 		if ( ! empty( $extracted_address ) ) {
 			$venue_name = $extracted_address['name'];

@@ -23,6 +23,10 @@
  * as duplicates. The same title + venue + date within a 2-hour time
  * window IS a duplicate. See #423.
  *
+ * Another plugin can register its own event strategy through the same filter.
+ * venueContext(), candidatePagesByDate() and duplicateResult() are supported
+ * for that use; see docs/event-upsert-system.md.
+ *
  * @package DataMachineEvents\Core\DuplicateDetection
  * @since   0.18.0
  */
@@ -35,6 +39,7 @@ use DataMachineEvents\Abilities\EventDateQueryAbilities;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\FestivalNames;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 use function DataMachineEvents\Core\datamachine_normalize_ticket_url;
@@ -43,6 +48,9 @@ use function DataMachineEvents\Core\datamachine_extract_ticket_identity;
 defined( 'ABSPATH' ) || exit;
 
 class EventDuplicateStrategy {
+	/** `source` of every duplicateResult(), which marks it as an event match. */
+	public const RESULT_SOURCE = 'event_dates';
+
 	private const CANDIDATE_PAGE_SIZE = 100;
 
 	/**
@@ -94,10 +102,6 @@ class EventDuplicateStrategy {
 		$venue     = $context['venue'] ?? '';
 		$startDate = $context['startDate'] ?? '';
 		$ticketUrl = $context['ticketUrl'] ?? '';
-		$address   = $context['address'] ?? '';
-		$city      = $context['city'] ?? '';
-		$state     = $context['state'] ?? '';
-		$country   = $context['country'] ?? '';
 
 		if ( empty( $title ) || empty( $startDate ) ) {
 			return null;
@@ -106,42 +110,24 @@ class EventDuplicateStrategy {
 		$date_only           = self::extractDateOnly( $startDate );
 		$identity_confidence = EventIdentifierGenerator::getIdentityConfidence( $title, $startDate, $venue );
 
-		// Prefer the venue term the upsert path already resolved (#883). It was
-		// resolved with full venue metadata and source identity, so it is the
-		// term persistence will assign. Re-resolving by name here is ambiguous
-		// whenever two venue terms share a name, which used to return "clear"
-		// and create duplicate events.
-		$authoritative_term = self::authoritativeVenueTerm( absint( $context['venue_term_id'] ?? 0 ) );
-
-		if ( $authoritative_term ) {
-			$venue_identity = array(
-				'term'         => $authoritative_term,
-				'match_status' => 'matched',
-			);
-		} else {
-			// Resolve the incoming venue once via the same cascade used by
-			// Venue_Taxonomy::find_or_create_venue (address-first, then name).
-			// Reused across strategies so dedup matches the canonicalization
-			// that the upsert path will perform.
-			$venue_identity = self::resolveVenueIdentity( $venue, $address, $city, $state, $country );
-		}
-		$venue_term = $venue_identity['term'];
+		// Resolved once and reused across strategies.
+		$venue_context   = self::venueContext( $context );
+		$venue_term      = $venue_context['term'];
+		$venue_unsettled = in_array( $venue_context['match_status'], array( 'ambiguous', 'conflict' ), true );
 
 		// With an authoritative term, venue confirmation is by term ID only.
 		// A same-named but distinct venue (#806 conflict term) must never be
 		// confirmed by name, so later strategies get no venue name to compare.
-		$confirm_venue = $authoritative_term ? '' : $venue;
+		$confirm_venue = $venue_context['authoritative'] ? '' : $venue;
 
 		// Festival contributions must remain taxonomy-only even when another
 		// identity strategy (such as a shared ticket URL) would also match.
-		if ( ! in_array( $venue_identity['match_status'], array( 'ambiguous', 'conflict' ), true ) ) {
+		if ( ! $venue_unsettled ) {
 			$match = self::findFestivalMatch( $title, $date_only, $context, $venue_term );
 			if ( $match ) {
 				return $match;
 			}
 		}
-
-		$venue_unsettled = in_array( $venue_identity['match_status'], array( 'ambiguous', 'conflict' ), true );
 
 		// Strategy 1: Ticket URL + date + venue agreement. A shared ticket key
 		// alone is never enough: platforms that carry the event ID in the query
@@ -232,6 +218,50 @@ class EventDuplicateStrategy {
 		}
 
 		return self::findByPerformerAndExactStart( $title, $startDate, $context, $venue_term );
+	}
+
+	/**
+	 * Resolve the incoming venue of a duplicate check.
+	 *
+	 * Supported for strategies registered by other plugins, so they judge the
+	 * same venue as this one. A `match_status` of `ambiguous` or `conflict`
+	 * means the venue is not settled; do not match on it.
+	 *
+	 * Prefers the venue term the upsert path already resolved (#883). It was
+	 * resolved with full venue metadata and source identity, so it is the term
+	 * persistence will assign. Re-resolving by name is ambiguous whenever two
+	 * venue terms share a name, which used to return "clear" and create
+	 * duplicate events. Without that term the venue goes through the cascade
+	 * Venue_Taxonomy::find_or_create_venue() uses (address first, then name).
+	 *
+	 * @param array $context Duplicate-check context: { venue_term_id, venue, address, city, state, country }.
+	 * @return array{term: \WP_Term|null, match_status: string, authoritative: bool}
+	 *         `match_status` is matched|ambiguous|conflict|no_match;
+	 *         `authoritative` is whether the term came from `venue_term_id`.
+	 */
+	public static function venueContext( array $context ): array {
+		$term = self::authoritativeVenueTerm( absint( $context['venue_term_id'] ?? 0 ) );
+		if ( $term ) {
+			return array(
+				'term'          => $term,
+				'match_status'  => 'matched',
+				'authoritative' => true,
+			);
+		}
+
+		$identity = self::resolveVenueIdentity(
+			(string) ( $context['venue'] ?? '' ),
+			(string) ( $context['address'] ?? '' ),
+			(string) ( $context['city'] ?? '' ),
+			(string) ( $context['state'] ?? '' ),
+			(string) ( $context['country'] ?? '' )
+		);
+
+		return array(
+			'term'          => $identity['term'],
+			'match_status'  => $identity['match_status'],
+			'authoritative' => false,
+		);
 	}
 
 	/** Match renamed listings by a named performer at the same venue and local start. */
@@ -346,18 +376,17 @@ class EventDuplicateStrategy {
 			$stored             = (string) get_term_meta( $venue->term_id, '_venue_' . $field, true );
 			$location[ $field ] = '' !== $stored ? $stored : ( $context[ $field ] ?? '' );
 		}
-		$parsed           = \DataMachineEvents\Core\Venue_Taxonomy::parse_festival_venue( (string) ( $context['venue'] ?? '' ), $location );
-		$incoming_names   = (array) ( $context['festival'] ?? array() );
-		$incoming_names[] = $parsed['festival'];
-		$named_keys       = array_filter( array_map( array( FestivalNames::class, 'key' ), array_filter( $incoming_names, 'is_string' ) ) );
-		$incoming_names   = array_merge( $incoming_names, self::festivalNamesFromTitle( $title ) );
-		$incoming         = $is_listing ? implode( ' ', $listing_names ) : $title . ' ' . ( $context['venue'] ?? '' ) . ' ' . implode( ' ', $incoming_names );
-		$contains         = static function ( string $text, string $name ): bool {
+		$parsed         = EventTermContributions::parseVenueName( (string) ( $context['venue'] ?? '' ), $location );
+		$incoming_names = array_merge( (array) ( $context['festival'] ?? array() ), $parsed['terms']['festival'] ?? array() );
+		$named_keys     = array_filter( array_map( array( FestivalNames::class, 'key' ), array_filter( $incoming_names, 'is_string' ) ) );
+		$incoming_names = array_merge( $incoming_names, self::festivalNamesFromTitle( $title ) );
+		$incoming       = $is_listing ? implode( ' ', $listing_names ) : $title . ' ' . ( $context['venue'] ?? '' ) . ' ' . implode( ' ', $incoming_names );
+		$contains       = static function ( string $text, string $name ): bool {
 			$text = EventIdentifierGenerator::normalizeBasic( $text );
 			$name = EventIdentifierGenerator::normalizeBasic( $name );
 			return '' !== $name && str_contains( ' ' . $text . ' ', ' ' . $name . ' ' );
 		};
-		$matches          = array();
+		$matches        = array();
 		foreach ( self::candidatePagesByDate( $date ) as $candidates ) {
 			foreach ( $candidates as $candidate ) {
 				$id = (int) $candidate->ID;
@@ -399,9 +428,9 @@ class EventDuplicateStrategy {
 		if ( $is_listing ) {
 			return self::duplicateResult( $id, 'festival_listing' );
 		}
-		$result                        = self::duplicateResult( $id, 'festival_lineup' );
-		$result['match']['merge_mode'] = 'festival_lineup';
-		$result['match']['festival']   = $matches[ $id ];
+		$result                          = self::duplicateResult( $id, 'festival_lineup' );
+		$result['match']['merge_mode']   = EventIdentity::MERGE_APPEND_TERMS;
+		$result['match']['append_terms'] = array( 'festival' => array( $matches[ $id ] ) );
 		return $result;
 	}
 
@@ -1242,11 +1271,14 @@ class EventDuplicateStrategy {
 	 * Each query is hard-bounded while the generator continues through every
 	 * deterministic page, preserving duplicate detection for crowded dates.
 	 *
+	 * Supported for strategies registered by other plugins. Yields pages of
+	 * events of any live status (published, future, draft, pending, private).
+	 *
 	 * @param string   $date_only     Date in YYYY-MM-DD format.
 	 * @param int|null $venue_term_id Optional venue term constraint.
 	 * @return \Generator<int, \WP_Post[]>
 	 */
-	private static function candidatePagesByDate( string $date_only, ?int $venue_term_id = null ): \Generator {
+	public static function candidatePagesByDate( string $date_only, ?int $venue_term_id = null ): \Generator {
 		$page = 1;
 		do {
 			$input = array(
@@ -1413,13 +1445,18 @@ class EventDuplicateStrategy {
 	}
 
 	/**
-	 * Build a standard duplicate result array.
+	 * Build a standard duplicate result array and log the match.
+	 *
+	 * Supported for strategies registered by other plugins. By default the
+	 * matched event gets an ordinary update. To only add terms to it, set
+	 * `match.merge_mode` to EventIdentity::MERGE_APPEND_TERMS and
+	 * `match.append_terms` to a map of taxonomy => term names.
 	 *
 	 * @param int    $post_id  Matched post ID.
 	 * @param string $strategy Strategy that matched.
 	 * @return array Duplicate result.
 	 */
-	private static function duplicateResult( int $post_id, string $strategy ): array {
+	public static function duplicateResult( int $post_id, string $strategy ): array {
 		$title = get_the_title( $post_id );
 
 		do_action(
@@ -1435,7 +1472,7 @@ class EventDuplicateStrategy {
 
 		return array(
 			'verdict'  => 'duplicate',
-			'source'   => 'event_dates',
+			'source'   => self::RESULT_SOURCE,
 			'match'    => array(
 				'post_id' => $post_id,
 				'title'   => $title,
