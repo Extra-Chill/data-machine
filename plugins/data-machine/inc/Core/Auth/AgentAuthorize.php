@@ -147,7 +147,7 @@ class AgentAuthorize {
 	 * Handle GET request — show consent screen or redirect to login.
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 * @return \WP_REST_Response|void Response or redirect.
+	 * @return \WP_REST_Response|\WP_Error|void Response, refusal or redirect.
 	 */
 	public function handle_authorize_get( \WP_REST_Request $request ) {
 		$session_error = $this->require_user_session();

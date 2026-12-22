@@ -689,7 +689,7 @@ class PermissionHelper {
 		return JobAuthority::normalize(
 			array(
 				'allowed_capabilities' => self::$capability_ceiling?->allowed_capabilities,
-				'denied_capabilities'  => self::$capability_ceiling?->denied_capabilities ?? array(),
+				'denied_capabilities'  => self::$capability_ceiling->denied_capabilities ?? array(),
 				'scopes'               => self::active_ability_scopes(),
 			)
 		);
