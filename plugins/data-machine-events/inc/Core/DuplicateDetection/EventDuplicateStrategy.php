@@ -35,6 +35,7 @@ use DataMachineEvents\Abilities\EventDateQueryAbilities;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\FestivalNames;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 use function DataMachineEvents\Core\datamachine_normalize_ticket_url;
 use function DataMachineEvents\Core\datamachine_extract_ticket_identity;
@@ -321,7 +322,14 @@ class EventDuplicateStrategy {
 		return $names;
 	}
 
-	/** Match a festival listing or lineup contribution, independent of set time. */
+	/**
+	 * Match a festival listing or lineup contribution, independent of set time.
+	 *
+	 * A distinctive festival name matches wherever both events mention it. An
+	 * ordinary single word ("Jazz") matches only when the incoming event names
+	 * it as its festival and the candidate is tagged with, or titled as, that
+	 * festival; the word in a title or venue name is not evidence (#4527).
+	 */
 	private static function findFestivalMatch( string $title, string $date, array $context, ?\WP_Term $venue ): ?array {
 		if ( ! $venue ) {
 			return null;
@@ -340,6 +348,7 @@ class EventDuplicateStrategy {
 		$parsed           = \DataMachineEvents\Core\Venue_Taxonomy::parse_festival_venue( (string) ( $context['venue'] ?? '' ), $location );
 		$incoming_names   = (array) ( $context['festival'] ?? array() );
 		$incoming_names[] = $parsed['festival'];
+		$named_keys       = array_filter( array_map( array( FestivalNames::class, 'key' ), array_filter( $incoming_names, 'is_string' ) ) );
 		$incoming_names   = array_merge( $incoming_names, self::festivalNamesFromTitle( $title ) );
 		$incoming         = $is_listing ? implode( ' ', $listing_names ) : $title . ' ' . ( $context['venue'] ?? '' ) . ' ' . implode( ' ', $incoming_names );
 		$contains         = static function ( string $text, string $name ): bool {
@@ -356,17 +365,27 @@ class EventDuplicateStrategy {
 				}
 				$terms = wp_get_post_terms( $id, 'festival', array( 'fields' => 'names' ) );
 				$names = is_wp_error( $terms ) ? array() : $terms;
+				// What the candidate is, as opposed to words it mentions.
+				$candidate_keys = array_map( array( FestivalNames::class, 'key' ), array_merge( $names, array( $candidate->post_title ) ) );
 				// A title-only festival need not have been tagged yet.
 				$names = array_merge( $names, self::festivalNamesFromTitle( $candidate->post_title ) );
 				$other = $candidate->post_title . ' ' . implode( ' ', $names );
 				foreach ( array_unique( array_merge( $names, $incoming_names ) ) as $name ) {
-					if ( ! $contains( $incoming, $name ) || ! $contains( $other, $name ) ) {
+					if ( ! $contains( $incoming, $name ) ) {
+						continue;
+					}
+					$key         = FestivalNames::key( $name );
+					$distinctive = FestivalNames::is_distinctive( $name );
+					if ( $distinctive
+						? ! $contains( $other, $name )
+						: ! in_array( $key, $named_keys, true ) || ! in_array( $key, $candidate_keys, true ) ) {
 						continue;
 					}
 					$venues = wp_get_post_terms( $id, 'venue' );
 					foreach ( is_wp_error( $venues ) ? array() : $venues as $term ) {
 						if ( (int) $term->term_id === (int) $venue->term_id || \DataMachineEvents\Core\Venue_Taxonomy::is_same_event_location( (int) $term->term_id, $location ) ) {
-							$matches[ $id ] = $name;
+							// "SXSW 2027" must not replace the event's own "SXSW" term.
+							$matches[ $id ] = $distinctive ? $name : ( $matches[ $id ] ?? $name );
 						}
 					}
 				}

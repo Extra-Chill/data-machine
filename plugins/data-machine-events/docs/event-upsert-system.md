@@ -157,6 +157,31 @@ replay is not mistaken for a second set. If the model omits `otherShowTimes`,
 a second set more than two hours away is still kept apart from an event the
 item already resolved to, but the result then depends on call order.
 
+## Festival Matching
+
+An artist's set joins an existing festival event only with evidence that it
+belongs to that festival:
+
+- A distinctive name counts wherever both events mention it: two or more
+  meaningful words ("Big Ears", "Jazz Fest") or one word built on "fest"
+  ("Ozzfest").
+- Any other single word ("Jazz", "House", "SXSW") counts only when the incoming
+  event names it as its festival, through the `festival` field or a
+  "SXSW @ Venue" venue string, and the existing event has that festival term or
+  is titled with just that name (a year or "Festival" is ignored). The word
+  appearing in a title or venue name is not evidence.
+
+A venue string is split into festival and venue only when the full name is not
+already a venue. "At" and dash separators also need a distinctive name or a
+festival term written as an acronym, so "Jazz at Lincoln Center" stays a venue.
+
+To review events tagged by the earlier, looser rule, run
+`wp data-machine-events repair-festival-terms`. It is a dry run by default.
+`--apply` removes the festival term only where the event's venue name starts
+with it ("Jazz At Lincoln Center" tagged "Jazz"); acronym festivals, human-owned
+events, and weaker signs are listed for review. Artists are listed but never
+changed, so wrongly merged lineups need manual correction.
+
 ## Human-Owned Events
 
 Imports must not overwrite events a person created or edited. When an import
