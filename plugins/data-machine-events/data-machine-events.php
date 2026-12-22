@@ -404,8 +404,8 @@ class DATAMACHINE_Events {
 		new \DataMachineEvents\Abilities\MergedBillDetectAbilities();
 		new \DataMachineEvents\Abilities\MergeEventPostsAbilities();
 		new \DataMachineEvents\Abilities\MergedBillDecideAbilities();
-		// Recurring resolver hook — queues merged-bill candidates and announces
-		// them for an agent to resolve through the merged-bill abilities.
+		// Recurring resolver hook — queues merged-bill candidates and starts
+		// one agent review per pair, limited to the merged-bill abilities.
 		// Registered at init so the hook fires once Action Scheduler is ready.
 		if ( class_exists( 'DataMachineEvents\\Steps\\MergedBills\\MergedBillResolverFlow' ) ) {
 			\DataMachineEvents\Steps\MergedBills\MergedBillResolverFlow::register();
