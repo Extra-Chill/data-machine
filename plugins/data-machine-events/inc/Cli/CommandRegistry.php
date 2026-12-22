@@ -77,6 +77,7 @@ class CommandRegistry {
 			'data-machine-events repair-entity-titles'    => EntityTitleRepairCommand::class,
 			'data-machine-events repair-title-noise'      => TitleNoiseRepairCommand::class,
 			'data-machine-events repair-festival-terms'   => FestivalTermRepairCommand::class,
+			'data-machine-events repair-festival-lineups' => FestivalLineupRepairCommand::class,
 			'data-machine-events backfill-canonical-ticket-urls' => TicketUrlCanonicalBackfillCommand::class,
 			'data-machine-events geocode-venues'          => GeocodeVenuesCommand::class,
 			'data-machine-events audit-venues'            => AuditVenuesCommand::class,

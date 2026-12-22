@@ -271,6 +271,32 @@ class EventFestivalLineupTest extends EventUpsertTestCase {
 		$this->assertSame( array(), wp_get_post_terms( $existing, 'artist', array( 'fields' => 'names' ) ) );
 	}
 
+	public function test_import_does_not_add_its_artists_to_an_event_tagged_with_a_venue_word(): void {
+		$lincoln  = $this->make_venue( 'Jazz At Lincoln Center', '10 Columbus Circle' );
+		$this->make_venue( 'Blue Note Jazz Club', '131 W. 3rd St' );
+		$date     = self::future_year() . '-12-10';
+		$existing = $this->make_event( 'Dan Nimmer Trio', $lincoln, 'Jazz', $date . ' 19:00:00' );
+		wp_set_object_terms( $existing, array( 'Dan Nimmer', 'Ruben Fox' ), 'artist' );
+		$before = wp_get_object_terms( $existing, 'artist', array( 'fields' => 'ids' ) );
+		$result = $this->invoke_upsert(
+			array(
+				'title' => 'Chris Botti',
+				'startDate' => $date,
+				'startTime' => '20:00',
+				'venue' => 'Blue Note Jazz Club',
+				'venueAddress' => '131 W. 3rd St',
+				'venueCity' => 'New York',
+				'venueState' => 'NY',
+				'artist' => 'Chris Botti',
+			),
+			array( 'taxonomy_artist_selection' => 'ai_decides' )
+		);
+		$this->assertSame( 'created', $result['data']['action'] ?? '', wp_json_encode( $result ) );
+		$this->assertNotSame( $existing, $result['data']['post_id'] );
+		$this->assertSame( array( 'Chris Botti' ), wp_get_post_terms( $result['data']['post_id'], 'artist', array( 'fields' => 'names' ) ) );
+		$this->assertSame( $before, wp_get_object_terms( $existing, 'artist', array( 'fields' => 'ids' ) ) );
+	}
+
 	public function test_existing_venue_name_is_not_split_by_festival_term(): void {
 		wp_insert_term( 'Jazz', 'festival' );
 		$location = array( 'city' => 'New York', 'state' => 'NY' );
