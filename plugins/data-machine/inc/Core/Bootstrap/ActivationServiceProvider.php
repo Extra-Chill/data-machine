@@ -255,6 +255,8 @@ final class ActivationServiceProvider {
 		try {
 			\DataMachine\Core\Database\Logs\LogRepository::create_table();
 			self::create_network_agent_tables();
+			// Before anything materializes agents: dbDelta alone leaves a legacy agents table unusable.
+			\DataMachine\Core\Database\Agents\AgentIdentityScopeUpgrade::run();
 
 			$db_pipelines = new \DataMachine\Core\Database\Pipelines\Pipelines();
 			$db_pipelines->create_table();
