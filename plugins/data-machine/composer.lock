@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "747bb916af56942cc50d2644926aab9b",
+    "content-hash": "83eabc566e2d433c5c41301e58d838eb",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -820,16 +820,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.51.0",
+            "version": "v0.51.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "cb7e4e5163f15a4610730fce9f0d3bbac3714db4"
+                "reference": "8f164087c7d357f41e649706922f5509627b74fe"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/cb7e4e5163f15a4610730fce9f0d3bbac3714db4",
-                "reference": "cb7e4e5163f15a4610730fce9f0d3bbac3714db4",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/8f164087c7d357f41e649706922f5509627b74fe",
+                "reference": "8f164087c7d357f41e649706922f5509627b74fe",
                 "shasum": ""
             },
             "require": {
@@ -1027,7 +1027,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-22T19:41:01+00:00"
+            "time": "2026-12-22T20:15:10+00:00"
         }
     ],
     "packages-dev": [],
