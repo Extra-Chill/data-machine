@@ -54,7 +54,11 @@ class InjectableMemoryFilesAbility {
 						'properties' => array(
 							'agent_id'        => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
-								'description' => 'Agent ID. Takes priority over user_id when provided. Without agent_id or user_id, the calling user\'s active agent.',
+								'description' => 'Agent ID. Takes priority over user_id when provided. Without agent_id, agent_slug or user_id, the calling user\'s active agent.',
+							),
+							'agent_slug'      => array(
+								'type'        => 'string',
+								'description' => 'Agent slug, instead of agent_id. Files are scoped to the agent\'s owner unless user_id is provided. A slug no agent has is an error.',
 							),
 							'user_id'         => array(
 								'type'        => 'integer',
@@ -131,8 +135,10 @@ class InjectableMemoryFilesAbility {
 	 * the same way as AgentMemoryAbilities::getMemory for the same scope, so a
 	 * consumer gets the whole context in one call.
 	 *
-	 * Without agent_id or user_id, the scope is the calling user's active
-	 * agent, as datamachine/get-active-agent resolves it. The result's agent
+	 * Without agent_id, agent_slug or user_id, the scope is the calling user's
+	 * active agent, as datamachine/get-active-agent resolves it. A named agent
+	 * never falls back to the active one, so a runtime starting one of a site's
+	 * agents can't be given another's memory. The result's agent
 	 * is the agent the files were resolved for, or null when there is none.
 	 *
 	 * @param array $input Input parameters.
@@ -141,6 +147,17 @@ class InjectableMemoryFilesAbility {
 	public static function listInjectableFiles( array $input ): array|\WP_Error {
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 		$user_id  = (int) ( $input['user_id'] ?? 0 );
+		if ( isset( $input['agent_slug'] ) ) {
+			$named = ( new Agents() )->get_by_slug( (string) $input['agent_slug'] );
+			if ( ! $named ) {
+				return new \WP_Error( 'agent_not_found', 'No agent has this slug.', array( 'status' => 404 ) );
+			}
+			if ( 0 !== $agent_id && (int) $named['agent_id'] !== $agent_id ) {
+				return new \WP_Error( 'agent_mismatch', 'agent_id and agent_slug name different agents.', array( 'status' => 400 ) );
+			}
+			$agent_id = (int) $named['agent_id'];
+			$user_id  = 0 !== $user_id ? $user_id : (int) $named['owner_id'];
+		}
 		if ( 0 === $agent_id && 0 === $user_id ) {
 			$active = AgentAbilities::getActiveAgent( array() );
 			if ( is_wp_error( $active ) ) {
