@@ -236,19 +236,19 @@ class CheckQualityCommand {
 
 		\WP_CLI::log( sprintf( '--- Lineup Check (last run %s) ---', $run['finished_at'] ) );
 
-		$rows = array(
-			'Events Checked'              => $run['checked'],
-			'Events Flagged'              => $run['flagged'],
-			'Artists Removed'             => $run['artists_removed'],
-			'Festival Terms Removed'      => $run['festivals_removed'],
+		$rows    = array(
+			'Events Checked'               => $run['checked'],
+			'Events Flagged'               => $run['flagged'],
+			'Artists Removed'              => $run['artists_removed'],
+			'Festival Terms Removed'       => $run['festivals_removed'],
 			'Events With Unclear Festival' => $run['festivals_flagged'],
-			'Failed Fixes'                => $run['failed'],
-			'Flows With a Jump in Flags'  => count( $run['flow_jumps'] ),
-			'Events Waiting for a Review' => $check['reviews_pending'],
-			'Last Reviews: Removed'       => $check['last_reviews']['remove'] ?? 0,
-			'Last Reviews: Kept'          => $check['last_reviews']['keep'] ?? 0,
-			'Last Reviews: Unsure'        => $check['last_reviews']['unsure'] ?? 0,
-			'Last Reviews: Failed'        => $check['last_reviews']['failed'] ?? 0,
+			'Failed Fixes'                 => $run['failed'],
+			'Flows With a Jump in Flags'   => count( $run['flow_jumps'] ),
+			'Events Waiting for a Review'  => $check['reviews_pending'],
+			'Last Reviews: Removed'        => $check['last_reviews']['remove'] ?? 0,
+			'Last Reviews: Kept'           => $check['last_reviews']['keep'] ?? 0,
+			'Last Reviews: Unsure'         => $check['last_reviews']['unsure'] ?? 0,
+			'Last Reviews: Failed'         => $check['last_reviews']['failed'] ?? 0,
 		);
 		$display = array();
 		foreach ( $rows as $label => $count ) {

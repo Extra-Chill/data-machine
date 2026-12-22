@@ -405,6 +405,24 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->check()['checked'] );
 	}
 
+	public function test_first_run_skips_the_archive(): void {
+		global $wpdb;
+		$old = $this->event( 'Cedar Foxes', 'Cedar Hall' );
+		$wpdb->update( $wpdb->posts, array( 'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', time() - 3 * DAY_IN_SECONDS ) ), array( 'ID' => $old ) );
+		$this->event( 'Birch Foxes', 'Birch Hall' );
+
+		$this->assertSame( 1, $this->check()['checked'] );
+	}
+
+	public function test_artist_billed_inside_another_name_is_reviewed(): void {
+		$id = $this->event( 'Cedar Foxes', 'Cedar Hall', array( 'added' => array( 'Birch Wrens feat Maple Owls', 'Maple Owls' ) ) );
+		$this->event( 'Maple Owls', 'Maple Hall' );
+
+		$totals = $this->check();
+		$this->assertSame( array( 0, 1 ), array( $totals['artists_removed'], $totals['review_queued'] ) );
+		$this->assertContains( 'Maple Owls', $this->artists( $id ) );
+	}
+
 	public function test_interrupted_run_continues_with_its_counts(): void {
 		$id = $this->event( 'Cedar Foxes', 'Cedar Hall', array( 'added' => array( 'Maple Owls' ) ) );
 		$this->event( 'Maple Owls', 'Maple Hall' );

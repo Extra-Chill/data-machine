@@ -30,7 +30,9 @@ use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Write_Result;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
+use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\Database\Agents\Agents as AgentsRepository;
+use DataMachine\Core\Database\Agents\ImportedAgentOwnerAccessMigration;
 use DataMachine\Core\Database\BundleArtifacts\InstalledBundleArtifacts;
 use DataMachine\Core\Database\Flows\Flows as FlowsRepository;
 use DataMachine\Core\Database\Jobs\Jobs as JobsRepository;
@@ -130,6 +132,7 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		parent::set_up();
 
 		AgentsRepository::create_table();
+		AgentAccess::create_table();
 		PipelinesRepository::create_table();
 		FlowsRepository::create_table();
 		JobsRepository::create_table();
@@ -232,6 +235,20 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertSame( '1', $metadata['template_version'] ?? null );
 		$this->assertSame( 'template-metadata-agent', $metadata['bundle_slug'] ?? null );
 		$this->assertSame( '1', $metadata['bundle_version'] ?? null );
+	}
+
+	public function test_import_gives_the_owner_access_and_repairs_agents_imported_without_it(): void {
+		$this->bundler->import( $this->fixture_bundle( 'imported-agent' ), null, $this->owner_id );
+		$agent_id = (int) $this->agents_repo->get_by_slug( 'imported-agent' )['agent_id'];
+		$access   = new AgentAccess();
+		$this->assertTrue( $access->user_can_access( $agent_id, $this->owner_id, 'admin' ) );
+
+		// An agent imported before imports granted access.
+		$access->revoke_access( (string) $agent_id, $this->owner_id );
+		$migration = new ImportedAgentOwnerAccessMigration();
+		$this->assertSame( 1, $migration->inspect()['remaining'] );
+		$this->assertTrue( $migration->apply( 10 )['complete'] );
+		$this->assertTrue( $access->user_can_access( $agent_id, $this->owner_id, 'admin' ) );
 	}
 
 	public function test_import_rejects_unsupported_or_missing_schema_version_before_mutation(): void {

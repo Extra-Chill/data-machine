@@ -160,6 +160,33 @@ replay is not mistaken for a second set. If the model omits `otherShowTimes`,
 a second set more than two hours away is still kept apart from an event the
 item already resolved to, but the result then depends on call order.
 
+## Source Titles
+
+The content hash does not cover the title, so the upsert remembers the last
+title the source sent in `_datamachine_event_source_title` and compares the
+next one with it:
+
+| Remembered title | Result for an existing event |
+|---|---|
+| Same as incoming | The post keeps its current title, including a hand correction, even when other details change. |
+| Different | The incoming title is written, the action is `updated`, and the new title is remembered. |
+| None yet | The title follows the content hash: it is written only if something else changed. The incoming title is remembered. |
+
+- The compared title is the source's own (`title` in engine data), not the AI
+  step's wording, which can vary between runs. The title that gets written is
+  still the AI step's wording when there is one.
+- Both sides are entity-decoded, sanitized, and cleaned as for saving, so `&`
+  and `&amp;` are the same title.
+- Only the event's primary source identity may change or remember the title. A
+  second source linked to the event never changes it.
+- When the pre-AI duplicate gate skips an unchanged item, it remembers the
+  title for an event that has none yet, because the upsert does not run.
+- Nothing is remembered on a fill-only import, on a failed write, or when the
+  import has no source identity or no source title (for example raw HTML
+  sections and flyers, where only the AI step names the event).
+- A source whose item ID is derived from the title gets a new identity when it
+  renames a show, so that rename counts as a second source.
+
 ## Festival Matching
 
 An artist's set joins an existing festival event only with evidence that it
@@ -227,6 +254,22 @@ event alone if its artists changed after the repair, unless `--force` is given.
 `repair-festival-terms --events=<ids> --restore` puts removed festival terms
 back. A daily task applies the certain part of both repairs to changed events;
 see [Lineup check](lineup-check.md).
+
+## Merging Duplicate Events
+
+`EventMergeHelper::merge()` keeps one event (the winner) and trashes the other.
+The `merge-event-posts` ability, merged-bill review, and
+`wp data-machine-events check clean-duplicates` all use it. The winner receives:
+
+- The trashed event's URL history and source identities.
+- Its ticket URL, when the winner has none.
+- Its artists, added after the winner's own. An artist is added only when either
+  event names it in its title, content, performer field, or stored source
+  lineup, so stray artists do not spread. A human-owned winner keeps its lineup.
+
+If the merge fails, all of this is undone. The result and the ability's log entry
+list the added artists in `added_artist_ids`. The `clean-duplicates` dry run shows
+them in `add_artists`, and a candidate ID goes stale if they change.
 
 ## Human-Owned Events
 

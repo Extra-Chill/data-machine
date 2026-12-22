@@ -15,6 +15,7 @@ namespace DataMachineEvents\Cli\Check;
 
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\DuplicateDetection\EventMergeHelper;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 
@@ -138,10 +139,11 @@ class CleanDuplicatesCommand {
 		}
 		$ticket_merges = count( array_filter( $to_trash, static fn( $action ) => 'yes' === $action['merge_ticket'] ) );
 
-		\WP_CLI\Utils\format_items( 'table', $to_trash, array( 'candidate_id', 'keep_id', 'keep_title', 'trash_id', 'trash_title', 'venue', 'start', 'merge_ticket' ) );
+		\WP_CLI\Utils\format_items( 'table', $to_trash, array( 'candidate_id', 'keep_id', 'keep_title', 'trash_id', 'trash_title', 'venue', 'start', 'merge_ticket', 'add_artists' ) );
 
 		\WP_CLI::log( '' );
-		\WP_CLI::log( sprintf( 'Will trash %d posts, merge %d ticket URLs.', count( $to_trash ), $ticket_merges ) );
+		$artist_merges = count( array_filter( $to_trash, static fn( $action ) => '' !== $action['add_artists'] ) );
+		\WP_CLI::log( sprintf( 'Will trash %d posts, merge %d ticket URLs, add artists to %d kept events.', count( $to_trash ), $ticket_merges, $artist_merges ) );
 
 		if ( $dry_run ) {
 			\WP_CLI::log( 'DRY RUN — no changes made.' );
@@ -258,7 +260,8 @@ class CleanDuplicatesCommand {
 			$keep_ticket  = (string) get_post_meta( $keep_id, EVENT_TICKET_URL_META_KEY, true );
 			$trash_ticket = (string) get_post_meta( $trash_id, EVENT_TICKET_URL_META_KEY, true );
 			$merge_ticket = '' !== $trash_ticket && '' === $keep_ticket;
-			$fingerprint  = implode( "\0", array( 'v1', $keep_id, $trash_id, $group['identity'], $keep_ticket, $trash_ticket, $merge_ticket ? '1' : '0' ) );
+			$add_artists  = EventMergeHelper::artistsToAdd( $keep_id, $trash_id );
+			$fingerprint  = implode( "\0", array( 'v2', $keep_id, $trash_id, $group['identity'], $keep_ticket, $trash_ticket, $merge_ticket ? '1' : '0', implode( ',', $add_artists ) ) );
 
 			$actions[] = array(
 				'candidate_id' => hash( 'sha256', $fingerprint ),
@@ -269,10 +272,16 @@ class CleanDuplicatesCommand {
 				'venue'        => (string) $group['event_a']['venue'],
 				'start'        => (string) $group['start'],
 				'merge_ticket' => $merge_ticket ? 'yes' : 'no',
+				'add_artists'  => implode( ', ', array_map( array( $this, 'artist_name' ), $add_artists ) ),
 			);
 		}
 
 		return $actions;
+	}
+
+	private function artist_name( int $artist_id ): string {
+		$term = get_term( $artist_id, EventPerformers::taxonomy() );
+		return $term instanceof \WP_Term ? $term->name : (string) $artist_id;
 	}
 
 	private function apply_actions( array $actions ): array {

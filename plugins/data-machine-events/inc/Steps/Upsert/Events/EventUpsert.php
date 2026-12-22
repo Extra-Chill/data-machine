@@ -21,6 +21,7 @@
 
 namespace DataMachineEvents\Steps\Upsert\Events;
 
+use DataMachine\Abilities\Content\UpsertPostAbility;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\PluginSettings;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
@@ -33,6 +34,7 @@ use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
+use DataMachineEvents\Core\EventSourceTitle;
 use DataMachineEvents\Core\DuplicateDetection\EventMergeHelper;
 use DataMachineEvents\Core\VenueParameterProvider;
 use DataMachineEvents\Core\EventSchemaProvider;
@@ -600,6 +602,31 @@ class EventUpsert extends UpsertHandler {
 			unset( $meta_input[ self::SOURCE_IDENTITY_META_KEY ], $meta_input[ self::SOURCE_NAME_META_KEY ], $meta_input[ self::SOURCE_ID_META_KEY ] );
 		}
 
+		// Only the event's primary source may change or remember the title, and
+		// only when the title it sends differs from the last one it sent. Any
+		// other title on the post is a correction and stays (#4542).
+		$owns_title       = '' !== $source_identity && ! $link_identity;
+		$source_title     = $owns_title ? EventSourceTitle::incoming( $engine ) : '';
+		$remembered_title = $owns_title ? EventSourceTitle::remembered( $existing_post_id ) : '';
+		$title_changed    = '' !== $source_title && '' !== $remembered_title && $source_title !== $remembered_title;
+		if ( $existing_post_id > 0 && ! $title_changed && ( $link_identity || '' !== $remembered_title ) ) {
+			$current_post  = get_post( $existing_post_id );
+			$current_title = $current_post ? $current_post->post_title : '';
+			$post_title    = '' !== trim( $current_title ) ? $current_title : $post_title;
+		}
+		if ( $title_changed ) {
+			// The hash excludes the title, so a matching hash would skip this
+			// write. Without a content_hash input core always writes; the hash
+			// is still stored through meta_input. When only the title changed,
+			// the stored content is written back untouched.
+			$current_post = get_post( $existing_post_id );
+			if ( $current_post && (string) get_post_meta( $existing_post_id, UpsertPostAbility::META_CONTENT_HASH, true ) === $content_hash ) {
+				$block_content = $current_post->post_content;
+			}
+			$meta_input[ UpsertPostAbility::META_CONTENT_HASH ] = $content_hash;
+			$content_hash                                       = '';
+		}
+
 		// 6. Delegate to DM core upsert ability.
 		// DME's sorted lock set is acquired before Data Machine's identity lock.
 		// Both waits are bounded, so any cross-layer inversion fails retryably
@@ -693,6 +720,9 @@ class EventUpsert extends UpsertHandler {
 
 			$post_id = (int) $result['post_id'];
 			$action  = $result['action'];
+			// The write that carries this title succeeded. A failed one returned
+			// above, so the next run sees the same change and retries it.
+			EventSourceTitle::remember( $post_id, $source_title );
 			if ( $link_identity ) {
 				// A replay that already holds the primary claim needs no link.
 				if ( $primary_identity !== $source_identity ) {

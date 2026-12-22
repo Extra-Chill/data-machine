@@ -181,6 +181,23 @@ class FestivalLineupRepair {
 	}
 
 	/**
+	 * Whether another artist of the event is billed with this one in its name,
+	 * like "Cedar Foxes feat. Maple Owl" and "Maple Owl".
+	 *
+	 * @param int $event_id  Event post ID.
+	 * @param int $artist_id Artist term ID.
+	 */
+	public function is_part_of_other_artist( int $event_id, int $artist_id ): bool {
+		$name = $this->artist_name( $artist_id );
+		foreach ( array_diff( $this->assigner->orderedPerformerIds( $event_id )['ids'], array( $artist_id ) ) as $other_id ) {
+			if ( $this->contains( $this->artist_name( $other_id ), $name ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Whether a source's lineup text names an artist. Loose, like the event's own text.
 	 *
 	 * @param string $lineup    Lineup text.
@@ -593,6 +610,19 @@ class FestivalLineupRepair {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Whether the event's own listing names the artist, for callers outside the repair.
+	 *
+	 * An artist without a usable name is never named.
+	 *
+	 * @param int $event_id  Event post ID.
+	 * @param int $artist_id Artist term ID.
+	 */
+	public function names_artist( int $event_id, int $artist_id ): bool {
+		$name = $this->artist_name( $artist_id );
+		return '' !== $name && $this->names_own_artist( $event_id, $name );
 	}
 
 	/**

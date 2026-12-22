@@ -2,6 +2,22 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.259.4] - 2026-12-22
+
+### Fixed
+- require agents-api ^0.51.2
+
+## [0.259.3] - 2026-12-22
+
+### Fixed
+- require agents-api ^0.51.0
+
+## [0.259.2] - 2026-12-22
+
+### Fixed
+- delete an agent's files when they are stored in the database
+- give the owner of an imported agent access to it
+
 ## [0.259.1] - 2026-12-22
 
 ### Fixed

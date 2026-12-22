@@ -13,6 +13,7 @@
 
 namespace DataMachine\Core\Agents;
 
+use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\RegistryInputCache;
 use DataMachine\Core\Database\Pipelines\Pipelines;
@@ -834,6 +835,9 @@ class AgentBundler {
 					throw new \RuntimeException( 'Failed to create agent record.' );
 				}
 				$created_agent_id = $agent_id;
+				if ( ! ( new AgentAccess() )->bootstrap_owner_access( $agent_id, $owner_id ) ) {
+					throw new \RuntimeException( 'Failed to give the owner access to the agent.' );
+				}
 			}
 
 			// 2. Write non-identity agent files on fresh install (learned memory

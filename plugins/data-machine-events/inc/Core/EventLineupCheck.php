@@ -28,7 +28,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class EventLineupCheck {
 
 	public const STATE_OPTION  = 'datamachine_events_lineup_check';
-	public const DEFAULT_LIMIT = 2000;
+	public const DEFAULT_LIMIT = 10000;
 
 	/** Flagged events of one flow in one run below which no jump is reported. */
 	public const JUMP_MIN_EVENTS = 10;
@@ -47,6 +47,9 @@ class EventLineupCheck {
 
 	/** Imports write terms after the post, so very recent changes wait for the next run. */
 	private const SETTLE_SECONDS = 5 * MINUTE_IN_SECONDS;
+
+	/** The first run starts this far back; working through the whole archive would keep new imports waiting. */
+	private const FIRST_RUN_SECONDS = DAY_IN_SECONDS;
 
 	/** Most other events re-checked because a changed event shares an artist. */
 	private const RELATED_LIMIT = 50;
@@ -82,8 +85,14 @@ class EventLineupCheck {
 	 * @return array<string, mixed> Totals of the run.
 	 */
 	public function run( ?int $now = null ): array {
-		$now    = $now ?? time();
-		$state  = self::state();
+		$now   = $now ?? time();
+		$state = self::state();
+		if ( null === $state['cursor'] ) {
+			$state['cursor'] = array(
+				'changed_at' => gmdate( 'Y-m-d H:i:s', $now - self::FIRST_RUN_SECONDS ),
+				'id'         => 0,
+			);
+		}
 		$limit  = max( 1, (int) apply_filters( 'datamachine_events_lineup_check_limit', self::DEFAULT_LIMIT ) );
 		$events = $this->changed_events( $state['cursor'], gmdate( 'Y-m-d H:i:s', $now - self::SETTLE_SECONDS ), $limit );
 
@@ -236,7 +245,7 @@ class EventLineupCheck {
 				if ( 'shared_stray' === $reason ) {
 					$unclear[] = $artist_id;
 				}
-			} elseif ( '' !== $reason ) {
+			} elseif ( '' !== $reason && ! $this->repair->is_part_of_other_artist( $event_id, $artist_id ) ) {
 				$certain[] = $artist_id;
 			} else {
 				$unclear[] = $artist_id;
@@ -427,16 +436,13 @@ class EventLineupCheck {
 	}
 
 	/**
-	 * @return array{cursor:array{changed_at:string, id:int}, run:array|null, runs:array[], flows:array<int, array{flagged:int[], seen:int}>}
+	 * @return array{cursor:array{changed_at:string, id:int}|null, run:array|null, runs:array[], flows:array<int, array{flagged:int[], seen:int}>}
 	 */
 	private static function state(): array {
 		$state = get_option( self::STATE_OPTION, array() );
 		$state = is_array( $state ) ? $state : array();
 		return array(
-			'cursor' => $state['cursor'] ?? array(
-				'changed_at' => '1970-01-01 00:00:00',
-				'id'         => 0,
-			),
+			'cursor' => $state['cursor'] ?? null,
 			'run'    => $state['run'] ?? null,
 			'runs'   => $state['runs'] ?? array(),
 			'flows'  => $state['flows'] ?? array(),

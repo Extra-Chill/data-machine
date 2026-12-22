@@ -23,6 +23,7 @@ creation, and additions made before this feature, are never touched.
 | --- | --- |
 | A recorded artist the event does not name, whose own show is elsewhere on an overlapping date | Removed |
 | A recorded artist the event does not name, added by one flow to several unrelated events (`shared_stray`) | Removed, or reviewed if the event's own source billed it |
+| The same, but another artist on the event has this one in its name ("A feat. B" and "B") | Reviewed by the agent |
 | Any other recorded artist that neither the event nor its own source names | Reviewed by the agent |
 | A festival term taken from the venue name (`repair-festival-terms` marks it `removable`) | Removed |
 | A festival named like the venue | Counted only |
@@ -67,12 +68,13 @@ stored. Past events are not reviewed.
 | Filter | Default | Purpose |
 | --- | --- | --- |
 | `datamachine_events_lineup_check_enabled` | `true` | Whether the daily task is scheduled. |
-| `datamachine_events_lineup_check_limit` | `2000` | Most changes one run may check. A run also stops after about two minutes. |
+| `datamachine_events_lineup_check_limit` | `10000` | Most changes one run may check. A run also stops after about two minutes. |
 | `datamachine_events_lineup_review_agent` | the option | Agent slug. An empty string turns reviews off. |
 | `datamachine_events_lineup_review_cap` | `20` | Most reviews one run may start. |
 
-Each run continues where the last one stopped, also after a crash. The first
-runs work through all existing events, oldest change first.
+Each run continues where the last one stopped, also after a crash. The
+first run starts with the changes of the last day; older events are checked once
+they change.
 
 ## Totals
 
