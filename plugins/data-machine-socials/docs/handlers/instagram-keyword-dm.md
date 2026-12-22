@@ -180,16 +180,29 @@ Private replies are sent with the Page access token that is stored when Instagra
 
 This builds on the `meta` webhook auth preset. See [Instagram messaging webhook](instagram-messaging-webhook.md) for how the preset and handshake work.
 
-1. **Create a flow** with one `system_task` step whose `task_type` is `instagram_keyword_dm`. The task reads the verified webhook body (`webhook_trigger.payload`), pulls out every `comments` change and sends each one through `datamachine/instagram-keyword-dm-process`.
-2. **Enable the trigger** with the Meta preset and the Instagram app secret:
+1. **Create an agent-owned flow.** Use a pipeline with one `system_task` step. The task reads the verified `webhook_trigger.payload` and sends each `comments` change through `datamachine/instagram-keyword-dm-process`.
 
    ```bash
-   wp datamachine flows webhook enable <flow_id> --preset=meta --secret=<instagram_app_secret>
+   wp datamachine flows create --pipeline_id=<pipeline_id> --name="Instagram keyword DMs" --agent=<slug> --step_configs='{"system_task":{"handler_config":{"task_type":"instagram_keyword_dm"}}}'
    ```
 
-   Don't use `--generate-secret`. Meta signs requests with its own app secret, so a generated value will never match.
-3. **Set the verify token** as the flow's challenge token, and enter the same value in the Meta dashboard.
-4. **In the Meta App Dashboard → Instagram → Webhooks**, set the callback URL to `https://<site>/wp-json/datamachine/v1/trigger/<flow_id>` and enter the verify token. Then **subscribe to the `comments` field**.
+2. **Enable the trigger** with the Meta preset, the stored Instagram app secret, and a random verify token:
+
+   ```bash
+   wp datamachine flows webhook enable <flow_id> --preset=meta --secret=<app_secret> --challenge-token=<token>
+   ```
+
+   Don't use `--generate-secret`: Meta signs requests with the app secret. The verify token is separate and is used for the callback handshake.
+3. **Subscribe and check live status**. The CLI uses the connected app and Page credentials and the flow's stored challenge token. Meta verifies the public callback during the app subscription request; no dashboard changes are needed.
+
+   ```bash
+   wp datamachine-socials instagram webhook subscribe --flow=<flow_id> --fields=comments
+   wp datamachine-socials instagram webhook status
+   ```
+
+   The underlying abilities are `datamachine/instagram-webhook-subscribe` (`flow_id`, optional `fields` array defaulting to `['comments']`, optional `replace_callback`) and `datamachine/instagram-webhook-status` (no input). They require an administrator (a network administrator on multisite) or WP-CLI. Status reads both live Graph edges. If app verification fails after the Page subscription succeeds, fix the trigger or public reachability and retry.
+
+**One callback per app and object:** Meta delivers both `comments` and `messages` for the `instagram` object to the same URL. Subscribe preserves fields already on that object and refuses to change the URL unless you explicitly pass `--replace-callback`, which moves *all* existing Instagram fields. If you already receive Instagram DMs, [configure a shared flow](instagram-messaging-webhook.md#sharing-the-callback-with-keyword-dms) before updating the subscription.
 
 The payload the task expects:
 
