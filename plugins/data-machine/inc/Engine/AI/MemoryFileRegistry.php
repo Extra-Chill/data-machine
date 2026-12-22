@@ -19,6 +19,7 @@ namespace DataMachine\Engine\AI;
 
 defined( 'ABSPATH' ) || exit;
 
+use DataMachine\Abilities\PermissionHelper;
 use WP_Agent_Context_Injection_Policy;
 use WP_Agent_Memory_Layer;
 use WP_Agent_Memory_Registry;
@@ -228,7 +229,8 @@ class MemoryFileRegistry {
 	 * - Unregistered files: editable (custom user files).
 	 * - `editable === false`: not editable (auto-generated, backend-only).
 	 * - `editable === true`: editable by anyone who passes can_manage().
-	 * - `editable` is a capability string: editable if the user has that capability.
+	 * - `editable` is a capability string: editable if the user has that capability
+	 *   and the acting principal, including any token capability ceiling, may use it.
 	 *
 	 * @since 0.50.0
 	 *
@@ -257,6 +259,12 @@ class MemoryFileRegistry {
 		// Capability string: check against user.
 		if ( is_string( $editable ) && ! empty( $editable ) ) {
 			$check_user = $user_id > 0 ? $user_id : get_current_user_id();
+
+			// The checked user may hold a capability the acting token was not
+			// granted, so the acting principal must be allowed to use it too.
+			if ( ! PermissionHelper::can_wp_capability( $editable ) ) {
+				return false;
+			}
 
 			// WP-CLI is inherently privileged — it's how admins bootstrap,
 			// migrate, and recover sites. When no --user is set, treat the
