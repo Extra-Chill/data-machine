@@ -123,20 +123,6 @@ class EventUpsert extends UpsertHandler {
 			$engine          = new EngineData( $engine_snapshot, $job_id );
 		}
 
-		// Workflow imports carry source context in engine data, while direct
-		// ability callers provide these canonical fields explicitly. Normalize
-		// both paths before locking and matching so stable upstream IDs own the
-		// event across revisions instead of falling back to fuzzy identity.
-		$source    = trim( (string) ( $parameters['source'] ?? $engine->get( 'source_type' ) ?? '' ) );
-		$source_id = trim( (string) ( $parameters['source_id'] ?? $engine->get( 'item_identifier' ) ?? '' ) );
-		if ( '' !== $source && '' !== $source_id ) {
-			$parameters['source']    = $source;
-			$parameters['source_id'] = $source_id;
-			if ( empty( $parameters['source_identity'] ) ) {
-				$parameters['source_identity'] = hash( 'sha256', $source . "\0" . $source_id );
-			}
-		}
-
 		// Extract event identity fields (AI title takes precedence, engine data fallback for other fields)
 		// The title is decoded BEFORE sanitization (issue #844): source feeds
 		// deliver HTML-entity-encoded titles ("Foo &amp; Bar"), and storing
@@ -148,9 +134,24 @@ class EventUpsert extends UpsertHandler {
 		$title               = sanitize_text_field( TextNormalization::decode_entities( (string) ( $parameters['title'] ?? $engine->get( 'title' ) ?? '' ) ) );
 		$title               = $this->cleanTitleNoise( $title, $parameters, $engine );
 		$parameters['title'] = $title;
-		$venue               = VenueParameterProvider::resolveField( 'venue', $parameters, $engine->all() );
-		$startDate           = $engine->get( 'startDate' ) ?? $parameters['startDate'] ?? '';
-		$ticketUrl           = $engine->get( 'ticketUrl' ) ?? $parameters['ticketUrl'] ?? '';
+
+		// Workflow imports carry source context in engine data, while direct
+		// ability callers provide these canonical fields explicitly. Normalize
+		// both paths before locking and matching so stable upstream IDs own the
+		// event across revisions instead of falling back to fuzzy identity.
+		// Items that can list several events resolve to one ID per event.
+		$reference = EventIdentity::sourceReference( $parameters, $engine );
+		if ( '' !== $reference['source'] && '' !== $reference['source_id'] ) {
+			$parameters['source']    = $reference['source'];
+			$parameters['source_id'] = $reference['source_id'];
+			if ( empty( $parameters['source_identity'] ) ) {
+				$parameters['source_identity'] = EventIdentity::sourceIdentity( $reference, $engine );
+			}
+		}
+
+		$venue     = VenueParameterProvider::resolveField( 'venue', $parameters, $engine->all() );
+		$startDate = $engine->get( 'startDate' ) ?? $parameters['startDate'] ?? '';
+		$ticketUrl = $engine->get( 'ticketUrl' ) ?? $parameters['ticketUrl'] ?? '';
 
 		// Run the consolidated pre-publish validation gate before any write.
 		//
@@ -1597,7 +1598,10 @@ class EventUpsert extends UpsertHandler {
 		}
 
 		// Persist datetime values from meta as system-level fallbacks
-		$resolved_post_id = $existing_post_id > 0 ? $existing_post_id : ( $engine->get( 'post_id' ) ?? $parameters['post_id'] ?? 0 );
+		// The job's post_id describes this event only when the item is one event;
+		// otherwise an earlier call for a different event may have written it.
+		$engine_post_id   = EventIdentity::itemIsSingleEvent( $engine ) ? $engine->get( 'post_id' ) : null;
+		$resolved_post_id = $existing_post_id > 0 ? $existing_post_id : ( $engine_post_id ?? $parameters['post_id'] ?? 0 );
 		if ( ! empty( $resolved_post_id ) ) {
 			$this->preserveKnownTimes( (int) $resolved_post_id, $event_data );
 			$this->hydrateStartDateFromMeta( (int) $resolved_post_id, $event_data );
