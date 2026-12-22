@@ -22,6 +22,7 @@ use DataMachine\Core\Identity\AgentIdentityStoreAdapter;
 use DataMachine\Core\OAuth\HttpBasicAuthProvider;
 use DataMachine\Core\PluginSettings;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
+use DataMachine\Engine\AI\Actions\PendingActionScope;
 use DataMachine\Engine\AI\Actions\PendingActionStore;
 use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
 use DataMachine\Engine\AI\AgentModeRegistry;
@@ -63,6 +64,7 @@ final class HostIntegrationServiceProvider {
 		add_filter( 'wp_agent_pending_action_store', array( self::class, 'pending_action_store' ) );
 		add_filter( 'wp_agent_pending_action_resolver', array( self::class, 'pending_action_resolver' ) );
 		add_filter( 'agents_pending_action_permission', array( self::class, 'pending_action_permission' ) );
+		add_filter( 'wp_register_ability_args', array( PendingActionScope::class, 'scope_canonical_ability' ), 10, 2 );
 		add_filter( 'datamachine/image_generation/templates', array( self::class, 'register_image_templates' ) ); // phpcs:ignore WordPress.NamingConventions.ValidHookName
 
 		IterationBudgetRegistry::register(
