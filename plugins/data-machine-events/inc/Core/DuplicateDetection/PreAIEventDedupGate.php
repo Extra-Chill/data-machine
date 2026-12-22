@@ -19,6 +19,9 @@ namespace DataMachineEvents\Core\DuplicateDetection;
 
 use DataMachine\Core\EngineData;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventOwnership;
+use DataMachineEvents\Core\EventSourceTitle;
+use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -111,7 +114,8 @@ class PreAIEventDedupGate {
 			return null;
 		}
 
-		if ( self::isChangedRevision( $title, $startDate, $existing_post_id ) ) {
+		if ( self::isChangedRevision( $title, $startDate, $existing_post_id )
+			|| self::isSourceRename( $engine, $existing_post_id, (string) $identity['source_identity'] ) ) {
 			do_action(
 				'datamachine_log',
 				'debug',
@@ -128,6 +132,12 @@ class PreAIEventDedupGate {
 			);
 
 			return null;
+		}
+
+		// The upsert will not run, so remember the title here. Without this, an
+		// event from before titles were remembered would lose its next rename.
+		if ( self::isPrimarySource( $existing_post_id, (string) $identity['source_identity'] ) && '' === EventSourceTitle::remembered( $existing_post_id ) ) {
+			EventSourceTitle::remember( $existing_post_id, EventSourceTitle::incoming( $engine ) );
 		}
 
 		// Event exists and the packet matches it. Skip the AI step.
@@ -203,6 +213,42 @@ class PreAIEventDedupGate {
 		$existing_start = EventIdentifierGenerator::normalizeStartDateTime( (string) $existing_dates->start_datetime );
 
 		return '' !== $existing_start && $existing_start !== $startDate;
+	}
+
+	/**
+	 * Whether the event's primary source sent a different title than last time.
+	 *
+	 * Catches renames the comparison with the post's title misses, such as a
+	 * capitalization fix. Uses the upsert's own rule, so it only lets through a
+	 * title the upsert will write (#4542).
+	 *
+	 * @param EngineData $engine          Engine data.
+	 * @param int        $post_id         Matched post ID.
+	 * @param string     $source_identity Incoming source identity.
+	 * @return bool
+	 */
+	private static function isSourceRename( EngineData $engine, int $post_id, string $source_identity ): bool {
+		if ( ! self::isPrimarySource( $post_id, $source_identity ) ) {
+			return false;
+		}
+
+		$incoming   = EventSourceTitle::incoming( $engine );
+		$remembered = EventSourceTitle::remembered( $post_id );
+
+		return '' !== $incoming && '' !== $remembered && $incoming !== $remembered;
+	}
+
+	/**
+	 * Whether a source may change or remember the title of an event.
+	 *
+	 * @param int    $post_id         Matched post ID.
+	 * @param string $source_identity Incoming source identity.
+	 * @return bool
+	 */
+	private static function isPrimarySource( int $post_id, string $source_identity ): bool {
+		return '' !== $source_identity
+			&& (string) get_post_meta( $post_id, EventUpsert::SOURCE_IDENTITY_META_KEY, true ) === $source_identity
+			&& ! EventOwnership::isHumanOwned( $post_id );
 	}
 
 	/**
