@@ -411,7 +411,7 @@ namespace {
 	$check( array( 'description' => 'd' ) === ( $GLOBALS['ars_created']['config'] ?? null ), 'manager-created agents keep descriptive config only' );
 	$as( 1 );
 	\DataMachine\Abilities\AgentAbilities::createAgent( array( 'owner_id' => 5 ) + $create );
-	$check( 5 === $GLOBALS['ars_created']['owner_id'] && $create['config'] === $GLOBALS['ars_created']['config'], 'administrator chooses owner and config' );
+	$check( 5 === $GLOBALS['ars_created']['owner_id'] && $create['config'] + array( 'human_facing' => true ) === $GLOBALS['ars_created']['config'], 'administrator chooses owner and config' );
 
 	// Job and flow reports.
 	$as( 5 );
