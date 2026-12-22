@@ -38,8 +38,7 @@ namespace {
 	}
 
 	function doing_action( string $hook = '' ): bool {
-		unset( $hook );
-		return false;
+		return ( $GLOBALS['datamachine_test_doing_action'] ?? '' ) === $hook && '' !== $hook;
 	}
 
 	function sanitize_key( $key ) {
@@ -139,6 +138,18 @@ namespace {
 	$assert( ! PermissionHelper::can_administer_agents(), 'operator role without manage_options cannot administer every agent' );
 	$GLOBALS['datamachine_test_current'] = 5;
 	$assert( ! PermissionHelper::can_administer_agents(), 'subscriber cannot administer agents' );
+
+	echo "\n[3b] Agent administration inside a queue run\n";
+	$GLOBALS['datamachine_test_doing_action'] = 'action_scheduler_run_queue';
+	$GLOBALS['datamachine_test_current']      = 0;
+	PermissionHelper::clear_agent_context();
+	$assert( PermissionHelper::can_administer_agents(), 'queue run with no acting principal can administer agents' );
+	PermissionHelper::set_agent_context( 10, 6 );
+	$assert( ! PermissionHelper::can_administer_agents(), 'queued agent with a delegated owner cannot administer agents' );
+	PermissionHelper::set_agent_context( 10, 1 );
+	$assert( PermissionHelper::can_administer_agents(), 'queued agent with an administrator owner can administer agents' );
+	PermissionHelper::clear_agent_context();
+	$GLOBALS['datamachine_test_doing_action'] = '';
 
 	echo "\n[4] Authorize-flow default scope\n";
 	$authorize = ( new ReflectionClass( AgentAuthorize::class ) )->newInstanceWithoutConstructor();

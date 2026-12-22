@@ -822,19 +822,16 @@ class PermissionHelper {
 	/**
 	 * Whether the current context may administer any agent.
 	 *
-	 * True for WP-CLI and Action Scheduler runs, system/pre-authenticated
-	 * contexts, and principals that can manage agents while acting as a site
-	 * administrator. Used where a caller may act on agents it neither owns nor
+	 * True for WP-CLI and Action Scheduler runs with no acting principal,
+	 * system/pre-authenticated contexts, and principals that can manage agents
+	 * while acting as a site administrator. An agent running inside a queue is
+	 * evaluated against its owner's capabilities. Used where a caller may act on agents it neither owns nor
 	 * holds an admin grant for (cross-owner import upgrades, choosing an owner).
 	 *
 	 * @return bool
 	 */
 	public static function can_administer_agents(): bool {
-		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			return true;
-		}
-
-		if ( doing_action( 'action_scheduler_run_queue' ) ) {
+		if ( self::is_trusted_runtime() ) {
 			return true;
 		}
 
