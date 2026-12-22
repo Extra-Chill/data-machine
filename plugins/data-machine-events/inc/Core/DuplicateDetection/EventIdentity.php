@@ -26,7 +26,10 @@
  *    persistence uses. An ambiguous name on an already-claimed event keeps
  *    that event's venue.
  * 3. Duplicate — EventDuplicateStrategy (via datamachine/check-duplicate)
- *    with that venue term, followed by the recurring-series date guard.
+ *    with that venue term, followed by the recurring-series date guard. A show
+ *    from a container item also matches its headliner's only event at that
+ *    venue and date whatever the start time, unless the item itself lists
+ *    several shows by that act there that day (#4528).
  *
  * The seam is read-only. Venue creation (find_or_create_venue) only happens
  * when the write path injects its persisting resolver via `persist_venue`.
@@ -61,6 +64,18 @@ class EventIdentity {
 	public const ITEM_IS_EVENT_KEY = 'item_is_event';
 
 	/**
+	 * Event field in which a container item's extractor lists the start times
+	 * (HH:MM) of the act's other shows at the same venue and date.
+	 */
+	public const OTHER_SHOW_TIMES_KEY = 'otherShowTimes';
+
+	/**
+	 * Which show of a container item an event stands for. Multi-valued:
+	 * "<item key>|<Y-m-d H:i start as the item listed it>".
+	 */
+	public const ITEM_SHOW_META_KEY = '_datamachine_event_item_show';
+
+	/**
 	 * Resolve the canonical identity of an incoming event.
 	 *
 	 * Event fields read from `$event` (engine data wins for venue fields, the
@@ -68,6 +83,7 @@ class EventIdentity {
 	 * - `title`, `startDate` (caller-normalized identity start), `ticketUrl`
 	 * - `venue`, `venueAddress`, `venueCity`, `venueState`, `venueCountry`, …
 	 * - `source`, `source_id`, `source_identity`, `festival`
+	 * - `otherShowTimes` (container items only, see OTHER_SHOW_TIMES_KEY)
 	 *
 	 * Supported `$config` keys:
 	 * - `handler_config` (array) Handler configuration (artist collision guard).
@@ -173,6 +189,9 @@ class EventIdentity {
 		if ( is_wp_error( $duplicate ) ) {
 			$result['error'] = $duplicate;
 			return $result;
+		}
+		if ( ! self::itemIsSingleEvent( $engine ) ) {
+			$duplicate = self::matchItemShow( $duplicate, $event, $engine, $result['venue_term_id'] );
 		}
 
 		$result['post_id']  = $duplicate['post_id'];
@@ -397,6 +416,95 @@ class EventIdentity {
 		$handlers    = '' === $source_type ? array() : (array) apply_filters( 'datamachine_handlers', array(), 'event_import' );
 
 		return 'event_import' === ( $handlers[ $source_type ]['type'] ?? '' );
+	}
+
+	/**
+	 * Key of the source item behind a job, or '' when the job has none.
+	 *
+	 * @param EngineData $engine Engine data.
+	 * @return string
+	 */
+	private static function itemKey( EngineData $engine ): string {
+		$source = trim( (string) ( $engine->get( 'source_type' ) ?? '' ) );
+		$item   = trim( (string) ( $engine->get( 'item_identifier' ) ?? '' ) );
+
+		return '' === $source || '' === $item ? '' : hash( 'sha256', $source . "\0" . $item );
+	}
+
+	/**
+	 * Record which of a container item's shows an event stands for.
+	 *
+	 * An event can start at another time than the item says, so its own start
+	 * does not tell a replay of that show from the item's second set.
+	 *
+	 * @param int        $post_id Event post ID.
+	 * @param string     $start   Start as the item listed it.
+	 * @param EngineData $engine  Engine data.
+	 */
+	public static function recordItemShow( int $post_id, string $start, EngineData $engine ): void {
+		$item_key  = self::itemKey( $engine );
+		$timestamp = strtotime( $start );
+		if ( '' === $item_key || self::itemIsSingleEvent( $engine ) || false === $timestamp || ! preg_match( '/\d{2}:\d{2}/', $start ) ) {
+			return;
+		}
+
+		$value = $item_key . '|' . gmdate( 'Y-m-d H:i', $timestamp );
+		if ( ! in_array( $value, get_post_meta( $post_id, self::ITEM_SHOW_META_KEY, false ), true ) ) {
+			add_post_meta( $post_id, self::ITEM_SHOW_META_KEY, $value );
+		}
+	}
+
+	/**
+	 * Settle the duplicate answer for one show of a container item.
+	 *
+	 * Drops an ordinary match that is really another show the item lists, then
+	 * looks for the headliner's event at the same venue and date.
+	 *
+	 * @param array      $duplicate     Result of findDuplicate().
+	 * @param array      $event         Event fields.
+	 * @param EngineData $engine        Engine data.
+	 * @param int        $venue_term_id Resolved venue term, or 0.
+	 * @return array Same shape as findDuplicate().
+	 */
+	private static function matchItemShow( array $duplicate, array $event, EngineData $engine, int $venue_term_id ): array {
+		$item_key = self::itemKey( $engine );
+		$start    = (string) ( $event['startDate'] ?? '' );
+		if ( '' === $item_key || '' === $start || 'festival_lineup' === ( $duplicate['match']['merge_mode'] ?? '' ) ) {
+			return $duplicate;
+		}
+
+		$other_starts = array();
+		foreach ( (array) ( $event[ self::OTHER_SHOW_TIMES_KEY ] ?? array() ) as $time ) {
+			$other = is_string( $time ) && '' !== trim( $time ) ? strtotime( self::dateOnly( $start ) . ' ' . trim( $time ) ) : false;
+			if ( false !== $other && strtotime( $start ) !== $other ) {
+				$other_starts[] = $other;
+			}
+		}
+
+		if ( $duplicate['post_id'] > 0 && ! EventDuplicateStrategy::isOtherItemShow( $duplicate['post_id'], $start, $other_starts, $item_key ) ) {
+			return $duplicate;
+		}
+
+		$performers = array_merge(
+			EventPerformers::fromPayload( $event ),
+			EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ),
+			array( $engine->get( 'performer' ) ?? $event['performer'] ?? '' )
+		);
+		$headliners = array_filter( $performers, static fn( $name ): bool => is_string( $name ) && '' !== trim( $name ) );
+		$post_id    = $venue_term_id > 0
+			? EventDuplicateStrategy::findItemShow( (string) ( $event['title'] ?? '' ), (string) reset( $headliners ), $start, $venue_term_id, $other_starts, $item_key )
+			: 0;
+
+		return array(
+			'post_id'  => $post_id,
+			'strategy' => $post_id > 0 ? 'item_show_headliner_venue_date' : '',
+			'match'    => $post_id > 0 ? array(
+				'post_id' => $post_id,
+				'title'   => get_the_title( $post_id ),
+				'url'     => get_permalink( $post_id ),
+			) : array(),
+			'reason'   => $post_id > 0 ? sprintf( 'Matched existing event %d by headliner, venue and date.', $post_id ) : '',
+		);
 	}
 
 	/**

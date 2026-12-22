@@ -32,6 +32,7 @@ namespace DataMachineEvents\Core\DuplicateDetection;
 use DataMachineEvents\Core\EventPerformers;
 
 use DataMachineEvents\Abilities\EventDateQueryAbilities;
+use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
 use DataMachineEvents\Core\Event_Post_Type;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
@@ -888,6 +889,135 @@ class EventDuplicateStrategy {
 		$key = trim( (string) preg_replace( '/\s+/', ' ', (string) preg_replace( '/[^a-z0-9\s]+/', '', $key ) ) );
 
 		return strlen( $key ) >= 3 ? $key : '';
+	}
+
+	// -----------------------------------------------------------------------
+	// Container items: one item listing several shows (#4528)
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Find the event a container item's show refers to, by headliner alone.
+	 *
+	 * An announcement often gives another start time than the venue or ticket
+	 * source (doors, set time, timezone slips), so at one venue and date the
+	 * headliner decides. It only settles on a single candidate. When the item
+	 * lists several shows by the act there that day, the start time decides
+	 * again: the nearest candidate within the usual two-hour window.
+	 *
+	 * @param string $title         Incoming title.
+	 * @param string $performer     Incoming lead performer, or ''.
+	 * @param string $start         Incoming start date or datetime.
+	 * @param int    $venue_term_id Resolved venue term.
+	 * @param int[]  $other_starts  Timestamps of the item's other shows by this act.
+	 * @param string $item_key      Source item key.
+	 * @return int Event post ID, or 0.
+	 */
+	public static function findItemShow( string $title, string $performer, string $start, int $venue_term_id, array $other_starts, string $item_key ): int {
+		$venue     = self::authoritativeVenueTerm( $venue_term_id );
+		$date_only = self::extractDateOnly( $start );
+		if ( ! $venue ) {
+			return 0;
+		}
+
+		$names = array( (string) $venue->name );
+		$keys  = array_filter( array( self::headlinerKey( $title, $names ), self::headlinerKey( $performer, $names ) ) );
+		$gaps  = array();
+		foreach ( self::candidatePagesByDate( $date_only, $venue_term_id ) as $candidates ) {
+			foreach ( $candidates as $candidate ) {
+				$post_id = (int) $candidate->ID;
+				$dates   = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
+				if ( ! $dates || self::extractDateOnly( (string) $dates->start_datetime ) !== $date_only ) {
+					continue;
+				}
+				$stored_keys = array( self::headlinerKey( (string) $candidate->post_title, $names ), self::headlinerKey( self::leadArtistName( $post_id ), $names ) );
+				if ( array() === array_intersect( $keys, $stored_keys ) || self::isOtherItemShow( $post_id, $start, $other_starts, $item_key ) ) {
+					continue;
+				}
+				if ( array() !== $other_starts && ! self::isWithinTimeWindow( $start, (string) $dates->start_datetime ) ) {
+					continue;
+				}
+				$gaps[ $post_id ] = abs( (int) strtotime( (string) $dates->start_datetime ) - (int) strtotime( $start ) );
+			}
+		}
+
+		if ( array() === $gaps || ( array() === $other_starts && count( $gaps ) > 1 ) ) {
+			return 0;
+		}
+
+		asort( $gaps );
+		return (int) array_key_first( $gaps );
+	}
+
+	/**
+	 * Whether an event is a different show of the same container item.
+	 *
+	 * An event the item already resolved to is judged by the start the item
+	 * gave for it; any other event by its own start, and only when the item
+	 * lists other shows to compare with.
+	 *
+	 * @param int    $post_id      Candidate event ID.
+	 * @param string $start        Incoming start date or datetime.
+	 * @param int[]  $other_starts Timestamps of the item's other shows by this act.
+	 * @param string $item_key     Source item key.
+	 * @return bool
+	 */
+	public static function isOtherItemShow( int $post_id, string $start, array $other_starts, string $item_key ): bool {
+		$incoming = self::hasTimeComponent( $start ) ? strtotime( $start ) : false;
+		if ( false === $incoming ) {
+			return false;
+		}
+
+		$recorded = array();
+		foreach ( get_post_meta( $post_id, EventIdentity::ITEM_SHOW_META_KEY, false ) as $value ) {
+			$parts = explode( '|', (string) $value, 2 );
+			if ( $item_key === $parts[0] && isset( $parts[1] ) ) {
+				$recorded[] = (int) strtotime( $parts[1] );
+			}
+		}
+
+		if ( array() === $other_starts ) {
+			// The item was not said to list a second show. A replay may shift
+			// the time a little; a far start is a set seen earlier in the item.
+			foreach ( $recorded as $known ) {
+				if ( abs( $known - $incoming ) <= self::LOW_CONFIDENCE_TIME_WINDOW ) {
+					return false;
+				}
+			}
+			$dates = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
+			return array() !== $recorded && ! self::isWithinTimeWindow( $start, $dates ? (string) $dates->start_datetime : '' );
+		}
+
+		if ( array() === $recorded ) {
+			$dates = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
+			if ( ! $dates || \DataMachineEvents\Core\EventDateOnly::is_date_only( $post_id ) || str_ends_with( (string) $dates->start_datetime, ' 00:00:00' ) ) {
+				return false;
+			}
+			$recorded[] = (int) strtotime( (string) $dates->start_datetime );
+		}
+		foreach ( $recorded as $known ) {
+			$other_gap = min( array_map( static fn( int $other ): int => abs( $known - $other ), $other_starts ) );
+			if ( abs( $known - $incoming ) <= $other_gap ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Lead artist of an event, or '' when its billing order is unknown.
+	 *
+	 * @param int $post_id Event post ID.
+	 * @return string
+	 */
+	private static function leadArtistName( int $post_id ): string {
+		$artists = ( new EventTaxonomyAssigner() )->orderedArtistIds( $post_id );
+		if ( array() === $artists['ids'] || ( ! $artists['ordered'] && count( $artists['ids'] ) > 1 ) ) {
+			return '';
+		}
+		$term = get_term( (int) $artists['ids'][0], 'artist' );
+
+		return $term instanceof \WP_Term ? $term->name : '';
 	}
 
 	// -----------------------------------------------------------------------

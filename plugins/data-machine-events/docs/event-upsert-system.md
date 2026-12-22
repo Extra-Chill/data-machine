@@ -135,6 +135,28 @@ packet's `_engine_data`; that value wins over the other checks.
 A job's `post_id` engine value is ignored for multi-event items, because an
 earlier call for a different event may have written it.
 
+**Secondary mentions.** A multi-event item only mentions each show; it is not
+the show's own listing. When one of its events matches an existing event,
+whoever created that event, the upsert runs **fill-only** (see the rules under
+Human-Owned Events). That includes events an earlier run of the same item
+created. The item's image is not added to a matched event, because it may belong
+to another show. Importers whose item is one event keep full-update semantics.
+
+**Same headliner, different time.** If ordinary duplicate detection finds
+nothing, a multi-event item's show matches the only event at the same resolved
+venue and date with the same headliner (from the title or the lead artist),
+whatever its start time. The stored start is kept, and the item's end time is
+not filled in next to a start it does not belong to.
+
+**Early and late sets.** When the item lists several shows by one act at that
+venue and date, the model passes the other start times in `otherShowTimes`.
+The start time then decides again, so the sets stay separate events in any call
+order. The parameter is only offered for multi-event items. The start the item
+gave for each matched event is kept in `_datamachine_event_item_show`, so a
+replay is not mistaken for a second set. If the model omits `otherShowTimes`,
+a second set more than two hours away is still kept apart from an event the
+item already resolved to, but the result then depends on call order.
+
 ## Human-Owned Events
 
 Imports must not overwrite events a person created or edited. When an import

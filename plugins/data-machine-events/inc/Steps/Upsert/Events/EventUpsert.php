@@ -205,10 +205,13 @@ class EventUpsert extends UpsertHandler {
 		// Lock on the same venue answer the gate and duplicate detection get
 		// (EventIdentity): an explicit or source-aliased term wins over a name.
 		$identity_venue = EventIdentity::resolveVenue( $parameters, $engine, array( 'handler_config' => $handler_config ) );
-		$lock_keys      = $this->acquireUpsertLocks(
+		// A container item's show can match at any time of the day (#4528), so it
+		// takes every venue/day bucket, like an event with an unknown time.
+		$lock_start = EventIdentity::itemIsSingleEvent( $engine ) ? $identity_start : self::extractDateForQuery( $identity_start );
+		$lock_keys  = $this->acquireUpsertLocks(
 			$title,
 			$venue,
-			$identity_start,
+			$lock_start,
 			(string) ( $parameters['source_identity'] ?? '' ),
 			array(
 				'address' => VenueParameterProvider::resolveField( 'venueAddress', $parameters, $engine->all() ),
@@ -466,13 +469,14 @@ class EventUpsert extends UpsertHandler {
 			) );
 		}
 
-		// A match against a human-owned event runs fill-only (#3910): the
-		// person's title, content, image, and single-valued terms are kept and
-		// only empty fields are filled. The import is recorded as a linked
-		// source so re-imports keep resolving to this post.
+		// A match against a human-owned event (#3910), or from an item that
+		// lists several events (#4528), runs fill-only: the existing title,
+		// content, image, and single-valued terms are kept and only empty
+		// fields are filled. The import is recorded as a linked source so
+		// re-imports keep resolving to this post.
 		$fill_only = $existing_post_id > 0 && $this->isFillOnlyMatch( $existing_post_id, $source_identity, $engine );
 		if ( $fill_only && 'trash' === get_post_status( $existing_post_id ) ) {
-			// A person trashed this event; an import must not resurrect it.
+			// This event was trashed; a fill-only import must not resurrect it.
 			EventOwnership::linkSourceIdentity( $existing_post_id, $source_identity );
 			return $this->successResponse(
 				array(
@@ -560,11 +564,11 @@ class EventUpsert extends UpsertHandler {
 		$post_title    = $event_data['title'];
 		$fill_merge    = null;
 		if ( $fill_only ) {
-			// Keep the person's content; fill only empty event-details fields.
+			// Keep the existing content; fill only empty event-details fields.
 			// No content hash: the hash is import provenance, and the stored
 			// one describes the importer's last write, not this content.
 			$human_post    = get_post( $existing_post_id );
-			$fill_merge    = HumanOwnedEventMerge::merge( $human_post ? $human_post->post_content : '', $block_content, $event_data );
+			$fill_merge    = HumanOwnedEventMerge::merge( $human_post ? $human_post->post_content : '', $block_content, $event_data, $this->fillOnlySkippedAttributes( $existing_post_id, $startDate, $engine ) );
 			$block_content = $fill_merge['content'];
 			$content_hash  = '';
 			$post_title    = $human_post ? $human_post->post_title : $post_title;
@@ -687,12 +691,17 @@ class EventUpsert extends UpsertHandler {
 			$post_id = (int) $result['post_id'];
 			$action  = $result['action'];
 			if ( $link_identity ) {
-				EventOwnership::linkSourceIdentity( $post_id, $source_identity );
+				// A replay that already holds the primary claim needs no link.
+				if ( $primary_identity !== $source_identity ) {
+					EventOwnership::linkSourceIdentity( $post_id, $source_identity );
+				}
 			} elseif ( '' !== $source_identity ) {
 				update_post_meta( $post_id, self::SOURCE_IDENTITY_META_KEY, $source_identity );
 				update_post_meta( $post_id, self::SOURCE_NAME_META_KEY, sanitize_text_field( (string) ( $parameters['source'] ?? '' ) ) );
 				update_post_meta( $post_id, self::SOURCE_ID_META_KEY, sanitize_text_field( (string) ( $parameters['source_id'] ?? '' ) ) );
 			}
+
+			EventIdentity::recordItemShow( $post_id, $startDate, $engine );
 
 			// Core skips meta_input on unchanged content. Reconcile attribution
 			// here without replacing another source's provenance or erasing a
@@ -720,8 +729,9 @@ class EventUpsert extends UpsertHandler {
 			// 7. Content idempotency does not imply taxonomy or identity integrity.
 			// Skip image work for unchanged content, but always reconcile indexed state.
 			// Fill-only: a person's featured image and single-valued terms stay;
-			// they are only set when currently empty.
-			if ( $fill_only ? ! has_post_thumbnail( $post_id ) : 'no_change' !== $action ) {
+			// they are only set when currently empty. An image from an item that
+			// lists several events is not evidence of any one of them.
+			if ( $fill_only ? EventIdentity::itemIsSingleEvent( $engine ) && ! has_post_thumbnail( $post_id ) : 'no_change' !== $action ) {
 				$this->processEventFeaturedImage( $post_id, $handler_config, $engine );
 			}
 			$keep_terms       = static fn( string $taxonomy ): bool => $fill_only && taxonomy_exists( $taxonomy ) && ! empty( wp_get_object_terms( $post_id, $taxonomy, array( 'fields' => 'ids' ) ) );
@@ -1102,6 +1112,10 @@ class EventUpsert extends UpsertHandler {
 	/**
 	 * Whether an import matching an existing event must run fill-only.
 	 *
+	 * An item that can list several events is a secondary mention of each show,
+	 * so it never replaces values on any existing event, including one an
+	 * earlier run of the same item created (#4528).
+	 *
 	 * Human-owned events are fill-only, except a submitter's own resubmission:
 	 * an upsert carrying submission context that resolved through the event's
 	 * own primary source identity keeps full-update semantics so a person can
@@ -1113,6 +1127,10 @@ class EventUpsert extends UpsertHandler {
 	 * @return bool
 	 */
 	private function isFillOnlyMatch( int $post_id, string $source_identity, EngineData $engine ): bool {
+		if ( ! EventIdentity::itemIsSingleEvent( $engine ) ) {
+			return true;
+		}
+
 		if ( ! EventOwnership::isHumanOwned( $post_id ) ) {
 			return false;
 		}
@@ -1120,6 +1138,33 @@ class EventUpsert extends UpsertHandler {
 		return ! ( is_array( $engine->get( 'submission' ) )
 			&& '' !== $source_identity
 			&& (string) get_post_meta( $post_id, self::SOURCE_IDENTITY_META_KEY, true ) === $source_identity );
+	}
+
+	/**
+	 * Event-details attributes a fill-only import must not fill.
+	 *
+	 * A container item's show can match an event that starts at another time.
+	 * Its schedule then describes a different clock than the stored start, so
+	 * pairing its end time with that start would be wrong (#4528).
+	 *
+	 * @param int        $post_id Matched event ID.
+	 * @param string     $start   Incoming start date or datetime.
+	 * @param EngineData $engine  Engine data.
+	 * @return string[] Attribute names.
+	 */
+	private function fillOnlySkippedAttributes( int $post_id, string $start, EngineData $engine ): array {
+		if ( EventIdentity::itemIsSingleEvent( $engine ) ) {
+			return array();
+		}
+
+		$dates    = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
+		$stored   = $dates ? (string) $dates->start_datetime : '';
+		$incoming = strtotime( $start );
+		if ( '' === $stored || str_ends_with( $stored, ' 00:00:00' ) || ( false !== $incoming && strtotime( $stored ) === $incoming ) ) {
+			return array();
+		}
+
+		return array( 'startTime', 'endDate', 'endTime', 'occurrenceDates', 'previousStartDate' );
 	}
 
 	/**
