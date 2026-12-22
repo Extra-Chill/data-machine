@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e6aad0ca2790aa2a407fbe7ce68e600d",
+    "content-hash": "747bb916af56942cc50d2644926aab9b",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -139,16 +139,16 @@
         },
         {
             "name": "league/commonmark",
-            "version": "2.10.15",
+            "version": "2.11.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/commonmark.git",
-                "reference": "6834fd5fd833f721fdfe2786b91a06516a47acd9"
+                "reference": "8e4f42619bc20a38add5d6b901420d5fea19b98d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/6834fd5fd833f721fdfe2786b91a06516a47acd9",
-                "reference": "6834fd5fd833f721fdfe2786b91a06516a47acd9",
+                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/8e4f42619bc20a38add5d6b901420d5fea19b98d",
+                "reference": "8e4f42619bc20a38add5d6b901420d5fea19b98d",
                 "shasum": ""
             },
             "require": {
@@ -185,7 +185,7 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-main": "2.11-dev"
+                    "dev-main": "2.12-dev"
                 }
             },
             "autoload": {
@@ -238,7 +238,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-18T04:09:16+00:00"
+            "time": "2026-12-22T01:44:06+00:00"
         },
         {
             "name": "league/config",
@@ -820,20 +820,20 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.49.0",
+            "version": "v0.51.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "72a8e322e3b68a1aea4f24275ee9309fd4a7c9ba"
+                "reference": "cb7e4e5163f15a4610730fce9f0d3bbac3714db4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/72a8e322e3b68a1aea4f24275ee9309fd4a7c9ba",
-                "reference": "72a8e322e3b68a1aea4f24275ee9309fd4a7c9ba",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/cb7e4e5163f15a4610730fce9f0d3bbac3714db4",
+                "reference": "cb7e4e5163f15a4610730fce9f0d3bbac3714db4",
                 "shasum": ""
             },
             "require": {
-                "php": ">=8.1"
+                "php": ">=8.3"
             },
             "replace": {
                 "automattic/agents-api": "self.version"
@@ -889,6 +889,7 @@
                     "php tests/agents-access-write-ability-smoke.php",
                     "php tests/agents-conversation-session-abilities-smoke.php",
                     "php tests/agents-channel-abilities-smoke.php",
+                    "php tests/agents-invite-abilities-smoke.php",
                     "php tests/response-router-smoke.php",
                     "php tests/conversation-session-authz-smoke.php",
                     "php tests/conversation-session-store-contract-smoke.php",
@@ -1026,7 +1027,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-22T17:12:31+00:00"
+            "time": "2026-12-22T19:41:01+00:00"
         }
     ],
     "packages-dev": [],
