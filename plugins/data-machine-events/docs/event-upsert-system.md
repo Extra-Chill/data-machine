@@ -182,8 +182,24 @@ To review events tagged by the earlier, looser rule, run
 `wp data-machine-events repair-festival-terms`. It is a dry run by default.
 `--apply` removes the festival term only where the event's venue name starts
 with it ("Jazz At Lincoln Center" tagged "Jazz"); acronym festivals, human-owned
-events, and weaker signs are listed for review. Artists are listed but never
-changed, so wrongly merged lineups need manual correction.
+events, and weaker signs are listed for review. It never changes artists.
+
+`wp data-machine-events repair-festival-lineups --events=<ids>` removes artists
+those false matches added. It is also a dry run by default and needs explicit
+event IDs, because the festival term may already be gone. An artist is removed
+only when both are true:
+
+- The event does not name it in its title, content, performer field, or the
+  source lineup stored by the import that created it (while that job exists).
+- A different published event, at another venue on an overlapping date, has the
+  artist and names it.
+
+Any other artist stays, reported as `keep` or `unclear`. An event always keeps
+at least one artist. Human-owned events and events with a festival term or title
+are skipped, except for a term `repair-festival-terms --apply` would remove.
+`--apply` changes only performer terms and stores the previous ordered list in
+`_datamachine_event_lineup_repair`; `--restore` puts it back. Restore leaves an
+event alone if its artists changed after the repair, unless `--force` is given.
 
 ## Human-Owned Events
 
