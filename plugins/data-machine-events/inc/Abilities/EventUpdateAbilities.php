@@ -14,6 +14,7 @@ namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\DateTimeParser;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventSchemaProvider;
@@ -566,11 +567,15 @@ class EventUpdateAbilities {
 			$event_update['featuredImage'] = (int) $image_id;
 		}
 		if ( array_key_exists( 'artists', $event_update ) ) {
+			$performer_taxonomy = EventPerformers::taxonomy();
+			if ( '' === $performer_taxonomy ) {
+				return $this->updateErrorResult( $post, new \WP_Error( 'performer_taxonomy_unavailable', 'No performer taxonomy is configured for events.', array( 'status' => 400 ) ) );
+			}
 			if ( ! is_array( $event_update['artists'] ) ) {
 				return $this->updateErrorResult( $post, new \WP_Error( 'invalid_artists', 'Artists must be an array of existing artist term IDs.', array( 'status' => 400 ) ) );
 			}
 			foreach ( $event_update['artists'] as $artist_id ) {
-				if ( ! is_int( $artist_id ) || $artist_id <= 0 || ! term_exists( $artist_id, 'artist' ) ) {
+				if ( ! is_int( $artist_id ) || $artist_id <= 0 || ! term_exists( $artist_id, $performer_taxonomy ) ) {
 					return $this->updateErrorResult( $post, new \WP_Error( 'invalid_artist', 'Every artist must be an existing artist term ID.', array( 'status' => 400 ) ) );
 				}
 			}
@@ -753,7 +758,7 @@ class EventUpdateAbilities {
 				return $lifecycle_result;
 			}
 			if ( in_array( 'artists', $updated_fields, true ) ) {
-				$assigned = wp_set_object_terms( $post_id, array_values( array_unique( $event_update['artists'] ) ), 'artist', false );
+				$assigned = wp_set_object_terms( $post_id, array_values( array_unique( $event_update['artists'] ) ), EventPerformers::taxonomy(), false );
 				if ( is_wp_error( $assigned ) ) {
 					$lifecycle_result = $this->updateErrorResult( $post, $assigned );
 					return $lifecycle_result;

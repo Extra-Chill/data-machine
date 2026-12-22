@@ -20,6 +20,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use DataMachine\Core\EngineData;
 use WP_UnitTestCase;
 use DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy;
@@ -31,10 +32,13 @@ use DataMachineEvents\Core\Venue_Taxonomy;
 use function DataMachineEvents\Core\datamachine_normalize_ticket_url;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class EventDuplicateStrategyTest extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
 
 		if ( ! post_type_exists( 'data_machine_events' ) ) {
 			Event_Post_Type::register();

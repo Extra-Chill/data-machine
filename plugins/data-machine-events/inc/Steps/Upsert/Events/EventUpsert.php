@@ -29,12 +29,12 @@ use DataMachineEvents\Core\EventTitleCleaner;
 use DataMachineEvents\Steps\EventImport\JunkPayloadFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CacheInvalidator;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\DuplicateDetection\EventMergeHelper;
 use DataMachineEvents\Core\VenueParameterProvider;
 use DataMachineEvents\Core\EventSchemaProvider;
-use DataMachineEvents\Core\EventPerformers;
 use function DataMachineEvents\Core\datamachine_normalize_ticket_url;
 use function DataMachineEvents\Core\datamachine_extract_ticket_identity;
 use DataMachine\Core\Steps\Upsert\Handlers\UpsertHandler;
@@ -266,8 +266,8 @@ class EventUpsert extends UpsertHandler {
 		return $this->validator->validateForPublish( $evidence, $parameters, $engine );
 	}
 
-	/** Resolve the bill before passing it to the existing artist taxonomy logic. */
-	private function resolveArtistBilling( array $parameters, EngineData $engine, string $performer, bool $festival_set = false ): array {
+	/** Resolve the bill before passing it to the performer taxonomy logic. */
+	private function resolvePerformerBilling( array $parameters, EngineData $engine, string $performer, bool $festival_set = false ): array {
 		$input      = EventPerformers::billing( $parameters );
 		$stored     = EventPerformers::billing( EventPerformers::enginePayload( $engine ) );
 		$additional = array_merge( $input['additional'], $stored['additional'] );
@@ -276,7 +276,7 @@ class EventUpsert extends UpsertHandler {
 		// primary selection and append the source's additional names.
 		if ( $stored['canonical'] ) {
 			$primary     = $stored['primary'];
-			$input_names = is_array( $input['primary'] ) ? $input['primary'] : $this->taxonomy_assigner->splitLineup( $input['primary'] );
+			$input_names = is_array( $input['primary'] ) ? $input['primary'] : $this->taxonomy_assigner->splitPerformers( $input['primary'] );
 			$additional  = array_merge( $input_names, $additional );
 		} elseif ( $input['canonical'] ) {
 			$primary = $input['primary'];
@@ -286,8 +286,8 @@ class EventUpsert extends UpsertHandler {
 				: ( $input['primary'] ?: $performer ?: $stored['primary'] );
 		}
 
-		$artists = array_values( array_filter( $this->taxonomy_assigner->normalizeArtists( $primary ) ) );
-		return $this->taxonomy_assigner->mergeLineup( $artists, $additional );
+		$performers = array_values( array_filter( $this->taxonomy_assigner->normalizePerformers( $primary ) ) );
+		return $this->taxonomy_assigner->mergeLineup( $performers, $additional );
 	}
 
 	/**
@@ -429,32 +429,34 @@ class EventUpsert extends UpsertHandler {
 		if ( $existing_post_id > 0 && 'festival_lineup' === ( $festival_match['merge_mode'] ?? '' ) ) {
 			// A set contributes lineup taxonomy only. Never persist incoming event
 			// fields, source identity, or ticket data over the canonical festival.
-			$artists   = $this->resolveArtistBilling( $parameters, $engine, (string) ( $engine->get( 'performer' ) ?: ( $parameters['performer'] ?? '' ) ), true );
-			$selection = $handler_config['taxonomy_artist_selection'] ?? '';
+			$performer_taxonomy = EventPerformers::taxonomy();
+			$performers         = $this->resolvePerformerBilling( $parameters, $engine, (string) ( $engine->get( 'performer' ) ?: ( $parameters['performer'] ?? '' ) ), true );
+			$selection          = EventPerformers::selection( $handler_config );
 			if ( is_numeric( $selection ) ) {
-				$artists[] = (int) $selection;
+				$performers[] = (int) $selection;
 			}
-			$prior_artists = $this->taxonomy_assigner->orderedArtistIds( $existing_post_id )['ids'];
-			$set_artists   = array();
-			foreach ( array(
-				'artist'   => $artists,
-				'festival' => array( $festival_match['festival'] ),
-			) as $taxonomy => $names ) {
+			$prior_performers = $this->taxonomy_assigner->orderedPerformerIds( $existing_post_id )['ids'];
+			$set_performers   = array();
+			$lineup_terms     = array( 'festival' => array( $festival_match['festival'] ) );
+			if ( '' !== $performer_taxonomy ) {
+				$lineup_terms = array( $performer_taxonomy => $performers ) + $lineup_terms;
+			}
+			foreach ( $lineup_terms as $taxonomy => $names ) {
 				$result = wp_set_object_terms( $existing_post_id, $names, $taxonomy, true );
 				if ( is_wp_error( $result ) ) {
 					return $this->lifecycleErrorResponse( $result, $title );
 				}
-				if ( 'artist' === $taxonomy ) {
+				if ( $performer_taxonomy === $taxonomy ) {
 					foreach ( $result as $tt_id ) {
-						$term = get_term_by( 'term_taxonomy_id', (int) $tt_id, 'artist' );
+						$term = get_term_by( 'term_taxonomy_id', (int) $tt_id, $performer_taxonomy );
 						if ( $term instanceof \WP_Term ) {
-							$set_artists[] = (int) $term->term_id;
+							$set_performers[] = (int) $term->term_id;
 						}
 					}
 				}
 			}
-			// The canonical festival keeps its billing; the set's artists follow.
-			$order_error = $this->taxonomy_assigner->persistArtistOrder( $existing_post_id, $prior_artists, $set_artists );
+			// The canonical festival keeps its billing; the set's performers follow.
+			$order_error = $this->taxonomy_assigner->persistPerformerOrder( $existing_post_id, $prior_performers, $set_performers );
 			if ( $order_error ) {
 				return $this->lifecycleErrorResponse( $order_error, $title );
 			}
@@ -770,13 +772,15 @@ class EventUpsert extends UpsertHandler {
 			// Core replaces terms, so retain these multi-valued event taxonomies on
 			// updates and no_change repairs without changing fresh-create semantics.
 			// Fill-only imports are append-only for every taxonomy.
-			$retained_terms = array();
-			$prior_artists  = 'created' !== $action ? $this->taxonomy_assigner->orderedArtistIds( $post_id ) : array(
+			$performer_taxonomy = EventPerformers::taxonomy();
+			$retained_terms     = array();
+			$prior_performers   = 'created' !== $action ? $this->taxonomy_assigner->orderedPerformerIds( $post_id ) : array(
 				'ids'     => array(),
 				'ordered' => false,
 			);
 			if ( 'created' !== $action ) {
-				foreach ( $fill_only ? get_object_taxonomies( Event_Post_Type::POST_TYPE ) : array( 'artist', 'festival' ) as $taxonomy ) {
+				$multi_valued = array_values( array_filter( array( $performer_taxonomy, 'festival' ) ) );
+				foreach ( $fill_only ? get_object_taxonomies( Event_Post_Type::POST_TYPE ) : $multi_valued as $taxonomy ) {
 					if ( ! taxonomy_exists( $taxonomy ) ) {
 						continue;
 					}
@@ -791,28 +795,32 @@ class EventUpsert extends UpsertHandler {
 
 			$engine_data_array = $engine->all();
 			// Normalize the actual generic-pass input, including its engine fallback.
-			$parameters['artist'] = $this->resolveArtistBilling( $parameters, $engine, (string) ( $event_data['performer'] ?? '' ) );
-			$artist_selection     = $handler_config_for_tax['taxonomy_artist_selection'] ?? 'skip';
-			if ( ! is_numeric( $artist_selection ) && ! in_array( $artist_selection, array( 'skip', 'ai_decides' ), true ) ) {
-				$artist_selection = $this->taxonomy_assigner->normalizeArtists( array( $artist_selection ) )[0];
+			$performers          = $this->resolvePerformerBilling( $parameters, $engine, (string) ( $event_data['performer'] ?? '' ) );
+			$performer_selection = 'skip';
+			if ( '' !== $performer_taxonomy ) {
+				$selection_key       = EventPerformers::selectionKey();
+				$performer_selection = $handler_config_for_tax[ $selection_key ] ?? 'skip';
+				if ( ! is_numeric( $performer_selection ) && ! in_array( $performer_selection, array( 'skip', 'ai_decides' ), true ) ) {
+					$performer_selection = $this->taxonomy_assigner->normalizePerformers( array( $performer_selection ) )[0];
+				}
+				// Every billed performer is a performer of the event, so the
+				// lineup is assigned below regardless of the flow's performer
+				// selection (#3934); the generic pass must not replace it.
+				$handler_config_for_tax[ $selection_key ] = 'skip';
 			}
-			// Every billed performer is an artist of the event, so the lineup
-			// is assigned below regardless of the flow's artist selection
-			// (#3934); the generic pass must not replace it.
-			$handler_config_for_tax['taxonomy_artist_selection'] = 'skip';
 			$this->taxonomy_handler->processTaxonomies( $post_id, $parameters, $handler_config_for_tax, $engine_data_array );
-			$artist_result = $this->taxonomy_assigner->assignArtists( $post_id, $parameters['artist'], $artist_selection, $this->taxonomy_handler );
+			$performer_result = $this->taxonomy_assigner->assignPerformers( $post_id, $performers, $performer_selection, $this->taxonomy_handler );
 			// The lineup was just written non-append, so core stored its billing
-			// order; a pre-selected artist appended after it carries order 0.
-			$incoming_artists = $this->taxonomy_assigner->orderedArtistIds( $post_id )['ids'];
-			if ( is_array( $artist_result ) && empty( $artist_result['success'] ) ) {
+			// order; a pre-selected performer appended after it carries order 0.
+			$incoming_performers = $this->taxonomy_assigner->orderedPerformerIds( $post_id )['ids'];
+			if ( is_array( $performer_result ) && empty( $performer_result['success'] ) ) {
 				do_action(
 					'datamachine_log',
 					'warning',
-					'Event upsert artist assignment failed',
+					'Event upsert performer assignment failed',
 					array(
 						'post_id' => $post_id,
-						'error'   => $artist_result['error'] ?? '',
+						'error'   => $performer_result['error'] ?? '',
 					)
 				);
 			}
@@ -847,12 +855,12 @@ class EventUpsert extends UpsertHandler {
 			}
 
 			// Billing order: an existing ordered lineup keeps its order and new
-			// artists follow; a legacy (unordered) lineup is led by the incoming
+			// performers follow; a legacy (unordered) lineup is led by the incoming
 			// billing. Appended re-adds above otherwise land with term_order 0.
-			$order_groups = $prior_artists['ordered']
-				? array( $prior_artists['ids'], $incoming_artists )
-				: array( $incoming_artists, $prior_artists['ids'] );
-			$order_error  = $this->taxonomy_assigner->persistArtistOrder( $post_id, ...$order_groups );
+			$order_groups = $prior_performers['ordered']
+				? array( $prior_performers['ids'], $incoming_performers )
+				: array( $incoming_performers, $prior_performers['ids'] );
+			$order_error  = $this->taxonomy_assigner->persistPerformerOrder( $post_id, ...$order_groups );
 			if ( $order_error ) {
 				$lifecycle_result = $order_error;
 				return $this->lifecycleErrorResponse( $order_error, $title );

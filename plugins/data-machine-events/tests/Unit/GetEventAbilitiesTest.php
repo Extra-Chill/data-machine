@@ -12,6 +12,9 @@ use DataMachineEvents\Blocks\Calendar\Data\EventHydrator;
 use DataMachineEvents\Blocks\Calendar\Grouping\DateGrouper;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
+
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
 
 class GetEventAbilitiesTest extends \WP_UnitTestCase {
 
@@ -77,6 +80,7 @@ class GetEventAbilitiesTest extends \WP_UnitTestCase {
 		global $wp_taxonomies;
 		$previous = $wp_taxonomies['artist'] ?? null;
 		register_taxonomy( 'artist', Event_Post_Type::POST_TYPE, array( 'sort' => true ) );
+		MusicPerformerFilters::install();
 		$exclude = static function ( $excluded ) {
 			$excluded[] = 'artist';
 			return $excluded;

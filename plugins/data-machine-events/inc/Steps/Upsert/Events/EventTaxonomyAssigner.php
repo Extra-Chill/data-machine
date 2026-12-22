@@ -23,6 +23,7 @@ use DataMachineEvents\Core\VenueParameterProvider;
 use DataMachineEvents\Core\Promoter_Taxonomy;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Core\ArtistTermMatcher;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\VenueSourceAliases;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
 use DataMachineEvents\Core\TextNormalization;
@@ -40,126 +41,94 @@ defined( 'ABSPATH' ) || exit;
 class EventTaxonomyAssigner {
 
 	/**
-	 * Normalize artist identifiers before lookup or creation.
+	 * Normalize performer identifiers before lookup or creation.
 	 *
-	 * Billing suffixes are aliases only when the base artist already exists.
 	 * Explicit term IDs are preserved, including in festival lineups.
 	 *
-	 * A string is treated as a billed lineup and split with splitLineup().
-	 * Array elements are already individual artists and are not split.
+	 * A string is treated as a billing and split with splitPerformers().
+	 * Array elements are already individual performers and are not split.
 	 *
-	 * A name with no exact term that matches an existing artist by case,
-	 * entities, or parenthetical alias ("Prince Quail" vs "Claire Solomon
-	 * (Prince Quail)") resolves to that term's ID, so no duplicate is created
-	 * (see ArtistTermMatcher).
+	 * Each name passes through `data_machine_events_normalize_performer_name`
+	 * (verticals add aliasing there). A name with no exact term that matches
+	 * an existing performer term by case, entities, or parenthetical alias
+	 * ("Prince Quail" vs "Claire Solomon (Prince Quail)") resolves to that
+	 * term's ID, so no duplicate is created (see ArtistTermMatcher).
 	 *
-	 * @param string|array $artists Artist names or term IDs.
-	 * @return array Normalized artist identifiers.
+	 * @param string|array $performers Performer names or term IDs.
+	 * @return array Normalized performer identifiers.
 	 */
-	public function normalizeArtists( $artists ): array {
-		$artists = is_array( $artists ) ? $artists : $this->splitLineup( (string) $artists );
+	public function normalizePerformers( $performers ): array {
+		$performers = is_array( $performers ) ? $performers : $this->splitPerformers( (string) $performers );
+		$taxonomy   = EventPerformers::taxonomy();
 
 		return array_map(
-			function ( $artist ) {
-				if ( is_int( $artist ) ) {
-					return $artist;
+			static function ( $performer ) use ( $taxonomy ) {
+				if ( is_int( $performer ) ) {
+					return $performer;
 				}
 
-				$name = sanitize_text_field( TextNormalization::decode_entities( (string) $artist ) );
-				$base = trim( preg_replace( '/\s+(?:&|and)\s+(?:friends|(?:his|her|the)\s+band)\s*$/iu', '', $name ) );
-				if ( '' !== $base && $base !== $name ) {
-					$term = get_term_by( 'name', $base, 'artist' );
-					if ( $term ) {
-						return $term->name;
-					}
-				}
+				$name = sanitize_text_field( TextNormalization::decode_entities( (string) $performer ) );
+				$name = sanitize_text_field( EventPerformers::normalizeName( $name, $taxonomy ) );
 
 				$variant_id = ArtistTermMatcher::findVariantTermId( $name );
 				return $variant_id > 0 ? $variant_id : $name;
 			},
-			$artists
+			$performers
 		);
 	}
 
 	/**
-	 * Split a billed lineup string into individual artist names.
+	 * Split a billing string into individual performer names.
 	 *
-	 * Splits on the separators real lineups use: `,`, `|`, ` / `, ` w/ `,
-	 * `feat.` / `ft.` / `featuring`, and ` + ` (except `+ The ...`, as in
-	 * "Florence + The Machine"). `&` and `and` never split, so names such as
-	 * "Fitz and the Tantrums" or "Richy Mitch & The Coal Miners" stay whole.
-	 * Parts are trimmed, empties dropped, and duplicates removed
-	 * case-insensitively in billing order.
+	 * Delegates to EventPerformers::split(): `,` and `|` by default, plus any
+	 * vertical separators added via `data_machine_events_split_performers`.
 	 *
-	 * @param string $lineup Lineup string, e.g. "A | B, C".
-	 * @return string[] Artist names.
+	 * @param string $billing Billing string, e.g. "A | B, C".
+	 * @return string[] Performer names.
 	 */
-	public function splitLineup( string $lineup ): array {
-		$lineup = TextNormalization::decode_entities( $lineup );
-		$parts  = preg_split(
-			'~\s*[,|]\s*|\s+/\s+|\s+w/\s*|(?:\s+|\s*\()(?:feat\.?|ft\.|featuring)\s+|\s+\+\s+(?!the\b)~iu',
-			$lineup
-		);
-
-		$names = array();
-		foreach ( false === $parts ? array( $lineup ) : $parts as $part ) {
-			$part = trim( $part );
-			// A trailing ")" left over from "(feat. X)" is not part of the name.
-			if ( str_ends_with( $part, ')' ) && ! str_contains( $part, '(' ) ) {
-				$part = rtrim( $part, ') ' );
-			}
-			if ( '' === $part ) {
-				continue;
-			}
-			$key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $part ) : strtolower( $part );
-			if ( ! isset( $names[ $key ] ) ) {
-				$names[ $key ] = $part;
-			}
-		}
-
-		return array_values( $names );
+	public function splitPerformers( string $billing ): array {
+		return EventPerformers::split( $billing );
 	}
 
 	/**
-	 * Assign every lineup artist to an event, merged with any pre-selection.
+	 * Assign every billed performer to an event, merged with any pre-selection.
 	 *
-	 * The payload lineup is assigned whatever the flow's artist selection is,
-	 * including unset or `skip`: a billed performer is always an artist of
-	 * the event. A pre-selected term (ID, name, or slug) is added on top.
-	 * Terms are resolved by ID, name, then slug before any is created.
-	 * Without lineup or pre-selection the existing terms are left untouched.
+	 * The payload performers are assigned whatever the flow's performer
+	 * selection is, including unset or `skip`: a billed performer is always a
+	 * performer of the event. A pre-selected term (ID, name, or slug) is added
+	 * on top. Terms are resolved by ID, name, then slug before any is created.
+	 * Without performers or pre-selection the existing terms are left untouched.
+	 * Nothing is assigned when no performer taxonomy resolves.
 	 *
 	 * @param int             $post_id          Event post ID.
-	 * @param array           $artists          Normalized artist names or term IDs.
-	 * @param mixed           $selection        Flow `taxonomy_artist_selection` value.
+	 * @param array           $performers       Normalized performer names or term IDs.
+	 * @param mixed           $selection        Flow `taxonomy_{performer_taxonomy}_selection` value.
 	 * @param TaxonomyHandler $taxonomy_handler Core taxonomy handler.
 	 * @return array|null Assignment result, or null when nothing was assigned.
 	 */
-	public function assignArtists( int $post_id, array $artists, $selection, TaxonomyHandler $taxonomy_handler ): ?array {
+	public function assignPerformers( int $post_id, array $performers, $selection, TaxonomyHandler $taxonomy_handler ): ?array {
+		$taxonomy  = EventPerformers::taxonomy();
 		$post_type = get_post_type( $post_id );
-		if ( ! taxonomy_exists( 'artist' ) || ! $post_type || ! is_object_in_taxonomy( $post_type, 'artist' ) ) {
+		if ( '' === $taxonomy || ! $post_type || ! is_object_in_taxonomy( $post_type, $taxonomy ) ) {
 			return null;
 		}
 
-		$artists = array_values( array_filter( $artists, static fn( $artist ) => is_int( $artist ) || '' !== trim( (string) $artist ) ) );
-		$result  = null;
-		if ( ! empty( $artists ) ) {
-			$result = $taxonomy_handler->assignTaxonomy( $post_id, 'artist', $artists );
+		$performers = array_values( array_filter( $performers, static fn( $performer ) => is_int( $performer ) || '' !== trim( (string) $performer ) ) );
+		$result     = null;
+		if ( ! empty( $performers ) ) {
+			$result = $taxonomy_handler->assignTaxonomy( $post_id, $taxonomy, $performers );
 		}
 
 		if ( ! SelectionMode::isPreSelected( $selection ) ) {
 			return $result;
 		}
 
-		$term = is_numeric( $selection ) ? get_term( (int) $selection, 'artist' ) : get_term_by( 'name', (string) $selection, 'artist' );
-		if ( ! $term instanceof \WP_Term && ! is_numeric( $selection ) ) {
-			$term = get_term_by( 'slug', (string) $selection, 'artist' );
-		}
+		$term = $this->resolvePerformerSelectionTerm( $selection, $taxonomy );
 		if ( ! $term instanceof \WP_Term ) {
 			return $result;
 		}
 
-		$set = wp_set_object_terms( $post_id, array( (int) $term->term_id ), 'artist', null !== $result );
+		$set = wp_set_object_terms( $post_id, array( (int) $term->term_id ), $taxonomy, null !== $result );
 		if ( is_wp_error( $set ) ) {
 			return array(
 				'success' => false,
@@ -169,33 +138,58 @@ class EventTaxonomyAssigner {
 
 		return $result ?? array(
 			'success'  => true,
-			'taxonomy' => 'artist',
+			'taxonomy' => $taxonomy,
 			'terms'    => array( $term->name ),
 		);
 	}
 
 	/**
-	 * Merge a source-provided lineup into normalized artists.
+	 * Resolve a pre-selected performer term by ID, name, then slug.
 	 *
-	 * Order is preserved (existing artists first), duplicates are dropped
+	 * @param mixed  $selection Selection value.
+	 * @param string $taxonomy  Performer taxonomy slug.
+	 * @return \WP_Term|null
+	 */
+	private function resolvePerformerSelectionTerm( $selection, string $taxonomy ): ?\WP_Term {
+		if ( '' === $taxonomy || ! is_scalar( $selection ) ) {
+			return null;
+		}
+
+		if ( is_numeric( $selection ) ) {
+			$term = get_term( (int) $selection, $taxonomy );
+			return $term instanceof \WP_Term ? $term : null;
+		}
+
+		$term = get_term_by( 'name', (string) $selection, $taxonomy );
+		if ( ! $term instanceof \WP_Term ) {
+			$term = get_term_by( 'slug', (string) $selection, $taxonomy );
+		}
+
+		return $term instanceof \WP_Term ? $term : null;
+	}
+
+	/**
+	 * Merge a source-provided lineup into normalized performers.
+	 *
+	 * Order is preserved (existing performers first), duplicates are dropped
 	 * case-insensitively, and term IDs pass through untouched.
 	 *
-	 * @param array $artists Normalized artist identifiers.
-	 * @param mixed $lineup  Source lineup (array of names); anything else is ignored.
-	 * @return array Merged artist identifiers.
+	 * @param array $performers Normalized performer identifiers.
+	 * @param mixed $lineup     Source lineup (array of names); anything else is ignored.
+	 * @return array Merged performer identifiers.
 	 */
-	public function mergeLineup( array $artists, $lineup ): array {
+	public function mergeLineup( array $performers, $lineup ): array {
 		if ( ! is_array( $lineup ) || empty( $lineup ) ) {
-			return $artists;
+			return $performers;
 		}
 
 		$merged = array();
-		foreach ( array_merge( $artists, $this->normalizeArtists( array_values( $lineup ) ) ) as $artist ) {
-			if ( is_int( $artist ) ) {
-				$merged[ 'id:' . $artist ] = $artist;
+		foreach ( array_merge( $performers, $this->normalizePerformers( array_values( $lineup ) ) ) as $performer ) {
+			if ( is_int( $performer ) ) {
+				$merged[ 'id:' . $performer ] = $performer;
 				continue;
 			}
-			$name = trim( (string) $artist );
+			$name = trim( (string) $performer );
 			if ( '' === $name ) {
 				continue;
 			}
@@ -301,7 +295,7 @@ class EventTaxonomyAssigner {
 	 * @param EngineData $engine         Engine data helper.
 	 * @param array      $handler_config Handler configuration.
 	 * @param int        $post_id        Event post ID for log context.
-	 * @param bool       $log            Whether to log the artist-name collision.
+	 * @param bool       $log            Whether to log the performer-name collision.
 	 * @return array{action:string, name:string, metadata:array} `resolve`, `clear`, or `skip`.
 	 */
 	public function venueLookup( array $parameters, EngineData $engine, array $handler_config = array(), int $post_id = 0, bool $log = true ): array {
@@ -322,16 +316,16 @@ class EventTaxonomyAssigner {
 			);
 		}
 
-		if ( $this->isVenueNameMatchingArtist( $venue_name, $handler_config ) ) {
+		if ( $this->isVenueNameMatchingPerformer( $venue_name, $handler_config ) ) {
 			if ( $log ) {
 				do_action(
 					'datamachine_log',
 					'warning',
-					'Venue candidate matches pre-selected artist name; leaving venue unassigned',
+					'Venue candidate matches pre-selected performer name; leaving venue unassigned',
 					array(
-						'post_id'     => $post_id,
-						'venue_name'  => $venue_name,
-						'artist_name' => $this->getPreSelectedArtistName( $handler_config ),
+						'post_id'        => $post_id,
+						'venue_name'     => $venue_name,
+						'performer_name' => $this->getPreSelectedPerformerName( $handler_config ),
 					)
 				);
 			}
@@ -522,15 +516,15 @@ class EventTaxonomyAssigner {
 			return null;
 		}
 
-		if ( $this->isVenueNameMatchingArtist( $venue_name, $handler_config ) ) {
+		if ( $this->isVenueNameMatchingPerformer( $venue_name, $handler_config ) ) {
 			do_action(
 				'datamachine_log',
 				'warning',
-				'Venue candidate matches pre-selected artist name; leaving venue unassigned',
+				'Venue candidate matches pre-selected performer name; leaving venue unassigned',
 				array(
-					'post_id'     => $post_id,
-					'venue_name'  => $venue_name,
-					'artist_name' => $this->getPreSelectedArtistName( $handler_config ),
+					'post_id'        => $post_id,
+					'venue_name'     => $venue_name,
+					'performer_name' => $this->getPreSelectedPerformerName( $handler_config ),
 				)
 			);
 			return null;
@@ -983,65 +977,55 @@ class EventTaxonomyAssigner {
 	}
 
 	/**
-	 * Resolve the pre-selected artist term name from handler config, if any.
+	 * Resolve the pre-selected performer term name from handler config, if any.
 	 *
-	 * Only returns a name when `taxonomy_artist_selection` is a pre-selected
-	 * value (numeric term ID, term name, or slug). AI_DECIDES or SKIP modes
+	 * Reads `taxonomy_{performer_taxonomy}_selection` (for example the stored
+	 * `taxonomy_artist_selection` when the performer taxonomy is `artist`).
+	 * Only returns a name for a pre-selected value (numeric term ID, term
+	 * name, or slug). AI_DECIDES or SKIP modes, or no performer taxonomy,
 	 * return null so the guardrail does not apply.
 	 *
 	 * @param array $handler_config Handler configuration with taxonomy selections.
-	 * @return string|null Artist term name, or null if not pre-selected / not found.
+	 * @return string|null Performer term name, or null if not pre-selected / not found.
 	 */
-	private function getPreSelectedArtistName( array $handler_config ): ?string {
-		$selection = $handler_config['taxonomy_artist_selection'] ?? 'skip';
+	private function getPreSelectedPerformerName( array $handler_config ): ?string {
+		$selection = EventPerformers::selection( $handler_config );
 
 		if ( ! SelectionMode::isPreSelected( $selection ) ) {
 			return null;
 		}
 
-		$term = null;
-		if ( is_numeric( $selection ) ) {
-			$term = get_term( (int) $selection, 'artist' );
-		} else {
-			$term = get_term_by( 'name', $selection, 'artist' );
-			if ( ! $term ) {
-				$term = get_term_by( 'slug', $selection, 'artist' );
-			}
-		}
+		$term = $this->resolvePerformerSelectionTerm( $selection, EventPerformers::taxonomy() );
 
-		if ( ! $term || is_wp_error( $term ) ) {
-			return null;
-		}
-
-		return $term->name;
+		return $term ? $term->name : null;
 	}
 
 	/**
-	 * Check whether a venue candidate matches the pre-selected artist name.
+	 * Check whether a venue candidate matches the pre-selected performer name.
 	 *
 	 * Uses the same normalization as the venue matcher so variants like
-	 * "The X" / "X" or punctuation differences are caught. When the artist
-	 * is not pre-selected, this always returns false.
+	 * "The X" / "X" or punctuation differences are caught. When no performer
+	 * is pre-selected, this always returns false.
 	 *
 	 * @param string $venue_name Venue candidate name.
 	 * @param array  $handler_config Handler configuration with taxonomy selections.
-	 * @return bool True when the venue candidate matches the pre-selected artist.
+	 * @return bool True when the venue candidate matches the pre-selected performer.
 	 */
-	private function isVenueNameMatchingArtist( string $venue_name, array $handler_config ): bool {
-		$artist_name = $this->getPreSelectedArtistName( $handler_config );
+	private function isVenueNameMatchingPerformer( string $venue_name, array $handler_config ): bool {
+		$performer_name = $this->getPreSelectedPerformerName( $handler_config );
 
-		if ( empty( $artist_name ) || empty( $venue_name ) ) {
+		if ( empty( $performer_name ) || empty( $venue_name ) ) {
 			return false;
 		}
 
-		$normalized_venue  = Venue_Taxonomy::normalize_venue_name_for_matching( $venue_name );
-		$normalized_artist = Venue_Taxonomy::normalize_venue_name_for_matching( $artist_name );
+		$normalized_venue     = Venue_Taxonomy::normalize_venue_name_for_matching( $venue_name );
+		$normalized_performer = Venue_Taxonomy::normalize_venue_name_for_matching( $performer_name );
 
-		if ( empty( $normalized_venue ) || empty( $normalized_artist ) ) {
+		if ( empty( $normalized_venue ) || empty( $normalized_performer ) ) {
 			return false;
 		}
 
-		return $normalized_venue === $normalized_artist;
+		return $normalized_venue === $normalized_performer;
 	}
 
 	private function getPromoterSelection( array $handler_config ): string {
@@ -1131,19 +1115,20 @@ class EventTaxonomyAssigner {
 	}
 
 	/**
-	 * Artist term IDs in stored billing order.
+	 * Performer term IDs in stored billing order.
 	 *
-	 * When `artist` is registered with core `'sort' => true`, non-append
+	 * When the performer taxonomy is registered with core `'sort' => true`, non-append
 	 * wp_set_object_terms() persists term_relationships.term_order. Ordered
 	 * terms lead; terms without an order (0: appended or legacy) follow.
 	 *
 	 * @param int $post_id Event post ID.
 	 * @return array{ids: int[], ordered: bool} Term IDs, and whether any stored order exists.
 	 */
-	public function orderedArtistIds( int $post_id ): array {
+	public function orderedPerformerIds( int $post_id ): array {
 		global $wpdb;
 
-		if ( ! taxonomy_exists( 'artist' ) ) {
+		$taxonomy = EventPerformers::taxonomy();
+		if ( '' === $taxonomy ) {
 			return array(
 				'ids'     => array(),
 				'ordered' => false,
@@ -1154,7 +1139,7 @@ class EventTaxonomyAssigner {
 			$wpdb->prepare(
 				"SELECT tt.term_id, tr.term_order FROM {$wpdb->term_relationships} tr INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tr.object_id = %d AND tt.taxonomy = %s",
 				$post_id,
-				'artist'
+				$taxonomy
 			)
 		);
 
@@ -1189,23 +1174,25 @@ class EventTaxonomyAssigner {
 	}
 
 	/**
-	 * Persist artist billing order with one non-append set.
+	 * Persist performer billing order with one non-append set.
 	 *
-	 * Groups are concatenated in priority order and de-duplicated; any artist
-	 * still attached but not listed is kept at the end, so no artist is ever
-	 * removed. A no-op unless `artist` is sort-enabled.
+	 * Groups are concatenated in priority order and de-duplicated; any
+	 * performer still attached but not listed is kept at the end, so no
+	 * performer is ever removed. A no-op unless the performer taxonomy is
+	 * sort-enabled.
 	 *
 	 * @param int   $post_id Event post ID.
 	 * @param int[] ...$groups Term ID lists in priority order.
 	 * @return \WP_Error|null Error from core, or null.
 	 */
-	public function persistArtistOrder( int $post_id, array ...$groups ): ?\WP_Error {
-		$taxonomy = get_taxonomy( 'artist' );
+	public function persistPerformerOrder( int $post_id, array ...$groups ): ?\WP_Error {
+		$taxonomy_slug = EventPerformers::taxonomy();
+		$taxonomy      = '' === $taxonomy_slug ? null : get_taxonomy( $taxonomy_slug );
 		if ( ! $taxonomy || empty( $taxonomy->sort ) ) {
 			return null;
 		}
 
-		$groups[] = $this->orderedArtistIds( $post_id )['ids'];
+		$groups[] = $this->orderedPerformerIds( $post_id )['ids'];
 		$ordered  = array();
 		foreach ( $groups as $group ) {
 			foreach ( $group as $term_id ) {
@@ -1219,7 +1206,7 @@ class EventTaxonomyAssigner {
 			return null;
 		}
 
-		$result = wp_set_object_terms( $post_id, $ordered, 'artist', false );
+		$result = wp_set_object_terms( $post_id, $ordered, $taxonomy_slug, false );
 		return is_wp_error( $result ) ? $result : null;
 	}
 }

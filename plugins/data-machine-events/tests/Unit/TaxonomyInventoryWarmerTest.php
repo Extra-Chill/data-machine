@@ -7,6 +7,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use DataMachineEvents\Abilities\UpcomingCountAbilities;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Core\EventDatesTable;
@@ -15,12 +16,15 @@ use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Tasks\TaxonomyInventoryWarmer;
 use WP_UnitTestCase;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class TaxonomyInventoryWarmerTest extends WP_UnitTestCase {
 
 	private TaxonomyInventoryWarmer $warmer;
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
 		TaxonomyInventoryWarmer::flushPending( static fn() => 1 );
 		$this->registerEventObjects();
 		if ( ! EventDatesTable::table_exists() ) {
@@ -48,6 +52,15 @@ class TaxonomyInventoryWarmerTest extends WP_UnitTestCase {
 			$shapes
 		);
 		$this->assertCount( 5, array_unique( $keys ) );
+	}
+
+	public function test_inventory_shapes_omit_performer_taxonomy_without_filter(): void {
+		remove_all_filters( 'data_machine_events_performer_taxonomy' );
+
+		$this->assertSame(
+			array( 'location', 'location', 'venue', 'festival' ),
+			array_column( UpcomingCountAbilities::inventoryCacheShapes(), 'taxonomy' )
+		);
 	}
 
 	public function test_repeated_invalidations_coalesce_to_latest_generation_for_site(): void {

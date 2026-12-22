@@ -138,7 +138,7 @@ class EventSearchTerms {
 			return array();
 		}
 
-		$taxonomies = array_values( array_intersect( array( 'artist', 'venue' ), self::taxonomies() ) );
+		$taxonomies = array_values( array_intersect( array_filter( array( EventPerformers::taxonomy(), 'venue' ) ), self::taxonomies() ) );
 		$terms      = empty( $taxonomies ) ? array() : get_terms(
 			array(
 				'taxonomy'   => $taxonomies,

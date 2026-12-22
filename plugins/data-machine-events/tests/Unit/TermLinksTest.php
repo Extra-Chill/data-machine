@@ -7,6 +7,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use DataMachineEvents\Abilities\FilterAbilities;
 use DataMachineEvents\Abilities\VenueAbilities;
 use DataMachineEvents\Core\EventDatesTable;
@@ -14,14 +15,18 @@ use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\TermLinks;
 use WP_UnitTestCase;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class TermLinksTest extends WP_UnitTestCase {
 	private int $term_id;
 
 	public function set_up(): void {
 		parent::set_up();
+		MusicPerformerFilters::install();
 		if ( ! taxonomy_exists( 'artist' ) ) {
 			register_taxonomy( 'artist', Event_Post_Type::POST_TYPE );
 		}
+		register_taxonomy_for_object_type( 'artist', Event_Post_Type::POST_TYPE );
 		$this->term_id = self::factory()->term->create( array( 'taxonomy' => 'artist' ) );
 	}
 

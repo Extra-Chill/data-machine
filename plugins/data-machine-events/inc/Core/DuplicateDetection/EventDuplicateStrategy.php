@@ -272,8 +272,9 @@ class EventDuplicateStrategy {
 
 				$other_title = self::normalizePerformerText( $candidate->post_title );
 				if ( ! self::titleMentionsPerformer( $other_title, $performers ) ) {
-					$artists = wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) );
-					if ( is_wp_error( $artists ) || ! self::titleMentionsPerformer( $incoming_title, $artists ) ) {
+					$performer_taxonomy = \DataMachineEvents\Core\EventPerformers::taxonomy();
+					$performer_names    = '' === $performer_taxonomy ? array() : wp_get_post_terms( $post_id, $performer_taxonomy, array( 'fields' => 'names' ) );
+					if ( is_wp_error( $performer_names ) || ! self::titleMentionsPerformer( $incoming_title, $performer_names ) ) {
 						continue;
 					}
 				}

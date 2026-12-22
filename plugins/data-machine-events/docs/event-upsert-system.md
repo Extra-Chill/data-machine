@@ -22,7 +22,10 @@ Compares existing and incoming event data to determine if updates are needed.
 
 ### Taxonomy Management
 
-Handles venue and promoter taxonomy assignment with custom handlers.
+Handles venue and promoter taxonomy assignment with custom handlers. Billed
+performers are assigned to the taxonomy returned by
+`data_machine_events_performer_taxonomy` (none by default); see
+[Performer filters](integration-api.md#performer-filters).
 
 ### Engine Data Integration
 

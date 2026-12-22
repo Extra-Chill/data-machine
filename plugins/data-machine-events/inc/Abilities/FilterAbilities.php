@@ -20,6 +20,7 @@ use DataMachineEvents\Blocks\Calendar\Geo_Query;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Query\ScopeResolver;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\TermLinks;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -764,7 +765,7 @@ class FilterAbilities {
 	}
 
 	private static function withTermLinks( \WP_Term $term, array $term_data ): array {
-		if ( in_array( $term->taxonomy, array( 'artist', 'venue' ), true ) ) {
+		if ( 'venue' === $term->taxonomy || EventPerformers::isTaxonomy( $term->taxonomy ) ) {
 			$term_data['instagram'] = \DataMachineEvents\Core\InstagramHandle::read( (int) $term->term_id, $term->taxonomy );
 			$term_data['links']     = (object) TermLinks::readForTerm( (int) $term->term_id, $term->taxonomy );
 		}
