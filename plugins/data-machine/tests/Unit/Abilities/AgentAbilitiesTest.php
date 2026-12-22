@@ -42,6 +42,18 @@ class AgentAbilitiesTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( 0, $result['agent_id'] );
 	}
 
+	public function test_a_second_agent_leaves_the_first_active(): void {
+		AgentAbilities::createAgent( array( 'agent_slug' => 'first-bot' ) );
+		$this->assertSame( 'first-bot', AgentAbilities::getActiveAgent( array() )['agent_slug'] );
+
+		AgentAbilities::createAgent( array( 'agent_slug' => 'second-bot' ) );
+		$this->assertSame( 'first-bot', AgentAbilities::getActiveAgent( array() )['agent_slug'] );
+
+		AgentAbilities::setActiveAgent( array( 'agent' => 'second-bot' ) );
+		AgentAbilities::createAgent( array( 'agent_slug' => 'third-bot' ) );
+		$this->assertSame( 'second-bot', AgentAbilities::getActiveAgent( array() )['agent_slug'] );
+	}
+
 	public function test_createAgent_requires_slug(): void {
 		$result = AgentAbilities::createAgent(
 			array(
