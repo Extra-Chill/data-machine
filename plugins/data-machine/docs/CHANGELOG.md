@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.262.0] - 2026-12-22
+
+### Added
+- let people choose whether they can chat with an agent
+
 ## [0.261.0] - 2026-12-22
 
 ### Added
