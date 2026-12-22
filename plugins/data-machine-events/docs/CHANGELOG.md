@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.18] - 2026-12-22
+
+### Fixed
+- use renamed performer helpers in item show matching
+
 ## [0.114.17] - 2026-12-22
 
 ### Changed
