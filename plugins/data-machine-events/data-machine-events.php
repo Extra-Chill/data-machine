@@ -200,6 +200,7 @@ class DATAMACHINE_Events {
 		if ( class_exists( '\DataMachine\Engine\AI\System\Tasks\SystemTask' ) ) {
 			\DataMachineEvents\Tasks\CalendarGenerationPublisher::init();
 			\DataMachineEvents\Tasks\TaxonomyInventoryWarmer::init();
+			\DataMachineEvents\Tasks\EventLineupCheckTask::init();
 		}
 	}
 
@@ -313,6 +314,7 @@ class DATAMACHINE_Events {
 			\DataMachineEvents\Abilities\MergedBillDetectAbilities::class,
 			\DataMachineEvents\Abilities\MergeEventPostsAbilities::class,
 			\DataMachineEvents\Abilities\MergedBillDecideAbilities::class,
+			\DataMachineEvents\Abilities\LineupReviewAbilities::class,
 		);
 
 		foreach ( $ability_classes as $ability_class ) {

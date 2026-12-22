@@ -47,6 +47,9 @@ class FestivalLineupRepair {
 	 */
 	public const SHARED_STRAY_MIN_EVENTS = 3;
 
+	/** Most repairs kept per event; the oldest are dropped first. */
+	private const MAX_RECORDS = 20;
+
 	/** Most events read per lookup of the shared-stray rule. */
 	private const SHARED_STRAY_SCAN_LIMIT = 50;
 
@@ -75,9 +78,10 @@ class FestivalLineupRepair {
 	 *
 	 * @param int[] $event_ids     Event post IDs.
 	 * @param bool  $shared_strays Also apply the shared-stray rule.
+	 * @param int[] $artist_ids    Classify only these artists (empty for all).
 	 * @return array<int, array{event_id:int, title:string, artist_id:int, artist:string, action:string, reason:string, evidence_event:int}>
 	 */
-	public function find( array $event_ids, bool $shared_strays = false ): array {
+	public function find( array $event_ids, bool $shared_strays = false, array $artist_ids = array() ): array {
 		$rows = array();
 		foreach ( array_unique( array_map( 'intval', $event_ids ) ) as $event_id ) {
 			$skip = $this->skip_reason( $event_id );
@@ -85,7 +89,7 @@ class FestivalLineupRepair {
 				$rows[] = $this->row( $event_id, 0, self::ACTION_SKIP, $skip );
 				continue;
 			}
-			array_push( $rows, ...$this->classify( $event_id, $shared_strays ) );
+			array_push( $rows, ...$this->classify( $event_id, $shared_strays, $artist_ids ) );
 		}
 		return $rows;
 	}
@@ -103,11 +107,7 @@ class FestivalLineupRepair {
 			'removed' => 0,
 			'failed'  => array(),
 		);
-		$taxonomy = EventPerformers::taxonomy();
 		$removals = array();
-
-		// The lists are about to change; a later find() must read them again.
-		$this->headliners = array();
 		foreach ( $result['rows'] as $row ) {
 			if ( self::ACTION_REMOVE === $row['action'] ) {
 				$removals[ $row['event_id'] ][] = $row['artist_id'];
@@ -115,38 +115,87 @@ class FestivalLineupRepair {
 		}
 
 		foreach ( $removals as $event_id => $artist_ids ) {
-			$previous = $this->assigner->orderedPerformerIds( $event_id )['ids'];
-			$after    = array_values( array_diff( $previous, $artist_ids ) );
-			$records  = $this->records( $event_id );
-			$entry    = array(
-				'taxonomy'   => $taxonomy,
-				'previous'   => $previous,
-				'after'      => $after,
-				'applied_at' => gmdate( 'c' ),
-			);
-			// No removal without a stored way back.
-			if ( ! $after || ! update_post_meta( $event_id, self::RECORD_META_KEY, array_merge( $records, array( $entry ) ) ) ) {
+			if ( $this->remove_artists( $event_id, $artist_ids ) ) {
+				$result['removed'] += count( $artist_ids );
+			} else {
 				$result['failed'][] = $event_id;
-				continue;
 			}
-			// Removing rows leaves term_order of the others, and so their order, as it was.
-			$removed = wp_remove_object_terms( $event_id, $artist_ids, $taxonomy );
-			if ( true !== $removed || $this->assigner->orderedPerformerIds( $event_id )['ids'] !== $after ) {
-				$this->set_performers( $event_id, $previous, $taxonomy );
-				$this->save_records( $event_id, $records );
-				$result['failed'][] = $event_id;
-				continue;
-			}
-			$result['removed'] += count( $artist_ids );
 		}
 		return $result;
+	}
+
+	/**
+	 * Remove artists from an event, recording the old order for restore().
+	 *
+	 * Refuses a human-owned event and never removes the last artist.
+	 *
+	 * @param int   $event_id   Event post ID.
+	 * @param int[] $artist_ids Artist term IDs.
+	 * @return bool Whether exactly these artists were removed.
+	 */
+	public function remove_artists( int $event_id, array $artist_ids ): bool {
+		$taxonomy = EventPerformers::taxonomy();
+		$previous = $this->assigner->orderedPerformerIds( $event_id )['ids'];
+		$after    = array_values( array_diff( $previous, $artist_ids ) );
+		if ( '' === $taxonomy || ! $after || $after === $previous || EventOwnership::isHumanOwned( $event_id ) ) {
+			return false;
+		}
+		// The list is about to change; a later find() must read it again.
+		$this->headliners = array();
+
+		$records = $this->records( $event_id );
+		$entry   = array(
+			'taxonomy'   => $taxonomy,
+			'previous'   => $previous,
+			'after'      => $after,
+			'applied_at' => gmdate( 'c' ),
+		);
+		// No removal without a stored way back.
+		if ( ! update_post_meta( $event_id, self::RECORD_META_KEY, array_slice( array_merge( $records, array( $entry ) ), -self::MAX_RECORDS ) ) ) {
+			return false;
+		}
+		// Removing rows leaves term_order of the others, and so their order, as it was.
+		$removed = wp_remove_object_terms( $event_id, $artist_ids, $taxonomy );
+		if ( true !== $removed || $this->assigner->orderedPerformerIds( $event_id )['ids'] !== $after ) {
+			$this->set_performers( $event_id, $previous, $taxonomy );
+			$this->save_records( $event_id, $records );
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * The given artists that are on the event but not named by it.
+	 *
+	 * @param int   $event_id   Event post ID.
+	 * @param int[] $artist_ids Artist term IDs.
+	 * @return int[]
+	 */
+	public function unnamed_artists( int $event_id, array $artist_ids ): array {
+		return array_values(
+			array_filter(
+				array_intersect( $this->assigner->orderedPerformerIds( $event_id )['ids'], $artist_ids ),
+				fn( int $artist_id ): bool => ! $this->names_own_artist( $event_id, $this->artist_name( $artist_id ) )
+			)
+		);
+	}
+
+	/**
+	 * Whether a source's lineup text names an artist. Loose, like the event's own text.
+	 *
+	 * @param string $lineup    Lineup text.
+	 * @param int    $artist_id Artist term ID.
+	 */
+	public function lineup_names_artist( string $lineup, int $artist_id ): bool {
+		return $this->contains( $this->normalize( $lineup ), $this->short_name( $this->artist_name( $artist_id ) ) );
 	}
 
 	/**
 	 * Put back the exact artist list from before the latest applied repair.
 	 *
 	 * An event whose artists changed since the repair is left alone unless
-	 * forced, because restoring would drop that later change.
+	 * forced, because restoring would drop that later change. The daily check
+	 * does not remove a restored artist again.
 	 *
 	 * @param int[] $event_ids Event post IDs.
 	 * @param bool  $force     Restore even when the artists changed since.
@@ -177,6 +226,7 @@ class FestivalLineupRepair {
 				continue;
 			}
 			$this->save_records( $event_id, $records );
+			EventLineupGrowth::forget( $event_id, array_diff( $entry['previous'], $entry['after'] ) );
 			$results[ $event_id ] = 'restored';
 		}
 		return $results;
@@ -187,7 +237,7 @@ class FestivalLineupRepair {
 	 *
 	 * @param int $event_id Event post ID.
 	 */
-	private function skip_reason( int $event_id ): string {
+	public function skip_reason( int $event_id ): string {
 		$post = get_post( $event_id );
 		if ( ! $post || Event_Post_Type::POST_TYPE !== $post->post_type || 'trash' === $post->post_status ) {
 			return 'not_an_event';
@@ -232,14 +282,16 @@ class FestivalLineupRepair {
 	/**
 	 * Classify the artists of one event in billing order.
 	 *
-	 * @param int  $event_id      Event post ID.
-	 * @param bool $shared_strays Also apply the shared-stray rule.
+	 * @param int   $event_id      Event post ID.
+	 * @param bool  $shared_strays Also apply the shared-stray rule.
+	 * @param int[] $only          Classify only these artists (empty for all).
 	 * @return array<int, array{event_id:int, title:string, artist_id:int, artist:string, action:string, reason:string, evidence_event:int}>
 	 */
-	private function classify( int $event_id, bool $shared_strays ): array {
-		$rows   = array();
-		$remove = 0;
-		foreach ( $this->assigner->orderedPerformerIds( $event_id )['ids'] as $artist_id ) {
+	private function classify( int $event_id, bool $shared_strays, array $only ): array {
+		$rows    = array();
+		$remove  = 0;
+		$artists = $this->assigner->orderedPerformerIds( $event_id )['ids'];
+		foreach ( $only ? array_intersect( $artists, $only ) : $artists as $artist_id ) {
 			$name = $this->artist_name( $artist_id );
 			if ( $this->names_own_artist( $event_id, $name ) ) {
 				$rows[] = $this->row( $event_id, $artist_id, self::ACTION_KEEP, 'named_here' );
@@ -265,7 +317,7 @@ class FestivalLineupRepair {
 		}
 
 		// Never empty the lineup: leaked artists were appended, so keep the first.
-		if ( $remove > 0 && count( $rows ) === $remove ) {
+		if ( isset( $rows[0] ) && $remove > 0 && count( $artists ) === $remove ) {
 			$rows[0]['action'] = self::ACTION_UNCLEAR;
 			$rows[0]['reason'] = 'last_artist';
 		}

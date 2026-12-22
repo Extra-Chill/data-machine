@@ -349,6 +349,30 @@ class EventDatesTable {
 	}
 
 	/**
+	 * Start dates of the published events among the given posts.
+	 *
+	 * @param int[] $post_ids Post IDs.
+	 * @return array<int, string> Start datetimes by post ID; posts without a published date are left out.
+	 */
+	public static function published_starts( array $post_ids ): array {
+		global $wpdb;
+		$starts = array();
+		foreach ( array_chunk( array_values( array_map( 'intval', $post_ids ) ), 500 ) as $chunk ) {
+			$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+			$rows         = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk read of the event dates table.
+				$wpdb->prepare(
+					"SELECT post_id, start_datetime FROM %i WHERE post_status = 'publish' AND post_id IN ($placeholders)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholders only.
+					array_merge( array( self::table_name() ), $chunk )
+				)
+			);
+			foreach ( $rows as $row ) {
+				$starts[ (int) $row->post_id ] = (string) $row->start_datetime;
+			}
+		}
+		return $starts;
+	}
+
+	/**
 	 * Get event dates for a single post.
 	 *
 	 * @param int $post_id Post ID.
