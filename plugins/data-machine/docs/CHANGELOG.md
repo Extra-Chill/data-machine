@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.259.0] - 2026-12-22
+
+### Added
+- list injectable files for an agent named by slug
+
 ## [0.258.3] - 2026-12-22
 
 ### Fixed
