@@ -233,26 +233,35 @@ CREATE TABLE wp_datamachine_agents (
     agent_slug VARCHAR(200) NOT NULL,
     agent_name VARCHAR(200) NOT NULL,
     owner_id BIGINT(20) UNSIGNED NOT NULL,
+    instance_key LONGTEXT NOT NULL,
+    instance_key_hash CHAR(64) NOT NULL,
+    provisioning_token CHAR(64) NOT NULL DEFAULT '',
+    provisioning_started_at DATETIME NULL DEFAULT NULL,
+    provisioned_at DATETIME NULL DEFAULT CURRENT_TIMESTAMP,
+    site_scope BIGINT(20) UNSIGNED NULL DEFAULT NULL,
     agent_config LONGTEXT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (agent_id),
-    UNIQUE KEY agent_slug (agent_slug),
+    UNIQUE KEY agent_identity_scope_hash (agent_slug, owner_id, instance_key_hash),
     KEY owner_id (owner_id),
-    KEY status (status)
+    KEY site_scope (site_scope)
 );
 ```
 
 **Fields**:
 - `agent_id` - Auto-increment primary key
-- `agent_slug` - Unique identifier for filesystem directory naming and CLI reference
+- `agent_slug` - Agent identifier for filesystem directory naming and CLI reference; unique together with `owner_id` and the instance key
 - `agent_name` - Human-readable display name
-- `owner_id` - WordPress user ID of the agent's creator/owner
+- `owner_id` - WordPress user ID of the agent's owner
+- `instance_key` / `instance_key_hash` - Materialized instance (`default` unless a runtime asks for another) and its SHA-256 digest, which the unique key uses
+- `provisioning_token`, `provisioning_started_at`, `provisioned_at` - Provisioning lease and completion time
+- `site_scope` - Optional site the agent is scoped to
 - `agent_config` - JSON configuration (AI provider preferences, model settings)
-- `status` - Agent status: `'active'` or `'inactive'`
 - `created_at` - Creation timestamp
 - `updated_at` - Last modification timestamp
+
+Tables created before the identity scope schema had `UNIQUE KEY agent_slug (agent_slug)`. Schema convergence migrates them; see `AgentIdentityScopeUpgrade`.
 
 ### `wp_datamachine_agent_access`
 
