@@ -39,6 +39,10 @@ class FestivalTermRepairCommand {
 	 * [--apply]
 	 * : Remove the festival term from removable rows.
 	 *
+	 * [--restore]
+	 * : Put back the festival terms removed from the events in --events. The
+	 * daily lineup check does not remove a restored term again.
+	 *
 	 * [--festival=<term-id>]
 	 * : Only check this festival term.
 	 *
@@ -60,6 +64,7 @@ class FestivalTermRepairCommand {
 	 *     wp data-machine-events repair-festival-terms
 	 *     wp data-machine-events repair-festival-terms --festival=123 --format=csv
 	 *     wp data-machine-events repair-festival-terms --festival=123 --apply
+	 *     wp data-machine-events repair-festival-terms --events=456 --restore
 	 *
 	 * @param array $args       Positional arguments (unused).
 	 * @param array $assoc_args Named arguments.
@@ -75,6 +80,25 @@ class FestivalTermRepairCommand {
 		// A mistyped filter must not widen --apply to every event.
 		if ( ( isset( $assoc_args['festival'] ) && ! $festival_id ) || ( isset( $assoc_args['events'] ) && ! $event_ids ) ) {
 			\WP_CLI::error( '--festival needs a term ID and --events needs event IDs.' );
+		}
+
+		if ( ! empty( $assoc_args['restore'] ) ) {
+			if ( $apply || ! $event_ids ) {
+				\WP_CLI::error( '--restore needs --events and cannot be used with --apply.' );
+			}
+			$results = FestivalTermRepair::restore( $event_ids );
+			$display = array();
+			foreach ( $results as $event_id => $result ) {
+				$display[] = array(
+					'event_id' => $event_id,
+					'result'   => $result,
+				);
+			}
+			\WP_CLI\Utils\format_items( $format, $display, array( 'event_id', 'result' ) );
+			if ( in_array( 'failed', $results, true ) ) {
+				\WP_CLI::error( 'Restore failed for event(s): ' . implode( ', ', array_keys( $results, 'failed', true ) ) );
+			}
+			return;
 		}
 
 		$rows      = FestivalTermRepair::find( $festival_id, $event_ids );

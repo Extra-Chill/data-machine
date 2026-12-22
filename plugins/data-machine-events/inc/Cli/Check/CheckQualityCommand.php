@@ -152,6 +152,8 @@ class CheckQualityCommand {
 		\WP_CLI\Utils\format_items( 'table', $rows, array( 'Category', 'Count' ) );
 		\WP_CLI::log( '' );
 
+		$this->print_lineup_check( $result['lineup_check'] ?? array() );
+
 		if ( ! empty( $result['long_span_no_occurrences']['events'] ) ) {
 			\WP_CLI::log( sprintf(
 				'--- Long Spans — More Than %d Hours, No occurrenceDates (probable series-range leak, issue #199) ---',
@@ -217,5 +219,48 @@ class CheckQualityCommand {
 			}
 			\WP_CLI\Utils\format_items( 'table', $flow_rows, array( 'Flow ID', 'Flow', 'Count' ) );
 		}
+	}
+
+	/**
+	 * Print the totals of the daily lineup check.
+	 *
+	 * @param array $check EventLineupCheck::summary().
+	 */
+	private function print_lineup_check( array $check ): void {
+		if ( empty( $check['last_run'] ) ) {
+			\WP_CLI::log( 'Lineup check: no run yet.' );
+			\WP_CLI::log( '' );
+			return;
+		}
+		$run = $check['last_run'];
+
+		\WP_CLI::log( sprintf( '--- Lineup Check (last run %s) ---', $run['finished_at'] ) );
+
+		$rows    = array(
+			'Events Checked'               => $run['checked'],
+			'Events Flagged'               => $run['flagged'],
+			'Artists Removed'              => $run['artists_removed'],
+			'Festival Terms Removed'       => $run['festivals_removed'],
+			'Events With Unclear Festival' => $run['festivals_flagged'],
+			'Failed Fixes'                 => $run['failed'],
+			'Flows With a Jump in Flags'   => count( $run['flow_jumps'] ),
+			'Events Waiting for a Review'  => $check['reviews_pending'],
+			'Last Reviews: Removed'        => $check['last_reviews']['remove'] ?? 0,
+			'Last Reviews: Kept'           => $check['last_reviews']['keep'] ?? 0,
+			'Last Reviews: Unsure'         => $check['last_reviews']['unsure'] ?? 0,
+			'Last Reviews: Failed'         => $check['last_reviews']['failed'] ?? 0,
+		);
+		$display = array();
+		foreach ( $rows as $label => $count ) {
+			$display[] = array(
+				'Total' => $label,
+				'Count' => $count,
+			);
+		}
+		\WP_CLI\Utils\format_items( 'table', $display, array( 'Total', 'Count' ) );
+		if ( ! $run['caught_up'] ) {
+			\WP_CLI::log( 'The last run stopped at its limit. The next run continues from there.' );
+		}
+		\WP_CLI::log( '' );
 	}
 }

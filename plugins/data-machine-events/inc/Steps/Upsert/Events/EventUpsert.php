@@ -30,6 +30,7 @@ use DataMachineEvents\Core\EventTitleCleaner;
 use DataMachineEvents\Steps\EventImport\JunkPayloadFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CacheInvalidator;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
@@ -906,6 +907,11 @@ class EventUpsert extends UpsertHandler {
 				return $this->lifecycleErrorResponse( $order_error, $title );
 			}
 
+			if ( 'created' !== $action ) {
+				$is_own_source = '' !== $source_identity && $primary_identity === $source_identity;
+				$this->recordLineupGrowth( $post_id, $prior_performers['ids'], $retained_terms['festival'] ?? array(), $parameters, $engine, $is_own_source );
+			}
+
 			do_action( 'datamachine_event_taxonomy_processed', $post_id );
 
 			if ( 'no_change' === $action ) {
@@ -969,6 +975,51 @@ class EventUpsert extends UpsertHandler {
 			 * @param array|\WP_Error|null $result  Success response, failure, or null on an unexpected abort.
 			 */
 			do_action( 'datamachine_events_after_event_upsert_persistence', $context, $post_id, $lifecycle_result );
+		}
+	}
+
+	/**
+	 * Record the artists this import added to an existing event.
+	 *
+	 * Bookkeeping for the daily lineup check (#4541): a failure is logged and
+	 * never changes the import or its result.
+	 *
+	 * @param int        $post_id         Event post ID.
+	 * @param int[]      $prior_artists   Artist term IDs before the import.
+	 * @param int[]      $prior_festivals Festival term IDs before the import.
+	 * @param array      $parameters      Event parameters.
+	 * @param EngineData $engine          Engine data.
+	 * @param bool       $is_own_source   Whether the event's own source ran this import.
+	 */
+	private function recordLineupGrowth( int $post_id, array $prior_artists, array $prior_festivals, array $parameters, EngineData $engine, bool $is_own_source ): void {
+		try {
+			$added     = array_diff( $this->taxonomy_assigner->orderedPerformerIds( $post_id )['ids'], $prior_artists );
+			$festivals = taxonomy_exists( 'festival' ) ? wp_get_object_terms( $post_id, 'festival', array( 'fields' => 'ids' ) ) : array();
+			$festivals = is_wp_error( $festivals ) ? array() : array_diff( array_map( 'intval', $festivals ), $prior_festivals );
+			if ( ! $added && ! $festivals ) {
+				return;
+			}
+			$lineup = $is_own_source ? EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ) : array();
+			EventLineupGrowth::record(
+				$post_id,
+				$added,
+				array(
+					'source'  => sanitize_text_field( (string) ( $parameters['source'] ?? '' ) ),
+					'flow_id' => (int) ( $engine->getJobContext()['flow_id'] ?? 0 ),
+					'job_id'  => (int) ( $parameters['job_id'] ?? 0 ),
+					'lineup'  => implode( ' | ', array_filter( $lineup, 'is_string' ) ),
+				)
+			);
+		} catch ( \Throwable $throwable ) {
+			do_action(
+				'datamachine_log',
+				'warning',
+				'Event upsert could not record added artists',
+				array(
+					'post_id' => $post_id,
+					'error'   => $throwable->getMessage(),
+				)
+			);
 		}
 	}
 

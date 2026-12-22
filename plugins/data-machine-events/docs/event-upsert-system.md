@@ -251,6 +251,10 @@ are skipped, except for a term `repair-festival-terms --apply` would remove.
 `_datamachine_event_lineup_repair`; `--restore` puts it back. Restore leaves an
 event alone if its artists changed after the repair, unless `--force` is given.
 
+`repair-festival-terms --events=<ids> --restore` puts removed festival terms
+back. A daily task applies the certain part of both repairs to changed events;
+see [Lineup check](lineup-check.md).
+
 ## Merging Duplicate Events
 
 `EventMergeHelper::merge()` keeps one event (the winner) and trashes the other.

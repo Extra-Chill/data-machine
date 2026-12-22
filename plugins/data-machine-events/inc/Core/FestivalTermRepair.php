@@ -23,6 +23,14 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class FestivalTermRepair {
 
+	/** Removed terms, oldest first, so restore() can put them back. */
+	public const RECORD_META_KEY = '_datamachine_event_festival_repair';
+
+	/** Festival term IDs a person restored; they are never removed automatically again. */
+	public const KEPT_META_KEY = '_datamachine_event_festival_kept';
+
+	private const MAX_RECORDS = 20;
+
 	/** The event's venue name starts with the festival name and a separator. */
 	public const REASON_VENUE_PREFIX = 'venue_prefix';
 
@@ -105,7 +113,8 @@ class FestivalTermRepair {
 					'reason'      => $reason,
 					'removable'   => self::REASON_VENUE_PREFIX === $reason
 						&& ! FestivalNames::is_acronym( $festival->name )
-						&& ! EventOwnership::isHumanOwned( $post_id ),
+						&& ! EventOwnership::isHumanOwned( $post_id )
+						&& ! in_array( (int) $festival->term_id, self::kept( $post_id ), true ),
 				);
 			}
 		}
@@ -113,7 +122,7 @@ class FestivalTermRepair {
 	}
 
 	/**
-	 * Remove the festival term from every removable row.
+	 * Remove the festival term from every removable row, recording it first.
 	 *
 	 * @param array $rows Rows from find().
 	 * @return array{removed:int, failed:int[]} Count removed and event IDs that failed.
@@ -127,13 +136,85 @@ class FestivalTermRepair {
 			if ( empty( $row['removable'] ) ) {
 				continue;
 			}
+			$records = self::records( $row['event_id'] );
+			$entry   = array(
+				'festival_id' => $row['festival_id'],
+				'removed_at'  => gmdate( 'c' ),
+			);
+			// No removal without a stored way back.
+			if ( ! update_post_meta( $row['event_id'], self::RECORD_META_KEY, array_slice( array_merge( $records, array( $entry ) ), -self::MAX_RECORDS ) ) ) {
+				$result['failed'][] = $row['event_id'];
+				continue;
+			}
 			if ( true === wp_remove_object_terms( $row['event_id'], array( $row['festival_id'] ), 'festival' ) ) {
 				++$result['removed'];
 			} else {
+				self::save_records( $row['event_id'], $records );
 				$result['failed'][] = $row['event_id'];
 			}
 		}
 		return $result;
+	}
+
+	/**
+	 * Put back every festival term removed from the given events, and keep it.
+	 *
+	 * @param int[] $event_ids Event post IDs.
+	 * @return array<int, string> `restored`, `no_record`, or `failed` by event ID.
+	 */
+	public static function restore( array $event_ids ): array {
+		$results = array();
+		foreach ( array_unique( array_map( 'intval', $event_ids ) ) as $event_id ) {
+			$ids = array_values( array_unique( array_column( self::records( $event_id ), 'festival_id' ) ) );
+			if ( ! $ids ) {
+				$results[ $event_id ] = 'no_record';
+				continue;
+			}
+			if ( is_wp_error( wp_set_object_terms( $event_id, $ids, 'festival', true ) ) ) {
+				$results[ $event_id ] = 'failed'; // Keep the record for another try.
+				continue;
+			}
+			update_post_meta( $event_id, self::KEPT_META_KEY, array_values( array_unique( array_merge( self::kept( $event_id ), $ids ) ) ) );
+			self::save_records( $event_id, array() );
+			$results[ $event_id ] = 'restored';
+		}
+		return $results;
+	}
+
+	/**
+	 * Festival terms a person put back on an event.
+	 *
+	 * @param int $event_id Event post ID.
+	 * @return int[]
+	 */
+	public static function kept( int $event_id ): array {
+		$ids = get_post_meta( $event_id, self::KEPT_META_KEY, true );
+		return is_array( $ids ) ? array_map( 'intval', $ids ) : array();
+	}
+
+	/**
+	 * Stored removals of an event, oldest first.
+	 *
+	 * @param int $event_id Event post ID.
+	 * @return array<int, array{festival_id:int, removed_at:string}>
+	 */
+	private static function records( int $event_id ): array {
+		$records = get_post_meta( $event_id, self::RECORD_META_KEY, true );
+		return is_array( $records ) ? $records : array();
+	}
+
+	/**
+	 * Store the removals of an event, or drop the meta when none are left.
+	 *
+	 * @param int   $event_id Event post ID.
+	 * @param array $records  Removals, oldest first.
+	 */
+	private static function save_records( int $event_id, array $records ): void {
+		if ( $records ) {
+			update_post_meta( $event_id, self::RECORD_META_KEY, $records );
+		} else {
+			delete_post_meta( $event_id, self::RECORD_META_KEY );
+		}
 	}
 
 	/**
