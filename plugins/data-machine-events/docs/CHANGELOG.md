@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.16] - 2026-12-22
+
+### Fixed
+- require real festival evidence before merging lineups
+
 ## [0.114.15] - 2026-12-22
 
 ### Fixed
