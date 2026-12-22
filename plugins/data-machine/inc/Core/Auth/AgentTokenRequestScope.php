@@ -11,7 +11,8 @@
  *
  * 1. Route scope: tokens authenticate only Data Machine and Agents API
  *    routes, plus the ability runner for datamachine/* and agents/*
- *    abilities. Every other REST route rejects them.
+ *    abilities. Every other REST route rejects them, and so does the
+ *    authorization consent route, which needs a user session.
  * 2. Capability scope: while a token request is active, the owner's WordPress
  *    capabilities are intersected with the token's capability allow-list, and
  *    account/credential/code management capabilities are refused outright.
@@ -155,6 +156,11 @@ final class AgentTokenRequestScope {
 		 */
 		if ( function_exists( 'apply_filters' ) ) {
 			$allowed = (bool) apply_filters( 'datamachine_agent_token_rest_route_allowed', $allowed, $route, $method );
+		}
+
+		// Consent needs the user's own session, so this route is not filterable.
+		if ( preg_match( '#^/datamachine/v[0-9]+/agent/authorize(?:/|$)#', $route ) ) {
+			return false;
 		}
 
 		return $allowed;
