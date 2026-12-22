@@ -12,6 +12,7 @@
 
 namespace DataMachine\Abilities\Job;
 
+use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\JobStatus;
 use DataMachine\Core\PendingJobRecoveryPolicy;
 use DataMachine\Core\ChildJobRecoveryPolicy;
@@ -204,6 +205,39 @@ class RecoverStuckJobsAbility {
 		};
 
 		\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( $register_callback );
+	}
+
+	/**
+	 * Permission callback.
+	 *
+	 * Site-wide recovery requires privileged operational access. Other managers
+	 * must name a job or flow, and every named row must be one they may access.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public function checkPermission( $input = null ): bool {
+		if ( PermissionHelper::has_privileged_resource_access( 'manage_flows' ) ) {
+			return true;
+		}
+
+		$input   = is_array( $input ) ? $input : array();
+		$job_id  = is_numeric( $input['job_id'] ?? null ) ? (int) $input['job_id'] : 0;
+		$flow_id = is_numeric( $input['flow_id'] ?? null ) ? (int) $input['flow_id'] : 0;
+		if ( ! PermissionHelper::can_manage() || ( $job_id <= 0 && $flow_id <= 0 ) ) {
+			return false;
+		}
+
+		if ( $flow_id > 0 && ! PermissionHelper::can_access_flow( $flow_id ) ) {
+			return false;
+		}
+
+		if ( $job_id > 0 ) {
+			$job = $this->db_jobs->get_job( $job_id );
+			return ! is_array( $job ) || $this->canAccessJob( $job );
+		}
+
+		return true;
 	}
 
 	/**
