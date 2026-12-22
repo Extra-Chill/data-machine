@@ -10,6 +10,8 @@
 
 namespace DataMachine\Abilities\Job;
 
+use DataMachine\Abilities\PermissionHelper;
+
 defined( 'ABSPATH' ) || exit;
 
 class DeleteJobsAbility {
@@ -67,6 +69,18 @@ class DeleteJobsAbility {
 		};
 
 		\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( $register_callback );
+	}
+
+	/**
+	 * Permission callback.
+	 *
+	 * Bulk deletion spans every owner's jobs, so it requires privileged
+	 * operational access rather than a single management capability.
+	 *
+	 * @return bool
+	 */
+	public function checkPermission(): bool {
+		return PermissionHelper::has_privileged_resource_access( 'manage_flows' );
 	}
 
 	/**

@@ -18,6 +18,58 @@ defined( 'ABSPATH' ) || exit;
 final class PendingActionScope {
 
 	/**
+	 * Scope the canonical pending-action read abilities to their caller.
+	 *
+	 * Direct PHP callers of the Agents API functions apply their own scope.
+	 *
+	 * @param mixed  $args         Ability registration arguments.
+	 * @param string $ability_name Ability slug.
+	 * @return mixed Registration arguments.
+	 */
+	public static function scope_canonical_ability( $args, string $ability_name ) {
+		if ( ! is_array( $args ) || ! is_callable( $args['execute_callback'] ?? null ) ) {
+			return $args;
+		}
+
+		$callback = $args['execute_callback'];
+		if ( in_array( $ability_name, array( 'agents/list-pending-actions', 'agents/summary-pending-actions' ), true ) ) {
+			$args['execute_callback'] = static function ( $input = array() ) use ( $callback ) {
+				$input   = is_array( $input ) ? $input : array();
+				$filters = is_array( $input['filters'] ?? null ) ? $input['filters'] : array();
+				$filters = self::filters( self::with_default_reach( $filters ) );
+				if ( is_wp_error( $filters ) ) {
+					return $filters;
+				}
+
+				return $callback( array( 'filters' => $filters ) + $input );
+			};
+		} elseif ( 'agents/get-pending-action' === $ability_name ) {
+			$args['execute_callback'] = static function ( $input = array() ) use ( $callback ) {
+				$input  = is_array( $input ) ? $input : array();
+				$result = $callback( $input );
+				$action = is_array( $result ) ? ( $result['action'] ?? null ) : null;
+				if ( is_array( $action ) && ! self::can_access_payload( self::action_array_to_payload( $action ), self::with_default_reach( $input ) ) ) {
+					return array( 'action' => null );
+				}
+
+				return $result;
+			};
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Managers read across owners by default through the canonical abilities.
+	 *
+	 * @param array<string,mixed> $input Caller filters or input.
+	 * @return array<string,mixed>
+	 */
+	private static function with_default_reach( array $input ): array {
+		return self::operator_wide_allowed() ? array( 'operator_wide' => true ) + $input : $input;
+	}
+
+	/**
 	 * Return scoped filters for list/summary inspection.
 	 *
 	 * @param array<string,mixed> $filters Normalized query filters.

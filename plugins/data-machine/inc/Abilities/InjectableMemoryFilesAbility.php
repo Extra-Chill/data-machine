@@ -147,6 +147,9 @@ class InjectableMemoryFilesAbility {
 	public static function listInjectableFiles( array $input ): array|\WP_Error {
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 		$user_id  = (int) ( $input['user_id'] ?? 0 );
+
+		// The user the caller named; an owner filled in below is not a request for that user.
+		$named_user_id = $user_id;
 		if ( isset( $input['agent_slug'] ) ) {
 			$named = ( new Agents() )->get_by_slug( (string) $input['agent_slug'] );
 			if ( ! $named ) {
@@ -167,6 +170,17 @@ class InjectableMemoryFilesAbility {
 				$agent_id = (int) $active['agent']['agent_id'];
 				$user_id  = (int) $active['agent']['owner_id'];
 			}
+		} elseif ( ! MemoryScopeAccess::can_access( $named_user_id, $agent_id ) ) {
+			return new \WP_Error(
+				'memory_scope_denied',
+				'You do not have permission to access memory for this user or agent.',
+				array( 'status' => 403 )
+			);
+		}
+
+		// Non-operators only ever see their own user layer.
+		if ( ! MemoryScopeAccess::is_operator() ) {
+			$user_id = PermissionHelper::acting_user_id();
 		}
 
 		$agent = null;

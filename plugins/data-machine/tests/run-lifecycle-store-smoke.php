@@ -237,6 +237,7 @@ namespace {
 
 	$wpdb = new Datamachine_Run_Lifecycle_Smoke_Wpdb();
 
+	require_once __DIR__ . '/smoke-bootstrap.php';
 	require_once __DIR__ . '/../inc/Core/JobStatus.php';
 	require_once __DIR__ . '/../inc/Core/Database/BaseRepository.php';
 	require_once __DIR__ . '/../inc/Core/Database/LifecycleStateTransition.php';

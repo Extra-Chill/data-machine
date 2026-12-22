@@ -56,6 +56,11 @@ class GetWordPressPostAbility {
 								'default'     => true,
 								'description' => __( 'Include featured image file_info for AI processing', 'data-machine' ),
 							),
+							'public_only'       => array(
+								'type'        => 'boolean',
+								'default'     => false,
+								'description' => __( 'Return only publicly viewable posts without a password, and leave out custom fields', 'data-machine' ),
+							),
 						),
 					),
 					'output_schema'       => array(
@@ -158,6 +163,28 @@ class GetWordPressPostAbility {
 
 		if ( ! PermissionHelper::can_read_post( $post ) ) {
 			return new \WP_Error( 'wordpress_post_forbidden', 'You cannot read this post.', array( 'status' => 403 ) );
+		}
+
+		if ( ! empty( $config['public_only'] ) ) {
+			/**
+			 * Filter whether the post reader tool may read a post that is not
+			 * public (draft, private, password-protected, non-public type).
+			 *
+			 * @param bool     $allowed Default false.
+			 * @param \WP_Post $post    Requested post.
+			 */
+			$allow_non_public = true === apply_filters( 'datamachine_post_reader_allow_non_public', false, $post );
+			if ( ! $allow_non_public && ( ! is_post_publicly_viewable( $post ) || '' !== (string) $post->post_password ) ) {
+				return new \WP_Error( 'wordpress_post_not_public', 'This post is not publicly available.', array( 'status' => 403 ) );
+			}
+
+			/**
+			 * Filter whether the post reader tool may return custom fields.
+			 *
+			 * @param bool     $allowed Default false.
+			 * @param \WP_Post $post    Requested post.
+			 */
+			$include_meta = $include_meta && true === apply_filters( 'datamachine_post_reader_allow_meta', false, $post );
 		}
 
 		$title        = ! empty( $post->post_title ) ? $post->post_title : 'N/A';
@@ -268,6 +295,7 @@ class GetWordPressPostAbility {
 			'source_url'        => '',
 			'include_meta'      => false,
 			'include_file_info' => true,
+			'public_only'       => false,
 		);
 
 		return array_merge( $defaults, $input );

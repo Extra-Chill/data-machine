@@ -282,43 +282,15 @@ class ResolvePendingActionAbility {
 		}
 
 		// Optional permission hook per kind.
-		$pending_action   = PendingActionStore::get_action( $action_id );
-		$contract_allowed = self::canResolveWithHandlerContract( $handler, $pending_action, $decision, $resolver_payload, $resolver_context );
-		if ( is_wp_error( $contract_allowed ) ) {
+		$pending_action = PendingActionStore::get_action( $action_id );
+		$allowed        = self::canResolveWithHandler( $handler, $pending_action, $payload, $decision, $user_id, $resolver_payload, $resolver_context );
+		if ( true !== $allowed ) {
 			return array(
 				'success'   => false,
-				'error'     => $contract_allowed->get_error_message(),
+				'error'     => is_wp_error( $allowed ) ? $allowed->get_error_message() : 'You do not have permission to resolve this pending action.',
 				'action_id' => $action_id,
 				'kind'      => $kind,
 			);
-		}
-		if ( false === $contract_allowed ) {
-			return array(
-				'success'   => false,
-				'error'     => 'You do not have permission to resolve this pending action.',
-				'action_id' => $action_id,
-				'kind'      => $kind,
-			);
-		}
-
-		if ( null === $contract_allowed && ! empty( $handler['can_resolve'] ) && is_callable( $handler['can_resolve'] ) ) {
-			$allowed = call_user_func( $handler['can_resolve'], $payload, $decision_value, $user_id, $resolver_context );
-			if ( is_wp_error( $allowed ) ) {
-				return array(
-					'success'   => false,
-					'error'     => $allowed->get_error_message(),
-					'action_id' => $action_id,
-					'kind'      => $kind,
-				);
-			}
-			if ( true !== $allowed ) {
-				return array(
-					'success'   => false,
-					'error'     => 'You do not have permission to resolve this pending action.',
-					'action_id' => $action_id,
-					'kind'      => $kind,
-				);
-			}
 		}
 
 		if ( $decision->is_rejected() ) {
@@ -527,6 +499,58 @@ class ResolvePendingActionAbility {
 		} catch ( \ReflectionException $error ) {
 			return false;
 		}
+	}
+
+	/**
+	 * Whether an actor could resolve an action both ways without a signed link.
+	 *
+	 * Signing hands out the resolution authority itself, so it uses the same
+	 * grant and handler checks as resolving. Visibility scope is the caller's job.
+	 *
+	 * @param array                     $payload Stored pending action payload.
+	 * @param WP_Agent_Resolution_Actor $actor   Authenticated actor.
+	 * @return bool
+	 */
+	public static function actor_can_resolve( array $payload, WP_Agent_Resolution_Actor $actor ): bool {
+		$handler  = self::getKindHandlers()[ (string) ( $payload['kind'] ?? '' ) ] ?? null;
+		$resolver = null !== $actor->actor_key ? $actor->actor_type . ':' . $actor->actor_key : 'user:' . $actor->acting_user_id;
+		$context  = array( 'resolver' => $resolver );
+		if ( WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI === $actor->request_context ) {
+			$context['resolution_transport'] = 'cli';
+		}
+
+		$pending_action = PendingActionStore::get_action( (string) ( $payload['action_id'] ?? '' ) );
+		foreach ( array( WP_Agent_Approval_Decision::ACCEPTED, WP_Agent_Approval_Decision::REJECTED ) as $value ) {
+			$decision = WP_Agent_Approval_Decision::from_string( $value );
+			if ( true !== self::canResolveWithGrant( $payload, $decision, self::resolverType( $actor ), $resolver, array(), $context ) ) {
+				return false;
+			}
+			if ( is_array( $handler )
+				&& true !== self::canResolveWithHandler( $handler, $pending_action, $payload, $decision, $actor->acting_user_id, array(), $context ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Run the permission check a kind's handler declares, if any.
+	 *
+	 * @return bool|\WP_Error True when allowed or when the handler declares no check.
+	 */
+	private static function canResolveWithHandler( array $handler, ?WP_Agent_Pending_Action $pending_action, array $payload, WP_Agent_Approval_Decision $decision, int $user_id, array $resolver_payload, array $resolver_context ) {
+		$allowed = self::canResolveWithHandlerContract( $handler, $pending_action, $decision, $resolver_payload, $resolver_context );
+		if ( null !== $allowed ) {
+			return $allowed;
+		}
+
+		if ( empty( $handler['can_resolve'] ) || ! is_callable( $handler['can_resolve'] ) ) {
+			return true;
+		}
+
+		$allowed = call_user_func( $handler['can_resolve'], $payload, $decision->value(), $user_id, $resolver_context );
+		return is_wp_error( $allowed ) ? $allowed : true === $allowed;
 	}
 
 	/**

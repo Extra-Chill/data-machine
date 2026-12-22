@@ -11,7 +11,8 @@
  *
  * 1. Route scope: tokens authenticate only Data Machine and Agents API
  *    routes, plus the ability runner for datamachine/* and agents/*
- *    abilities. Every other REST route rejects them.
+ *    abilities. Every other REST route rejects them, and so does the
+ *    authorization consent route, which needs a user session.
  * 2. Capability scope: while a token request is active, the owner's WordPress
  *    capabilities are intersected with the token's capability allow-list, and
  *    account/credential/code management capabilities are refused outright.
@@ -157,6 +158,11 @@ final class AgentTokenRequestScope {
 			$allowed = (bool) apply_filters( 'datamachine_agent_token_rest_route_allowed', $allowed, $route, $method );
 		}
 
+		// Consent needs the user's own session, so this route is not filterable.
+		if ( preg_match( '#^/datamachine/v[0-9]+/agent/authorize(?:/|$)#', $route ) ) {
+			return false;
+		}
+
 		return $allowed;
 	}
 
@@ -215,6 +221,35 @@ final class AgentTokenRequestScope {
 		self::$active               = false;
 		self::$user_id              = 0;
 		self::$allowed_capabilities = null;
+	}
+
+	/**
+	 * Activate the scope for a queued job, keeping any scope already active for the same user.
+	 *
+	 * @param int           $user_id              Agent owner user ID.
+	 * @param string[]|null $allowed_capabilities Capability allow-list, null when unrestricted.
+	 * @return array State for restore().
+	 */
+	public static function narrow( int $user_id, ?array $allowed_capabilities ): array {
+		$previous = array( self::$active, self::$user_id, self::$allowed_capabilities );
+
+		if ( self::applies_to( $user_id ) && null !== self::$allowed_capabilities ) {
+			$allowed_capabilities = null === $allowed_capabilities
+				? self::$allowed_capabilities
+				: array_values( array_intersect( $allowed_capabilities, self::$allowed_capabilities ) );
+		}
+		self::activate( $user_id, $allowed_capabilities );
+
+		return $previous;
+	}
+
+	/**
+	 * Restore the scope replaced by narrow().
+	 *
+	 * @param array $state State returned by narrow().
+	 */
+	public static function restore( array $state ): void {
+		list( self::$active, self::$user_id, self::$allowed_capabilities ) = $state;
 	}
 
 	/**
