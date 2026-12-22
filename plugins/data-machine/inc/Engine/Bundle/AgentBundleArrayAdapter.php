@@ -8,6 +8,7 @@
 namespace DataMachine\Engine\Bundle;
 
 use DataMachine\Core\Steps\FlowStepConfig;
+use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -384,7 +385,7 @@ final class AgentBundleArrayAdapter {
 				$flow_slugs[ $index ] ?? (string) ( $flow['flow_name'] ?? 'flow' ),
 				(string) ( $flow['flow_name'] ?? 'Flow' ),
 				$pipeline_slug,
-				(string) ( $scheduling['interval'] ?? 'manual' ),
+				FlowRoutines::portable_schedule( $scheduling ),
 				is_array( $scheduling['max_items'] ?? null ) ? $scheduling['max_items'] : array(),
 				self::flow_steps_from_config( $flow['flow_config'] ?? array(), $pipeline_step_types_by_id ),
 				BundleSchema::normalize_run_artifact_egress_policy( $flow['run_artifacts'] ?? $scheduling['run_artifacts'] ?? array() )
