@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.258.1] - 2026-12-22
+
+### Fixed
+- migrate pre-identity-scope agents tables on upgrade
+
 ## [0.258.0] - 2026-12-22
 
 ### Added
