@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.256.1] - 2026-12-22
+
+### Fixed
+- keep an owner's only agent active when they get another
+
 ## [0.256.0] - 2026-12-22
 
 ### Added
