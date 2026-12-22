@@ -101,7 +101,7 @@ class FestivalTermRepair {
 					'festival_id' => (int) $festival->term_id,
 					'festival'    => $festival->name,
 					'venue'       => implode( ', ', $venues ),
-					'artists'     => implode( ', ', self::term_names( $post_id, 'artist' ) ),
+					'artists'     => implode( ', ', self::term_names( $post_id, EventPerformers::taxonomy() ) ),
 					'reason'      => $reason,
 					'removable'   => self::REASON_VENUE_PREFIX === $reason
 						&& ! FestivalNames::is_acronym( $festival->name )
