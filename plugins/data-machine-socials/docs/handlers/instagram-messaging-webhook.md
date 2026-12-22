@@ -39,7 +39,9 @@ Run `wp datamachine flows webhook presets` to confirm that the preset is registe
 
    Meta sends `GET ?hub.mode=subscribe&hub.verify_token=<token>&hub.challenge=<value>`. The trigger echoes back the challenge value, and Meta then starts POSTing signed events.
 
-The Instagram connection already subscribes the connected Page to `messages` (along with postbacks, seen, and reaction events) when it authenticates. The app-level callback URL, verify token, and field subscription shown above are configured in the Meta App Dashboard.
+During OAuth, the Instagram connection attempts to subscribe the connected Facebook Page to `messages`, `messaging_postbacks`, `message_reads` (read receipts), and `message_reactions`. This Page subscription is separate from the app-level callback URL, verify token, and field subscription configured above.
+
+OAuth can succeed even if the Page subscription fails. If `wp datamachine-socials instagram status` shows `Subscribed: No` for an existing connection, reconnect Instagram to retry the subscription, then check the status again.
 
 ## Example mapping
 
