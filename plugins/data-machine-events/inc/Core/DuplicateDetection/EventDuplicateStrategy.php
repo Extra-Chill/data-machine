@@ -949,7 +949,7 @@ class EventDuplicateStrategy {
 				if ( ! $dates || self::extractDateOnly( (string) $dates->start_datetime ) !== $date_only ) {
 					continue;
 				}
-				$stored_keys = array( self::headlinerKey( (string) $candidate->post_title, $names ), self::headlinerKey( self::leadArtistName( $post_id ), $names ) );
+				$stored_keys = array( self::headlinerKey( (string) $candidate->post_title, $names ), self::headlinerKey( self::leadPerformerName( $post_id ), $names ) );
 				if ( array() === array_intersect( $keys, $stored_keys ) || self::isOtherItemShow( $post_id, $start, $other_starts, $item_key ) ) {
 					continue;
 				}
@@ -1025,17 +1025,17 @@ class EventDuplicateStrategy {
 	}
 
 	/**
-	 * Lead artist of an event, or '' when its billing order is unknown.
+	 * Lead performer of an event, or '' when its billing order is unknown.
 	 *
 	 * @param int $post_id Event post ID.
 	 * @return string
 	 */
-	private static function leadArtistName( int $post_id ): string {
-		$artists = ( new EventTaxonomyAssigner() )->orderedArtistIds( $post_id );
-		if ( array() === $artists['ids'] || ( ! $artists['ordered'] && count( $artists['ids'] ) > 1 ) ) {
+	private static function leadPerformerName( int $post_id ): string {
+		$performers = ( new EventTaxonomyAssigner() )->orderedPerformerIds( $post_id );
+		if ( array() === $performers['ids'] || ( ! $performers['ordered'] && count( $performers['ids'] ) > 1 ) ) {
 			return '';
 		}
-		$term = get_term( (int) $artists['ids'][0], 'artist' );
+		$term = get_term( (int) $performers['ids'][0], EventPerformers::taxonomy() );
 
 		return $term instanceof \WP_Term ? $term->name : '';
 	}
