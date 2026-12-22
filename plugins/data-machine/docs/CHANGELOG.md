@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.258.2] - 2026-12-22
+
+### Fixed
+- keep an agent's cron schedule when it moves to another site
+- require agents-api ^0.48.0
+
 ## [0.258.1] - 2026-12-22
 
 ### Fixed
