@@ -25,8 +25,8 @@
  *
  * Pairs at or above the threshold (default 5 = mutual lineup mention minimum)
  * are persisted to the datamachine_pending_actions queue with kind
- * `merged_bill_resolve`. The agent decision step (merged_bill_decide) later
- * drains the queue and emits a verdict.
+ * `merged_bill_resolve`. MergedBillReviewer starts one agent review per queued
+ * pair, which records a verdict through the merged-bill-decide ability.
  *
  * @package DataMachineEvents\Abilities
  * @since   0.34.0
@@ -37,8 +37,10 @@ namespace DataMachineEvents\Abilities;
 use DataMachine\Engine\AI\Actions\PendingActionStore;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Utilities\EventSourceUrl;
 use function DataMachineEvents\Core\datamachine_extract_ticket_identity;
+use function DataMachineEvents\Core\datamachine_unwrap_affiliate_url;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 
 defined( 'ABSPATH' ) || exit;
@@ -155,7 +157,7 @@ class MergedBillDetectAbilities {
 
 					$pair_key = $this->buildPairKey( (int) $a['post_id'], (int) $b['post_id'] );
 
-					if ( $this->isAlreadyDecided( $pair_key ) ) {
+					if ( $this->isAlreadyDecided( $pair_key, (int) $a['post_id'], (int) $b['post_id'] ) ) {
 						++$skipped_decided;
 						continue;
 					}
@@ -524,26 +526,166 @@ class MergedBillDetectAbilities {
 	}
 
 	/**
-	 * Has this pair already been resolved (or queued) in pending_actions?
+	 * Evidence, read from the live posts, that both posts are the same show.
 	 *
-	 * We treat any non-purged row for this pair_key as a reason to skip:
-	 *   - pending: there's already a queued action; queueing again would dup.
-	 *   - accepted/rejected/expired/deleted: we've already decided once, skip.
-	 *
-	 * Operators can clear a pair_key out of pending_actions to force a
-	 * re-scan if needed.
+	 * @return array{same_venue_and_time: bool, matching_ticket_identity: bool, mutual_lineup_mention: bool, separately_ticketed: bool, same_show: bool}
 	 */
-	private function isAlreadyDecided( string $pair_key ): bool {
-		// Look up by context match — list() supports filtering on context keys.
+	public function mergeEvidence( int $post_a_id, int $post_b_id ): array {
+		$detail_a = $this->loadEventDetail( $post_a_id );
+		$detail_b = $this->loadEventDetail( $post_b_id );
+		$start_a  = $this->startDatetime( $post_a_id );
+		$venues_a = $this->venueIds( $post_a_id );
+
+		$same_slot = '' !== $start_a
+			&& $start_a === $this->startDatetime( $post_b_id )
+			&& array() !== array_intersect( $venues_a, $this->venueIds( $post_b_id ) );
+
+		$ticket_a    = $this->specificTicket( $detail_a['ticket_url'] );
+		$ticket_b    = $this->specificTicket( $detail_b['ticket_url'] );
+		$has_tickets = '' !== $ticket_a['identity'] && '' !== $ticket_b['identity'];
+		$same_ticket = $has_tickets && $ticket_a['identity'] === $ticket_b['identity'];
+
+		// Two different event pages on one ticket seller are two shows on sale.
+		$separately_ticketed = $has_tickets && ! $same_ticket && $ticket_a['host'] === $ticket_b['host'];
+
+		$mutual = $this->hasMutualLineupMention(
+			$this->rawTitle( $post_a_id ),
+			$detail_a['performer'],
+			$detail_a['body_text'],
+			$this->rawTitle( $post_b_id ),
+			$detail_b['performer'],
+			$detail_b['body_text']
+		);
+
+		return array(
+			'same_venue_and_time'      => $same_slot,
+			'matching_ticket_identity' => $same_ticket,
+			'mutual_lineup_mention'    => $mutual,
+			'separately_ticketed'      => $separately_ticketed,
+			'same_show'                => $same_slot && ! $separately_ticketed && ( $same_ticket || $mutual ),
+		);
+	}
+
+	/**
+	 * Fingerprint of the facts a verdict rests on: titles, dates, venue,
+	 * ticket URLs and performers. Independent of post order.
+	 */
+	public function pairFingerprint( int $post_a_id, int $post_b_id ): string {
+		$facts = array();
+		foreach ( array( min( $post_a_id, $post_b_id ), max( $post_a_id, $post_b_id ) ) as $post_id ) {
+			$dates    = (array) EventDatesTable::get( $post_id );
+			$detail   = $this->loadEventDetail( $post_id );
+			$venues   = $this->venueIds( $post_id );
+			$taxonomy = EventPerformers::taxonomy();
+			$terms    = '' === $taxonomy ? array() : wp_get_post_terms( $post_id, $taxonomy, array( 'fields' => 'names' ) );
+			$terms    = is_wp_error( $terms ) ? array() : array_map( array( $this, 'normalizeForMatch' ), $terms );
+			$identity = datamachine_extract_ticket_identity( $detail['ticket_url'] );
+			sort( $venues );
+			sort( $terms );
+
+			$facts[] = array(
+				'id'         => $post_id,
+				'title'      => $this->normalizeForMatch( $this->rawTitle( $post_id ) ),
+				'start'      => (string) ( $dates['start_datetime'] ?? '' ),
+				'end'        => (string) ( $dates['end_datetime'] ?? '' ),
+				'venues'     => $venues,
+				// The identity ignores tracking parameters and affiliate wrappers.
+				'ticket'     => '' !== $identity ? $identity : $detail['ticket_url'],
+				'performer'  => $this->normalizeForMatch( $detail['performer'] ),
+				'performers' => $terms,
+			);
+		}
+
+		return hash( 'sha256', (string) wp_json_encode( $facts ) );
+	}
+
+	/** Stored title. Display filters would turn apostrophes into entities. */
+	private function rawTitle( int $post_id ): string {
+		$post = get_post( $post_id );
+		return $post ? $post->post_title : '';
+	}
+
+	/** Start datetime from the event dates table, or ''. */
+	private function startDatetime( int $post_id ): string {
+		$dates = (array) EventDatesTable::get( $post_id );
+		return (string) ( $dates['start_datetime'] ?? '' );
+	}
+
+	/** @return int[] Venue term IDs. */
+	private function venueIds( int $post_id ): array {
+		$ids = wp_get_post_terms( $post_id, 'venue', array( 'fields' => 'ids' ) );
+		return is_wp_error( $ids ) ? array() : array_map( 'intval', $ids );
+	}
+
+	/**
+	 * Ticket identity and seller host for a URL that names one event.
+	 *
+	 * A bare site address or a general listings page identifies a seller, not a
+	 * show, so it is no evidence.
+	 *
+	 * @return array{identity: string, host: string}
+	 */
+	private function specificTicket( string $url ): array {
+		$parsed  = '' === $url ? false : wp_parse_url( datamachine_unwrap_affiliate_url( $url ) );
+		$path    = is_array( $parsed ) ? trim( (string) ( $parsed['path'] ?? '' ), '/' ) : '';
+		$query   = is_array( $parsed ) ? (string) ( $parsed['query'] ?? '' ) : '';
+		$listing = 1 === preg_match( '#^(?:(?:events?|calendar|shows?|tickets?|schedule|upcoming)(?:/|$))*$#i', $path );
+		if ( ! is_array( $parsed ) || ( $listing && '' === $query ) ) {
+			return array(
+				'identity' => '',
+				'host'     => '',
+			);
+		}
+
+		return array(
+			// http/https and www variants are the same page.
+			'identity' => (string) preg_replace( '#^https?://(?:www\.)?#i', '', datamachine_extract_ticket_identity( $url ) ),
+			'host'     => (string) preg_replace( '/^www\./', '', strtolower( (string) ( $parsed['host'] ?? '' ) ) ),
+		);
+	}
+
+	/**
+	 * Is this pair already queued, or decided on the facts it has now?
+	 *
+	 *   - pending: queued, waiting for or under review.
+	 *   - accepted / rejected / deleted: decided once, final. An uncertain
+	 *     verdict is final only while the pair's fingerprint is unchanged.
+	 *   - expired: closed without a verdict, so it may be queued again.
+	 */
+	private function isAlreadyDecided( string $pair_key, int $post_a_id, int $post_b_id ): bool {
 		$rows = PendingActionStore::list(
 			array(
 				'kind'    => self::PENDING_ACTION_KIND,
 				'context' => array( 'pair_key' => $pair_key ),
-				'limit'   => 5,
+				'limit'   => 200,
 			)
 		);
 
-		return ! empty( $rows );
+		foreach ( $rows as $row ) {
+			// The store matches context by substring: pair 1_2 also returns 1_23.
+			if ( ( $row['context']['pair_key'] ?? '' ) !== $pair_key || 'expired' === $row['status'] ) {
+				continue;
+			}
+
+			$resolution = is_array( $row['resolution_metadata'] ?? null ) ? $row['resolution_metadata'] : array();
+			$verdict    = $resolution['verdict'] ?? '';
+
+			if ( MergedBillDecideAbilities::VERDICT_UNCERTAIN === $verdict ) {
+				if ( ( $resolution['fingerprint'] ?? '' ) === $this->pairFingerprint( $post_a_id, $post_b_id ) ) {
+					return true;
+				}
+				continue;
+			}
+
+			// A rejected merge is an older failed attempt, not a verdict.
+			if ( 'rejected' === $row['status'] && MergedBillDecideAbilities::VERDICT_MERGE === $verdict ) {
+				continue;
+			}
+
+			return true;
+		}
+
+		return false;
 	}
 
 	/**
@@ -561,8 +703,12 @@ class MergedBillDetectAbilities {
 			$pair['score']
 		);
 
+		// A pair stays reviewable until its show starts.
+		$starts_at = (int) get_gmt_from_date( $pair['start_datetime'], 'U' );
+
 		$payload = array(
 			'kind'         => self::PENDING_ACTION_KIND,
+			'expires_at'   => max( $starts_at, time() + HOUR_IN_SECONDS ),
 			'summary'      => $summary,
 			'preview_data' => array(
 				'post_a_id'      => $pair['post_a_id'],

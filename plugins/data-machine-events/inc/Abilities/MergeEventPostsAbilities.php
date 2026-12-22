@@ -18,6 +18,7 @@ namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\DuplicateDetection\EventMergeHelper;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventOwnership;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -81,7 +82,7 @@ class MergeEventPostsAbilities {
 							),
 							'loser_post_id'    => array(
 								'type'        => 'integer',
-								'description' => 'Post ID to trash. Must be an event post.',
+								'description' => 'Post ID to trash. Must be an event post that is not human-owned.',
 							),
 							'merge_ticket_url' => array(
 								'type'        => 'boolean',
@@ -185,6 +186,14 @@ class MergeEventPostsAbilities {
 				'wrong_post_type',
 				sprintf( 'Both posts must be of post_type "%s".', Event_Post_Type::POST_TYPE ),
 				array( 'status' => 400 )
+			);
+		}
+
+		if ( EventOwnership::isHumanOwned( $loser_id ) ) {
+			return new \WP_Error(
+				'human_owned_loser',
+				sprintf( 'Event %d is human-owned and cannot be trashed by a merge.', $loser_id ),
+				array( 'status' => 409 )
 			);
 		}
 
