@@ -175,12 +175,15 @@ if ( ! function_exists( 'datamachine_register_global_ability_tools' ) ) {
 						),
 						'include_meta' => array(
 							'type'        => 'boolean',
-							'description' => 'Include custom fields in response (default: false)',
+							'description' => 'Include custom fields in response (default: false). Only available when the site allows it.',
 						),
 					),
 					'required'   => array( 'source_url' ),
 				),
 				'ability'         => 'datamachine/get-wordpress-post',
+				// Set by the host: public_only is not a tool parameter, so a
+				// call cannot change it.
+				'parameter_defaults' => array( 'public_only' => true ),
 				'modes'           => array( 'pipeline' ),
 			)
 		);

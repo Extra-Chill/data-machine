@@ -14,6 +14,11 @@ use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Auth\UserSessionAgentContext;
 
+use function AgentsAPI\AI\Approvals\agents_pending_action_execution_principal;
+use function AgentsAPI\AI\Approvals\agents_pending_action_model_caller;
+use function AgentsAPI\AI\Approvals\agents_pending_action_model_self_resolution_error;
+use function AgentsAPI\AI\Approvals\agents_resolve_pending_action_permission;
+
 defined( 'ABSPATH' ) || exit;
 
 final class SignPendingActionResolutionAbility {
@@ -56,8 +61,8 @@ final class SignPendingActionResolutionAbility {
 					'category'            => 'datamachine-actions',
 					'input_schema'        => self::input_schema(),
 					'output_schema'       => self::output_schema(),
-					'execute_callback'    => array( self::class, 'execute' ),
-					'permission_callback' => fn() => PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage(),
+					'execute_callback'    => array( self::class, 'execute_for_caller' ),
+					'permission_callback' => array( self::class, 'check_permission' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -140,7 +145,71 @@ final class SignPendingActionResolutionAbility {
 	}
 
 	/**
-	 * Ability callback: create signed approve/reject URLs.
+	 * Ability permission: a model-driven call needs the same opt-in as resolving.
+	 *
+	 * @param mixed $input Ability input.
+	 */
+	public static function check_permission( $input = array() ): bool {
+		if ( ! PermissionHelper::can( 'use_tools' ) && ! PermissionHelper::can_manage() ) {
+			return false;
+		}
+
+		return null === agents_pending_action_model_caller()
+			|| agents_resolve_pending_action_permission( is_array( $input ) ? $input : array() );
+	}
+
+	/**
+	 * Ability callback: sign only for callers that could resolve the action themselves.
+	 *
+	 * @param array $input Ability input.
+	 */
+	public static function execute_for_caller( array $input ): array {
+		$action_id = isset( $input['action_id'] ) ? sanitize_text_field( (string) $input['action_id'] ) : '';
+		$action    = '' === $action_id ? null : PendingActionStore::get( $action_id );
+
+		// Missing IDs and actions are reported by execute().
+		if ( null !== $action && ! self::caller_can_resolve( $action_id, $action ) ) {
+			return array(
+				'success'   => false,
+				'error'     => 'You do not have permission to sign a resolution for this pending action.',
+				'action_id' => $action_id,
+			);
+		}
+
+		return self::execute( $input );
+	}
+
+	/**
+	 * Whether the current caller holds the authority a signed URL would carry.
+	 *
+	 * @param string $action_id Pending action ID.
+	 * @param array  $action    Stored pending action payload.
+	 */
+	private static function caller_can_resolve( string $action_id, array $action ): bool {
+		if ( null !== agents_pending_action_model_self_resolution_error( $action_id, array( 'action_id' => $action_id ) ) ) {
+			return false;
+		}
+		if ( PermissionHelper::is_trusted_runtime() ) {
+			return true;
+		}
+
+		$principal = agents_pending_action_execution_principal() ?? PermissionHelper::get_execution_principal();
+		if ( null === $principal ) {
+			// Server-side code running for a logged-in user, outside REST.
+			$user_id = get_current_user_id();
+			if ( $user_id <= 0 || PermissionHelper::in_agent_context() ) {
+				return false;
+			}
+			$principal = WP_Agent_Execution_Principal::user_session( $user_id, WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID );
+		}
+
+		return ResolvePendingActionAbility::actor_can_resolve( $action, WP_Agent_Resolution_Actor::from_principal( $principal ) );
+	}
+
+	/**
+	 * Create signed approve/reject URLs for host code that delivers them to a person.
+	 *
+	 * The registered ability goes through execute_for_caller().
 	 */
 	public static function execute( array $input ): array {
 		$action_id = isset( $input['action_id'] ) ? sanitize_text_field( (string) $input['action_id'] ) : '';

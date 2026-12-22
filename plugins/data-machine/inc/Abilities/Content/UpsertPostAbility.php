@@ -289,7 +289,7 @@ class UpsertPostAbility {
 			$params['content_format'] = 'markdown';
 		}
 
-		$result = self::execute( $params );
+		$result = self::upsert( $params, true );
 		if ( is_wp_error( $result ) ) {
 			return array(
 				'success'    => false,
@@ -313,6 +313,19 @@ class UpsertPostAbility {
 	 * @return array Result with action: created|updated|no_change.
 	 */
 	public static function execute( array $input ): array|\WP_Error {
+		// Requests made with an agent token carry model-authored content too.
+		return self::upsert( $input, is_int( PermissionHelper::get_acting_token_id() ) );
+	}
+
+	/**
+	 * Run the upsert.
+	 *
+	 * @param array $input          Input parameters.
+	 * @param bool  $model_authored Sanitize the text fields whatever the acting
+	 *                              user's unfiltered_html right.
+	 * @return array|\WP_Error Result with action: created|updated|no_change.
+	 */
+	private static function upsert( array $input, bool $model_authored ): array|\WP_Error {
 		$post_type         = sanitize_key( $input['post_type'] ?? '' );
 		$title             = trim( $input['title'] ?? '' );
 		$content           = $input['content'] ?? '';
@@ -337,6 +350,11 @@ class UpsertPostAbility {
 		$taxonomies   = $input['taxonomies'] ?? array();
 		$meta_input   = $input['meta_input'] ?? array();
 		$create_stubs = ! empty( $input['create_stubs'] );
+
+		if ( $model_authored ) {
+			$title        = sanitize_text_field( $title );
+			$post_excerpt = wp_kses_post( (string) $post_excerpt );
+		}
 
 		if ( '' === $post_type || '' === $title ) {
 			return new \WP_Error( 'invalid_upsert_input', 'post_type and title are required.', array( 'status' => 400 ) );
@@ -378,6 +396,10 @@ class UpsertPostAbility {
 		$stored_content = ContentFormat::sourceToStored( (string) $content, $content_format, $post_type );
 		if ( is_wp_error( $stored_content ) ) {
 			return new \WP_Error( $stored_content->get_error_code(), $stored_content->get_error_message(), array_merge( array( 'status' => 400 ), is_array( $stored_content->get_error_data() ) ? $stored_content->get_error_data() : array() ) );
+		}
+
+		if ( $model_authored ) {
+			$stored_content = BlockSanitizer::sanitizeModelContent( $stored_content, ContentFormat::storedFormat( $post_type ) );
 		}
 
 		// Resolve parent_path if provided.

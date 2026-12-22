@@ -100,7 +100,7 @@ namespace DataMachine\Abilities {
 			return self::$can_manage;
 		}
 		public static function can( string $action ): bool {
-			return 'create_own_agent' === $action;
+			return 'create_own_agent' === $action || ( 'manage_agents' === $action && self::$can_administer );
 		}
 		public static function can_administer_agents(): bool {
 			return self::$can_administer;
@@ -426,17 +426,19 @@ namespace {
 
 	$reset();
 	PermissionHelper::$can_manage     = true;
+	PermissionHelper::$can_administer = true;
 	PermissionHelper::$acting_user_id = 1;
 	Agents::$by_slug['admin-agent']   = array(
 		'agent_id' => 1,
 		'owner_id' => 1,
 	);
 	$result = AgentAbilities::createAgent( array( 'agent_slug' => 'admin-agent' ) );
-	$assert( is_wp_error( $result ) && 1 === ( $result->get_error_data()['agent_id'] ?? 0 ), 'manager slug conflict keeps the agent ID' );
+	$assert( is_wp_error( $result ) && 1 === ( $result->get_error_data()['agent_id'] ?? 0 ), 'administrator slug conflict keeps the agent ID' );
 
 	$reset();
-	PermissionHelper::$can_manage = true;
-	$result                       = AgentAbilities::createAgent(
+	PermissionHelper::$can_manage     = true;
+	PermissionHelper::$can_administer = true;
+	$result                           = AgentAbilities::createAgent(
 		array(
 			'agent_slug' => 'ops',
 			'owner_id'   => 4,
@@ -444,7 +446,7 @@ namespace {
 			'config'     => array( 'allowed_redirect_uris' => array( 'https://example.test/*' ) ),
 		)
 	);
-	$assert( array( 'allowed_redirect_uris' => array( 'https://example.test/*' ) ) === Agents::$last_create['config'] && 2 === Agents::$last_create['site_scope'], 'manager create keeps full config and site scope' );
+	$assert( array( 'allowed_redirect_uris' => array( 'https://example.test/*' ) ) === Agents::$last_create['config'] && 2 === Agents::$last_create['site_scope'], 'administrator create keeps full config and site scope' );
 
 	echo "\n" . ( 0 === $failures ? 'All assertions passed.' : "{$failures} assertion(s) failed." ) . "\n";
 	exit( $failures > 0 ? 1 : 0 );

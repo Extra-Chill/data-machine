@@ -14,7 +14,8 @@
  * 5. User clicks Deny → redirect to redirect_uri?error=denied
  *
  * Security:
- * - User must be logged in (WordPress session/cookie)
+ * - User must be logged in (WordPress session/cookie); requests authenticated by
+ *   an agent token or application password are refused
  * - User must have access to the agent (owner or granted access)
  * - CSRF protection via WordPress nonce
  * - redirect_uri validated against allowlist or localhost
@@ -25,6 +26,7 @@
 
 namespace DataMachine\Core\Auth;
 
+use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\Database\Agents\AgentTokens;
@@ -145,9 +147,14 @@ class AgentAuthorize {
 	 * Handle GET request — show consent screen or redirect to login.
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 * @return \WP_REST_Response|void Response or redirect.
+	 * @return \WP_REST_Response|\WP_Error|void Response, refusal or redirect.
 	 */
 	public function handle_authorize_get( \WP_REST_Request $request ) {
+		$session_error = $this->require_user_session();
+		if ( null !== $session_error ) {
+			return $session_error;
+		}
+
 		// This is a browser-facing endpoint (user opens it in their browser),
 		// not a typical REST API call. WordPress REST API doesn't validate
 		// cookies without an X-WP-Nonce header, so we manually validate
@@ -228,9 +235,14 @@ class AgentAuthorize {
 	 * Handle POST request — process authorize or deny.
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 * @return void Redirects to redirect_uri.
+	 * @return \WP_Error|void Error, or redirects to redirect_uri.
 	 */
 	public function handle_authorize_post( \WP_REST_Request $request ) {
+		$session_error = $this->require_user_session();
+		if ( null !== $session_error ) {
+			return $session_error;
+		}
+
 		// Same browser cookie validation as the GET handler.
 		if ( ! is_user_logged_in() && ! empty( $_COOKIE[ LOGGED_IN_COOKIE ] ) ) {
 			$logged_in_cookie = sanitize_text_field( wp_unslash( $_COOKIE[ LOGGED_IN_COOKIE ] ) );
@@ -349,6 +361,31 @@ class AgentAuthorize {
 
 		$this->redirect_to_allowed_external_uri( $callback_url );
 		exit;
+	}
+
+	/**
+	 * Require the request to carry the user's own session.
+	 *
+	 * Consent is a decision by a person in a browser. Delegated credentials
+	 * (agent tokens, application passwords) and agent execution contexts
+	 * resolve to a user but cannot give that consent on the user's behalf.
+	 *
+	 * @return \WP_Error|null Error when a delegated credential is in use, null otherwise.
+	 */
+	private function require_user_session(): ?\WP_Error {
+		$delegated = AgentTokenRequestScope::is_active()
+			|| PermissionHelper::in_agent_context()
+			|| ( function_exists( 'rest_get_authenticated_app_password' ) && null !== rest_get_authenticated_app_password() );
+
+		if ( ! $delegated ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'user_session_required',
+			__( 'Agent authorization requires a logged-in user session.', 'data-machine' ),
+			array( 'status' => 403 )
+		);
 	}
 
 	/**

@@ -3,7 +3,7 @@
  * Plugin Name: Data Machine Recipes
  * Plugin URI: https://github.com/chubes4/datamachine-recipes
  * Description: Extends Data Machine to publish recipes with Schema.org structured data via WordPress Recipe Publish Handler and Recipe Schema Gutenberg Block.
- * Version: 1.1.6
+ * Version: 1.1.7
  * Author: Chris Huber
  * Author URI: https://chubes.net
  * License: GPL v2 or later
@@ -21,7 +21,7 @@
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
-define( 'DATAMACHINE_RECIPES_VERSION', '1.1.6' );
+define( 'DATAMACHINE_RECIPES_VERSION', '1.1.7' );
 define( 'DATAMACHINE_RECIPES_PLUGIN_FILE', __FILE__ );
 define( 'DATAMACHINE_RECIPES_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DATAMACHINE_RECIPES_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

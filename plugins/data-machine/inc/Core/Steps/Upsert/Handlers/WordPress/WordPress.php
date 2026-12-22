@@ -101,6 +101,16 @@ class WordPress extends UpsertHandler {
 					),
 				),
 			);
+
+			// The target URL is a tool argument only on sites that hook the
+			// model-supplied target opt-in. resolveTargetUrl() still decides
+			// per call; otherwise the job's fetched item is the target.
+			if ( function_exists( 'has_filter' ) && has_filter( 'datamachine_wordpress_update_allow_unbound_target' ) ) {
+				$tools['wordpress_update']['parameters']['properties']['source_url'] = array(
+					'type'        => 'string',
+					'description' => 'Permalink of the post to update. Only used when the previous step did not fetch an item.',
+				);
+			}
 		}
 		return $tools;
 	}

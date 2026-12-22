@@ -192,7 +192,30 @@ only when both are true:
 - The event does not name it in its title, content, performer field, or the
   source lineup stored by the import that created it (while that job exists).
 - A different published event, at another venue on an overlapping date, has the
-  artist and names it.
+  artist and names it. An event that also names this event's headliner does not
+  count, because it may be the same show under another venue name or the same
+  tour. The artist is then `unclear` with the reason `same_show`.
+
+The headliner is the first artist in the title, else the first artist the event
+names, else the first in the list.
+
+`--shared-strays` adds a second rule for artists that leaked through an import
+batch (#3962) and have no show of their own on that date. It removes an artist,
+with the reason `shared_stray`, only when all of these are true:
+
+- The event's title names its headliner, and the event does not name the artist.
+- At least three other published events of the same source flow
+  (`_datamachine_post_flow_id`) also list the artist without naming it. Each has
+  its own headliner in its title and is at a different venue from this event.
+  Festivals and human-owned events do not count.
+- No event of that flow at the same venue and date names the artist.
+- No published event names both the artist and this event's headliner.
+
+House bands and resident DJs who repeat at one venue therefore stay, and so do
+nights whose title names no artist. The rule cannot recognize every club night,
+so leave those out of `--events` and read the dry run first. `evidence_event` is
+one of the events that share the stray. At most 50 events are read per artist
+and lookup; when that is not enough to decide, the artist stays.
 
 Any other artist stays, reported as `keep` or `unclear`. An event always keeps
 at least one artist. Human-owned events and events with a festival term or title

@@ -45,6 +45,33 @@ namespace DataMachine\Core\FilesRepository {
 		public function get_private_base_directory(): string {
 			return ABSPATH . 'private';
 		}
+		public function get_public_base_directory(): string {
+			return ABSPATH . 'uploads/datamachine-files';
+		}
+		public function get_standalone_files_directory( $job_id = null ): string {
+			return $this->get_public_base_directory() . "/standalone/job-{$job_id}/files";
+		}
+		public function get_job_artifacts_directory(): string {
+			return $this->get_private_base_directory() . '/datamachine-artifacts/jobs';
+		}
+		public function get_flow_files_directory( $pipeline_id, $flow_id ): string {
+			return $this->get_public_base_directory() . "/pipeline-{$pipeline_id}/flow-{$flow_id}/flow-{$flow_id}-files";
+		}
+		public function get_job_directory( $pipeline_id, $flow_id, $job_id ): string {
+			return $this->get_public_base_directory() . "/pipeline-{$pipeline_id}/flow-{$flow_id}/jobs/job-{$job_id}";
+		}
+	}
+}
+
+namespace DataMachine\Core {
+	class EngineData {
+		public function __construct( private array $data ) {}
+		public function get( string $key ) {
+			return $this->data[ $key ] ?? null;
+		}
+		public function getJobContext(): array {
+			return $this->data['job'] ?? array();
+		}
 	}
 }
 
@@ -106,6 +133,49 @@ namespace {
 	$GLOBALS['eap_filter'] = static fn( $dirs ) => array_merge( $dirs, array( $eap_root . '/outside' ) );
 	$check( realpath( $outside ) === P::resolve( $outside ), 'directories can be added through the filter' );
 	$GLOBALS['eap_filter'] = null;
+
+	/* Agent and user memory is never attached. */
+	$put = static function ( string $relative ) use ( $eap_root ): string {
+		$path = $eap_root . '/' . $relative;
+		is_dir( dirname( $path ) ) || mkdir( dirname( $path ), 0777, true );
+		file_put_contents( $path, 'x' );
+		return $path;
+	};
+	foreach ( array( 'private/agents/helper/MEMORY.md', 'private/users/7/USER.md', 'private/sites/2/agents/helper/SOUL.md' ) as $memory ) {
+		$check( is_wp_error( P::resolve( $put( $memory ) ) ), "refused: {$memory}" );
+	}
+	$check( ! is_wp_error( P::resolve( $put( 'uploads/agents/brochure.pdf' ) ) ), 'an uploads directory named agents is unaffected' );
+
+	/* Files named in a tool call must belong to the current job. */
+	$engine  = new \DataMachine\Core\EngineData( array( 'job' => array( 'pipeline_id' => 1, 'flow_id' => 2 ), 'image_file_path' => $put( 'uploads/2026/01/photo.jpg' ) ) );
+	$packets = array(
+		array( 'type' => 'fetch', 'data' => array( 'file_info' => array( 'file_path' => $private_file ) ) ),
+		array( 'type' => 'ai_response', 'data' => array( 'file_info' => array( 'file_path' => $put( 'private/email-attachments/other.pdf' ) ) ) ),
+	);
+	$own     = array(
+		'flow file'        => $flow_file,
+		'engine image'     => $eap_root . '/uploads/2026/01/photo.jpg',
+		'fetched file'     => $private_file,
+		'job artifact'     => $put( 'private/datamachine-artifacts/jobs/50/report.json' ),
+		'standalone file'  => $put( 'uploads/datamachine-files/standalone/job-50/files/a.pdf' ),
+	);
+	foreach ( $own as $label => $path ) {
+		$check( realpath( $path ) === P::resolve_for_job( $path, 50, $engine, $packets ), "job may attach: {$label}" );
+	}
+	$foreign = array(
+		'other mailbox file'  => $eap_root . '/private/email-attachments/other.pdf',
+		'other job artifact'  => $put( 'private/datamachine-artifacts/jobs/51/report.json' ),
+		'other flow file'     => $put( 'uploads/datamachine-files/pipeline-1/flow-3/flow-3-files/b.pdf' ),
+		'other upload'        => $put( 'uploads/2026/01/other.jpg' ),
+		'shared context'      => $put( 'private/shared/SITE.md' ),
+		'agent memory'        => $eap_root . '/private/agents/helper/MEMORY.md',
+	);
+	foreach ( $foreign as $label => $path ) {
+		$check( is_wp_error( P::resolve_for_job( $path, 50, $engine, $packets ) ), "job may not attach: {$label}" );
+	}
+
+	$handler = (string) file_get_contents( dirname( __DIR__ ) . '/inc/Core/Steps/Publish/Handlers/Email/Email.php' );
+	$check( false !== strpos( $handler, 'AttachmentPathPolicy::resolve_for_job(' ), 'the email handler scopes tool call attachments to the job' );
 
 	/* send-email and the SMTP transport both go through the policy. */
 	$send      = (string) file_get_contents( dirname( __DIR__ ) . '/inc/Abilities/Publish/SendEmailAbility.php' );

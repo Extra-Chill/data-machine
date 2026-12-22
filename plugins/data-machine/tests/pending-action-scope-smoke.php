@@ -70,6 +70,12 @@ if ( ! function_exists( 'user_can' ) ) {
 	}
 }
 
+if ( ! function_exists( 'is_wp_error' ) ) {
+	function is_wp_error( $value ): bool {
+		return $value instanceof WP_Error;
+	}
+}
+
 if ( ! function_exists( 'home_url' ) ) {
 	function home_url( string $path = '/' ): string {
 		unset( $path );
@@ -181,6 +187,42 @@ $GLOBALS['__pending_action_scope_manage'] = true;
 $operator_allowed                         = PendingActionScope::filters( array( 'operator_wide' => true, 'creator' => 'user:999' ) );
 pending_action_scope_assert( is_array( $operator_allowed ) && 'user:999' === ( $operator_allowed['creator'] ?? null ), 'operator-wide filters preserve explicit operator query', $failures, $passes );
 pending_action_scope_assert( PendingActionScope::can_access_payload( $other_workspace_payload, array( 'operator_wide' => true ) ), 'operator-wide payload access is explicit', $failures, $passes );
+
+// The canonical Agents API read abilities follow the same scope.
+$seen_filters = null;
+$list_ability = PendingActionScope::scope_canonical_ability(
+	array(
+		'execute_callback' => static function ( array $input ) use ( &$seen_filters ): array {
+			$seen_filters = $input['filters'];
+			return array( 'actions' => array() );
+		},
+	),
+	'agents/list-pending-actions'
+)['execute_callback'];
+$stored       = $matching_payload;
+$get_ability  = PendingActionScope::scope_canonical_ability(
+	array(
+		'execute_callback' => static function () use ( &$stored ): array {
+			return array( 'action' => $stored );
+		},
+	),
+	'agents/get-pending-action'
+)['execute_callback'];
+
+$GLOBALS['__pending_action_scope_manage'] = false;
+$list_ability( array( 'filters' => array( 'creator' => 'user:999', 'status' => 'pending' ) ) );
+pending_action_scope_assert( 'user:123' === ( $seen_filters['owner'] ?? null ) && ! isset( $seen_filters['creator'] ) && 'pending' === $seen_filters['status'], 'canonical list is limited to the caller', $failures, $passes );
+pending_action_scope_assert( $list_ability( array( 'filters' => array( 'operator_wide' => true ) ) ) instanceof WP_Error, 'canonical list refuses operator-wide reads without permission', $failures, $passes );
+pending_action_scope_assert( $matching_payload === $get_ability( array( 'action_id' => 'act_1' ) )['action'], 'canonical get returns the caller\'s own action', $failures, $passes );
+$stored = $other_owner_payload;
+pending_action_scope_assert( null === $get_ability( array( 'action_id' => 'act_1' ) )['action'], 'canonical get hides another owner\'s action', $failures, $passes );
+$GLOBALS['__pending_action_scope_manage'] = true;
+$list_ability( array( 'filters' => array( 'creator' => 'user:999' ) ) );
+pending_action_scope_assert( array( 'creator' => 'user:999' ) === $seen_filters, 'a manager keeps the full canonical list', $failures, $passes );
+pending_action_scope_assert( $other_owner_payload === $get_ability( array( 'action_id' => 'act_1' ) )['action'], 'a manager can read any action', $failures, $passes );
+$unrelated = array( 'execute_callback' => 'strlen' );
+pending_action_scope_assert( $unrelated === PendingActionScope::scope_canonical_ability( $unrelated, 'agents/chat' ), 'other abilities are unchanged', $failures, $passes );
+pending_action_scope_assert( str_contains( (string) file_get_contents( dirname( __DIR__ ) . '/inc/Core/Bootstrap/HostIntegrationServiceProvider.php' ), "'scope_canonical_ability'" ), 'the host integration registers the canonical scope', $failures, $passes );
 
 if ( ! empty( $failures ) ) {
 	echo "\nFailures:\n";

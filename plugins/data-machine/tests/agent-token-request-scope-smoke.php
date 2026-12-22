@@ -94,6 +94,9 @@ namespace {
 	$assert( ! AgentTokenRequestScope::is_route_allowed( '/datamachinex/v1/x', 'POST' ), 'lookalike namespace rejects tokens' );
 	$assert( ! AgentTokenRequestScope::is_route_allowed( '', 'GET' ), 'unknown route rejects tokens' );
 
+	$assert( ! AgentTokenRequestScope::is_route_allowed( '/datamachine/v1/agent/authorize', 'GET' ), 'consent screen route needs a user session' );
+	$assert( ! AgentTokenRequestScope::is_route_allowed( '/datamachine/v1/Agent/Authorize/', 'POST' ), 'consent submission route needs a user session' );
+
 	add_filter(
 		'datamachine_agent_token_rest_route_allowed',
 		static fn( bool $allowed, string $route ) => $allowed || '/intelligence/v1/search' === $route,
@@ -101,6 +104,8 @@ namespace {
 		3
 	);
 	$assert( AgentTokenRequestScope::is_route_allowed( '/intelligence/v1/search', 'POST' ), 'route scope is filterable' );
+	add_filter( 'datamachine_agent_token_rest_route_allowed', static fn( bool $allowed, string $route ) => $allowed || '/datamachine/v1/agent/authorize' === $route, 10, 3 );
+	$assert( ! AgentTokenRequestScope::is_route_allowed( '/datamachine/v1/agent/authorize', 'POST' ), 'consent route cannot be opened to tokens by filter' );
 
 	echo "\n[2] Middleware rejects tokens outside the route scope before resolving them\n";
 	$middleware = ( new ReflectionClass( AgentAuthMiddleware::class ) )->newInstanceWithoutConstructor();

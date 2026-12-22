@@ -22,6 +22,7 @@ namespace DataMachine\Engine\Tasks;
 
 defined( 'ABSPATH' ) || exit;
 
+use DataMachine\Core\Auth\JobAuthority;
 use DataMachine\Abilities\Job\ExecuteWorkflowAbility;
 use DataMachine\Core\ActionScheduler\BatchScheduler;
 use DataMachine\Core\Agents\AgentIdentityResolver;
@@ -502,7 +503,10 @@ class TaskScheduler {
 				$child_parent_id      = $caller_parent_job_id > 0 ? $caller_parent_job_id : $parent_id;
 
 				$operation_key = '' === $payload_checksum ? '' : 'task-batch:' . $parent_id . ':' . $item_index . ':' . $payload_checksum;
-				return self::schedule( $task_type, $params, $context, $child_parent_id, $operation_key );
+				return JobAuthority::while_running(
+					$parent_id,
+					static fn() => self::schedule( $task_type, $params, $context, $child_parent_id, $operation_key )
+				);
 			},
 			$expected_offset
 		);
