@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.115.1] - 2026-12-22
+
+### Fixed
+- keep the losing event's artists when merging duplicates
+
 ## [0.115.0] - 2026-12-22
 
 ### Added
