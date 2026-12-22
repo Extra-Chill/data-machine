@@ -3402,18 +3402,17 @@ class AgentAbilities {
 			$directory_manager = new DirectoryManager();
 			$agent_dir         = $directory_manager->get_agent_identity_directory( $slug );
 			if ( is_dir( $agent_dir ) ) {
-				// Recursive delete.
+				// Recursive delete. getRealPath() is false on dmprivate:// paths, so delete by getPathname().
 				$iterator = new \RecursiveDirectoryIterator( $agent_dir, \RecursiveDirectoryIterator::SKIP_DOTS );
 				$files    = new \RecursiveIteratorIterator( $iterator, \RecursiveIteratorIterator::CHILD_FIRST );
 				foreach ( $files as $file ) {
 					if ( $file->isDir() ) {
-						rmdir( $file->getRealPath() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- DirectoryManager owns agent filesystem paths.
+						rmdir( $file->getPathname() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- DirectoryManager owns agent filesystem paths.
 					} else {
-						wp_delete_file( $file->getRealPath() );
+						wp_delete_file( $file->getPathname() );
 					}
 				}
-				rmdir( $agent_dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- DirectoryManager owns agent filesystem paths.
-				$files_deleted = true;
+				$files_deleted = rmdir( $agent_dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- DirectoryManager owns agent filesystem paths.
 			}
 		}
 

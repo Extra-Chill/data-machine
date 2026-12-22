@@ -86,7 +86,7 @@ class MergedBillDecideAbilities {
 				'data-machine-events/merged-bill-decide',
 				array(
 					'label'               => __( 'Decide a merged-bill candidate pair', 'data-machine-events' ),
-					'description'         => __( 'Commit a verdict for a merged-bill candidate pair. verdict=merge trashes the loser and forward-merges the ticket URL. A merge needs evidence that both posts are the same show. verdict=distinct or uncertain changes no event; an uncertain pair is reviewed again only when its facts change.', 'data-machine-events' ),
+					'description'         => __( 'Commit a verdict for a merged-bill candidate pair. verdict=merge trashes the loser, forward-merges the ticket URL, and adds its artists that the listings name. A merge needs evidence that both posts are the same show. verdict=distinct or uncertain changes no event; an uncertain pair is reviewed again only when its facts change.', 'data-machine-events' ),
 					'category'            => 'datamachine-events-events',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -298,6 +298,7 @@ class MergedBillDecideAbilities {
 		$result['loser_post_id']     = $loser;
 		$result['trashed']           = $merge_result['trashed'] ?? false;
 		$result['ticket_url_merged'] = $merge_result['ticket_url_merged'] ?? false;
+		$result['added_artist_ids']  = $merge_result['added_artist_ids'] ?? array();
 
 		return $result;
 	}
