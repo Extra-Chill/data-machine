@@ -190,6 +190,35 @@ namespace DataMachine\Tests\HostBoundParametersSmoke {
 	$assert( ! array_key_exists( 'tenant_id', $received ), 'filter can add host-owned parameter names' );
 	$GLOBALS['host_bound_smoke_filter'] = null;
 
+	// Arguments a tool does not declare are dropped; bound context stays.
+	list( $result, $received ) = $run( $handler_tool, array( 'title' => 'Hello', 'preview' => false, 'post_id' => 3 ), array( 'job_id' => 4242 ) );
+	unset( $received['tool_definition'], $received['tool_name'] );
+	$assert( 'Hello' === ( $received['title'] ?? null ) && 4242 === ( $received['job_id'] ?? null ), 'declared arguments and bound context reach the tool' );
+	$assert( ! array_key_exists( 'preview', $received ) && ! array_key_exists( 'post_id', $received ), 'undeclared arguments are dropped' );
+
+	$with_schema = static fn( string $name, array $extra ): array => array_merge(
+		array(
+			'name'   => $name,
+			'class'  => RecordingTool::class,
+			'method' => 'handle_tool_call',
+		),
+		$extra
+	);
+	list( , $received ) = $run( $with_schema( 'no_schema', array() ), array( 'query' => 'x' ), array() );
+	$assert( 'x' === ( $received['query'] ?? null ), 'a tool without a schema keeps its arguments' );
+	list( , $received ) = $run( $with_schema( 'object_only', array( 'parameters' => array( 'type' => 'object' ) ) ), array( 'query' => 'x' ), array() );
+	$assert( 'x' === ( $received['query'] ?? null ), 'a schema that names no properties keeps its arguments' );
+	list( , $received ) = $run( $with_schema( 'empty_schema', array( 'parameters' => array( 'type' => 'object', 'properties' => new \stdClass() ) ) ), array( 'query' => 'x' ), array() );
+	$assert( ! array_key_exists( 'query', $received ), 'a tool declaring no parameters receives none' );
+	list( , $received ) = $run( $with_schema( 'open_schema', array( 'parameters' => array( 'type' => 'object', 'properties' => array( 'a' => array( 'type' => 'string' ) ), 'additionalProperties' => true ) ) ), array( 'a' => '1', 'b' => '2' ), array() );
+	$assert( '2' === ( $received['b'] ?? null ), 'additionalProperties keeps extra arguments' );
+	list( , $received ) = $run( $with_schema( 'composed', array( 'parameters' => array( 'type' => 'object', 'properties' => array( 'a' => array( 'type' => 'string' ) ), 'anyOf' => array( array( 'properties' => array( 'b' => array( 'type' => 'string' ) ) ) ), 'patternProperties' => array( '^x_' => array( 'type' => 'string' ) ) ) ) ), array( 'b' => '2', 'x_1' => '3', 'c' => '4' ), array() );
+	$assert( '2' === ( $received['b'] ?? null ) && '3' === ( $received['x_1'] ?? null ) && ! array_key_exists( 'c', $received ), 'composed and pattern properties count as declared' );
+
+	// Defaults set by the host on a declaration cannot be changed by a call.
+	list( , $received ) = $run( $with_schema( 'defaulted', array( 'parameters' => array( 'type' => 'object', 'properties' => array( 'a' => array( 'type' => 'string' ) ) ), 'parameter_defaults' => array( 'public_only' => true ) ) ), array( 'a' => '1', 'public_only' => false ), array() );
+	$assert( true === ( $received['public_only'] ?? null ), 'an undeclared argument cannot replace a host default' );
+
 	if ( $failures ) {
 		echo count( $failures ) . " failure(s).\n";
 		exit( 1 );
