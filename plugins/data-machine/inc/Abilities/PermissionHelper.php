@@ -9,6 +9,8 @@
 namespace DataMachine\Abilities;
 
 use AgentsAPI\AI\WP_Agent_Execution_Principal;
+use DataMachine\Core\Auth\AgentTokenRequestScope;
+use DataMachine\Core\Auth\JobAuthority;
 use DataMachine\Core\Database\Agents\AgentTokens;
 
 /**
@@ -123,6 +125,20 @@ class PermissionHelper {
 	 * @var array|null
 	 */
 	private static ?array $agent_token_scope = null;
+
+	/**
+	 * Ability scopes carried by the running job, on top of any token scope.
+	 *
+	 * @var array<int,array>
+	 */
+	private static array $job_scopes = array();
+
+	/**
+	 * Request capability scope to restore when a job context ends.
+	 *
+	 * @var array|null
+	 */
+	private static ?array $previous_request_scope = null;
 
 	/**
 	 * Agents API execution principal for the current request.
@@ -522,6 +538,7 @@ class PermissionHelper {
 		self::$acting_token_id     = $token_id;
 		self::$agent_owner_id      = $owner_id;
 		self::$agent_token_scope   = $scope['stored_payload'];
+		self::$job_scopes          = array();
 		self::$capability_ceiling  = new \WP_Agent_Capability_Ceiling(
 			$owner_id,
 			$scope['allowed_capabilities'],
@@ -553,12 +570,33 @@ class PermissionHelper {
 			);
 	}
 
-	/** Set agent context for a trusted background job, not a user session. */
-	public static function set_system_agent_context( int $agent_id, int $owner_id ): void {
+	/**
+	 * Set agent context for a trusted background job, not a user session.
+	 *
+	 * @param int        $agent_id  Agent ID.
+	 * @param int        $owner_id  Agent owner's WordPress user ID.
+	 * @param array|null $authority Authority stored on the job (see JobAuthority), or null when nothing narrows it.
+	 */
+	public static function set_system_agent_context( int $agent_id, int $owner_id, ?array $authority = null ): void {
 		$request_context = wp_doing_cron()
 			? WP_Agent_Execution_Principal::REQUEST_CONTEXT_CRON
 			: ( defined( 'WP_CLI' ) && WP_CLI ? WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI : WP_Agent_Execution_Principal::REQUEST_CONTEXT_RUNTIME );
 		self::set_agent_context( $agent_id, $owner_id, null, null, $request_context );
+
+		$authority = JobAuthority::normalize( $authority );
+		if ( null !== $authority ) {
+			self::$job_scopes         = $authority['scopes'];
+			self::$capability_ceiling = new \WP_Agent_Capability_Ceiling(
+				$owner_id,
+				$authority['allowed_capabilities'],
+				array( 'agent_id' => $agent_id ),
+				$authority['denied_capabilities']
+			);
+
+			$previous_request_scope         = AgentTokenRequestScope::narrow( $owner_id, $authority['allowed_capabilities'] );
+			self::$previous_request_scope ??= $previous_request_scope;
+		}
+
 		self::$execution_principal = new WP_Agent_Execution_Principal(
 			$owner_id,
 			(string) $agent_id,
@@ -594,6 +632,7 @@ class PermissionHelper {
 			'agent_owner_id'        => self::$agent_owner_id,
 			'capability_ceiling'    => self::$capability_ceiling,
 			'agent_token_scope'     => self::$agent_token_scope,
+			'job_scopes'            => self::$job_scopes,
 			'execution_principal'   => self::$execution_principal,
 			'caller_context'        => self::$caller_context,
 		);
@@ -610,6 +649,7 @@ class PermissionHelper {
 			self::$agent_owner_id        = $previous['agent_owner_id'];
 			self::$capability_ceiling    = $previous['capability_ceiling'];
 			self::$agent_token_scope     = $previous['agent_token_scope'];
+			self::$job_scopes            = $previous['job_scopes'];
 			self::$execution_principal   = $previous['execution_principal'];
 			self::$caller_context        = $previous['caller_context'];
 		}
@@ -626,8 +666,50 @@ class PermissionHelper {
 		self::$agent_owner_id      = 0;
 		self::$capability_ceiling  = null;
 		self::$agent_token_scope   = null;
+		self::$job_scopes          = array();
 		self::$execution_principal = null;
 		self::$caller_context      = null;
+
+		if ( null !== self::$previous_request_scope ) {
+			AgentTokenRequestScope::restore( self::$previous_request_scope );
+			self::$previous_request_scope = null;
+		}
+	}
+
+	/**
+	 * Authority that work queued from the current context must keep.
+	 *
+	 * @return array|null Normalized authority (see JobAuthority), or null when the context is not narrowed.
+	 */
+	public static function current_job_authority(): ?array {
+		if ( null === self::$acting_agent_id ) {
+			return null;
+		}
+
+		return JobAuthority::normalize(
+			array(
+				'allowed_capabilities' => self::$capability_ceiling?->allowed_capabilities,
+				'denied_capabilities'  => self::$capability_ceiling?->denied_capabilities ?? array(),
+				'scopes'               => self::active_ability_scopes(),
+			)
+		);
+	}
+
+	/**
+	 * Ability scopes in force: the token's own and any carried by the running job.
+	 *
+	 * @return array<int,array>
+	 */
+	private static function active_ability_scopes(): array {
+		$scopes = array();
+		foreach ( array_merge( array( self::$agent_token_scope ), self::$job_scopes ) as $payload ) {
+			$scope = AgentTokens::normalize_capability_payload( $payload )['stored_payload'];
+			if ( null !== $scope ) {
+				$scopes[] = $scope;
+			}
+		}
+
+		return $scopes;
 	}
 
 	/**
@@ -738,15 +820,28 @@ class PermissionHelper {
 			return false;
 		}
 
-		if ( null === self::$acting_agent_id || null === self::$agent_token_scope ) {
+		if ( null === self::$acting_agent_id ) {
 			return true;
 		}
 
-		$scope = AgentTokens::normalize_capability_payload( self::$agent_token_scope )['stored_payload'];
-		if ( null === $scope ) {
-			return true;
+		foreach ( self::active_ability_scopes() as $scope ) {
+			if ( ! self::scope_allows_ability( $scope, $ability_slug, $category ) ) {
+				return false;
+			}
 		}
 
+		return true;
+	}
+
+	/**
+	 * Whether one ability scope permits an ability.
+	 *
+	 * @param array  $scope        Normalized scope payload.
+	 * @param string $ability_slug Ability slug.
+	 * @param string $category     Optional already-resolved ability category.
+	 * @return bool
+	 */
+	private static function scope_allows_ability( array $scope, string $ability_slug, string $category ): bool {
 		$deny = (array) ( $scope['ability_deny'] ?? array() );
 		if ( in_array( $ability_slug, $deny, true ) ) {
 			return false;
@@ -786,20 +881,18 @@ class PermissionHelper {
 	 * @return bool
 	 */
 	public static function token_explicitly_allows_ability( string $ability_slug ): bool {
-		if ( null === self::$acting_agent_id || null === self::$agent_token_scope ) {
+		if ( null === self::$acting_agent_id ) {
 			return true;
 		}
 
-		$scope = AgentTokens::normalize_capability_payload( self::$agent_token_scope )['stored_payload'];
-		if ( null === $scope ) {
-			return true;
+		foreach ( self::active_ability_scopes() as $scope ) {
+			if ( in_array( $ability_slug, (array) ( $scope['ability_deny'] ?? array() ), true )
+				|| ! in_array( $ability_slug, (array) ( $scope['ability_allow'] ?? array() ), true ) ) {
+				return false;
+			}
 		}
 
-		if ( in_array( $ability_slug, (array) ( $scope['ability_deny'] ?? array() ), true ) ) {
-			return false;
-		}
-
-		return in_array( $ability_slug, (array) ( $scope['ability_allow'] ?? array() ), true );
+		return true;
 	}
 
 	/**

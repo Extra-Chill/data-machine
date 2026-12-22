@@ -224,6 +224,35 @@ final class AgentTokenRequestScope {
 	}
 
 	/**
+	 * Activate the scope for a queued job, keeping any scope already active for the same user.
+	 *
+	 * @param int           $user_id              Agent owner user ID.
+	 * @param string[]|null $allowed_capabilities Capability allow-list, null when unrestricted.
+	 * @return array State for restore().
+	 */
+	public static function narrow( int $user_id, ?array $allowed_capabilities ): array {
+		$previous = array( self::$active, self::$user_id, self::$allowed_capabilities );
+
+		if ( self::applies_to( $user_id ) && null !== self::$allowed_capabilities ) {
+			$allowed_capabilities = null === $allowed_capabilities
+				? self::$allowed_capabilities
+				: array_values( array_intersect( $allowed_capabilities, self::$allowed_capabilities ) );
+		}
+		self::activate( $user_id, $allowed_capabilities );
+
+		return $previous;
+	}
+
+	/**
+	 * Restore the scope replaced by narrow().
+	 *
+	 * @param array $state State returned by narrow().
+	 */
+	public static function restore( array $state ): void {
+		list( self::$active, self::$user_id, self::$allowed_capabilities ) = $state;
+	}
+
+	/**
 	 * Whether a token capability scope is active.
 	 *
 	 * @return bool

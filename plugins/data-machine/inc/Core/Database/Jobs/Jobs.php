@@ -27,6 +27,8 @@ use DataMachine\Core\EngineData;
 use DataMachine\Core\JobStatus;
 use DataMachine\Core\PendingJobRecoveryPolicy;
 use DataMachine\Core\RunMetrics;
+use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Auth\JobAuthority;
 use DataMachine\Core\RunLifecycleStore;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -255,6 +257,13 @@ class Jobs extends BaseRepository {
 	 * @return array{data:array,format:array,pipeline_id:mixed,flow_id:mixed}|false Prepared insert data, or false when invalid.
 	 */
 	private function prepare_job_insert( array $job_data ): array|false {
+		try {
+			$authority = $this->authority_for_new_job( $job_data );
+		} catch ( \RuntimeException $e ) {
+			do_action( 'datamachine_log', 'error', 'Job not created: execution authority could not be resolved', array( 'error' => $e->getMessage() ) );
+			return false;
+		}
+
 		$pipeline_id = $job_data['pipeline_id'] ?? null;
 		$flow_id     = $job_data['flow_id'] ?? null;
 
@@ -349,6 +358,17 @@ class Jobs extends BaseRepository {
 			$format[]                   = '%s';
 		}
 
+		// Written only when something narrows the job, and never taken from
+		// $job_data, so callers cannot supply their own value.
+		if ( null !== $authority ) {
+			$encoded_authority = wp_json_encode( $authority );
+			if ( false === $encoded_authority ) {
+				return false;
+			}
+			$data['execution_authority'] = $encoded_authority;
+			$format[]                    = '%s';
+		}
+
 		foreach ( array( 'request_fingerprint', 'operation_state', 'operation_step_id', 'operation_ref_hash' ) as $operation_field ) {
 			if ( isset( $job_data[ $operation_field ] ) && is_scalar( $job_data[ $operation_field ] ) ) {
 				$data[ $operation_field ] = sanitize_text_field( (string) $job_data[ $operation_field ] );
@@ -361,6 +381,87 @@ class Jobs extends BaseRepository {
 			'format'      => $format,
 			'pipeline_id' => $pipeline_id,
 			'flow_id'     => $flow_id,
+		);
+	}
+
+	/**
+	 * Resolve the authority a new job must keep.
+	 *
+	 * Combines the calling context, the parent job, and the job whose work is
+	 * creating this one. Registered delegated operations run as their own frozen
+	 * execution owner and opt out with `inherit_authority` => false.
+	 *
+	 * @param array $job_data Raw job data.
+	 * @return array|null
+	 */
+	private function authority_for_new_job( array $job_data ): ?array {
+		if ( false === ( $job_data['inherit_authority'] ?? true ) ) {
+			return null;
+		}
+
+		$authorities = array( PermissionHelper::current_job_authority() );
+		$source_ids  = array( absint( $job_data['parent_job_id'] ?? 0 ), JobAuthority::running_job_id() );
+		foreach ( array_unique( array_filter( $source_ids ) ) as $source_id ) {
+			$authorities[] = $this->get_execution_authority( $source_id );
+		}
+
+		return JobAuthority::intersect( ...$authorities );
+	}
+
+	/**
+	 * Read the authority stored on a job.
+	 *
+	 * Jobs created before authority was recorded have none and run unrestricted.
+	 *
+	 * @param int $job_id Job ID.
+	 * @return array|null Normalized authority, or null when nothing narrows the job.
+	 * @throws \RuntimeException When the stored value cannot be read.
+	 */
+	public function get_execution_authority( int $job_id ): ?array {
+		if ( $job_id <= 0 ) {
+			return null;
+		}
+
+		// phpcs:disable WordPress.DB.PreparedSQL -- The nested prepare binds the plugin table identifier and job ID.
+		$row = $this->wpdb->get_row( $this->wpdb->prepare( 'SELECT execution_authority FROM %i WHERE job_id = %d', $this->table_name, $job_id ), ARRAY_A );
+		// phpcs:enable WordPress.DB.PreparedSQL
+
+		if ( null === $row && '' !== (string) $this->wpdb->last_error ) {
+			// Before the column exists no job can carry an authority.
+			if ( preg_match( '/unknown column|no such column/i', (string) $this->wpdb->last_error ) ) {
+				return null;
+			}
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception, logged only.
+			throw new \RuntimeException( sprintf( 'Could not read execution authority for job %d.', $job_id ) );
+		}
+
+		return JobAuthority::normalize( $row['execution_authority'] ?? null );
+	}
+
+	/**
+	 * Narrow a pre-created job to the calling context before it runs.
+	 *
+	 * @param int $job_id Job ID.
+	 * @return bool False when the narrowed authority could not be stored.
+	 */
+	public function narrow_execution_authority( int $job_id ): bool {
+		$current = PermissionHelper::current_job_authority();
+		if ( null === $current ) {
+			return true;
+		}
+
+		try {
+			$authority = JobAuthority::intersect( $this->get_execution_authority( $job_id ), $current );
+		} catch ( \RuntimeException $e ) {
+			return false;
+		}
+
+		return false !== $this->wpdb->update(
+			$this->table_name,
+			array( 'execution_authority' => wp_json_encode( $authority ) ),
+			array( 'job_id' => $job_id ),
+			array( '%s' ),
+			array( '%d' )
 		);
 	}
 
@@ -3973,6 +4074,7 @@ class Jobs extends BaseRepository {
 			operation_ref_hash char(64) NULL DEFAULT NULL,
 			operation_effects_begun_at datetime NULL DEFAULT NULL,
 			operation_envelope longtext NULL,
+			execution_authority longtext NULL,
 			terminal_accounting_state tinyint(3) unsigned NULL DEFAULT NULL,
 			terminal_accounting_owner varchar(64) NULL DEFAULT NULL,
 			terminal_accounting_claimed_at datetime NULL DEFAULT NULL,
