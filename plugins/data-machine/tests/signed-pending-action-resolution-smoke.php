@@ -70,7 +70,7 @@ if ( ! function_exists( 'is_user_logged_in' ) ) {
 }
 if ( ! function_exists( 'user_can' ) ) {
 	function user_can( $user, $capability ) {
-		return false;
+		return in_array( $capability, $GLOBALS['__signed_caps'][ is_object( $user ) ? $user->ID : (int) $user ] ?? array(), true );
 	}
 }
 if ( ! function_exists( 'current_user_can' ) ) {
@@ -216,6 +216,7 @@ if ( ! class_exists( 'WP_Error' ) ) {
 require_once __DIR__ . '/agents-api-loader.php';
 datamachine_tests_require_agents_api();
 datamachine_tests_stub_resolution_request();
+require_once __DIR__ . '/smoke-bootstrap.php';
 require_once dirname( __DIR__ ) . '/inc/Core/Auth/UserSessionAgentContext.php';
 require_once dirname( __DIR__ ) . '/inc/Abilities/PermissionHelper.php';
 require_once dirname( __DIR__ ) . '/inc/Core/Workspace/WordPressWorkspaceScope.php';
@@ -410,6 +411,74 @@ $GLOBALS['__signed_current_user'] = 5;
 $owner_signed = \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility::execute( array( 'action_id' => 'act_foreign_owner' ) );
 datamachine_signed_assert( true === ( $owner_signed['success'] ?? false ), 'the action owner can still sign its pending action', $failures, $passes );
 $GLOBALS['__signed_current_user'] = 0;
+
+// The ability signs only for callers that could resolve the action themselves.
+$sign_as_caller = array( \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility::class, 'execute_for_caller' );
+foreach ( array(
+	'act_agent_ungranted' => array(),
+	'act_agent_granted'   => array( 'resolver_grants' => array( array( 'type' => 'agent' ) ) ),
+	'act_agent_reject'    => array( 'resolver_grants' => array( array( 'type' => 'agent', 'decision' => 'rejected' ) ) ),
+	'act_admin_only'      => array( 'kind' => 'signed_admin_only' ),
+) as $sign_id => $sign_fields ) {
+	\DataMachine\Engine\AI\Actions\PendingActionStore::store(
+		$sign_id,
+		$sign_fields + array(
+			'kind'        => 'signed_smoke',
+			'summary'     => 'Signing authority smoke',
+			'apply_input' => array( 'value' => 1 ),
+			'creator'     => 'user:5',
+			'agent'       => str_starts_with( $sign_id, 'act_agent' ) ? 'agent:10' : null,
+			'context'     => array(),
+		)
+	);
+}
+add_filter(
+	'datamachine_pending_action_handlers',
+	static function ( array $handlers ): array {
+		$handlers['signed_admin_only'] = array(
+			'apply'       => static fn() => array( 'success' => true ),
+			'can_resolve' => static fn( $payload, $decision, $user_id ) => 1 === $user_id,
+		);
+		return $handlers;
+	}
+);
+add_filter( 'agents_api_execution_principal', static fn( $principal ) => $principal ?? \DataMachine\Abilities\PermissionHelper::get_execution_principal() );
+$GLOBALS['__signed_caps'] = array( 1 => array( 'manage_options', 'datamachine_manage_flows', 'datamachine_manage_agents', 'datamachine_manage_settings' ) );
+
+\DataMachine\Abilities\PermissionHelper::set_agent_context( 10, 5, null, 3 );
+datamachine_signed_assert( empty( $sign_as_caller( array( 'action_id' => 'act_agent_ungranted' ) )['approve_url'] ), 'an agent without a resolver grant cannot sign', $failures, $passes );
+datamachine_signed_assert( ! empty( $sign_as_caller( array( 'action_id' => 'act_agent_granted' ) )['approve_url'] ), 'an agent with a resolver grant can sign', $failures, $passes );
+datamachine_signed_assert( empty( $sign_as_caller( array( 'action_id' => 'act_agent_reject' ) )['approve_url'] ), 'a grant for one decision does not sign both links', $failures, $passes );
+datamachine_signed_assert( ! empty( \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility::execute( array( 'action_id' => 'act_agent_ungranted' ) )['approve_url'] ), 'host code can still sign links for a person during an agent run', $failures, $passes );
+\DataMachine\Abilities\PermissionHelper::clear_agent_context();
+\DataMachine\Abilities\PermissionHelper::set_system_agent_context( 10, 5 );
+datamachine_signed_assert( empty( $sign_as_caller( array( 'action_id' => 'act_agent_ungranted' ) )['approve_url'] ), 'a queued agent without a resolver grant cannot sign', $failures, $passes );
+\DataMachine\Abilities\PermissionHelper::clear_agent_context();
+
+$GLOBALS['__signed_current_user'] = 5;
+datamachine_signed_assert( ! empty( $sign_as_caller( array( 'action_id' => 'act_foreign_owner' ) )['approve_url'] ), 'a person can sign their own action through the ability', $failures, $passes );
+datamachine_signed_assert( empty( $sign_as_caller( array( 'action_id' => 'act_admin_only' ) )['approve_url'] ), 'the handler permission check applies to signing', $failures, $passes );
+$GLOBALS['__signed_current_user'] = 1;
+datamachine_signed_assert( ! empty( $sign_as_caller( array( 'action_id' => 'act_admin_only' ) )['approve_url'] ), 'an administrator can sign for another owner', $failures, $passes );
+$GLOBALS['__signed_current_user'] = 0;
+datamachine_signed_assert( empty( $sign_as_caller( array( 'action_id' => 'act_foreign_owner' ) )['approve_url'] ), 'an anonymous caller cannot sign', $failures, $passes );
+add_filter( 'datamachine_trusted_runtime_context', '__signed_trusted_runtime' );
+function __signed_trusted_runtime( $trusted ): bool {
+	return ! empty( $GLOBALS['__signed_trusted'] );
+}
+$GLOBALS['__signed_trusted'] = true;
+datamachine_signed_assert( ! empty( $sign_as_caller( array( 'action_id' => 'act_foreign_owner' ) )['approve_url'] ), 'a trusted runtime can sign links for a person', $failures, $passes );
+
+$model_calls = new ReflectionProperty( \AgentsAPI\AI\Abilities\WP_Agent_Ability_Dispatcher::class, 'model_calls' );
+$may_sign    = array( \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility::class, 'check_permission' );
+$GLOBALS['__signed_current_user'] = 1;
+datamachine_signed_assert( true === $may_sign( array( 'action_id' => 'act_foreign_owner' ) ), 'an administrator may use the signing ability', $failures, $passes );
+$model_calls->setValue( null, array( array( 'source' => 'tool', 'agent' => '', 'ability' => 'datamachine/sign-pending-action-resolution', 'principal' => null ) ) );
+datamachine_signed_assert( false === $may_sign( array( 'action_id' => 'act_foreign_owner' ) ), 'a model-driven call needs the same opt-in as resolving', $failures, $passes );
+datamachine_signed_assert( empty( $sign_as_caller( array( 'action_id' => 'act_foreign_owner' ) )['approve_url'] ), 'a model-driven call cannot sign the action it staged', $failures, $passes );
+$model_calls->setValue( null, array() );
+$GLOBALS['__signed_current_user'] = 0;
+$GLOBALS['__signed_trusted'] = false;
 
 $signed = \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility::execute(
 	array(
