@@ -359,7 +359,7 @@ class AgentAbilities {
 							),
 							'config'     => array(
 								'type'        => 'object',
-								'description' => 'Agent configuration object.',
+								'description' => 'Agent configuration object. Set human_facing to false to keep the agent out of chat apps and public discovery; it defaults to true for agents an administrator creates.',
 							),
 							'site_scope' => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
@@ -753,6 +753,10 @@ class AgentAbilities {
 							'agent_config' => array(
 								'type'        => 'object',
 								'description' => 'New agent configuration (replaces existing config).',
+							),
+							'human_facing' => array(
+								'type'        => 'boolean',
+								'description' => 'Whether chat apps list the agent. Its name and description become public; chatting still requires access.',
 							),
 						),
 					),
@@ -2463,6 +2467,12 @@ class AgentAbilities {
 			}
 		}
 
+		// Being human-facing publishes an agent's name and description, so only
+		// administrators' agents are by default.
+		if ( $is_admin ) {
+			$config['human_facing'] = (bool) ( $config['human_facing'] ?? true );
+		}
+
 		if ( $owner_id <= 0 ) {
 			return new \WP_Error( 'invalid_agent_owner', 'Owner user ID is required (--owner=<user_id>).', array( 'status' => 400 ) );
 		}
@@ -2679,12 +2689,20 @@ class AgentAbilities {
 		$directory_manager = new DirectoryManager();
 		$agent_dir         = $directory_manager->get_agent_identity_directory( $agent['agent_slug'] );
 
+		// The registered agent also reflects choices made outside Data Machine.
+		// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
+		$registered   = wp_has_agent( $agent['agent_slug'] ) ? wp_get_agent( $agent['agent_slug'] ) : null;
+		$human_facing = $registered instanceof \WP_Agent
+			? $registered->is_human_facing()
+			: true === ( $agent['agent_config']['human_facing'] ?? false );
+
 		$result = array(
 			'success' => true,
 			'agent'   => array(
 				'agent_id'         => (int) $agent['agent_id'],
 				'agent_slug'       => (string) $agent['agent_slug'],
 				'agent_name'       => (string) $agent['agent_name'],
+				'human_facing'     => $human_facing,
 				'owner_id'         => (int) $agent['owner_id'],
 				'agent_config'     => is_array( $agent['agent_config'] ?? null )
 					? $agent['agent_config']
@@ -2843,10 +2861,15 @@ class AgentAbilities {
 			$update['agent_config'] = is_array( $input['agent_config'] ) ? $input['agent_config'] : array();
 		}
 
+		if ( isset( $input['human_facing'] ) ) {
+			$config                 = $update['agent_config'] ?? $agent['agent_config'] ?? array();
+			$update['agent_config'] = array_merge( is_array( $config ) ? $config : array(), array( 'human_facing' => (bool) $input['human_facing'] ) );
+		}
+
 		if ( empty( $update ) ) {
 			return new \WP_Error(
 				'invalid_agent_update',
-				'No fields to update. Provide agent_name or agent_config.',
+				'No fields to update. Provide agent_name, agent_config or human_facing.',
 				array(
 					'status'   => 400,
 					'agent_id' => $agent_id,

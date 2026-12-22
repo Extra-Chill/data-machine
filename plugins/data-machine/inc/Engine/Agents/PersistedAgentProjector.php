@@ -58,6 +58,30 @@ class PersistedAgentProjector {
 	}
 
 	/**
+	 * Apply an agent's saved `human_facing` choice, however it was registered.
+	 *
+	 * An agent without a saved choice keeps the value it already had. One scoped to a single
+	 * site is only human-facing there.
+	 *
+	 * @param bool      $human_facing Whether people can discover the agent.
+	 * @param \WP_Agent $agent        Registered agent.
+	 */
+	public static function filter_human_facing( bool $human_facing, \WP_Agent $agent ): bool {
+		foreach ( ( new Agents() )->get_all_for_registry() as $row ) {
+			if ( sanitize_title( (string) ( $row['agent_slug'] ?? '' ) ) !== $agent->get_slug() ) {
+				continue;
+			}
+
+			$choice = $row['agent_config']['human_facing'] ?? null;
+			$scope  = (int) ( $row['site_scope'] ?? 0 );
+
+			return is_bool( $choice ) ? $choice && ( 0 === $scope || get_current_blog_id() === $scope ) : $human_facing;
+		}
+
+		return $human_facing;
+	}
+
+	/**
 	 * Build WP_Agent registration args from a persisted agent row.
 	 *
 	 * @param array<string,mixed> $row Data Machine agent row.

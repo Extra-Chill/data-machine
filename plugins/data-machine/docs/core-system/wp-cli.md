@@ -276,6 +276,10 @@ wp datamachine agents create my-agent --name="My Agent" --owner=1
 wp datamachine agents config my-agent
 wp datamachine agents config my-agent --set='model=gpt-4o'
 
+# List the agent in chat apps such as WordPress Studio, or stop listing it.
+# Its name and description become public; chatting still requires access.
+wp datamachine agents config my-agent --set='human_facing=true'
+
 # Rename an agent (updates DB and filesystem)
 wp datamachine agents rename old-slug new-slug --dry-run
 

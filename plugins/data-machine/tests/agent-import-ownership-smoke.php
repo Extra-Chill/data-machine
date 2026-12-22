@@ -446,7 +446,7 @@ namespace {
 			'config'     => array( 'allowed_redirect_uris' => array( 'https://example.test/*' ) ),
 		)
 	);
-	$assert( array( 'allowed_redirect_uris' => array( 'https://example.test/*' ) ) === Agents::$last_create['config'] && 2 === Agents::$last_create['site_scope'], 'administrator create keeps full config and site scope' );
+	$assert( array( 'allowed_redirect_uris' => array( 'https://example.test/*' ), 'human_facing' => true ) === Agents::$last_create['config'] && 2 === Agents::$last_create['site_scope'], 'administrator create keeps full config and site scope' );
 
 	echo "\n" . ( 0 === $failures ? 'All assertions passed.' : "{$failures} assertion(s) failed." ) . "\n";
 	exit( $failures > 0 ? 1 : 0 );

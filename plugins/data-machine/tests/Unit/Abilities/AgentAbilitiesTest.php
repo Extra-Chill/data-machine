@@ -42,6 +42,26 @@ class AgentAbilitiesTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( 0, $result['agent_id'] );
 	}
 
+	public function test_people_can_chat_with_agents_admins_create_until_turned_off(): void {
+		$is_human_facing = static fn( string $slug, bool $registered = false ): bool =>
+			( new \WP_Agent( $slug, array( 'label' => $slug, 'human_facing' => $registered ) ) )->is_human_facing();
+
+		AgentAbilities::createAgent( array( 'agent_slug' => 'ledger', 'config' => array( 'icon_url' => 'https://example.test/l.png' ) ) );
+		AgentAbilities::createAgent( array( 'agent_slug' => 'cron-bot', 'config' => array( 'human_facing' => false ) ) );
+		( new \DataMachine\Core\Database\Agents\Agents() )->create_if_missing( 'older-bot', 'Older', $this->admin_id );
+		$this->assertTrue( $is_human_facing( 'ledger' ) );
+		$this->assertFalse( $is_human_facing( 'cron-bot' ) );
+
+		// An agent without a saved choice keeps the one it was registered with.
+		$this->assertFalse( $is_human_facing( 'older-bot' ) );
+		$this->assertTrue( $is_human_facing( 'older-bot', true ) );
+
+		$updated = AgentAbilities::updateAgent( array( 'agent' => 'ledger', 'human_facing' => false ) );
+		$this->assertFalse( $updated['agent']['human_facing'] );
+		$this->assertSame( 'https://example.test/l.png', $updated['agent']['agent_config']['icon_url'] );
+		$this->assertFalse( $is_human_facing( 'ledger', true ) );
+	}
+
 	public function test_a_second_agent_leaves_the_first_active(): void {
 		AgentAbilities::createAgent( array( 'agent_slug' => 'first-bot' ) );
 		$this->assertSame( 'first-bot', AgentAbilities::getActiveAgent( array() )['agent_slug'] );
