@@ -13,6 +13,7 @@
 namespace DataMachine\Core\Steps\Publish\Handlers\Email;
 
 use DataMachine\Abilities\Publish\SendEmailAbility;
+use DataMachine\Core\Email\AttachmentPathPolicy;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\Steps\Publish\Handlers\PublishHandler;
 use DataMachine\Core\Steps\HandlerRegistrationTrait;
@@ -40,7 +41,10 @@ class Email extends PublishHandler {
 				if ( 'email_publish' === $handler_slug ) {
 					$tools['email_send'] = array(
 						'class'                   => self::class,
-						'client_context_bindings' => array( 'job_id' ),
+						'client_context_bindings' => array(
+							'job_id',
+							'job_packets' => 'data',
+						),
 						'method'                  => 'handle_tool_call',
 						'handler'                 => 'email_publish',
 						'description'             => 'Send an email. Compose the subject and body (HTML). Optionally override recipients and attach files by providing server file paths.',
@@ -62,7 +66,7 @@ class Email extends PublishHandler {
 								'attachments' => array(
 									'type'        => 'array',
 									'items'       => array( 'type' => 'string' ),
-									'description' => 'Array of server file paths to attach to the email. Files must be inside the uploads or Data Machine files directories.',
+									'description' => 'Array of server file paths to attach to the email. Only files that belong to the current job can be attached.',
 								),
 							),
 							'required'   => array( 'subject', 'body' ),
@@ -96,10 +100,10 @@ class Email extends PublishHandler {
 			?? __( 'Data Machine Report', 'data-machine' );
 
 		$body        = $parameters['body'] ?? '';
-		$attachments = $parameters['attachments'] ?? array();
+		$engine      = $parameters['engine'] ?? null;
+		$attachments = $this->jobAttachments( $parameters, $engine );
 
 		// Resolve attachment paths from engine data if available.
-		$engine = $parameters['engine'] ?? null;
 		if ( $engine instanceof EngineData ) {
 			$engine_attachments = $engine->get( 'email_attachments' );
 			if ( is_array( $engine_attachments ) ) {
@@ -158,6 +162,31 @@ class Email extends PublishHandler {
 				'subject'    => $result['subject'] ?? '',
 			)
 		);
+	}
+
+	/**
+	 * Attachments requested in the tool call that belong to the current job.
+	 *
+	 * @param array $parameters Tool call parameters.
+	 * @param mixed $engine     Current job's engine data.
+	 * @return string[] Real file paths.
+	 */
+	private function jobAttachments( array $parameters, $engine ): array {
+		$job_id      = (int) ( $parameters['job_id'] ?? 0 );
+		$packets     = is_array( $parameters['job_packets'] ?? null ) ? $parameters['job_packets'] : array();
+		$engine      = $engine instanceof EngineData ? $engine : new EngineData( array(), $job_id );
+		$attachments = array();
+
+		foreach ( (array) ( $parameters['attachments'] ?? array() ) as $path ) {
+			$resolved = AttachmentPathPolicy::resolve_for_job( $path, $job_id, $engine, $packets );
+			if ( is_wp_error( $resolved ) ) {
+				$this->log( 'warning', 'Email: Attachment skipped: ' . ( is_string( $path ) ? basename( $path ) : '(invalid)' ) . '. ' . $resolved->get_error_message() );
+				continue;
+			}
+			$attachments[] = $resolved;
+		}
+
+		return $attachments;
 	}
 
 	/**

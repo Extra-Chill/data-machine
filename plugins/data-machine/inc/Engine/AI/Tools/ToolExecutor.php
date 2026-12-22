@@ -26,6 +26,7 @@ use DataMachine\Core\WordPress\PostTracking;
 use DataMachine\Engine\AI\Actions\ActionPolicyResolver;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use DataMachine\Engine\AI\Tools\Execution\ToolExecutionCore;
+use DataMachine\Engine\AI\ToolSchemaNormalizer;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -108,6 +109,7 @@ class ToolExecutor {
 		$tool_context['caller_context'] = $caller_context;
 		$available_tools                  = self::withAuthoritativeHostBindings( $tool_name, $available_tools );
 		$tool_parameters                  = self::withoutUndeclaredHostParameters( $tool_name, $tool_parameters, $available_tools );
+		$tool_parameters                  = self::withoutUndeclaredArguments( $tool_name, $tool_parameters, $available_tools );
 		$prepared                         = $core->prepareWP_Agent_Tool_Call( $tool_name, $tool_parameters, $available_tools, $tool_context );
 		if ( empty( $prepared['ready'] ) ) {
 			unset( $prepared['ready'] );
@@ -117,7 +119,12 @@ class ToolExecutor {
 		$tool_def            = $prepared['tool_def'];
 		$tool_call           = $prepared['tool_call'];
 		$complete_parameters = is_array( $tool_call['parameters'] ?? null ) ? $tool_call['parameters'] : array();
-		$audit_context       = self::buildToolAuditContext( $tool_name, $complete_parameters, $tool_def, $payload, $agent_id, $client_context );
+		// Bound data packets hold whole source items, so audits only name them.
+		$audit_parameters    = array_map(
+			static fn( $value ) => is_array( $value ) && array() !== $value && ( $payload['data'] ?? null ) === $value ? '[data packets]' : $value,
+			$complete_parameters
+		);
+		$audit_context       = self::buildToolAuditContext( $tool_name, $audit_parameters, $tool_def, $payload, $agent_id, $client_context );
 
 		if ( 'client' === (string) ( $tool_def['executor'] ?? '' ) || ! empty( $tool_def['external_executor'] ) ) {
 			return array(
@@ -609,6 +616,41 @@ class ToolExecutor {
 		}
 
 		return $tool_parameters;
+	}
+
+	/**
+	 * Drop model arguments the tool does not declare in its parameter schema.
+	 *
+	 * Runs before runtime context is merged, so host-bound parameters are
+	 * unaffected. A tool that accepts open-ended arguments declares
+	 * `additionalProperties`; a tool without any schema keeps all of them.
+	 *
+	 * @param string $tool_name       Tool name as called by the provider.
+	 * @param array  $tool_parameters Model-supplied arguments.
+	 * @param array  $available_tools Available tool declarations.
+	 * @return array Declared arguments.
+	 */
+	public static function withoutUndeclaredArguments( string $tool_name, array $tool_parameters, array $available_tools ): array {
+		$canonical = WP_Agent_Tool_Declaration::canonicalNameForProviderToolName( $tool_name, $available_tools );
+		$tool_def  = is_array( $available_tools[ $canonical ] ?? null ) ? $available_tools[ $canonical ] : array();
+		// The host resolves the packet identity before this point.
+		$host_supplied = ! empty( $tool_def['packet_disposition_bound'] ) ? array( 'disposition_id' ) : array();
+		$declared      = ToolSchemaNormalizer::onlyDeclaredArguments( $tool_parameters, $tool_def, $host_supplied );
+		$dropped       = array_keys( array_diff_key( $tool_parameters, $declared ) );
+
+		if ( $dropped && function_exists( 'do_action' ) ) {
+			do_action(
+				'datamachine_log',
+				'debug',
+				'ToolExecutor: dropped undeclared tool arguments',
+				array(
+					'tool_name' => $canonical,
+					'arguments' => $dropped,
+				)
+			);
+		}
+
+		return $declared;
 	}
 
 	/**

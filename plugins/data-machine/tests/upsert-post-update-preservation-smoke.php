@@ -26,6 +26,10 @@ namespace DataMachine\Abilities {
 		public static function acting_user_id(): int {
 			return self::$user;
 		}
+		public static ?int $token = null;
+		public static function get_acting_token_id(): ?int {
+			return self::$token;
+		}
 		public static function can( string $action ): bool {
 			return 'use_tools' === $action;
 		}
@@ -40,6 +44,11 @@ namespace DataMachine\Core\Content {
 		public static function sourceToStored( string $content, string $source_format, string $post_type ) {
 			unset( $source_format, $post_type );
 			return $content;
+		}
+		public static string $stored = 'blocks';
+		public static function storedFormat( string $post_type ): string {
+			unset( $post_type );
+			return self::$stored;
 		}
 	}
 }
@@ -160,6 +169,30 @@ namespace {
 		return false;
 	}
 	function do_action( ...$args ): void {}
+	function sanitize_text_field( $value ): string {
+		return trim( strip_tags( (string) $value ) );
+	}
+	/** Small stand-in for core's post HTML allow-list. */
+	function wp_kses_post( $content ): string {
+		$content = preg_replace( '#</?(?:script|iframe)\b[^>]*>#i', '', (string) $content );
+		return (string) preg_replace( '#(<[^>]*?)\s+on\w+=("[^"]*"|\S+?)(?=[\s>])#i', '$1', $content );
+	}
+	/** One flat block per test string is enough here. */
+	function parse_blocks( string $content ): array {
+		if ( ! preg_match( '#^<!-- wp:(\S+) (\{.*?\} )?-->(.*)<!-- /wp:\1 -->$#s', $content, $m ) ) {
+			return array( array( 'blockName' => null, 'attrs' => array(), 'innerBlocks' => array(), 'innerHTML' => $content, 'innerContent' => array( $content ) ) );
+		}
+		return array( array( 'blockName' => $m[1], 'attrs' => (array) json_decode( $m[2] ?: '{}', true ), 'innerBlocks' => array(), 'innerHTML' => $m[3], 'innerContent' => array( $m[3] ) ) );
+	}
+	function serialize_blocks( array $blocks ): string {
+		$out = '';
+		foreach ( $blocks as $block ) {
+			$html  = implode( '', $block['innerContent'] );
+			$attrs = $block['attrs'] ? json_encode( $block['attrs'], JSON_UNESCAPED_SLASHES ) . ' ' : '';
+			$out  .= null === $block['blockName'] ? $html : "<!-- wp:{$block['blockName']} {$attrs}-->{$html}<!-- /wp:{$block['blockName']} -->";
+		}
+		return $out;
+	}
 
 	/**
 	 * Core-like insert: an update replaces the row with defaults + supplied fields.
@@ -194,6 +227,7 @@ namespace {
 		$GLOBALS['upsert_smoke_posts'][ $id ] = $post;
 	}
 
+	require_once __DIR__ . '/../inc/Abilities/Content/BlockSanitizer.php';
 	require_once __DIR__ . '/../inc/Abilities/Content/UpsertPostAbility.php';
 
 	use DataMachine\Abilities\Content\UpsertPostAbility;
@@ -308,6 +342,32 @@ namespace {
 		)
 	);
 	$assert( is_array( $result ) && 'created' === $result['action'] && 'publish' === get_post( (int) $result['post_id'] )->post_status, 'create without status still defaults to publish' );
+
+	// Tool calls and agent tokens only store post HTML; people keep their own.
+	$html_block = '<!-- wp:html --><p>Hi</p><script>run()</script><!-- /wp:html -->';
+	$request    = array(
+		'post_type'      => 'post',
+		'title'          => 'Model title',
+		'content'        => $html_block,
+		'content_format' => 'blocks',
+	);
+	$stored_by  = static function ( array $result ): string {
+		return get_post( (int) ( $result['data']['post_id'] ?? $result['post_id'] ) )->post_content;
+	};
+	$assert( '<!-- wp:html --><p>Hi</p>run()<!-- /wp:html -->' === $stored_by( UpsertPostAbility::handleToolCall( $request ) ), 'tool call content is limited to post HTML' );
+	$valid = '<!-- wp:button {"url":"https://example.test/?a=1&b=2","text":"R&B"} --><a href="https://example.test/">Go</a><!-- /wp:button -->';
+	$assert( $valid === $stored_by( UpsertPostAbility::handleToolCall( array( 'content' => $valid ) + $request ) ), 'a valid block from a tool call is stored unchanged' );
+	$attrs = $stored_by( UpsertPostAbility::handleToolCall( array( 'content' => '<!-- wp:x {"label":"<b>A</b><script>b</script>"} -->t<!-- /wp:x -->' ) + $request ) );
+	$assert( ! str_contains( $attrs, 'script' ) && str_contains( $attrs, '<b>A' ), 'markup in block attributes is limited to post HTML' );
+	$assert( $html_block === $stored_by( UpsertPostAbility::execute( $request ) ), 'a direct caller keeps their own markup' );
+	PermissionHelper::$token = 5;
+	$assert( ! str_contains( $stored_by( UpsertPostAbility::execute( $request ) ), '<script' ), 'agent token content is limited to post HTML' );
+	PermissionHelper::$token = null;
+
+	\DataMachine\Core\Content\ContentFormat::$stored = 'markdown';
+	$markdown = "> quote & more\n\na < b, <https://example.test/?a=1&b=2>\n\n<b>bold</b>";
+	$assert( $markdown === $stored_by( UpsertPostAbility::handleToolCall( array( 'content' => $markdown ) + $request ) ), 'markdown from a tool call is stored unchanged' );
+	$assert( "> q\n\nrun()" === $stored_by( UpsertPostAbility::handleToolCall( array( 'content' => "> q\n\n<script>run()</script>" ) + $request ) ), 'HTML embedded in markdown is limited to post HTML' );
 
 	if ( $failures ) {
 		echo count( $failures ) . " failure(s).\n";
