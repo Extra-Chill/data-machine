@@ -255,6 +255,19 @@ class FestivalLineupRepair {
 	}
 
 	/**
+	 * Whether the event's own listing names the artist, for callers outside the repair.
+	 *
+	 * An artist without a usable name is never named.
+	 *
+	 * @param int $event_id  Event post ID.
+	 * @param int $artist_id Artist term ID.
+	 */
+	public function names_artist( int $event_id, int $artist_id ): bool {
+		$name = $this->artist_name( $artist_id );
+		return '' !== $name && $this->names_own_artist( $event_id, $name );
+	}
+
+	/**
 	 * Whether the event itself names the artist. Loose, because a match keeps it.
 	 *
 	 * The first two words are enough, so "Dan Nimmer" covers the term "Dan

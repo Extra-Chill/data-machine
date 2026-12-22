@@ -201,6 +201,22 @@ are skipped, except for a term `repair-festival-terms --apply` would remove.
 `_datamachine_event_lineup_repair`; `--restore` puts it back. Restore leaves an
 event alone if its artists changed after the repair, unless `--force` is given.
 
+## Merging Duplicate Events
+
+`EventMergeHelper::merge()` keeps one event (the winner) and trashes the other.
+The `merge-event-posts` ability, merged-bill review, and
+`wp data-machine-events check clean-duplicates` all use it. The winner receives:
+
+- The trashed event's URL history and source identities.
+- Its ticket URL, when the winner has none.
+- Its artists, added after the winner's own. An artist is added only when either
+  event names it in its title, content, performer field, or stored source
+  lineup, so stray artists do not spread. A human-owned winner keeps its lineup.
+
+If the merge fails, all of this is undone. The result and the ability's log entry
+list the added artists in `added_artist_ids`. The `clean-duplicates` dry run shows
+them in `add_artists`, and a candidate ID goes stale if they change.
+
 ## Human-Owned Events
 
 Imports must not overwrite events a person created or edited. When an import

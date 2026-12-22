@@ -69,7 +69,7 @@ class MergeEventPostsAbilities {
 				'data-machine-events/merge-event-posts',
 				array(
 					'label'               => __( 'Merge event posts', 'data-machine-events' ),
-					'description'         => __( 'Merge a duplicate event pair: trashes the loser and forward-merges its ticket URL when the winner has none. Used by the merged-bill resolver and by clean-duplicates.', 'data-machine-events' ),
+					'description'         => __( 'Merge a duplicate event pair: trashes the loser, forward-merges its ticket URL when the winner has none, and adds its artists that the listings name. Used by the merged-bill resolver and by clean-duplicates.', 'data-machine-events' ),
 					'category'            => 'datamachine-events-events',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -210,6 +210,7 @@ class MergeEventPostsAbilities {
 				'winner_id'         => $winner_id,
 				'loser_id'          => $loser_id,
 				'ticket_url_merged' => $merge_result['ticket_url_merged'],
+				'added_artist_ids'  => $merge_result['added_artist_ids'],
 				'reason'            => $reason,
 			)
 		);
@@ -220,6 +221,7 @@ class MergeEventPostsAbilities {
 			'loser_id'          => $loser_id,
 			'trashed'           => $merge_result['trashed'],
 			'ticket_url_merged' => $merge_result['ticket_url_merged'],
+			'added_artist_ids'  => $merge_result['added_artist_ids'],
 		);
 	}
 }
