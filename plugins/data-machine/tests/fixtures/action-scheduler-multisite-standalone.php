@@ -294,6 +294,7 @@ namespace DataMachine\Core\Database\Agents {
 	class Agents extends \DataMachineTestRepository {}
 	class AgentAccess extends \DataMachineTestRepository {}
 	class AgentTokens extends \DataMachineTestRepository {}
+	class AgentIdentityScopeUpgrade extends \DataMachineTestRepository {}
 }
 
 namespace DataMachine\Core\Database\Logs {
