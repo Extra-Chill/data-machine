@@ -109,6 +109,15 @@ class GoogleAnalyticsInputGuardsTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_aggregate_dimensions_include_city_geo_dimensions(): void {
+		$schema_enum = GoogleAnalyticsAbilities::aggregateInputSchema()['properties']['dimensions']['items']['enum'];
+
+		foreach ( array( 'city', 'cityId' ) as $dimension ) {
+			$this->assertContains( $dimension, GoogleAnalyticsAbilities::AGGREGATE_DIMENSIONS );
+			$this->assertContains( $dimension, $schema_enum );
+		}
+	}
+
 	/**
 	 * Build a two-dimension runReport payload with the given totals placeholders.
 	 *
