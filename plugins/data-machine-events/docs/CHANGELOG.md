@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.115.0] - 2026-12-22
+
+### Added
+- remove shared stray artists and guard same-show evidence
+
+### Fixed
+- review queued merged-bill pairs automatically
+
 ## [0.114.19] - 2026-12-22
 
 ### Fixed

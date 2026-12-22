@@ -23,12 +23,14 @@ class FestivalLineupRepairCommand {
 	 *
 	 * Dry run by default. An artist is removed only when the event does not
 	 * name it (title, content, performer field, or stored source lineup) and a
-	 * different published event at another venue on the same date does. Every
-	 * other artist is kept:
+	 * different published event at another venue on the same date does. An event
+	 * that also names this event's headliner may be the same show, so it does
+	 * not count. Every other artist is kept:
 	 *
 	 * - keep: the event names the artist.
-	 * - unclear: not named here, but no other event claims the artist, or
-	 *   removing it would leave the event without artists.
+	 * - unclear: not named here, but no other event claims the artist, only
+	 *   the same show does (same_show), or removing it would leave the event
+	 *   without artists.
 	 * - skip: the whole event is left alone (human-owned, or a festival).
 	 *
 	 * Only artist terms change. --apply stores the previous ordered list on
@@ -38,6 +40,11 @@ class FestivalLineupRepairCommand {
 	 *
 	 * --events=<ids>
 	 * : Comma-separated event IDs to check.
+	 *
+	 * [--shared-strays]
+	 * : Also remove artists with no show of their own that date, when at least
+	 * three unrelated events of the same source flow list them without naming
+	 * them. Reported with the reason "shared_stray". Not for club nights.
 	 *
 	 * [--apply]
 	 * : Remove the artists marked "remove".
@@ -63,6 +70,7 @@ class FestivalLineupRepairCommand {
 	 *
 	 *     wp data-machine-events repair-festival-lineups --events=796636,796642
 	 *     wp data-machine-events repair-festival-lineups --events=796636,796642 --apply
+	 *     wp data-machine-events repair-festival-lineups --events=508881 --shared-strays
 	 *     wp data-machine-events repair-festival-lineups --events=796636 --restore
 	 *
 	 * @param array $args       Positional arguments (unused).
@@ -72,6 +80,7 @@ class FestivalLineupRepairCommand {
 		unset( $args );
 		$apply     = ! empty( $assoc_args['apply'] );
 		$restore   = ! empty( $assoc_args['restore'] );
+		$strays    = ! empty( $assoc_args['shared-strays'] );
 		$format    = (string) ( $assoc_args['format'] ?? 'table' );
 		$event_ids = array_values( array_filter( wp_parse_id_list( $assoc_args['events'] ?? '' ) ) );
 		if ( ! $event_ids ) {
@@ -87,8 +96,8 @@ class FestivalLineupRepairCommand {
 			return;
 		}
 
-		$result = $apply ? $repair->apply( $event_ids ) : array(
-			'rows'    => $repair->find( $event_ids ),
+		$result = $apply ? $repair->apply( $event_ids, $strays ) : array(
+			'rows'    => $repair->find( $event_ids, $strays ),
 			'removed' => 0,
 			'failed'  => array(),
 		);

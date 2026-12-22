@@ -216,4 +216,138 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		}
 		$this->assertSame( array( 'House Trio' ), $this->artists( $false ), 'A term taken from the venue name is not a festival.' );
 	}
+
+	/** Create a published event imported by a flow. */
+	private function make_flow_event( string $title, string $venue, array $artists, string $content = '', int $flow_id = 175, string $date = self::DATE ): int {
+		$id = $this->make_event( $title, $venue, $artists, $content, $date );
+		update_post_meta( $id, '_datamachine_post_flow_id', $flow_id );
+		return $id;
+	}
+
+	/** Create unrelated events, each on its own date and venue, that list the artist without naming it. */
+	private function make_stray_events( string $artist, int $count, int $flow_id = 175 ): array {
+		$ids = array();
+		foreach ( array_slice( array( 'Alpha Quartet', 'Bravo Singers', 'Charlie Trio', 'Delta Choir' ), 0, $count ) as $i => $headliner ) {
+			$ids[] = $this->make_flow_event( $headliner, $headliner . ' Hall', array( $headliner, $artist ), '', $flow_id, '2027-11-0' . ( $i + 1 ) );
+		}
+		return $ids;
+	}
+
+	/** @return array{string, string} Action and reason of one artist. */
+	private function verdict( int $id, string $artist, bool $shared_strays = true ): array {
+		foreach ( ( new FestivalLineupRepair() )->find( array( $id ), $shared_strays ) as $row ) {
+			if ( $artist === $row['artist'] ) {
+				return array( $row['action'], $row['reason'] );
+			}
+		}
+		return array( '', '' );
+	}
+
+	public function test_same_show_under_another_venue_name_is_not_evidence(): void {
+		$this->make_event( 'Meshuggah with Testament and Blood Incantation at Fox Theater', 'Telegraph Room', array( 'Meshuggah', 'Testament', 'Blood Incantation' ) );
+		$meshuggah = $this->make_event( 'Meshuggah', 'Fox Theater - Oakland', array( 'Meshuggah', 'Testament', 'Blood Incantation' ) );
+		$this->make_event( 'Saxsquatch w/ MOLLYWATER', 'The Basement', array( 'Saxsquatch', 'MOLLYWATER' ) );
+		$saxsquatch = $this->make_event( 'Saxsquatch', 'The Basement East', array( 'Saxsquatch', 'MOLLYWATER' ) );
+
+		foreach ( array( false, true ) as $shared_strays ) {
+			$this->assertSame( array( 'unclear', 'same_show' ), $this->verdict( $meshuggah, 'Testament', $shared_strays ) );
+			$this->assertSame( array( 'unclear', 'same_show' ), $this->verdict( $meshuggah, 'Blood Incantation', $shared_strays ) );
+			$this->assertSame( array( 'unclear', 'same_show' ), $this->verdict( $saxsquatch, 'MOLLYWATER', $shared_strays ) );
+		}
+		$this->assertSame( 0, ( new FestivalLineupRepair() )->apply( array( $meshuggah, $saxsquatch ), true )['removed'] );
+
+		// A show of the artist's own is still evidence.
+		$this->make_event( 'MOLLYWATER', 'Exit/In', array( 'MOLLYWATER' ) );
+		$this->assertSame( array( 'remove', 'named_at_other_event' ), $this->verdict( $saxsquatch, 'MOLLYWATER', false ) );
+	}
+
+	public function test_same_show_guard_uses_the_headliner_not_the_first_listed_artist(): void {
+		$this->make_event( 'Meshuggah with Testament', 'Telegraph Room', array( 'Meshuggah', 'Testament' ) );
+		$event = $this->make_event( 'Meshuggah', 'Fox Theater - Oakland', array( 'Unnamed Sideman', 'Testament', 'Meshuggah' ) );
+		$this->assertSame( array( 'unclear', 'same_show' ), $this->verdict( $event, 'Testament', false ) );
+	}
+
+	public function test_shared_stray_is_opt_in_and_can_be_undone(): void {
+		$others = $this->make_stray_events( 'Fall Out Boy', FestivalLineupRepair::SHARED_STRAY_MIN_EVENTS );
+		$event  = $this->make_flow_event( 'Valley w/ Moody Joody', 'Fine Line', array( 'Valley', 'Fall Out Boy', 'Moody Joody' ) );
+		$order  = $this->artists( $event );
+		$before = $this->snapshot( $event );
+		$repair = new FestivalLineupRepair();
+
+		$this->assertSame( array( 'unclear', 'no_other_event' ), $this->verdict( $event, 'Fall Out Boy', false ) );
+		$this->assertSame( 0, $repair->apply( array( $event ) )['removed'] );
+
+		$rows = array_column( $repair->find( array( $event ), true ), null, 'artist' );
+		$this->assertSame( array( 'remove', 'shared_stray' ), array( $rows['Fall Out Boy']['action'], $rows['Fall Out Boy']['reason'] ) );
+		$this->assertContains( $rows['Fall Out Boy']['evidence_event'], $others );
+		$this->assertSame( array( 'keep', 'keep' ), array( $rows['Valley']['action'], $rows['Moody Joody']['action'] ) );
+		$this->assertSame( $order, $this->artists( $event ), 'A dry run must not write.' );
+
+		$this->assertSame( 1, $repair->apply( array( $event ), true )['removed'] );
+		$this->assertSame( array( 'Valley', 'Moody Joody' ), $this->artists( $event ) );
+		$this->assertSame( $before, $this->snapshot( $event ) );
+		$this->assertSame( array( $event => 'restored' ), $repair->restore( array( $event ) ) );
+		$this->assertSame( $order, $this->artists( $event ) );
+		$this->assertSame( $before, $this->snapshot( $event ) );
+	}
+
+	public function test_shared_stray_needs_the_minimum_number_of_events(): void {
+		$this->make_stray_events( 'Fall Out Boy', FestivalLineupRepair::SHARED_STRAY_MIN_EVENTS - 1 );
+		$event = $this->make_flow_event( 'Valley', 'Fine Line', array( 'Valley', 'Fall Out Boy' ) );
+		$kept  = array( 'unclear', 'no_other_event' );
+		$this->assertSame( $kept, $this->verdict( $event, 'Fall Out Boy' ) );
+
+		// None of these is one more unrelated event.
+		$this->make_flow_event( 'Echo Band', 'Echo Hall', array( 'Echo Band', 'Fall Out Boy' ), '', 176, '2027-11-11' );
+		$this->make_flow_event( 'Alpha Quartet', 'Foxtrot Hall', array( 'Alpha Quartet', 'Fall Out Boy' ), '', 175, '2027-11-12' );
+		$this->make_flow_event( 'Valley', 'Golf Hall', array( 'Valley', 'Fall Out Boy' ), '', 175, '2027-11-13' );
+		$this->make_flow_event( 'Hotel Band', 'Hotel Hall', array( 'Hotel Band', 'Fall Out Boy' ), '<p>With Fall Out Boy.</p>', 175, '2027-11-14' );
+		$this->make_flow_event( 'India Band', 'Fine Line', array( 'India Band', 'Fall Out Boy' ), '', 175, '2027-11-15' );
+		$this->make_flow_event( 'Club Night', 'Juliet Hall', array( 'Kilo Band', 'Fall Out Boy' ), '', 175, '2027-11-16' );
+		$this->make_flow_event( 'Lima Festival', 'Lima Hall', array( 'Lima', 'Fall Out Boy' ), '', 175, '2027-11-17' );
+		$this->assertSame( $kept, $this->verdict( $event, 'Fall Out Boy' ) );
+
+		$this->make_flow_event( 'Mike Band', 'Mike Hall', array( 'Mike Band', 'Fall Out Boy' ), '', 175, '2027-11-18' );
+		$this->assertSame( array( 'remove', 'shared_stray' ), $this->verdict( $event, 'Fall Out Boy' ) );
+	}
+
+	public function test_shared_stray_keeps_an_artist_named_at_the_same_venue_and_date(): void {
+		$this->make_stray_events( 'Fall Out Boy', 4 );
+		$event   = $this->make_flow_event( 'Valley', 'Fine Line', array( 'Valley', 'Fall Out Boy' ) );
+		$sibling = $this->make_flow_event( 'VIP Upgrade', 'Fine Line', array(), '<p>Meet Fall Out Boy.</p>' );
+		$this->assertSame( array( 'unclear', 'no_other_event' ), $this->verdict( $event, 'Fall Out Boy' ) );
+
+		EventDatesTable::upsert( $sibling, '2027-12-11 19:00:00' );
+		$this->assertSame( 'remove', $this->verdict( $event, 'Fall Out Boy' )[0] );
+		EventDatesTable::upsert( $sibling, self::DATE . ' 21:00:00' );
+		$this->assertSame( 'unclear', $this->verdict( $event, 'Fall Out Boy' )[0] );
+		wp_set_object_terms( $sibling, 'First Avenue', 'venue' );
+		$this->assertSame( 'remove', $this->verdict( $event, 'Fall Out Boy' )[0] );
+	}
+
+	public function test_shared_stray_keeps_support_billed_with_the_headliner_elsewhere(): void {
+		$this->make_stray_events( 'Fall Out Boy', 4 );
+		$event = $this->make_flow_event( 'Valley', 'Fine Line', array( 'Valley', 'Fall Out Boy' ) );
+		$this->assertSame( 'remove', $this->verdict( $event, 'Fall Out Boy' )[0] );
+		$this->make_event( 'Valley with Fall Out Boy', 'Metro', array( 'Valley', 'Fall Out Boy' ), '', '2027-12-14' );
+		$this->assertSame( array( 'unclear', 'no_other_event' ), $this->verdict( $event, 'Fall Out Boy' ) );
+	}
+
+	public function test_shared_stray_leaves_real_bills_and_club_nights_unchanged(): void {
+		$this->make_stray_events( 'Resident One', 4 );
+		$club = $this->make_flow_event( 'Audiowhore', 'Spybar', array( 'DJ Guest', 'Resident One' ) );
+		$bill = $this->make_flow_event( 'Valley', 'Fine Line', array( 'Valley', 'Moody Joody', 'Local Opener' ), '<p>With Moody Joody.</p>' );
+
+		// A house act that repeats at one venue under different headliners.
+		$house = $this->make_flow_event( 'November Band', 'Village Club', array( 'November Band', 'House Trio' ) );
+		foreach ( array( 'Oscar Band', 'Papa Band', 'Quebec Band', 'Romeo Band' ) as $i => $headliner ) {
+			$this->make_flow_event( $headliner, 'Village Club', array( $headliner, 'House Trio' ), '', 175, '2027-10-0' . ( $i + 1 ) );
+		}
+
+		foreach ( array( $club, $bill, $house ) as $id ) {
+			$order = $this->artists( $id );
+			$this->assertSame( 0, ( new FestivalLineupRepair() )->apply( array( $id ), true )['removed'] );
+			$this->assertSame( $order, $this->artists( $id ) );
+		}
+	}
 }

@@ -4,7 +4,7 @@
  * Plugin Name: Data Machine Events
  * Plugin URI: https://chubes.net
  * Description: WordPress events plugin with block-first architecture. Features AI-driven event creation via Data Machine integration, Event Details blocks for data storage, Calendar blocks for display, and venue taxonomy management.
- * Version: 0.114.19
+ * Version: 0.115.0
  * Author: Chris Huber
  * Author URI: https://chubes.net
  * License: GPL v2 or later
@@ -29,7 +29,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 if ( file_exists( __DIR__ . '/vendor/autoload.php' ) ) {
 	require_once __DIR__ . '/vendor/autoload.php';
 }
-define( 'DATA_MACHINE_EVENTS_VERSION', '0.114.19' );
+define( 'DATA_MACHINE_EVENTS_VERSION', '0.115.0' );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_FILE', __FILE__ );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -404,8 +404,8 @@ class DATAMACHINE_Events {
 		new \DataMachineEvents\Abilities\MergedBillDetectAbilities();
 		new \DataMachineEvents\Abilities\MergeEventPostsAbilities();
 		new \DataMachineEvents\Abilities\MergedBillDecideAbilities();
-		// Recurring resolver hook — queues merged-bill candidates and announces
-		// them for an agent to resolve through the merged-bill abilities.
+		// Recurring resolver hook — queues merged-bill candidates and starts
+		// one agent review per pair, limited to the merged-bill abilities.
 		// Registered at init so the hook fires once Action Scheduler is ready.
 		if ( class_exists( 'DataMachineEvents\\Steps\\MergedBills\\MergedBillResolverFlow' ) ) {
 			\DataMachineEvents\Steps\MergedBills\MergedBillResolverFlow::register();
