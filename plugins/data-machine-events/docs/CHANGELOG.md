@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.19] - 2026-12-22
+
+### Fixed
+- remove artists added by false festival matches
+
 ## [0.114.18] - 2026-12-22
 
 ### Fixed
