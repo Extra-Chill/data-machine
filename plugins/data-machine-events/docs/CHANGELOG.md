@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.114.17] - 2026-12-22
+
+### Changed
+- make performer taxonomy configurable instead of hardcoding artist
+
+### Fixed
+- fill only missing fields when a multi-event item matches an existing event
+
 ## [0.114.16] - 2026-12-22
 
 ### Fixed
