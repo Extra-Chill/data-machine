@@ -225,4 +225,98 @@ class EventFestivalLineupTest extends EventUpsertTestCase {
 			$this->assertNotSame( 'festival_lineup', $result['match']['merge_mode'] ?? '', $title );
 		}
 	}
+
+	/** Create a venue with city and address, as imports store it. */
+	private function make_venue( string $name, string $address, string $city = 'New York', string $state = 'NY' ): int {
+		$id = (int) wp_insert_term( $name, 'venue' )['term_id'];
+		update_term_meta( $id, '_venue_address', $address );
+		update_term_meta( $id, '_venue_city', $city );
+		update_term_meta( $id, '_venue_state', $state );
+		return $id;
+	}
+
+	/** Create a published event with a festival term. */
+	private function make_event( string $title, int $venue, string $festival, string $start = '2027-01-12 19:00:00' ): int {
+		$id = self::factory()->post->create( array(
+			'post_type' => Event_Post_Type::POST_TYPE,
+			'post_status' => 'publish',
+			'post_title' => $title,
+		) );
+		wp_set_object_terms( $id, array( $venue ), 'venue' );
+		if ( '' !== $festival ) {
+			wp_set_object_terms( $id, $festival, 'festival' );
+		}
+		EventDatesTable::upsert( $id, $start );
+		return $id;
+	}
+
+	public function test_generic_festival_word_in_venue_name_creates_separate_event(): void {
+		$lincoln  = $this->make_venue( 'Jazz At Lincoln Center', '10 Columbus Circle' );
+		$blue     = $this->make_venue( 'Blue Note Jazz Club', '131 W. 3rd St' );
+		$existing = $this->make_event( 'Ertegun Hall of Fame: Celebrating Nancy Wilson', $lincoln, 'Jazz', self::future_year() . '-01-12 19:00:00' );
+		$result   = $this->invoke_upsert( array(
+			'title' => 'INK & Ebony Riley: A Double Feature',
+			'startDate' => self::future_year() . '-01-12',
+			'startTime' => '20:00',
+			'venue' => 'Blue Note Jazz Club',
+			'venueAddress' => '131 W. 3rd St',
+			'venueCity' => 'New York',
+			'venueState' => 'NY',
+			'performer' => 'INK',
+		) );
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$this->assertSame( 'created', $result['data']['action'] );
+		$this->assertNotSame( $existing, $result['data']['post_id'] );
+		$this->assertSame( array( $blue ), wp_get_post_terms( $result['data']['post_id'], 'venue', array( 'fields' => 'ids' ) ) );
+		$this->assertSame( array(), wp_get_post_terms( $existing, 'artist', array( 'fields' => 'names' ) ) );
+	}
+
+	public function test_existing_venue_name_is_not_split_by_festival_term(): void {
+		wp_insert_term( 'Jazz', 'festival' );
+		$location = array( 'city' => 'New York', 'state' => 'NY' );
+		$center   = $this->make_venue( 'Lincoln Center', '1 Lincoln Center Plaza' );
+		// "at" is not a separator after an ordinary word, even for an unknown venue.
+		$this->assertSame( '', Venue_Taxonomy::parse_festival_venue( 'Jazz At Lincoln Center', $location )['festival'] );
+
+		$venue = $this->make_venue( 'Jazz At Lincoln Center', '10 Columbus Circle' );
+		foreach ( array( 'Jazz At Lincoln Center', 'jazz at lincoln center', 'Jazz @ Lincoln Center' ) as $name ) {
+			$this->assertSame( array( 'venue' => $name, 'festival' => '' ), Venue_Taxonomy::parse_festival_venue( $name, $location ) );
+		}
+		$this->assertSame( $venue, Venue_Taxonomy::resolve_venue_identity( 'Jazz At Lincoln Center', $location )['term_id'] );
+
+		// The rule holds for distinctive prefixes too.
+		$named = $this->make_venue( 'Winter Jazz Fest at Lincoln Center', '2 Lincoln Center Plaza' );
+		$this->assertSame( '', Venue_Taxonomy::parse_festival_venue( 'Winter Jazz Fest at Lincoln Center', $location )['festival'] );
+		$this->assertNotSame( $center, $named );
+	}
+
+	public function test_one_word_festival_merges_only_when_named_as_the_festival(): void {
+		foreach ( array( 'SXSW', 'ADE', 'Ozzfest' ) as $index => $festival ) {
+			$date    = '2027-03-1' . $index;
+			$event   = $this->make_event( 'Official Showcase', $this->venue, $festival, $date . ' 13:00:00' );
+			$context = array( 'startDate' => $date . ' 21:00:00', 'city' => 'Charleston', 'state' => 'SC' );
+			$cases   = array( $context + array( 'venue_term_id' => $this->venue, 'festival' => $festival ) );
+			foreach ( array( ' @ ', ' at ' ) as $separator ) {
+				$cases[] = $context + array( 'venue' => $festival . $separator . 'The Royal American' );
+			}
+			foreach ( $cases as $case ) {
+				$result = EventDuplicateStrategy::check( array( 'title' => 'The Saint Cecilia', 'context' => $case ) );
+				$this->assertSame( $event, $result['match']['post_id'] ?? 0, wp_json_encode( $case ) );
+				$this->assertSame( 'festival_lineup', $result['match']['merge_mode'] );
+				$this->assertSame( $festival, $result['match']['festival'] );
+			}
+		}
+	}
+
+	public function test_named_generic_festival_ignores_the_word_in_a_candidate_title(): void {
+		$this->make_event( 'Early Jazz Quartet', $this->venue, '', '2027-03-20 13:00:00' );
+		$check = fn() => EventDuplicateStrategy::check( array(
+			'title' => 'The Saint Cecilia',
+			'context' => array( 'venue_term_id' => $this->venue, 'festival' => 'Jazz', 'startDate' => '2027-03-20 21:00:00' ),
+		) );
+		$this->assertNull( $check() );
+		// An untagged event titled as the festival itself still matches.
+		$festival = $this->make_event( 'Jazz Festival 2027', $this->venue, '', '2027-03-20 12:00:00' );
+		$this->assertSame( $festival, $check()['match']['post_id'] ?? 0 );
+	}
 }
