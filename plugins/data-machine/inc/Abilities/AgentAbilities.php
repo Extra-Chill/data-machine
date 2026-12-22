@@ -2417,6 +2417,7 @@ class AgentAbilities {
 			);
 		}
 
+		$agents_repo->keep_only_agent_active( $owner_id );
 		$agent_id = $agents_repo->create_if_missing( $slug, $name, $owner_id, $config, $site_scope );
 
 		if ( ! $agent_id ) {

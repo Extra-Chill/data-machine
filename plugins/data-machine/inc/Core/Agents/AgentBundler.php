@@ -685,6 +685,9 @@ class AgentBundler {
 		// Resolve owner.
 		$owner_id           = $this->resolve_import_owner_id( $owner_id );
 		$select_first_agent = $root_import && ! $existing && $this->owner_is_agentless( $owner_id );
+		if ( $root_import && ! $existing && ! $dry_run ) {
+			$this->agents_repo->keep_only_agent_active( $owner_id );
+		}
 
 		$summary = self::import_summary( $bundle, $slug, $owner_id, $bundle_slug, $bundle_version, (bool) $existing, $reconcile_runtime, $bundle_run_artifacts );
 
@@ -1611,6 +1614,7 @@ class AgentBundler {
 
 		$owner_id           = $this->resolve_import_owner_id( $owner_id );
 		$select_first_agent = $this->owner_is_agentless( $owner_id );
+		$this->agents_repo->keep_only_agent_active( $owner_id );
 
 		$transaction_started = $this->begin_transaction();
 		if ( ! $transaction_started ) {

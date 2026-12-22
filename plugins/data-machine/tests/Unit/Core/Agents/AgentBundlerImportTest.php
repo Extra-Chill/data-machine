@@ -295,13 +295,13 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertSame( 'first-root-agent', get_user_meta( $this->owner_id, 'datamachine_active_agent_slug', true ) );
 	}
 
-	public function test_bundle_install_preserves_an_existing_ambiguous_owner_choice(): void {
+	public function test_bundle_install_keeps_the_owners_only_agent_active(): void {
 		$this->agents_repo->create_if_missing( 'existing-agent', 'Existing Agent', $this->owner_id, array() );
 
 		$result = $this->bundler->import( $this->fixture_bundle( 'new-package-agent' ), null, $this->owner_id );
 
 		$this->assertTrue( (bool) $result['success'] );
-		$this->assertSame( '', get_user_meta( $this->owner_id, 'datamachine_active_agent_slug', true ) );
+		$this->assertSame( 'existing-agent', get_user_meta( $this->owner_id, 'datamachine_active_agent_slug', true ) );
 	}
 
 	public function test_flow_config_strings_are_idempotent_across_import_and_export_round_trips(): void {

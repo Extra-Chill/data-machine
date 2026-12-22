@@ -10,6 +10,7 @@
 
 namespace DataMachine\Core\Database\Agents;
 
+use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\Agents\AgentConfigFactory;
 use DataMachine\Core\Database\BaseRepository;
 use DataMachine\Core\Database\RegistryInputCache;
@@ -176,6 +177,19 @@ class Agents extends BaseRepository {
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * Save an owner's only agent as their active one. Call before giving them another.
+	 *
+	 * An only agent is active without a saved preference. Once there are two, nothing says which
+	 * one the owner was using, and whatever resolved to it stops. A saved preference is kept.
+	 */
+	public function keep_only_agent_active( int $owner_id ): void {
+		$owned = $this->get_all_by_owner_id( $owner_id );
+		if ( 1 === count( $owned ) && '' === (string) get_user_meta( $owner_id, AgentBundler::ACTIVE_AGENT_META_KEY, true ) ) {
+			update_user_meta( $owner_id, AgentBundler::ACTIVE_AGENT_META_KEY, (string) $owned[0]['agent_slug'] );
+		}
 	}
 
 	/**

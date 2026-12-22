@@ -172,6 +172,8 @@ namespace DataMachine\Core\Database\Agents {
 		public function get_by_owner_id( int $owner_id ): ?array {
 			return self::$by_owner[ $owner_id ] ?? null;
 		}
+		public function keep_only_agent_active( int $owner_id ): void {}
+
 		public function create_if_missing( string $slug, string $name, int $owner_id, array $config = array(), $site_scope = false ): int {
 			self::$last_create = compact( 'slug', 'name', 'owner_id', 'config', 'site_scope' );
 			return 900;
