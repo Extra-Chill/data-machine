@@ -6,7 +6,11 @@
  * appended the incoming performers to the matched event, and they stayed after
  * the festival term was removed (#4536). An artist is removed only with
  * evidence on both sides: this event never names it, and a different published
- * event at another venue on the same date does.
+ * event at another venue on the same date does. An event that also names this
+ * event's headliner may be the same show, so it is not evidence (#4540).
+ *
+ * The opt-in shared-stray rule covers artists that leaked through an import
+ * batch (#3962) and have no show of their own on that date.
  *
  * @package DataMachineEvents\Core
  */
@@ -34,6 +38,20 @@ class FestivalLineupRepair {
 	public const ACTION_UNCLEAR = 'unclear';
 	public const ACTION_SKIP    = 'skip';
 
+	/**
+	 * Unrelated events that must carry an artist unnamed before it is a shared stray.
+	 *
+	 * One or two can be a real opener whose listings name only the headliner.
+	 * Three, each with another headliner and away from this venue, plus the
+	 * event under repair make four bills with nothing else in common.
+	 */
+	public const SHARED_STRAY_MIN_EVENTS = 3;
+
+	/** Most events read per lookup of the shared-stray rule. */
+	private const SHARED_STRAY_SCAN_LIMIT = 50;
+
+	private const FLOW_META_KEY = '_datamachine_post_flow_id';
+
 	private EventTaxonomyAssigner $assigner;
 
 	/** @var array<int, array{own:string, title:string, billing:string, body:string}> Normalized text per event. */
@@ -42,6 +60,12 @@ class FestivalLineupRepair {
 	/** @var array<int, string> Normalized stored source lineup per event. */
 	private array $lineups = array();
 
+	/** @var array<int, array{id:int, name:string, in_title:bool}> Headliner per event. */
+	private array $headliners = array();
+
+	/** @var array<int, int[]> Events of the same flow, venue, and date per event. */
+	private array $siblings = array();
+
 	public function __construct() {
 		$this->assigner = new EventTaxonomyAssigner();
 	}
@@ -49,10 +73,11 @@ class FestivalLineupRepair {
 	/**
 	 * Classify every artist of the given events. Writes nothing.
 	 *
-	 * @param int[] $event_ids Event post IDs.
+	 * @param int[] $event_ids     Event post IDs.
+	 * @param bool  $shared_strays Also apply the shared-stray rule.
 	 * @return array<int, array{event_id:int, title:string, artist_id:int, artist:string, action:string, reason:string, evidence_event:int}>
 	 */
-	public function find( array $event_ids ): array {
+	public function find( array $event_ids, bool $shared_strays = false ): array {
 		$rows = array();
 		foreach ( array_unique( array_map( 'intval', $event_ids ) ) as $event_id ) {
 			$skip = $this->skip_reason( $event_id );
@@ -60,7 +85,7 @@ class FestivalLineupRepair {
 				$rows[] = $this->row( $event_id, 0, self::ACTION_SKIP, $skip );
 				continue;
 			}
-			array_push( $rows, ...$this->classify( $event_id ) );
+			array_push( $rows, ...$this->classify( $event_id, $shared_strays ) );
 		}
 		return $rows;
 	}
@@ -68,17 +93,21 @@ class FestivalLineupRepair {
 	/**
 	 * Remove the artists that find() marks for removal, recording the old order.
 	 *
-	 * @param int[] $event_ids Event post IDs.
+	 * @param int[] $event_ids     Event post IDs.
+	 * @param bool  $shared_strays Also apply the shared-stray rule.
 	 * @return array{rows:array<int, array{event_id:int, title:string, artist_id:int, artist:string, action:string, reason:string, evidence_event:int}>, removed:int, failed:int[]} Rows as classified, artists removed, and event IDs that failed.
 	 */
-	public function apply( array $event_ids ): array {
+	public function apply( array $event_ids, bool $shared_strays = false ): array {
 		$result   = array(
-			'rows'    => $this->find( $event_ids ),
+			'rows'    => $this->find( $event_ids, $shared_strays ),
 			'removed' => 0,
 			'failed'  => array(),
 		);
 		$taxonomy = EventPerformers::taxonomy();
 		$removals = array();
+
+		// The lists are about to change; a later find() must read them again.
+		$this->headliners = array();
 		foreach ( $result['rows'] as $row ) {
 			if ( self::ACTION_REMOVE === $row['action'] ) {
 				$removals[ $row['event_id'] ][] = $row['artist_id'];
@@ -126,6 +155,8 @@ class FestivalLineupRepair {
 	public function restore( array $event_ids, bool $force = false ): array {
 		$taxonomy = EventPerformers::taxonomy();
 		$results  = array();
+
+		$this->headliners = array();
 		foreach ( array_unique( array_map( 'intval', $event_ids ) ) as $event_id ) {
 			$records = $this->records( $event_id );
 			$entry   = array_pop( $records );
@@ -201,10 +232,11 @@ class FestivalLineupRepair {
 	/**
 	 * Classify the artists of one event in billing order.
 	 *
-	 * @param int $event_id Event post ID.
+	 * @param int  $event_id      Event post ID.
+	 * @param bool $shared_strays Also apply the shared-stray rule.
 	 * @return array<int, array{event_id:int, title:string, artist_id:int, artist:string, action:string, reason:string, evidence_event:int}>
 	 */
-	private function classify( int $event_id ): array {
+	private function classify( int $event_id, bool $shared_strays ): array {
 		$rows   = array();
 		$remove = 0;
 		foreach ( $this->assigner->orderedPerformerIds( $event_id )['ids'] as $artist_id ) {
@@ -213,13 +245,23 @@ class FestivalLineupRepair {
 				$rows[] = $this->row( $event_id, $artist_id, self::ACTION_KEEP, 'named_here' );
 				continue;
 			}
-			$other = $this->find_other_event( $event_id, $artist_id, $name );
-			if ( ! $other ) {
-				$rows[] = $this->row( $event_id, $artist_id, self::ACTION_UNCLEAR, 'no_other_event' );
+			$found = $this->find_other_event( $event_id, $artist_id, $name );
+			if ( $found['evidence'] ) {
+				$rows[] = $this->row( $event_id, $artist_id, self::ACTION_REMOVE, 'named_at_other_event', $found['evidence'] );
+				++$remove;
 				continue;
 			}
-			$rows[] = $this->row( $event_id, $artist_id, self::ACTION_REMOVE, 'named_at_other_event', $other );
-			++$remove;
+			if ( $found['same_show'] ) {
+				$rows[] = $this->row( $event_id, $artist_id, self::ACTION_UNCLEAR, 'same_show', $found['same_show'] );
+				continue;
+			}
+			$stray = $shared_strays ? $this->find_shared_stray( $event_id, $artist_id, $name ) : 0;
+			if ( $stray ) {
+				$rows[] = $this->row( $event_id, $artist_id, self::ACTION_REMOVE, 'shared_stray', $stray );
+				++$remove;
+				continue;
+			}
+			$rows[] = $this->row( $event_id, $artist_id, self::ACTION_UNCLEAR, 'no_other_event' );
 		}
 
 		// Never empty the lineup: leaked artists were appended, so keep the first.
@@ -233,13 +275,18 @@ class FestivalLineupRepair {
 	/**
 	 * Another published event on the same date, at a different venue, that names the artist.
 	 *
+	 * One that also names this event's headliner may be the same show under
+	 * another venue name, or the same tour. It is reported apart and proves nothing.
+	 *
 	 * @param int    $event_id  Event post ID.
 	 * @param int    $artist_id Artist term ID.
 	 * @param string $name      Normalized artist name.
-	 * @return int Event ID, or 0.
+	 * @return array{evidence:int, same_show:int} Event IDs, or 0.
 	 */
-	private function find_other_event( int $event_id, int $artist_id, string $name ): int {
-		$ids = get_objects_in_term( $artist_id, EventPerformers::taxonomy() );
+	private function find_other_event( int $event_id, int $artist_id, string $name ): array {
+		$same_show = 0;
+		$headliner = $this->headliner( $event_id );
+		$ids       = get_objects_in_term( $artist_id, EventPerformers::taxonomy() );
 		foreach ( is_wp_error( $ids ) ? array() : array_map( 'intval', $ids ) as $other_id ) {
 			if ( $other_id !== $event_id
 				&& Event_Post_Type::POST_TYPE === get_post_type( $other_id )
@@ -248,10 +295,252 @@ class FestivalLineupRepair {
 				&& $this->venues_differ( $event_id, $other_id )
 				&& $this->text( $event_id )['title'] !== $this->text( $other_id )['title']
 				&& $this->names_other_artist( $other_id, $name ) ) {
-				return $other_id;
+				if ( $headliner['id'] !== $artist_id && '' !== $headliner['name'] && $this->names_own_artist( $other_id, $headliner['name'] ) ) {
+					$same_show = $other_id;
+					continue;
+				}
+				return array(
+					'evidence'  => $other_id,
+					'same_show' => 0,
+				);
 			}
 		}
-		return 0;
+		return array(
+			'evidence'  => 0,
+			'same_show' => $same_show,
+		);
+	}
+
+	/**
+	 * The artist an event is billed under.
+	 *
+	 * The first one in the title; else the first one the event names; else the
+	 * first in the list, because leaked artists were appended.
+	 *
+	 * @param int $event_id Event post ID.
+	 * @return array{id:int, name:string, in_title:bool} ID 0 when the event has no artists.
+	 */
+	private function headliner( int $event_id ): array {
+		if ( isset( $this->headliners[ $event_id ] ) ) {
+			return $this->headliners[ $event_id ];
+		}
+		$artists = array();
+		foreach ( $this->assigner->orderedPerformerIds( $event_id )['ids'] as $artist_id ) {
+			$name = $this->artist_name( $artist_id );
+			if ( '' !== $name ) {
+				$artists[ $artist_id ] = $name;
+			}
+		}
+
+		$title    = $this->text( $event_id )['title'];
+		$id       = 0;
+		$position = PHP_INT_MAX;
+		foreach ( $artists as $artist_id => $name ) {
+			$short = $this->short_name( $name );
+			$at    = $this->contains( $title, $short ) ? (int) strpos( ' ' . $title, ' ' . $short ) : PHP_INT_MAX;
+			if ( $at < $position ) {
+				$id       = $artist_id;
+				$position = $at;
+			}
+		}
+		$in_title = 0 !== $id;
+		if ( ! $in_title ) {
+			$id = (int) array_key_first( $artists );
+			foreach ( $artists as $artist_id => $name ) {
+				if ( $this->names_own_artist( $event_id, $name ) ) {
+					$id = $artist_id;
+					break;
+				}
+			}
+		}
+
+		$this->headliners[ $event_id ] = array(
+			'id'       => $id,
+			'name'     => $artists[ $id ] ?? '',
+			'in_title' => $in_title,
+		);
+		return $this->headliners[ $event_id ];
+	}
+
+	/**
+	 * Whether an artist this event does not name is a shared stray of its flow.
+	 *
+	 * True when enough unrelated events of the flow also list the artist without
+	 * naming it. Unrelated means another headliner and another venue, so house
+	 * bands and resident DJs do not count. Events whose title names none of
+	 * their artists (club nights, multi-DJ bills) are never used or changed.
+	 *
+	 * @param int    $event_id  Event post ID.
+	 * @param int    $artist_id Artist term ID.
+	 * @param string $name      Normalized artist name.
+	 * @return int The first such event, or 0 when the artist stays.
+	 */
+	private function find_shared_stray( int $event_id, int $artist_id, string $name ): int {
+		$flow_id   = (int) get_post_meta( $event_id, self::FLOW_META_KEY, true );
+		$headliner = $this->headliner( $event_id );
+		if ( $flow_id <= 0 || ! $headliner['in_title'] ) {
+			return 0;
+		}
+
+		$unrelated = array();
+		foreach ( $this->flow_events_with_artist( $flow_id, $artist_id, $event_id ) as $other_id ) {
+			if ( $this->headliner( $other_id )['in_title']
+				&& $this->venues_differ( $event_id, $other_id )
+				&& ! $this->names_own_artist( $other_id, $name )
+				&& $this->is_unrelated( $other_id, array_merge( array( $event_id ), $unrelated ) )
+				&& '' === $this->skip_reason( $other_id ) ) {
+				$unrelated[] = $other_id;
+				if ( count( $unrelated ) >= self::SHARED_STRAY_MIN_EVENTS ) {
+					break;
+				}
+			}
+		}
+		if ( count( $unrelated ) < self::SHARED_STRAY_MIN_EVENTS
+			|| $this->shares_a_bill( $artist_id, $name, $headliner )
+			|| $this->is_named_by_sibling( $event_id, $flow_id, $name ) ) {
+			return 0;
+		}
+		return $unrelated[0];
+	}
+
+	/**
+	 * Whether an event and each of the others do not name each other's headliner.
+	 *
+	 * @param int   $event_id  Event post ID.
+	 * @param int[] $other_ids Other event post IDs.
+	 */
+	private function is_unrelated( int $event_id, array $other_ids ): bool {
+		$headliner = $this->headliner( $event_id )['name'];
+		foreach ( $other_ids as $other_id ) {
+			if ( $this->names_own_artist( $event_id, $this->headliner( $other_id )['name'] )
+				|| $this->names_own_artist( $other_id, $headliner ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Published events of a flow that list an artist, newest first.
+	 *
+	 * Capped: events beyond the cap can only add to the count, so missing them
+	 * keeps the artist.
+	 *
+	 * @param int $flow_id   Flow ID.
+	 * @param int $artist_id Artist term ID.
+	 * @param int $event_id  Event to leave out.
+	 * @return int[]
+	 */
+	private function flow_events_with_artist( int $flow_id, int $artist_id, int $event_id ): array {
+		global $wpdb;
+		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off repair; starts from the artist's few events instead of the whole flow.
+			$wpdb->prepare(
+				"SELECT DISTINCT p.ID FROM {$wpdb->term_relationships} tr
+				INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+				INNER JOIN {$wpdb->posts} p ON p.ID = tr.object_id
+				INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID
+				WHERE tt.term_id = %d AND tt.taxonomy = %s AND p.post_type = %s AND p.post_status = 'publish'
+				AND m.meta_key = %s AND m.meta_value = %s AND p.ID <> %d
+				ORDER BY p.ID DESC LIMIT %d",
+				$artist_id,
+				EventPerformers::taxonomy(),
+				Event_Post_Type::POST_TYPE,
+				self::FLOW_META_KEY,
+				(string) $flow_id,
+				$event_id,
+				self::SHARED_STRAY_SCAN_LIMIT
+			)
+		);
+		return array_map( 'intval', $ids );
+	}
+
+	/**
+	 * Whether any published event, on any date, bills the artist with the headliner.
+	 *
+	 * That makes the artist likely real support on this tour. More shared events
+	 * than the scan limit also count as true, because they cannot all be read.
+	 *
+	 * @param int                                       $artist_id Artist term ID.
+	 * @param string                                    $name      Normalized artist name.
+	 * @param array{id:int, name:string, in_title:bool} $headliner Headliner of the event under repair.
+	 */
+	private function shares_a_bill( int $artist_id, string $name, array $headliner ): bool {
+		global $wpdb;
+		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off repair; the term APIs cannot intersect two terms with a limit.
+			$wpdb->prepare(
+				"SELECT p.ID FROM {$wpdb->term_relationships} tr
+				INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+				INNER JOIN {$wpdb->term_relationships} tr2 ON tr2.object_id = tr.object_id
+				INNER JOIN {$wpdb->term_taxonomy} tt2 ON tt2.term_taxonomy_id = tr2.term_taxonomy_id
+				INNER JOIN {$wpdb->posts} p ON p.ID = tr.object_id
+				WHERE tt.term_id = %d AND tt.taxonomy = %s AND tt2.term_id = %d AND tt2.taxonomy = %s
+				AND p.post_type = %s AND p.post_status = 'publish'
+				LIMIT %d",
+				$artist_id,
+				EventPerformers::taxonomy(),
+				$headliner['id'],
+				EventPerformers::taxonomy(),
+				Event_Post_Type::POST_TYPE,
+				self::SHARED_STRAY_SCAN_LIMIT + 1
+			)
+		);
+		if ( count( $ids ) > self::SHARED_STRAY_SCAN_LIMIT ) {
+			return true;
+		}
+		foreach ( array_map( 'intval', $ids ) as $other_id ) {
+			if ( $this->names_own_artist( $other_id, $name ) && $this->names_own_artist( $other_id, $headliner['name'] ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether another event of the flow at the same venue and date names the artist.
+	 *
+	 * It need not list the artist, so this looks up the events by date.
+	 *
+	 * @param int    $event_id Event post ID.
+	 * @param int    $flow_id  Flow ID.
+	 * @param string $name     Normalized artist name.
+	 */
+	private function is_named_by_sibling( int $event_id, int $flow_id, string $name ): bool {
+		$dates = $this->dates( $event_id );
+		if ( ! $dates ) {
+			return true; // The date is unknown, so this cannot be ruled out.
+		}
+		if ( ! isset( $this->siblings[ $event_id ] ) ) {
+			global $wpdb;
+			$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off repair; one indexed date lookup per event.
+				$wpdb->prepare(
+					"SELECT DISTINCT p.ID FROM %i d
+					INNER JOIN {$wpdb->posts} p ON p.ID = d.post_id
+					INNER JOIN {$wpdb->postmeta} m ON m.post_id = d.post_id
+					WHERE d.start_datetime <= %s AND d.effective_end >= %s AND p.post_type = %s
+					AND p.post_status NOT IN ( 'trash', 'auto-draft' ) AND m.meta_key = %s AND m.meta_value = %s AND p.ID <> %d",
+					EventDatesTable::table_name(),
+					$dates['end'] . ' 23:59:59',
+					$dates['start'] . ' 00:00:00',
+					Event_Post_Type::POST_TYPE,
+					self::FLOW_META_KEY,
+					(string) $flow_id,
+					$event_id
+				)
+			);
+
+			$this->siblings[ $event_id ] = array_values(
+				array_filter(
+					array_map( 'intval', $ids ),
+					fn( int $other_id ): bool => $this->dates_overlap( $event_id, $other_id ) && ! $this->venues_differ( $event_id, $other_id )
+				)
+			);
+		}
+		foreach ( $this->siblings[ $event_id ] as $other_id ) {
+			if ( $this->names_own_artist( $other_id, $name ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -267,9 +556,18 @@ class FestivalLineupRepair {
 		if ( '' === $name ) {
 			return true; // Nothing to compare, so no evidence for removal.
 		}
-		$short = implode( ' ', array_slice( explode( ' ', $name ), 0, 2 ) );
+		$short = $this->short_name( $name );
 		return $this->contains( $this->text( $event_id )['own'], $short )
 			|| $this->contains( $this->source_lineup( $event_id ), $short );
+	}
+
+	/**
+	 * First two words of a normalized name, enough for a loose match.
+	 *
+	 * @param string $name Normalized artist name.
+	 */
+	private function short_name( string $name ): string {
+		return implode( ' ', array_slice( explode( ' ', $name ), 0, 2 ) );
 	}
 
 	/**
@@ -584,7 +882,7 @@ class FestivalLineupRepair {
 	 * @param int    $artist_id Artist term ID (0 for a skipped event).
 	 * @param string $action    One of the ACTION_* values.
 	 * @param string $reason    Why.
-	 * @param int    $other_id  Event that names the artist.
+	 * @param int    $other_id  Event that names the artist, or for a shared stray another event that lists it unnamed.
 	 * @return array{event_id:int, title:string, artist_id:int, artist:string, action:string, reason:string, evidence_event:int}
 	 */
 	private function row( int $event_id, int $artist_id, string $action, string $reason, int $other_id = 0 ): array {
