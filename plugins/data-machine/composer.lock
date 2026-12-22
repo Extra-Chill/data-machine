@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f596ab1fc136493cc1cc00481c7ac8d8",
+    "content-hash": "0a0cdf53cafedbcdcbde433218a6cd69",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -820,16 +820,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.54.0",
+            "version": "v0.55.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "14e11c3a963cda1d2123e1461e6e909ce07156fb"
+                "reference": "015f529e9b6df6eae462223fcd21ce9fd71c7fff"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/14e11c3a963cda1d2123e1461e6e909ce07156fb",
-                "reference": "14e11c3a963cda1d2123e1461e6e909ce07156fb",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/015f529e9b6df6eae462223fcd21ce9fd71c7fff",
+                "reference": "015f529e9b6df6eae462223fcd21ce9fd71c7fff",
                 "shasum": ""
             },
             "require": {
@@ -887,6 +887,7 @@
                     "php tests/autonomous-capability-ceiling-smoke.php",
                     "php tests/agents-access-ability-smoke.php",
                     "php tests/agents-access-write-ability-smoke.php",
+                    "php tests/default-access-store-smoke.php",
                     "php tests/agents-conversation-session-abilities-smoke.php",
                     "php tests/agents-channel-abilities-smoke.php",
                     "php tests/agents-invite-abilities-smoke.php",
@@ -917,6 +918,7 @@
                     "php tests/memory-store-resolver-smoke.php",
                     "php tests/ability-lifecycle-bridge-smoke.php",
                     "php tests/pre-execute-approval-smoke.php",
+                    "php tests/default-approvals-smoke.php",
                     "php tests/approval-action-value-shape-smoke.php",
                     "php tests/workspace-scope-smoke.php",
                     "php tests/safe-execution-workspace-smoke.php",
@@ -1027,7 +1029,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-22T22:33:39+00:00"
+            "time": "2026-12-22T23:49:48+00:00"
         }
     ],
     "packages-dev": [],
