@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.259.1] - 2026-12-22
+
+### Fixed
+- enforce record, token and tool scope consistently
+
 ## [0.259.0] - 2026-12-22
 
 ### Added
