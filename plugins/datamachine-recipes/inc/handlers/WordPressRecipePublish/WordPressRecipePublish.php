@@ -260,13 +260,13 @@ Use ordered lists for recipe instructions and cooking steps to ensure proper for
                 'items' => ['type' => 'string'],
                 'description' => 'Step-by-step cooking instructions'
             ],
-            'images' => [
-                'type' => 'array',
-                'items' => [
-                    'type' => 'object',
+            'images'             => [
+                'type'        => 'array',
+                'items'       => [
+                    'type'       => 'object',
                     'properties' => [
                         'url' => [
-                            'type' => 'string',
+                            'type'        => 'string',
                             'description' => 'Image URL'
                         ],
                         'alt' => [
