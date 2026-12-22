@@ -54,11 +54,7 @@ class InjectableMemoryFilesAbility {
 						'properties' => array(
 							'agent_id'        => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
-								'description' => 'Agent ID. Takes priority over user_id when provided. Without agent_id, agent_slug or user_id, the calling user\'s active agent.',
-							),
-							'agent_slug'      => array(
-								'type'        => 'string',
-								'description' => 'Agent slug, used when agent_id is not provided. A slug no agent has, such as one from before a rename, resolves to the calling user\'s active agent; the result names the agent the files are for.',
+								'description' => 'Agent ID. Takes priority over user_id when provided. Without agent_id or user_id, the calling user\'s active agent.',
 							),
 							'user_id'         => array(
 								'type'        => 'integer',
@@ -135,10 +131,8 @@ class InjectableMemoryFilesAbility {
 	 * the same way as AgentMemoryAbilities::getMemory for the same scope, so a
 	 * consumer gets the whole context in one call.
 	 *
-	 * Without agent_id or user_id, the scope is the agent agent_slug names, or
-	 * else the calling user's active agent, as datamachine/get-active-agent
-	 * resolves it. A user with several agents may have no active one, so a
-	 * caller that knows the agent names it. The result's agent
+	 * Without agent_id or user_id, the scope is the calling user's active
+	 * agent, as datamachine/get-active-agent resolves it. The result's agent
 	 * is the agent the files were resolved for, or null when there is none.
 	 *
 	 * @param array $input Input parameters.
@@ -148,18 +142,13 @@ class InjectableMemoryFilesAbility {
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 		$user_id  = (int) ( $input['user_id'] ?? 0 );
 		if ( 0 === $agent_id && 0 === $user_id ) {
-			$slug  = (string) ( $input['agent_slug'] ?? '' );
-			$named = '' === $slug ? null : ( new Agents() )->get_by_slug( $slug );
-			if ( ! $named ) {
-				$active = AgentAbilities::getActiveAgent( array() );
-				if ( is_wp_error( $active ) ) {
-					return $active;
-				}
-				$named = $active['agent'] ?? null;
+			$active = AgentAbilities::getActiveAgent( array() );
+			if ( is_wp_error( $active ) ) {
+				return $active;
 			}
-			if ( is_array( $named ) ) {
-				$agent_id = (int) $named['agent_id'];
-				$user_id  = (int) $named['owner_id'];
+			if ( is_array( $active['agent'] ?? null ) ) {
+				$agent_id = (int) $active['agent']['agent_id'];
+				$user_id  = (int) $active['agent']['owner_id'];
 			}
 		}
 
