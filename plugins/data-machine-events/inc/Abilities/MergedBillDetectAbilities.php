@@ -736,7 +736,8 @@ class MergedBillDetectAbilities {
 				yield $action;
 			}
 			$filters['offset'] += 200;
-		} while ( 200 === count( $actions ) );
+			$found              = count( $actions );
+		} while ( 200 === $found );
 	}
 
 	/**
