@@ -32,6 +32,7 @@ use DataMachineEvents\Blocks\Calendar\Cache\CacheInvalidator;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventSourceTitle;
@@ -273,7 +274,7 @@ class EventUpsert extends UpsertHandler {
 	}
 
 	/** Resolve the bill before passing it to the performer taxonomy logic. */
-	private function resolvePerformerBilling( array $parameters, EngineData $engine, string $performer, bool $festival_set = false ): array {
+	private function resolvePerformerBilling( array $parameters, EngineData $engine, string $performer, bool $terms_only = false ): array {
 		$input      = EventPerformers::billing( $parameters );
 		$stored     = EventPerformers::billing( EventPerformers::enginePayload( $engine ) );
 		$additional = array_merge( $input['additional'], $stored['additional'] );
@@ -287,7 +288,7 @@ class EventUpsert extends UpsertHandler {
 		} elseif ( $input['canonical'] ) {
 			$primary = $input['primary'];
 		} else {
-			$primary = $festival_set
+			$primary = $terms_only
 				? ( $stored['primary'] ?: $input['primary'] ?: $performer )
 				: ( $input['primary'] ?: $performer ?: $stored['primary'] );
 		}
@@ -360,7 +361,10 @@ class EventUpsert extends UpsertHandler {
 		$venueCountry      = VenueParameterProvider::resolveField( 'venueCountry', $parameters, $engine->all() );
 		$source_identity   = (string) ( $parameters['source_identity'] ?? '' );
 		$explicit_festival = trim( (string) ( $handler_config['explicit_festival'] ?? '' ) );
-		$festival_venue    = array( 'festival' => '' );
+		$parsed_venue      = array(
+			'venue' => $venue,
+			'terms' => array(),
+		);
 		$venue_resolution  = array(
 			'term_id' => 0,
 			'action'  => 'skip',
@@ -390,18 +394,23 @@ class EventUpsert extends UpsertHandler {
 					(string) ( $parameters['source'] ?? '' ),
 					(string) ( $parameters['source_id'] ?? '' )
 				),
-				'persist_venue'  => function () use ( &$venue_resolution, &$festival_venue, &$parameters, $engine, $handler_config, $explicit_festival, $venue, $venueAddress, $venueCity, $venueState, $venueCountry ): array {
+				'persist_venue'  => function () use ( &$venue_resolution, &$parsed_venue, &$parameters, $engine, $handler_config, $explicit_festival, $venue, $venueAddress, $venueCity, $venueState, $venueCountry ): array {
 					$venue_resolution = $this->taxonomy_assigner->resolveVenue( $parameters, $engine, $handler_config );
-					$festival_venue   = \DataMachineEvents\Core\Venue_Taxonomy::parse_festival_venue( $venue, array(
+					$parsed_venue     = EventTermContributions::parseVenueName( $venue, array(
 						'address' => $venueAddress,
 						'city'    => $venueCity,
 						'state'   => $venueState,
 						'country' => $venueCountry,
 					) );
+					foreach ( $parsed_venue['terms'] as $taxonomy => $names ) {
+						// The venue and the bill have their own resolution above
+						// and below; a venue name never overrides either.
+						if ( 'venue' !== $taxonomy && taxonomy_exists( $taxonomy ) && ! EventPerformers::isTaxonomy( $taxonomy ) ) {
+							$parameters[ TaxonomyHandler::getParameterName( $taxonomy ) ] = 1 === count( $names ) ? $names[0] : $names;
+						}
+					}
 					if ( '' !== $explicit_festival ) {
 						$parameters['festival'] = $explicit_festival;
-					} elseif ( '' !== $festival_venue['festival'] ) {
-						$parameters['festival'] = $festival_venue['festival'];
 					}
 					return array_merge( $venue_resolution, array( 'festival' => $parameters['festival'] ?? '' ) );
 				},
@@ -430,11 +439,11 @@ class EventUpsert extends UpsertHandler {
 			EventMergeHelper::reclaimFromTrashedWinner( $existing_post_id );
 		}
 		$authoritative_venue_id = (int) $venue_resolution['term_id'];
-		$festival_match         = 'festival_lineup' === ( $identity['match']['merge_mode'] ?? '' ) ? $identity['match'] : array();
 
-		if ( $existing_post_id > 0 && 'festival_lineup' === ( $festival_match['merge_mode'] ?? '' ) ) {
-			// A set contributes lineup taxonomy only. Never persist incoming event
-			// fields, source identity, or ticket data over the canonical festival.
+		if ( $existing_post_id > 0 && EventIdentity::MERGE_APPEND_TERMS === ( $identity['match']['merge_mode'] ?? '' ) ) {
+			// This import contributes terms only, such as one set of a festival.
+			// Never persist its event fields, source identity, or ticket data
+			// over the matched event.
 			$performer_taxonomy = EventPerformers::taxonomy();
 			$performers         = $this->resolvePerformerBilling( $parameters, $engine, (string) ( $engine->get( 'performer' ) ?: ( $parameters['performer'] ?? '' ) ), true );
 			$selection          = EventPerformers::selection( $handler_config );
@@ -443,11 +452,18 @@ class EventUpsert extends UpsertHandler {
 			}
 			$prior_performers = $this->taxonomy_assigner->orderedPerformerIds( $existing_post_id )['ids'];
 			$set_performers   = array();
-			$lineup_terms     = array( 'festival' => array( $festival_match['festival'] ) );
+			// The matched event keeps its venue, and a taxonomy that is not
+			// registered on this site is ignored.
+			$append_terms = array_filter(
+				EventTermContributions::terms( $identity['match']['append_terms'] ?? array() ) ?? array(),
+				static fn( string $taxonomy ): bool => 'venue' !== $taxonomy && taxonomy_exists( $taxonomy ),
+				ARRAY_FILTER_USE_KEY
+			);
 			if ( '' !== $performer_taxonomy ) {
-				$lineup_terms = array( $performer_taxonomy => $performers ) + $lineup_terms;
+				$performers   = array_merge( $performers, $append_terms[ $performer_taxonomy ] ?? array() );
+				$append_terms = array( $performer_taxonomy => $performers ) + $append_terms;
 			}
-			foreach ( $lineup_terms as $taxonomy => $names ) {
+			foreach ( $append_terms as $taxonomy => $names ) {
 				$result = wp_set_object_terms( $existing_post_id, $names, $taxonomy, true );
 				if ( is_wp_error( $result ) ) {
 					return $this->lifecycleErrorResponse( $result, $title );
@@ -461,7 +477,7 @@ class EventUpsert extends UpsertHandler {
 					}
 				}
 			}
-			// The canonical festival keeps its billing; the set's performers follow.
+			// The matched event keeps its billing; the incoming performers follow.
 			$order_error = $this->taxonomy_assigner->persistPerformerOrder( $existing_post_id, $prior_performers, $set_performers );
 			if ( $order_error ) {
 				return $this->lifecycleErrorResponse( $order_error, $title );
@@ -518,7 +534,7 @@ class EventUpsert extends UpsertHandler {
 		if ( is_wp_error( $event_data ) ) {
 			return $this->lifecycleErrorResponse( $event_data, $title );
 		}
-		if ( ( '' !== $festival_venue['festival'] || 'source_alias' === ( $venue_resolution['matched_via'] ?? '' ) ) && $authoritative_venue_id > 0 ) {
+		if ( ( $parsed_venue['venue'] !== $venue || 'source_alias' === ( $venue_resolution['matched_via'] ?? '' ) ) && $authoritative_venue_id > 0 ) {
 			// Import handlers canonicalize aliased venues before the AI step;
 			// this covers items queued before the alias existed (#878).
 			$canonical_venue = \DataMachineEvents\Core\Venue_Taxonomy::get_venue_data( $authoritative_venue_id );
@@ -820,8 +836,7 @@ class EventUpsert extends UpsertHandler {
 				'ordered' => false,
 			);
 			if ( 'created' !== $action ) {
-				$multi_valued = array_values( array_filter( array( $performer_taxonomy, 'festival' ) ) );
-				foreach ( $fill_only ? get_object_taxonomies( Event_Post_Type::POST_TYPE ) : $multi_valued as $taxonomy ) {
+				foreach ( $fill_only ? get_object_taxonomies( Event_Post_Type::POST_TYPE ) : EventTermContributions::multiValuedTaxonomies() as $taxonomy ) {
 					if ( ! taxonomy_exists( $taxonomy ) ) {
 						continue;
 					}

@@ -103,7 +103,7 @@ class EventFestivalLineupTest extends EventUpsertTestCase {
 			'context' => array( 'venue' => 'Boogieman Halloween Festival @ The Royal American', 'startDate' => '2027-10-31 19:00:00' ),
 		) );
 		$this->assertSame( $this->festival, $result['match']['post_id'] );
-		$this->assertSame( 'festival_lineup', $result['match']['merge_mode'] );
+		$this->assertSame( 'append_terms', $result['match']['merge_mode'] );
 	}
 
 	public function test_taxonomy_only_festival_context_matches(): void {
@@ -115,7 +115,7 @@ class EventFestivalLineupTest extends EventUpsertTestCase {
 			'context' => array( 'festival' => 'Boogieman Halloween Festival', 'venue_term_id' => $this->venue, 'startDate' => '2027-10-31 19:00:00' ),
 		) );
 		$this->assertSame( $this->festival, $result['match']['post_id'] );
-		$this->assertSame( 'festival_lineup', $result['match']['merge_mode'] );
+		$this->assertSame( 'append_terms', $result['match']['merge_mode'] );
 	}
 
 	public function test_same_location_venue_matches_festival(): void {
@@ -130,7 +130,7 @@ class EventFestivalLineupTest extends EventUpsertTestCase {
 			'context' => array( 'venue_term_id' => $alias, 'startDate' => '2027-10-31 19:00:00' ),
 		) );
 		$this->assertSame( $this->festival, $result['match']['post_id'] );
-		$this->assertSame( 'festival_lineup', $result['match']['merge_mode'] );
+		$this->assertSame( 'append_terms', $result['match']['merge_mode'] );
 	}
 
 	public function test_festival_context_does_not_match_another_date_or_venue(): void {
@@ -222,7 +222,7 @@ class EventFestivalLineupTest extends EventUpsertTestCase {
 				'title' => $title,
 				'context' => array( 'venue_term_id' => $this->venue, 'venue' => 'The Royal American', 'startDate' => '2027-10-31 13:00:00' ),
 			) );
-			$this->assertNotSame( 'festival_lineup', $result['match']['merge_mode'] ?? '', $title );
+			$this->assertNotSame( 'append_terms', $result['match']['merge_mode'] ?? '', $title );
 		}
 	}
 
@@ -328,8 +328,8 @@ class EventFestivalLineupTest extends EventUpsertTestCase {
 			foreach ( $cases as $case ) {
 				$result = EventDuplicateStrategy::check( array( 'title' => 'The Saint Cecilia', 'context' => $case ) );
 				$this->assertSame( $event, $result['match']['post_id'] ?? 0, wp_json_encode( $case ) );
-				$this->assertSame( 'festival_lineup', $result['match']['merge_mode'] );
-				$this->assertSame( $festival, $result['match']['festival'] );
+				$this->assertSame( 'append_terms', $result['match']['merge_mode'] );
+				$this->assertSame( array( 'festival' => array( $festival ) ), $result['match']['append_terms'] );
 			}
 		}
 	}

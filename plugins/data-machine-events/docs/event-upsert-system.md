@@ -255,6 +255,70 @@ event alone if its artists changed after the repair, unless `--force` is given.
 back. A daily task applies the certain part of both repairs to changed events;
 see [Lineup check](lineup-check.md).
 
+## Extension Points
+
+Another plugin can match events and contribute terms without the upsert knowing
+its taxonomy. The plugin's own festival callbacks live in
+`inc/Core/FestivalTermDefaults.php` and use the two filters below; remove them
+with `remove_filter()` on `plugins_loaded` or later.
+
+| Extension point | Purpose |
+|---|---|
+| `datamachine_duplicate_strategies` filter | Register a duplicate strategy. Lower priorities run first; use one below 5 to run before the built-in event strategy, which includes ticket URL matching. |
+| `EventDuplicateStrategy::venueContext( array $context )` | The incoming venue: `term`, `match_status` and `authoritative`. Do not match when the status is `ambiguous` or `conflict`. |
+| `EventDuplicateStrategy::candidatePagesByDate( string $date, ?int $venue_term_id )` | Pages of events on a date, optionally at one venue. |
+| `EventDuplicateStrategy::duplicateResult( int $post_id, string $strategy )` | Logs the match and builds the result to return. |
+| `data_machine_events_parse_venue_name` filter `( array $parsed, string $name, array $venue_data )` | Clean a venue name and read terms out of it. Return `array( 'venue' => string, 'terms' => array( taxonomy => string[] ) )`. |
+| `data_machine_events_multi_valued_taxonomies` filter `( string[] $taxonomies )` | Taxonomies whose terms accumulate across imports and that upcoming counts accept. The performer taxonomy is always included. |
+
+A malformed filter return is ignored and the unfiltered value is used.
+
+**Terms-only merge.** A match normally gets an ordinary update. With
+`merge_mode` set to `append_terms`, the upsert adds the terms in `append_terms`
+and the incoming performers, billed after the existing ones. It writes no other
+incoming field, source identity, or ticket data. Unregistered taxonomies and
+`venue` are ignored.
+
+```php
+use DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy;
+use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
+
+add_filter( 'datamachine_duplicate_strategies', function ( array $strategies ): array {
+	$strategies[] = array(
+		'id'        => 'example_series',
+		'post_type' => 'data_machine_events',
+		'priority'  => 1,
+		'callback'  => function ( array $input ): ?array {
+			$venue = EventDuplicateStrategy::venueContext( $input['context'] );
+			if ( ! $venue['term'] || ! str_contains( $input['title'], 'Example Series' ) ) {
+				return null;
+			}
+			$date = substr( $input['context']['startDate'] ?? '', 0, 10 );
+			foreach ( EventDuplicateStrategy::candidatePagesByDate( $date, $venue['term']->term_id ) as $events ) {
+				foreach ( $events as $event ) {
+					if ( has_term( 'Example Series', 'series', $event ) ) {
+						$result = EventDuplicateStrategy::duplicateResult( $event->ID, 'example_series' );
+
+						$result['match']['merge_mode']   = EventIdentity::MERGE_APPEND_TERMS;
+						$result['match']['append_terms'] = array( 'series' => array( 'Example Series' ) );
+						return $result;
+					}
+				}
+			}
+			return null;
+		},
+	);
+	return $strategies;
+} );
+```
+
+**Venue names.** Terms read from a venue name are assigned like terms sent in the
+import, so the flow's selection for that taxonomy applies. Terms for `venue`,
+the performer taxonomy, or an unregistered taxonomy are ignored, and the
+`explicit_festival` setting wins over a parsed festival. A callback may resolve
+venues itself: while a name is being parsed, only a shorter one is filtered
+again, so parsing always ends.
+
 ## Merging Duplicate Events
 
 `EventMergeHelper::merge()` keeps one event (the winner) and trashes the other.

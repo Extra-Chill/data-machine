@@ -19,7 +19,7 @@ namespace DataMachineEvents\Abilities;
 use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Core\Event_Post_Type;
-use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\EventTermContributions;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -32,8 +32,8 @@ class UpcomingCountAbilities {
 	/**
 	 * Return the complete finite set of unfiltered inventory cache shapes.
 	 *
-	 * Location is the only hierarchical supported taxonomy, so it has both the
-	 * default leaf inventory and the root-inclusive variant used by stats.
+	 * Location has both the default leaf inventory and the root-inclusive
+	 * variant used by stats. Every other taxonomy has one direct-count shape.
 	 *
 	 * @return array<int,array{taxonomy:string,exclude_roots:bool}>
 	 */
@@ -53,18 +53,12 @@ class UpcomingCountAbilities {
 			),
 		);
 
-		$performer_taxonomy = EventPerformers::taxonomy();
-		if ( '' !== $performer_taxonomy ) {
+		foreach ( array_diff( self::countableTaxonomies(), array( 'venue', 'location' ) ) as $taxonomy ) {
 			$shapes[] = array(
-				'taxonomy'      => $performer_taxonomy,
+				'taxonomy'      => $taxonomy,
 				'exclude_roots' => false,
 			);
 		}
-
-		$shapes[] = array(
-			'taxonomy'      => 'festival',
-			'exclude_roots' => false,
-		);
 
 		return $shapes;
 	}
@@ -75,7 +69,7 @@ class UpcomingCountAbilities {
 	 * @return string[]
 	 */
 	public static function countableTaxonomies(): array {
-		return array_values( array_filter( array( 'venue', 'location', EventPerformers::taxonomy(), 'festival' ) ) );
+		return array_values( array_unique( array_merge( array( 'venue', 'location' ), EventTermContributions::multiValuedTaxonomies() ) ) );
 	}
 
 	/**
@@ -115,7 +109,7 @@ class UpcomingCountAbilities {
 						'properties' => array(
 							'taxonomy'        => array(
 								'type'        => 'string',
-								'description' => __( 'Taxonomy to count events for: venue, location, festival, or the configured performer taxonomy.', 'data-machine-events' ),
+								'description' => __( 'Taxonomy to count events for: venue, location, the configured performer taxonomy, or another multi-valued event taxonomy such as festival.', 'data-machine-events' ),
 							),
 							'exclude_roots'   => array(
 								'type'        => 'boolean',
