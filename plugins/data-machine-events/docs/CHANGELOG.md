@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.115.5] - 2026-12-23
+
+### Changed
+- add extension points for outside duplicate and venue-name rules
+
 ## [0.115.4] - 2026-12-23
 
 ### Fixed
