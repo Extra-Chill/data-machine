@@ -2,7 +2,7 @@
 /**
  * Pure-PHP smoke coverage for release-side AI concurrency wake-up (#3499, #4570).
  *
- * The wpdb double re-implements the two queue reads over in-memory actions;
+ * The wpdb double re-implements the queue reads over in-memory actions;
  * AIConcurrencyBackpressureQueueTest runs the real SQL.
  *
  * Run with: php tests/ai-concurrency-release-wakeup-smoke.php
@@ -206,11 +206,12 @@ namespace {
 		return $action_id;
 	}
 
-	/** In-memory stand-in for the two direct Action Scheduler reads. */
+	/** In-memory stand-in for the direct Action Scheduler reads. */
 	class Wake_Smoke_Wpdb {
 		public string $prefix     = 'wp_';
 		public string $last_error = '';
 		public bool $fail         = false;
+		public bool $null_count   = false;
 		public int $queries       = 0;
 
 		public function prepare( string $query, mixed ...$args ): array {
@@ -238,9 +239,15 @@ namespace {
 			);
 		}
 
-		public function get_var( array $prepared ): string {
+		public function get_var( array $prepared ): ?string {
 			$this->guard();
-			list( , $args )                                     = $prepared;
+			if ( $this->null_count ) {
+				return null;
+			}
+			list( , $args ) = $prepared;
+			if ( 3 === count( $args ) ) {
+				return (string) count( wake_filter_actions( array( 'hook' => $args[1], 'status' => $args[2] ) ) );
+			}
 			list( , $hook, $status, $from, $to, $priority ) = $args;
 			return (string) count(
 				array_filter(
@@ -498,6 +505,20 @@ namespace {
 	$empty_snapshot = AIConcurrencyBackpressure::deferredSnapshot();
 	assert_wake_smoke( 'empty queue reports zero without generations', $empty_snapshot['available'] && 0 === $empty_snapshot['pending'] && null === $empty_snapshot['generation_median'] && null === $empty_snapshot['generation_max'] );
 
+	echo "Case 5b: waiting count drives the fallback delay\n";
+	wake_add_action( 55, $resume_args1, $now - 60 );
+	wake_add_action( 56, $resume_args2, $now + 3600 );
+	wake_add_action( 57, $resume_args3, $now, 'in-progress' );
+	$queries_before = $GLOBALS['wpdb']->queries;
+	assert_wake_smoke( 'waiting count covers pending actions with one query', 2 === AIConcurrencyBackpressure::waitingCount() && 1 === $GLOBALS['wpdb']->queries - $queries_before );
+	$GLOBALS['wpdb']->fail = true;
+	assert_wake_smoke( 'throwing count falls back to the backoff', null === AIConcurrencyBackpressure::waitingCount() );
+	$GLOBALS['wpdb']->fail       = false;
+	$GLOBALS['wpdb']->null_count = true;
+	assert_wake_smoke( 'failed count falls back to the backoff', 120 === AIConcurrencyBackpressure::fallbackDelaySeconds( 120, AIConcurrencyBackpressure::waitingCount() ) );
+	$GLOBALS['wpdb']->null_count = false;
+	wake_reset_actions();
+
 	echo "Case 6: lease release and limiter utilization stay observable\n";
 	$GLOBALS['wake_options']['datamachine_settings'] = array( 'pipeline_ai_concurrency_limit' => 2 );
 	\DataMachine\Core\PluginSettings::clearCache();
@@ -557,7 +578,7 @@ namespace {
 	$GLOBALS['wpdb']->fail = false;
 	$busy['lease']->release();
 
-	echo "Case 7: production wiring keeps the release-side hook and the 120s cap\n";
+	echo "Case 7: production wiring keeps the release-side hook and the backoff cap\n";
 	$ai_src           = file_get_contents( __DIR__ . '/../inc/Core/Steps/AI/AIStep.php' ) ?: '';
 	$backpressure_src = file_get_contents( __DIR__ . '/../inc/Engine/AI/AIConcurrencyBackpressure.php' ) ?: '';
 	$limiter_src      = file_get_contents( __DIR__ . '/../inc/Engine/AI/PipelineAIConcurrencyLimiter.php' ) ?: '';
@@ -572,7 +593,7 @@ namespace {
 	assert_wake_smoke( 'limiter exposes read-only utilization', str_contains( $limiter_src, 'public static function utilization(' ) );
 	assert_wake_smoke( 'worker status surfaces lease utilization and deferred resume stats', str_contains( $worker_src, 'ai_lease_site_slots_held' ) && str_contains( $worker_src, 'ai_resume_generation_median' ) );
 
-	assert_wake_smoke( 'capped backoff uses the lowered ceiling', 120 === AIConcurrencyBackpressure::delaySeconds( 10, 30, 120 ) );
+	assert_wake_smoke( 'exponential backoff stays capped before queue scaling', 120 === AIConcurrencyBackpressure::delaySeconds( 10, 30, 120 ) );
 	assert_wake_smoke( 'backoff still grows exponentially below the cap', 40 === AIConcurrencyBackpressure::delaySeconds( 10, 2, 120 ) );
 
 	echo "\nAI concurrency release wake-up smoke complete: {$total} assertions, {$failed} failures.\n";

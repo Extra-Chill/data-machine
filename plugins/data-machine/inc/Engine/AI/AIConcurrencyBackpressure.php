@@ -42,6 +42,15 @@ class AIConcurrencyBackpressure {
 	 */
 	public const WOKEN_HOLD_SECONDS = 120;
 
+	/**
+	 * Fallback retry delay (seconds) added per waiting step, which keeps the
+	 * site-wide retry rate near one per this many seconds at any queue length.
+	 */
+	public const FALLBACK_SECONDS_PER_WAITER = 2;
+
+	/** Ceiling (seconds) for the queue-scaled fallback retry delay. */
+	public const MAX_FALLBACK_DELAY_SECONDS = 3600;
+
 	private const SCHEDULE_ATTEMPTS = 3;
 	private const WAKE_ATTEMPTS     = 3;
 	private const WAKE_CANDIDATES   = 5;
@@ -84,6 +93,19 @@ class AIConcurrencyBackpressure {
 		return min(
 			max( 1, $max_delay ),
 			max( 1, $base_delay ) * ( 2 ** min( max( 0, $prior_attempts ), 16 ) )
+		);
+	}
+
+	/**
+	 * Stretch the contention backoff to the length of the waiting queue.
+	 *
+	 * @param int      $backoff_seconds Capped exponential backoff.
+	 * @param int|null $waiting_steps   Waiting steps, or null when unknown.
+	 */
+	public static function fallbackDelaySeconds( int $backoff_seconds, ?int $waiting_steps ): int {
+		return min(
+			self::MAX_FALLBACK_DELAY_SECONDS,
+			max( $backoff_seconds, (int) $waiting_steps * self::FALLBACK_SECONDS_PER_WAITER )
 		);
 	}
 
@@ -372,6 +394,32 @@ class AIConcurrencyBackpressure {
 				self::WOKEN_PRIORITY
 			)
 		);
+	}
+
+	/**
+	 * Count every pending continuation, or null when the count is unavailable.
+	 */
+	public static function waitingCount(): ?int {
+		if ( ! self::isSchedulerReady() ) {
+			return null;
+		}
+
+		global $wpdb;
+		try {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Retry spacing needs the live queue; one count on the hook/status index.
+			$count = $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT COUNT(*) FROM %i WHERE hook = %s AND status = %s',
+					$wpdb->prefix . 'actionscheduler_actions',
+					self::RESUME_HOOK,
+					'pending'
+				)
+			);
+		} catch ( \Throwable ) {
+			return null;
+		}
+
+		return null === $count ? null : (int) $count;
 	}
 
 	/**

@@ -356,6 +356,17 @@ $stranded = AIConcurrencyBackpressure::nextState( $state, 'ai-1', $now + DAY_IN_
 assert_ai_backpressure_smoke( 'maximum contention age marks work stranded', 'stranded' === $stranded['state'] );
 assert_ai_backpressure_smoke( 'stranded work is cancelled instead of failed', str_contains( $ai_src, 'cancelled - ai_concurrency_stranded' ) );
 assert_ai_backpressure_smoke( 'backoff remains capped', 120 === AIConcurrencyBackpressure::delaySeconds( 10, 30, 120 ) );
+$short_queue_unchanged = true;
+foreach ( array( 10, 20, 40, 80, 120, 120 ) as $prior_attempts => $expected_delay ) {
+	$backoff               = AIConcurrencyBackpressure::delaySeconds( 10, $prior_attempts, 120 );
+	$short_queue_unchanged = $short_queue_unchanged && $expected_delay === AIConcurrencyBackpressure::fallbackDelaySeconds( $backoff, 5 );
+}
+assert_ai_backpressure_smoke( 'short queue keeps the exponential delays', $short_queue_unchanged );
+assert_ai_backpressure_smoke( '60 waiters stay at the 120-second backoff cap', 120 === AIConcurrencyBackpressure::fallbackDelaySeconds( 120, 60 ) );
+assert_ai_backpressure_smoke( '1,650 waiters retry after 3,300 seconds', 3300 === AIConcurrencyBackpressure::fallbackDelaySeconds( 120, 1650 ) );
+assert_ai_backpressure_smoke( 'queue-scaled delay is capped at 3,600 seconds', 3600 === AIConcurrencyBackpressure::fallbackDelaySeconds( 120, 5000 ) );
+assert_ai_backpressure_smoke( 'unavailable scheduler keeps the backoff', null === AIConcurrencyBackpressure::waitingCount() && 40 === AIConcurrencyBackpressure::fallbackDelaySeconds( 40, null ) );
+assert_ai_backpressure_smoke( 'deferred log includes the waiting count', str_contains( $ai_src, "'waiting_steps'" ) );
 assert_ai_backpressure_smoke( 'AI step backoff cap defaults to 120 seconds', str_contains( $ai_src, 'AI_CONCURRENCY_MAX_DEFER_DELAY = 120' ) );
 assert_ai_backpressure_smoke( 'AI step wakes the longest-waiting step on lease release', strpos( $ai_src, '$ai_concurrency_lease->release();' ) < strpos( $ai_src, 'AIConcurrencyBackpressure::wakeEarliestDeferred();' ) );
 assert_ai_backpressure_smoke( 'only one matching future action is retained', str_contains( $backpressure_src, 'scheduleContinuation' ) );
