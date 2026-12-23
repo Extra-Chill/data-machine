@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.266.0] - 2026-12-23
+
+### Changed
+- use the Agents API approval store and resolver
+
 ## [0.265.4] - 2026-12-23
 
 ### Changed
