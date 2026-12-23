@@ -23,6 +23,7 @@ use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\FestivalLineupRepair;
 use DataMachineEvents\Steps\LineupReview\LineupReviewer;
 
@@ -111,7 +112,11 @@ class LineupReviewAbilities {
 		$event_id = $review['event_id'];
 		$detail   = ( new MergedBillDetectAbilities() )->loadEventDetail( $event_id );
 		$growth   = EventLineupGrowth::by_artist( $event_id );
-		$artists  = array();
+		$terms    = array();
+		foreach ( EventTermContributions::multiValuedTermTaxonomies() as $taxonomy ) {
+			$terms[ $taxonomy ] = $this->termNames( $event_id, $taxonomy );
+		}
+		$artists = array();
 		foreach ( $review['artists'] as $artist_id ) {
 			$artists[] = array(
 				'artist_id'   => $artist_id,
@@ -130,7 +135,7 @@ class LineupReviewAbilities {
 				'source_url' => $detail['source_url'],
 				'created_at' => get_post( $event_id )->post_date_gmt ?? '',
 				'artists'    => $this->termNames( $event_id, EventPerformers::taxonomy() ),
-				'festivals'  => taxonomy_exists( 'festival' ) ? $this->termNames( $event_id, 'festival' ) : array(),
+				'terms'      => $terms,
 			),
 			'artists_under_review' => $artists,
 		);

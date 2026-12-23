@@ -31,7 +31,8 @@ class FestivalLineupRepairCommand {
 	 * - unclear: not named here, but no other event claims the artist, only
 	 *   the same show does (same_show), or removing it would leave the event
 	 *   without artists.
-	 * - skip: the whole event is left alone (human-owned, or a festival).
+	 * - skip: the whole event is left alone (human-owned, a festival, or its
+	 *   terms could not be checked).
 	 *
 	 * Only artist terms change. --apply stores the previous ordered list on
 	 * each event, and --restore puts it back.

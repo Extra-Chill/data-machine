@@ -96,6 +96,20 @@ final class EventTermContributions {
 	}
 
 	/**
+	 * Registered multi-valued taxonomies other than the performer taxonomy.
+	 *
+	 * @return string[] Taxonomy slugs.
+	 */
+	public static function multiValuedTermTaxonomies(): array {
+		return array_values(
+			array_filter(
+				self::multiValuedTaxonomies(),
+				static fn( string $taxonomy ): bool => ! EventPerformers::isTaxonomy( $taxonomy ) && taxonomy_exists( $taxonomy )
+			)
+		);
+	}
+
+	/**
 	 * Validate a map of taxonomy slug => term names.
 	 *
 	 * Names are trimmed and de-duplicated; empty names and lists are dropped.

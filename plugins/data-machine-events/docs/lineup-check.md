@@ -34,6 +34,43 @@ A tour plays each venue once or twice, so a long date spread alone is never a
 finding. Artists on real festival events are not checked, because those lineups
 are merged on purpose. Human-owned events are never changed.
 
+## Checking other taxonomies
+
+The festival rows above come from one *term check*. A plugin that owns another
+event taxonomy can add its own by returning an object that implements
+`DataMachineEvents\Core\EventTermCheck`:
+
+```php
+add_filter( 'data_machine_events_term_checks', function ( array $checks ): array {
+	$checks[] = new Example_Series_Check();
+	return $checks;
+} );
+```
+
+| Method | Purpose |
+| --- | --- |
+| `taxonomy()` | Slug of the taxonomy. |
+| `removable( $event_ids )` | Terms that are certainly wrong, as rows by event ID. |
+| `apply( $rows )` | Removes the terms of those rows and keeps its own undo record. Returns `removed` and `failed`. |
+| `suspicious( $event_id, $removable )` | Terms that are only counted, as reasons by term ID. |
+| `protects_lineup( $event_id )` | Whether the lineup is merged on purpose. The daily check and `repair-festival-lineups` then leave it alone. |
+
+- If all terms of a protecting taxonomy on an event are suspicious, the daily
+  check does not leave the lineup alone because of them.
+- Each taxonomy has one check; a later entry replaces an earlier one. Entries
+  that do not implement the interface, and checks for the performer taxonomy,
+  are dropped.
+- A check that throws is logged and counted as a failed fix. All checks are
+  asked before anything changes, so the event keeps its terms and lineup, and
+  the run goes on. Only an error inside `apply()` itself can come after a change.
+
+The plugin's own festival check is registered by `FestivalTermDefaults`. This
+turns it off:
+
+```php
+remove_filter( 'data_machine_events_term_checks', array( \DataMachineEvents\Core\FestivalTermDefaults::class, 'termChecks' ) );
+```
+
 ## Agent review
 
 Reviews are off until an agent is named. Until then events stay queued.
@@ -57,8 +94,8 @@ listing, the added artists and their other shows.
 | `unsure` | No change. |
 
 A verdict is stored in `_datamachine_event_lineup_review`. The event is not
-reviewed again until its title, content, dates, venue, festivals or artists
-change. If an import adds a removed artist again and nothing else changed, the
+reviewed again until its title, content, dates, venue, artists or other
+multi-valued terms, such as festivals, change. If an import adds a removed artist again and nothing else changed, the
 stored `remove` is applied again without a new review. A verdict is refused if
 the event changed during the review. After three failed reviews, `unsure` is
 stored. Past events are not reviewed.
@@ -83,6 +120,10 @@ job. `Lineup review run totals.` follows once the reviews finish. `wp
 data-machine-events check quality` shows the latest of both. Single events are
 not reported.
 
+`terms_removed` counts removed terms and `terms_flagged` counts events with
+suspicious terms, both keyed by taxonomy. Runs stored by older versions as
+`festivals_removed` and `festivals_flagged` are read as the `festival` entry.
+
 A warning is logged when one flow has at least 10 flagged events in a run and
 more than three times the average of its own last runs (up to seven). A flow
 needs three earlier runs before it can trigger the warning.
@@ -96,4 +137,4 @@ wp data-machine-events repair-festival-terms --events=<ids> --restore
 
 Both put the removed terms back. The daily check does not remove a restored
 term again, unless a later import adds that artist anew. Fixes change only
-artist and festival terms.
+artist terms and the terms of checked taxonomies.

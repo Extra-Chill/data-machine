@@ -1,12 +1,12 @@
 <?php
 /**
- * Daily check for wrong artists and false festivals (#4541).
+ * Daily check for wrong artists and wrong event terms (#4541).
  *
  * Reads only events that changed since the last run, from a stored cursor. It
  * fixes what the repair rules are certain about, queues unclear added artists
- * for agent review, and reports suspicious festival terms without changing
- * them. Automatic changes are limited to artists recorded in
- * EventLineupGrowth and to removable FestivalTermRepair rows.
+ * for agent review, and reports suspicious terms without changing them.
+ * Automatic changes are limited to artists recorded in EventLineupGrowth and to
+ * terms a registered EventTermCheck is certain about.
  *
  * Filters:
  *   - `datamachine_events_lineup_check_limit` ( int $limit ): most events per run.
@@ -55,17 +55,23 @@ class EventLineupCheck {
 	private const RELATED_LIMIT = 50;
 
 	private const TOTALS = array(
-		'checked'           => 0,
-		'flagged'           => 0,
-		'artists_removed'   => 0,
-		'festivals_removed' => 0,
-		'festivals_flagged' => 0,
-		'review_queued'     => 0,
-		'already_reviewed'  => 0,
-		'failed'            => 0,
+		'checked'          => 0,
+		'flagged'          => 0,
+		'artists_removed'  => 0,
+		'terms_removed'    => array(),
+		'terms_flagged'    => array(),
+		'review_queued'    => 0,
+		'already_reviewed' => 0,
+		'failed'           => 0,
 	);
 
-	/** @var array<string, int> */
+	/** Totals stored before other taxonomies could be checked; they count festivals. */
+	private const OLD_TOTALS = array(
+		'festivals_removed' => 'terms_removed',
+		'festivals_flagged' => 'terms_flagged',
+	);
+
+	/** @var array{checked:int, flagged:int, artists_removed:int, terms_removed:array<string, int>, terms_flagged:array<string, int>, review_queued:int, already_reviewed:int, failed:int} Term totals are keyed by taxonomy. */
 	private array $totals = self::TOTALS;
 
 	/** @var array<int, int> Flagged events per flow; 0 for a flow with only clean events. */
@@ -73,7 +79,7 @@ class EventLineupCheck {
 
 	private FestivalLineupRepair $repair;
 
-	private FestivalSeriesCheck $festivals;
+	private EventTermChecks $checks;
 
 	/**
 	 * Check the next events and store how far the run got.
@@ -97,9 +103,15 @@ class EventLineupCheck {
 		$events = $this->changed_events( $state['cursor'], gmdate( 'Y-m-d H:i:s', $now - self::SETTLE_SECONDS ), $limit );
 
 		// A run that died left its counts here; carry them on.
-		$this->totals    = array_merge( self::TOTALS, $state['run']['totals'] ?? array() );
-		$this->flows     = $state['run']['flows'] ?? array();
-		$this->festivals = new FestivalSeriesCheck();
+		$this->totals = array_merge( self::TOTALS, $state['run']['totals'] ?? array() );
+		$this->flows  = $state['run']['flows'] ?? array();
+		$this->checks = EventTermChecks::registered();
+
+		$this->totals['failed'] += $this->checks->take_failures();
+		foreach ( $this->checks->taxonomies() as $taxonomy ) {
+			$this->totals['terms_removed'][ $taxonomy ] ??= 0;
+			$this->totals['terms_flagged'][ $taxonomy ] ??= 0;
+		}
 
 		// An event listed twice is checked at its later change.
 		$last = array_column( $events, null, 'ID' );
@@ -109,11 +121,15 @@ class EventLineupCheck {
 		foreach ( array_chunk( $events, self::CHUNK ) as $chunk ) {
 			$ids = array_column( $chunk, 'ID' );
 			_prime_post_caches( $ids );
-			$this->repair = new FestivalLineupRepair(); // Drops the text cache of the last chunk.
-			$removable    = $this->removable_festivals( $ids );
+			$this->repair = new FestivalLineupRepair( $this->checks ); // Drops the text cache of the last chunk.
+			$removable    = $this->checks->removable( $ids );
+			// A failure is repeated, and counted, for the event that causes it.
+			$this->checks->take_failures();
 			foreach ( $chunk as $event ) {
 				$event_id = $event['ID'];
-				$flagged  = $last[ $event_id ] === $event && $this->check( $event_id, $removable[ $event_id ] ?? array() );
+				$flagged  = $last[ $event_id ] === $event && $this->check( $event_id, $removable );
+
+				$this->totals['failed'] += $this->checks->take_failures();
 
 				$state['cursor'] = array(
 					'changed_at' => $event['changed_at'],
@@ -155,11 +171,14 @@ class EventLineupCheck {
 	/**
 	 * Check one changed event.
 	 *
-	 * @param int     $event_id  Event post ID.
-	 * @param array[] $removable FestivalTermRepair rows that are certain.
+	 * Every term check is asked before anything is changed. If one fails, the
+	 * event keeps its terms and its lineup.
+	 *
+	 * @param int                                     $event_id  Event post ID.
+	 * @param array<string, array<int, array[]>>|null $removable Certain removals of the chunk by taxonomy and event ID, or null when they could not be read.
 	 * @return bool Whether the event was flagged.
 	 */
-	private function check( int $event_id, array $removable ): bool {
+	private function check( int $event_id, ?array $removable ): bool {
 		if ( Event_Post_Type::POST_TYPE !== get_post_type( $event_id ) || in_array( get_post_status( $event_id ), array( 'trash', 'auto-draft' ), true ) ) {
 			return false;
 		}
@@ -170,24 +189,26 @@ class EventLineupCheck {
 			return false;
 		}
 
-		$flagged = false;
-		if ( $removable ) {
-			$result  = FestivalTermRepair::apply( $removable );
-			$flagged = true;
+		$removable  = $removable ?? $this->checks->removable( array( $event_id ) );
+		$rows       = null === $removable ? null : array_filter( array_map( static fn( array $by_event ): array => $by_event[ $event_id ] ?? array(), $removable ) );
+		$suspicious = null === $rows ? null : $this->checks->suspicious( $event_id, $rows );
+		$protecting = null === $suspicious ? null : $this->protecting_taxonomies( $event_id );
 
-			$this->totals['festivals_removed'] += $result['removed'];
-			$this->totals['failed']            += count( $result['failed'] );
-		}
-		$suspicious = $this->festivals->find( $event_id );
-		if ( $suspicious ) {
-			++$this->totals['festivals_flagged'];
-			$flagged = true;
+		$flagged = false;
+		if ( null !== $protecting ) {
+			foreach ( array_keys( $suspicious ) as $taxonomy ) {
+				++$this->totals['terms_flagged'][ $taxonomy ];
+			}
+			$flagged = $rows || $suspicious;
+			if ( ! $this->remove_terms( $event_id, $rows ) ) {
+				$protecting = null;
+			}
 		}
 		if ( $flagged ) {
 			++$this->flows[ $flow_id ];
 		}
 
-		$added_by = $this->check_lineup( $event_id, array_keys( $suspicious ), true );
+		$added_by = $this->check_lineup( $event_id, $protecting, $suspicious ?? array(), true );
 		if ( null !== $added_by ) {
 			// Count the event once per flow, under the flow that added the artist.
 			$added_by = $added_by > 0 ? $added_by : $flow_id;
@@ -199,7 +220,7 @@ class EventLineupCheck {
 
 		// This event may be the real show of an artist another event got by mistake.
 		foreach ( $this->related_events( $event_id ) as $other_id ) {
-			$this->check_lineup( $other_id, array(), false );
+			$this->check_lineup( $other_id, $this->protecting_taxonomies( $other_id ), array(), false );
 		}
 
 		if ( $flagged ) {
@@ -211,19 +232,15 @@ class EventLineupCheck {
 	/**
 	 * Check the recorded additions of one event.
 	 *
-	 * @param int   $event_id   Event post ID.
-	 * @param int[] $suspicious Suspicious festival terms of the event.
-	 * @param bool  $review     Whether to queue unclear artists for review.
+	 * @param int                               $event_id   Event post ID.
+	 * @param string[]|null                     $protecting Taxonomies that protect the lineup, or null when a term check failed.
+	 * @param array<string, array<int, string>> $suspicious Suspicious terms of the event by taxonomy.
+	 * @param bool                              $review     Whether to queue unclear artists for review.
 	 * @return int|null Flow that added a flagged artist (0 when unknown), or null when nothing is flagged.
 	 */
-	private function check_lineup( int $event_id, array $suspicious, bool $review ): ?int {
+	private function check_lineup( int $event_id, ?array $protecting, array $suspicious, bool $review ): ?int {
 		$growth = EventLineupGrowth::by_artist( $event_id );
-		if ( ! $growth ) {
-			return null;
-		}
-		$skip = $this->repair->skip_reason( $event_id );
-		// Lineups of real festivals are merged on purpose.
-		if ( '' !== $skip && ! ( 'festival' === $skip && $this->has_only_festivals( $event_id, $suspicious ) ) ) {
+		if ( ! $growth || null === $protecting || '' !== $this->repair->fixed_skip_reason( $event_id ) || ! $this->has_only_suspicious_terms( $event_id, $protecting, $suspicious ) ) {
 			return null;
 		}
 		$unnamed = $this->repair->unnamed_artists( $event_id, array_keys( $growth ) );
@@ -233,6 +250,9 @@ class EventLineupCheck {
 
 		$reasons = array();
 		foreach ( $this->repair->find( array( $event_id ), true, $unnamed ) as $row ) {
+			if ( FestivalLineupRepair::SKIP_CHECK_FAILED === $row['reason'] ) {
+				return null;
+			}
 			$reasons[ $row['artist_id'] ] = FestivalLineupRepair::ACTION_REMOVE === $row['action'] ? $row['reason'] : '';
 		}
 		$certain = array();
@@ -278,30 +298,56 @@ class EventLineupCheck {
 	}
 
 	/**
-	 * Whether the event has festival terms and all of them are suspicious.
+	 * Remove certain terms of an event.
 	 *
-	 * @param int   $event_id   Event post ID.
-	 * @param int[] $suspicious Suspicious festival term IDs.
+	 * @param int                    $event_id Event post ID.
+	 * @param array<string, array[]> $rows     Certain removals by taxonomy.
+	 * @return bool False when a check threw.
 	 */
-	private function has_only_festivals( int $event_id, array $suspicious ): bool {
-		$ids = $suspicious ? wp_get_post_terms( $event_id, 'festival', array( 'fields' => 'ids' ) ) : array();
-		return ! is_wp_error( $ids ) && $ids && ! array_diff( array_map( 'intval', $ids ), $suspicious );
+	private function remove_terms( int $event_id, array $rows ): bool {
+		foreach ( $rows as $taxonomy => $removable ) {
+			$result = $this->checks->apply( $taxonomy, $event_id, $removable );
+			if ( null === $result ) {
+				return false;
+			}
+			$this->totals['terms_removed'][ $taxonomy ] += $result['removed'];
+			$this->totals['failed']                     += count( $result['failed'] );
+		}
+		return true;
 	}
 
 	/**
-	 * Certain festival removals for a chunk of events.
+	 * Taxonomies that protect the lineup of an event with recorded additions.
 	 *
-	 * @param int[] $event_ids Event post IDs.
-	 * @return array<int, array[]> Rows by event ID.
+	 * @param int $event_id Event post ID.
+	 * @return string[]|null Null when a term check failed.
 	 */
-	private function removable_festivals( array $event_ids ): array {
-		$rows = array();
-		foreach ( FestivalTermRepair::find( 0, $event_ids ) as $row ) {
-			if ( $row['removable'] ) {
-				$rows[ $row['event_id'] ][] = $row;
+	private function protecting_taxonomies( int $event_id ): ?array {
+		// Without additions, or on an event that is skipped anyway, the lineup is not checked.
+		if ( ! EventLineupGrowth::entries( $event_id ) || '' !== $this->repair->fixed_skip_reason( $event_id ) ) {
+			return array();
+		}
+		return $this->repair->protecting_taxonomies( $event_id );
+	}
+
+	/**
+	 * Whether every taxonomy that protects the lineup has only suspicious terms on the event.
+	 *
+	 * True when nothing protects it. A taxonomy without terms on the event
+	 * protects it for another reason, such as the title.
+	 *
+	 * @param int                               $event_id   Event post ID.
+	 * @param string[]                          $protecting Taxonomies that protect the lineup.
+	 * @param array<string, array<int, string>> $suspicious Suspicious terms by taxonomy.
+	 */
+	private function has_only_suspicious_terms( int $event_id, array $protecting, array $suspicious ): bool {
+		foreach ( $protecting as $taxonomy ) {
+			$ids = isset( $suspicious[ $taxonomy ] ) ? wp_get_post_terms( $event_id, $taxonomy, array( 'fields' => 'ids' ) ) : array();
+			if ( is_wp_error( $ids ) || ! $ids || array_diff( array_map( 'intval', $ids ), array_keys( $suspicious[ $taxonomy ] ) ) ) {
+				return false;
 			}
 		}
-		return $rows;
+		return true;
 	}
 
 	/**
@@ -443,9 +489,25 @@ class EventLineupCheck {
 		$state = is_array( $state ) ? $state : array();
 		return array(
 			'cursor' => $state['cursor'] ?? null,
-			'run'    => $state['run'] ?? null,
-			'runs'   => $state['runs'] ?? array(),
+			'run'    => isset( $state['run'] ) ? array( 'totals' => self::read_totals( $state['run']['totals'] ?? array() ) ) + $state['run'] : null,
+			'runs'   => array_map( array( self::class, 'read_totals' ), $state['runs'] ?? array() ),
 			'flows'  => $state['flows'] ?? array(),
 		);
+	}
+
+	/**
+	 * Stored totals with the festival counts of older versions under their taxonomy.
+	 *
+	 * @param array $totals Stored totals of one run.
+	 */
+	private static function read_totals( array $totals ): array {
+		foreach ( self::OLD_TOTALS as $old => $new ) {
+			$totals[ $new ] = $totals[ $new ] ?? array();
+			if ( isset( $totals[ $old ] ) ) {
+				$totals[ $new ]['festival'] = ( $totals[ $new ]['festival'] ?? 0 ) + $totals[ $old ];
+				unset( $totals[ $old ] );
+			}
+		}
+		return $totals;
 	}
 }

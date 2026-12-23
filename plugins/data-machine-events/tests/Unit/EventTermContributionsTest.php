@@ -287,6 +287,35 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 		$this->assertSame( array( 'Configured Festival' ), $this->names( $result['data']['post_id'], 'festival' ) );
 	}
 
+	/** Explicit terms are assigned on create and appended on update; other rules keep their taxonomies. */
+	public function test_explicit_terms_are_assigned(): void {
+		$event  = $this->import( 'Example Concert', 'Example Hall' );
+		$result = $this->invoke_upsert(
+			$event,
+			array(
+				'explicit_festival' => 'Old Setting',
+				'explicit_terms'    => array(
+					'example_series' => array( 'First Series', 'Second Series' ),
+					'festival'       => array( 'Configured Festival' ),
+					'artist'         => array( 'Not Billed' ),
+					'unregistered'   => array( 'Nothing' ),
+				),
+			)
+		);
+		$this->assertTrue( $result['success'] ?? false, wp_json_encode( $result ) );
+		$id = $result['data']['post_id'];
+		$this->assertEqualsCanonicalizing( array( 'First Series', 'Second Series' ), $this->names( $id, 'example_series' ) );
+		$this->assertSame( array( 'Configured Festival' ), $this->names( $id, 'festival' ) );
+		$this->assertNotContains( 'Not Billed', $this->names( $id, 'artist' ) );
+
+		$event['event_id'] = $id;
+		$this->invoke_upsert( $event, array( 'explicit_terms' => array( 'example_series' => array( 'Third Series' ) ) ) );
+		$this->assertContains( 'Third Series', $this->names( $id, 'example_series' ) );
+
+		$result = $this->invoke_upsert( $event, array( 'explicit_terms' => 'malformed' ) );
+		$this->assertTrue( $result['success'] ?? false, wp_json_encode( $result ) );
+	}
+
 	/** A malformed filter return falls back to the unfiltered value. */
 	public function test_malformed_filter_returns_are_ignored(): void {
 		$unfiltered = array(

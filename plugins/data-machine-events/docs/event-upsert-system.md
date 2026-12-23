@@ -259,8 +259,8 @@ see [Lineup check](lineup-check.md).
 
 Another plugin can match events and contribute terms without the upsert knowing
 its taxonomy. The plugin's own festival callbacks live in
-`inc/Core/FestivalTermDefaults.php` and use the two filters below; remove them
-with `remove_filter()` on `plugins_loaded` or later.
+`inc/Core/FestivalTermDefaults.php` and use the last three filters below; remove
+them with `remove_filter()` on `plugins_loaded` or later.
 
 | Extension point | Purpose |
 |---|---|
@@ -270,6 +270,7 @@ with `remove_filter()` on `plugins_loaded` or later.
 | `EventDuplicateStrategy::duplicateResult( int $post_id, string $strategy )` | Logs the match and builds the result to return. |
 | `data_machine_events_parse_venue_name` filter `( array $parsed, string $name, array $venue_data )` | Clean a venue name and read terms out of it. Return `array( 'venue' => string, 'terms' => array( taxonomy => string[] ) )`. |
 | `data_machine_events_multi_valued_taxonomies` filter `( string[] $taxonomies )` | Taxonomies whose terms accumulate across imports and that upcoming counts accept. The performer taxonomy is always included. |
+| `data_machine_events_term_checks` filter `( EventTermCheck[] $checks )` | Find and remove wrong terms of a taxonomy in the daily check, and protect lineups merged on purpose. See [Lineup check](lineup-check.md#checking-other-taxonomies). |
 
 A malformed filter return is ignored and the unfiltered value is used.
 
@@ -314,10 +315,17 @@ add_filter( 'datamachine_duplicate_strategies', function ( array $strategies ): 
 
 **Venue names.** Terms read from a venue name are assigned like terms sent in the
 import, so the flow's selection for that taxonomy applies. Terms for `venue`,
-the performer taxonomy, or an unregistered taxonomy are ignored, and the
-`explicit_festival` setting wins over a parsed festival. A callback may resolve
+the performer taxonomy, or an unregistered taxonomy are ignored, and terms from
+the `explicit_terms` setting win over parsed ones. A callback may resolve
 venues itself: while a name is being parsed, only a shorter one is filtered
 again, so parsing always ends.
+
+**Explicit terms.** The handler config setting `explicit_terms`, a map of
+taxonomy => term names, assigns those terms to every event it imports, whatever
+the flow's selection. They are appended on updates. A malformed map, an
+unregistered taxonomy, and taxonomies with their own rules (venue, promoter,
+location, event type, performers) are ignored. The older `explicit_festival`
+setting still works for one festival; `explicit_terms` wins if both name one.
 
 ## Merging Duplicate Events
 

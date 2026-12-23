@@ -35,10 +35,11 @@ class FestivalSeriesCheck {
 	/**
 	 * Suspicious festival terms of an event.
 	 *
-	 * @param int $event_id Event post ID.
+	 * @param int   $event_id Event post ID.
+	 * @param int[] $skip     Festival term IDs to leave out.
 	 * @return array<int, string> Reason by festival term ID.
 	 */
-	public function find( int $event_id ): array {
+	public function find( int $event_id, array $skip = array() ): array {
 		if ( ! taxonomy_exists( 'festival' ) ) {
 			return array();
 		}
@@ -49,11 +50,11 @@ class FestivalSeriesCheck {
 		}
 		$row    = EventDatesTable::get( $event_id );
 		$year   = $row ? substr( (string) $row->start_datetime, 0, 4 ) : '';
-		$kept   = FestivalTermRepair::kept( $event_id );
+		$skip   = array_merge( $skip, FestivalTermRepair::kept( $event_id ) );
 		$result = array();
 		foreach ( $festivals as $festival ) {
 			$festival_id = (int) $festival->term_id;
-			if ( in_array( $festival_id, $kept, true ) ) {
+			if ( in_array( $festival_id, $skip, true ) ) {
 				continue;
 			}
 			foreach ( $venues as $venue ) {

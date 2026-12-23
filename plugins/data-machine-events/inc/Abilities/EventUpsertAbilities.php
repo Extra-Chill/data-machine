@@ -139,7 +139,7 @@ class EventUpsertAbilities {
 		$festival = trim( sanitize_text_field( (string) ( $event['festival'] ?? '' ) ) );
 		unset( $event['festival'] );
 		if ( '' !== $festival ) {
-			$config['explicit_festival'] = $festival;
+			$config['explicit_terms'] = array( 'festival' => array( $festival ) );
 		}
 
 		if ( array_key_exists( 'promoters', $event ) ) {

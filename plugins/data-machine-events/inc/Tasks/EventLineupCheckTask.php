@@ -1,6 +1,6 @@
 <?php
 /**
- * Daily lineup and festival check task (#4541).
+ * Daily lineup and event term check task (#4541).
  *
  * @package DataMachineEvents\Tasks
  */
@@ -48,7 +48,7 @@ class EventLineupCheckTask extends SystemTask {
 			 * @param bool $enabled Default true.
 			 */
 			'default_enabled' => (bool) apply_filters( 'datamachine_events_lineup_check_enabled', true ),
-			'label'           => 'Daily: checks changed events for wrong artists and false festivals',
+			'label'           => 'Daily: checks changed events for wrong artists and event terms',
 		);
 		return $schedules;
 	}
@@ -66,7 +66,7 @@ class EventLineupCheckTask extends SystemTask {
 	public static function getTaskMeta(): array {
 		return array(
 			'label'           => 'Check Event Lineups',
-			'description'     => 'Check changed events for wrong artists and false festivals, fix certain cases, and queue unclear artists for agent review.',
+			'description'     => 'Check changed events for wrong artists and event terms, fix certain cases, and queue unclear artists for agent review.',
 			'setting_key'     => null,
 			'default_enabled' => true,
 			'supports_run'    => true,

@@ -355,17 +355,17 @@ class EventUpsert extends UpsertHandler {
 		// through whenever the incoming venue string differs from the
 		// canonical taxonomy term name. See issue #252.
 		// A missing duplicate contract is retryable; it must never become a create.
-		$venueAddress      = VenueParameterProvider::resolveField( 'venueAddress', $parameters, $engine->all() );
-		$venueCity         = VenueParameterProvider::resolveField( 'venueCity', $parameters, $engine->all() );
-		$venueState        = VenueParameterProvider::resolveField( 'venueState', $parameters, $engine->all() );
-		$venueCountry      = VenueParameterProvider::resolveField( 'venueCountry', $parameters, $engine->all() );
-		$source_identity   = (string) ( $parameters['source_identity'] ?? '' );
-		$explicit_festival = trim( (string) ( $handler_config['explicit_festival'] ?? '' ) );
-		$parsed_venue      = array(
+		$venueAddress     = VenueParameterProvider::resolveField( 'venueAddress', $parameters, $engine->all() );
+		$venueCity        = VenueParameterProvider::resolveField( 'venueCity', $parameters, $engine->all() );
+		$venueState       = VenueParameterProvider::resolveField( 'venueState', $parameters, $engine->all() );
+		$venueCountry     = VenueParameterProvider::resolveField( 'venueCountry', $parameters, $engine->all() );
+		$source_identity  = (string) ( $parameters['source_identity'] ?? '' );
+		$explicit_terms   = self::explicitTerms( $handler_config );
+		$parsed_venue     = array(
 			'venue' => $venue,
 			'terms' => array(),
 		);
-		$venue_resolution  = array(
+		$venue_resolution = array(
 			'term_id' => 0,
 			'action'  => 'skip',
 		);
@@ -394,7 +394,7 @@ class EventUpsert extends UpsertHandler {
 					(string) ( $parameters['source'] ?? '' ),
 					(string) ( $parameters['source_id'] ?? '' )
 				),
-				'persist_venue'  => function () use ( &$venue_resolution, &$parsed_venue, &$parameters, $engine, $handler_config, $explicit_festival, $venue, $venueAddress, $venueCity, $venueState, $venueCountry ): array {
+				'persist_venue'  => function () use ( &$venue_resolution, &$parsed_venue, &$parameters, $engine, $handler_config, $explicit_terms, $venue, $venueAddress, $venueCity, $venueState, $venueCountry ): array {
 					$venue_resolution = $this->taxonomy_assigner->resolveVenue( $parameters, $engine, $handler_config );
 					$parsed_venue     = EventTermContributions::parseVenueName( $venue, array(
 						'address' => $venueAddress,
@@ -409,8 +409,8 @@ class EventUpsert extends UpsertHandler {
 							$parameters[ TaxonomyHandler::getParameterName( $taxonomy ) ] = 1 === count( $names ) ? $names[0] : $names;
 						}
 					}
-					if ( '' !== $explicit_festival ) {
-						$parameters['festival'] = $explicit_festival;
+					foreach ( $explicit_terms as $taxonomy => $names ) {
+						$parameters[ TaxonomyHandler::getParameterName( $taxonomy ) ] = 1 === count( $names ) ? $names[0] : $names;
 					}
 					return array_merge( $venue_resolution, array( 'festival' => $parameters['festival'] ?? '' ) );
 				},
@@ -881,11 +881,11 @@ class EventUpsert extends UpsertHandler {
 				);
 			}
 
-			if ( '' !== $explicit_festival && taxonomy_exists( 'festival' ) ) {
-				$festival_result = wp_set_object_terms( $post_id, array( $explicit_festival ), 'festival', true );
-				if ( is_wp_error( $festival_result ) ) {
-					$lifecycle_result = $festival_result;
-					return $this->lifecycleErrorResponse( $festival_result, $title );
+			foreach ( array_filter( $explicit_terms, 'taxonomy_exists', ARRAY_FILTER_USE_KEY ) as $taxonomy => $names ) {
+				$explicit_result = wp_set_object_terms( $post_id, $names, $taxonomy, true );
+				if ( is_wp_error( $explicit_result ) ) {
+					$lifecycle_result = $explicit_result;
+					return $this->lifecycleErrorResponse( $explicit_result, $title );
 				}
 			}
 
@@ -924,7 +924,7 @@ class EventUpsert extends UpsertHandler {
 
 			if ( 'created' !== $action ) {
 				$is_own_source = '' !== $source_identity && $primary_identity === $source_identity;
-				$this->recordLineupGrowth( $post_id, $prior_performers['ids'], $retained_terms['festival'] ?? array(), $parameters, $engine, $is_own_source );
+				$this->recordLineupGrowth( $post_id, $prior_performers['ids'], $retained_terms, $parameters, $engine, $is_own_source );
 			}
 
 			do_action( 'datamachine_event_taxonomy_processed', $post_id );
@@ -999,19 +999,17 @@ class EventUpsert extends UpsertHandler {
 	 * Bookkeeping for the daily lineup check (#4541): a failure is logged and
 	 * never changes the import or its result.
 	 *
-	 * @param int        $post_id         Event post ID.
-	 * @param int[]      $prior_artists   Artist term IDs before the import.
-	 * @param int[]      $prior_festivals Festival term IDs before the import.
-	 * @param array      $parameters      Event parameters.
-	 * @param EngineData $engine          Engine data.
-	 * @param bool       $is_own_source   Whether the event's own source ran this import.
+	 * @param int                  $post_id       Event post ID.
+	 * @param int[]                $prior_artists Artist term IDs before the import.
+	 * @param array<string, int[]> $prior_terms   Term IDs before the import by taxonomy.
+	 * @param array                $parameters    Event parameters.
+	 * @param EngineData           $engine        Engine data.
+	 * @param bool                 $is_own_source Whether the event's own source ran this import.
 	 */
-	private function recordLineupGrowth( int $post_id, array $prior_artists, array $prior_festivals, array $parameters, EngineData $engine, bool $is_own_source ): void {
+	private function recordLineupGrowth( int $post_id, array $prior_artists, array $prior_terms, array $parameters, EngineData $engine, bool $is_own_source ): void {
 		try {
-			$added     = array_diff( $this->taxonomy_assigner->orderedPerformerIds( $post_id )['ids'], $prior_artists );
-			$festivals = taxonomy_exists( 'festival' ) ? wp_get_object_terms( $post_id, 'festival', array( 'fields' => 'ids' ) ) : array();
-			$festivals = is_wp_error( $festivals ) ? array() : array_diff( array_map( 'intval', $festivals ), $prior_festivals );
-			if ( ! $added && ! $festivals ) {
+			$added = array_diff( $this->taxonomy_assigner->orderedPerformerIds( $post_id )['ids'], $prior_artists );
+			if ( ! $added && ! $this->hasAddedTerms( $post_id, $prior_terms ) ) {
 				return;
 			}
 			$lineup = $is_own_source ? EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ) : array();
@@ -1036,6 +1034,42 @@ class EventUpsert extends UpsertHandler {
 				)
 			);
 		}
+	}
+
+	/**
+	 * Whether an event has multi-valued terms, other than performers, that it did not have before.
+	 *
+	 * @param int                  $post_id     Event post ID.
+	 * @param array<string, int[]> $prior_terms Term IDs before the import by taxonomy.
+	 */
+	private function hasAddedTerms( int $post_id, array $prior_terms ): bool {
+		foreach ( EventTermContributions::multiValuedTermTaxonomies() as $taxonomy ) {
+			$term_ids = wp_get_object_terms( $post_id, $taxonomy, array( 'fields' => 'ids' ) );
+			if ( ! is_wp_error( $term_ids ) && array_diff( array_map( 'intval', $term_ids ), $prior_terms[ $taxonomy ] ?? array() ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Terms the handler config assigns whatever the import says.
+	 *
+	 * `explicit_terms` maps taxonomies to term names; a malformed map is
+	 * ignored. `explicit_festival` is the older form for one festival.
+	 * Taxonomies the upsert resolves by its own rules are left out.
+	 *
+	 * @param array $handler_config Handler configuration.
+	 * @return array<string, string[]>
+	 */
+	private static function explicitTerms( array $handler_config ): array {
+		$terms    = EventTermContributions::terms( $handler_config['explicit_terms'] ?? array() ) ?? array();
+		$festival = trim( (string) ( $handler_config['explicit_festival'] ?? '' ) );
+		if ( '' !== $festival && ! isset( $terms['festival'] ) ) {
+			$terms['festival'] = array( $festival );
+		}
+		$resolved = array( 'venue', 'promoter', 'location', \DataMachineEvents\Core\Event_Type_Taxonomy::TAXONOMY, EventPerformers::taxonomy() );
+		return array_diff_key( $terms, array_flip( $resolved ) );
 	}
 
 	/** Preserve a lifecycle WP_Error while retaining the handler array contract. */
