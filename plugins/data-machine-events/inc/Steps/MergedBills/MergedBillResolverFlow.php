@@ -5,7 +5,7 @@
  * Action Scheduler wiring for the merged-bill resolver (issues #256, #4539).
  *
  *   1. A recurring action runs the detector daily, persisting candidate pairs
- *      to datamachine_pending_actions with kind 'merged_bill_resolve'.
+ *      as pending actions with kind 'merged_bill_resolve'.
  *   2. The same run hands the queue to MergedBillReviewer, which starts one
  *      agent review job per pair. The agent decides through the
  *      merged-bill-inspect and merged-bill-decide abilities.
@@ -100,6 +100,10 @@ class MergedBillResolverFlow {
 
 		$ability = new MergedBillDetectAbilities();
 		$result  = $ability->execute( $params );
+		if ( is_wp_error( $result ) ) {
+			do_action( 'datamachine_log', 'warning', 'Merged-bill detector scan skipped.', array( 'reason' => $result->get_error_message() ) );
+			return;
+		}
 
 		do_action(
 			'datamachine_log',

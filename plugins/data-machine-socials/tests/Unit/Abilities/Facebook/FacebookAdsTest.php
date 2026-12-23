@@ -3,7 +3,7 @@
  * Facebook paid promotion tests (#281).
  *
  * Covers the hard-limit policy, the scope split between posting and spend,
- * the resolver contract of the approval handler, and who may approve.
+ * one-time approvals, and who may approve.
  * End-to-end behaviour against the pending-action resolver (stage, signed
  * approve/reject, CLI accept, agent denial, live-budget recheck) was
  * verified on the production host with the Graph API intercepted; see #281.
@@ -13,6 +13,9 @@
 
 namespace DataMachineSocials\Tests\Unit\Abilities\Facebook;
 
+use AgentsAPI\AI\Approvals\WP_Agent_Approval_Decision;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Receipt;
 use DataMachineSocials\Abilities\Facebook\FacebookAdsReadAbility;
 use DataMachineSocials\Abilities\Facebook\FacebookAdsPromoteAbility;
 use DataMachineSocials\Abilities\Facebook\FacebookPromotionApproval;
@@ -175,25 +178,54 @@ class FacebookAdsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'ads_management', FacebookAuth::ADS_SCOPES );
 	}
 
-	public function test_apply_handler_matches_resolver_contract(): void {
-		// ResolvePendingActionAbility::isApplyHandler() requires >= 3 params
-		// (input, payload, receipt); fewer is treated as "no handler".
-		$reflection = new \ReflectionMethod( FacebookPromotionApproval::class, 'apply' );
-
-		$this->assertGreaterThanOrEqual( 3, $reflection->getNumberOfParameters() );
+	private function action( string $kind, array $input ): WP_Agent_Pending_Action {
+		return WP_Agent_Pending_Action::from_array(
+			array(
+				'action_id'   => 'act_1',
+				'kind'        => $kind,
+				'summary'     => 'Spend',
+				'preview'     => array(),
+				'apply_input' => $input,
+				'created_at'  => gmdate( 'c' ),
+			)
+		);
 	}
 
-	public function test_only_admins_or_signed_links_may_resolve(): void {
+	public function test_approval_is_used_once_and_only_for_the_approved_input(): void {
+		$accept = WP_Agent_Approval_Decision::accepted();
+		foreach ( FacebookPromotionApproval::handlers( array() ) as $kind => $handler ) {
+			$input   = array( 'campaign_id' => '1', 'adset_id' => '2' );
+			$context = array( 'receipt' => new WP_Agent_Pending_Action_Receipt( 'act_1', $kind, $input, 'user:1' ) );
+
+			$changed = $handler->handle_pending_action( $this->action( $kind, array( 'campaign_id' => '9' ) ), $accept, array(), $context );
+			$this->assertSame( 'datamachine_pending_action_not_approved', $changed->get_error_code() );
+
+			// Not connected to Facebook here, so the approved apply stops at the connection.
+			$first = $handler->handle_pending_action( $this->action( $kind, $input ), $accept, array(), $context );
+			$this->assertWPError( $first );
+			$this->assertNotSame( 'datamachine_pending_action_not_approved', $first->get_error_code() );
+
+			$second = $handler->handle_pending_action( $this->action( $kind, $input ), $accept, array(), $context );
+			$this->assertSame( 'datamachine_pending_action_not_approved', $second->get_error_code() );
+		}
+	}
+
+	public function test_only_admins_may_resolve_without_a_signed_link(): void {
 		$admin  = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
 		if ( is_multisite() ) {
 			grant_super_admin( $admin );
 		}
+		$handler = FacebookPromotionApproval::handlers( array() )[ FacebookPromotionApproval::KIND ];
+		$action  = $this->action( FacebookPromotionApproval::KIND, array( 'campaign_id' => '1' ) );
+		$accept  = WP_Agent_Approval_Decision::accepted();
 
-		$this->assertTrue( FacebookPromotionApproval::can_resolve( array(), 'accepted', $admin ) );
-		$this->assertWPError( FacebookPromotionApproval::can_resolve( array(), 'accepted', $editor ) );
-		$this->assertWPError( FacebookPromotionApproval::can_resolve( array(), 'accepted', 0 ) );
-		$this->assertTrue( FacebookPromotionApproval::can_resolve( array(), 'accepted', 0, array( 'resolution_transport' => 'signed_url' ) ) );
+		wp_set_current_user( $admin );
+		$this->assertTrue( $handler->can_resolve_pending_action( $action, $accept ) );
+		foreach ( array( $editor, 0 ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			$this->assertFalse( $handler->can_resolve_pending_action( $action, $accept, array(), array( 'resolution_transport' => 'signed_url' ) ) );
+		}
 	}
 
 	private function live_adset(): array {
@@ -351,6 +383,5 @@ class FacebookAdsTest extends WP_UnitTestCase {
 
 		$this->assertSame( 'operator', $grant['type'] );
 		$this->assertSame( array( FacebookPromotionApproval::KIND, FacebookPromotionApproval::UPDATE_KIND ), $grant['kinds'] );
-		$this->assertGreaterThanOrEqual( 3, ( new \ReflectionMethod( FacebookPromotionApproval::class, 'apply_update' ) )->getNumberOfParameters() );
 	}
 }

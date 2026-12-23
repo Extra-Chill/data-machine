@@ -122,7 +122,6 @@ require_once __DIR__ . '/inc/bootstrap.php';
  * Registration ownership map for source-level compatibility checks:
  * AbilityServiceProvider: InspectRequestAbility.php,
  * new \DataMachine\Abilities\AI\InspectRequestAbility(),
- * PendingActionObservers::register, WordPressActionDispatchObserver,
  * new \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility().
  * RuntimeServiceProvider: AuthRefHandlerConfig::register().
  * HostIntegrationServiceProvider: agents_pending_action_permission.

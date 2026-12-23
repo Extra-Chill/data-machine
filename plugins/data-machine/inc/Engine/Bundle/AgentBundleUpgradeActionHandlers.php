@@ -7,22 +7,16 @@
 
 namespace DataMachine\Engine\Bundle;
 
+use DataMachine\Engine\AI\Actions\PendingActionHandler;
+
 defined( 'ABSPATH' ) || exit;
 
 add_filter(
-	'datamachine_pending_action_handlers',
-	static function ( $handlers ) {
-		if ( ! is_array( $handlers ) ) {
-			$handlers = array();
-		}
-
-		$handlers[ AgentBundleUpgradePendingAction::KIND ] = array(
-			'apply'       => static function ( array $apply_input, array $payload, array $receipt ) {
-				return AgentBundleUpgradePendingAction::apply( $apply_input, $payload, $receipt );
-			},
-			'can_resolve' => static function () {
-				return current_user_can( 'manage_options' );
-			},
+	'wp_agent_pending_action_handlers',
+	static function ( array $handlers ): array {
+		$handlers[ AgentBundleUpgradePendingAction::KIND ] = new PendingActionHandler(
+			array( AgentBundleUpgradePendingAction::class, 'apply' ),
+			static fn(): bool => current_user_can( 'manage_options' )
 		);
 
 		return $handlers;

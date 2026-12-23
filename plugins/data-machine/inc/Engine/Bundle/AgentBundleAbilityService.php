@@ -13,7 +13,9 @@ use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
-use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
+use DataMachine\Core\Database\Migrations\LegacyPendingActionsMigration;
+
+use function AgentsAPI\AI\Approvals\agents_resolve_pending_action;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -600,13 +602,25 @@ final class AgentBundleAbilityService {
 			);
 		}
 
-		$result = ResolvePendingActionAbility::execute(
+		LegacyPendingActionsMigration::import_one( $action_id );
+		$result = agents_resolve_pending_action(
 			array(
 				'action_id' => $action_id,
 				'decision'  => 'accepted',
 			)
 		);
-		return is_wp_error( $result ) ? ResolvePendingActionAbility::error_result( $result ) : $result;
+		if ( ! is_wp_error( $result ) ) {
+			return array( 'success' => true ) + $result;
+		}
+
+		$data = $result->get_error_data();
+		return array(
+			'success'     => false,
+			'error'       => $result->get_error_message(),
+			'code'        => (string) $result->get_error_code(),
+			'action_id'   => $action_id,
+			'status_code' => is_array( $data ) ? (int) ( $data['status'] ?? 400 ) : 400,
+		);
 	}
 
 	/** @return array<string,mixed> */

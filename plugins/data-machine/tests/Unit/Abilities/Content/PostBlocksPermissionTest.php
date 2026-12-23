@@ -19,8 +19,9 @@ use DataMachine\Abilities\Content\GetPostBlocksAbility;
 use DataMachine\Abilities\Content\PostBlocksPermission;
 use DataMachine\Abilities\Content\ReplacePostBlocksAbility;
 use DataMachine\Abilities\PermissionHelper;
-use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
 use WP_UnitTestCase;
+
+use function AgentsAPI\AI\Approvals\agents_resolve_pending_action;
 
 class PostBlocksPermissionTest extends WP_UnitTestCase {
 
@@ -34,6 +35,11 @@ class PostBlocksPermissionTest extends WP_UnitTestCase {
 
 	private int $owner_id;
 	private int $post_id;
+
+	// Before each test's transaction, where WordPress would create it as a temporary table.
+	public static function wpSetUpBeforeClass(): void {
+		\AgentsAPI\AI\Approvals\agents_get_pending_action_store()->maybe_install_schema();
+	}
 
 	public function set_up(): void {
 		parent::set_up();
@@ -203,14 +209,14 @@ class PostBlocksPermissionTest extends WP_UnitTestCase {
 		$this->assertTrue( $staged['success'] );
 		$this->assertNotEmpty( $staged['action_id'] );
 
-		$resolution = ResolvePendingActionAbility::execute(
+		$resolution = agents_resolve_pending_action(
 			array(
 				'action_id' => $staged['action_id'],
 				'decision'  => 'accepted',
 			)
 		);
 
-		$this->assertTrue( $resolution['success'], (string) ( $resolution['error'] ?? '' ) );
+		$this->assertNotWPError( $resolution );
 		$this->assertStringContainsString( 'Howdy world.', get_post( $this->post_id )->post_content );
 	}
 
@@ -228,14 +234,14 @@ class PostBlocksPermissionTest extends WP_UnitTestCase {
 		wp_set_current_user( 0 );
 		wp_set_current_user( $editor );
 
-		$resolution = ResolvePendingActionAbility::execute(
+		$resolution = agents_resolve_pending_action(
 			array(
 				'action_id' => $staged['action_id'],
 				'decision'  => 'accepted',
 			)
 		);
 
-		$this->assertTrue( is_wp_error( $resolution ) || empty( $resolution['success'] ), 'Accept must be refused.' );
+		$this->assertWPError( $resolution, 'Accept must be refused.' );
 		$this->assertStringNotContainsString( 'Replaced.', get_post( $this->post_id )->post_content );
 	}
 

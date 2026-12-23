@@ -278,8 +278,6 @@ final class ActivationServiceProvider {
 			\DataMachine\Core\Database\BundleArtifacts\InstalledBundleArtifacts::create_table();
 			\DataMachine\Core\Database\RunMetadata\RunMetadata::create_table();
 
-			\DataMachine\Engine\AI\Actions\PendingActionStore::create_table();
-
 			self::drop_absent_columns();
 		} catch ( \Throwable $error ) {
 			do_action( 'datamachine_log', 'error', 'Data Machine schema convergence threw an exception', array( 'error' => $error->getMessage() ) );
@@ -423,12 +421,6 @@ final class ActivationServiceProvider {
 			$site . 'datamachine_run_metadata'     => array(
 				'columns' => array( 'metadata_id', 'job_id', 'metadata_path', 'metadata_value', 'value_type', 'created_at', 'updated_at' ),
 				'indexes' => array( 'PRIMARY', 'job_path', 'path_value', 'job_id' ),
-			),
-			$site . 'datamachine_pending_actions'  => array(
-				'columns' => array( 'action_id', 'kind', 'summary', 'preview_data', 'apply_input', 'agent', 'workspace_type', 'workspace_id', 'creator', 'context', 'metadata', 'status', 'created_at', 'expires_at', 'resolved_at', 'resolver', 'resolution_result', 'resolution_error', 'resolution_metadata', 'receipt_nonce', 'receipt_consumed_at', 'receipt_operation', 'receipt_evidence' ),
-				'indexes' => array( 'PRIMARY', 'workspace', 'status', 'kind', 'agent', 'creator', 'resolver', 'expires_at', 'created_at' ),
-				// Numeric principals duplicated the canonical agent/creator/resolver strings.
-				'absent'  => array( 'agent_id', 'created_by', 'resolved_by' ),
 			),
 		);
 	}

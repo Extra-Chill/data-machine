@@ -15,7 +15,6 @@ use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\Steps\AI\ToolPolicy\PipelineToolPolicyArgs;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
 use DataMachine\Engine\AI\Tools\ToolExecutor;
 use DataMachine\Engine\AI\Tools\ToolPolicyResolver;
 use DataMachineEvents\Abilities\MergedBillDecideAbilities;
@@ -27,6 +26,7 @@ use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Steps\MergedBills\MergedBillResolverFlow;
 use DataMachineEvents\Steps\MergedBills\MergedBillReviewer;
 use WP_UnitTestCase;
+use function AgentsAPI\AI\Approvals\agents_get_pending_action_store;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 
 class MergedBillReviewTest extends WP_UnitTestCase {
@@ -37,6 +37,11 @@ class MergedBillReviewTest extends WP_UnitTestCase {
 	private array $logs = array();
 
 	private string $start;
+
+	// Before each test's transaction, where WordPress would create it as a temporary table.
+	public static function wpSetUpBeforeClass(): void {
+		\AgentsAPI\AI\Approvals\agents_get_pending_action_store()->maybe_install_schema();
+	}
 
 	public function setUp(): void {
 		parent::setUp();
@@ -119,7 +124,7 @@ class MergedBillReviewTest extends WP_UnitTestCase {
 		MergedBillResolverFlow::runDetector();
 	}
 
-	/** @return array<int, array<string, mixed>> Pending actions, oldest first. */
+	/** @return array<int, \AgentsAPI\AI\Approvals\WP_Agent_Pending_Action> Stored actions, newest first. */
 	private function rows( string $status = '' ): array {
 		$filters = array(
 			'kind'  => MergedBillDetectAbilities::PENDING_ACTION_KIND,
@@ -128,7 +133,7 @@ class MergedBillReviewTest extends WP_UnitTestCase {
 		if ( '' !== $status ) {
 			$filters['status'] = $status;
 		}
-		return PendingActionStore::list( $filters );
+		return agents_get_pending_action_store()->list( $filters );
 	}
 
 	/** @return int[] Review job IDs. */
@@ -198,7 +203,7 @@ class MergedBillReviewTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $jobs );
 
 		$engine_data = EngineData::retrieve( $jobs[0] );
-		$this->assertSame( $rows[0]['action_id'], $engine_data[ MergedBillDecideAbilities::JOB_CONTEXT_KEY ]['pair_id'] );
+		$this->assertSame( $rows[0]->get_action_id(), $engine_data[ MergedBillDecideAbilities::JOB_CONTEXT_KEY ]['pair_id'] );
 		$this->assertSame( self::AGENT, $engine_data['job']['agent_slug'] );
 		$this->assertCount( 1, $engine_data['flow_config'] );
 
@@ -253,8 +258,8 @@ class MergedBillReviewTest extends WP_UnitTestCase {
 
 		// A model-supplied job_id must not replace the bound one.
 		$this->decide( $job, 'distinct', 0, array( 'job_id' => $other_job ) );
-		$this->assertSame( 'pending', PendingActionStore::inspect( $other_pair )['status'] );
-		$this->assertSame( 'rejected', PendingActionStore::inspect( $own_pair )['status'] );
+		$this->assertSame( 'pending', agents_get_pending_action_store()->get( $other_pair, true )->get_status() );
+		$this->assertSame( 'rejected', agents_get_pending_action_store()->get( $own_pair, true )->get_status() );
 	}
 
 	public function test_distinct_verdict_changes_no_post_and_is_final(): void {
@@ -294,8 +299,28 @@ class MergedBillReviewTest extends WP_UnitTestCase {
 	public function test_expired_pair_is_queued_again(): void {
 		$this->pair();
 		$this->scan();
-		PendingActionStore::record_resolution( $this->rows( 'pending' )[0]['action_id'], 'expired' );
+		agents_get_pending_action_store()->expire( gmdate( 'c', time() + 30 * DAY_IN_SECONDS ) );
+		$this->assertCount( 1, $this->rows( 'expired' ) );
 
+		$this->scan();
+		$this->assertCount( 1, $this->rows( 'pending' ) );
+	}
+
+	public function test_pair_closed_as_stale_is_queued_again_once_its_posts_are_back(): void {
+		$pair = $this->pair();
+		$this->scan();
+		( new Jobs() )->complete_job( $this->jobs()[0], 'failed - test' );
+		wp_update_post(
+			array(
+				'ID'          => $pair[0],
+				'post_status' => 'draft',
+			)
+		);
+		$this->scan();
+		$this->assertCount( 0, $this->rows( 'pending' ) );
+
+		wp_publish_post( $pair[0] );
+		EventDatesTable::upsert( $pair[0], $this->start, null, 'publish' );
 		$this->scan();
 		$this->assertCount( 1, $this->rows( 'pending' ) );
 	}

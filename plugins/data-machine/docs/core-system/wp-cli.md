@@ -477,7 +477,7 @@ wp datamachine cycle world-of-wordpress --no-drain
 
 ### datamachine pending-actions
 
-Inspect durable pending approval actions.
+Inspect and decide pending approval actions.
 
 ```bash
 # List approval actions
@@ -490,6 +490,10 @@ wp datamachine pending-actions get act_123
 # Summarize counts by kind/status
 wp datamachine pending-actions summary
 wp datamachine pending-actions summary --status=pending --format=json
+
+# Decide one action as a WordPress user
+wp datamachine pending-actions accept act_123 --user=1
+wp datamachine pending-actions reject act_123 --user=1
 ```
 
 **Options**: `--status`, `--kind`, `--agent`, `--creator`, `--agent_id` (converted to `agent:N`), `--user_id` (converted to `user:N`), `--limit`, `--offset`, `--format`

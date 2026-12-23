@@ -337,10 +337,6 @@ namespace DataMachine\Core\Database\RunMetadata {
 	class RunMetadata extends \DataMachineTestRepository {}
 }
 
-namespace DataMachine\Engine\AI\Actions {
-	class PendingActionStore extends \DataMachineTestRepository {}
-}
-
 namespace DataMachine\Engine\AI {
 	class ComposableFileGenerator extends \DataMachineTestRepository {}
 	class WpAiClientProviderAdmin extends \DataMachineTestRepository {}
