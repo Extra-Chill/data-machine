@@ -15,7 +15,6 @@ namespace DataMachine\Abilities\Content;
 
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -184,19 +183,14 @@ class InsertContentAbility {
 		return self::execute_with_pending_authorization( $input );
 	}
 
-	/** Execute only from the pending-action dispatcher with a one-time receipt. */
-	public static function apply_pending_action( array $input, array $payload, array $receipt ): array|\WP_Error {
-		$authorized = ContentActionHandlers::consume_receipt( 'insert_content', $input, $payload, $receipt );
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
-		}
-
+	/** Apply a staged edit. Only the pending-action handler calls this, after using the approval's receipt. */
+	public static function apply_approved( array $input ): array|\WP_Error {
 		return self::execute_with_pending_authorization( $input, true );
 	}
 
 	/**
 	 * @param array $input Input parameters.
-	 * @param bool  $apply Write the insertion. Only apply_pending_action() sets
+	 * @param bool  $apply Write the insertion. Only apply_approved() sets
 	 *                     this; every other call stages a preview.
 	 */
 	private static function execute_with_pending_authorization( array $input, bool $apply = false ): array|\WP_Error {
@@ -326,7 +320,7 @@ class InsertContentAbility {
 			);
 		}
 
-		$action_id = PendingActionStore::generate_id();
+		$action_id = PendingActionHelper::generate_id();
 
 		$diff = CanonicalDiffPreview::build(
 			array(

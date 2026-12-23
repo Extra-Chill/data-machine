@@ -48,7 +48,7 @@ class MigrationRunnerTest extends WP_UnitTestCase {
 		$ids = array_map( static fn( Migration $migration ): string => $migration->id(), MigrationRunner::registered() );
 		add_filter( 'datamachine_migrations', $this->filter );
 
-		$this->assertSame( array( 'auth.legacy-envelopes', 'files.private-conflict-dedupe', 'files.private-backend-drain', 'files.private-root', 'files.private-group-writable', 'flows.dispatch-message-connector', 'agents.imported-owner-access' ), $ids, 'dedupe runs before the drain' );
+		$this->assertSame( array( 'auth.legacy-envelopes', 'files.private-conflict-dedupe', 'files.private-backend-drain', 'files.private-root', 'files.private-group-writable', 'flows.dispatch-message-connector', 'agents.imported-owner-access', 'approvals.agents-api-store' ), $ids, 'dedupe runs before the drain' );
 	}
 
 	public function test_web_context_refuses_apply(): void {

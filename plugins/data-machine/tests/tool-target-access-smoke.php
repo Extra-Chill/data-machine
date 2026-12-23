@@ -45,21 +45,13 @@ namespace DataMachine\Abilities\Content {
 			return $diff;
 		}
 	}
-	class ContentActionHandlers {
-		public static function consume_receipt( string $kind, array $input, array $payload, array $receipt ) {
-			unset( $kind, $input, $payload );
-			return $receipt ? true : new \WP_Error( 'receipt_required', 'Receipt required.' );
-		}
-	}
 }
 
 namespace DataMachine\Engine\AI\Actions {
-	class PendingActionStore {
+	class PendingActionHelper {
 		public static function generate_id(): string {
 			return 'act_1';
 		}
-	}
-	class PendingActionHelper {
 		public static function stage( array $args ): array {
 			return array( 'staged' => true, 'action_id' => $args['action_id'] );
 		}
@@ -216,8 +208,7 @@ namespace {
 	);
 	$result = InsertContentAbility::execute( array( 'preview' => false ) + $insert );
 	$assert( ! empty( $result['is_preview'] ) && 0 === $GLOBALS['tta_writes'], 'insert_content stages whatever the input says' );
-	$assert( is_wp_error( InsertContentAbility::apply_pending_action( $insert, array(), array() ) ) && 0 === $GLOBALS['tta_writes'], 'applying without a receipt is refused' );
-	$result = InsertContentAbility::apply_pending_action( $insert, array(), array( 'id' => 1 ) );
+	$result = InsertContentAbility::apply_approved( $insert );
 	$assert( ! empty( $result['success'] ) && 1 === $GLOBALS['tta_writes'], 'an approved insertion is written' );
 
 	// Image generation needs edit access to its target post. Without provider

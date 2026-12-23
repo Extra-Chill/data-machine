@@ -93,7 +93,7 @@ Daily memory files are append-only history and are also system-task artifacts: `
 
 Tool access is resolved at runtime by policy classes instead of hardcoded allow-lists. Data Machine combines tool sources, mode policy, handler adjacency, memory policy, and action policy to decide what an agent can see and what requires approval.
 
-When an operation needs human approval, it becomes a **pending action** backed by Agents API approval vocabulary and Data Machine storage/resolution adapters. Pending actions can be inspected and resolved through REST, abilities, tools, and CLI (`wp datamachine pending-actions`).
+When an operation needs human approval, it becomes a **pending action** backed by the Agents API approval store and resolver. Pending actions can be inspected and resolved through REST, abilities, tools, and CLI (`wp datamachine pending-actions`).
 
 ### Abilities API
 
@@ -251,7 +251,7 @@ Full REST API under `datamachine/v1`:
 - `GET|POST|PATCH|DELETE /agents...` — Agent CRUD, current agent, access, tokens
 - `GET /handlers`, `/step-types`, `/providers`, `/tools`, `/settings`, `/system/*` — Discovery and settings
 - `GET|POST /auth/*`, `/email/*`, `/links/*`; `DELETE /processed-items` — Supporting product surfaces
-- `GET|POST /actions/resolve-by-token` — Signed approve/reject links for pending actions (inspection and resolution run through the `datamachine/*-pending-action*` and `agents/resolve-pending-action` abilities)
+- `GET|POST /actions/resolve-by-token` — Signed approve/reject links for pending actions (inspection and resolution run through the `agents/*-pending-action*` abilities)
 
 Detailed endpoint docs live under [`docs/api/`](docs/api/). Routes under `wp-json/datamachine/v1` are the Data Machine product API, not the generic Agents API substrate. Chat sessions and the chat REST surface are owned by Agents API (`agents/chat`) and host chat runtimes, not Data Machine.
 

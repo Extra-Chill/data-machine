@@ -24,7 +24,7 @@
  *   - Matching source URL host        +1
  *
  * Pairs at or above the threshold (default 5 = mutual lineup mention minimum)
- * are persisted to the datamachine_pending_actions queue with kind
+ * are queued as pending actions with kind
  * `merged_bill_resolve`. MergedBillReviewer starts one agent review per queued
  * pair, which records a verdict through the merged-bill-decide ability.
  *
@@ -34,7 +34,9 @@
 
 namespace DataMachineEvents\Abilities;
 
-use DataMachine\Engine\AI\Actions\PendingActionStore;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
+use DataMachine\Core\Database\Migrations\LegacyPendingActionsMigration;
+use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\EventPerformers;
@@ -53,6 +55,13 @@ class MergedBillDetectAbilities {
 	public const DEFAULT_LIMIT       = 50;
 
 	private static bool $registered = false;
+
+	/**
+	 * Stored outcomes by pair key, read once per scan.
+	 *
+	 * @var array<string, array<int, array{status: string, resolution: array}>>
+	 */
+	private array $outcomes = array();
 
 	public function __construct() {
 		if ( ! self::$registered ) {
@@ -120,7 +129,7 @@ class MergedBillDetectAbilities {
 	 *     @type bool  $dry_run
 	 * }
 	 */
-	public function execute( array $input ): array {
+	public function execute( array $input ): array|\WP_Error {
 		$days_ahead = (int) ( $input['days_ahead'] ?? self::DEFAULT_DAYS_AHEAD );
 		$threshold  = (int) ( $input['threshold'] ?? self::DEFAULT_THRESHOLD );
 		$limit      = (int) ( $input['limit'] ?? self::DEFAULT_LIMIT );
@@ -133,6 +142,12 @@ class MergedBillDetectAbilities {
 			$limit = self::DEFAULT_LIMIT;
 		}
 
+		// Until every earlier verdict is in the store, a decided pair would look new.
+		if ( ! ( new LegacyPendingActionsMigration() )->isComplete() ) {
+			return new \WP_Error( 'approvals_not_migrated', 'Earlier merged-bill decisions are still being migrated. Try again once the Data Machine migrations are complete.', array( 'status' => 503 ) );
+		}
+
+		$this->loadOutcomes();
 		$groups = $this->findCandidateGroups( $days_ahead );
 
 		$pairs           = array();
@@ -650,25 +665,21 @@ class MergedBillDetectAbilities {
 	 *   - pending: queued, waiting for or under review.
 	 *   - accepted / rejected / deleted: decided once, final. An uncertain
 	 *     verdict is final only while the pair's fingerprint is unchanged.
-	 *   - expired: closed without a verdict, so it may be queued again.
+	 *   - expired, or closed as stale: no verdict, so it may be queued again.
 	 */
 	private function isAlreadyDecided( string $pair_key, int $post_a_id, int $post_b_id ): bool {
-		$rows = PendingActionStore::list(
-			array(
-				'kind'    => self::PENDING_ACTION_KIND,
-				'context' => array( 'pair_key' => $pair_key ),
-				'limit'   => 200,
-			)
-		);
-
-		foreach ( $rows as $row ) {
-			// The store matches context by substring: pair 1_2 also returns 1_23.
-			if ( ( $row['context']['pair_key'] ?? '' ) !== $pair_key || 'expired' === $row['status'] ) {
+		foreach ( $this->outcomes[ $pair_key ] ?? array() as $row ) {
+			if ( 'expired' === $row['status'] ) {
 				continue;
 			}
 
-			$resolution = is_array( $row['resolution_metadata'] ?? null ) ? $row['resolution_metadata'] : array();
+			$resolution = $row['resolution'];
 			$verdict    = $resolution['verdict'] ?? '';
+
+			// Closed because a post was unpublished. Older rows are expired instead.
+			if ( MergedBillDecideAbilities::OUTCOME_STALE === $verdict ) {
+				continue;
+			}
 
 			if ( MergedBillDecideAbilities::VERDICT_UNCERTAIN === $verdict ) {
 				if ( ( $resolution['fingerprint'] ?? '' ) === $this->pairFingerprint( $post_a_id, $post_b_id ) ) {
@@ -688,11 +699,52 @@ class MergedBillDetectAbilities {
 		return false;
 	}
 
+	/** Read what is stored about every pair. */
+	private function loadOutcomes(): void {
+		$this->outcomes = array();
+		foreach ( self::storedActions() as $action ) {
+			$pair_key = (string) ( ( (array) $action->get_apply_input() )['pair_key'] ?? '' );
+			if ( '' !== $pair_key ) {
+				$this->outcomes[ $pair_key ][] = array(
+					'status'     => $action->get_status(),
+					'resolution' => $action->get_resolution_metadata(),
+				);
+			}
+		}
+	}
+
 	/**
-	 * Persist a candidate pair to the pending_actions queue.
+	 * Every stored merged-bill action, newest first.
+	 *
+	 * @param string $status Only this status. '' for all.
+	 * @return iterable<WP_Agent_Pending_Action>
+	 */
+	public static function storedActions( string $status = '' ): iterable {
+		$store   = PendingActionHelper::store();
+		$filters = array(
+			'kind'   => self::PENDING_ACTION_KIND,
+			'limit'  => 200,
+			'offset' => 0,
+		);
+		if ( '' !== $status ) {
+			$filters['status'] = $status;
+		}
+
+		do {
+			$actions = null === $store ? array() : array_values( $store->list( $filters ) );
+			foreach ( $actions as $action ) {
+				yield $action;
+			}
+			$filters['offset'] += 200;
+			$found              = count( $actions );
+		} while ( 200 === $found );
+	}
+
+	/**
+	 * Queue a candidate pair as a pending action.
 	 */
 	private function queuePair( array $pair ): bool {
-		$action_id = PendingActionStore::generate_id();
+		$action_id = PendingActionHelper::generate_id();
 
 		$summary = sprintf(
 			'Merged-bill candidate: posts %d + %d at venue term %d on %s (score %d).',
@@ -706,7 +758,8 @@ class MergedBillDetectAbilities {
 		// A pair stays reviewable until its show starts.
 		$starts_at = (int) get_gmt_from_date( $pair['start_datetime'], 'U' );
 
-		$payload = array(
+		$staged = PendingActionHelper::stage( array(
+			'action_id'    => $action_id,
 			'kind'         => self::PENDING_ACTION_KIND,
 			'expires_at'   => max( $starts_at, time() + HOUR_IN_SECONDS ),
 			'summary'      => $summary,
@@ -731,8 +784,16 @@ class MergedBillDetectAbilities {
 				'source'     => 'merged_bill_detector',
 				'venue_term' => $pair['venue_term_id'],
 			),
+		) );
+		if ( true !== ( $staged['staged'] ?? false ) ) {
+			return false;
+		}
+
+		$this->outcomes[ $pair['pair_key'] ][] = array(
+			'status'     => 'pending',
+			'resolution' => array(),
 		);
 
-		return PendingActionStore::store( $action_id, $payload );
+		return true;
 	}
 }

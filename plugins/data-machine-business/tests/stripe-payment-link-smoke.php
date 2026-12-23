@@ -55,6 +55,9 @@ namespace DataMachine\Engine\AI\Actions {
 			);
 		}
 	}
+	class PendingActionHandler {
+		public function __construct( public $apply, public $can_resolve ) {}
+	}
 	class SignPendingActionResolutionAbility {
 		public static function execute( array $input ): array {
 			return array(
@@ -63,14 +66,6 @@ namespace DataMachine\Engine\AI\Actions {
 				'reject_url'  => 'https://example.org/reject/' . $input['action_id'],
 				'expires_at'  => '2026-11-04T00:00:00Z',
 			);
-		}
-	}
-	class PendingActionAuthorizationReceipt {
-		public static $result = true;
-		public static array $calls = array();
-		public static function consume( $receipt, $kind, $operation, $target, $input, $subject, $workspace ) {
-			self::$calls[] = func_get_args();
-			return self::$result;
 		}
 	}
 }
@@ -98,9 +93,6 @@ namespace {
 	function add_filter( $hook, $callback ) {
 		$GLOBALS['filters'][ $hook ] = $callback;
 	}
-	function user_can( $user_id, $cap ) {
-		return 1 === $user_id && 'manage_options' === $cap;
-	}
 	function wp_generate_uuid4() {
 		return '11111111-2222-4333-8444-555555555555';
 	}
@@ -118,7 +110,6 @@ namespace {
 	use DataMachineBusiness\Abilities\Stripe\StripePaymentLinkPolicy as Policy;
 	use DataMachine\Core\HttpClient as HTTP;
 	use DataMachine\Engine\AI\Actions\PendingActionHelper as Pending;
-	use DataMachine\Engine\AI\Actions\PendingActionAuthorizationReceipt as Receipt;
 
 	$failures = array();
 	$passes   = 0;
@@ -140,9 +131,9 @@ namespace {
 	new Link();
 	$assert( 'datamachine/stripe-stage-payment-link' === $GLOBALS['ability'][0], 'ability registered' );
 	$assert( false === $GLOBALS['ability'][1]['meta']['show_in_rest'], 'not exposed in REST' );
-	$assert( isset( $GLOBALS['filters']['datamachine_pending_action_handlers'] ), 'approval handler hooked' );
-	$handlers = $GLOBALS['filters']['datamachine_pending_action_handlers']( array() );
-	$assert( isset( $handlers[ Approval::KIND ]['apply'], $handlers[ Approval::KIND ]['can_resolve'] ), 'handler provides apply and can_resolve' );
+	$assert( isset( $GLOBALS['filters']['wp_agent_pending_action_handlers'] ), 'approval handler hooked' );
+	$handlers = $GLOBALS['filters']['wp_agent_pending_action_handlers']( array() );
+	$assert( isset( $handlers[ Approval::KIND ] ), 'handler registered for the kind' );
 
 	// No write key: refuse before staging.
 	$monthly = array(
@@ -192,23 +183,18 @@ namespace {
 	$assert( count( Pending::$staged ) === $count && empty( HTTP::$requests ), 'rejected requests are never staged or sent' );
 	$assert( 500 * 100 === Policy::normalize( array_merge( $monthly, array( 'amount' => 500 ) ), Policy::limits() )['unit_amount'], 'limit is inclusive' );
 
-	// Approval: receipt consumed first.
-	$input   = $args['apply_input'];
-	$payload = array( 'creator' => 'user:1' );
-	Receipt::$result = new WP_Error( 'authorization_receipt_mismatch', 'mismatch' );
-	$assert( 'authorization_receipt_mismatch' === $code( Approval::apply( $input, $payload, array( 'token' => 'x' ) ) ) && empty( HTTP::$requests ), 'invalid receipt stops before any Stripe call' );
-	Receipt::$result = true;
+	$input = $args['apply_input'];
 
 	// Re-check against limits in force at approval time.
 	$GLOBALS['options'][ Policy::LIMITS_OPTION ] = array( 'max_amount' => 40 );
-	$assert( 'stripe_link_amount_over_limit' === $code( Approval::apply( $input, $payload, array() ) ) && empty( HTTP::$requests ), 'tightened limit blocks a pending approval' );
+	$assert( 'stripe_link_amount_over_limit' === $code( Approval::apply( $input ) ) && empty( HTTP::$requests ), 'tightened limit blocks a pending approval' );
 	unset( $GLOBALS['options'][ Policy::LIMITS_OPTION ] );
 	$tampered                = $input;
 	$tampered['unit_amount'] = 1;
-	$assert( 'stripe_link_amount_mismatch' === $code( Approval::apply( $tampered, $payload, array() ) ) && empty( HTTP::$requests ), 'amount mismatch is refused' );
+	$assert( 'stripe_link_amount_mismatch' === $code( Approval::apply( $tampered ) ) && empty( HTTP::$requests ), 'amount mismatch is refused' );
 	$no_id = $input;
 	unset( $no_id['request_id'] );
-	$assert( 'stripe_link_invalid_request' === $code( Approval::apply( $no_id, $payload, array() ) ), 'missing request_id is refused' );
+	$assert( 'stripe_link_invalid_request' === $code( Approval::apply( $no_id ) ), 'missing request_id is refused' );
 
 	// Successful approval creates product -> price -> link.
 	$ids           = array(
@@ -228,7 +214,7 @@ namespace {
 			'data'        => json_encode( $body ),
 		);
 	};
-	$result    = Approval::apply( $input, $payload, array( 'token' => 'ok' ) );
+	$result    = Approval::apply( $input );
 	$outputs[] = $result;
 	$assert( true === $result['success'] && 'https://buy.stripe.com/test_123' === $result['url'] && 'plink_1' === $result['payment_link_id'], 'approval returns the Payment Link URL' );
 	$assert( array( '/products', '/prices', '/payment_links' ) === array_map( static fn( $r ) => substr( $r['url'], 25 ), HTTP::$requests ), 'creates product, price, link in order' );
@@ -241,7 +227,7 @@ namespace {
 	$assert( 3 === count( array_unique( $keys ) ) && str_contains( $keys[0], $input['request_id'] ), 'distinct idempotency keys derived from request_id' );
 	$first_keys     = $keys;
 	HTTP::$requests = array();
-	Approval::apply( $input, $payload, array( 'token' => 'ok' ) );
+	Approval::apply( $input );
 	$assert( array_map( static fn( $r ) => $r['options']['headers']['Idempotency-Key'], HTTP::$requests ) === $first_keys, 'retried approval reuses the same idempotency keys' );
 	foreach ( HTTP::$requests as $request ) {
 		$assert( 'Bearer ' . $key === $request['options']['headers']['Authorization'] && false === $request['options']['log_response_body_preview'], 'bearer auth, no body logging' );
@@ -251,7 +237,7 @@ namespace {
 	// One-time price has no recurring fields.
 	HTTP::$requests = array();
 	$once           = Link::stage( array( 'name' => 'Setup fee', 'amount' => 25 ) );
-	Approval::apply( $once['request'], $payload, array() );
+	Approval::apply( $once['request'] );
 	parse_str( HTTP::$requests[1]['options']['body'], $once_body );
 	$assert( ! isset( $once_body['recurring'] ) && '2500' === $once_body['unit_amount'], 'one-time price is not recurring' );
 	$assert( str_contains( $once['summary'], 'one-time' ), 'one-time summary' );
@@ -271,15 +257,10 @@ namespace {
 			'error'       => $key,
 			'data'        => json_encode( array( 'error' => array( 'message' => 'Invalid API Key provided: ' . $key ) ) ),
 		);
-		$error          = Approval::apply( $input, $payload, array() );
+		$error          = Approval::apply( $input );
 		$assert( $expected === $code( $error ) && 1 === count( HTTP::$requests ), "HTTP {$status} maps to {$expected} and stops" );
 		$outputs[] = $error->get_error_message();
 	}
-
-	// Who may resolve.
-	$assert( true === Approval::can_resolve( array(), 'accepted', 0, array( 'resolution_transport' => 'signed_url' ) ), 'signed link may resolve' );
-	$assert( true === Approval::can_resolve( array(), 'accepted', 1 ), 'administrator may resolve' );
-	$assert( 'payment_link_requires_admin' === $code( Approval::can_resolve( array(), 'accepted', 2 ) ), 'non-administrator may not resolve' );
 
 	$assert( ! str_contains( json_encode( $outputs ), $key ) && ! str_contains( json_encode( $outputs ), 'sk_live_SECRETDONOTECHO' ), 'keys never appear in output' );
 
