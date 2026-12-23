@@ -62,7 +62,7 @@ class AIStep extends Step {
 	 * Ceiling (seconds) for the exponential backoff applied between AI
 	 * concurrency defers. A lease release wakes the longest-waiting step
 	 * immediately (#3499), so this cap only bounds recovery when a wake-up
-	 * is missed.
+	 * is missed. Long queues stretch the delay beyond it (#4582).
 	 *
 	 * Filterable via `datamachine_ai_concurrency_max_defer_delay`.
 	 */
@@ -740,11 +740,13 @@ class AIStep extends Step {
 			return;
 		}
 
-		// Exponential backoff between defers, capped so a missed wake-up still
-		// recovers on its own instead of waiting out a stale schedule.
+		// Fallback for a missed wake-up: capped exponential backoff, stretched
+		// with the queue so retries do not crowd out real work.
 		$base_delay      = max( 1, (int) ( $lease_result['delay'] ?? 10 ) );
 		$max_defer_delay = max( 1, (int) self::AI_CONCURRENCY_MAX_DEFER_DELAY );
-		$delay_seconds   = AIConcurrencyBackpressure::delaySeconds( $base_delay, $prior_attempts, $max_defer_delay );
+		$backoff_seconds = AIConcurrencyBackpressure::delaySeconds( $base_delay, $prior_attempts, $max_defer_delay );
+		$waiting_steps   = AIConcurrencyBackpressure::waitingCount();
+		$delay_seconds   = AIConcurrencyBackpressure::fallbackDelaySeconds( $backoff_seconds, $waiting_steps );
 		$timestamp       = $now + $delay_seconds;
 		$action_args     = array(
 			'job_id'                => $this->job_id,
@@ -833,6 +835,7 @@ class AIStep extends Step {
 				'limit'                   => (int) ( $lease_result['limit'] ?? 0 ),
 				'active'                  => (int) ( $lease_result['active'] ?? 0 ),
 				'held_for_woken'          => (int) ( $lease_result['held_for_woken'] ?? 0 ),
+				'waiting_steps'           => $waiting_steps,
 				'rescheduled_for_seconds' => $delay_seconds,
 				'action_id'               => $action_id,
 			)

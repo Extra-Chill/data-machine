@@ -78,6 +78,27 @@ final class AIConcurrencyBackpressureQueueTest extends WP_UnitTestCase {
 		$this->assertNull( PipelineAIConcurrencyLimiter::holdForWoken( 'openai', null, 'ai-1', $expired ) );
 	}
 
+	public function test_waiting_count_covers_all_pending_waiters(): void {
+		$this->assertSame( 0, AIConcurrencyBackpressure::waitingCount() );
+
+		$this->waiter( 10, $this->now - 60 );
+		$this->waiter( 11, $this->now + HOUR_IN_SECONDS );
+		$this->waiter( 12, $this->now, '', AIConcurrencyBackpressure::WOKEN_PRIORITY );
+		$this->update( $this->waiter( 13, $this->now ), array( 'status' => 'complete' ) );
+
+		$this->assertSame( 3, AIConcurrencyBackpressure::waitingCount() );
+	}
+
+	public function test_release_wakes_waiter_scheduled_an_hour_ahead(): void {
+		$waiter = $this->waiter( 10, $this->now + HOUR_IN_SECONDS );
+
+		$wake = AIConcurrencyBackpressure::wakeEarliestDeferred( $this->now );
+
+		$this->assertTrue( $wake['woke'], $wake['reason'] );
+		$this->assertSame( $waiter, $wake['previous_action_id'] );
+		$this->assertSame( gmdate( 'Y-m-d H:i:s', $this->now ), $this->row( $wake['action_id'] )['scheduled_date_gmt'] );
+	}
+
 	private function waiter( int $job_id, int $due, string $token = '', int $priority = 10 ): int {
 		$action_id = (int) as_schedule_single_action(
 			$due,
