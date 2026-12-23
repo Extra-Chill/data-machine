@@ -187,6 +187,17 @@ Note: `chunk_size` is the **producer-side** knob (how DM creates child jobs). Th
 
 Both layers matter. Raising Action Scheduler concurrency without raising `pipeline_ai_concurrency_limit` can still serialize AI-heavy pipelines at the provider-call lane. Raising AI concurrency without enough queue throughput leaves provider capacity idle. Defaults are deliberately moderate for self-hosted installs, while the settings allow higher operator ceilings for managed workers and large queues. High-volume sites should tune queue throughput alongside provider-specific limits such as `pipeline_ai_provider_concurrency_limits.openai`.
 
+#### Waiting for an AI slot
+
+An AI step that finds no free slot is deferred with exponential backoff (capped at 120 seconds) and marked stranded after 24 hours. Backoff is only the fallback; slots are normally handed out in order:
+
+1. When a step releases its slot, the longest-waiting deferred step (lowest job ID) is woken, whether or not its retry is already overdue. Its resume action is rescheduled for now with a better Action Scheduler priority (5) than the default (10), so it runs ahead of the backlog. Ordinary retries keep the default priority.
+2. Until the woken step runs, its slot is held. Any other step is deferred while every free site slot is spoken for by a pending woken step.
+3. A hold ends 120 seconds after the woken action was due, so a lost or slow wake-up cannot leave slots idle.
+4. A woken step that still finds no slot is deferred normally and is picked again at the next release.
+
+Slots are not held when any `pipeline_ai_provider_concurrency_limits` entry is set, because a woken step waiting on a full provider would block the others. Longest-waiting wake-up and priority still apply.
+
 ### Queueable fetch vs. queueable AI — same primitive, two consumption shapes
 
 Both share `QueueableTrait` and the same queue-mode mechanics. They differ in which storage slot they consume and how that slot's payload is interpreted.
