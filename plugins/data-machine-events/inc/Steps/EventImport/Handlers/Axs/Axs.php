@@ -87,6 +87,51 @@ class Axs extends EventImportHandler {
 
 	private static bool $reprocess_filter_registered = false;
 
+	/**
+	 * Revision input: hashed name => mapped event key, in hash order.
+	 *
+	 * The hashed names and their order are frozen, because every stored revision
+	 * depends on them. When a payload key is renamed, change only the value on
+	 * the right. Adding, removing, renaming or reordering a hashed name
+	 * re-imports every tracked event unless legacyRevisions() also learns the
+	 * outgoing shape. A field absent from the event is left out of the hash.
+	 *
+	 * Left out on purpose: the source venue identity and source_url are routing
+	 * and attribution metadata, not content.
+	 */
+	private const REVISION_FIELDS = array(
+		'source_item_id'    => 'source_item_id',
+		'title'             => 'title',
+		'startDate'         => 'startDate',
+		'endDate'           => 'endDate',
+		'startTime'         => 'startTime',
+		'endTime'           => 'endTime',
+		'venue'             => 'venue',
+		'organizer'         => 'organizer',
+		'price'             => 'price',
+		'ticketUrl'         => 'ticketUrl',
+		'description'       => 'description',
+		'imageUrl'          => 'imageUrl',
+		'ageRestriction'    => 'ageRestriction',
+		'venueAddress'      => 'venueAddress',
+		'venueCity'         => 'venueCity',
+		'venueState'        => 'venueState',
+		'venueZip'          => 'venueZip',
+		'venueCountry'      => 'venueCountry',
+		'venueWebsite'      => 'venueWebsite',
+		'venueCoordinates'  => 'venueCoordinates',
+		'venueTimezone'     => 'venueTimezone',
+		// Only cancelled, postponed and rescheduled events.
+		'eventStatus'       => 'eventStatus',
+		// Only sold-out events.
+		'offerAvailability' => 'offerAvailability',
+		'performers'        => 'performers',
+		// Only events whose venue was rewritten by VenueSourceAliases.
+		'venuePhone'        => 'venuePhone',
+		'venueTicketingUrl' => 'venueTicketingUrl',
+		'venueCapacity'     => 'venueCapacity',
+	);
+
 	/** Requests sent in the current run (drives pacing). */
 	private int $requests_sent = 0;
 
@@ -886,6 +931,7 @@ class Axs extends EventImportHandler {
 	 */
 	private function buildItem( array $event, ExecutionContext $context ): array {
 		$revision        = self::revision( $event );
+		$legacy          = self::legacyRevisions( $event );
 		$source_identity = EventSourceIdentity::resolve( $event, $context );
 		$venue_metadata  = $this->extractVenueMetadata( $event );
 		$engine_data     = $this->buildEventEngineData( $event, $venue_metadata );
@@ -893,8 +939,9 @@ class Axs extends EventImportHandler {
 		$this->stripVenueMetadataFromEvent( $event );
 
 		return array(
-			'title'    => $event['title'],
-			'content'  => wp_json_encode(
+			'legacy_revisions' => $legacy,
+			'title'            => $event['title'],
+			'content'          => wp_json_encode(
 				array(
 					'event'          => $event,
 					'venue_metadata' => $venue_metadata,
@@ -902,7 +949,7 @@ class Axs extends EventImportHandler {
 				),
 				JSON_PRETTY_PRINT
 			),
-			'metadata' => array(
+			'metadata'         => array(
 				'source_type'      => self::HANDLER_SLUG,
 				'pipeline_id'      => $context->getPipelineId(),
 				'flow_id'          => $context->getFlowId(),
@@ -923,8 +970,79 @@ class Axs extends EventImportHandler {
 	 * @param array $event Standardized event.
 	 */
 	public static function revision( array $event ): string {
-		unset( $event[ VenueSourceAliases::EVENT_FIELD ], $event['source_url'] );
-		return hash( 'sha256', (string) wp_json_encode( $event, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+		return self::hashContent( self::revisionContent( $event ) );
+	}
+
+	/**
+	 * Revisions releases before #4514 stored for this same event content.
+	 *
+	 * That shape had `artist` (the headliner) after `venue`, and `lineup` where
+	 * `performers` stands now, only when AXS sent supporting text. The mapped
+	 * event no longer tells the headliner from the support acts, so this returns
+	 * every split that yields the current performer list. A bill of several acts
+	 * always had a lineup, so a stored headliner-only revision does not match
+	 * once support acts are added.
+	 *
+	 * @param array $event Standardized event.
+	 * @return string[] Accepted legacy revision hashes.
+	 */
+	public static function legacyRevisions( array $event ): array {
+		$content    = self::revisionContent( $event );
+		$performers = (array) ( $content['performers'] ?? array() );
+		$headliner  = $performers[0] ?? '';
+
+		$splits = array(
+			array( $headliner, $performers ),
+			array( '', $performers ),
+		);
+		if ( count( $performers ) < 2 ) {
+			$splits[] = array( $headliner, null );
+		}
+
+		$revisions = array();
+		foreach ( $splits as list( $artist, $lineup ) ) {
+			$legacy = array();
+			foreach ( $content as $name => $value ) {
+				if ( 'performers' !== $name ) {
+					$legacy[ $name ] = $value;
+				} elseif ( null !== $lineup ) {
+					$legacy['lineup'] = $lineup;
+				}
+				if ( 'venue' === $name ) {
+					$legacy['artist'] = $artist;
+				}
+			}
+			$revisions[] = self::hashContent( $legacy );
+		}
+
+		return array_values( array_unique( $revisions ) );
+	}
+
+	/**
+	 * Select the revision fields from an event, keyed by hashed name.
+	 *
+	 * @param array $event Standardized event.
+	 * @return array Revision input in hash order.
+	 */
+	private static function revisionContent( array $event ): array {
+		$content = array();
+		foreach ( self::REVISION_FIELDS as $name => $event_key ) {
+			if ( array_key_exists( $event_key, $event ) ) {
+				$content[ $name ] = $event[ $event_key ];
+			}
+		}
+
+		return $content;
+	}
+
+	/**
+	 * Hash revision input in its given order.
+	 *
+	 * @param array $content Revision input keyed by hashed name.
+	 * @return string Revision hash.
+	 */
+	private static function hashContent( array $content ): string {
+		return hash( 'sha256', (string) wp_json_encode( $content, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 	}
 
 	/**
@@ -952,8 +1070,9 @@ class Axs extends EventImportHandler {
 
 		$changed = array();
 		foreach ( $items as $item ) {
-			$axs_id = (string) $item['metadata']['axs_event_id'];
-			if ( isset( $stored[ $axs_id ] ) && ! hash_equals( $stored[ $axs_id ], (string) $item['metadata']['source_revision'] ) ) {
+			$axs_id   = (string) $item['metadata']['axs_event_id'];
+			$accepted = array_merge( array( (string) $item['metadata']['source_revision'] ), $item['legacy_revisions'] );
+			if ( isset( $stored[ $axs_id ] ) && ! in_array( $stored[ $axs_id ], $accepted, true ) ) {
 				$changed[ (string) $item['metadata']['item_identifier'] ] = true;
 			}
 		}

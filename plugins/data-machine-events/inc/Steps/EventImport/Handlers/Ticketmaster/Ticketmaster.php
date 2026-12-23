@@ -345,9 +345,9 @@ class Ticketmaster extends EventImportHandler {
 					);
 					$item_identifier  = '' !== $source_id ? $source_id : $event_identifier;
 					$source_revision  = TicketmasterSourceIdentity::revision( $standardized_event );
-					$legacy_revision  = TicketmasterSourceIdentity::legacyRevision( $standardized_event );
+					$legacy_revisions = TicketmasterSourceIdentity::legacyRevisions( $standardized_event );
 
-					if ( TicketmasterSourceIdentity::shouldSkip( $item_identifier, $source_revision, $context, $legacy_revision ) ) {
+					if ( TicketmasterSourceIdentity::shouldSkip( $item_identifier, $source_revision, $context, $legacy_revisions ) ) {
 							++$pre_fanout_deduped;
 							++$unchanged_count;
 							continue;
@@ -371,9 +371,9 @@ class Ticketmaster extends EventImportHandler {
 					$this->stripVenueMetadataFromEvent( $standardized_event );
 
 					$eligible_items[] = array(
-						'legacy_revision' => $legacy_revision,
-						'title'           => $standardized_event['title'],
-						'content'         => wp_json_encode(
+						'legacy_revisions' => $legacy_revisions,
+						'title'            => $standardized_event['title'],
+						'content'          => wp_json_encode(
 							array(
 								'event'          => $standardized_event,
 								'venue_metadata' => $venue_metadata,
@@ -381,7 +381,7 @@ class Ticketmaster extends EventImportHandler {
 							),
 							JSON_PRETTY_PRINT
 						),
-						'metadata'        => array(
+						'metadata'         => array(
 							'source_type'      => 'ticketmaster',
 							'pipeline_id'      => $context->getPipelineId(),
 							'flow_id'          => $context->getFlowId(),
@@ -459,7 +459,7 @@ class Ticketmaster extends EventImportHandler {
 
 			// Recheck under ownership because another city may have committed the
 			// revision after the pre-cap check but before this claim was acquired.
-			if ( TicketmasterSourceIdentity::shouldSkip( $item_id, $revision, $context, $item['legacy_revision'] ) ) {
+			if ( TicketmasterSourceIdentity::shouldSkip( $item_id, $revision, $context, $item['legacy_revisions'] ) ) {
 				if ( false !== ( $claim['persisted'] ?? true ) ) {
 					$released = ( new ProcessedItems() )->release_owned_claim(
 						$claim['identity_scope'],
