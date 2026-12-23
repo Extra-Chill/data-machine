@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.265.1] - 2026-12-23
+
+### Fixed
+- end agent access when someone leaves a site
+
 ## [0.265.0] - 2026-12-23
 
 ### Added
