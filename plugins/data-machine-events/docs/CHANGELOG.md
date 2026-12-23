@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.115.7] - 2026-12-23
+
+### Fixed
+- keep source revisions stable across payload renames
+
 ## [0.115.6] - 2026-12-23
 
 ### Changed
