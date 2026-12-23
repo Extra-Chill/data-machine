@@ -746,9 +746,11 @@ class AIStep extends Step {
 		$max_defer_delay = max( 1, (int) self::AI_CONCURRENCY_MAX_DEFER_DELAY );
 		$backoff_seconds = AIConcurrencyBackpressure::delaySeconds( $base_delay, $prior_attempts, $max_defer_delay );
 		$waiting_steps   = AIConcurrencyBackpressure::waitingCount();
-		$delay_seconds   = AIConcurrencyBackpressure::fallbackDelaySeconds( $backoff_seconds, $waiting_steps );
-		$timestamp       = $now + $delay_seconds;
-		$action_args     = array(
+		// Spread retries across the window: steps deferred together would otherwise
+		// all return together, leaving no fallback until then.
+		$delay_seconds = wp_rand( $backoff_seconds, AIConcurrencyBackpressure::fallbackDelaySeconds( $backoff_seconds, $waiting_steps ) );
+		$timestamp     = $now + $delay_seconds;
+		$action_args   = array(
 			'job_id'                => $this->job_id,
 			'flow_step_id'          => $this->flow_step_id,
 			'operation_generation'  => 0,

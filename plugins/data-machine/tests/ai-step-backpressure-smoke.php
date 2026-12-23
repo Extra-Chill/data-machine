@@ -366,6 +366,7 @@ assert_ai_backpressure_smoke( '60 waiters stay at the 120-second backoff cap', 1
 assert_ai_backpressure_smoke( '1,650 waiters retry after 3,300 seconds', 3300 === AIConcurrencyBackpressure::fallbackDelaySeconds( 120, 1650 ) );
 assert_ai_backpressure_smoke( 'queue-scaled delay is capped at 3,600 seconds', 3600 === AIConcurrencyBackpressure::fallbackDelaySeconds( 120, 5000 ) );
 assert_ai_backpressure_smoke( 'unavailable scheduler keeps the backoff', null === AIConcurrencyBackpressure::waitingCount() && 40 === AIConcurrencyBackpressure::fallbackDelaySeconds( 40, null ) );
+assert_ai_backpressure_smoke( 'fallback retries are spread across the window', str_contains( $ai_src, 'wp_rand( $backoff_seconds, AIConcurrencyBackpressure::fallbackDelaySeconds(' ) );
 assert_ai_backpressure_smoke( 'deferred log includes the waiting count', str_contains( $ai_src, "'waiting_steps'" ) );
 assert_ai_backpressure_smoke( 'AI step backoff cap defaults to 120 seconds', str_contains( $ai_src, 'AI_CONCURRENCY_MAX_DEFER_DELAY = 120' ) );
 assert_ai_backpressure_smoke( 'AI step wakes the longest-waiting step on lease release', strpos( $ai_src, '$ai_concurrency_lease->release();' ) < strpos( $ai_src, 'AIConcurrencyBackpressure::wakeEarliestDeferred();' ) );
