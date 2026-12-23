@@ -231,7 +231,7 @@ class PipelineAIConcurrencyLimiter {
 		$limit = max( 1, $limit );
 		for ( $slot = 1; $slot <= $limit; ++$slot ) {
 			$payload = OptionLeaseStore::stored( OptionLeaseStore::slotOptionName( self::OPTION_PREFIX, $scope, $slot ) );
-			if ( is_array( $payload ) && ! empty( $payload ) ) {
+			if ( ! empty( $payload ) ) {
 				++$held;
 			}
 		}
