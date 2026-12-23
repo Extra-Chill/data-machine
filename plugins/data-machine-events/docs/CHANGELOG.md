@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.115.6] - 2026-12-23
+
+### Changed
+- let other plugins add term checks to the daily lineup check
+
 ## [0.115.5] - 2026-12-23
 
 ### Changed
