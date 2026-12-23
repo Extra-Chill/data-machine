@@ -19,9 +19,10 @@ use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\FilesRepository\StorageWritabilityPreflight;
 use DataMachine\Core\Jobs\SchedulerEvidence;
 use DataMachine\Engine\AI\AIConcurrencyBackpressure;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
 use DataMachine\Engine\AI\PipelineAIConcurrencyLimiter;
 use WP_CLI;
+
+use function AgentsAPI\AI\Approvals\agents_get_pending_action_store;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -726,7 +727,7 @@ class WorkerCommand extends BaseCommand {
 	 */
 	private static function statusSnapshot( string $lane = '' ): array {
 		$lane                 = self::normalizeLane( $lane );
-		$pending_summary      = PendingActionStore::summary( array( 'status' => 'pending' ) );
+		$pending_summary      = self::pendingActionSummary();
 		$dispatch             = WorkerDispatchHealth::snapshot( $lane );
 		$drain_status         = $dispatch['drain_status'];
 		$lock                 = $dispatch['lock'];
@@ -750,8 +751,8 @@ class WorkerCommand extends BaseCommand {
 		}
 
 		return array(
-			'pending_actions'       => (int) ( $pending_summary['total'] ?? 0 ),
-			'pending_kinds'         => implode( ',', array_keys( (array) ( $pending_summary['by_kind'] ?? array() ) ) ),
+			'pending_actions'       => (int) $pending_summary['total'],
+			'pending_kinds'         => implode( ',', array_keys( $pending_summary['by_kind'] ) ),
 			'due_actions'           => (int) ( $drain_status['due_pending'] ?? 0 ),
 			'total_pending_actions' => (int) ( $drain_status['total_pending'] ?? 0 ),
 			'action_hooks'          => (string) ( $drain_status['hooks'] ?? '' ),
@@ -951,7 +952,14 @@ class WorkerCommand extends BaseCommand {
 	 * Count pending approval actions.
 	 */
 	private static function pendingActionCount(): int {
-		$summary = PendingActionStore::summary( array( 'status' => 'pending' ) );
-		return (int) ( $summary['total'] ?? 0 );
+		return (int) self::pendingActionSummary()['total'];
+	}
+
+	/** @return array{total:int,by_kind:array<string,int>} */
+	private static function pendingActionSummary(): array {
+		return ( agents_get_pending_action_store()?->summary( array( 'status' => 'pending' ) ) ?? array() ) + array(
+			'total'   => 0,
+			'by_kind' => array(),
+		);
 	}
 }

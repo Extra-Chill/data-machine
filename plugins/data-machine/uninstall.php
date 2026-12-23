@@ -77,7 +77,7 @@ function datamachine_uninstall_site() {
 		// installs that never ran the upgrade that drops them.
 		$datamachine_tables_to_drop = array(
 			$wpdb->prefix . 'datamachine_chat_sessions',
-			\DataMachine\Engine\AI\Actions\PendingActionStore::get_table_name(),
+			$wpdb->prefix . 'datamachine_pending_actions',
 			$wpdb->prefix . \DataMachine\Core\Database\RunMetadata\RunMetadata::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\BundleArtifacts\InstalledBundleArtifacts::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations::TABLE_NAME,
@@ -120,6 +120,7 @@ function datamachine_uninstall_site() {
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesConflictDedupeMigration::STATE_OPTION );
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesBackendDrainMigration::STATE_OPTION );
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesGroupWritableMigration::STATE_OPTION );
+	delete_option( \DataMachine\Core\Database\Migrations\LegacyPendingActionsMigration::STATE_OPTION );
 	delete_option( \DataMachine\Core\Database\Migrations\MigrationRunner::COMPLETED_OPTION );
 	delete_option( \DataMachine\Core\Database\Migrations\MigrationRunner::LEASE_OPTION );
 	// Markers written by the 0.229.x request-time migration.

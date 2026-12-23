@@ -8,16 +8,21 @@
 namespace DataMachine\Engine\AI\Actions;
 
 use AgentsAPI\AI\Approvals\WP_Agent_Approval_Decision;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Status;
+use AgentsAPI\AI\Approvals\WP_Agent_Table_Pending_Action_Store;
 use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
 use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Auth\UserSessionAgentContext;
+use DataMachine\Core\Database\Migrations\LegacyPendingActionsMigration;
 
 use function AgentsAPI\AI\Approvals\agents_pending_action_execution_principal;
 use function AgentsAPI\AI\Approvals\agents_pending_action_model_caller;
 use function AgentsAPI\AI\Approvals\agents_pending_action_model_self_resolution_error;
+use function AgentsAPI\AI\Approvals\agents_resolve_pending_action;
 use function AgentsAPI\AI\Approvals\agents_resolve_pending_action_permission;
+use function AgentsAPI\AI\Approvals\agents_get_pending_action_store;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -36,6 +41,13 @@ final class SignPendingActionResolutionAbility {
 
 	/** @var bool */
 	private static bool $registered = false;
+
+	/**
+	 * Verified claims of the link being used right now, or null.
+	 *
+	 * @var array{action_id:string,decision:string,nonce:string}|null
+	 */
+	private static ?array $resolving = null;
 
 	public function __construct() {
 		if ( self::$registered ) {
@@ -145,6 +157,20 @@ final class SignPendingActionResolutionAbility {
 	}
 
 	/**
+	 * Whether a verified link for this action, and decision, is being used right now.
+	 *
+	 * @param string                          $action_id Pending action ID.
+	 * @param WP_Agent_Approval_Decision|null $decision  Decision, or null for either.
+	 * @param WP_Agent_Resolution_Actor|null  $actor     Actor that has to be the link's bearer, or null to skip that check.
+	 */
+	public static function is_resolving( string $action_id, ?WP_Agent_Approval_Decision $decision = null, ?WP_Agent_Resolution_Actor $actor = null ): bool {
+		return null !== self::$resolving
+			&& self::$resolving['action_id'] === $action_id
+			&& ( null === $decision || self::$resolving['decision'] === $decision->value() )
+			&& ( null === $actor || ( self::AUTH_SOURCE === $actor->auth_source && self::$resolving['nonce'] === $actor->actor_key ) );
+	}
+
+	/**
 	 * Ability permission: a model-driven call needs the same opt-in as resolving.
 	 *
 	 * @param mixed $input Ability input.
@@ -165,10 +191,10 @@ final class SignPendingActionResolutionAbility {
 	 */
 	public static function execute_for_caller( array $input ): array {
 		$action_id = isset( $input['action_id'] ) ? sanitize_text_field( (string) $input['action_id'] ) : '';
-		$action    = '' === $action_id ? null : PendingActionStore::get( $action_id );
+		$record    = self::record( $action_id );
 
 		// Missing IDs and actions are reported by execute().
-		if ( null !== $action && ! self::caller_can_resolve( $action_id, $action ) ) {
+		if ( null !== $record && ! self::caller_can_resolve( $record ) ) {
 			return array(
 				'success'   => false,
 				'error'     => 'You do not have permission to sign a resolution for this pending action.',
@@ -182,10 +208,10 @@ final class SignPendingActionResolutionAbility {
 	/**
 	 * Whether the current caller holds the authority a signed URL would carry.
 	 *
-	 * @param string $action_id Pending action ID.
-	 * @param array  $action    Stored pending action payload.
+	 * @param array{action:WP_Agent_Pending_Action,user_id:int,ability_name:string} $record Stored action.
 	 */
-	private static function caller_can_resolve( string $action_id, array $action ): bool {
+	private static function caller_can_resolve( array $record ): bool {
+		$action_id = $record['action']->get_action_id();
 		if ( null !== agents_pending_action_model_self_resolution_error( $action_id, array( 'action_id' => $action_id ) ) ) {
 			return false;
 		}
@@ -203,7 +229,38 @@ final class SignPendingActionResolutionAbility {
 			$principal = WP_Agent_Execution_Principal::user_session( $user_id, WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID );
 		}
 
-		return ResolvePendingActionAbility::actor_can_resolve( $action, WP_Agent_Resolution_Actor::from_principal( $principal ) );
+		$actor = WP_Agent_Resolution_Actor::from_principal( $principal );
+		return \WP_Agent_Capability_Scope::run(
+			$principal->capability_ceiling,
+			static fn(): bool => PendingActionDecisionPolicy::may_decide( $record, WP_Agent_Approval_Decision::accepted(), $actor )
+				&& PendingActionDecisionPolicy::may_decide( $record, WP_Agent_Approval_Decision::rejected(), $actor )
+		);
+	}
+
+	/**
+	 * Whether the running user and agent are the ones the action was staged for, or a manager is asking.
+	 */
+	private static function staged_for_caller( WP_Agent_Pending_Action $action ): bool {
+		$user  = PendingActionHelper::user_principal( PermissionHelper::acting_user_id() );
+		$agent = PendingActionHelper::agent_principal( (int) PermissionHelper::get_acting_agent_id() );
+
+		return PermissionHelper::can_manage()
+			|| ( ( null === $user || $action->get_creator() === $user ) && ( null === $agent || $action->get_agent() === $agent ) );
+	}
+
+	/**
+	 * Load an action in any state, including one still waiting to be migrated.
+	 *
+	 * @return array{action:WP_Agent_Pending_Action,user_id:int,ability_name:string}|null
+	 */
+	private static function record( string $action_id ): ?array {
+		if ( '' === $action_id ) {
+			return null;
+		}
+
+		LegacyPendingActionsMigration::import_one( $action_id );
+		$store = agents_get_pending_action_store();
+		return $store instanceof WP_Agent_Table_Pending_Action_Store ? $store->find( $action_id ) : null;
 	}
 
 	/**
@@ -220,20 +277,8 @@ final class SignPendingActionResolutionAbility {
 			);
 		}
 
-		$action = PendingActionStore::get( $action_id );
-		if ( null === $action ) {
-			return array(
-				'success'   => false,
-				'error'     => 'Pending action not found or already resolved.',
-				'action_id' => $action_id,
-			);
-		}
-
-		// A signed URL carries the resolution authority on its own, so only a
-		// caller already allowed to resolve this action may mint one. Managers
-		// keep operator-wide reach, matching the resolve surface.
-		$scope_input = PermissionHelper::can_manage() ? array( 'operator_wide' => true ) : array();
-		if ( ! PendingActionScope::can_access_payload( $action, $scope_input ) ) {
+		$record = self::record( $action_id );
+		if ( null === $record || WP_Agent_Pending_Action_Status::PENDING !== $record['action']->get_status() || ! self::staged_for_caller( $record['action'] ) ) {
 			return array(
 				'success'   => false,
 				'error'     => 'Pending action not found or already resolved.',
@@ -304,7 +349,7 @@ final class SignPendingActionResolutionAbility {
 		}
 
 		$action_id = sanitize_text_field( (string) ( $payload['action_id'] ?? '' ) );
-		$existing  = PendingActionStore::inspect( $action_id );
+		$existing  = self::record( $action_id )['action'] ?? null;
 		if ( null === $existing ) {
 			return array(
 				'success'     => false,
@@ -314,14 +359,14 @@ final class SignPendingActionResolutionAbility {
 			);
 		}
 
-		$status = (string) ( $existing['status'] ?? WP_Agent_Pending_Action_Status::PENDING );
+		$status = $existing->get_status();
 		if ( WP_Agent_Pending_Action_Status::PENDING !== $status ) {
 			return array(
 				'success'          => in_array( $status, array( WP_Agent_Approval_Decision::ACCEPTED, WP_Agent_Approval_Decision::REJECTED ), true ),
 				'already_resolved' => true,
 				'decision'         => $status,
 				'action_id'        => $action_id,
-				'kind'             => (string) ( $existing['kind'] ?? '' ),
+				'kind'             => $existing->get_kind(),
 				'status_code'      => 200,
 			);
 		}
@@ -331,9 +376,9 @@ final class SignPendingActionResolutionAbility {
 			'requires_confirmation' => true,
 			'decision'              => (string) $payload['decision'],
 			'action_id'             => $action_id,
-			'kind'                  => (string) ( $existing['kind'] ?? '' ),
-			'summary'               => (string) ( $existing['summary'] ?? '' ),
-			'preview'               => $existing['preview_data'] ?? ( $existing['preview'] ?? array() ),
+			'kind'                  => $existing->get_kind(),
+			'summary'               => $existing->get_summary(),
+			'preview'               => $existing->get_preview(),
 			'confirm'               => array(
 				'method'              => 'POST',
 				self::TOKEN_QUERY_ARG => $token,
@@ -371,7 +416,7 @@ final class SignPendingActionResolutionAbility {
 		$action_id = sanitize_text_field( (string) ( $payload['action_id'] ?? '' ) );
 		$decision  = sanitize_text_field( (string) ( $payload['decision'] ?? '' ) );
 
-		$existing = PendingActionStore::inspect( $action_id );
+		$existing = self::record( $action_id )['action'] ?? null;
 		if ( null === $existing ) {
 			return array(
 				'success'     => false,
@@ -381,7 +426,7 @@ final class SignPendingActionResolutionAbility {
 			);
 		}
 
-		$status = (string) ( $existing['status'] ?? WP_Agent_Pending_Action_Status::PENDING );
+		$status = $existing->get_status();
 		if ( WP_Agent_Pending_Action_Status::PENDING !== $status ) {
 			if ( in_array( $status, array( WP_Agent_Approval_Decision::ACCEPTED, WP_Agent_Approval_Decision::REJECTED ), true ) ) {
 				return array(
@@ -389,7 +434,7 @@ final class SignPendingActionResolutionAbility {
 					'already_resolved' => true,
 					'decision'         => $status,
 					'action_id'        => $action_id,
-					'kind'             => (string) ( $existing['kind'] ?? '' ),
+					'kind'             => $existing->get_kind(),
 					'status_code'      => 200,
 				);
 			}
@@ -406,6 +451,11 @@ final class SignPendingActionResolutionAbility {
 		// The verified link authenticates its bearer, not a WordPress user.
 		$allow_auth_source = static fn( array $sources ): array => array_merge( $sources, array( self::AUTH_SOURCE ) );
 		add_filter( 'wp_agent_known_auth_sources', $allow_auth_source );
+		self::$resolving   = array(
+			'action_id' => $action_id,
+			'decision'  => $decision,
+			'nonce'     => $payload['nonce'],
+		);
 		try {
 			$principal = new WP_Agent_Execution_Principal(
 				0,
@@ -416,9 +466,10 @@ final class SignPendingActionResolutionAbility {
 				actor_key: $payload['nonce']
 			);
 
+			// The link is the permission, so this skips the ability's permission check for signed-in people.
 			$result = UserSessionAgentContext::with_principal(
 				$principal,
-				static fn() => ResolvePendingActionAbility::execute(
+				static fn() => agents_resolve_pending_action(
 					array(
 						'action_id' => $action_id,
 						'decision'  => $decision,
@@ -426,14 +477,26 @@ final class SignPendingActionResolutionAbility {
 				)
 			);
 		} finally {
+			self::$resolving = null;
 			remove_filter( 'wp_agent_known_auth_sources', $allow_auth_source );
 		}
-		if ( is_wp_error( $result ) ) {
-			return ResolvePendingActionAbility::error_result( $result );
-		}
-		$result['status_code'] = ! empty( $result['success'] ) ? 200 : 400;
 
-		return $result;
+		$resolution = array(
+			'success'     => ! is_wp_error( $result ),
+			'decision'    => $decision,
+			'action_id'   => $action_id,
+			'kind'        => $existing->get_kind(),
+			'status_code' => 200,
+		);
+		if ( ! is_wp_error( $result ) ) {
+			return $resolution + array( 'result' => $result['result'] );
+		}
+
+		$data                      = $result->get_error_data();
+		$resolution['error']       = $result->get_error_message();
+		$resolution['code']        = (string) $result->get_error_code();
+		$resolution['status_code'] = is_array( $data ) ? (int) ( $data['status'] ?? 400 ) : 400;
+		return $resolution;
 	}
 
 	/**

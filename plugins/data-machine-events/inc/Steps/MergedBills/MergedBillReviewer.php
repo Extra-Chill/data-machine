@@ -22,7 +22,7 @@
 
 namespace DataMachineEvents\Steps\MergedBills;
 
-use DataMachine\Engine\AI\Actions\PendingActionStore;
+use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use DataMachineEvents\Abilities\MergedBillDecideAbilities;
 use DataMachineEvents\Abilities\MergedBillDetectAbilities;
 use DataMachineEvents\Steps\Review\AgentReviewJob;
@@ -285,35 +285,22 @@ PROMPT;
 	 * @return array<string, array{pair_id: string, pair_key: string, post_a_id: int, post_b_id: int, start_datetime: string, created_at: string}>
 	 */
 	private static function pendingPairs(): array {
-		$pairs  = array();
-		$offset = 0;
-		do {
-			$rows = PendingActionStore::list(
-				array(
-					'kind'   => MergedBillDetectAbilities::PENDING_ACTION_KIND,
-					'status' => 'pending',
-					'limit'  => 200,
-					'offset' => $offset,
-				)
-			);
-			foreach ( $rows as $row ) {
-				$apply    = is_array( $row['apply_input'] ?? null ) ? $row['apply_input'] : array();
-				$pair_key = (string) ( $apply['pair_key'] ?? '' );
-				if ( '' === $pair_key ) {
-					continue;
-				}
-				$pairs[ $pair_key ] = array(
-					'pair_id'        => $row['action_id'],
-					'pair_key'       => $pair_key,
-					'post_a_id'      => (int) ( $apply['post_a_id'] ?? 0 ),
-					'post_b_id'      => (int) ( $apply['post_b_id'] ?? 0 ),
-					'start_datetime' => (string) ( $row['preview_data']['start_datetime'] ?? '' ),
-					'created_at'     => (string) $row['created_at_iso'],
-				);
+		$pairs = array();
+		foreach ( MergedBillDetectAbilities::storedActions( 'pending' ) as $action ) {
+			$apply    = (array) $action->get_apply_input();
+			$pair_key = (string) ( $apply['pair_key'] ?? '' );
+			if ( '' === $pair_key ) {
+				continue;
 			}
-			$full_page = 200 === count( $rows );
-			$offset   += 200;
-		} while ( $full_page );
+			$pairs[ $pair_key ] = array(
+				'pair_id'        => $action->get_action_id(),
+				'pair_key'       => $pair_key,
+				'post_a_id'      => (int) ( $apply['post_a_id'] ?? 0 ),
+				'post_b_id'      => (int) ( $apply['post_b_id'] ?? 0 ),
+				'start_datetime' => (string) ( ( (array) $action->get_preview() )['start_datetime'] ?? '' ),
+				'created_at'     => $action->get_created_at(),
+			);
+		}
 
 		return $pairs;
 	}
@@ -359,8 +346,7 @@ PROMPT;
 
 	/** Totals key for one review. */
 	private static function outcome( string $pair_id, int $job_id ): string {
-		$row      = PendingActionStore::inspect( $pair_id );
-		$metadata = is_array( $row['resolution_metadata'] ?? null ) ? $row['resolution_metadata'] : array();
+		$metadata = PendingActionHelper::store()?->get( $pair_id, true )?->get_resolution_metadata() ?? array();
 
 		switch ( $metadata['verdict'] ?? '' ) {
 			case MergedBillDecideAbilities::VERDICT_MERGE:

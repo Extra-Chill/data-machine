@@ -26,8 +26,11 @@
 
 namespace DataMachineEvents\Abilities;
 
+use AgentsAPI\AI\Approvals\WP_Agent_Approval_Decision;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
+use DataMachine\Core\Database\Migrations\LegacyPendingActionsMigration;
 use DataMachine\Core\EngineData;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
+use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use DataMachineEvents\Core\EventOwnership;
 
 defined( 'ABSPATH' ) || exit;
@@ -61,7 +64,7 @@ class MergedBillDecideAbilities {
 				'data-machine-events/merged-bill-inspect',
 				array(
 					'label'               => __( 'Inspect a merged-bill candidate pair', 'data-machine-events' ),
-					'description'         => __( 'Return both posts\' titles, body text, performer, price, source URL, and start/end datetimes for an agent to reason about a merged-bill candidate pair queued in datamachine_pending_actions.', 'data-machine-events' ),
+					'description'         => __( 'Return both posts\' titles, body text, performer, price, source URL, and start/end datetimes for an agent to reason about a merged-bill candidate pair queued as a pending action.', 'data-machine-events' ),
 					'category'            => 'datamachine-events-events',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -145,11 +148,11 @@ class MergedBillDecideAbilities {
 		$post_a   = $this->describePost( $post_a_id, $detector );
 		$post_b   = $this->describePost( $post_b_id, $detector );
 
-		$preview = is_array( $action['preview_data'] ?? null ) ? $action['preview_data'] : array();
+		$preview = (array) $action->get_preview();
 
 		return array(
 			'pair_id'        => $pair_id,
-			'pair_key'       => $action['apply_input']['pair_key'] ?? null,
+			'pair_key'       => ( (array) $action->get_apply_input() )['pair_key'] ?? null,
 			'venue_term_id'  => (int) ( $preview['venue_term_id'] ?? 0 ),
 			'start_datetime' => (string) ( $preview['start_datetime'] ?? '' ),
 			'score'          => (int) ( $preview['score'] ?? 0 ),
@@ -215,13 +218,12 @@ class MergedBillDecideAbilities {
 			$metadata['fingerprint'] = ( new MergedBillDetectAbilities() )->pairFingerprint( $post_a_id, $post_b_id );
 		}
 
-		$recorded = PendingActionStore::record_resolution(
+		$recorded = self::record(
 			$pair_id,
-			'rejected',
+			WP_Agent_Approval_Decision::rejected(),
+			$metadata,
 			null,
-			self::VERDICT_DISTINCT === $verdict ? 'Verdict: distinct shows at same venue/time.' : 'Verdict: uncertain. No event was changed.',
-			self::RESOLVER,
-			$metadata
+			self::VERDICT_DISTINCT === $verdict ? 'Verdict: distinct shows at same venue/time.' : 'Verdict: uncertain. No event was changed.'
 		);
 
 		return $recorded ? $result : new \WP_Error( 'record_failed', 'The verdict could not be stored.', array( 'status' => 500 ) );
@@ -292,7 +294,7 @@ class MergedBillDecideAbilities {
 		$metadata['winner_id'] = $winner;
 		$metadata['loser_id']  = $loser;
 		$metadata['evidence']  = $evidence;
-		PendingActionStore::record_resolution( $pair_id, 'accepted', $merge_result, null, self::RESOLVER, $metadata );
+		self::record( $pair_id, WP_Agent_Approval_Decision::accepted(), $metadata, $merge_result );
 
 		$result['winner_post_id']    = $winner;
 		$result['loser_post_id']     = $loser;
@@ -306,24 +308,37 @@ class MergedBillDecideAbilities {
 	/**
 	 * Close a pair that no longer has two published posts.
 	 *
-	 * Expired rows carry no decision, so a restored post can be queued again.
+	 * The row is rejected with the verdict `stale`, which decides nothing about
+	 * the pair, so a restored post can be queued again.
 	 */
 	public static function closeStale( string $pair_id ): void {
-		PendingActionStore::record_resolution(
+		self::record(
 			$pair_id,
-			'expired',
+			WP_Agent_Approval_Decision::rejected(),
+			array( 'verdict' => self::OUTCOME_STALE ),
 			null,
-			'Closed: a post in the pair is no longer published.',
-			self::RESOLVER,
-			array( 'verdict' => self::OUTCOME_STALE )
+			'Closed: a post in the pair is no longer published.'
 		);
+	}
+
+	/**
+	 * Store the outcome of a pair that is still pending.
+	 *
+	 * @param string                     $pair_id  Pending action ID.
+	 * @param WP_Agent_Approval_Decision $decision Decision.
+	 * @param array                      $metadata Verdict and what it rests on.
+	 * @param mixed                      $result   Merge result.
+	 * @param string|null                $note     Why nothing was merged.
+	 */
+	private static function record( string $pair_id, WP_Agent_Approval_Decision $decision, array $metadata, $result = null, ?string $note = null ): bool {
+		return true === PendingActionHelper::store()?->record_resolution( $pair_id, $decision, self::RESOLVER, $result, $note, $metadata );
 	}
 
 	/**
 	 * Resolve the pair a call may act on.
 	 *
 	 * @param array $input Ability input with pair_id or job_id.
-	 * @return array{pair_id: string, action: array, post_a_id: int, post_b_id: int}|\WP_Error
+	 * @return array{pair_id: string, action: WP_Agent_Pending_Action, post_a_id: int, post_b_id: int}|\WP_Error
 	 */
 	private function loadPair( array $input ): array|\WP_Error {
 		$pair_id = trim( (string) ( $input['pair_id'] ?? '' ) );
@@ -341,12 +356,13 @@ class MergedBillDecideAbilities {
 			return new \WP_Error( 'invalid_input', 'pair_id is required.', array( 'status' => 400 ) );
 		}
 
-		$action = PendingActionStore::get( $pair_id );
-		if ( null === $action || MergedBillDetectAbilities::PENDING_ACTION_KIND !== ( $action['kind'] ?? '' ) ) {
+		LegacyPendingActionsMigration::import_one( $pair_id );
+		$action = PendingActionHelper::store()?->get( $pair_id );
+		if ( null === $action || MergedBillDetectAbilities::PENDING_ACTION_KIND !== $action->get_kind() ) {
 			return new \WP_Error( 'not_found', 'Pending action not found or already resolved.', array( 'status' => 404 ) );
 		}
 
-		$apply     = is_array( $action['apply_input'] ?? null ) ? $action['apply_input'] : array();
+		$apply     = (array) $action->get_apply_input();
 		$post_a_id = (int) ( $apply['post_a_id'] ?? 0 );
 		$post_b_id = (int) ( $apply['post_b_id'] ?? 0 );
 		if ( $post_a_id <= 0 || $post_b_id <= 0 ) {

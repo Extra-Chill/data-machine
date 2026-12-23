@@ -23,9 +23,8 @@ use DataMachine\Core\Identity\AgentIdentityStoreAdapter;
 use DataMachine\Core\OAuth\HttpBasicAuthProvider;
 use DataMachine\Core\PluginSettings;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
-use DataMachine\Engine\AI\Actions\PendingActionScope;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
-use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
+use DataMachine\Engine\AI\Actions\PendingActionDecisionPolicy;
+use DataMachine\Engine\AI\Actions\PendingActionOrigin;
 use DataMachine\Engine\AI\AgentModeRegistry;
 use DataMachine\Engine\AI\IterationBudgetRegistry;
 use DataMachine\Engine\AI\WpAiClientCache;
@@ -64,10 +63,9 @@ final class HostIntegrationServiceProvider {
 		add_filter( 'agents_api_identity_links', array( ChatIdentityLinks::class, 'append_agents_api_identity_links' ), 10, 2 );
 		add_filter( 'agents_api_principal_agent_slug', array( self::class, 'principal_agent_slug' ) );
 
-		add_filter( 'wp_agent_pending_action_store', array( self::class, 'pending_action_store' ) );
-		add_filter( 'wp_agent_pending_action_resolver', array( self::class, 'pending_action_resolver' ) );
 		add_filter( 'agents_pending_action_permission', array( self::class, 'pending_action_permission' ) );
-		add_filter( 'wp_register_ability_args', array( PendingActionScope::class, 'scope_canonical_ability' ), 10, 2 );
+		PendingActionDecisionPolicy::register();
+		PendingActionOrigin::register();
 		add_filter( 'datamachine/image_generation/templates', array( self::class, 'register_image_templates' ) ); // phpcs:ignore WordPress.NamingConventions.ValidHookName
 
 		IterationBudgetRegistry::register(
@@ -145,19 +143,9 @@ final class HostIntegrationServiceProvider {
 		return $fields;
 	}
 
-	/** Return the Agents API pending-action store adapter. */
-	public static function pending_action_store() {
-		return PendingActionStore::adapter();
-	}
-
-	/** Return the Agents API pending-action resolver adapter. */
-	public static function pending_action_resolver() {
-		return ResolvePendingActionAbility::adapter();
-	}
-
-	/** Check pending-action permission. */
-	public static function pending_action_permission(): bool {
-		return \DataMachine\Abilities\PermissionHelper::can( 'use_tools' ) || \DataMachine\Abilities\PermissionHelper::can_manage();
+	/** Let Data Machine users and agents reach the approval abilities. Each action is then checked against the caller. */
+	public static function pending_action_permission( mixed $allowed ): bool {
+		return true === $allowed || \DataMachine\Abilities\PermissionHelper::can( 'use_tools' ) || \DataMachine\Abilities\PermissionHelper::can_manage();
 	}
 
 	/** @param array<string, class-string> $templates Image template classes. */

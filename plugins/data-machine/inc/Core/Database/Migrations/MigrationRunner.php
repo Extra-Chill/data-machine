@@ -77,6 +77,7 @@ class MigrationRunner {
 			new PrivateFilesGroupWritableMigration(),
 			new DispatchMessageConnectorMigration(),
 			new ImportedAgentOwnerAccessMigration(),
+			new LegacyPendingActionsMigration(),
 		);
 
 		/**

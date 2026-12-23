@@ -25,8 +25,9 @@ namespace DataMachine\Abilities\Publish;
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Abilities\Email\EmailMailboxPermission;
 use DataMachine\Abilities\PermissionHelper;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
+use DataMachine\Engine\AI\Actions\PendingActionHandler;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
-use DataMachine\Engine\AI\Actions\PendingActionAuthorizationReceipt;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -43,7 +44,7 @@ class SendEmailAbility {
 	public function __construct() {
 		if ( null === self::$instance ) {
 			self::$instance = $this;
-			add_filter( 'datamachine_pending_action_handlers', array( self::class, 'pendingActionHandlers' ) );
+			add_filter( 'wp_agent_pending_action_handlers', array( self::class, 'pendingActionHandlers' ) );
 		}
 
 		self::ensure_registered();
@@ -621,27 +622,20 @@ class SendEmailAbility {
 		return new \WP_Error( 'email_send_failed', $error_msg, array( 'status' => 400 ) );
 	}
 
-	/** Register the principal-only email approval handler. */
+	/** Register the email approval handler. Only the person the email is sent for may decide. */
 	public static function pendingActionHandlers( array $handlers ): array {
-		$handlers[ self::PENDING_KIND ] = array(
-			'apply'       => array( self::class, 'applyPendingAction' ),
-			'can_resolve' => static function ( array $payload, string $decision, int $user_id ): bool {
-				return 0 < $user_id && ( $payload['apply_input']['on_behalf_of'] ?? null ) === $user_id;
-			},
+		$handlers[ self::PENDING_KIND ] = new PendingActionHandler(
+			array( self::class, 'applyApproved' ),
+			static function ( WP_Agent_Pending_Action $action ): bool {
+				$input = $action->get_apply_input();
+				return get_current_user_id() > 0 && is_array( $input ) && ( $input['on_behalf_of'] ?? null ) === get_current_user_id();
+			}
 		);
 		return $handlers;
 	}
 
-	/** Replay an approved send once, without staging it again. */
-	public static function applyPendingAction( array $input, array $payload, array $receipt ): array|\WP_Error {
-		$authorized = PendingActionAuthorizationReceipt::consume(
-			$receipt, self::PENDING_KIND, self::PENDING_KIND, $input, $input,
-			(string) ( $payload['agent'] ?? $payload['creator'] ?? '' ),
-			is_array( $payload['workspace'] ?? null ) ? $payload['workspace'] : array()
-		);
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
-		}
+	/** Send an approved email without staging it again. Only the pending-action handler calls this. */
+	public static function applyApproved( array $input ): array|\WP_Error {
 		// Approval does not carry queue-worker credentials into a different principal.
 		unset( $input['on_behalf_of'], $input['_mailbox_grant'] );
 		return ( new self() )->execute( $input );
