@@ -541,6 +541,18 @@ class EventUpsertAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( array(), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
 	}
 
+	public function test_festival_input_assigns_the_festival(): void {
+		if ( ! taxonomy_exists( 'festival' ) ) {
+			register_taxonomy( 'festival', 'data_machine_events' );
+		}
+		$input                      = $this->validInput();
+		$input['event']['festival'] = 'Example Festival';
+		$result                     = $this->ability->executeUpsertEvent( $input );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( array( 'Example Festival' ), wp_get_object_terms( $result['event_id'], 'festival', array( 'fields' => 'names' ) ) );
+	}
+
 	public function test_unknown_promoter_rejects_upsert_before_persistence(): void {
 		$input                       = $this->validInput();
 		$input['event']['promoters'] = array( PHP_INT_MAX );

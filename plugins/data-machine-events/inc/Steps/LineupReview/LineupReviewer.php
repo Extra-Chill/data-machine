@@ -23,6 +23,7 @@ use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\FestivalLineupRepair;
 use DataMachineEvents\Steps\Review\AgentReviewJob;
 
@@ -284,6 +285,9 @@ class LineupReviewer {
 	/**
 	 * Hash of the facts a verdict rests on.
 	 *
+	 * Stored verdicts hold only while this stays byte-identical, so keep the
+	 * order of the facts: venue, multi-valued taxonomies, performers.
+	 *
 	 * @param int   $event_id   Event post ID.
 	 * @param int[] $artist_ids Artists under review.
 	 */
@@ -296,7 +300,7 @@ class LineupReviewer {
 			(string) ( $dates['start_datetime'] ?? '' ),
 			(string) ( $dates['end_datetime'] ?? '' ),
 		);
-		foreach ( array_filter( array( 'venue', 'festival', EventPerformers::taxonomy() ), 'taxonomy_exists' ) as $taxonomy ) {
+		foreach ( array_filter( array_merge( array( 'venue' ), EventTermContributions::multiValuedTermTaxonomies(), array( EventPerformers::taxonomy() ) ), 'taxonomy_exists' ) as $taxonomy ) {
 			$ids = wp_get_post_terms( $event_id, $taxonomy, array( 'fields' => 'ids' ) );
 			$ids = is_wp_error( $ids ) ? array() : array_map( 'intval', $ids );
 			sort( $ids );

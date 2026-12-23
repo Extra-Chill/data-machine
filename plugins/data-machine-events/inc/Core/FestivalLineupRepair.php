@@ -38,6 +38,9 @@ class FestivalLineupRepair {
 	public const ACTION_UNCLEAR = 'unclear';
 	public const ACTION_SKIP    = 'skip';
 
+	/** Skip reason of an event whose term checks could not be read. */
+	public const SKIP_CHECK_FAILED = 'check_failed';
+
 	/**
 	 * Unrelated events that must carry an artist unnamed before it is a shared stray.
 	 *
@@ -69,7 +72,10 @@ class FestivalLineupRepair {
 	/** @var array<int, int[]> Events of the same flow, venue, and date per event. */
 	private array $siblings = array();
 
-	public function __construct() {
+	/**
+	 * @param EventTermChecks|null $checks Term checks that may protect a lineup; defaults to the registered ones.
+	 */
+	public function __construct( private ?EventTermChecks $checks = null ) {
 		$this->assigner = new EventTaxonomyAssigner();
 	}
 
@@ -252,9 +258,36 @@ class FestivalLineupRepair {
 	/**
 	 * Why an event must not be touched, or ''.
 	 *
+	 * For a lineup merged on purpose this is the taxonomy whose check says so.
+	 *
 	 * @param int $event_id Event post ID.
 	 */
 	public function skip_reason( int $event_id ): string {
+		$reason = $this->fixed_skip_reason( $event_id );
+		if ( '' !== $reason ) {
+			return $reason;
+		}
+		$protecting = $this->protecting_taxonomies( $event_id );
+		return null === $protecting ? self::SKIP_CHECK_FAILED : ( $protecting[0] ?? '' );
+	}
+
+	/**
+	 * Taxonomies whose check says the lineup is merged on purpose.
+	 *
+	 * @param int $event_id Event post ID.
+	 * @return string[]|null Null when a check failed.
+	 */
+	public function protecting_taxonomies( int $event_id ): ?array {
+		$this->checks = $this->checks ?? EventTermChecks::registered();
+		return $this->checks->protecting( $event_id );
+	}
+
+	/**
+	 * Why an event must not be touched whatever its terms say, or ''.
+	 *
+	 * @param int $event_id Event post ID.
+	 */
+	public function fixed_skip_reason( int $event_id ): string {
 		$post = get_post( $event_id );
 		if ( ! $post || Event_Post_Type::POST_TYPE !== $post->post_type || 'trash' === $post->post_status ) {
 			return 'not_an_event';
@@ -265,35 +298,7 @@ class FestivalLineupRepair {
 		if ( EventOwnership::isHumanOwned( $event_id ) ) {
 			return 'human_owned';
 		}
-		return $this->has_festival( $post ) ? 'festival' : '';
-	}
-
-	/**
-	 * Whether the event may be a real festival, whose lineup is merged on purpose.
-	 *
-	 * Only a term the festival-term repair would remove by itself is known to
-	 * be false. Any other festival term, or a festival title, counts as real.
-	 *
-	 * @param \WP_Post $post Event.
-	 */
-	private function has_festival( \WP_Post $post ): bool {
-		if ( preg_match( '/(?<!\p{L})\p{L}*fest(?:ival)?(?!\p{L})/iu', $post->post_title ) ) {
-			return true;
-		}
-		if ( ! taxonomy_exists( 'festival' ) ) {
-			return false;
-		}
-		$festivals = $this->term_ids( $post->ID, 'festival' );
-		if ( ! $festivals ) {
-			return false;
-		}
-		$derived = array();
-		foreach ( FestivalTermRepair::find( 0, array( $post->ID ) ) as $row ) {
-			if ( $row['removable'] ) {
-				$derived[] = $row['festival_id'];
-			}
-		}
-		return array() !== array_diff( $festivals, $derived );
+		return '';
 	}
 
 	/**

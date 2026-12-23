@@ -80,6 +80,31 @@ class EventLineupGrowthTest extends EventUpsertTestCase {
 		$this->assertArrayHasKey( 'job_id', $entries[0] );
 	}
 
+	public function test_added_terms_of_any_multi_valued_taxonomy_mark_the_event_changed(): void {
+		register_taxonomy( 'example_series', 'data_machine_events' );
+		$config = array( 'explicit_terms' => array( 'example_series' => array( 'Example Nights' ) ) );
+		$id     = $this->import( array( 'Cedar Foxes' ), 'source-a' )['data']['post_id'];
+		$event  = array(
+			'title'     => 'Cedar Foxes Live',
+			'startDate' => self::future_year() . '-06-12',
+			'startTime' => '20:00',
+			'venue'     => 'Growth Test Hall',
+			'performer' => 'Cedar Foxes',
+			'source'    => 'source-a',
+			'source_id' => 'show-1',
+			'event_id'  => $id,
+		);
+		$this->invoke_upsert( $event, $config );
+		$this->assertSame( '', get_post_meta( $id, EventLineupGrowth::CHANGED_META_KEY, true ), 'Not a multi-valued taxonomy yet.' );
+
+		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn( array $taxonomies ): array => array_merge( $taxonomies, array( 'example_series' ) ) );
+		$config['explicit_terms']['example_series'][] = 'Second Nights';
+		$this->invoke_upsert( $event, $config );
+		unregister_taxonomy( 'example_series' );
+		$this->assertNotSame( '', get_post_meta( $id, EventLineupGrowth::CHANGED_META_KEY, true ) );
+		$this->assertSame( array(), EventLineupGrowth::entries( $id ) );
+	}
+
 	public function test_record_is_bounded(): void {
 		$id = self::factory()->post->create( array( 'post_type' => Event_Post_Type::POST_TYPE ) );
 		for ( $i = 1; $i <= EventLineupGrowth::MAX_ENTRIES + 5; $i++ ) {

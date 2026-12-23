@@ -3,7 +3,7 @@
  * Default festival callbacks.
  *
  * Everything the plugin contributes about festivals to its own
- * EventTermContributions filters. Each callback can be removed with
+ * EventTermContributions and EventTermChecks filters. Each callback can be removed with
  * `remove_filter()`, and the class can be deleted once another plugin
  * provides them.
  *
@@ -22,6 +22,7 @@ final class FestivalTermDefaults {
 	public static function register(): void {
 		add_filter( 'data_machine_events_parse_venue_name', array( self::class, 'parseVenueName' ), 10, 3 );
 		add_filter( 'data_machine_events_multi_valued_taxonomies', array( self::class, 'multiValuedTaxonomies' ) );
+		add_filter( 'data_machine_events_term_checks', array( self::class, 'termChecks' ) );
 	}
 
 	/**
@@ -58,5 +59,19 @@ final class FestivalTermDefaults {
 		}
 
 		return $taxonomies;
+	}
+
+	/**
+	 * Check festival terms in the daily lineup check and the lineup repair.
+	 *
+	 * @param mixed $checks Registered term checks.
+	 * @return mixed Checks; a malformed value is passed through.
+	 */
+	public static function termChecks( $checks ) {
+		if ( is_array( $checks ) ) {
+			$checks[] = new FestivalTermCheck();
+		}
+
+		return $checks;
 	}
 }

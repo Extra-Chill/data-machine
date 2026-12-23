@@ -236,31 +236,45 @@ class CheckQualityCommand {
 
 		\WP_CLI::log( sprintf( '--- Lineup Check (last run %s) ---', $run['finished_at'] ) );
 
-		$rows    = array(
-			'Events Checked'               => $run['checked'],
-			'Events Flagged'               => $run['flagged'],
-			'Artists Removed'              => $run['artists_removed'],
-			'Festival Terms Removed'       => $run['festivals_removed'],
-			'Events With Unclear Festival' => $run['festivals_flagged'],
-			'Failed Fixes'                 => $run['failed'],
-			'Flows With a Jump in Flags'   => count( $run['flow_jumps'] ),
-			'Events Waiting for a Review'  => $check['reviews_pending'],
-			'Last Reviews: Removed'        => $check['last_reviews']['remove'] ?? 0,
-			'Last Reviews: Kept'           => $check['last_reviews']['keep'] ?? 0,
-			'Last Reviews: Unsure'         => $check['last_reviews']['unsure'] ?? 0,
-			'Last Reviews: Failed'         => $check['last_reviews']['failed'] ?? 0,
+		$display = array(
+			$this->total( 'Events Checked', $run['checked'] ),
+			$this->total( 'Events Flagged', $run['flagged'] ),
+			$this->total( 'Artists Removed', $run['artists_removed'] ),
 		);
-		$display = array();
-		foreach ( $rows as $label => $count ) {
-			$display[] = array(
-				'Total' => $label,
-				'Count' => $count,
-			);
+		foreach ( array_keys( $run['terms_removed'] + $run['terms_flagged'] ) as $slug ) {
+			$taxonomy  = get_taxonomy( $slug );
+			$label     = $taxonomy ? $taxonomy->labels->singular_name : $slug;
+			$display[] = $this->total( sprintf( '%s Terms Removed', $label ), $run['terms_removed'][ $slug ] ?? 0 );
+			$display[] = $this->total( sprintf( 'Events With Unclear %s', $label ), $run['terms_flagged'][ $slug ] ?? 0 );
 		}
+		array_push(
+			$display,
+			$this->total( 'Failed Fixes', $run['failed'] ),
+			$this->total( 'Flows With a Jump in Flags', count( $run['flow_jumps'] ) ),
+			$this->total( 'Events Waiting for a Review', $check['reviews_pending'] ),
+			$this->total( 'Last Reviews: Removed', $check['last_reviews']['remove'] ?? 0 ),
+			$this->total( 'Last Reviews: Kept', $check['last_reviews']['keep'] ?? 0 ),
+			$this->total( 'Last Reviews: Unsure', $check['last_reviews']['unsure'] ?? 0 ),
+			$this->total( 'Last Reviews: Failed', $check['last_reviews']['failed'] ?? 0 )
+		);
 		\WP_CLI\Utils\format_items( 'table', $display, array( 'Total', 'Count' ) );
 		if ( ! $run['caught_up'] ) {
 			\WP_CLI::log( 'The last run stopped at its limit. The next run continues from there.' );
 		}
 		\WP_CLI::log( '' );
+	}
+
+	/**
+	 * One row of the lineup check table.
+	 *
+	 * @param string $label Label.
+	 * @param int    $count Count.
+	 * @return array{Total:string, Count:int}
+	 */
+	private function total( string $label, int $count ): array {
+		return array(
+			'Total' => $label,
+			'Count' => $count,
+		);
 	}
 }
