@@ -111,4 +111,36 @@ class AgentAccessActionsTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->granted );
 		$this->assertSame( null, $this->granted[0][4] );
 	}
+
+	/** @group ms-required */
+	public function test_leaving_a_site_ends_only_that_sites_access(): void {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs multisite.' );
+		}
+		$first  = self::factory()->blog->create();
+		$second = self::factory()->blog->create();
+		$agents = new Agents();
+		$owner  = self::factory()->user->create();
+		$ids    = array( 'network' => $agents->create_if_missing( 'leave-network', 'Network', $owner, array(), null ) );
+		foreach ( compact( 'first', 'second' ) as $name => $blog_id ) {
+			$ids[ $name ] = $agents->create_if_missing( 'leave-' . $name, $name, $owner, array(), $blog_id );
+			add_user_to_blog( $blog_id, $this->user_id, 'subscriber' );
+		}
+		remove_user_from_blog( $this->user_id, get_main_site_id() );
+		foreach ( $ids as $id ) {
+			$this->repo->grant_access( new \WP_Agent_Access_Grant( (string) $id, $this->user_id, 'operator' ) );
+		}
+		$left = fn(): array => array_keys( array_filter( $ids, fn( int $id ): bool => null !== $this->repo->get_access( (string) $id, $this->user_id ) ) );
+
+		remove_user_from_blog( $this->user_id, $first );
+		$this->assertSame( array( 'network', 'second' ), $left() );
+		remove_user_from_blog( $this->user_id, $second );
+		$this->assertSame( array(), $left() );
+	}
+
+	public function test_deleting_an_account_ends_all_access(): void {
+		$this->grant();
+		is_multisite() ? wpmu_delete_user( $this->user_id ) : wp_delete_user( $this->user_id );
+		$this->assertNull( $this->repo->get_access( (string) $this->agent_id, $this->user_id ) );
+	}
 }

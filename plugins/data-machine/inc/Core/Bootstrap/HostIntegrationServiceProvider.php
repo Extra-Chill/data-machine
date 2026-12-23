@@ -16,6 +16,7 @@ use DataMachine\Core\Agents\ChatIdentityLinks;
 use DataMachine\Core\Auth\AgentAccessFilterBridge;
 use DataMachine\Core\Auth\AgentAccessStoreAdapter;
 use DataMachine\Core\Content\ContentFormat;
+use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\DiskAgentMemoryStore;
 use DataMachine\Core\Identity\AgentIdentityStoreAdapter;
@@ -58,6 +59,8 @@ final class HostIntegrationServiceProvider {
 			add_action( 'agents_api_loaded', array( AgentIdentityStoreAdapter::class, 'register' ) );
 		}
 		AgentAccessFilterBridge::register();
+		add_action( 'remove_user_from_blog', array( AgentAccess::class, 'revoke_for_site' ), 10, 2 );
+		add_action( 'deleted_user', array( AgentAccess::class, 'revoke_for_deleted_user' ) );
 		add_filter( 'agents_api_identity_links', array( ChatIdentityLinks::class, 'append_agents_api_identity_links' ), 10, 2 );
 		add_filter( 'agents_api_principal_agent_slug', array( self::class, 'principal_agent_slug' ) );
 
