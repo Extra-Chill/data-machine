@@ -60,7 +60,7 @@ class AIStep extends Step {
 
 	/**
 	 * Ceiling (seconds) for the exponential backoff applied between AI
-	 * concurrency defers. A lease release wakes the earliest deferred step
+	 * concurrency defers. A lease release wakes the longest-waiting step
 	 * immediately (#3499), so this cap only bounds recovery when a wake-up
 	 * is missed.
 	 *
@@ -218,7 +218,13 @@ class AIStep extends Step {
 		$model_name    = $mode_model['model'];
 		$mode_label    = implode( ',', $execution_modes );
 
-		$lease_result = PipelineAIConcurrencyLimiter::acquire(
+		// A freed slot belongs to the step woken for it, not to whichever step
+		// happens to run first. Woken steps themselves are never held back.
+		$lease_result = PipelineAIConcurrencyLimiter::holdForWoken(
+			$provider_name,
+			$this->engine->get( AIConcurrencyBackpressure::OWNERSHIP_KEY ),
+			$this->flow_step_id
+		) ?? PipelineAIConcurrencyLimiter::acquire(
 			$provider_name,
 			array(
 				'job_id'           => $this->job_id,
@@ -668,9 +674,9 @@ class AIStep extends Step {
 		} finally {
 			if ( $ai_concurrency_lease instanceof PipelineAIConcurrencyLease ) {
 				$ai_concurrency_lease->release();
-				// A slot just freed: pull the earliest backoff-waiting
-				// continuation forward so idle slots stop starving deferred
-				// jobs (#3499). Best-effort; never breaks the release.
+				// A slot just freed: wake the longest-waiting continuation so
+				// slots are handed out in order (#3499, #4570). Best-effort;
+				// never breaks the release.
 				AIConcurrencyBackpressure::wakeEarliestDeferred();
 			}
 		}
@@ -826,6 +832,7 @@ class AIStep extends Step {
 				'max_defer_age_seconds'   => $max_defer_age,
 				'limit'                   => (int) ( $lease_result['limit'] ?? 0 ),
 				'active'                  => (int) ( $lease_result['active'] ?? 0 ),
+				'held_for_woken'          => (int) ( $lease_result['held_for_woken'] ?? 0 ),
 				'rescheduled_for_seconds' => $delay_seconds,
 				'action_id'               => $action_id,
 			)

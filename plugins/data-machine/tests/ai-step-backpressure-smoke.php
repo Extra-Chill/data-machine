@@ -147,7 +147,7 @@ if ( ! function_exists( 'as_get_scheduled_actions' ) ) {
 }
 
 if ( ! function_exists( 'as_schedule_single_action' ) ) {
-	function as_schedule_single_action( int $timestamp, string $hook, array $args = array(), string $group = '', bool $unique = false ): int {
+	function as_schedule_single_action( int $timestamp, string $hook, array $args = array(), string $group = '', bool $unique = false, int $priority = 10 ): int {
 		++$GLOBALS['datamachine_ai_backpressure_schedule_calls'];
 		if ( true === $GLOBALS['datamachine_ai_backpressure_schedule_error'] ) {
 			return 0;
@@ -173,6 +173,7 @@ if ( ! function_exists( 'as_schedule_single_action' ) ) {
 				'group'     => $group,
 				'status'    => 'pending',
 				'timestamp' => $timestamp,
+				'priority'  => $priority,
 			)
 		);
 		return $action_id;
@@ -356,7 +357,7 @@ assert_ai_backpressure_smoke( 'maximum contention age marks work stranded', 'str
 assert_ai_backpressure_smoke( 'stranded work is cancelled instead of failed', str_contains( $ai_src, 'cancelled - ai_concurrency_stranded' ) );
 assert_ai_backpressure_smoke( 'backoff remains capped', 120 === AIConcurrencyBackpressure::delaySeconds( 10, 30, 120 ) );
 assert_ai_backpressure_smoke( 'AI step backoff cap defaults to 120 seconds', str_contains( $ai_src, 'AI_CONCURRENCY_MAX_DEFER_DELAY = 120' ) );
-assert_ai_backpressure_smoke( 'AI step wakes the earliest deferred step on lease release', strpos( $ai_src, '$ai_concurrency_lease->release();' ) < strpos( $ai_src, 'AIConcurrencyBackpressure::wakeEarliestDeferred();' ) );
+assert_ai_backpressure_smoke( 'AI step wakes the longest-waiting step on lease release', strpos( $ai_src, '$ai_concurrency_lease->release();' ) < strpos( $ai_src, 'AIConcurrencyBackpressure::wakeEarliestDeferred();' ) );
 assert_ai_backpressure_smoke( 'only one matching future action is retained', str_contains( $backpressure_src, 'scheduleContinuation' ) );
 
 echo "Case 8: unique scheduling closes concurrent duplicate races\n";
@@ -377,6 +378,7 @@ $first     = AIConcurrencyBackpressure::scheduleContinuation( $now + 60, $args )
 $second    = AIConcurrencyBackpressure::scheduleContinuation( $now + 60, $args );
 assert_ai_backpressure_smoke( 'running action blocks same-hook same-group uniqueness regardless of args', 0 === $same_hook );
 assert_ai_backpressure_smoke( 'first continuation is scheduled with a positive ID', $first['success'] && $first['action_id'] > 0 );
+assert_ai_backpressure_smoke( 'ordinary retry keeps the default priority', 10 === $GLOBALS['datamachine_ai_backpressure_actions'][1]->get_field( 'priority' ) );
 assert_ai_backpressure_smoke( 'dedicated resume hook is not blocked by running execute hook', 'datamachine_resume_ai_step' === $GLOBALS['datamachine_ai_backpressure_actions'][1]->get_field( 'hook' ) );
 assert_ai_backpressure_smoke( 'concurrent duplicate reuses the winning action ID', $second['success'] && $second['reused'] && $first['action_id'] === $second['action_id'] );
 assert_ai_backpressure_smoke( 'concurrent duplicate executions produce one resume action', 2 === count( $GLOBALS['datamachine_ai_backpressure_actions'] ) );
@@ -450,6 +452,15 @@ assert_ai_backpressure_smoke( 'stale generation one replay cannot claim newer ow
 $running_two = AIConcurrencyBackpressure::beginGenerationState( $generation_two, 'ai-1', 2, $now + 3 );
 assert_ai_backpressure_smoke( 'exact generation two can begin once', 'running' === $running_two['status'] );
 assert_ai_backpressure_smoke( 'duplicate generation two execution is rejected', null === AIConcurrencyBackpressure::beginGenerationState( $running_two, 'ai-1', 2, $now + 4 ) );
+
+$woken_two         = AIConcurrencyBackpressure::beginGenerationState( array_merge( $generation_two, array( 'woken' => true ) ), 'ai-1', 2, $now + 3 );
+$deferred_again    = AIConcurrencyBackpressure::nextGenerationState( $woken_two, 'ai-1', 2, 'token-3', $now + 4 );
+$running_unwoken   = AIConcurrencyBackpressure::beginGenerationState( $deferred_again, 'ai-1', 3, $now + 5 );
+$woken_hold        = PipelineAIConcurrencyLimiter::holdForWoken( 'openai', $woken_two, 'ai-1', $now );
+$held_before_lease = strpos( $ai_src, 'PipelineAIConcurrencyLimiter::holdForWoken(' ) < strpos( $ai_src, 'PipelineAIConcurrencyLimiter::acquire(' );
+assert_ai_backpressure_smoke( 'woken marker survives until the step runs', AIConcurrencyBackpressure::isWokenGeneration( $woken_two, 'ai-1' ) && null === $woken_hold );
+assert_ai_backpressure_smoke( 'woken step that finds no slot defers as an ordinary waiter', 3 === $deferred_again['generation'] && ! AIConcurrencyBackpressure::isWokenGeneration( $running_unwoken, 'ai-1' ) );
+assert_ai_backpressure_smoke( 'held step is refused before acquisition and defers normally', $held_before_lease && 1 === substr_count( $ai_src, '$this->deferForAIConcurrency(' ) );
 
 assert_ai_backpressure_smoke( 'only exact actionless scheduled generation can be released', AIConcurrencyBackpressure::isReleasableUnscheduledGeneration( $generation_two, 'ai-1', 2, 'token-2' ) );
 assert_ai_backpressure_smoke( 'wrong token cannot release generation ownership', ! AIConcurrencyBackpressure::isReleasableUnscheduledGeneration( $generation_two, 'ai-1', 2, 'token-other' ) );
