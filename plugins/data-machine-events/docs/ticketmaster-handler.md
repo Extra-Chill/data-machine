@@ -17,6 +17,8 @@ The Ticketmaster handler (`inc/Steps/EventImport/Handlers/Ticketmaster/Ticketmas
 
 Ticketmaster uses its stable upstream event ID plus a revision hash of the mapped event fields. A shared atomic source claim prevents neighboring city flows from selecting the same ID concurrently. Successful child jobs persist the revision in Data Machine's tracked-item ledger; failed jobs release the claim without persisting it. Unchanged revisions are skipped before fan-out, while changed dates, times, venues, titles, prices, and ticket URLs continue to EventUpsert. The generic `datamachine_should_reprocess_item` policy can also make an unchanged revision eligible again.
 
+The revision input is the explicit `TicketmasterSourceIdentity::REVISION_FIELDS` list, not the payload itself. It maps each hashed name to a payload key, and the hashed names and order are frozen. When a payload key is renamed, update only the key it reads from. A new content field must be added to the list to count as a change; that gives every event a new revision, so first add the outgoing shape to `legacyRevisions()`. Rows keep the hash of the release that wrote them. `legacyRevisions()` rebuilds the older shapes (`artist` and `lineup` instead of `performers`, and `source_url` included), and an unchanged event matching any of them is skipped.
+
 ## Pagination
 
 The handler paginates Ticketmaster API results up to `MAX_PAGE = 19`. Fan-out defaults to 100 child jobs per run; flows can set `max_items` explicitly when a lower rollout bound is appropriate. Items beyond the cap remain unclaimed so later runs can process them.
