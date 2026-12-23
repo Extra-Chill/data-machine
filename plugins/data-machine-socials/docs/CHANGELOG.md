@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.45.0] - 2026-12-23
+
+### Changed
+- use the Agents API approval store and resolver
+
 ## [0.44.2] - 2026-12-19
 
 ### Fixed
