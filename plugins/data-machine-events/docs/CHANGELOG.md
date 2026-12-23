@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.115.4] - 2026-12-23
+
+### Fixed
+- stop unknown input crashing the venue-stats ability
+
 ## [0.115.3] - 2026-12-22
 
 ### Changed
