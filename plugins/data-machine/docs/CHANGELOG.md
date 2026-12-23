@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.265.4] - 2026-12-23
+
+### Changed
+- retry waiting AI steps less often in long queues
+
 ## [0.265.3] - 2026-12-23
 
 ### Changed
