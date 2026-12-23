@@ -91,6 +91,7 @@ namespace {
 		}
 	}
 
+	function maybe_unserialize( $value ) { return is_string( $value ) && false !== @unserialize( $value ) ? unserialize( $value ) : $value; }
 	function maybe_serialize( mixed $data ): mixed {
 		return is_array( $data ) || is_object( $data ) ? serialize( $data ) : $data; // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
 	}
