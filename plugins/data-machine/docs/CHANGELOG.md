@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.266.2] - 2026-12-23
+
+### Fixed
+- release AI slots from the stored lease, not the cache
+
 ## [0.266.1] - 2026-12-23
 
 ### Fixed
