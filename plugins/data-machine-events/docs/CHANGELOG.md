@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.116.0] - 2026-12-23
+
+### Changed
+- use the Agents API approval store and resolver
+
 ## [0.115.7] - 2026-12-23
 
 ### Fixed
