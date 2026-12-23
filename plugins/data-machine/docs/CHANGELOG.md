@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.265.2] - 2026-12-23
+
+### Fixed
+- give waiting AI steps slots in order
+
 ## [0.265.1] - 2026-12-23
 
 ### Fixed
