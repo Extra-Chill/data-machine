@@ -189,7 +189,7 @@ Both layers matter. Raising Action Scheduler concurrency without raising `pipeli
 
 #### Waiting for an AI slot
 
-An AI step that finds no free slot is deferred with exponential backoff (capped at 120 seconds) and marked stranded after 24 hours. In long queues the delay grows to 2 seconds per waiting step, up to 3600 seconds, so the whole site makes about one fallback retry every 2 seconds. Queues of up to 60 steps keep the plain backoff, as does any step that cannot read the queue length. These retries only cover missed wake-ups; slots are normally handed out in order:
+An AI step that finds no free slot is deferred with exponential backoff (capped at 120 seconds) and marked stranded after 24 hours. In long queues the delay grows to 2 seconds per waiting step, up to 3600 seconds, so the whole site makes about one fallback retry every 2 seconds. With up to 60 waiting steps the delay never exceeds 120 seconds. If the queue length cannot be read, the plain backoff applies. These retries only cover missed wake-ups; slots are normally handed out in order:
 
 1. When a step releases its slot, the longest-waiting deferred step (lowest job ID) is woken, whether or not its retry is already overdue. Its resume action is rescheduled for now with a better Action Scheduler priority (5) than the default (10), so it runs ahead of the backlog. Ordinary retries keep the default priority.
 2. Until the woken step runs, its slot is held. Any other step is deferred while every free site slot is spoken for by a pending woken step.
