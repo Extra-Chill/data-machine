@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.40.0] - 2026-12-23
+
+### Changed
+- use the Agents API approval store and resolver
+
 ## [0.39.0] - 2026-12-20
 
 ### Added
