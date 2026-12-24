@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.116.1] - 2026-12-24
+
+### Fixed
+- stop the daily lineup check falling behind on slow job lookups
+
 ## [0.116.0] - 2026-12-23
 
 ### Changed
