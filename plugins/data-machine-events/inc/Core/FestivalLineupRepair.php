@@ -17,7 +17,6 @@
 
 namespace DataMachineEvents\Core;
 
-use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachineEvents\Blocks\Calendar\Grouping\MultiDayResolver;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 
@@ -56,15 +55,26 @@ class FestivalLineupRepair {
 	/** Most events read per lookup of the shared-stray rule. */
 	private const SHARED_STRAY_SCAN_LIMIT = 50;
 
+	/** Size of the cached source lineups above which the cache starts over. */
+	private const MAX_LINEUP_BYTES = 8 * MB_IN_BYTES;
+
+	/** Approximate memory of one cache entry besides its text. */
+	private const LINEUP_ENTRY_BYTES = 100;
+
 	private const FLOW_META_KEY = '_datamachine_post_flow_id';
 
 	private EventTaxonomyAssigner $assigner;
 
+	private EventCreatingJobs $creating_jobs;
+
 	/** @var array<int, array{own:string, title:string, billing:string, body:string}> Normalized text per event. */
 	private array $texts = array();
 
-	/** @var array<int, string> Normalized stored source lineup per event. */
+	/** @var array<int, string|null> Normalized stored source lineup per event; null when it is unknown. */
 	private array $lineups = array();
+
+	/** Approximate size of the cached source lineups. */
+	private int $lineup_bytes = 0;
 
 	/** @var array<int, array{id:int, name:string, in_title:bool}> Headliner per event. */
 	private array $headliners = array();
@@ -76,7 +86,18 @@ class FestivalLineupRepair {
 	 * @param EventTermChecks|null $checks Term checks that may protect a lineup; defaults to the registered ones.
 	 */
 	public function __construct( private ?EventTermChecks $checks = null ) {
-		$this->assigner = new EventTaxonomyAssigner();
+		$this->assigner      = new EventTaxonomyAssigner();
+		$this->creating_jobs = new EventCreatingJobs();
+	}
+
+	/**
+	 * Free the event texts read so far. Source lineups stay cached, because
+	 * they are small, slow to find, and never change.
+	 */
+	public function forget_events(): void {
+		$this->texts      = array();
+		$this->headliners = array();
+		$this->siblings   = array();
 	}
 
 	/**
@@ -319,6 +340,11 @@ class FestivalLineupRepair {
 				$rows[] = $this->row( $event_id, $artist_id, self::ACTION_KEEP, 'named_here' );
 				continue;
 			}
+			if ( null === $this->source_lineup( $event_id ) ) {
+				// The import may have named the artist, so nothing is certain.
+				$rows[] = $this->row( $event_id, $artist_id, self::ACTION_UNCLEAR, 'source_unknown' );
+				continue;
+			}
 			$found = $this->find_other_event( $event_id, $artist_id, $name );
 			if ( $found['evidence'] ) {
 				$rows[] = $this->row( $event_id, $artist_id, self::ACTION_REMOVE, 'named_at_other_event', $found['evidence'] );
@@ -369,7 +395,7 @@ class FestivalLineupRepair {
 				&& $this->venues_differ( $event_id, $other_id )
 				&& $this->text( $event_id )['title'] !== $this->text( $other_id )['title']
 				&& $this->names_other_artist( $other_id, $name ) ) {
-				if ( $headliner['id'] !== $artist_id && '' !== $headliner['name'] && $this->names_own_artist( $other_id, $headliner['name'] ) ) {
+				if ( $headliner['id'] !== $artist_id && '' !== $headliner['name'] && $this->may_name_artist( $other_id, $headliner['name'] ) ) {
 					$same_show = $other_id;
 					continue;
 				}
@@ -460,7 +486,7 @@ class FestivalLineupRepair {
 		foreach ( $this->flow_events_with_artist( $flow_id, $artist_id, $event_id ) as $other_id ) {
 			if ( $this->headliner( $other_id )['in_title']
 				&& $this->venues_differ( $event_id, $other_id )
-				&& ! $this->names_own_artist( $other_id, $name )
+				&& ! $this->may_name_artist( $other_id, $name )
 				&& $this->is_unrelated( $other_id, array_merge( array( $event_id ), $unrelated ) )
 				&& '' === $this->skip_reason( $other_id ) ) {
 				$unrelated[] = $other_id;
@@ -486,8 +512,8 @@ class FestivalLineupRepair {
 	private function is_unrelated( int $event_id, array $other_ids ): bool {
 		$headliner = $this->headliner( $event_id )['name'];
 		foreach ( $other_ids as $other_id ) {
-			if ( $this->names_own_artist( $event_id, $this->headliner( $other_id )['name'] )
-				|| $this->names_own_artist( $other_id, $headliner ) ) {
+			if ( $this->may_name_artist( $event_id, $this->headliner( $other_id )['name'] )
+				|| $this->may_name_artist( $other_id, $headliner ) ) {
 				return false;
 			}
 		}
@@ -562,7 +588,7 @@ class FestivalLineupRepair {
 			return true;
 		}
 		foreach ( array_map( 'intval', $ids ) as $other_id ) {
-			if ( $this->names_own_artist( $other_id, $name ) && $this->names_own_artist( $other_id, $headliner['name'] ) ) {
+			if ( $this->may_name_artist( $other_id, $name ) && $this->may_name_artist( $other_id, $headliner['name'] ) ) {
 				return true;
 			}
 		}
@@ -610,7 +636,7 @@ class FestivalLineupRepair {
 			);
 		}
 		foreach ( $this->siblings[ $event_id ] as $other_id ) {
-			if ( $this->names_own_artist( $other_id, $name ) ) {
+			if ( $this->may_name_artist( $other_id, $name ) ) {
 				return true;
 			}
 		}
@@ -645,7 +671,19 @@ class FestivalLineupRepair {
 		}
 		$short = $this->short_name( $name );
 		return $this->contains( $this->text( $event_id )['own'], $short )
-			|| $this->contains( $this->source_lineup( $event_id ), $short );
+			|| $this->contains( (string) $this->source_lineup( $event_id ), $short );
+	}
+
+	/**
+	 * Whether the event names the artist or its source lineup is unknown.
+	 *
+	 * For checks where an event that does not name the artist supports a removal.
+	 *
+	 * @param int    $event_id Event post ID.
+	 * @param string $name     Normalized artist name.
+	 */
+	private function may_name_artist( int $event_id, string $name ): bool {
+		return $this->names_own_artist( $event_id, $name ) || null === $this->source_lineup( $event_id );
 	}
 
 	/**
@@ -671,7 +709,7 @@ class FestivalLineupRepair {
 		return $this->contains( $text['title'], $name )
 			|| $this->contains( $text['billing'], $name )
 			|| ( str_contains( $name, ' ' ) && $this->contains( $text['body'], $name ) )
-			|| $this->contains( $this->source_lineup( $event_id ), $name );
+			|| $this->contains( (string) $this->source_lineup( $event_id ), $name );
 	}
 
 	/**
@@ -726,41 +764,31 @@ class FestivalLineupRepair {
 	 * the event never counts. The lineup is gone when the job was deleted.
 	 *
 	 * @param int $event_id Event post ID.
-	 * @return string Normalized names, or ''.
+	 * @return string|null Normalized names, '' when there are none, or null when the job may exist but was not found.
 	 */
-	private function source_lineup( int $event_id ): string {
-		if ( isset( $this->lineups[ $event_id ] ) ) {
+	private function source_lineup( int $event_id ): ?string {
+		if ( array_key_exists( $event_id, $this->lineups ) ) {
 			return $this->lineups[ $event_id ];
 		}
-		$this->lineups[ $event_id ] = '';
-
-		$created = strtotime( $this->field( $event_id, 'post_date_gmt' ) . ' UTC' );
-		if ( ! class_exists( Jobs::class ) || ! $created || $created < 0 ) {
-			return '';
-		}
-		global $wpdb;
-		// The post is created while its job runs; the date range keeps this on an index.
-		$rows = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off repair; the jobs API has no lookup by event.
-			$wpdb->prepare(
-				'SELECT engine_data FROM %i WHERE created_at BETWEEN %s AND %s AND engine_data LIKE %s',
-				( new Jobs() )->get_table_name(),
-				gmdate( 'Y-m-d H:i:s', $created - WEEK_IN_SECONDS ),
-				gmdate( 'Y-m-d H:i:s', $created + DAY_IN_SECONDS ),
-				'%' . $wpdb->esc_like( '"event_id":' . $event_id ) . '%'
-			)
-		);
-
-		$names = array();
-		foreach ( $rows as $json ) {
-			$data = json_decode( (string) $json, true );
-			if ( ! is_array( $data ) || (int) ( $data['event_id'] ?? 0 ) !== $event_id ) {
-				continue;
+		$jobs   = $this->creating_jobs->engine_data( $event_id );
+		$lineup = null;
+		if ( null !== $jobs ) {
+			$names = array();
+			foreach ( $jobs as $data ) {
+				$names   = array_merge( $names, array_filter( EventPerformers::fromPayload( $data ), 'is_string' ) );
+				$names[] = is_string( $data['performer'] ?? null ) ? $data['performer'] : '';
 			}
-			$names   = array_merge( $names, array_filter( EventPerformers::fromPayload( $data ), 'is_string' ) );
-			$names[] = is_string( $data['performer'] ?? null ) ? $data['performer'] : '';
+			$lineup = $this->normalize( implode( ' | ', $names ) );
 		}
-		$this->lineups[ $event_id ] = $this->normalize( implode( ' | ', $names ) );
-		return $this->lineups[ $event_id ];
+
+		$bytes = strlen( (string) $lineup ) + self::LINEUP_ENTRY_BYTES;
+		if ( $this->lineup_bytes + $bytes > self::MAX_LINEUP_BYTES ) {
+			$this->lineups      = array();
+			$this->lineup_bytes = 0;
+		}
+		$this->lineups[ $event_id ] = $lineup;
+		$this->lineup_bytes        += $bytes;
+		return $lineup;
 	}
 
 	/**

@@ -29,8 +29,9 @@ class FestivalLineupRepairCommand {
 	 *
 	 * - keep: the event names the artist.
 	 * - unclear: not named here, but no other event claims the artist, only
-	 *   the same show does (same_show), or removing it would leave the event
-	 *   without artists.
+	 *   the same show does (same_show), the job that created the event could
+	 *   not be found but may still exist (source_unknown), or removing it would
+	 *   leave the event without artists.
 	 * - skip: the whole event is left alone (human-owned, a festival, or its
 	 *   terms could not be checked).
 	 *
