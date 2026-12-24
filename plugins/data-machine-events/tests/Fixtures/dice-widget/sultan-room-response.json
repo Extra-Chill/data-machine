@@ -1,0 +1,97 @@
+{
+ "data": [
+  {
+   "id": 681084,
+   "type": "linkout",
+   "status": null,
+   "name": "WMI Revolve Festival",
+   "date": "2027-04-18T00:00:00Z",
+   "date_end": "2027-04-18T02:00:00Z",
+   "timezone": "America/New_York",
+   "venue": "The Sultan Room",
+   "location": {
+    "state": "New York",
+    "zip": "11237",
+    "country": "United States",
+    "city": "New York",
+    "region": "Kings County",
+    "lat": 40.70558609999999,
+    "lng": -73.9223421,
+    "street": "234 Starr Street",
+    "place": "America/New_York",
+    "accuracy": 0
+   },
+   "url": null,
+   "external_url": "https://ci.ovationtix.com/35721/performance/11893156?performanceId=11893156",
+   "currency": "USD",
+   "price": 4270,
+   "ticket_types": [],
+   "promoters": [
+    {
+     "id": 7360,
+     "name": "Varun Kataria dba Turks Group LLC"
+    }
+   ],
+   "flags": [
+    "going_ahead"
+   ],
+   "description": "Trimmed fixture description."
+  },
+  {
+   "id": "6ad78b4d33ec2f00014074ab",
+   "type": "event",
+   "status": "on-sale",
+   "name": "Afrobeat Nights NYC",
+   "date": "2026-12-27T04:00:00Z",
+   "date_end": "2026-12-27T09:00:00Z",
+   "timezone": "America/New_York",
+   "venue": "The Sultan Room",
+   "location": {
+    "state": "New York",
+    "zip": "11237",
+    "country": "United States",
+    "city": "New York",
+    "region": "Kings County",
+    "lat": 40.70558609999999,
+    "lng": -73.9223421,
+    "street": "234 Starr Street",
+    "place": "America/New_York",
+    "accuracy": 0
+   },
+   "url": "https://link.dice.fm/b657f30d1786",
+   "external_url": null,
+   "currency": "USD",
+   "price": null,
+   "ticket_types": [
+    {
+     "id": 1434969,
+     "name": "Free with RSVP Before 11:30PM",
+     "price": {
+      "total": 0,
+      "fees": 0,
+      "face_value": 0
+     },
+     "sold_out": true
+    }
+   ],
+   "promoters": [
+    {
+     "id": 7360,
+     "name": "Varun Kataria dba Turks Group LLC"
+    }
+   ],
+   "flags": [
+    "qr-code",
+    "no-waiting-list",
+    "cooling-off-period",
+    "code-locked",
+    "going_ahead"
+   ],
+   "description": "Trimmed fixture description."
+  }
+ ],
+ "links": {
+  "self": "https://events-api.dice.fm/api/v2/events",
+  "next": null
+ }
+}
