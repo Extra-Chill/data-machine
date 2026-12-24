@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.266.4] - 2026-12-24
+
+### Fixed
+- assign wordpress_publish taxonomies through TaxonomyHandler
+
 ## [0.266.3] - 2026-12-24
 
 ### Fixed
