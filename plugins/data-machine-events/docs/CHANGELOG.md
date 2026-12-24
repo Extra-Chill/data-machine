@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.117.1] - 2026-12-24
+
+### Changed
+- remove festival rules from the plugin
+
 ## [0.117.0] - 2026-12-24
 
 ### Added
