@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.117.2] - 2026-12-24
+
+### Fixed
+- let pinned venue replace page title venue guesses
+
 ## [0.117.1] - 2026-12-24
 
 ### Changed
