@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.266.3] - 2026-12-24
+
+### Fixed
+- let recurring jobs be turned off by setting and stay paused
+
 ## [0.266.2] - 2026-12-23
 
 ### Fixed
