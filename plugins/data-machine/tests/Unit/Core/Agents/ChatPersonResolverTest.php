@@ -462,7 +462,7 @@ class ChatPersonResolverTest extends WP_UnitTestCase {
 	// -- Abilities -----------------------------------------------------------
 
 	public function test_abilities_are_admin_only_and_not_in_rest(): void {
-		foreach ( array( 'link-chat-identity', 'unlink-chat-identity', 'list-chat-identities', 'resolve-chat-person' ) as $name ) {
+		foreach ( array( 'link-chat-identity', 'unlink-chat-identity', 'list-chat-identities', 'resolve-chat-person', 'run-chat-agent-ability' ) as $name ) {
 			$ability = wp_get_ability( "datamachine/{$name}" );
 			$this->assertNotNull( $ability, $name );
 			$this->assertFalse( (bool) ( $ability->get_meta()['show_in_rest'] ?? false ), $name );
