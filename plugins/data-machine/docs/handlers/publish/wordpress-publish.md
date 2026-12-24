@@ -381,15 +381,11 @@ $handler_config = [
         'taxonomy_results' => [
             'category' => [
                 'success' => true,
-                'taxonomy' => 'category',
-                'term_count' => 1,
-                'terms' => ['Technology']
+                'term_ids' => [12]
             ],
             'post_tag' => [
                 'success' => true,
-                'taxonomy' => 'post_tag',
-                'term_count' => 2,
-                'terms' => ['AI', 'Machine Learning']
+                'term_ids' => [34, 35]
             ]
         ],
         'featured_image_result' => [

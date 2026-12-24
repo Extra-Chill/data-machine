@@ -80,13 +80,17 @@ public function assignTaxonomy(int $post_id, string $taxonomy_name, $taxonomy_va
 **Parameters**:
 - `$post_id`: WordPress post ID
 - `$taxonomy_name`: Taxonomy name (category, post_tag, etc.)
-- `$taxonomy_value`: Term name(s) - string or array
+- `$taxonomy_value`: Term name, slug or ID, or an array of them. An integer is always a term ID and never creates a term.
 
 **Features**:
+- Runs the `datamachine_taxonomy_assign_value` filter once; an empty return skips the taxonomy
+- Drops reserved selection modes (`skip`, `ai_decides`), which are never created or assigned as terms
 - Creates non-existing terms automatically
 - Handles single terms or arrays
 - Validates taxonomy existence
-- Returns structured success/error results
+- Returns `success` and `term_ids`, plus `errors` (`code`, `message`, `term`) for terms that could not be resolved
+
+`PublishWordPressAbility` assigns its `taxonomies` input through this method.
 
 ## Parameter Name Mapping
 

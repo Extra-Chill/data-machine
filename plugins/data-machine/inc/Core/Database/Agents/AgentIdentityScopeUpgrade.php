@@ -28,6 +28,8 @@ final class AgentIdentityScopeUpgrade {
 
 	private const SCOPE_INDEX = 'agent_identity_scope_hash';
 
+	private const SITE_INDEX = 'site_scope';
+
 	private const DEFAULT_INSTANCE_KEY = 'default';
 
 	/**
@@ -74,6 +76,11 @@ final class AgentIdentityScopeUpgrade {
 		if ( ! self::has_unique_index( self::unique_indexes( $wpdb, $table ), $scope_columns ) ) {
 			// Only reached for a table dbDelta did not update (SQLite).
 			self::query( $wpdb, $wpdb->prepare( 'CREATE UNIQUE INDEX %i ON %i (agent_slug, owner_id, instance_key_hash)', self::SCOPE_INDEX, $table ), 'create the agent identity scope index' );
+		}
+
+		if ( ! self::has_index( $wpdb, $table, self::SITE_INDEX ) ) {
+			// Schema validation requires it; dbDelta did not add it on SQLite.
+			self::query( $wpdb, $wpdb->prepare( 'CREATE INDEX %i ON %i (site_scope)', self::SITE_INDEX, $table ), 'create the agent site scope index' );
 		}
 
 		// Drop the old uniqueness only once its replacement exists.
@@ -138,16 +145,25 @@ final class AgentIdentityScopeUpgrade {
 		}
 	}
 
-	/** @return array<string,string[]> Unique index name => ordered columns. */
-	private static function unique_indexes( \wpdb $wpdb, string $table ): array {
+	/** @return array<int,array<string,mixed>> SHOW INDEX rows. */
+	private static function index_rows( \wpdb $wpdb, string $table ): array {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$rows = $wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i', $table ), ARRAY_A );
 		if ( ! is_array( $rows ) || ! empty( $wpdb->last_error ) ) {
 			throw new \RuntimeException( sprintf( 'Failed to inspect agent indexes: %s', esc_html( (string) $wpdb->last_error ) ) );
 		}
 
+		return $rows;
+	}
+
+	private static function has_index( \wpdb $wpdb, string $table, string $name ): bool {
+		return in_array( $name, array_column( self::index_rows( $wpdb, $table ), 'Key_name' ), true );
+	}
+
+	/** @return array<string,string[]> Unique index name => ordered columns. */
+	private static function unique_indexes( \wpdb $wpdb, string $table ): array {
 		$indexes = array();
-		foreach ( $rows as $row ) {
+		foreach ( self::index_rows( $wpdb, $table ) as $row ) {
 			$name = (string) ( $row['Key_name'] ?? '' );
 			if ( '' === $name || 'PRIMARY' === $name || 0 !== (int) ( $row['Non_unique'] ?? 1 ) ) {
 				continue;

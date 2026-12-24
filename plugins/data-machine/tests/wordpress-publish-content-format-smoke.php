@@ -75,6 +75,7 @@ namespace {
     $GLOBALS['__publish_format_next_id']     = 100;
     $GLOBALS['__publish_format_conversions'] = array();
     $GLOBALS['__publish_format_taxonomy_failure'] = '';
+    $GLOBALS['__publish_format_terms']            = array();
 
     if ( ! function_exists( 'doing_action' ) ) {
         function doing_action( string $hook ): bool {
@@ -206,6 +207,47 @@ namespace {
         }
     }
 
+    if ( ! class_exists( 'WP_Term' ) ) {
+        class WP_Term {
+
+            public int $term_id     = 0;
+            public string $name     = '';
+            public string $slug     = '';
+            public string $taxonomy = '';
+        }
+    }
+
+    if ( ! function_exists( 'do_action' ) ) {
+        function do_action( string $hook, ...$args ): void {
+            unset( $hook, $args );
+        }
+    }
+
+    if ( ! function_exists( 'taxonomy_exists' ) ) {
+        function taxonomy_exists( string $taxonomy ): bool {
+            return in_array( $taxonomy, array( 'category', 'region' ), true );
+        }
+    }
+
+    if ( ! function_exists( 'absint' ) ) {
+        function absint( $value ): int {
+            return abs( (int) $value );
+        }
+    }
+
+    if ( ! function_exists( 'sanitize_title' ) ) {
+        function sanitize_title( $title ): string {
+            return trim( (string) preg_replace( '/[^a-z0-9_]+/', '-', strtolower( (string) $title ) ), '-' );
+        }
+    }
+
+    if ( ! function_exists( 'get_term' ) ) {
+        function get_term( int $term_id, string $taxonomy = '' ) {
+            unset( $taxonomy );
+            return $GLOBALS['__publish_format_terms'][ $term_id ] ?? null;
+        }
+    }
+
     if ( ! function_exists( 'get_term_by' ) ) {
         function get_term_by( string $field, $value, string $taxonomy ) {
             unset( $field, $value, $taxonomy );
@@ -214,12 +256,19 @@ namespace {
     }
 
     if ( ! function_exists( 'wp_insert_term' ) ) {
-        function wp_insert_term( $term, string $taxonomy ) {
-            unset( $taxonomy );
+        function wp_insert_term( $term, string $taxonomy, array $args = array() ) {
+            unset( $args );
             if ( 'insert' === $GLOBALS['__publish_format_taxonomy_failure'] ) {
                 return new WP_Error( 'term_insert_failed', 'Term creation failed.' );
             }
-            return array( 'term_id' => crc32( (string) $term ) );
+            $created           = new WP_Term();
+            $created->term_id  = crc32( (string) $term );
+            $created->name     = (string) $term;
+            $created->slug     = sanitize_title( $term );
+            $created->taxonomy = $taxonomy;
+
+            $GLOBALS['__publish_format_terms'][ $created->term_id ] = $created;
+            return array( 'term_id' => $created->term_id );
         }
     }
 
@@ -322,7 +371,10 @@ namespace {
     require_once dirname( __DIR__ ) . '/inc/Core/WordPress/PostTracking.php';
     require_once dirname( __DIR__ ) . '/inc/Core/WordPress/WordPressSettingsResolver.php';
     require_once dirname( __DIR__ ) . '/inc/Core/WordPress/WordPressPublishHelper.php';
+    require_once dirname( __DIR__ ) . '/inc/Core/Selection/SelectionMode.php';
+    require_once dirname( __DIR__ ) . '/inc/Core/WordPress/TaxonomyHandler.php';
     require_once dirname( __DIR__ ) . '/inc/Abilities/AbilityRegistration.php';
+    require_once dirname( __DIR__ ) . '/inc/Abilities/Taxonomy/ResolveTermAbility.php';
     require_once dirname( __DIR__ ) . '/inc/Abilities/Publish/PublishWordPressAbility.php';
 
     $ability = new \DataMachine\Abilities\Publish\PublishWordPressAbility();
@@ -414,6 +466,42 @@ namespace {
     assert_publish_format( 'taxonomy-failure-leaves-created-post-observable', $posts_before_taxonomy_failure + 1 === count( $GLOBALS['__publish_format_posts'] ) );
     assert_publish_format( 'taxonomy-failure-is-returned-in-structured-diagnostics', 'term_insert_failed' === ( $partial_taxonomy_result['taxonomy_results']['category']['errors'][0]['code'] ?? '' ) );
     assert_publish_format( 'taxonomy-failure-is-logged-as-warning', in_array( 'warning', array_column( $partial_taxonomy_result['logs'], 'level' ), true ) );
+
+    $GLOBALS['__publish_format_taxonomy_failure'] = 'assign';
+    $failed_assignment_result = $ability->execute(
+        array(
+            'title'      => 'Failed assignment post',
+            'content'    => '<p>Persist this post.</p>',
+            'post_type'  => 'post',
+            'taxonomies' => array( 'region' => 'North' ),
+        )
+    );
+    $GLOBALS['__publish_format_taxonomy_failure'] = '';
+    $failed_assignment = $failed_assignment_result['taxonomy_results']['region'] ?? array();
+    assert_publish_format( 'assignment-failure-keeps-result-shape', array( 'success', 'term_ids', 'errors' ) === array_keys( $failed_assignment ) );
+    assert_publish_format( 'assignment-failure-reports-code-and-term-ids', 'term_assignment_failed' === ( $failed_assignment['errors'][0]['code'] ?? '' ) && array( crc32( 'North' ) ) === ( $failed_assignment['errors'][0]['term_ids'] ?? null ) );
+
+    $GLOBALS['__publish_format_terms'] = array();
+    $reserved_result = $ability->execute(
+        array(
+            'title'      => 'Reserved mode post',
+            'content'    => '<p>Reserved modes are not terms.</p>',
+            'post_type'  => 'post',
+            'taxonomies' => array(
+                'region'   => 'ai_decides',
+                'category' => array( 'skip', 'News' ),
+            ),
+        )
+    );
+    assert_publish_format( 'reserved-mode-post-still-publishes', true === ( $reserved_result['success'] ?? false ) );
+    assert_publish_format( 'reserved-mode-is-never-a-term', array( 'News' ) === array_column( $GLOBALS['__publish_format_terms'], 'name' ) );
+    assert_publish_format(
+        'reserved-mode-result-has-no-term-ids',
+        array(
+            'success'  => true,
+            'term_ids' => array(),
+        ) === ( $reserved_result['taxonomy_results']['region'] ?? null )
+    );
 
     $ability_source = file_get_contents( dirname( __DIR__ ) . '/inc/Abilities/Publish/PublishWordPressAbility.php' );
     $handler_source = file_get_contents( dirname( __DIR__ ) . '/inc/Core/Steps/Publish/Handlers/WordPress/WordPress.php' );
