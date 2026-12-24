@@ -15,6 +15,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\NetworkSettings;
 use DataMachine\Core\PluginSettings;
 use DataMachine\Engine\AI\WpAiClientProviderAdmin;
+use DataMachine\Engine\Tasks\RecurringScheduleRegistry;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -86,7 +87,7 @@ class SettingsAbilities {
 			'datamachine/update-settings',
 			array(
 				'label'               => __( 'Update Settings', 'data-machine' ),
-				'description'         => __( 'Partial update of plugin settings. Only provided fields are updated.', 'data-machine' ),
+				'description'         => __( 'Partial update of plugin settings. Only provided fields are updated. Also accepts, as a boolean, the enabled_setting key of any registered recurring schedule.', 'data-machine' ),
 				'category'            => 'datamachine-settings',
 				'input_schema'        => array(
 					'type'       => 'object',
@@ -487,9 +488,28 @@ class SettingsAbilities {
 		);
 	}
 
-	public function executeUpdateSettings( array $input ): array {
+	public function executeUpdateSettings( array $input ): array|\WP_Error {
 		$all_settings = get_option( 'datamachine_settings', array() );
 		$handled_keys = array();
+
+		// Schedule switches come from the registry. Validate them first, so a
+		// bad value is refused before anything is written.
+		foreach ( array_intersect( RecurringScheduleRegistry::enabledSettingKeys(), array_keys( $input ) ) as $key ) {
+			if ( ! rest_is_boolean( $input[ $key ] ) ) {
+				return new \WP_Error(
+					'invalid_setting_value',
+					sprintf(
+						/* translators: %s: setting key */
+						__( 'Setting "%s" must be true or false.', 'data-machine' ),
+						$key
+					),
+					array( 'status' => 400 )
+				);
+			}
+
+			$all_settings[ $key ] = filter_var( $input[ $key ], FILTER_VALIDATE_BOOLEAN );
+			$handled_keys[]       = $key;
+		}
 
 		if ( isset( $input['cleanup_job_data_on_failure'] ) ) {
 			$all_settings['cleanup_job_data_on_failure'] = (bool) $input['cleanup_job_data_on_failure'];

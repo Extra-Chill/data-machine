@@ -250,6 +250,10 @@ request:
   registered and its wake executes `datamachine/dispatch-system-task`.
 - If the setting resolves to false, the routine is not registered and any
   prior schedule is cancelled.
+- Any declared `enabled_setting` can be saved as a boolean, for example
+  `wp datamachine settings set retention_logs_enabled false`.
+- A routine paused with `wp_pause_routine( 'system-<schedule_id>' )` stays
+  paused across requests until `wp_resume_routine()`.
 - Drift repair runs through `Registry::reconcile()` via
   `wp datamachine flows reconcile-schedules`.
 
