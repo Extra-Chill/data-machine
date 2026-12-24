@@ -17,6 +17,8 @@
  *    type="text/calendar"> feed → ICS, see AdvertisedCalendarFeed)
  *    (likewise: TicketWeb plugin calendar view → admin-ajax
  *    get_events_for_calendar, see TicketWebPluginCalendar)
+ *    (likewise: Dice event list widget → Dice partner API, see
+ *    DiceEventListWidget)
  * 7b. PatronManager / Salesforce PatronTicket (ticket page remoting → fetchEvents)
  * 8. Squarespace context (Static.SQUARESPACE_CONTEXT)
  * 9. Craftpeak/Arryved (craft brewery CMS with Label theme)
@@ -511,6 +513,12 @@ class UniversalWebScraper extends EventImportHandler {
 					return $calendar_result;
 				}
 
+				// Dice event list widget: events only come from the Dice partner API.
+				$dice_result = $this->tryDiceEventListWidget( $html_content, $current_url, $config, $context );
+				if ( null !== $dice_result ) {
+					return $dice_result;
+				}
+
 				$feed_result = $this->tryAdvertisedCalendarFeed( $html_content, $current_url, $config, $context );
 				if ( null !== $feed_result ) {
 					return $feed_result;
@@ -807,6 +815,44 @@ class UniversalWebScraper extends EventImportHandler {
 		);
 
 		return $this->processor->process( $events, $extractor->getMethod(), $page_url, $config, $context );
+	}
+
+	/**
+	 * Import the events of Dice event list widgets configured inline.
+	 *
+	 * @param string           $html_content Page HTML.
+	 * @param string           $page_url     Page URL.
+	 * @param array            $config       Handler config.
+	 * @param ExecutionContext $context      Execution context.
+	 * @return array|null Structured result, or null when no widget returned events.
+	 */
+	private function tryDiceEventListWidget(
+		string $html_content,
+		string $page_url,
+		array $config,
+		ExecutionContext $context
+	): ?array {
+		$widgets = DiceEventListWidget::discover( $html_content );
+		if ( empty( $widgets ) ) {
+			return null;
+		}
+
+		$events = DiceEventListWidget::fetch( $widgets, $page_url, array( $context, 'log' ) );
+		if ( empty( $events ) ) {
+			return null;
+		}
+
+		$context->log(
+			'info',
+			'Universal Web Scraper: Found structured data',
+			array(
+				'extractor'   => DiceEventListWidget::METHOD,
+				'event_count' => count( $events ),
+				'source_url'  => $page_url,
+			)
+		);
+
+		return $this->processor->process( $events, DiceEventListWidget::METHOD, $page_url, $config, $context );
 	}
 
 	/**

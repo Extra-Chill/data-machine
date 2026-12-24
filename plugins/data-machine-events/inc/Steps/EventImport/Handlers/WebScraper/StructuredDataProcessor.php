@@ -15,6 +15,7 @@ use DataMachineEvents\Core\EventTimeLocalizer;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
 use DataMachineEvents\Steps\EventImport\Handlers\EventImportHandler;
+use DataMachineEvents\Utilities\EventIdentifierGenerator;
 use DataMachineEvents\Utilities\EventSourceIdentity;
 use DataMachineEvents\Utilities\EventSourceUrl;
 
@@ -232,6 +233,11 @@ class StructuredDataProcessor {
 			$venue_meta['state'] ?? $config['venue_state'] ?? '',
 			$event['venueCity'] ?? '',
 			$venue_meta['city'] ?? $config['venue_city'] ?? ''
+		) && ! self::isRoomOfVenue(
+			$source_venue,
+			$venue_name,
+			array( (string) ( $event['venueState'] ?? '' ), (string) ( $event['venueCountry'] ?? '' ) ),
+			array( (string) ( $venue_meta['state'] ?? $config['venue_state'] ?? '' ), (string) ( $venue_meta['country'] ?? $config['venue_country'] ?? '' ) )
 		) ) {
 			$context->log(
 				'warning',
@@ -254,6 +260,34 @@ class StructuredDataProcessor {
 			$this->applyVenueConfigFields( $event, $config );
 		}
 		return true;
+	}
+
+	/**
+	 * Whether a source venue is a separated room label of the configured venue.
+	 *
+	 * Venue_Taxonomy::venue_names_are_variants() never accepts a one-word
+	 * prefix, so "Pianos: Showroom" is not a variant of "Pianos". An explicit
+	 * separator after the complete configured name is stronger evidence. A
+	 * colon marks a room; a dash can also introduce a city ("Metro -
+	 * Baltimore"), so it only counts when both states are known. Cities are not
+	 * compared: Dice files Brooklyn rooms under "New York".
+	 *
+	 * @param string   $source_venue     Venue name from the source.
+	 * @param string   $venue_name       Configured venue name.
+	 * @param string[] $source_region    Source state and country.
+	 * @param string[] $venue_region     Configured state and country.
+	 */
+	private static function isRoomOfVenue( string $source_venue, string $venue_name, array $source_region, array $venue_region ): bool {
+		if ( Venue_Taxonomy::states_conflict( $source_region[0], $venue_region[0], $source_region[1], $venue_region[1] ) ) {
+			return false;
+		}
+
+		$colon_as_dash = (string) preg_replace( '/\s*:\s+/u', ' - ', $source_venue, 1 );
+		if ( $colon_as_dash === $source_venue && ( '' === $source_region[0] || '' === $venue_region[0] ) ) {
+			return false;
+		}
+
+		return EventIdentifierGenerator::hasLeadingVenueName( $colon_as_dash, $venue_name );
 	}
 
 	/**

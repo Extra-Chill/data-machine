@@ -1,0 +1,108 @@
+{
+ "data": [
+  {
+   "id": "6b21daa1f4279500015f2412",
+   "type": "event",
+   "status": "on-sale",
+   "name": "PIANOS XMAS EVE MOVIE SCREENING",
+   "date": "2026-12-25T01:00:00Z",
+   "date_end": "2026-12-25T05:00:00Z",
+   "timezone": "America/New_York",
+   "venue": "Pianos: Showroom",
+   "location": {
+    "state": "New York",
+    "zip": "10002",
+    "country": "United States",
+    "city": "New York",
+    "region": "New York County",
+    "lat": 40.72097249999999,
+    "lng": -73.9876401,
+    "street": "158 Ludlow Street",
+    "place": "America/New_York",
+    "accuracy": 0
+   },
+   "url": "https://link.dice.fm/F35710c6627e",
+   "external_url": null,
+   "currency": "USD",
+   "price": null,
+   "ticket_types": [
+    {
+     "id": 1497800,
+     "name": "General Admission",
+     "price": {
+      "total": 0,
+      "fees": 0,
+      "face_value": 0
+     },
+     "sold_out": false
+    }
+   ],
+   "promoters": [
+    {
+     "id": 3664,
+     "name": "158 Ludlow Rest LLC dba Pianos"
+    }
+   ],
+   "flags": [
+    "qr-code",
+    "cooling-off-period",
+    "going_ahead"
+   ],
+   "description": "Trimmed fixture description."
+  },
+  {
+   "id": "6b11c05f7cbfba0001fa2349",
+   "type": "event",
+   "status": "on-sale",
+   "name": "Happy Note: End Of The Year Celebration",
+   "date": "2026-12-30T00:00:00Z",
+   "date_end": "2026-12-30T04:00:00Z",
+   "timezone": "America/New_York",
+   "venue": "Pianos: The Mezzanine",
+   "location": {
+    "state": "New York",
+    "zip": "10002",
+    "country": "United States",
+    "city": "New York",
+    "region": "New York County",
+    "lat": 40.72102439999999,
+    "lng": -73.98773770000003,
+    "street": "158 Ludlow Street",
+    "place": "America/New_York",
+    "accuracy": 0
+   },
+   "url": "https://link.dice.fm/B38a68885204",
+   "external_url": null,
+   "currency": "USD",
+   "price": null,
+   "ticket_types": [
+    {
+     "id": 1485630,
+     "name": "General Admission",
+     "price": {
+      "total": 1133,
+      "fees": 133,
+      "face_value": 1000
+     },
+     "sold_out": false
+    }
+   ],
+   "promoters": [
+    {
+     "id": 3664,
+     "name": "158 Ludlow Rest LLC dba Pianos"
+    }
+   ],
+   "flags": [
+    "qr-code",
+    "cooling-off-period",
+    "going_ahead"
+   ],
+   "description": "Trimmed fixture description."
+  }
+ ],
+ "links": {
+  "self": "https://events-api.dice.fm/api/v2/events",
+  "next": null
+ }
+}
