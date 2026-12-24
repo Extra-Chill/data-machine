@@ -123,7 +123,7 @@ class EventLineupCheck {
 		$deadline = microtime( true ) + self::TIME_LIMIT;
 		$timeout  = false;
 		foreach ( array_chunk( $events, self::CHUNK ) as $chunk ) {
-			$ids = array_column( $chunk, 'ID' );
+			$ids = array_values( array_unique( array_column( $chunk, 'ID' ) ) ); // An event listed twice must not count twice.
 			_prime_post_caches( $ids );
 			$this->repair->forget_events(); // Keeps the text cache as small as one chunk.
 			$removable = $this->checks->removable( $ids );

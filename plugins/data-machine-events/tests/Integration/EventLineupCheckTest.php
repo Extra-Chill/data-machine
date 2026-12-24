@@ -801,6 +801,18 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertSame( 1, EventLineupCheck::summary()['last_run']['terms_removed']['example_series'] );
 	}
 
+	/** An event edited and imported at different times is listed once for each change. */
+	public function test_event_listed_twice_counts_its_removed_terms_once(): void {
+		$this->add_series_check();
+		$id = $this->series_event( 'Cedar', 'Wrong Series' );
+		$this->touch_event( $id );
+
+		$totals = $this->check();
+
+		$this->assertFalse( has_term( 'Wrong Series', 'example_series', $id ) );
+		$this->assertSame( array( 1, 1 ), array( $totals['checked'], $totals['terms_removed']['example_series'] ) );
+	}
+
 	public function test_without_the_festival_check_festivals_mean_nothing(): void {
 		$this->assertTrue( remove_filter( 'data_machine_events_term_checks', array( FestivalTermDefaults::class, 'termChecks' ) ) );
 		$derived = $this->event( 'Cedar Foxes', 'Jazz at Cedar Hall', array( 'festival' => 'Jazz' ) );
