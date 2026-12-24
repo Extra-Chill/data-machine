@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests for removing artists added by a false festival match (#4536).
+ * Tests for removing artists added by a false duplicate match (#4536).
  *
  * @package DataMachineEvents\Tests\Unit
  */
@@ -11,12 +11,13 @@ use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\EventOwnership;
-use DataMachineEvents\Core\FestivalLineupRepair;
+use DataMachineEvents\Core\EventLineupRepair;
+use DataMachineEvents\Core\EventTermCheck;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 
 require_once __DIR__ . '/EventUpsertTestCase.php';
 
-class FestivalLineupRepairTest extends EventUpsertTestCase {
+class EventLineupRepairTest extends EventUpsertTestCase {
 
 	private const DATE = '2027-12-10';
 
@@ -26,7 +27,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		global $wp_taxonomies;
-		foreach ( array( 'artist' => array( 'sort' => true ), 'festival' => array() ) as $taxonomy => $args ) {
+		foreach ( array( 'artist' => array( 'sort' => true ), 'example_series' => array() ) as $taxonomy => $args ) {
 			$this->previous_taxonomies[ $taxonomy ] = $wp_taxonomies[ $taxonomy ] ?? null;
 			register_taxonomy( $taxonomy, Event_Post_Type::POST_TYPE, $args );
 		}
@@ -68,13 +69,13 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 
 	/** @return array<string, string> Action by artist name. */
 	private function actions( int $id ): array {
-		return array_column( ( new FestivalLineupRepair() )->find( array( $id ) ), 'action', 'artist' );
+		return array_column( ( new EventLineupRepair() )->find( array( $id ) ), 'action', 'artist' );
 	}
 
 	/** Everything about an event except its artists and the repair record. */
 	private function snapshot( int $id ): array {
 		$meta = get_post_meta( $id );
-		unset( $meta[ FestivalLineupRepair::RECORD_META_KEY ] );
+		unset( $meta[ EventLineupRepair::RECORD_META_KEY ] );
 		$terms = array();
 		foreach ( array_diff( get_object_taxonomies( Event_Post_Type::POST_TYPE ), array( 'artist' ) ) as $taxonomy ) {
 			$terms[ $taxonomy ] = wp_get_object_terms( $id, $taxonomy, array( 'fields' => 'ids' ) );
@@ -108,15 +109,15 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		);
 		$this->assertSame( $order, $this->artists( $event ), 'A dry run must not write.' );
 
-		$repair = new FestivalLineupRepair();
+		$repair = new EventLineupRepair();
 		$this->assertSame( 2, $repair->apply( array( $event ) )['removed'] );
 		$this->assertSame( array( 'Unnamed Sideman', 'Dan Nimmer', 'Ruben Fox' ), $this->artists( $event ) );
 		$this->assertSame( $before, $this->snapshot( $event ) );
 
-		$record = get_post_meta( $event, FestivalLineupRepair::RECORD_META_KEY, true );
+		$record = get_post_meta( $event, EventLineupRepair::RECORD_META_KEY, true );
 		$second = $repair->apply( array( $event ) );
 		$this->assertSame( array( 0, array() ), array( $second['removed'], $second['failed'] ) );
-		$this->assertSame( $record, get_post_meta( $event, FestivalLineupRepair::RECORD_META_KEY, true ) );
+		$this->assertSame( $record, get_post_meta( $event, EventLineupRepair::RECORD_META_KEY, true ) );
 
 		$this->assertSame( array( $event => 'restored' ), $repair->restore( array( $event ) ) );
 		$this->assertSame( $order, $this->artists( $event ) );
@@ -127,7 +128,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 	public function test_restore_leaves_later_changes_alone_unless_forced(): void {
 		$this->make_event( 'Chris Botti', 'Blue Note', array( 'Chris Botti' ) );
 		$event  = $this->make_event( 'Dan Nimmer Trio', "Dizzy's Club", array( 'Dan Nimmer Trio', 'Chris Botti' ) );
-		$repair = new FestivalLineupRepair();
+		$repair = new EventLineupRepair();
 		$repair->apply( array( $event ) );
 		wp_set_object_terms( $event, 'New Guest', 'artist', true );
 
@@ -162,8 +163,8 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		$artists = array( 'Next Day Artist', 'Same Venue Artist', 'Same Building Artist', 'Unnamed There', 'Ink', 'Draft Artist' );
 		$event   = $this->make_event( 'Winter Gala', 'Rose Theater', $artists );
 		$this->assertSame( array_fill_keys( $artists, 'unclear' ), $this->actions( $event ) );
-		$this->assertSame( 0, ( new FestivalLineupRepair() )->apply( array( $event ) )['removed'] );
-		$this->assertSame( '', get_post_meta( $event, FestivalLineupRepair::RECORD_META_KEY, true ) );
+		$this->assertSame( 0, ( new EventLineupRepair() )->apply( array( $event ) )['removed'] );
+		$this->assertSame( '', get_post_meta( $event, EventLineupRepair::RECORD_META_KEY, true ) );
 	}
 
 	public function test_multi_day_event_overlaps_only_on_its_listed_days(): void {
@@ -180,7 +181,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		$this->make_event( 'Chris Botti', 'Blue Note', array( 'Chris Botti' ) );
 		$this->make_event( 'Harlem Gospel Choir', 'Sony Hall', array( 'Harlem Gospel Choir' ) );
 		$event  = $this->make_event( 'Ugly Holiday Sweater Party', "Dizzy's Club", array( 'Harlem Gospel Choir', 'Chris Botti' ) );
-		$repair = new FestivalLineupRepair();
+		$repair = new EventLineupRepair();
 		$this->assertSame( 1, $repair->apply( array( $event ) )['removed'] );
 		$this->assertSame( array( 'Harlem Gospel Choir' ), $this->artists( $event ) );
 		$this->assertSame( 0, $repair->apply( array( $event ) )['removed'] );
@@ -239,7 +240,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		$this->make_job( 176 );
 		$this->limit_job_scan( 1 );
 
-		$repair  = new FestivalLineupRepair();
+		$repair  = new EventLineupRepair();
 		$ids     = array( $this->artist_id( 'Maple Owls' ) );
 		$queries = $this->job_queries( fn() => $this->assertSame( array(), $repair->unnamed_artists( $event, $ids ) ) );
 		$this->assertCount( 1, $queries );
@@ -278,7 +279,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		$first  = $this->make_gala();
 		$second = $this->make_event( 'Spring Gala', 'Birch Hall', array( 'House Trio', 'Maple Owls' ) );
 		$this->make_job( 176, $second, array( 'Maple Owls' ) );
-		$repair = new FestivalLineupRepair();
+		$repair = new EventLineupRepair();
 		$ids    = array( $this->artist_id( 'Maple Owls' ) );
 
 		$this->assertSame( $ids, $repair->unnamed_artists( $first, $ids ) );
@@ -306,7 +307,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		$this->limit_job_scan( 1 );
 
 		$this->assertSame( array( 'unclear', 'source_unknown' ), $this->verdict( $event, 'Maple Owls' ) );
-		$this->assertSame( 0, ( new FestivalLineupRepair() )->apply( array( $event ), true )['removed'] );
+		$this->assertSame( 0, ( new EventLineupRepair() )->apply( array( $event ), true )['removed'] );
 	}
 
 	public function test_failed_job_query_is_never_a_certain_removal(): void {
@@ -337,7 +338,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 	}
 
 	public function test_shared_stray_does_not_count_events_with_an_unknown_source_lineup(): void {
-		$this->make_stray_events( 'Maple Owls', FestivalLineupRepair::SHARED_STRAY_MIN_EVENTS );
+		$this->make_stray_events( 'Maple Owls', EventLineupRepair::SHARED_STRAY_MIN_EVENTS );
 		$event = $this->make_flow_event( 'Cedar Foxes', 'Cedar Hall', array( 'Cedar Foxes', 'Maple Owls' ) );
 		$this->make_job( 175, $event, array( 'Cedar Foxes' ) );
 		$this->make_job( 176 );
@@ -350,24 +351,86 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		return (int) get_term_by( 'name', $name, 'artist' )->term_id;
 	}
 
-	public function test_skips_human_owned_and_festival_events(): void {
-		$this->make_event( 'Chris Botti', 'Blue Note', array( 'Chris Botti' ) );
-		$lineup = array( 'House Trio', 'Chris Botti' );
-		$human  = $this->make_event( 'Winter Gala', "Dizzy's Club", $lineup );
-		$tagged = $this->make_event( 'Opening Night', 'Smoke', $lineup );
-		$titled = $this->make_event( 'Winter Jazz Festival', 'Smalls', $lineup );
-		$false  = $this->make_event( 'Celebrating Nancy Wilson', 'Jazz At Lincoln Center', $lineup );
-		EventOwnership::markHumanOwned( $human, 1 );
-		wp_set_object_terms( $tagged, 'Big Ears', 'festival' );
-		wp_set_object_terms( $false, 'Jazz', 'festival' );
+	/** Register a check that only protects events of a real series. */
+	private function add_series_check(): void {
+		$check = new class() implements EventTermCheck {
+			public function taxonomy(): string {
+				return 'example_series';
+			}
 
-		$result  = ( new FestivalLineupRepair() )->apply( array( $human, $tagged, $titled, $false ) );
+			public function removable( array $event_ids ): array {
+				return array();
+			}
+
+			public function apply( array $rows ): array {
+				return array(
+					'removed' => 0,
+					'failed'  => array(),
+				);
+			}
+
+			public function suspicious( int $event_id, array $removable ): array {
+				return array();
+			}
+
+			public function protects_lineup( int $event_id ): bool {
+				return has_term( 'Real Series', 'example_series', $event_id );
+			}
+		};
+		add_filter( 'data_machine_events_term_checks', static fn( array $checks ): array => array_merge( $checks, array( $check ) ) );
+	}
+
+	public function test_skips_human_owned_and_protected_events(): void {
+		$this->add_series_check();
+		$this->make_event( 'Chris Botti', 'Blue Note', array( 'Chris Botti' ) );
+		$lineup    = array( 'House Trio', 'Chris Botti' );
+		$human     = $this->make_event( 'Winter Gala', "Dizzy's Club", $lineup );
+		$protected = $this->make_event( 'Opening Night', 'Smoke', $lineup );
+		$other     = $this->make_event( 'Celebrating Nancy Wilson', 'Smalls', $lineup );
+		EventOwnership::markHumanOwned( $human, 1 );
+		wp_set_object_terms( $protected, 'Real Series', 'example_series' );
+		wp_set_object_terms( $other, 'Other Series', 'example_series' );
+
+		$result  = ( new EventLineupRepair() )->apply( array( $human, $protected, $other ) );
 		$reasons = array_column( $result['rows'], 'reason', 'event_id' );
-		$this->assertSame( array( 'human_owned', 'festival', 'festival' ), array( $reasons[ $human ], $reasons[ $tagged ], $reasons[ $titled ] ) );
-		foreach ( array( $human, $tagged, $titled ) as $id ) {
+		$this->assertSame( array( 'human_owned', 'example_series' ), array( $reasons[ $human ], $reasons[ $protected ] ) );
+		foreach ( array( $human, $protected ) as $id ) {
 			$this->assertSame( $lineup, $this->artists( $id ) );
 		}
-		$this->assertSame( array( 'House Trio' ), $this->artists( $false ), 'A term taken from the venue name is not a festival.' );
+		$this->assertSame( array( 'House Trio' ), $this->artists( $other ), 'A term the check does not protect changes nothing.' );
+	}
+
+	/** Without a check, "Festival" in a title protects nothing. */
+	public function test_festival_title_is_an_ordinary_title(): void {
+		$this->make_event( 'Chris Botti', 'Blue Note', array( 'Chris Botti' ) );
+		$event = $this->make_event( 'Winter Jazz Festival', 'Smalls', array( 'House Trio', 'Chris Botti' ) );
+		$this->assertSame( '', ( new EventLineupRepair() )->skip_reason( $event ) );
+		( new EventLineupRepair() )->apply( array( $event ) );
+		$this->assertSame( array( 'House Trio' ), $this->artists( $event ) );
+	}
+
+	/** Records written before the class was renamed keep their key and format. */
+	public function test_record_from_an_earlier_version_restores(): void {
+		$event    = $this->make_event( 'Winter Gala', 'Smalls', array( 'House Trio', 'Chris Botti', 'Guest Singer' ) );
+		$previous = array( $this->artist_id( 'Chris Botti' ), $this->artist_id( 'House Trio' ), $this->artist_id( 'Guest Singer' ) );
+		$after    = array( $this->artist_id( 'House Trio' ) );
+		wp_set_object_terms( $event, $after, 'artist' );
+		update_post_meta(
+			$event,
+			'_datamachine_event_lineup_repair',
+			array(
+				array(
+					'taxonomy'   => 'artist',
+					'previous'   => $previous,
+					'after'      => $after,
+					'applied_at' => '2026-01-15T10:00:00+00:00',
+				),
+			)
+		);
+
+		$this->assertSame( array( $event => 'restored' ), ( new EventLineupRepair() )->restore( array( $event ) ) );
+		$this->assertSame( array( 'Chris Botti', 'House Trio', 'Guest Singer' ), $this->artists( $event ) );
+		$this->assertSame( '', get_post_meta( $event, '_datamachine_event_lineup_repair', true ) );
 	}
 
 	/** Create a published event imported by a flow. */
@@ -388,7 +451,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 
 	/** @return array{string, string} Action and reason of one artist. */
 	private function verdict( int $id, string $artist, bool $shared_strays = true ): array {
-		foreach ( ( new FestivalLineupRepair() )->find( array( $id ), $shared_strays ) as $row ) {
+		foreach ( ( new EventLineupRepair() )->find( array( $id ), $shared_strays ) as $row ) {
 			if ( $artist === $row['artist'] ) {
 				return array( $row['action'], $row['reason'] );
 			}
@@ -407,7 +470,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 			$this->assertSame( array( 'unclear', 'same_show' ), $this->verdict( $meshuggah, 'Blood Incantation', $shared_strays ) );
 			$this->assertSame( array( 'unclear', 'same_show' ), $this->verdict( $saxsquatch, 'MOLLYWATER', $shared_strays ) );
 		}
-		$this->assertSame( 0, ( new FestivalLineupRepair() )->apply( array( $meshuggah, $saxsquatch ), true )['removed'] );
+		$this->assertSame( 0, ( new EventLineupRepair() )->apply( array( $meshuggah, $saxsquatch ), true )['removed'] );
 
 		// A show of the artist's own is still evidence.
 		$this->make_event( 'MOLLYWATER', 'Exit/In', array( 'MOLLYWATER' ) );
@@ -421,11 +484,11 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 	}
 
 	public function test_shared_stray_is_opt_in_and_can_be_undone(): void {
-		$others = $this->make_stray_events( 'Fall Out Boy', FestivalLineupRepair::SHARED_STRAY_MIN_EVENTS );
+		$others = $this->make_stray_events( 'Fall Out Boy', EventLineupRepair::SHARED_STRAY_MIN_EVENTS );
 		$event  = $this->make_flow_event( 'Valley w/ Moody Joody', 'Fine Line', array( 'Valley', 'Fall Out Boy', 'Moody Joody' ) );
 		$order  = $this->artists( $event );
 		$before = $this->snapshot( $event );
-		$repair = new FestivalLineupRepair();
+		$repair = new EventLineupRepair();
 
 		$this->assertSame( array( 'unclear', 'no_other_event' ), $this->verdict( $event, 'Fall Out Boy', false ) );
 		$this->assertSame( 0, $repair->apply( array( $event ) )['removed'] );
@@ -445,7 +508,8 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 	}
 
 	public function test_shared_stray_needs_the_minimum_number_of_events(): void {
-		$this->make_stray_events( 'Fall Out Boy', FestivalLineupRepair::SHARED_STRAY_MIN_EVENTS - 1 );
+		$this->add_series_check();
+		$this->make_stray_events( 'Fall Out Boy', EventLineupRepair::SHARED_STRAY_MIN_EVENTS - 1 );
 		$event = $this->make_flow_event( 'Valley', 'Fine Line', array( 'Valley', 'Fall Out Boy' ) );
 		$kept  = array( 'unclear', 'no_other_event' );
 		$this->assertSame( $kept, $this->verdict( $event, 'Fall Out Boy' ) );
@@ -457,7 +521,8 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		$this->make_flow_event( 'Hotel Band', 'Hotel Hall', array( 'Hotel Band', 'Fall Out Boy' ), '<p>With Fall Out Boy.</p>', 175, '2027-11-14' );
 		$this->make_flow_event( 'India Band', 'Fine Line', array( 'India Band', 'Fall Out Boy' ), '', 175, '2027-11-15' );
 		$this->make_flow_event( 'Club Night', 'Juliet Hall', array( 'Kilo Band', 'Fall Out Boy' ), '', 175, '2027-11-16' );
-		$this->make_flow_event( 'Lima Festival', 'Lima Hall', array( 'Lima', 'Fall Out Boy' ), '', 175, '2027-11-17' );
+		$protected = $this->make_flow_event( 'Lima', 'Lima Hall', array( 'Lima', 'Fall Out Boy' ), '', 175, '2027-11-17' );
+		wp_set_object_terms( $protected, 'Real Series', 'example_series' );
 		$this->assertSame( $kept, $this->verdict( $event, 'Fall Out Boy' ) );
 
 		$this->make_flow_event( 'Mike Band', 'Mike Hall', array( 'Mike Band', 'Fall Out Boy' ), '', 175, '2027-11-18' );
@@ -499,7 +564,7 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 
 		foreach ( array( $club, $bill, $house ) as $id ) {
 			$order = $this->artists( $id );
-			$this->assertSame( 0, ( new FestivalLineupRepair() )->apply( array( $id ), true )['removed'] );
+			$this->assertSame( 0, ( new EventLineupRepair() )->apply( array( $id ), true )['removed'] );
 			$this->assertSame( $order, $this->artists( $id ) );
 		}
 	}

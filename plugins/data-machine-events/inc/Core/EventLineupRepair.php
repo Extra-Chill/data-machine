@@ -1,10 +1,9 @@
 <?php
 /**
- * Removes artists that a false festival match added to an event.
+ * Removes artists that a false duplicate match added to an event.
  *
- * Shows used to merge on an ordinary word such as "Jazz" (#4527). The merge
- * appended the incoming performers to the matched event, and they stayed after
- * the festival term was removed (#4536). An artist is removed only with
+ * A terms-only merge appends the incoming performers to the matched event. If
+ * the match was wrong, they stay on it (#4536). An artist is removed only with
  * evidence on both sides: this event never names it, and a different published
  * event at another venue on the same date does. An event that also names this
  * event's headliner may be the same show, so it is not evidence (#4540).
@@ -27,7 +26,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Audit, repair, and restore of wrongly merged lineups.
  */
-class FestivalLineupRepair {
+class EventLineupRepair {
 
 	/** Applied repairs, oldest first; each holds the ordered term IDs before and after. */
 	public const RECORD_META_KEY = '_datamachine_event_lineup_repair';

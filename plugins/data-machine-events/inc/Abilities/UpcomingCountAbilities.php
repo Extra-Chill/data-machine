@@ -109,7 +109,7 @@ class UpcomingCountAbilities {
 						'properties' => array(
 							'taxonomy'        => array(
 								'type'        => 'string',
-								'description' => __( 'Taxonomy to count events for: venue, location, the configured performer taxonomy, or another multi-valued event taxonomy such as festival.', 'data-machine-events' ),
+								'description' => __( 'Taxonomy to count events for: venue, location, the configured performer taxonomy, or another registered multi-valued event taxonomy.', 'data-machine-events' ),
 							),
 							'exclude_roots'   => array(
 								'type'        => 'boolean',

@@ -65,12 +65,6 @@ class EventLineupCheck {
 		'failed'           => 0,
 	);
 
-	/** Totals stored before other taxonomies could be checked; they count festivals. */
-	private const OLD_TOTALS = array(
-		'festivals_removed' => 'terms_removed',
-		'festivals_flagged' => 'terms_flagged',
-	);
-
 	/** @var array{checked:int, flagged:int, artists_removed:int, terms_removed:array<string, int>, terms_flagged:array<string, int>, review_queued:int, already_reviewed:int, failed:int} Term totals are keyed by taxonomy. */
 	private array $totals = self::TOTALS;
 
@@ -80,7 +74,7 @@ class EventLineupCheck {
 	/** @var array<int, true> Events already checked in this run because a changed event shares an artist. */
 	private array $related_checked = array();
 
-	private FestivalLineupRepair $repair;
+	private EventLineupRepair $repair;
 
 	private EventTermChecks $checks;
 
@@ -109,7 +103,7 @@ class EventLineupCheck {
 		$this->totals = array_merge( self::TOTALS, $state['run']['totals'] ?? array() );
 		$this->flows  = $state['run']['flows'] ?? array();
 		$this->checks = EventTermChecks::registered();
-		$this->repair = new FestivalLineupRepair( $this->checks );
+		$this->repair = new EventLineupRepair( $this->checks );
 
 		$this->totals['failed'] += $this->checks->take_failures();
 		foreach ( $this->checks->taxonomies() as $taxonomy ) {
@@ -259,10 +253,10 @@ class EventLineupCheck {
 
 		$reasons = array();
 		foreach ( $this->repair->find( array( $event_id ), true, $unnamed ) as $row ) {
-			if ( FestivalLineupRepair::SKIP_CHECK_FAILED === $row['reason'] ) {
+			if ( EventLineupRepair::SKIP_CHECK_FAILED === $row['reason'] ) {
 				return null;
 			}
-			$reasons[ $row['artist_id'] ] = FestivalLineupRepair::ACTION_REMOVE === $row['action'] ? $row['reason'] : '';
+			$reasons[ $row['artist_id'] ] = EventLineupRepair::ACTION_REMOVE === $row['action'] ? $row['reason'] : '';
 		}
 		$certain = array();
 		$unclear = array();
@@ -498,25 +492,9 @@ class EventLineupCheck {
 		$state = is_array( $state ) ? $state : array();
 		return array(
 			'cursor' => $state['cursor'] ?? null,
-			'run'    => isset( $state['run'] ) ? array( 'totals' => self::read_totals( $state['run']['totals'] ?? array() ) ) + $state['run'] : null,
-			'runs'   => array_map( array( self::class, 'read_totals' ), $state['runs'] ?? array() ),
+			'run'    => $state['run'] ?? null,
+			'runs'   => $state['runs'] ?? array(),
 			'flows'  => $state['flows'] ?? array(),
 		);
-	}
-
-	/**
-	 * Stored totals with the festival counts of older versions under their taxonomy.
-	 *
-	 * @param array $totals Stored totals of one run.
-	 */
-	private static function read_totals( array $totals ): array {
-		foreach ( self::OLD_TOTALS as $old => $new ) {
-			$totals[ $new ] = $totals[ $new ] ?? array();
-			if ( isset( $totals[ $old ] ) ) {
-				$totals[ $new ]['festival'] = ( $totals[ $new ]['festival'] ?? 0 ) + $totals[ $old ];
-				unset( $totals[ $old ] );
-			}
-		}
-		return $totals;
 	}
 }

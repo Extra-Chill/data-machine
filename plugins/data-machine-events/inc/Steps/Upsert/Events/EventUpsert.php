@@ -412,7 +412,10 @@ class EventUpsert extends UpsertHandler {
 					foreach ( $explicit_terms as $taxonomy => $names ) {
 						$parameters[ TaxonomyHandler::getParameterName( $taxonomy ) ] = 1 === count( $names ) ? $names[0] : $names;
 					}
-					return array_merge( $venue_resolution, array( 'festival' => $parameters['festival'] ?? '' ) );
+					return array_merge(
+						$venue_resolution,
+						array( 'terms' => EventTermContributions::incomingTerms( static fn( string $parameter ) => $parameters[ $parameter ] ?? null ) )
+					);
 				},
 			)
 		);
@@ -441,7 +444,7 @@ class EventUpsert extends UpsertHandler {
 		$authoritative_venue_id = (int) $venue_resolution['term_id'];
 
 		if ( $existing_post_id > 0 && EventIdentity::MERGE_APPEND_TERMS === ( $identity['match']['merge_mode'] ?? '' ) ) {
-			// This import contributes terms only, such as one set of a festival.
+			// This import contributes terms only, such as one act of a larger bill.
 			// Never persist its event fields, source identity, or ticket data
 			// over the matched event.
 			$performer_taxonomy = EventPerformers::taxonomy();
@@ -1056,20 +1059,23 @@ class EventUpsert extends UpsertHandler {
 	 * Terms the handler config assigns whatever the import says.
 	 *
 	 * `explicit_terms` maps taxonomies to term names; a malformed map is
-	 * ignored. `explicit_festival` is the older form for one festival.
-	 * Taxonomies the upsert resolves by its own rules are left out.
+	 * ignored. Taxonomies the upsert resolves by its own rules are left out.
 	 *
 	 * @param array $handler_config Handler configuration.
 	 * @return array<string, string[]>
 	 */
 	private static function explicitTerms( array $handler_config ): array {
-		$terms    = EventTermContributions::terms( $handler_config['explicit_terms'] ?? array() ) ?? array();
-		$festival = trim( (string) ( $handler_config['explicit_festival'] ?? '' ) );
-		if ( '' !== $festival && ! isset( $terms['festival'] ) ) {
-			$terms['festival'] = array( $festival );
-		}
-		$resolved = array( 'venue', 'promoter', 'location', \DataMachineEvents\Core\Event_Type_Taxonomy::TAXONOMY, EventPerformers::taxonomy() );
-		return array_diff_key( $terms, array_flip( $resolved ) );
+		$terms = EventTermContributions::terms( $handler_config['explicit_terms'] ?? array() ) ?? array();
+		return array_diff_key( $terms, array_flip( self::resolvedTaxonomies() ) );
+	}
+
+	/**
+	 * Taxonomies the upsert resolves by its own rules; `explicit_terms` ignores them.
+	 *
+	 * @return string[]
+	 */
+	public static function resolvedTaxonomies(): array {
+		return array( 'venue', 'promoter', 'location', \DataMachineEvents\Core\Event_Type_Taxonomy::TAXONOMY, EventPerformers::taxonomy() );
 	}
 
 	/** Preserve a lifecycle WP_Error while retaining the handler array contract. */

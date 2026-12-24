@@ -187,34 +187,11 @@ next one with it:
 - A source whose item ID is derived from the title gets a new identity when it
   renames a show, so that rename counts as a second source.
 
-## Festival Matching
+## Lineup Repair
 
-An artist's set joins an existing festival event only with evidence that it
-belongs to that festival:
-
-- A distinctive name counts wherever both events mention it: two or more
-  meaningful words ("Big Ears", "Jazz Fest") or one word built on "fest"
-  ("Ozzfest").
-- Any other single word ("Jazz", "House", "SXSW") counts only when the incoming
-  event names it as its festival, through the `festival` field or a
-  "SXSW @ Venue" venue string, and the existing event has that festival term or
-  is titled with just that name (a year or "Festival" is ignored). The word
-  appearing in a title or venue name is not evidence.
-
-A venue string is split into festival and venue only when the full name is not
-already a venue. "At" and dash separators also need a distinctive name or a
-festival term written as an acronym, so "Jazz at Lincoln Center" stays a venue.
-
-To review events tagged by the earlier, looser rule, run
-`wp data-machine-events repair-festival-terms`. It is a dry run by default.
-`--apply` removes the festival term only where the event's venue name starts
-with it ("Jazz At Lincoln Center" tagged "Jazz"); acronym festivals, human-owned
-events, and weaker signs are listed for review. It never changes artists.
-
-`wp data-machine-events repair-festival-lineups --events=<ids>` removes artists
-those false matches added. It is also a dry run by default and needs explicit
-event IDs, because the festival term may already be gone. An artist is removed
-only when both are true:
+`wp data-machine-events repair-lineups --events=<ids>` removes artists that a
+false duplicate match added. It is a dry run by default and needs explicit event
+IDs. An artist is removed only when both are true:
 
 - The event does not name it in its title, content, performer field, or the
   source lineup stored by the import that created it (while that job exists).
@@ -242,7 +219,8 @@ with the reason `shared_stray`, only when all of these are true:
 - At least three other published events of the same source flow
   (`_datamachine_post_flow_id`) also list the artist without naming it. Each has
   its own headliner in its title and is at a different venue from this event.
-  Festivals and human-owned events do not count.
+  Human-owned events and events whose lineup a
+  [term check](lineup-check.md#checking-other-taxonomies) protects do not count.
 - No event of that flow at the same venue and date names the artist.
 - No published event names both the artist and this event's headliner.
 
@@ -253,22 +231,20 @@ one of the events that share the stray. At most 50 events are read per artist
 and lookup; when that is not enough to decide, the artist stays.
 
 Any other artist stays, reported as `keep` or `unclear`. An event always keeps
-at least one artist. Human-owned events and events with a festival term or title
-are skipped, except for a term `repair-festival-terms --apply` would remove.
+at least one artist. Human-owned events and events whose lineup a term check
+protects are skipped.
 `--apply` changes only performer terms and stores the previous ordered list in
 `_datamachine_event_lineup_repair`; `--restore` puts it back. Restore leaves an
 event alone if its artists changed after the repair, unless `--force` is given.
 
-`repair-festival-terms --events=<ids> --restore` puts removed festival terms
-back. A daily task applies the certain part of both repairs to changed events;
-see [Lineup check](lineup-check.md).
+A daily task applies the certain part of this repair to changed events; see
+[Lineup check](lineup-check.md).
 
 ## Extension Points
 
 Another plugin can match events and contribute terms without the upsert knowing
-its taxonomy. The plugin's own festival callbacks live in
-`inc/Core/FestivalTermDefaults.php` and use the last three filters below; remove
-them with `remove_filter()` on `plugins_loaded` or later.
+its taxonomy. This plugin has no rules for festivals, series or tours: without
+another plugin, "Festival at Venue" is an ordinary event at a venue of that name.
 
 | Extension point | Purpose |
 |---|---|
@@ -332,8 +308,20 @@ again, so parsing always ends.
 taxonomy => term names, assigns those terms to every event it imports, whatever
 the flow's selection. They are appended on updates. A malformed map, an
 unregistered taxonomy, and taxonomies with their own rules (venue, promoter,
-location, event type, performers) are ignored. The older `explicit_festival`
-setting still works for one festival; `explicit_terms` wins if both name one.
+location, event type, performers) are ignored.
+
+**Incoming terms.** Every taxonomy in `data_machine_events_multi_valued_taxonomies`,
+except the performer taxonomy, also gets:
+
+- An entry named after the taxonomy in the context a duplicate strategy receives,
+  such as `$context['example_series']`. It is a string or an array of strings,
+  and `''` when the import has none. It holds the terms the upsert would assign,
+  including parsed and explicit ones. The check before the AI step passes the
+  terms known by then. A core context field of the same name wins.
+- An optional input of that name on the `data-machine-events/upsert-event`
+  ability, passed on as `explicit_terms`. Inputs are built when the ability is
+  registered, so add the filter on `plugins_loaded`. Taxonomies with their own
+  input or rules get none.
 
 ## Merging Duplicate Events
 
@@ -360,7 +348,7 @@ matches a **human-owned** event, the upsert runs **fill-only**:
   attributes are filled from the import, and a description is added only when
   the event has none.
 - Venue, promoter, location, and event-type terms are set only when the event
-  has none; every other taxonomy (artists, festivals) is append-only.
+  has none; every other taxonomy (such as artists) is append-only.
 - Status is never changed. A person's draft or pending event is not published,
   and a trashed one is not restored.
 - No import provenance is written: no content hash, `_datamachine_event_source*`

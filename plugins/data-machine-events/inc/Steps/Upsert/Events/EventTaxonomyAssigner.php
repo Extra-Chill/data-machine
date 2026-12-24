@@ -43,7 +43,7 @@ class EventTaxonomyAssigner {
 	/**
 	 * Normalize performer identifiers before lookup or creation.
 	 *
-	 * Explicit term IDs are preserved, including in festival lineups.
+	 * Explicit term IDs are preserved, including in merged lineups.
 	 *
 	 * A string is treated as a billing and split with splitPerformers().
 	 * Array elements are already individual performers and are not split.

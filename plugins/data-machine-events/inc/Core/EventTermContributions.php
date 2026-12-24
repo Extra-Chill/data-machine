@@ -15,13 +15,17 @@
  *    unchanged name and no terms.
  *  - `data_machine_events_multi_valued_taxonomies` ( string[] $taxonomies = array() )
  *    — extra taxonomies whose terms accumulate on an event instead of being
- *    replaced, and that upcoming counts accept. The performer taxonomy is
+ *    replaced, and that upcoming counts accept. Duplicate strategies get the
+ *    incoming terms in their context under the taxonomy name, and the upsert
+ *    ability accepts an input with that name. The performer taxonomy is
  *    always included and does not need to be listed.
  *
  * @package DataMachineEvents\Core
  */
 
 namespace DataMachineEvents\Core;
+
+use DataMachine\Core\WordPress\TaxonomyHandler;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -93,6 +97,26 @@ final class EventTermContributions {
 		}
 
 		return array_values( array_unique( array_filter( array_merge( array( EventPerformers::taxonomy() ), $extra ) ) ) );
+	}
+
+	/**
+	 * Names of every multi-valued taxonomy but the performer taxonomy.
+	 *
+	 * Carries the incoming terms to duplicate strategies. Values are passed on
+	 * as the import holds them; an empty string means the import names no term.
+	 *
+	 * @param callable $value `fn( string $parameter ): mixed` reads an event field by parameter name.
+	 * @return array<string, mixed> Term name or names by taxonomy slug.
+	 */
+	public static function incomingTerms( callable $value ): array {
+		$terms = array();
+		foreach ( self::multiValuedTaxonomies() as $taxonomy ) {
+			// Duplicate checks already carry the bill in `performer` and `performers`.
+			if ( ! EventPerformers::isTaxonomy( $taxonomy ) ) {
+				$terms[ $taxonomy ] = $value( TaxonomyHandler::getParameterName( $taxonomy ) ) ?? '';
+			}
+		}
+		return $terms;
 	}
 
 	/**

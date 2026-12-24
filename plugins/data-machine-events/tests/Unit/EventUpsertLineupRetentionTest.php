@@ -17,27 +17,34 @@ class EventUpsertLineupRetentionTest extends EventUpsertTestCase {
 	/** Register the lineup taxonomies used by these tests. */
 	public function setUp(): void {
 		parent::setUp();
-		foreach ( array( 'artist', 'festival' ) as $taxonomy ) {
+		foreach ( array( 'artist', 'example_series' ) as $taxonomy ) {
 			if ( ! taxonomy_exists( $taxonomy ) ) {
 				register_taxonomy( $taxonomy, Event_Post_Type::POST_TYPE );
 			}
 		}
+		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn( array $taxonomies ): array => array_merge( $taxonomies, array( 'example_series' ) ) );
+	}
+
+	/** Leave no example taxonomy behind. */
+	public function tearDown(): void {
+		unregister_taxonomy( 'example_series' );
+		parent::tearDown();
 	}
 
 	/**
-	 * Build a canonical festival import.
+	 * Build a canonical import.
 	 *
 	 * @return array Event parameters.
 	 */
 	private function event_parameters(): array {
 		return array(
-			'title'       => 'Lineup Retention Festival',
-			'startDate'   => '2027-10-31',
-			'startTime'   => '13:00',
-			'venue'       => 'Lineup Retention Venue',
-			'performer'   => 'Original Artist',
-			'festival'    => 'Original Festival',
-			'description' => 'Festival description',
+			'title'          => 'Lineup Retention Show',
+			'startDate'      => '2027-10-31',
+			'startTime'      => '13:00',
+			'venue'          => 'Lineup Retention Venue',
+			'performer'      => 'Original Artist',
+			'example_series' => 'Original Series',
+			'description'    => 'Show description',
 		);
 	}
 
@@ -48,8 +55,8 @@ class EventUpsertLineupRetentionTest extends EventUpsertTestCase {
 	 */
 	private function taxonomy_config(): array {
 		return array(
-			'taxonomy_artist_selection'   => 'ai_decides',
-			'taxonomy_festival_selection' => 'ai_decides',
+			'taxonomy_artist_selection'         => 'ai_decides',
+			'taxonomy_example_series_selection' => 'ai_decides',
 		);
 	}
 
@@ -60,16 +67,16 @@ class EventUpsertLineupRetentionTest extends EventUpsertTestCase {
 		$post_id    = $created['data']['post_id'];
 		wp_set_object_terms( $post_id, 'Manual Artist', 'artist', true );
 
-		$parameters['event_id']    = $post_id;
-		$parameters['performer']   = 'New Artist';
-		$parameters['festival']    = 'New Festival';
-		$parameters['description'] = 'Updated festival description';
-		$result                    = $this->invoke_upsert( $parameters, $this->taxonomy_config() );
+		$parameters['event_id']       = $post_id;
+		$parameters['performer']      = 'New Artist';
+		$parameters['example_series'] = 'New Series';
+		$parameters['description']    = 'Updated description';
+		$result                       = $this->invoke_upsert( $parameters, $this->taxonomy_config() );
 
 		$this->assertSame( $post_id, $result['data']['post_id'] );
 		$this->assertSame( 'updated', $result['data']['action'] );
 		$this->assertEqualsCanonicalizing( array( 'Original Artist', 'Manual Artist', 'New Artist' ), wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) ) );
-		$this->assertEqualsCanonicalizing( array( 'Original Festival', 'New Festival' ), wp_get_post_terms( $post_id, 'festival', array( 'fields' => 'names' ) ) );
+		$this->assertEqualsCanonicalizing( array( 'Original Series', 'New Series' ), wp_get_post_terms( $post_id, 'example_series', array( 'fields' => 'names' ) ) );
 	}
 
 	/** Unchanged content still reconciles taxonomy without losing manual terms. */
@@ -78,41 +85,14 @@ class EventUpsertLineupRetentionTest extends EventUpsertTestCase {
 		$created    = $this->invoke_upsert( $parameters, $this->taxonomy_config() );
 		$post_id    = $created['data']['post_id'];
 		wp_set_object_terms( $post_id, 'Manual Artist', 'artist', true );
-		wp_set_object_terms( $post_id, 'Manual Festival', 'festival', true );
+		wp_set_object_terms( $post_id, 'Manual Series', 'example_series', true );
 
 		$parameters['event_id'] = $post_id;
 		$result                 = $this->invoke_upsert( $parameters, $this->taxonomy_config() );
 
 		$this->assertSame( 'no_change', $result['data']['action'] );
 		$this->assertEqualsCanonicalizing( array( 'Original Artist', 'Manual Artist' ), wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) ) );
-		$this->assertEqualsCanonicalizing( array( 'Original Festival', 'Manual Festival' ), wp_get_post_terms( $post_id, 'festival', array( 'fields' => 'names' ) ) );
-	}
-
-	/** Artist-feed additions must survive the festival's own source import. */
-	public function test_festival_lineup_merge_survives_venue_reimport(): void {
-		$parameters = $this->event_parameters();
-		$created    = $this->invoke_upsert( $parameters, $this->taxonomy_config() );
-		$post_id    = $created['data']['post_id'];
-		$artist_set = array_merge(
-			$parameters,
-			array(
-				'title'     => 'Tour Artist at Lineup Retention Festival',
-				'venue'     => 'Lineup Retention Festival @ Lineup Retention Venue',
-				'performer' => 'Tour Artist',
-				'startTime' => '19:00',
-			)
-		);
-		$merged     = $this->invoke_upsert( $artist_set, $this->taxonomy_config() );
-		$this->assertSame( $post_id, $merged['data']['post_id'] );
-		$this->assertEqualsCanonicalizing( array( 'Original Artist', 'Tour Artist' ), wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) ) );
-
-		$parameters['event_id'] = $post_id;
-		$parameters['festival'] = 'Venue Festival Label';
-		$result                 = $this->invoke_upsert( $parameters, $this->taxonomy_config() );
-
-		$this->assertSame( $post_id, $result['data']['post_id'] );
-		$this->assertEqualsCanonicalizing( array( 'Original Artist', 'Tour Artist' ), wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) ) );
-		$this->assertEqualsCanonicalizing( array( 'Original Festival', 'Lineup Retention Festival', 'Venue Festival Label' ), wp_get_post_terms( $post_id, 'festival', array( 'fields' => 'names' ) ) );
+		$this->assertEqualsCanonicalizing( array( 'Original Series', 'Manual Series' ), wp_get_post_terms( $post_id, 'example_series', array( 'fields' => 'names' ) ) );
 	}
 
 	/** Fresh creates must not inherit unrelated artist terms. */
@@ -123,9 +103,10 @@ class EventUpsertLineupRetentionTest extends EventUpsertTestCase {
 
 		$this->assertSame( 'created', $result['data']['action'] );
 		$this->assertSame( array( 'Original Artist' ), wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) ) );
-		$this->assertSame( array( 'Original Festival' ), wp_get_post_terms( $post_id, 'festival', array( 'fields' => 'names' ) ) );
+		$this->assertSame( array( 'Original Series' ), wp_get_post_terms( $post_id, 'example_series', array( 'fields' => 'names' ) ) );
 	}
-	/** A festival-day bill tags every artist even without an artist selection (#3934). */
+
+	/** A long bill tags every artist even without an artist selection (#3934). */
 	public function test_lineup_string_tags_every_artist_without_selection(): void {
 		$parameters              = $this->event_parameters();
 		$parameters['performer'] = "Fitz and the Tantrums | Plain White T's | Vundabar, Beach Weather | Hotel Fiction | Dani Rucker | Rohna";
@@ -166,7 +147,7 @@ class EventUpsertLineupRetentionTest extends EventUpsertTestCase {
 
 		$parameters['event_id']    = $post_id;
 		$parameters['performer']   = 'New Artist | Second New Artist';
-		$parameters['description'] = 'Updated festival description';
+		$parameters['description'] = 'Updated description';
 		$result                    = $this->invoke_upsert( $parameters, array() );
 
 		$this->assertSame( 'updated', $result['data']['action'] );

@@ -19,10 +19,8 @@ class EventLineupGrowthTest extends EventUpsertTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
-		foreach ( array( 'artist', 'festival' ) as $taxonomy ) {
-			if ( ! taxonomy_exists( $taxonomy ) ) {
-				register_taxonomy( $taxonomy, Event_Post_Type::POST_TYPE );
-			}
+		if ( ! taxonomy_exists( 'artist' ) ) {
+			register_taxonomy( 'artist', Event_Post_Type::POST_TYPE );
 		}
 		delete_option( EventLineupCheck::STATE_OPTION );
 	}

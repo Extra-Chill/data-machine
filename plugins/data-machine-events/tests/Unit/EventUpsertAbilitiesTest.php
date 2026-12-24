@@ -541,16 +541,52 @@ class EventUpsertAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( array(), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
 	}
 
-	public function test_festival_input_assigns_the_festival(): void {
-		if ( ! taxonomy_exists( 'festival' ) ) {
-			register_taxonomy( 'festival', 'data_machine_events' );
-		}
-		$input                      = $this->validInput();
-		$input['event']['festival'] = 'Example Festival';
-		$result                     = $this->ability->executeUpsertEvent( $input );
+	/** Event inputs the ability accepts when it is registered now. */
+	private function eventInputs(): array {
+		$method = new \ReflectionMethod( $this->ability, 'getInputSchema' );
+		$method->setAccessible( true );
+		return $method->invoke( $this->ability )['properties']['event']['properties'];
+	}
 
+	public function test_registered_multi_valued_taxonomy_gets_an_input(): void {
+		register_taxonomy( 'example_series', Event_Post_Type::POST_TYPE );
+		// The last three have an input or rules of their own.
+		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn(): array => array( 'example_series', 'venue', 'promoter', 'location' ) );
+		$inputs = $this->eventInputs();
+		$this->assertSame( 'string', $inputs['example_series']['type'] );
+		$this->assertSame( array( 'type' => 'string' ), $inputs['venue'] );
+		$this->assertArrayNotHasKey( 'promoter', $inputs );
+		$this->assertArrayNotHasKey( 'location', $inputs );
+
+		$input                            = $this->validInput();
+		$input['event']['example_series'] = 'Example Series';
+		$result                           = $this->ability->executeUpsertEvent( $input );
 		$this->assertNotWPError( $result );
-		$this->assertSame( array( 'Example Festival' ), wp_get_object_terms( $result['event_id'], 'festival', array( 'fields' => 'names' ) ) );
+
+		// Updates append.
+		$input['event']['example_series'] = 'Second Series';
+		$updated                          = $this->ability->executeUpsertEvent( $input );
+		$this->assertNotWPError( $updated );
+		$terms = wp_get_object_terms( $result['event_id'], 'example_series', array( 'fields' => 'names' ) );
+		unregister_taxonomy( 'example_series' );
+
+		$this->assertSame( $result['event_id'], $updated['event_id'] );
+		$this->assertEqualsCanonicalizing( array( 'Example Series', 'Second Series' ), $terms );
+	}
+
+	public function test_no_term_input_without_a_registered_taxonomy(): void {
+		register_taxonomy( 'example_series', Event_Post_Type::POST_TYPE );
+		$inputs = $this->eventInputs();
+		$this->assertArrayNotHasKey( 'example_series', $inputs );
+		$this->assertArrayNotHasKey( 'festival', $inputs );
+
+		$input                            = $this->validInput();
+		$input['event']['example_series'] = 'Example Series';
+		$result                           = $this->ability->executeUpsertEvent( $input );
+		$this->assertNotWPError( $result );
+		$terms = wp_get_object_terms( $result['event_id'], 'example_series', array( 'fields' => 'names' ) );
+		unregister_taxonomy( 'example_series' );
+		$this->assertSame( array(), $terms );
 	}
 
 	public function test_unknown_promoter_rejects_upsert_before_persistence(): void {

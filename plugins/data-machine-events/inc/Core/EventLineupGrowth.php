@@ -25,7 +25,7 @@ class EventLineupGrowth {
 	public const META_KEY = '_datamachine_event_lineup_growth';
 
 	/**
-	 * GMT time an import last added an artist or another multi-valued term, such as a festival.
+	 * GMT time an import last added an artist or a term of another multi-valued taxonomy.
 	 *
 	 * Such an import may leave the post itself, and so its modified date, as it was.
 	 */
