@@ -248,6 +248,7 @@ class EmbeddedCalendarExtractor extends BaseExtractor {
 			$event['venueState']   = $page_venue['venueState'] ?? '';
 			$event['venueZip']     = $page_venue['venueZip'] ?? '';
 			$event['venueCountry'] = $page_venue['venueCountry'] ?? 'US';
+			$event                 = $this->withVenueProvenance( $event, $page_venue );
 		}
 
 		$this->parseDateTimes( $event, $ical_event, $default_timezone );

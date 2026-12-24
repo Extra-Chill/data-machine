@@ -64,6 +64,10 @@ class StructuredDataProcessor {
 		}
 
 		foreach ( $events as $raw_event ) {
+			// Internal provenance: read it here, never store or identify by it.
+			$venue_is_title_guess = ! empty( $raw_event[ PageVenueExtractor::TITLE_GUESS_KEY ] );
+			unset( $raw_event[ PageVenueExtractor::TITLE_GUESS_KEY ] );
+
 			// Count before filtering: an ineligible sibling still makes a URL shared.
 			// A series @id repeated across occurrences is not an occurrence identity.
 			if ( empty( $raw_event['source_item_id'] ) ) {
@@ -100,7 +104,7 @@ class StructuredDataProcessor {
 				continue;
 			}
 
-			if ( ! $this->applyVenueConfigOverride( $event, $event_config, $context ) ) {
+			if ( ! $this->applyVenueConfigOverride( $event, $event_config, $context, $venue_is_title_guess ) ) {
 				$venue_rejected = true;
 				continue;
 			}
@@ -205,12 +209,16 @@ class StructuredDataProcessor {
 	/**
 	 * Apply static venue config override from handler settings.
 	 *
-	 * @param array            &$event Event data (modified in place).
-	 * @param array            $config  Handler configuration.
-	 * @param ExecutionContext $context Execution context.
+	 * A name guessed from the page title is not evidence of a different venue,
+	 * so it always yields to the configured one.
+	 *
+	 * @param array            &$event               Event data (modified in place).
+	 * @param array            $config               Handler configuration.
+	 * @param ExecutionContext $context              Execution context.
+	 * @param bool             $venue_is_title_guess Whether the event's venue name is only the page-title guess.
 	 * @return bool False when the source venue conflicts with the configured venue.
 	 */
-	private function applyVenueConfigOverride( array &$event, array $config, ExecutionContext $context ): bool {
+	private function applyVenueConfigOverride( array &$event, array $config, ExecutionContext $context, bool $venue_is_title_guess ): bool {
 		$term       = null;
 		$venue_name = '';
 		$venue_meta = array();
@@ -226,7 +234,7 @@ class StructuredDataProcessor {
 		}
 
 		$source_venue = trim( (string) ( $event['venue'] ?? '' ) );
-		if ( '' !== $venue_name && '' !== $source_venue && 0 !== strcasecmp( $source_venue, $venue_name ) && ! Venue_Taxonomy::venue_names_are_variants(
+		if ( ! $venue_is_title_guess && '' !== $venue_name && '' !== $source_venue && 0 !== strcasecmp( $source_venue, $venue_name ) && ! Venue_Taxonomy::venue_names_are_variants(
 			$source_venue,
 			$venue_name,
 			$event['venueState'] ?? '',

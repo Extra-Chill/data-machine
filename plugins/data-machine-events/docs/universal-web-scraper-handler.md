@@ -43,6 +43,8 @@ The handler registers extraction layers (specialized extractors + HTML fallback)
 
 **Rooms of a pinned venue**: when a flow pins a venue, structured events that explicitly name another venue are skipped. Besides the usual name variants, a separated room label after the complete pinned name is accepted (`Pianos: Showroom` for `Pianos`) unless the states conflict. A dash label (`Venue - Cafe`) additionally needs both states to be known, since a dash can also introduce a city.
 
+**Page title guesses**: a venue name that was only guessed from the page `<title>` or the Squarespace site title does not count as the source naming a venue, so the pinned venue replaces it along with its address and metadata. A name from the event itself (JSON-LD location, API venue, row text) still has to match, even when it equals the title.
+
 Detail-page enrichment never follows ticket URLs on the web-fetch guard's bot-blocked host list (`ticketweb.com`, `ticketmaster.com`, ...), which only ever answer 403.
 
 ### Page Venue Extraction
@@ -167,7 +169,7 @@ The handler uses VenueFieldsTrait for venue configuration:
 - **Venue Dropdown**: Select from existing venue taxonomy terms
 - **Create New Venue**: Enter venue name and address details
 - **Address Autocomplete**: Venue fields support coordinate lookup via the plugin's OpenStreetMap/Nominatim-based geocoding endpoint
-- **Override Behavior**: For structured events, the configured venue is applied when the extracted venue is blank, matches, or is a recognized name variant. Rows that name a different venue are skipped and logged.
+- **Override Behavior**: For structured events, the configured venue is applied when the extracted venue is blank, only guessed from the page title, matches, or is a recognized name variant. Rows that name a different venue are skipped and logged.
 
 ## Configuration Notes
 
