@@ -197,6 +197,159 @@ class FestivalLineupRepairTest extends EventUpsertTestCase {
 		$this->assertSame( 'keep', $this->actions( $event )['Chris Botti'] );
 	}
 
+	/** Create a job that names an event and its source lineup. */
+	private function make_job( int $flow_id, int $event_id = 0, array $performers = array() ): int {
+		$jobs   = new Jobs();
+		$job_id = (int) $jobs->create_job( array( 'pipeline_id' => 1, 'flow_id' => $flow_id ) );
+		$this->assertGreaterThan( 0, $job_id );
+		$jobs->store_engine_data( $job_id, $event_id ? array( 'event_id' => $event_id, 'performers' => $performers ) : array( 'title' => 'Other' ) );
+		return $job_id;
+	}
+
+	/** An event with an artist only its source lineup can explain, and that artist's own show. */
+	private function make_gala( int $flow_id = 0 ): int {
+		$this->make_event( 'Maple Owls', 'Maple Hall', array( 'Maple Owls' ) );
+		$artists = array( 'House Trio', 'Maple Owls' );
+		return $flow_id ? $this->make_flow_event( 'Winter Gala', 'Cedar Hall', $artists, '', $flow_id ) : $this->make_event( 'Winter Gala', 'Cedar Hall', $artists );
+	}
+
+	private function limit_job_scan( int $limit ): void {
+		add_filter( 'datamachine_events_creating_job_scan_limit', static fn(): int => $limit );
+	}
+
+	/** @return string[] Queries of the jobs table that a callback ran. */
+	private function job_queries( callable $callback ): array {
+		$table   = ( new Jobs() )->get_table_name();
+		$queries = array();
+		$record  = static function ( $query ) use ( $table, &$queries ) {
+			if ( str_contains( $query, $table ) ) {
+				$queries[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $record );
+		$callback();
+		remove_filter( 'query', $record );
+		return $queries;
+	}
+
+	public function test_source_lineup_is_found_in_the_events_flow_without_other_reads(): void {
+		$event = $this->make_gala( 175 );
+		$this->make_job( 175, $event, array( 'House Trio', 'Maple Owls' ) );
+		$this->make_job( 176 );
+		$this->limit_job_scan( 1 );
+
+		$repair  = new FestivalLineupRepair();
+		$ids     = array( $this->artist_id( 'Maple Owls' ) );
+		$queries = $this->job_queries( fn() => $this->assertSame( array(), $repair->unnamed_artists( $event, $ids ) ) );
+		$this->assertCount( 1, $queries );
+		$this->assertStringContainsString( "flow_id = '175'", $queries[0], 'A number would not use the index.' );
+		$this->assertSame( array( 'keep', 'named_here' ), $this->verdict( $event, 'Maple Owls' ) );
+
+		// The lineup outlives the event texts.
+		$repair->forget_events();
+		$this->assertSame( array(), $this->job_queries( fn() => $repair->unnamed_artists( $event, $ids ) ) );
+	}
+
+	/** Cleanup in the database rewrites stored JSON with spaces. */
+	public function test_source_lineup_is_found_in_reformatted_json(): void {
+		$event  = $this->make_gala( 175 );
+		$job_id = $this->make_job( 175 );
+		global $wpdb;
+		$wpdb->update( ( new Jobs() )->get_table_name(), array( 'engine_data' => '{"event_id": ' . $event . ', "performers": ["Maple Owls"]}' ), array( 'job_id' => $job_id ) );
+		$this->limit_job_scan( 1 );
+		$this->make_job( 176 );
+		$this->assertSame( 'keep', $this->actions( $event )['Maple Owls'] );
+	}
+
+	/**
+	 * @testWith [175]
+	 *           [0]
+	 */
+	public function test_source_lineup_is_found_in_another_flow_or_without_flow_meta( int $flow_id ): void {
+		$event = $this->make_gala( $flow_id );
+		$this->make_job( 175 );
+		$this->make_job( 176, $event, array( 'House Trio', 'Maple Owls' ) );
+		$this->make_job( 177 );
+		$this->assertSame( array( 'keep', 'named_here' ), $this->verdict( $event, 'Maple Owls' ) );
+	}
+
+	public function test_jobs_of_other_flows_are_read_once(): void {
+		$first  = $this->make_gala();
+		$second = $this->make_event( 'Spring Gala', 'Birch Hall', array( 'House Trio', 'Maple Owls' ) );
+		$this->make_job( 176, $second, array( 'Maple Owls' ) );
+		$repair = new FestivalLineupRepair();
+		$ids    = array( $this->artist_id( 'Maple Owls' ) );
+
+		$this->assertSame( $ids, $repair->unnamed_artists( $first, $ids ) );
+		$queries = $this->job_queries( fn() => $this->assertSame( array(), $repair->unnamed_artists( $second, $ids ) ) );
+		$this->assertCount( 1, preg_grep( '/SELECT job_id, engine_data/', $queries ), 'Only the matching job is read again.' );
+	}
+
+	public function test_deleted_job_leaves_no_source_lineup(): void {
+		$event  = $this->make_gala( 175 );
+		$job_id = $this->make_job( 175, $event, array( 'House Trio', 'Maple Owls' ) );
+		$this->make_job( 175 );
+		$this->make_job( 176 );
+		$this->assertSame( 'keep', $this->actions( $event )['Maple Owls'] );
+
+		global $wpdb;
+		$wpdb->delete( ( new Jobs() )->get_table_name(), array( 'job_id' => $job_id ) );
+		$this->assertSame( array( 'remove', 'named_at_other_event' ), $this->verdict( $event, 'Maple Owls' ) );
+	}
+
+	public function test_unsettled_job_lookup_is_never_a_certain_removal(): void {
+		$event = $this->make_gala( 175 );
+		$this->make_job( 176, $event, array( 'House Trio', 'Maple Owls' ) );
+		$this->make_job( 177 );
+		$this->make_job( 177 );
+		$this->limit_job_scan( 1 );
+
+		$this->assertSame( array( 'unclear', 'source_unknown' ), $this->verdict( $event, 'Maple Owls' ) );
+		$this->assertSame( 0, ( new FestivalLineupRepair() )->apply( array( $event ), true )['removed'] );
+	}
+
+	public function test_failed_job_query_is_never_a_certain_removal(): void {
+		global $wpdb;
+		$event = $this->make_gala( 175 );
+		$table = ( new Jobs() )->get_table_name();
+		$break = static fn( $query ) => str_contains( $query, $table ) ? str_replace( $table, $table . '_missing', $query ) : $query;
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors( true );
+		$verdict  = $this->verdict( $event, 'Maple Owls' );
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+		$this->assertSame( array( 'unclear', 'source_unknown' ), $verdict );
+	}
+
+	public function test_other_event_with_an_unknown_source_lineup_supports_no_removal(): void {
+		// Settled for the event itself: its own job is in its flow.
+		$event = $this->make_flow_event( 'Cedar Foxes', 'Cedar Hall', array( 'Cedar Foxes', 'Maple Owls' ) );
+		$this->make_job( 175, $event, array( 'Cedar Foxes' ) );
+		$other = $this->make_event( 'Maple Owls', 'Maple Hall', array( 'Maple Owls' ) );
+		$this->assertSame( array( 'remove', 'named_at_other_event' ), $this->verdict( $event, 'Maple Owls' ) );
+
+		$this->make_job( 176, $other, array( 'Maple Owls', 'Cedar Foxes' ) );
+		$this->make_job( 177 );
+		$this->assertSame( array( 'unclear', 'same_show' ), $this->verdict( $event, 'Maple Owls' ) );
+		$this->limit_job_scan( 1 );
+		$this->assertSame( array( 'unclear', 'same_show' ), $this->verdict( $event, 'Maple Owls' ) );
+	}
+
+	public function test_shared_stray_does_not_count_events_with_an_unknown_source_lineup(): void {
+		$this->make_stray_events( 'Maple Owls', FestivalLineupRepair::SHARED_STRAY_MIN_EVENTS );
+		$event = $this->make_flow_event( 'Cedar Foxes', 'Cedar Hall', array( 'Cedar Foxes', 'Maple Owls' ) );
+		$this->make_job( 175, $event, array( 'Cedar Foxes' ) );
+		$this->make_job( 176 );
+		$this->assertSame( array( 'remove', 'shared_stray' ), $this->verdict( $event, 'Maple Owls' ) );
+		$this->limit_job_scan( 1 );
+		$this->assertSame( array( 'unclear', 'no_other_event' ), $this->verdict( $event, 'Maple Owls' ) );
+	}
+
+	private function artist_id( string $name ): int {
+		return (int) get_term_by( 'name', $name, 'artist' )->term_id;
+	}
+
 	public function test_skips_human_owned_and_festival_events(): void {
 		$this->make_event( 'Chris Botti', 'Blue Note', array( 'Chris Botti' ) );
 		$lineup = array( 'House Trio', 'Chris Botti' );

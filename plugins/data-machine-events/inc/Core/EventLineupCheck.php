@@ -77,6 +77,9 @@ class EventLineupCheck {
 	/** @var array<int, int> Flagged events per flow; 0 for a flow with only clean events. */
 	private array $flows = array();
 
+	/** @var array<int, true> Events already checked in this run because a changed event shares an artist. */
+	private array $related_checked = array();
+
 	private FestivalLineupRepair $repair;
 
 	private EventTermChecks $checks;
@@ -106,6 +109,7 @@ class EventLineupCheck {
 		$this->totals = array_merge( self::TOTALS, $state['run']['totals'] ?? array() );
 		$this->flows  = $state['run']['flows'] ?? array();
 		$this->checks = EventTermChecks::registered();
+		$this->repair = new FestivalLineupRepair( $this->checks );
 
 		$this->totals['failed'] += $this->checks->take_failures();
 		foreach ( $this->checks->taxonomies() as $taxonomy ) {
@@ -121,8 +125,8 @@ class EventLineupCheck {
 		foreach ( array_chunk( $events, self::CHUNK ) as $chunk ) {
 			$ids = array_column( $chunk, 'ID' );
 			_prime_post_caches( $ids );
-			$this->repair = new FestivalLineupRepair( $this->checks ); // Drops the text cache of the last chunk.
-			$removable    = $this->checks->removable( $ids );
+			$this->repair->forget_events(); // Keeps the text cache as small as one chunk.
+			$removable = $this->checks->removable( $ids );
 			// A failure is repeated, and counted, for the event that causes it.
 			$this->checks->take_failures();
 			foreach ( $chunk as $event ) {
@@ -219,7 +223,12 @@ class EventLineupCheck {
 		}
 
 		// This event may be the real show of an artist another event got by mistake.
+		// One check per run is enough: it looks at all events, not just this one.
 		foreach ( $this->related_events( $event_id ) as $other_id ) {
+			if ( isset( $this->related_checked[ $other_id ] ) ) {
+				continue;
+			}
+			$this->related_checked[ $other_id ] = true;
 			$this->check_lineup( $other_id, $this->protecting_taxonomies( $other_id ), array(), false );
 		}
 

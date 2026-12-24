@@ -288,6 +288,59 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'Cedar Foxes' ), $this->artists( $id ) );
 	}
 
+	public function test_related_event_is_checked_once_per_run_and_again_when_it_changed(): void {
+		$related = $this->event( 'Cedar Foxes', 'Cedar Hall', array( 'added' => array( 'Maple Owls' ) ) );
+		$shows   = array();
+		foreach ( array( '07-01', '07-02', '07-03' ) as $date ) {
+			$shows[] = $this->event( 'Maple Owls', "Hall $date", array( 'date' => $this->year . '-' . $date ) );
+		}
+		$this->check();
+
+		$calls = 0;
+		$check = $this->createStub( EventTermCheck::class );
+		$check->method( 'taxonomy' )->willReturn( 'example_series' );
+		$check->method( 'removable' )->willReturn( array() );
+		$check->method( 'suspicious' )->willReturn( array() );
+		$check->method( 'protects_lineup' )->willReturnCallback(
+			static function ( int $event_id ) use ( $related, &$calls ): bool {
+				$calls += $event_id === $related ? 1 : 0;
+				return false;
+			}
+		);
+		register_taxonomy( 'example_series', Event_Post_Type::POST_TYPE );
+		add_filter( 'data_machine_events_term_checks', static fn( array $checks ): array => array_merge( $checks, array( $check ) ) );
+
+		$this->touch_event( $shows[0] );
+		$this->assertSame( 1, $this->check()['checked'] );
+		$once  = $calls;
+		$calls = 0;
+		$this->assertGreaterThan( 0, $once );
+
+		array_map( array( $this, 'touch_event' ), $shows );
+		$this->assertSame( 3, $this->check()['checked'] );
+		$this->assertSame( $once, $calls );
+
+		// Checked as related first, then for itself: only its own check asks for a review.
+		delete_post_meta( $related, LineupReviewer::PENDING_META_KEY );
+		$this->touch_event( $shows[0] );
+		$this->touch_event( $related );
+		$totals = $this->check();
+		$this->assertSame( array( 2, 1 ), array( $totals['checked'], $totals['review_queued'] ) );
+	}
+
+	public function test_unknown_source_lineup_is_reviewed_instead_of_removed(): void {
+		$id = $this->event( 'Cedar Foxes', 'Cedar Hall', array( 'added' => array( 'Maple Owls' ) ) );
+		$this->event( 'Maple Owls', 'Maple Hall' );
+		foreach ( array( 1, 2 ) as $flow_id ) {
+			( new Jobs() )->create_job( array( 'pipeline_id' => 1, 'flow_id' => $flow_id ) );
+		}
+		add_filter( 'datamachine_events_creating_job_scan_limit', static fn(): int => 1 );
+
+		$totals = $this->check();
+		$this->assertSame( array( 0, 1 ), array( $totals['artists_removed'], $totals['review_queued'] ) );
+		$this->assertCount( 2, $this->artists( $id ) );
+	}
+
 	public function test_artist_added_to_unrelated_events_of_one_flow(): void {
 		$ids = array();
 		foreach ( array( 'Cedar', 'Birch', 'Aspen', 'Willow' ) as $i => $name ) {

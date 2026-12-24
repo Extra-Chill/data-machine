@@ -223,6 +223,14 @@ only when both are true:
   count, because it may be the same show under another venue name or the same
   tour. The artist is then `unclear` with the reason `same_show`.
 
+The creating job is looked up in the event's own flow first, then among up to
+1,000 jobs of any flow that started near the event's creation
+(`datamachine_events_creating_job_scan_limit`). If it is not found and more jobs
+could hold it, the source lineup is unknown. Artists the event does not name are
+then `unclear` with the reason `source_unknown`, and the event does not count as
+one that leaves an artist unnamed. The same applies to an event without a
+publish date, because its creation time is unknown.
+
 The headliner is the first artist in the title, else the first artist the event
 names, else the first in the list.
 
