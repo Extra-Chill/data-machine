@@ -125,7 +125,8 @@ class WordPress extends PublishHandler {
 				if ( SelectionMode::isAiDecides( $selection ) && ! empty( $parameters[ $param_name ] ) ) {
 					$taxonomies[ $taxonomy ] = $parameters[ $param_name ];
 				} elseif ( SelectionMode::isPreSelected( $selection ) ) {
-					$taxonomies[ $taxonomy ] = $selection;
+					// A numeric selection is a stored term ID, never the name of a term to create.
+					$taxonomies[ $taxonomy ] = is_numeric( $selection ) ? (int) $selection : $selection;
 				}
 			}
 		}
