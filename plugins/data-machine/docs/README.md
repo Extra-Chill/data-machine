@@ -33,6 +33,7 @@ Core should expose behavior through abilities, hooks, REST, CLI, handlers, and b
 - **Pipeline Execution Axes**: Queue, fan-out, per-step iteration, and scheduled runs as separate dimensions ([architecture/pipeline-execution-axes.md](architecture/pipeline-execution-axes.md)).
 - **Troubleshooting Problem Flows**: Automated monitoring of consecutive failures/no-items and how to resolve them ([core-system/troubleshooting-problem-flows.md](core-system/troubleshooting-problem-flows.md)).
 - **Abilities API**: Current `datamachine/*` domain inventory, permission model, and registration contract ([core-system/abilities-api.md](core-system/abilities-api.md)).
+- **Chat bridge abilities**: Resolving chat actors and running abilities as an agent from a chat bridge ([core-system/chat-bridge-abilities.md](core-system/chat-bridge-abilities.md)).
 - **WP-CLI**: Current command surface including cycle, drain, worker, pending actions, retention, and bundles ([core-system/wp-cli.md](core-system/wp-cli.md)).
 
 ### Architecture Deep Dives
