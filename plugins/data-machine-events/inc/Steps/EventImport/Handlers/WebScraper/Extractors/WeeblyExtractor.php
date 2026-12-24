@@ -550,7 +550,7 @@ class WeeblyExtractor extends BaseExtractor {
 	 * @return array Event array with defaults populated.
 	 */
 	private function newEventArray( array $page_venue ): array {
-		return array(
+		$event = array(
 			'title'        => '',
 			'description'  => '',
 			'startDate'    => '',
@@ -561,6 +561,8 @@ class WeeblyExtractor extends BaseExtractor {
 			'venueState'   => $page_venue['venueState'] ?? '',
 			'venueCountry' => $page_venue['venueCountry'] ?? 'US',
 		);
+
+		return $this->withVenueProvenance( $event, $page_venue );
 	}
 
 	/**

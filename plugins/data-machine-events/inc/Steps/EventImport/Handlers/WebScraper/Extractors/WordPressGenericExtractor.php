@@ -547,6 +547,7 @@ class WordPressGenericExtractor extends BaseExtractor {
 			'eventType'     => 'Event',
 			'source_url'    => '',
 		);
+		$event = $this->withVenueProvenance( $event, $page_venue );
 
 		// Title from first <h1>/<h2>/<h3> inside the article.
 		if ( preg_match( '#<h[123][^>]*>(.*?)</h[123]>#is', $inner, $tm ) ) {
