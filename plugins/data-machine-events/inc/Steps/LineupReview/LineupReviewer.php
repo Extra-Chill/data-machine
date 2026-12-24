@@ -24,7 +24,7 @@ use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\EventTermContributions;
-use DataMachineEvents\Core\FestivalLineupRepair;
+use DataMachineEvents\Core\EventLineupRepair;
 use DataMachineEvents\Steps\Review\AgentReviewJob;
 
 defined( 'ABSPATH' ) || exit;
@@ -142,12 +142,12 @@ class LineupReviewer {
 	 * An import can add a removed artist again. If nothing else changed, the
 	 * stored "remove" verdict is applied again without asking the agent.
 	 *
-	 * @param int                  $event_id   Event post ID.
-	 * @param int[]                $artist_ids Added artists the event does not name.
-	 * @param FestivalLineupRepair $repair     Repair.
+	 * @param int               $event_id   Event post ID.
+	 * @param int[]             $artist_ids Added artists the event does not name.
+	 * @param EventLineupRepair $repair     Repair.
 	 * @return string QUEUED, DECIDED, REMOVED, or PAST.
 	 */
-	public static function queue( int $event_id, array $artist_ids, FestivalLineupRepair $repair ): string {
+	public static function queue( int $event_id, array $artist_ids, EventLineupRepair $repair ): string {
 		$fingerprint = self::fingerprint( $event_id, $artist_ids );
 		$verdict     = self::meta( $event_id, self::VERDICT_META_KEY );
 		if ( $verdict && self::VERDICT_REMOVE === $verdict['verdict'] && $verdict['before'] === $fingerprint ) {
@@ -397,7 +397,7 @@ PROMPT;
 	 */
 	private static function readyEvents(): array {
 		$ready  = array();
-		$repair = new FestivalLineupRepair();
+		$repair = new EventLineupRepair();
 		foreach ( self::pendingIds() as $event_id ) {
 			$pending = self::pending( $event_id );
 			if ( ! $pending || AgentReviewJob::is_in_progress( (int) $pending['job_id'] ) ) {

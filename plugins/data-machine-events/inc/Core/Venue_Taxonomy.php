@@ -928,65 +928,6 @@ class Venue_Taxonomy {
 	}
 
 	/**
-	 * Split festival context only when the suffix identifies an existing venue.
-	 * Unknown suffixes and ordinary artist/venue strings remain untouched.
-	 *
-	 * A name that is itself an existing venue is never split, and "at" or a dash
-	 * only splits after a distinctive or acronym festival name: "Jazz at Lincoln
-	 * Center" is a venue even when a "Jazz" festival term exists (#4527).
-	 */
-	public static function parse_festival_venue( string $name, array $data = array() ): array {
-		// An explicit "@" is the festival/venue separator, so venue names may
-		// themselves contain "at" or dashes ("Spa Beach Park at St. Pete Pier").
-		// Without one, try split points left to right so the venue keeps any
-		// separator words after the first qualifying festival prefix.
-		$explicit = 1 === preg_match( '/\s@\s/u', $name );
-		$pattern  = $explicit ? '/\s+@\s+/u' : '/\s+(?:@|at|-|—)\s+/iu';
-		if ( preg_match_all( $pattern, $name, $matches, PREG_OFFSET_CAPTURE ) ) {
-			foreach ( $matches[0] as $match ) {
-				$festival = trim( substr( $name, 0, $match[1] ) );
-				$venue    = trim( substr( $name, $match[1] + strlen( $match[0] ) ) );
-				if ( '' === $festival || '' === $venue ) {
-					continue;
-				}
-				$known_festival = taxonomy_exists( 'festival' ) ? get_term_by( 'name', $festival, 'festival' ) : false;
-				if ( ! $known_festival && ! preg_match( '/\b(?:festival|fest)\b/iu', $festival ) ) {
-					continue;
-				}
-				$is_acronym = $known_festival instanceof \WP_Term && $known_festival->name === $festival && FestivalNames::is_acronym( $festival );
-				if ( ! $explicit && ! $is_acronym && ! FestivalNames::is_distinctive( $festival ) ) {
-					continue;
-				}
-				if ( self::is_existing_venue_name( $name ) ) {
-					break;
-				}
-				$identity = self::resolve_venue_identity( $venue, $data );
-				if ( ! empty( $identity['term_id'] ) && 'matched' === $identity['match_status'] ) {
-					return array(
-						'venue'    => $identity['term']->name,
-						'festival' => $festival,
-					);
-				}
-			}
-		}
-		return array(
-			'venue'    => $name,
-			'festival' => '',
-		);
-	}
-
-	/**
-	 * Whether a complete name, separators included, belongs to a venue.
-	 *
-	 * @param string $name Incoming venue name.
-	 * @return bool
-	 */
-	private static function is_existing_venue_name( string $name ): bool {
-		return get_term_by( 'name', $name, 'venue' ) instanceof \WP_Term
-			|| null !== self::find_venue_by_normalized_name( (string) preg_replace( '/\s@\s/u', ' at ', $name ) );
-	}
-
-	/**
 	 * Resolve an existing venue without creating a term or merging metadata.
 	 *
 	 * This exposes the same address-first and geographically qualified name

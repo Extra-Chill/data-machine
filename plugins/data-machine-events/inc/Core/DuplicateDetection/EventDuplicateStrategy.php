@@ -39,8 +39,6 @@ use DataMachineEvents\Abilities\EventDateQueryAbilities;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
 use DataMachineEvents\Core\Event_Post_Type;
-use DataMachineEvents\Core\EventTermContributions;
-use DataMachineEvents\Core\FestivalNames;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 use function DataMachineEvents\Core\datamachine_normalize_ticket_url;
 use function DataMachineEvents\Core\datamachine_extract_ticket_identity;
@@ -119,15 +117,6 @@ class EventDuplicateStrategy {
 		// A same-named but distinct venue (#806 conflict term) must never be
 		// confirmed by name, so later strategies get no venue name to compare.
 		$confirm_venue = $venue_context['authoritative'] ? '' : $venue;
-
-		// Festival contributions must remain taxonomy-only even when another
-		// identity strategy (such as a shared ticket URL) would also match.
-		if ( ! $venue_unsettled ) {
-			$match = self::findFestivalMatch( $title, $date_only, $context, $venue_term );
-			if ( $match ) {
-				return $match;
-			}
-		}
 
 		// Strategy 1: Ticket URL + date + venue agreement. A shared ticket key
 		// alone is never enough: platforms that carry the event ID in the query
@@ -339,99 +328,6 @@ class EventDuplicateStrategy {
 			}
 		}
 		return false;
-	}
-
-	/** Extract conservative festival phrases from canonical and artist titles. */
-	private static function festivalNamesFromTitle( string $title ): array {
-		$names = array();
-		$parts = preg_split( '/\s+(?:at|@)\s+/iu', $title );
-		foreach ( false === $parts ? array( $title ) : $parts as $part ) {
-			if ( preg_match( '/^(?:\d+(?:st|nd|rd|th)\s+)?(?:annual\s+)?(.+?\b(?:festival|fest)\b)/iu', $part, $match ) ) {
-				$names[] = $match[1];
-			}
-		}
-		return $names;
-	}
-
-	/**
-	 * Match a festival listing or lineup contribution, independent of set time.
-	 *
-	 * A distinctive festival name matches wherever both events mention it. An
-	 * ordinary single word ("Jazz") matches only when the incoming event names
-	 * it as its festival and the candidate is tagged with, or titled as, that
-	 * festival; the word in a title or venue name is not evidence (#4527).
-	 */
-	private static function findFestivalMatch( string $title, string $date, array $context, ?\WP_Term $venue ): ?array {
-		if ( ! $venue ) {
-			return null;
-		}
-		// A title that leads with a festival name is the festival listing itself
-		// (including a retitled re-import of it), not an artist's set. Match it
-		// without a time window, but keep it on the ordinary update path.
-		$leading       = preg_split( '/\s+(?:at|@)\s+/iu', $title, 2 );
-		$listing_names = self::festivalNamesFromTitle( false === $leading ? $title : (string) $leading[0] );
-		$is_listing    = array() !== $listing_names;
-		$location      = $context;
-		foreach ( array( 'address', 'city', 'state', 'country' ) as $field ) {
-			$stored             = (string) get_term_meta( $venue->term_id, '_venue_' . $field, true );
-			$location[ $field ] = '' !== $stored ? $stored : ( $context[ $field ] ?? '' );
-		}
-		$parsed         = EventTermContributions::parseVenueName( (string) ( $context['venue'] ?? '' ), $location );
-		$incoming_names = array_merge( (array) ( $context['festival'] ?? array() ), $parsed['terms']['festival'] ?? array() );
-		$named_keys     = array_filter( array_map( array( FestivalNames::class, 'key' ), array_filter( $incoming_names, 'is_string' ) ) );
-		$incoming_names = array_merge( $incoming_names, self::festivalNamesFromTitle( $title ) );
-		$incoming       = $is_listing ? implode( ' ', $listing_names ) : $title . ' ' . ( $context['venue'] ?? '' ) . ' ' . implode( ' ', $incoming_names );
-		$contains       = static function ( string $text, string $name ): bool {
-			$text = EventIdentifierGenerator::normalizeBasic( $text );
-			$name = EventIdentifierGenerator::normalizeBasic( $name );
-			return '' !== $name && str_contains( ' ' . $text . ' ', ' ' . $name . ' ' );
-		};
-		$matches        = array();
-		foreach ( self::candidatePagesByDate( $date ) as $candidates ) {
-			foreach ( $candidates as $candidate ) {
-				$id = (int) $candidate->ID;
-				if ( $is_listing && 'publish' !== get_post_status( $id ) ) {
-					continue;
-				}
-				$terms = wp_get_post_terms( $id, 'festival', array( 'fields' => 'names' ) );
-				$names = is_wp_error( $terms ) ? array() : $terms;
-				// What the candidate is, as opposed to words it mentions.
-				$candidate_keys = array_map( array( FestivalNames::class, 'key' ), array_merge( $names, array( $candidate->post_title ) ) );
-				// A title-only festival need not have been tagged yet.
-				$names = array_merge( $names, self::festivalNamesFromTitle( $candidate->post_title ) );
-				$other = $candidate->post_title . ' ' . implode( ' ', $names );
-				foreach ( array_unique( array_merge( $names, $incoming_names ) ) as $name ) {
-					if ( ! $contains( $incoming, $name ) ) {
-						continue;
-					}
-					$key         = FestivalNames::key( $name );
-					$distinctive = FestivalNames::is_distinctive( $name );
-					if ( $distinctive
-						? ! $contains( $other, $name )
-						: ! in_array( $key, $named_keys, true ) || ! in_array( $key, $candidate_keys, true ) ) {
-						continue;
-					}
-					$venues = wp_get_post_terms( $id, 'venue' );
-					foreach ( is_wp_error( $venues ) ? array() : $venues as $term ) {
-						if ( (int) $term->term_id === (int) $venue->term_id || \DataMachineEvents\Core\Venue_Taxonomy::is_same_event_location( (int) $term->term_id, $location ) ) {
-							// "SXSW 2027" must not replace the event's own "SXSW" term.
-							$matches[ $id ] = $distinctive ? $name : ( $matches[ $id ] ?? $name );
-						}
-					}
-				}
-			}
-		}
-		if ( 1 !== count( $matches ) ) {
-			return null;
-		}
-		$id = (int) array_key_first( $matches );
-		if ( $is_listing ) {
-			return self::duplicateResult( $id, 'festival_listing' );
-		}
-		$result                          = self::duplicateResult( $id, 'festival_lineup' );
-		$result['match']['merge_mode']   = EventIdentity::MERGE_APPEND_TERMS;
-		$result['match']['append_terms'] = array( 'festival' => array( $matches[ $id ] ) );
-		return $result;
 	}
 
 	/**

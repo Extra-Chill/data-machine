@@ -25,9 +25,7 @@ use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventTermCheck;
 use DataMachineEvents\Core\EventTermContributions;
-use DataMachineEvents\Core\FestivalLineupRepair;
-use DataMachineEvents\Core\FestivalTermDefaults;
-use DataMachineEvents\Core\FestivalTermRepair;
+use DataMachineEvents\Core\EventLineupRepair;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Steps\LineupReview\LineupReviewer;
 use DataMachineEvents\Tasks\EventLineupCheckTask;
@@ -59,7 +57,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		if ( ! taxonomy_exists( 'venue' ) ) {
 			Venue_Taxonomy::register();
 		}
-		foreach ( array( 'artist', 'festival' ) as $taxonomy ) {
+		foreach ( array( 'artist', 'example_series' ) as $taxonomy ) {
 			if ( ! taxonomy_exists( $taxonomy ) ) {
 				register_taxonomy( $taxonomy, Event_Post_Type::POST_TYPE );
 			}
@@ -97,8 +95,10 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 	}
 
 	public function tearDown(): void {
-		if ( taxonomy_exists( 'example_series' ) ) {
-			unregister_taxonomy( 'example_series' );
+		foreach ( array( 'example_series', 'example_tour' ) as $taxonomy ) {
+			if ( taxonomy_exists( $taxonomy ) ) {
+				unregister_taxonomy( $taxonomy );
+			}
 		}
 		parent::tearDown();
 	}
@@ -106,7 +106,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 	/**
 	 * Create an event. `added` artists are recorded as added later.
 	 *
-	 * @param array{date?:string, artists?:string[], added?:string[], flow?:int, festival?:string, lineup?:string} $args Details.
+	 * @param array{date?:string, artists?:string[], added?:string[], flow?:int, series?:string|string[], lineup?:string} $args Details.
 	 */
 	private function event( string $title, string $venue, array $args = array() ): int {
 		$id = self::factory()->post->create(
@@ -119,8 +119,8 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		);
 		wp_set_object_terms( $id, $venue, 'venue' );
 		wp_set_object_terms( $id, $args['artists'] ?? array( $title ), 'artist' );
-		if ( isset( $args['festival'] ) ) {
-			wp_set_object_terms( $id, $args['festival'], 'festival' );
+		if ( isset( $args['series'] ) ) {
+			wp_set_object_terms( $id, $args['series'], 'example_series' );
 		}
 		if ( isset( $args['flow'] ) ) {
 			update_post_meta( $id, '_datamachine_post_flow_id', $args['flow'] );
@@ -264,7 +264,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $totals['review_queued'] );
 		$this->assertSame( $before, $this->snapshot( $id ) );
 
-		$this->assertSame( array( $id => 'restored' ), ( new FestivalLineupRepair() )->restore( array( $id ) ) );
+		$this->assertSame( array( $id => 'restored' ), ( new EventLineupRepair() )->restore( array( $id ) ) );
 		$this->touch_event( $id );
 		$this->assertSame( 1, $this->check()['checked'] );
 		$this->assertEqualsCanonicalizing( array( 'Cedar Foxes', 'Maple Owls' ), $this->artists( $id ), 'A restored artist stays.' );
@@ -373,12 +373,13 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 	}
 
 	public function test_human_owned_event_is_never_changed(): void {
+		$this->add_term_check();
 		$id = $this->event(
 			'Cedar Foxes',
-			'Jazz at Cedar Hall',
+			'Cedar Hall',
 			array(
-				'added'    => array( 'Maple Owls' ),
-				'festival' => 'Jazz',
+				'added'  => array( 'Maple Owls' ),
+				'series' => 'Wrong Series',
 			)
 		);
 		$this->event( 'Maple Owls', 'Maple Hall' );
@@ -386,73 +387,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 
 		$this->assertSame( 0, $this->check()['flagged'] );
 		$this->assertCount( 2, $this->artists( $id ) );
-		$this->assertTrue( has_term( 'Jazz', 'festival', $id ) );
-	}
-
-	public function test_derived_festival_is_removed_and_can_be_restored(): void {
-		$id     = $this->event( 'Cedar Foxes', 'Jazz at Cedar Hall', array( 'festival' => 'Jazz' ) );
-		$before = $this->snapshot( $id );
-
-		$this->assertSame( 1, $this->check()['terms_removed']['festival'] );
-		$this->assertFalse( has_term( 'Jazz', 'festival', $id ) );
-		$this->assertSame( $before, $this->snapshot( $id ) );
-
-		$this->assertSame( array( $id => 'restored' ), FestivalTermRepair::restore( array( $id ) ) );
-		$this->touch_event( $id );
-		$totals = $this->check();
-		$this->assertSame( array( 1, 0 ), array( $totals['checked'], $totals['terms_removed']['festival'] ) );
-		$this->assertTrue( has_term( 'Jazz', 'festival', $id ) );
-	}
-
-	/** @dataProvider festivals */
-	public function test_festival_flags( string $festival, array $shows, int $flagged ): void {
-		foreach ( $shows as $i => $show ) {
-			$this->event(
-				"Headliner $i",
-				$show[1],
-				array(
-					'date'     => $this->year . '-' . $show[0],
-					'festival' => $festival,
-				)
-			);
-		}
-		$totals = $this->check();
-		$this->assertSame( $flagged, $totals['terms_flagged']['festival'] );
-		$this->assertSame( 0, $totals['terms_removed']['festival'], 'An unclear festival is only reported.' );
-	}
-
-	public function festivals(): array {
-		$tour   = array();
-		$series = array();
-		foreach ( array( '03-01', '04-05', '05-10', '06-14', '07-19', '08-23' ) as $i => $date ) {
-			$tour[]   = array( $date, "City $i Arena" );
-			$series[] = array( $date, 'Corner Room' );
-		}
-		return array(
-			'tour with a long date spread' => array( 'Open Road Tour', $tour, 0 ),
-			'series at one venue'          => array( 'Corner Sessions Fest', $series, 6 ),
-			'two long weekends'            => array(
-				'Lake Days Fest',
-				array_map( static fn( string $day ): array => array( "10-$day", 'Lake Park' ), array( '01', '02', '03', '08', '09', '10' ) ),
-				0,
-			),
-			'named like the venue'         => array( 'Grand Festival Hall', array( array( '05-01', 'Grand Festival Hall, South Bank' ) ), 1 ),
-			'venue named after festival'   => array( 'Big Lake Fest', array( array( '05-01', 'Big Lake Fest at Lake Park' ) ), 0 ),
-		);
-	}
-
-	public function test_series_is_measured_per_year(): void {
-		foreach ( array( 0, 1, 2, 3, 4, 5 ) as $years ) {
-			$this->event(
-				"Headliner $years",
-				'Lake Park',
-				array(
-					'date'     => ( (int) $this->year + $years ) . '-07-01',
-					'festival' => 'Lake Days Fest',
-				)
-			);
-		}
-		$this->assertSame( 0, $this->check()['terms_flagged']['festival'] );
+		$this->assertTrue( has_term( 'Wrong Series', 'example_series', $id ) );
 	}
 
 	public function test_run_is_incremental_and_resumes_at_its_limit(): void {
@@ -546,8 +481,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 
 	public function test_review_sees_the_listing_and_the_other_shows(): void {
 		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn( array $taxonomies ): array => array_merge( $taxonomies, array( 'example_series' ) ) );
-		register_taxonomy( 'example_series', Event_Post_Type::POST_TYPE );
-		$this->assertSame( array( 'festival', 'example_series' ), EventTermContributions::multiValuedTermTaxonomies() );
+		$this->assertSame( array( 'example_series' ), EventTermContributions::multiValuedTermTaxonomies() );
 		$id = $this->event( 'Cedar Foxes', 'Cedar Hall', array( 'added' => array( 'Maple Owls' ) ) );
 		wp_set_object_terms( $id, 'Example Nights', 'example_series' );
 		$other = $this->event( 'Maple Owls', 'Maple Hall', array( 'date' => $this->year . '-07-01' ) );
@@ -561,7 +495,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '"artist_id":' . $this->artist( 'Maple Owls' ), $json );
 		$this->assertStringContainsString( '"id":' . $other, $json );
 		$this->assertStringContainsString( '"id":' . $id, $json );
-		$this->assertStringContainsString( '"terms":{"festival":[],"example_series":["Example Nights"]}', $json );
+		$this->assertStringContainsString( '"terms":{"example_series":["Example Nights"]}', $json );
 	}
 
 	public function test_review_tools_are_not_offered_to_other_jobs(): void {
@@ -601,7 +535,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
 		$this->assertSame( array( 'Cedar Foxes' ), $this->artists( $id ) );
 		$this->assertSame( $before, $this->snapshot( $id ) );
-		$this->assertNotEmpty( get_post_meta( $id, FestivalLineupRepair::RECORD_META_KEY, true ) );
+		$this->assertNotEmpty( get_post_meta( $id, EventLineupRepair::RECORD_META_KEY, true ) );
 
 		$this->add_artists( $id, array( 'Maple Owls' ) );
 		$this->touch_event( $id );
@@ -609,7 +543,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'Cedar Foxes' ), $this->artists( $id ) );
 		$this->assertCount( 1, $this->jobs() );
 
-		$this->assertSame( array( $id => 'restored' ), ( new FestivalLineupRepair() )->restore( array( $id ) ) );
+		$this->assertSame( array( $id => 'restored' ), ( new EventLineupRepair() )->restore( array( $id ) ) );
 		$this->assertCount( 2, $this->artists( $id ) );
 	}
 
@@ -684,7 +618,8 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertSame( EventLineupCheckTask::class, $tasks[ EventLineupCheckTask::TASK_TYPE ] );
 		$this->assertSame( 'daily', EventLineupCheckTask::registerSchedule( array() )[ EventLineupCheckTask::TASK_TYPE ]['interval'] );
 
-		$this->event( 'Cedar Foxes', 'Jazz at Cedar Hall', array( 'festival' => 'Jazz' ) );
+		$this->add_term_check();
+		$this->event( 'Cedar Foxes', 'Cedar Hall', array( 'series' => 'Wrong Series' ) );
 		$this->event( 'Birch Foxes', 'Birch Hall', array( 'added' => array( 'Maple Owls' ) ) );
 		// The task itself reads up to the present, minus the settle time.
 		global $wpdb;
@@ -703,7 +638,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		( new EventLineupCheckTask() )->executeTask( $job_id, array() );
 
 		$totals = EngineData::retrieve( $job_id )['lineup_check'];
-		$this->assertSame( array( 2, 2, 1, 1 ), array( $totals['checked'], $totals['flagged'], $totals['terms_removed']['festival'], $totals['review_queued'] ) );
+		$this->assertSame( array( 2, 2, 1, 1 ), array( $totals['checked'], $totals['flagged'], $totals['terms_removed']['example_series'], $totals['review_queued'] ) );
 		$this->assertSame( 1, $totals['reviews']['started'] );
 		$this->assertCount( 1, $this->logged( 'Event lineup check totals.' ) );
 
@@ -717,11 +652,11 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $audit['reviews_pending'] );
 	}
 
-	/** Register a check for a synthetic taxonomy that throws in one method for one event. */
-	private function add_series_check( string $throws = '', int $throws_for = 0 ): void {
-		register_taxonomy( 'example_series', Event_Post_Type::POST_TYPE );
-		$check = new class( $throws, $throws_for ) implements EventTermCheck {
-			public function __construct( private string $throws, private int $throws_for ) {}
+	/** Register a check for a synthetic taxonomy that can throw in one method for one event. */
+	private function add_term_check( string $throws = '', int $throws_for = 0, string $taxonomy = 'example_series' ): void {
+		register_taxonomy( $taxonomy, Event_Post_Type::POST_TYPE );
+		$check = new class( $throws, $throws_for, $taxonomy ) implements EventTermCheck {
+			public function __construct( private string $throws, private int $throws_for, private string $taxonomy ) {}
 
 			private function fail_in( string $method, array $event_ids ): void {
 				if ( $method === $this->throws && in_array( $this->throws_for, $event_ids, true ) ) {
@@ -730,14 +665,14 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 			}
 
 			public function taxonomy(): string {
-				return 'example_series';
+				return $this->taxonomy;
 			}
 
 			public function removable( array $event_ids ): array {
 				$this->fail_in( 'removable', $event_ids );
 				$rows = array();
 				foreach ( $event_ids as $event_id ) {
-					if ( has_term( 'Wrong Series', 'example_series', $event_id ) ) {
+					if ( has_term( 'Wrong Series', $this->taxonomy, $event_id ) ) {
 						$rows[ $event_id ][] = array( 'event_id' => $event_id );
 					}
 				}
@@ -747,7 +682,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 			public function apply( array $rows ): array {
 				$this->fail_in( 'apply', array_column( $rows, 'event_id' ) );
 				foreach ( $rows as $row ) {
-					wp_remove_object_terms( $row['event_id'], 'Wrong Series', 'example_series' );
+					wp_remove_object_terms( $row['event_id'], 'Wrong Series', $this->taxonomy );
 				}
 				return array(
 					'removed' => count( $rows ),
@@ -757,13 +692,13 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 
 			public function suspicious( int $event_id, array $removable ): array {
 				$this->fail_in( 'suspicious', array( $event_id ) );
-				$term = get_term_by( 'name', 'Odd Series', 'example_series' );
-				return $term && has_term( $term->term_id, 'example_series', $event_id ) ? array( $term->term_id => 'odd' ) : array();
+				$term = get_term_by( 'name', 'Odd Series', $this->taxonomy );
+				return $term && has_term( $term->term_id, $this->taxonomy, $event_id ) ? array( $term->term_id => 'odd' ) : array();
 			}
 
 			public function protects_lineup( int $event_id ): bool {
 				$this->fail_in( 'protects_lineup', array( $event_id ) );
-				return has_term( array( 'Odd Series', 'Real Series' ), 'example_series', $event_id );
+				return has_term( array( 'Odd Series', 'Real Series' ), $this->taxonomy, $event_id );
 			}
 		};
 		add_filter( 'data_machine_events_term_checks', static fn( array $checks ): array => array_merge( $checks, array( $check, new \stdClass(), 'not a check' ) ) );
@@ -777,7 +712,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 	}
 
 	public function test_outside_check_removes_flags_and_protects(): void {
-		$this->add_series_check();
+		$this->add_term_check();
 		$wrong = $this->series_event( 'Cedar', 'Wrong Series' );
 		$odd   = $this->series_event( 'Birch', 'Odd Series' );
 		$real  = $this->series_event( 'Maple', 'Real Series' );
@@ -787,23 +722,20 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertFalse( has_term( 'Wrong Series', 'example_series', $wrong ) );
 		$this->assertTrue( has_term( 'Odd Series', 'example_series', $odd ) );
 		$this->assertSame(
-			array(
-				'festival'       => 0,
-				'example_series' => 1,
-			),
+			array( 'example_series' => 1 ),
 			$totals['terms_removed']
 		);
 		$this->assertSame( 1, $totals['terms_flagged']['example_series'] );
 		$this->assertSame( 0, $totals['failed'] );
 		$this->assertSame( 2, $totals['review_queued'], 'Only a real series protects the lineup.' );
 		$this->assertSame( array(), LineupReviewer::pending( $real ) );
-		$this->assertSame( 'example_series', ( new FestivalLineupRepair() )->skip_reason( $real ) );
+		$this->assertSame( 'example_series', ( new EventLineupRepair() )->skip_reason( $real ) );
 		$this->assertSame( 1, EventLineupCheck::summary()['last_run']['terms_removed']['example_series'] );
 	}
 
 	/** An event edited and imported at different times is listed once for each change. */
 	public function test_event_listed_twice_counts_its_removed_terms_once(): void {
-		$this->add_series_check();
+		$this->add_term_check();
 		$id = $this->series_event( 'Cedar', 'Wrong Series' );
 		$this->touch_event( $id );
 
@@ -813,27 +745,16 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertSame( array( 1, 1 ), array( $totals['checked'], $totals['terms_removed']['example_series'] ) );
 	}
 
-	public function test_without_the_festival_check_festivals_mean_nothing(): void {
-		$this->assertTrue( remove_filter( 'data_machine_events_term_checks', array( FestivalTermDefaults::class, 'termChecks' ) ) );
-		$derived = $this->event( 'Cedar Foxes', 'Jazz at Cedar Hall', array( 'festival' => 'Jazz' ) );
-		$hall    = $this->event( 'Birch Foxes', 'Grand Festival Hall', array( 'festival' => 'Grand Festival Hall' ) );
-		$merged  = $this->event(
-			'Lake Days Fest',
-			'Lake Park',
-			array(
-				'festival' => 'Lake Days Fest',
-				'artists'  => array( 'Maple Foxes' ),
-				'added'    => array( 'Maple Owls' ),
-			)
-		);
+	public function test_without_a_registered_check_terms_mean_nothing(): void {
+		$wrong = $this->series_event( 'Cedar', 'Wrong Series' );
+		$real  = $this->series_event( 'Maple', 'Real Series' );
 
 		$totals = $this->check();
 
-		$this->assertTrue( has_term( 'Jazz', 'festival', $derived ) );
-		$this->assertTrue( has_term( 'Grand Festival Hall', 'festival', $hall ) );
+		$this->assertTrue( has_term( 'Wrong Series', 'example_series', $wrong ) );
 		$this->assertSame( array( array(), array() ), array( $totals['terms_removed'], $totals['terms_flagged'] ) );
-		$this->assertSame( '', ( new FestivalLineupRepair() )->skip_reason( $merged ) );
-		$this->assertSame( 1, $totals['review_queued'] );
+		$this->assertSame( '', ( new EventLineupRepair() )->skip_reason( $real ) );
+		$this->assertSame( 2, $totals['review_queued'] );
 	}
 
 	/**
@@ -843,19 +764,20 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 	 *           ["apply"]
 	 */
 	public function test_a_check_that_throws_leaves_the_event_alone( string $method ): void {
-		register_taxonomy( 'example_series', Event_Post_Type::POST_TYPE );
 		$broken = $this->series_event( 'Cedar', 'Wrong Series' );
 		$fine   = $this->series_event( 'Birch', 'Wrong Series' );
 		if ( 'apply' !== $method ) {
-			wp_set_object_terms( $broken, 'Cedar', 'festival' );
-			wp_set_object_terms( $broken, 'Cedar at Cedar Hall', 'venue' );
+			$this->add_term_check( '', 0, 'example_tour' );
+			wp_set_object_terms( $broken, 'Wrong Series', 'example_tour' );
 		}
-		$this->add_series_check( $method, $broken );
+		$this->add_term_check( $method, $broken );
 
 		$totals = $this->check();
 
 		$this->assertTrue( has_term( 'Wrong Series', 'example_series', $broken ) );
-		$this->assertSame( 'apply' !== $method, has_term( 'Cedar', 'festival', $broken ) );
+		if ( 'apply' !== $method ) {
+			$this->assertTrue( has_term( 'Wrong Series', 'example_tour', $broken ), 'A working check changes nothing either.' );
+		}
 		$this->assertCount( 2, $this->artists( $broken ) );
 		$this->assertSame( array(), LineupReviewer::pending( $broken ) );
 
@@ -865,55 +787,15 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( $this->logged( 'An event term check failed. The events were left unchanged.' ) );
 	}
 
-	public function test_totals_stored_with_old_keys_are_read(): void {
-		$old = array(
-			'checked'           => 10,
-			'flagged'           => 3,
-			'artists_removed'   => 1,
-			'festivals_removed' => 2,
-			'festivals_flagged' => 4,
-			'review_queued'     => 0,
-			'already_reviewed'  => 0,
-			'failed'            => 0,
-		);
-		update_option(
-			EventLineupCheck::STATE_OPTION,
-			array(
-				'cursor' => array(
-					'changed_at' => gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ),
-					'id'         => 0,
-				),
-				'run'    => array(
-					'totals' => $old,
-					'flows'  => array( 7 => 3 ),
-				),
-				'runs'   => array( $old + array( 'caught_up' => true ) ),
-				'flows'  => array(),
-			)
-		);
-
-		$last = EventLineupCheck::summary()['last_run'];
-		$this->assertSame( array( 'festival' => 2 ), $last['terms_removed'] );
-		$this->assertSame( array( 'festival' => 4 ), $last['terms_flagged'] );
-		$this->assertArrayNotHasKey( 'festivals_removed', $last );
-
-		$this->event( 'Cedar Foxes', 'Jazz at Cedar Hall', array( 'festival' => 'Jazz' ) );
-		$totals = $this->check();
-		$this->assertSame( array( 11, 4 ), array( $totals['checked'], $totals['flagged'] ) );
-		$this->assertSame( array( 'festival' => 3 ), $totals['terms_removed'] );
-		$this->assertSame( array( 'festival' => 4 ), $totals['terms_flagged'] );
-		$this->assertArrayNotHasKey( 'festivals_removed', $totals );
-		$this->assertCount( 2, EventLineupCheck::summary()['recent_runs'] );
-	}
-
 	/** Stored verdicts hold only while the fingerprint is built from the same bytes. */
 	public function test_fingerprint_is_unchanged(): void {
+		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn( array $taxonomies ): array => array_merge( $taxonomies, array( 'example_series' ) ) );
 		$id      = $this->event(
 			'Cedar Foxes',
 			'Cedar Hall',
 			array(
-				'artists'  => array( 'Maple Owls', 'Cedar Foxes' ),
-				'festival' => array( 'Lake Days Fest', 'Jazz' ),
+				'artists' => array( 'Maple Owls', 'Cedar Foxes' ),
+				'series'  => array( 'Second Nights', 'Example Nights' ),
 			)
 		);
 		$plain   = $this->event( 'Birch Foxes', 'Birch Hall' );
@@ -922,7 +804,7 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 			$post  = get_post( $event_id );
 			$dates = (array) EventDatesTable::get( $event_id );
 			$facts = array( $post->post_title, md5( $post->post_content ), (string) $dates['start_datetime'], (string) ( $dates['end_datetime'] ?? '' ) );
-			foreach ( array( 'venue', 'festival', 'artist' ) as $taxonomy ) {
+			foreach ( array( 'venue', 'example_series', 'artist' ) as $taxonomy ) {
 				$ids = array_map( 'intval', wp_get_post_terms( $event_id, $taxonomy, array( 'fields' => 'ids' ) ) );
 				sort( $ids );
 				$facts[] = $ids;

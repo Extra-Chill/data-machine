@@ -25,7 +25,7 @@ use DataMachineEvents\Core\EventRevisions;
 use DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventPerformers;
-use DataMachineEvents\Core\FestivalLineupRepair;
+use DataMachineEvents\Core\EventLineupRepair;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
@@ -193,7 +193,7 @@ class EventMergeHelper {
 			return array();
 		}
 		$assigner = new EventTaxonomyAssigner();
-		$listings = new FestivalLineupRepair();
+		$listings = new EventLineupRepair();
 		$missing  = array_diff( $assigner->orderedPerformerIds( $loser_id )['ids'], $assigner->orderedPerformerIds( $winner_id )['ids'] );
 		return array_values(
 			array_filter(

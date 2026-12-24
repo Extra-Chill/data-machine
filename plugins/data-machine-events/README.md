@@ -97,4 +97,4 @@ Each block still emits its assets under its own `inc/Blocks/<Block>/build/` dire
 - [docs/calendar-block.md](docs/calendar-block.md) — Calendar block usage
 - [docs/venue-management.md](docs/venue-management.md) — Venue features
 - [docs/merged-bill-review.md](docs/merged-bill-review.md) — Automatic review of duplicate bills
-- [docs/lineup-check.md](docs/lineup-check.md) — Daily check for wrong artists and false festivals
+- [docs/lineup-check.md](docs/lineup-check.md) — Daily check for wrong artists and wrong terms

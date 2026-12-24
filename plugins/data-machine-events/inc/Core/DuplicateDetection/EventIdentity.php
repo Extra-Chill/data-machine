@@ -40,8 +40,10 @@
 namespace DataMachineEvents\Core\DuplicateDetection;
 
 use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\EventTermContributions;
 
 use DataMachine\Core\EngineData;
+use DataMachine\Core\WordPress\TaxonomyHandler;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\VenueParameterProvider;
 use DataMachineEvents\Core\Venue_Taxonomy;
@@ -91,7 +93,8 @@ class EventIdentity {
 	 * same precedence persistence uses):
 	 * - `title`, `startDate` (caller-normalized identity start), `ticketUrl`
 	 * - `venue`, `venueAddress`, `venueCity`, `venueState`, `venueCountry`, …
-	 * - `source`, `source_id`, `source_identity`, `festival`
+	 * - `source`, `source_id`, `source_identity`
+	 * - the parameter of every multi-valued taxonomy (EventTermContributions)
 	 * - `otherShowTimes` (container items only, see OTHER_SHOW_TIMES_KEY)
 	 *
 	 * Supported `$config` keys:
@@ -100,7 +103,8 @@ class EventIdentity {
 	 * - `source_claim` (callable|false) `fn( string $source_identity ): int|\WP_Error`.
 	 *   Defaults to the upsert's source-claim lookup; `false` skips the step.
 	 * - `persist_venue` (callable) Write-path resolver returning
-	 *   `array{term_id:int, action:string, matched_via?:string, festival?:string}`.
+	 *   `array{term_id:int, action:string, matched_via?:string, terms?:array}`.
+	 *   `terms` maps taxonomies to the terms persistence will assign.
 	 *   Only the upsert passes this; it runs after the source claim step.
 	 * - `duplicates` (bool) Run duplicate detection when no claim matched. Default true.
 	 *
@@ -147,8 +151,10 @@ class EventIdentity {
 			$action    = (string) ( $persisted['action'] ?? 'skip' );
 			$term_id   = 'assign' === $action ? absint( $persisted['term_id'] ?? 0 ) : 0;
 			$status    = 'clear' === $action ? 'none' : ( $term_id > 0 ? 'matched' : 'unresolved' );
-			if ( ! empty( $persisted['festival'] ) ) {
-				$event['festival'] = $persisted['festival'];
+			foreach ( (array) ( $persisted['terms'] ?? array() ) as $taxonomy => $terms ) {
+				if ( ! empty( $terms ) ) {
+					$event[ TaxonomyHandler::getParameterName( $taxonomy ) ] = $terms;
+				}
 			}
 			$venue = array(
 				'venue_term_id' => $term_id,
@@ -189,11 +195,10 @@ class EventIdentity {
 				'country'       => VenueParameterProvider::resolveField( 'venueCountry', $event, $engine->all() ),
 				'venue_term_id' => $result['venue_term_id'],
 				'source'        => (string) ( $event['source'] ?? '' ),
-				'festival'      => $engine->get( 'festival' ) ?? $event['festival'] ?? '',
 				'performer'     => $engine->get( 'performer' ) ?? $event['performer'] ?? '',
 				'performers'    => array_merge( EventPerformers::fromPayload( $event ), EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ) ),
 				'room'          => $engine->get( 'room' ) ?? $event['room'] ?? $event['_event_room'] ?? '',
-			)
+			) + EventTermContributions::incomingTerms( static fn( string $parameter ) => $engine->get( $parameter ) ?? $event[ $parameter ] ?? null )
 		);
 		if ( is_wp_error( $duplicate ) ) {
 			$result['error'] = $duplicate;

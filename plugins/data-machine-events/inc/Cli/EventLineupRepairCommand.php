@@ -1,13 +1,13 @@
 <?php
 /**
- * WP-CLI command to remove artists added by a false festival match (#4536).
+ * WP-CLI command to remove artists added by a false duplicate match (#4536).
  *
  * @package DataMachineEvents\Cli
  */
 
 namespace DataMachineEvents\Cli;
 
-use DataMachineEvents\Core\FestivalLineupRepair;
+use DataMachineEvents\Core\EventLineupRepair;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -16,10 +16,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Removes wrongly merged artists from events, and can put them back.
  */
-class FestivalLineupRepairCommand {
+class EventLineupRepairCommand {
 
 	/**
-	 * Remove artists that a false festival match added to events.
+	 * Remove artists that a false duplicate match added to events.
 	 *
 	 * Dry run by default. An artist is removed only when the event does not
 	 * name it (title, content, performer field, or stored source lineup) and a
@@ -32,8 +32,8 @@ class FestivalLineupRepairCommand {
 	 *   the same show does (same_show), the job that created the event could
 	 *   not be found but may still exist (source_unknown), or removing it would
 	 *   leave the event without artists.
-	 * - skip: the whole event is left alone (human-owned, a festival, or its
-	 *   terms could not be checked).
+	 * - skip: the whole event is left alone (human-owned, its lineup is
+	 *   protected by a term check, or its terms could not be checked).
 	 *
 	 * Only artist terms change. --apply stores the previous ordered list on
 	 * each event, and --restore puts it back.
@@ -70,10 +70,10 @@ class FestivalLineupRepairCommand {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp data-machine-events repair-festival-lineups --events=796636,796642
-	 *     wp data-machine-events repair-festival-lineups --events=796636,796642 --apply
-	 *     wp data-machine-events repair-festival-lineups --events=508881 --shared-strays
-	 *     wp data-machine-events repair-festival-lineups --events=796636 --restore
+	 *     wp data-machine-events repair-lineups --events=796636,796642
+	 *     wp data-machine-events repair-lineups --events=796636,796642 --apply
+	 *     wp data-machine-events repair-lineups --events=508881 --shared-strays
+	 *     wp data-machine-events repair-lineups --events=796636 --restore
 	 *
 	 * @param array $args       Positional arguments (unused).
 	 * @param array $assoc_args Named arguments.
@@ -92,7 +92,7 @@ class FestivalLineupRepairCommand {
 			\WP_CLI::error( 'Use either --apply or --restore.' );
 		}
 
-		$repair = new FestivalLineupRepair();
+		$repair = new EventLineupRepair();
 		if ( $restore ) {
 			$this->restore( $repair, $event_ids, ! empty( $assoc_args['force'] ), $format );
 			return;
@@ -111,23 +111,23 @@ class FestivalLineupRepairCommand {
 			return; // Keep machine-readable output clean.
 		}
 		$counts  = array_count_values( array_column( $result['rows'], 'action' ) );
-		$unclear = $counts[ FestivalLineupRepair::ACTION_UNCLEAR ] ?? 0;
+		$unclear = $counts[ EventLineupRepair::ACTION_UNCLEAR ] ?? 0;
 		\WP_CLI::success(
 			$apply
 				? sprintf( 'Removed %d artist(s); %d unclear and kept.', $result['removed'], $unclear )
-				: sprintf( 'Dry run: %d removable, %d unclear. Pass --apply to remove.', $counts[ FestivalLineupRepair::ACTION_REMOVE ] ?? 0, $unclear )
+				: sprintf( 'Dry run: %d removable, %d unclear. Pass --apply to remove.', $counts[ EventLineupRepair::ACTION_REMOVE ] ?? 0, $unclear )
 		);
 	}
 
 	/**
 	 * Restore events and report the outcome of each.
 	 *
-	 * @param FestivalLineupRepair $repair    Repair.
-	 * @param int[]                $event_ids Event post IDs.
-	 * @param bool                 $force     Whether to overwrite later changes.
-	 * @param string               $format    Output format.
+	 * @param EventLineupRepair $repair    Repair.
+	 * @param int[]             $event_ids Event post IDs.
+	 * @param bool              $force     Whether to overwrite later changes.
+	 * @param string            $format    Output format.
 	 */
-	private function restore( FestivalLineupRepair $repair, array $event_ids, bool $force, string $format ): void {
+	private function restore( EventLineupRepair $repair, array $event_ids, bool $force, string $format ): void {
 		$results = $repair->restore( $event_ids, $force );
 		$rows    = array();
 		foreach ( $results as $event_id => $result ) {

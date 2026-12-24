@@ -7,13 +7,14 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachine\Core\EngineData;
 use DataMachineEvents\Abilities\UpcomingCountAbilities;
 use DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
+use DataMachineEvents\Core\DuplicateDetection\PreAIEventDedupGate;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\Event_Post_Type;
-use DataMachineEvents\Core\FestivalTermDefaults;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 
@@ -34,7 +35,6 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 		parent::setUp();
 		// `sort` makes core store the billing order these tests assert.
 		register_taxonomy( 'artist', Event_Post_Type::POST_TYPE, array( 'sort' => true ) );
-		register_taxonomy( 'festival', Event_Post_Type::POST_TYPE );
 		register_taxonomy( 'example_series', Event_Post_Type::POST_TYPE );
 		$this->venue = $this->make_venue( 'Example Hall' );
 	}
@@ -75,10 +75,56 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 		);
 	}
 
-	/** Remove the plugin's own festival callbacks. */
-	private function remove_festival_defaults(): void {
-		$this->assertTrue( remove_filter( 'data_machine_events_parse_venue_name', array( FestivalTermDefaults::class, 'parseVenueName' ) ) );
-		$this->assertTrue( remove_filter( 'data_machine_events_multi_valued_taxonomies', array( FestivalTermDefaults::class, 'multiValuedTaxonomies' ) ) );
+	/** Make the example series a multi-valued taxonomy, as its owner would. */
+	private function register_series(): void {
+		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn( array $taxonomies ): array => array_merge( $taxonomies, array( 'example_series' ) ) );
+	}
+
+	/** Read "Series: Venue" names as a venue plus a series term. */
+	private function register_series_parser(): void {
+		add_filter(
+			'data_machine_events_parse_venue_name',
+			static function ( array $parsed, string $name ): array {
+				if ( str_starts_with( $name, 'Example Series: ' ) ) {
+					$parsed['venue']                     = substr( $name, 16 );
+					$parsed['terms']['example_series'][] = 'Example Series';
+				}
+				return $parsed;
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * Record the context an outside strategy at priority 1 receives. It never matches.
+	 *
+	 * @return \ArrayObject<int, array> Contexts in call order.
+	 */
+	private function record_contexts(): \ArrayObject {
+		$contexts = new \ArrayObject();
+		add_filter(
+			'datamachine_duplicate_strategies',
+			static function ( array $strategies ) use ( $contexts ): array {
+				$strategies[] = array(
+					'id'        => 'example_recorder',
+					'post_type' => Event_Post_Type::POST_TYPE,
+					'priority'  => 1,
+					'callback'  => static function ( array $input ) use ( $contexts ): ?array {
+						$contexts[] = $input['context'];
+						return null;
+					},
+				);
+				return $strategies;
+			}
+		);
+		return $contexts;
+	}
+
+	/** Run the pre-AI duplicate check on an item with this engine data. */
+	private function pre_ai_check( array $data ): void {
+		$data['flow_config'] = array( 'upsert' => array( 'handler_slugs' => array( 'upsert_event' ) ) );
+		$this->assertNull( PreAIEventDedupGate::check( null, new EngineData( $data, null ), array(), 1 ) );
 	}
 
 	/** Create the event an outside strategy matches. */
@@ -212,37 +258,105 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 		$this->assertSame( 'example_series', $match['strategy'] );
 	}
 
-	/** The default callbacks still split a festival out of a venue name. */
-	public function test_default_callbacks_contribute_the_festival(): void {
-		$name = 'Example Festival at Example Hall';
-		$this->assertSame(
+	/** With nothing registered, "Festival at Venue" is an ordinary event. */
+	public function test_festival_import_is_an_ordinary_event_by_default(): void {
+		register_taxonomy( 'festival', Event_Post_Type::POST_TYPE );
+		$listing = self::factory()->post->create(
 			array(
-				'venue' => 'Example Hall',
-				'terms' => array( 'festival' => array( 'Example Festival' ) ),
-			),
-			EventTermContributions::parseVenueName( $name, self::LOCATION )
+				'post_type'   => Event_Post_Type::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Example Lakeside Festival',
+			)
 		);
-		$this->assertSame( $this->venue, Venue_Taxonomy::resolve_venue_identity( $name, self::LOCATION )['term_id'] );
-		$this->assertSame( array( 'artist', 'festival' ), EventTermContributions::multiValuedTaxonomies() );
-		$this->assertSame( array( 'venue', 'location', 'artist', 'festival' ), UpcomingCountAbilities::countableTaxonomies() );
-	}
+		wp_set_object_terms( $listing, array( $this->venue ), 'venue' );
+		wp_set_object_terms( $listing, 'Example Lakeside Festival', 'festival' );
+		EventDatesTable::upsert( $listing, self::future_year() . '-06-12 12:00:00' );
 
-	/** Without the default callbacks the plugin knows nothing about festivals in names. */
-	public function test_removed_default_callbacks_leave_an_ordinary_venue_name(): void {
-		$this->remove_festival_defaults();
-		$name   = 'Example Festival at Example Hall';
-		$result = $this->invoke_upsert( $this->import( 'Example Concert', $name ), array( 'taxonomy_festival_selection' => 'ai_decides' ) );
+		$name     = 'Example Lakeside Festival at Example Hall';
+		$config   = array( 'taxonomy_festival_selection' => 'ai_decides' );
+		$at_name  = $this->invoke_upsert( $this->import( 'First Performer at Example Lakeside Festival', $name, array( 'performer' => 'First Performer' ) ), $config );
+		$at_venue = $this->invoke_upsert( $this->import( 'Second Performer at Example Lakeside Festival', 'Example Hall', array( 'performer' => 'Second Performer' ) ), $config );
+		$terms    = array_map( fn( array $result ): array => $this->names( $result['data']['post_id'], 'festival' ), array( $at_name, $at_venue ) );
+		$merged   = $this->names( $listing, 'artist' );
+		unregister_taxonomy( 'festival' );
 
-		$this->assertTrue( $result['success'] ?? false, wp_json_encode( $result ) );
-		$this->assertSame( array( $name ), $this->names( $result['data']['post_id'], 'venue' ) );
-		$this->assertSame( array(), $this->names( $result['data']['post_id'], 'festival' ) );
+		$this->assertSame( array( 'created', 'created' ), array( $at_name['data']['action'], $at_venue['data']['action'] ) );
+		$this->assertSame( array( $name ), $this->names( $at_name['data']['post_id'], 'venue' ), 'The venue name is not split.' );
+		$this->assertSame( array( array(), array() ), $terms );
+		$this->assertSame( array(), $merged, 'No performer joins the festival listing.' );
 		$this->assertSame( array( 'artist' ), EventTermContributions::multiValuedTaxonomies() );
 		$this->assertSame( array( 'venue', 'location', 'artist' ), UpcomingCountAbilities::countableTaxonomies() );
 	}
 
+	/** An outside strategy gets the terms persistence will assign, under the taxonomy name. */
+	public function test_outside_strategy_receives_terms_from_the_upsert(): void {
+		$this->register_series();
+		$this->register_series_parser();
+		$contexts = $this->record_contexts();
+
+		$this->invoke_upsert( $this->import( 'Imported Concert', 'Example Hall', array( 'example_series' => 'Imported Series' ) ) );
+		$this->invoke_upsert( $this->import( 'Several Concert', 'Example Hall', array( 'example_series' => array( 'First Series', 'Second Series' ) ) ) );
+		$this->invoke_upsert( $this->import( 'Parsed Concert', 'Example Series: Example Hall' ) );
+		$this->invoke_upsert(
+			$this->import( 'Configured Concert', 'Example Series: Example Hall' ),
+			array( 'explicit_terms' => array( 'example_series' => array( 'Configured Series' ) ) )
+		);
+		$this->invoke_upsert( $this->import( 'Plain Concert', 'Example Hall' ) );
+
+		$this->assertSame(
+			array( 'Imported Series', array( 'First Series', 'Second Series' ), 'Example Series', 'Configured Series', '' ),
+			array_column( $contexts->getArrayCopy(), 'example_series' )
+		);
+		$this->assertSame( $this->venue, $contexts[0]['venue_term_id'] );
+		$this->assertArrayNotHasKey( 'artist', $contexts[0], 'The bill has its own context keys.' );
+	}
+
+	/** The check before the AI step passes the same terms. */
+	public function test_outside_strategy_receives_terms_from_the_pre_ai_check(): void {
+		$this->register_series();
+		$contexts = $this->record_contexts();
+		$item     = $this->import( 'Example Concert', 'Example Hall' );
+
+		$this->pre_ai_check( $item + array( 'example_series' => 'Example Series' ) );
+		$this->pre_ai_check( $item + array( 'example_series' => array( 'First Series', 'Second Series' ) ) );
+		$this->pre_ai_check( $item );
+
+		$this->assertSame(
+			array( 'Example Series', array( 'First Series', 'Second Series' ), '' ),
+			array_column( $contexts->getArrayCopy(), 'example_series' )
+		);
+	}
+
+	/** Terms of a taxonomy nobody registered stay out of the context. */
+	public function test_context_has_no_terms_of_other_taxonomies(): void {
+		$contexts = $this->record_contexts();
+		$item     = $this->import( 'Example Concert', 'Example Hall', array( 'example_series' => 'Example Series' ) );
+		$this->pre_ai_check( $item );
+		$this->invoke_upsert( $item );
+
+		$this->assertCount( 2, $contexts );
+		foreach ( $contexts as $context ) {
+			$this->assertArrayNotHasKey( 'example_series', $context );
+		}
+	}
+
+	/** A context term never replaces a core field of the same name. */
+	public function test_context_terms_do_not_replace_core_fields(): void {
+		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn(): array => array( 'source' ) );
+		$contexts = $this->record_contexts();
+		EventIdentity::resolve(
+			array(
+				'title'     => 'Example Concert',
+				'startDate' => self::future_year() . '-06-12',
+				'source'    => 'example-feed',
+			),
+			new EngineData( array( 'source' => 'Example Term' ), null )
+		);
+		$this->assertSame( array( 'example-feed' ), array_column( $contexts->getArrayCopy(), 'source' ) );
+	}
+
 	/** Another plugin's callback cleans the name, adds a term and may resolve venues. */
 	public function test_custom_venue_name_callback_cleans_and_terminates(): void {
-		$this->remove_festival_defaults();
 		$calls = 0;
 		add_filter(
 			'data_machine_events_parse_venue_name',
@@ -274,17 +388,18 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 		$this->assertGreaterThan( 0, $calls );
 	}
 
-	/** The configured festival wins over one read from the venue name. */
-	public function test_explicit_festival_wins_over_a_parsed_one(): void {
+	/** A configured term wins over one read from the venue name. */
+	public function test_explicit_term_wins_over_a_parsed_one(): void {
+		$this->register_series_parser();
 		$result = $this->invoke_upsert(
-			$this->import( 'Example Concert', 'Example Festival at Example Hall' ),
+			$this->import( 'Example Concert', 'Example Series: Example Hall' ),
 			array(
-				'explicit_festival'           => 'Configured Festival',
-				'taxonomy_festival_selection' => 'ai_decides',
+				'explicit_terms'                    => array( 'example_series' => array( 'Configured Series' ) ),
+				'taxonomy_example_series_selection' => 'ai_decides',
 			)
 		);
 		$this->assertTrue( $result['success'] ?? false, wp_json_encode( $result ) );
-		$this->assertSame( array( 'Configured Festival' ), $this->names( $result['data']['post_id'], 'festival' ) );
+		$this->assertSame( array( 'Configured Series' ), $this->names( $result['data']['post_id'], 'example_series' ) );
 	}
 
 	/** Explicit terms are assigned on create and appended on update; other rules keep their taxonomies. */
@@ -293,10 +408,8 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 		$result = $this->invoke_upsert(
 			$event,
 			array(
-				'explicit_festival' => 'Old Setting',
-				'explicit_terms'    => array(
+				'explicit_terms' => array(
 					'example_series' => array( 'First Series', 'Second Series' ),
-					'festival'       => array( 'Configured Festival' ),
 					'artist'         => array( 'Not Billed' ),
 					'unregistered'   => array( 'Nothing' ),
 				),
@@ -305,7 +418,6 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 		$this->assertTrue( $result['success'] ?? false, wp_json_encode( $result ) );
 		$id = $result['data']['post_id'];
 		$this->assertEqualsCanonicalizing( array( 'First Series', 'Second Series' ), $this->names( $id, 'example_series' ) );
-		$this->assertSame( array( 'Configured Festival' ), $this->names( $id, 'festival' ) );
 		$this->assertNotContains( 'Not Billed', $this->names( $id, 'artist' ) );
 
 		$event['event_id'] = $id;
@@ -328,7 +440,7 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 			array( 'venue' => 'Changed' ),
 			array( 'venue' => ' ', 'terms' => array() ),
 			array( 'venue' => array( 'Changed' ), 'terms' => array() ),
-			array( 'venue' => 'Changed', 'terms' => 'festival' ),
+			array( 'venue' => 'Changed', 'terms' => 'example_series' ),
 			array( 'venue' => 'Changed', 'terms' => array( 'Example Series' ) ),
 			array( 'venue' => 'Changed', 'terms' => array( 'example_series' => array( 5 ) ) ),
 		);
@@ -338,7 +450,7 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 			$this->assertSame( $unfiltered, EventTermContributions::parseVenueName( 'Example Hall' ), (string) wp_json_encode( $value ) );
 			remove_filter( 'data_machine_events_parse_venue_name', $callback, 20 );
 		}
-		foreach ( array( null, 'festival', array( 'example_series', 5 ), array( '' ) ) as $value ) {
+		foreach ( array( null, 'example_series', array( 'example_series', 5 ), array( '' ) ) as $value ) {
 			$callback = static fn() => $value;
 			add_filter( 'data_machine_events_multi_valued_taxonomies', $callback, 20 );
 			$this->assertSame( array( 'artist' ), EventTermContributions::multiValuedTaxonomies(), (string) wp_json_encode( $value ) );
@@ -348,7 +460,7 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 
 	/** Terms of an added multi-valued taxonomy survive a re-import. */
 	public function test_added_multi_valued_taxonomy_accumulates(): void {
-		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn( array $taxonomies ): array => array_merge( $taxonomies, array( 'example_series' ) ) );
+		$this->register_series();
 		$config = array( 'taxonomy_example_series_selection' => 'ai_decides' );
 		$event  = $this->import( 'Example Concert', 'Example Hall', array( 'example_series' => 'First Series' ) );
 		$id     = $this->invoke_upsert( $event, $config )['data']['post_id'];

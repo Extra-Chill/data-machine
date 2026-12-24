@@ -9,7 +9,7 @@
  *
  *   - data-machine-events/lineup-review-decide
  *     Stores a verdict. 'remove' takes artists off the event, with the undo
- *     record of `repair-festival-lineups`. 'keep' and 'unsure' change nothing.
+ *     record of `repair-lineups`. 'keep' and 'unsure' change nothing.
  *
  * Both take the event from the review job, so a caller cannot name another one.
  *
@@ -24,7 +24,7 @@ use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\EventTermContributions;
-use DataMachineEvents\Core\FestivalLineupRepair;
+use DataMachineEvents\Core\EventLineupRepair;
 use DataMachineEvents\Steps\LineupReview\LineupReviewer;
 
 defined( 'ABSPATH' ) || exit;
@@ -182,7 +182,7 @@ class LineupReviewAbilities {
 	 * Resolve the open review a job may act on.
 	 *
 	 * @param array $input Ability input with job_id.
-	 * @return array{event_id:int, pending:array, artists:int[], repair:FestivalLineupRepair}|\WP_Error
+	 * @return array{event_id:int, pending:array, artists:int[], repair:EventLineupRepair}|\WP_Error
 	 */
 	private function loadReview( array $input ): array|\WP_Error {
 		$context  = EngineData::retrieve( (int) ( $input['job_id'] ?? 0 ) )[ LineupReviewer::JOB_CONTEXT_KEY ] ?? array();
@@ -202,7 +202,7 @@ class LineupReviewAbilities {
 			return new \WP_Error( 'event_changed', 'The event changed since this review started. It will be reviewed again.', array( 'status' => 409 ) );
 		}
 
-		$repair   = new FestivalLineupRepair();
+		$repair   = new EventLineupRepair();
 		$recorded = array_keys( EventLineupGrowth::by_artist( $event_id ) );
 		return array(
 			'event_id' => $event_id,
@@ -215,11 +215,11 @@ class LineupReviewAbilities {
 	/**
 	 * Other published shows of an artist, nearest in time first.
 	 *
-	 * @param int                  $event_id  Event under review.
-	 * @param int                  $artist_id Artist term ID.
-	 * @param FestivalLineupRepair $repair    Repair.
+	 * @param int               $event_id  Event under review.
+	 * @param int               $artist_id Artist term ID.
+	 * @param EventLineupRepair $repair    Repair.
 	 */
-	private function otherShows( int $event_id, int $artist_id, FestivalLineupRepair $repair ): array {
+	private function otherShows( int $event_id, int $artist_id, EventLineupRepair $repair ): array {
 		$dates = (array) EventDatesTable::get( $event_id );
 		$start = strtotime( (string) ( $dates['start_datetime'] ?? '' ) );
 		$ids   = get_objects_in_term( $artist_id, EventPerformers::taxonomy() );

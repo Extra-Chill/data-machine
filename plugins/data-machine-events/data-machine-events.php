@@ -103,10 +103,6 @@ if ( ! function_exists( 'datamachine_get_event_timing' ) ) {
 	}
 }
 
-// Festival contributions to the generic event term filters. Registered on load
-// so another plugin can remove them from `plugins_loaded` onwards (#4556).
-\DataMachineEvents\Core\FestivalTermDefaults::register();
-
 // Load performance optimizations (transient-cached last-modified queries).
 require_once DATA_MACHINE_EVENTS_PLUGIN_DIR . 'inc/Core/performance.php';
 \DataMachineEvents\Core\cache_last_post_time();

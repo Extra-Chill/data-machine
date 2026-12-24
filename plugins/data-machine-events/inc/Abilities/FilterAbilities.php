@@ -238,7 +238,7 @@ class FilterAbilities {
 		// Skip the haversine sweep when the request is already scoped to a
 		// single venue archive — a venue is one point, the radius cannot
 		// further filter what's already a one-venue result. Only `venue`
-		// short-circuits because artist/festival/location archives can span
+		// short-circuits because archives of other taxonomies can span
 		// multiple coordinates and still benefit from proximity filtering.
 		$skip_geo = 'venue' === $archive_taxonomy && $archive_term_id;
 
