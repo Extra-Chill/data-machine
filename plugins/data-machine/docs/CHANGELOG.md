@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.267.0] - 2026-12-24
+
+### Added
+- run existing abilities as an agent from a chat bridge
+
 ## [0.266.4] - 2026-12-24
 
 ### Fixed
