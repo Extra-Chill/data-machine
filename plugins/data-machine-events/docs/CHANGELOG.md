@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.117.3] - 2026-12-25
+
+### Fixed
+- report failed venue overlap queries instead of an open date
+
 ## [0.117.2] - 2026-12-24
 
 ### Fixed
