@@ -1,10 +1,10 @@
 <?php
 /**
- * Smoke test for gated AGENTS.md composition (Extra-Chill/data-machine#2640).
+ * Smoke test for registration-gated AGENTS.md composition.
  *
  * Verifies:
- *  1. The gate `datamachine_agents_md_enabled()` is constant-only and default-OFF.
- *  2. When OFF, the file/section registration helpers are no-ops.
+ *  1. Without a registration, AGENTS.md is disabled and cannot be composed.
+ *  2. The legacy constant does not enable AGENTS.md or its sections.
  *  3. The `datamachine` section renders bounded routing and live-help discovery
  *     rather than an exhaustive command map.
  *  4. The CLI provider remains authoritative and excludes relocated commands.
@@ -43,18 +43,17 @@ if ( ! defined( 'STDERR' ) ) {
 	define( 'STDERR', fopen( 'php://stderr', 'w' ) );
 }
 
-// --- Minimal WP shims used by the section/file helpers. ---------------------
+require_once __DIR__ . '/agents-api-smoke-helpers.php';
+agents_api_smoke_require_module();
 
-if ( ! function_exists( 'apply_filters' ) ) {
-	function apply_filters( $tag, $value ) {
-		return $value;
-	}
+use DataMachine\Engine\AI\ComposableFileGenerator;
+use DataMachine\Engine\AI\MemoryFileRegistry;
+use DataMachine\Engine\AI\SectionRegistry;
+
+function sanitize_key( string $key ): string {
+	return (string) preg_replace( '/[^a-z0-9_\-]/', '', strtolower( $key ) );
 }
-if ( ! function_exists( 'add_action' ) ) {
-	function add_action( $tag, $cb, $priority = 10, $args = 1 ) {
-		return true;
-	}
-}
+
 if ( ! function_exists( 'is_multisite' ) ) {
 	function is_multisite(): bool {
 		return false;
@@ -72,27 +71,25 @@ function datamachine_assert( bool $cond, string $message, array &$failures ): vo
 	fwrite( fopen( 'php://stdout', 'w' ), "FAIL: {$message}\n" );
 }
 
-// Load the CLI provider and gated composition helpers.
 require_once dirname( __DIR__ ) . '/inc/Core/Bootstrap/CliServiceProvider.php';
+require_once dirname( __DIR__ ) . '/inc/Engine/AI/MemoryFileRegistry.php';
+require_once dirname( __DIR__ ) . '/inc/Engine/AI/SectionRegistry.php';
+require_once dirname( __DIR__ ) . '/inc/Engine/AI/ComposableFileGenerator.php';
 require_once dirname( __DIR__ ) . '/inc/setup/agents-md.php';
 \DataMachine\Core\Bootstrap\CliServiceProvider::register();
 
-// --- 1. Gate is constant-only and default-OFF. -----------------------------
+// --- 1. No owner means no AGENTS.md composition. ----------------------------
 
-datamachine_assert(
-	false === datamachine_agents_md_enabled(),
-	'Gate is OFF when DATAMACHINE_COMPOSE_AGENTS_MD is undefined',
-	$failures
-);
+datamachine_assert( ! datamachine_agents_md_enabled(), 'AGENTS.md is disabled without a registration', $failures );
+datamachine_assert( ! isset( MemoryFileRegistry::get_composable()['AGENTS.md'] ), 'AGENTS.md is not a default composable file', $failures );
 
-// --- 2. When OFF, registration helpers are no-ops (no fatals, no calls). ----
+// --- 2. The old wp-config constant alone has no effect. ---------------------
 
-$file_registered = false;
-// MemoryFileRegistry is not loaded in this smoke; if the helper tried to call
-// it while OFF, this would fatal. Reaching the next line proves the no-op.
-datamachine_register_agents_md_file();
-datamachine_register_agents_md_sections();
-datamachine_assert( true, 'File + section registration helpers are no-ops while gate OFF', $failures );
+define( 'DATAMACHINE_COMPOSE_AGENTS_MD', true );
+datamachine_assert( ! datamachine_agents_md_enabled(), 'Legacy constant alone does not enable AGENTS.md', $failures );
+datamachine_assert( ! SectionRegistry::has_sections( 'AGENTS.md' ), 'Core registers no AGENTS.md sections without a file owner', $failures );
+$result = ComposableFileGenerator::regenerate( 'AGENTS.md' );
+datamachine_assert( ! $result['success'] && str_contains( $result['message'], 'not registered' ), 'Composition refuses to write an unregistered AGENTS.md', $failures );
 
 // --- 3. Generated section is routing-oriented, not an exhaustive CLI map. ----
 

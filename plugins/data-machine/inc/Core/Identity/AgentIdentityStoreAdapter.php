@@ -90,6 +90,7 @@ class AgentIdentityStoreAdapter implements WP_Agent_Identity_Store {
 			);
 		}
 
+		$this->agents_repository->keep_only_agent_active( $scope->owner_user_id );
 		$creation = $this->agents_repository->create_identity_if_missing(
 			$scope->agent_slug,
 			$this->label_from_meta( $meta, $scope->agent_slug ),

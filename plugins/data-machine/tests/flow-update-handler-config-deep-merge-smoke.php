@@ -1,6 +1,6 @@
 <?php
 /**
- * Behavioral smoke for handler-config partial update parity (#3024).
+ * Behavioral smoke for handler-config partial update parity and safe handler selection (#3024, #4469).
  *
  * Run with: php tests/flow-update-handler-config-deep-merge-smoke.php
  *
@@ -16,7 +16,43 @@ namespace {
 	$GLOBALS['handler_config_smoke_logs']   = array();
 	$GLOBALS['handler_config_smoke_writes'] = array();
 
-	class WP_Error {}
+	class WP_Error {
+		public function __construct( public string $code, private string $message, public array $data ) {}
+
+		public function get_error_message(): string {
+			return $this->message;
+		}
+	}
+
+	function is_wp_error( $result ): bool {
+		return $result instanceof WP_Error;
+	}
+
+	function wp_get_ability( $name ) {
+		return 'datamachine/update-flow-step' === $name ? new \DataMachine\Abilities\FlowStep\UpdateFlowStepAbility() : null;
+	}
+
+	function wp_unslash( $value ) {
+		return stripslashes( $value );
+	}
+
+	function wp_kses_post( $value ) {
+		return $value;
+	}
+
+	class Handler_Config_CLI_Error extends RuntimeException {}
+
+	class WP_CLI {
+		public static array $successes = array();
+
+		public static function success( string $message ): void {
+			self::$successes[] = $message;
+		}
+
+		public static function error( string $message ): void {
+			throw new Handler_Config_CLI_Error( $message );
+		}
+	}
 
 	function apply_filters( $hook, $value, ...$args ) {
 		if ( 'datamachine_split_flow_step_id' === $hook ) {
@@ -94,37 +130,17 @@ namespace DataMachine\Abilities {
 	class PermissionHelper {}
 }
 
-namespace DataMachine\Core\Steps {
-	class FlowStepConfig {
-		public static function usesHandler( array $step ): bool {
-			return true;
-		}
-
-		public static function getEffectiveSlug( array $step, string $fallback = '' ): string {
-			return '' !== $fallback ? $fallback : ( $step['handler_slugs'][0] ?? '' );
-		}
-
-		public static function getHandlerConfigForSlug( array $step, string $slug ): array {
-			return $step['handler_configs'][ $slug ] ?? array();
-		}
-
-		public static function getPrimaryHandlerSlug( array $step ): ?string {
-			return $step['handler_slugs'][0] ?? null;
-		}
-
-		public static function getHandlerSlugs( array $step ): array {
-			return $step['handler_slugs'] ?? array();
-		}
-
-		public static function getHandlerConfigs( array $step ): array {
-			return $step['handler_configs'] ?? array();
-		}
-	}
+namespace DataMachine\Cli {
+	class BaseCommand {}
 }
 
 namespace {
+	require_once dirname( __DIR__ ) . '/inc/Core/Steps/FlowStepConfig.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/FlowStep/FlowStepHelpers.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/FlowStep/UpdateFlowStepAbility.php';
+	require_once dirname( __DIR__ ) . '/inc/Cli/AbilityRunner.php';
+	require_once dirname( __DIR__ ) . '/inc/Cli/JsonInput.php';
+	require_once dirname( __DIR__ ) . '/inc/Cli/Commands/Flows/FlowsCommand.php';
 
 	$failures = array();
 	$passes   = 0;
@@ -225,6 +241,69 @@ namespace {
 	);
 	parity_assert_same( true, $full_result['success'] ?? false, 'full-object update succeeds' );
 	parity_assert_same( $full, $GLOBALS['handler_config_smoke_flow']['flow_config']['fetch_1_806']['handler_configs']['ticketmaster'], 'full-object update remains exact' );
+
+	$step_id = 'fetch_1_806';
+	$GLOBALS['handler_config_smoke_flow']['flow_config'][ $step_id ] = array(
+		'step_type'       => 'upsert',
+		'handler_slugs'   => array( 'upsert_event', 'secondary_handler' ),
+		'handler_configs' => array( 'upsert_event' => $stored, 'secondary_handler' => $stored ),
+	);
+	$GLOBALS['handler_config_smoke_writes'] = array();
+	$before  = $GLOBALS['handler_config_smoke_flow']['flow_config'];
+	$command = new \DataMachine\Cli\Commands\Flows\FlowsCommand();
+	foreach ( array( false, true ) as $dry_run ) {
+		$args = array(
+			'step'             => $step_id,
+			'handler-config'   => '{"universal_web_scraper":{"max_items":1}}',
+			'set-user-message' => 'This must not be stored either',
+		);
+		if ( $dry_run ) {
+			$args['dry-run'] = true;
+		}
+		$error = '';
+		try {
+			$command->update( array( 806 ), $args );
+		} catch ( Handler_Config_CLI_Error $e ) {
+			$error = $e->getMessage();
+		}
+		parity_assert_same( true, str_contains( $error, 'universal_web_scraper' ), 'CLI error identifies the requested handler' );
+		parity_assert_same( true, str_contains( $error, 'Current handlers: upsert_event, secondary_handler' ), 'CLI error lists all configured handlers' );
+	}
+	parity_assert_same( array(), WP_CLI::$successes, 'neither rejected CLI update prints success' );
+	parity_assert_same( array(), $GLOBALS['handler_config_smoke_writes'], 'neither rejected CLI update writes' );
+	parity_assert_same( $before, $GLOBALS['handler_config_smoke_flow']['flow_config'], 'neither rejected CLI update changes flow_config' );
+
+	$command->update(
+		array( 806 ),
+		array( 'step' => $step_id, 'handler-config' => json_encode( array( 'secondary_handler' => $patch ) ) )
+	);
+	$step = $GLOBALS['handler_config_smoke_flow']['flow_config'][ $step_id ];
+	parity_assert_same( array( 'upsert_event', 'secondary_handler' ), $step['handler_slugs'], 'config updates do not promote a secondary handler' );
+	parity_assert_same( $stored, $step['handler_configs']['upsert_event'], 'primary handler config is unchanged' );
+	parity_assert_same( $expected, $step['handler_configs']['secondary_handler'], 'existing handler config still deep-merges' );
+
+	$target = 'universal_web_scraper';
+	$map_result = $ability->execute(
+		array( 'flow_step_id' => $step_id, 'handler_configs' => array( $target => $patch ), 'allow_handler_switch' => true )
+	);
+	parity_assert_same( 'handler_not_configured', $map_result->code ?? null, 'opt-in without an explicit handler_slug does not switch' );
+	$switch_result = $ability->execute(
+		array( 'flow_step_id' => $step_id, 'handler_slug' => $target, 'handler_config' => $patch, 'allow_handler_switch' => true )
+	);
+	parity_assert_same( true, $switch_result['success'] ?? false, 'ability still supports deliberate handler selection' );
+	parity_assert_same( array( $target ), $GLOBALS['handler_config_smoke_flow']['flow_config'][ $step_id ]['handler_slugs'], 'explicit selection replaces handler list' );
+
+	$GLOBALS['handler_config_smoke_flow']['flow_config'][ $step_id ] = array(
+		'step_type'          => 'system_task',
+		'flow_step_settings' => array( 'params' => $stored['params'] ),
+	);
+	$command->update(
+		array( 806 ),
+		array( 'step' => $step_id, 'handler-config' => json_encode( array( 'params' => $patch['params'] ) ) )
+	);
+	$step = $GLOBALS['handler_config_smoke_flow']['flow_config'][ $step_id ];
+	parity_assert_same( $expected['params'], $step['flow_step_settings']['params'], 'handler-free params retain their wrapper and deep-merge' );
+	parity_assert_same( false, isset( $step['handler_slugs'] ), 'handler-free params do not create a handler' );
 
 	if ( ! empty( $failures ) ) {
 		exit( 1 );

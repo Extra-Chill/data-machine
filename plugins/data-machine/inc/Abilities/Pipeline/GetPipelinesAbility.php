@@ -10,6 +10,8 @@
 
 namespace DataMachine\Abilities\Pipeline;
 
+use DataMachine\Abilities\PermissionHelper;
+
 defined( 'ABSPATH' ) || exit;
 
 class GetPipelinesAbility {
@@ -161,12 +163,18 @@ class GetPipelinesAbility {
 				);
 			}
 
+			list( $user_id, $agent_id ) = PermissionHelper::scope_owner_filters( $user_id, $agent_id );
+
 			// List-like modes do not render pipeline steps, so avoid selecting and
 			// decoding large pipeline_config blobs for every pipeline on the page.
 			$pipelines = in_array( $output_mode, array( 'list', 'summary', 'ids' ), true )
 				? $this->db_pipelines->get_all_pipelines_summary( $user_id, $agent_id, $search, $per_page, $offset )
 				: $this->db_pipelines->get_all_pipelines( $user_id, $agent_id, $search, $per_page, $offset );
 			$total     = $this->db_pipelines->get_pipelines_count( $user_id, $agent_id, $search );
+
+			if ( ! PermissionHelper::has_privileged_resource_access( 'manage_flows' ) ) {
+				$pipelines = array_values( array_filter( $pipelines, static fn( $pipeline ) => is_array( $pipeline ) && PermissionHelper::can_access_owned_row( $pipeline ) ) );
+			}
 
 			$formatted_pipelines = $this->formatPipelinesByMode(
 				$pipelines,

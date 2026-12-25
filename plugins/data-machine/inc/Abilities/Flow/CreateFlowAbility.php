@@ -344,6 +344,9 @@ class CreateFlowAbility {
 			return $this->rollbackCreation( $transaction_scope, $flow_id, 'Failed to commit flow creation transaction' );
 		}
 
+		// A concurrent reader could have cached the pre-commit schedules.
+		$this->db_flows->invalidate_flow_schedules_cache();
+
 		do_action(
 			'datamachine_log',
 			'info',

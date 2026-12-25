@@ -62,6 +62,20 @@ if ( ! function_exists( 'apply_filters' ) ) {
 	}
 }
 
+// Tools may delegate their schema to an ability class (e.g. web_search ->
+// WebSearchAbilities). Resolve DataMachine\* classes the way composer does.
+spl_autoload_register(
+	static function ( string $class_name ) use ( $root ): void {
+		if ( 0 !== strpos( $class_name, 'DataMachine\\' ) ) {
+			return;
+		}
+		$file = $root . '/inc/' . str_replace( '\\', '/', substr( $class_name, strlen( 'DataMachine\\' ) ) ) . '.php';
+		if ( is_file( $file ) ) {
+			require_once $file;
+		}
+	}
+);
+
 require_once $root . '/inc/Engine/AI/Tools/BaseTool.php';
 require_once $root . '/inc/Engine/AI/Tools/ToolPolicyResolver.php';
 require_once $root . '/inc/Engine/AI/Tools/ability-tool-projections.php';

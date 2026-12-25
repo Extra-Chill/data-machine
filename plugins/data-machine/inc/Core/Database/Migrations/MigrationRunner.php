@@ -8,10 +8,13 @@
 namespace DataMachine\Core\Database\Migrations;
 
 use DataMachine\Core\Bootstrap\RuntimeEnvironment;
+use DataMachine\Core\Database\Agents\ImportedAgentOwnerAccessMigration;
+use DataMachine\Core\Database\Flows\DispatchMessageConnectorMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesBackendDrainMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesConflictDedupeMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesGroupWritableMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesMigration;
+use DataMachine\Core\OAuth\AuthLegacyEnvelopeMigration;
 use DataMachine\Core\OptionLeaseStore;
 
 defined( 'ABSPATH' ) || exit;
@@ -67,10 +70,14 @@ class MigrationRunner {
 	 */
 	public static function registered(): array {
 		$migrations = array(
+			new AuthLegacyEnvelopeMigration(),
 			new PrivateFilesConflictDedupeMigration(),
 			new PrivateFilesBackendDrainMigration(),
 			new PrivateFilesMigration(),
 			new PrivateFilesGroupWritableMigration(),
+			new DispatchMessageConnectorMigration(),
+			new ImportedAgentOwnerAccessMigration(),
+			new LegacyPendingActionsMigration(),
 		);
 
 		/**

@@ -1,10 +1,8 @@
 name: Release
 
+# Read-only by default; the release job grants only what it needs.
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
-  id-token: write
+  contents: read
 
 # Monorepo releases (homeboy-action#555): every merge releases each plugin
 # with unreleased commits since its own `<id>-vX.Y.Z` tag, serially in one job,
@@ -37,8 +35,18 @@ concurrency:
 
 jobs:
   release:
-    uses: Extra-Chill/homeboy-action/.github/workflows/release.yml@v2
+    # Runs trusted main-branch code only (push to main / manual dispatch).
+    # contents: tags, release commits and GitHub Releases; issues and
+    # pull-requests: release bookkeeping the reusable workflow performs.
+    # No npm trusted publishing here, so no id-token.
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: Extra-Chill/homeboy-action/.github/workflows/release.yml@f703ee36a8cfbe77cf94ece5cb02a05c04f2ec94 # v2.29.3
     with:
+      # Run the composite action from the same pinned revision as the workflow.
+      action-ref: f703ee36a8cfbe77cf94ece5cb02a05c04f2ec94
       components: ${{ inputs.component == '' && 'all' || '' }}
       component: ${{ inputs.component }}
       node-version: '24'
@@ -47,4 +55,7 @@ jobs:
       # Deploy on release instead of waiting for the poller (Extra-Chill/extrachill#1092).
       dispatch-repo: Extra-Chill/extrachill
       dispatch-event: component-released
-    secrets: inherit
+    secrets:
+      HOMEBOY_APP_ID: ${{ secrets.HOMEBOY_APP_ID }}
+      HOMEBOY_APP_PRIVATE_KEY: ${{ secrets.HOMEBOY_APP_PRIVATE_KEY }}
+      DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}

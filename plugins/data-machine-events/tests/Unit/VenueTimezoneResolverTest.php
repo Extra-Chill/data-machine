@@ -69,6 +69,26 @@ class VenueTimezoneResolverTest extends WP_UnitTestCase {
 		$this->assertSame( $expected_source, $result['source'] );
 	}
 
+	public static function country_alias_cases(): array {
+		return array(
+			array( 'Canadá', 'CA' ),
+			array( 'CANADÁ', 'CA' ),
+			array( 'Albania', 'AL' ),
+			array( 'Suriname', 'SR' ),
+			array( 'Switzerland', 'CH' ),
+			array( 'Czechia', 'CZ' ),
+			array( 'Hungary', 'HU' ),
+			array( 'Unites States', 'US' ),
+		);
+	}
+
+	/**
+	 * @dataProvider country_alias_cases
+	 */
+	public function test_normalizes_country_aliases( string $country, string $expected ): void {
+		$this->assertSame( $expected, VenueTimezoneResolver::normalizeCountry( $country ) );
+	}
+
 	public function test_returns_null_with_no_evidence(): void {
 		$this->assertNull( VenueTimezoneResolver::resolve( '', '', '' ) );
 		$this->assertNull( VenueTimezoneResolver::resolve( 'garbage', '', '' ) );

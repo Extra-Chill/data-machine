@@ -37,7 +37,6 @@ Run:
 ```sh
 php tests/parallel-map-fanout-adapter-smoke.php
 php tests/agents-chat-access-permission-smoke.php
-php tests/signed-pending-action-resolution-smoke.php
 php tests/job-status-accounting-smoke.php
 vendor/bin/phpcs --standard=WordPress --sniffs=WordPress.NamingConventions.PrefixAllGlobals inc/Abilities/Engine/ParallelMapFanoutAdapter.php inc/Abilities/Chat/AgentsChatHandler.php inc/Core/Database/Jobs/Jobs.php inc/Core/DelegatedOperations/DelegatedOperationRegistry.php inc/Core/JobArtifactSurfaces.php inc/Engine/AI/Actions/SignPendingActionResolutionAbility.php inc/Engine/Bundle/AgentConfigArtifactProjector.php
 ```

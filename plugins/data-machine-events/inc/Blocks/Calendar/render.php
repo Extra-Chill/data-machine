@@ -19,6 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 use DataMachineEvents\Abilities\CalendarAbilities;
 use DataMachineEvents\Abilities\FilterAbilities;
 use DataMachineEvents\Blocks\Calendar\Query\CalendarRequest;
+use DataMachineEvents\Blocks\Calendar\Query\EmptyStateFallback;
 
 if ( wp_is_json_request() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
 	return '';
@@ -193,6 +194,21 @@ $total_event_count   = $result['total_event_count'];
 $past_events_count   = $result['event_counts']['past'];
 $future_events_count = $result['event_counts']['future'];
 
+// #4307: an empty requested query widens through the scope ladder, then
+// offers consumers the empty-fallback filter. `$total_event_count` keeps
+// describing the requested query; the fallback is reported separately.
+$empty_fallback = EmptyStateFallback::resolve(
+	$ability_args,
+	(int) $total_event_count,
+	static function ( array $args ) use ( $abilities ): array {
+		return $abilities->executeGetCalendarPage( $args );
+	},
+	$archive_context
+);
+if ( $empty_fallback['shown'] ) {
+	$result['html']['events'] = EmptyStateFallback::render_html( $empty_fallback, (string) ( $result['search_prelude'] ?? '' ) );
+}
+
 // #318: build the month-grid structure for the grid render path. We only
 // need this when the block is in month-grid mode. `paged_date_groups` is
 // the serialized form (post_id + event_data + display_context) but we
@@ -286,7 +302,7 @@ $display_mode_attr = sprintf( ' data-display-mode="%s"', esc_attr( $display_mode
 
 // Hydration can report the initial query without duplicating the server request.
 $initial_query = array(
-	'query'        => array(
+	'query'          => array(
 		'scope'        => $scope,
 		'date_start'   => $date_start,
 		'date_end'     => $date_end,
@@ -297,11 +313,13 @@ $initial_query = array(
 		'month'        => $is_month_grid_mode ? $visible_month : '',
 		'past'         => $show_past,
 	),
-	'archive'      => $archive_context['taxonomy'] && $archive_context['term_id'] ? array(
+	'archive'        => $archive_context['taxonomy'] && $archive_context['term_id'] ? array(
 		'taxonomy' => $archive_context['taxonomy'],
 		'term_id'  => $archive_context['term_id'],
 	) : null,
-	'result_count' => (int) $total_event_count,
+	'result_count'   => (int) $total_event_count,
+	'fallback_shown' => (bool) $empty_fallback['shown'],
+	'fallback_count' => (int) $empty_fallback['count'],
 );
 
 $archive_data_attrs = '';

@@ -51,7 +51,7 @@ Instagram supports four distinct publishing modes via the `media_kind` parameter
 | Media Kind | API Type | Required Input | Notes |
 |------------|----------|----------------|-------|
 | `image` | `IMAGE` | `image_urls` (1) | Default. Single image post. |
-| `carousel` | `CAROUSEL` | `image_urls` (2-10) | Auto-detected from image count. |
+| `carousel` | `CAROUSEL` | `image_urls` (2-20) | Auto-detected from image count. |
 | `reel` | `REELS` | `video_url` | Video Reel. Longer processing time. |
 | `story` | `STORIES` | `story_image_url` or `video_url` | Ephemeral (24h). No captions via API. |
 
@@ -96,6 +96,13 @@ All publishing follows the Instagram Graph API container pattern:
     'share_to_feed'   => true,                             // For reel (default true)
     'aspect_ratio'    => '4:5',                            // For image (1:1|4:5|3:4|1.91:1)
     'source_url'      => 'https://...',                    // Appended to caption
+    'post_id'         => 42,                               // Optional source WP post
+    'keyword_dm'      => [                                 // Optional comment-keyword DM opt-in
+        'enabled'         => true,
+        'keywords'        => 'GUIDE',                      // string or array; required unless site default keywords are set
+        'template'        => 'Here you go: {url}',         // required unless a site default template is set
+        'destination_url' => 'https://...',                // falls back to post_id permalink, then source_url
+    ],
 ]
 ```
 
@@ -159,7 +166,7 @@ created earlier in a failed attempt remain unpublished.
 ### Platform Constraints
 
 - **Character limit**: 2200
-- **Max images**: 10 (carousel)
+- **Max images**: 20 (carousel)
 - **Supported aspect ratios**: 1:1, 4:5, 3:4, 1.91:1
 - **Text-only posts**: Not supported (Instagram API requires media)
 
@@ -195,7 +202,7 @@ created earlier in a failed attempt remain unpublished.
 
 ## CLI Commands
 
-All commands under `wp datamachine-socials instagram`:
+All commands under `wp datamachine-socials instagram`. Use hyphens in multi-word subcommands. The previous underscore names (such as `publish_reel` and `account_insights`) still work as aliases.
 
 ### Publishing
 
@@ -249,6 +256,9 @@ wp datamachine-socials instagram reply-comment <comment_id> "Reply text"
 ```bash
 # Auth status, token expiry, cron schedule
 wp datamachine-socials instagram status
+
+# Account-level insights
+wp datamachine-socials instagram account-insights --days=7 --format=json
 ```
 
 ## Abilities
@@ -282,7 +292,7 @@ wp datamachine-socials instagram status
 - **No media**: Instagram requires at least one image for feed posts
 - **Invalid URLs**: Image/video URLs validated before API calls
 - **Character limit**: Captions truncated to 2200 characters with ellipsis
-- **Carousel limit**: Maximum 10 images per carousel
+- **Carousel limit**: Maximum 20 images per carousel
 
 ## Instagram API Limitations
 
@@ -291,3 +301,7 @@ wp datamachine-socials instagram status
 - **Delete is limited**: The Graph API may not support deletion for all media types; archiving is more reliable
 - **Reel cover images**: Optional but recommended for better thumbnail control
 - **Token refresh**: Long-lived tokens expire after 60 days — proactive refresh handles this automatically
+
+## Comment-keyword DMs
+
+Send a private reply with the post link when someone comments a configured keyword (a word or an emoji). This is opt-in per post: turn it on at publish time with the `keyword_dm` option, or on a live post with `wp datamachine-socials instagram keyword-dm enable --media-id=<id> --url=<link> --keyword=GUIDE --template="Here is the guide: {url}"`. There is no built-in keyword or template: pass them when enabling, or set site defaults first with `wp datamachine-socials instagram keyword-dm settings --keyword=GUIDE --template="Here is the guide: {url}"`. See [Instagram comment-keyword DMs](instagram-keyword-dm.md) for abilities, settings, required permissions and webhook wiring.

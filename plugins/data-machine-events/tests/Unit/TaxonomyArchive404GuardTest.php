@@ -50,9 +50,17 @@ class TaxonomyArchive404GuardTest extends WP_UnitTestCase {
 		);
 		$venue   = self::factory()->term->create_and_get( array( 'taxonomy' => 'venue', 'name' => 'The Pour House' ) );
 
+		// Resolve the page by ID, not `pagename`. Since WordPress 7.2,
+		// get_page_by_path() orders by status expressions
+		// (`ORDER BY post_status = 'publish' DESC, ...`), which the suite's
+		// mdi-native database driver rejects. The lookup then returns null,
+		// `pagename` resolves to ID 0 and the query finds no post at all,
+		// independent of this guard. `page_id` builds the same singular page
+		// query (is_page, is_singular) without that lookup, which is all the
+		// guard keys off.
 		$query = $this->main_query(
 			array(
-				'pagename' => 'submit',
+				'page_id'  => $page_id,
 				'venue'    => $venue->slug,
 			)
 		);

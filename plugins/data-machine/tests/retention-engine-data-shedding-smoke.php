@@ -1,59 +1,57 @@
 <?php
 /**
- * Smoke coverage for terminal-job engine_data shedding retention (#2622).
+ * Smoke coverage for successful-job engine_data shedding (#2622, #4500).
  *
  * Run with: php tests/retention-engine-data-shedding-smoke.php
- *
- * Pins the bloat fix: retention nulls the heavy engine_data blob on TERMINAL
- * jobs older than a short window while KEEPING the row, leaves fresh /
- * non-terminal jobs untouched, batches the UPDATE by id (bounded LIMIT,
- * iteration + wall-clock caps), never rebuilds tables itself, and the
- * dry-run/count path reads without mutating. Also pins that the handler_slug
- * slice is promoted out of engine_data (so handler summaries survive the
- * shed) by exercising Jobs::extract_handler_slug via reflection.
- *
- * The functional half drives RetentionCleanup against an in-memory fake $wpdb
- * so the batching loop executes for real.
+ * Uses an in-memory SQLite database and shims MySQL's JSON_CONTAINS_PATH
+ * and byte-length semantics to exercise the MySQL-shaped queries as well.
  *
  * @package DataMachine\Tests
  */
 
 declare( strict_types=1 );
 
+// phpcs:ignore Universal.Namespaces.DisallowCurlyBraceSyntax.Forbidden, Universal.Namespaces.DisallowDeclarationWithoutName.Forbidden -- Standalone WordPress stubs must be global.
 namespace {
 
-	use DataMachine\Engine\AI\System\Tasks\Retention\RetentionCleanup;
+	// phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped, WordPress.DB.RestrictedClasses.mysql__PDO, WordPress.WP.AlternativeFunctions.json_encode_json_encode -- CLI-only test with an in-memory database and no WordPress bootstrap.
 
-	if ( ! defined( 'ABSPATH' ) ) {
-		define( 'ABSPATH', __DIR__ . '/../' );
-	}
-	if ( ! defined( 'DAY_IN_SECONDS' ) ) {
-		define( 'DAY_IN_SECONDS', 86400 );
-	}
+	use DataMachine\Core\Database\Jobs\Jobs;
+	use DataMachine\Engine\AI\System\SystemAgentServiceProvider;
+	use DataMachine\Engine\AI\System\Tasks\Retention\RetentionCleanup;
+	use DataMachine\Engine\AI\System\Tasks\Retention\RetentionEngineDataTask;
+
+	define( 'ABSPATH', __DIR__ . '/../' );
+	define( 'DAY_IN_SECONDS', 86400 );
 
 	$root = dirname( __DIR__ );
+	require_once $root . '/inc/Core/Database/BaseRepository.php';
+	require_once $root . '/inc/Core/Database/Jobs/Jobs.php';
+	require_once $root . '/inc/Core/EngineStateLedger.php';
+	require_once $root . '/inc/Core/JobStatus.php';
+	require_once $root . '/inc/Core/PacketEngineData.php';
+	require_once $root . '/inc/Engine/AI/System/Tasks/SystemTask.php';
+	require_once $root . '/inc/Engine/AI/System/Tasks/JobReaperTask.php';
+	require_once $root . '/inc/Engine/AI/System/Tasks/Retention/RetentionTask.php';
+	require_once $root . '/inc/Engine/AI/System/Tasks/Retention/RetentionEngineDataTask.php';
+	require_once $root . '/inc/Engine/AI/System/Tasks/Retention/RetentionCleanup.php';
+	require_once $root . '/inc/Engine/AI/System/SystemAgentServiceProvider.php';
+
+	function wp_cache_delete( int $key, string $group ): bool {
+		$GLOBALS['eds_cache_deletes'][ $group ][] = $key;
+		return true;
+	}
+
+	function do_action( ...$args ): void {} // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Stub signature.
+
+	function sanitize_key( string $key ): string {
+		return strtolower( preg_replace( '/[^a-z0-9_\-]/', '', $key ) );
+	}
 
 	$failed = 0;
 	$total  = 0;
 
-	if ( ! function_exists( 'apply_filters' ) ) {
-		function apply_filters( string $hook, $value ) {
-			return $value;
-		}
-	}
-	if ( ! function_exists( 'wp_cache_delete' ) ) {
-		function wp_cache_delete( ...$args ): bool { return true; } // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Stub signature.
-	}
-	if ( ! function_exists( 'do_action' ) ) {
-		function do_action( ...$args ) {}
-	}
-	if ( ! function_exists( 'sanitize_key' ) ) {
-		function sanitize_key( $key ) {
-			return strtolower( preg_replace( '/[^a-z0-9_\-]/', '', (string) $key ) );
-		}
-	}
-
-	function assert_eds( string $name, bool $condition, string $detail = '' ): void {
+	function assert_eds( string $name, bool $condition ): void {
 		global $failed, $total;
 		++$total;
 		if ( $condition ) {
@@ -62,302 +60,156 @@ namespace {
 		}
 
 		++$failed;
-		echo "  [FAIL] {$name}" . ( $detail ? " — {$detail}" : '' ) . "\n";
+		echo "  [FAIL] {$name}\n";
 	}
 
 	echo "=== retention-engine-data-shedding-smoke ===\n";
 
-	// -----------------------------------------------------------------------
-	// 1. Source-string assertions (structural guarantees).
-	// -----------------------------------------------------------------------
-
-	$cleanup  = file_get_contents( $root . '/inc/Engine/AI/System/Tasks/Retention/RetentionCleanup.php' ) ?: '';
-	$command  = file_get_contents( $root . '/inc/Cli/Commands/RetentionCommand.php' ) ?: '';
-	$provider = file_get_contents( $root . '/inc/Engine/AI/System/SystemAgentServiceProvider.php' ) ?: '';
-	$jobs     = file_get_contents( $root . '/inc/Core/Database/Jobs/Jobs.php' ) ?: '';
-	$task     = file_get_contents( $root . '/inc/Engine/AI/System/Tasks/Retention/RetentionEngineDataTask.php' ) ?: '';
-
-	assert_eds(
-		'window is fixed at 1 day',
-		str_contains( $cleanup, 'ENGINE_DATA_TERMINAL_MAX_AGE_DAYS = 1.0;' )
-	);
-	assert_eds(
-		'shed UPDATE nulls engine_data via bounded selected IDs',
-		str_contains( $cleanup, 'UPDATE %i SET engine_data = NULL WHERE job_id IN (' )
-			&& str_contains( $cleanup, 'LIMIT %d' )
-	);
-	assert_eds(
-		'shed targets terminal rows via completed_at + non-empty engine_data',
-		str_contains( $cleanup, "completed_at IS NOT NULL AND completed_at < %s AND engine_data IS NOT NULL AND engine_data != ''" )
-	);
-	assert_eds(
-		'shed reuses shared batch / iteration / runtime caps (#2617)',
-		str_contains( $cleanup, 'self::actionSchedulerBatchSize()' )
-			&& str_contains( $cleanup, 'self::actionSchedulerMaxIterations()' )
-			&& str_contains( $cleanup, 'self::actionSchedulerMaxRuntimeSeconds()' )
-	);
-	assert_eds(
-		'shed never rebuilds tables (reclaim is a separate task)',
-		! str_contains( $cleanup, 'maybeOptimizeTables' )
-			&& ! str_contains( $cleanup, 'maybeOptimizeActionSchedulerTables' )
-	);
-	assert_eds(
-		'cleanup defines TASK_ENGINE_DATA',
-		str_contains( $cleanup, 'const TASK_ENGINE_DATA' )
-	);
-	assert_eds(
-		'task class supports manual system run',
-		str_contains( $task, "'supports_run'    => true" )
-	);
-	assert_eds(
-		'provider imports + registers + schedules RetentionEngineDataTask',
-		str_contains( $provider, 'RetentionEngineDataTask;' )
-			&& str_contains( $provider, '= RetentionEngineDataTask::class;' )
-			&& substr_count( $provider, 'RetentionCleanup::TASK_ENGINE_DATA' ) >= 2
-	);
-	assert_eds(
-		'CLI surfaces engine_data shedding detail (eligible + reclaimable)',
-		str_contains( $command, 'report_engine_data_detail' )
-			&& str_contains( $command, 'countEngineDataReclaimableBytes' )
-			&& str_contains( $command, 'Terminal engine_data' )
-	);
-	assert_eds(
-		'Jobs promotes handler_slug column + populates it from engine_data',
-		str_contains( $jobs, 'handler_slug varchar(100) NULL DEFAULT NULL' )
-			&& str_contains( $jobs, 'extract_handler_slug' )
-			&& str_contains( $jobs, "\$update_data['handler_slug']" )
-	);
-	assert_eds(
-		'handler summary reads the promoted column, not the engine_data blob',
-		str_contains( $jobs, 'SELECT j.handler_slug AS handler_slug, COUNT(*) AS count' )
-			&& ! str_contains( $jobs, 'REGEXP_SUBSTR(j.engine_data' )
-			&& ! str_contains( $jobs, "REGEXP_SUBSTR(\n" )
-	);
-
-	// -----------------------------------------------------------------------
-	// 2. Functional assertions (drive the real batching loop).
-	// -----------------------------------------------------------------------
-
-	require_once __DIR__ . '/fixtures/retention-batching-stubs.php';
-	require_once $root . '/inc/Engine/AI/System/Tasks/Retention/RetentionCleanup.php';
-	require_once $root . '/inc/Core/Database/Jobs/Jobs.php';
+	// Call the provider without booting WordPress hooks.
+	$provider = ( new \ReflectionClass( SystemAgentServiceProvider::class ) )->newInstanceWithoutConstructor();
+	$schedule = $provider->getBuiltInSchedules( array() )[ RetentionCleanup::TASK_ENGINE_DATA ];
+	assert_eds( 'sweep uses the hourly interval, including its first run', 'hourly' === $schedule['interval'] && '+1 hour' === $schedule['first_run_arg'] );
+	assert_eds( 'shedding is registered and still supports a manual run', RetentionEngineDataTask::class === $provider->getBuiltInTasks( array() )[ RetentionCleanup::TASK_ENGINE_DATA ] && RetentionEngineDataTask::getTaskMeta()['supports_run'] );
+	assert_eds( 'window is one hour', 3600 === (int) round( RetentionCleanup::engineDataTerminalMaxAgeDays() * DAY_IN_SECONDS ) );
 
 	// handler_slug extraction matches the legacy REGEXP_SUBSTR slice.
-	$ref = new \ReflectionMethod( \DataMachine\Core\Database\Jobs\Jobs::class, 'extract_handler_slug' );
+	$ref = new \ReflectionMethod( Jobs::class, 'extract_handler_slug' );
 	$ref->setAccessible( true );
-	assert_eds(
-		'extract_handler_slug pulls the first handler_slug from the blob',
-		'rss' === $ref->invoke( null, '{"x":1,"handler_slug":"rss","more":"y"}' )
-	);
-	assert_eds(
-		'extract_handler_slug returns empty when no handler_slug present',
-		'' === $ref->invoke( null, '{"x":1,"task_type":"foo"}' )
-	);
+	assert_eds( 'extract_handler_slug pulls the first handler_slug from the blob', 'rss' === $ref->invoke( null, '{"x":1,"handler_slug":"rss","more":"y"}' ) );
+	assert_eds( 'extract_handler_slug returns empty when no handler_slug present', '' === $ref->invoke( null, '{"x":1,"task_type":"foo"}' ) );
 
-	$fake_wpdb = new class() {
+	// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Install the standalone database adapter.
+	$GLOBALS['wpdb'] = new class() {
 		public string $prefix = 'wp_';
+		public \PDO $pdo;
+		public array $batch_sizes     = array();
+		public bool $reopen_on_update = true;
 
-		/** @var array<int, array{job_id:int, completed_at:?string, engine_data:?string}> */
-		public array $jobs = array();
-
-		public int $update_queries = 0;
-		public int $optimize_calls = 0;
-
-		/** @var array<int, int> */
-		public array $batch_sizes = array();
-
-		public function prepare( string $query, ...$args ): array {
-			if ( 1 === count( $args ) && is_array( $args[0] ) ) {
-				$args = $args[0];
-			}
-			return array(
-				'sql'  => $query,
-				'args' => $args,
-			);
-		}
-
-		public function get_var( $prepared ): int {
-			$sql    = $prepared['sql'];
-			$args   = $prepared['args'];
-			$cutoff = $this->extract_cutoff( $args );
-
-			$matching = $this->matching_jobs( $cutoff );
-
-			if ( str_contains( $sql, 'SUM(LENGTH' ) ) {
-				$bytes = 0;
-				foreach ( $matching as $row ) {
-					$bytes += strlen( (string) $row['engine_data'] );
+		public function __construct() {
+			$this->pdo = new \PDO( 'sqlite::memory:' );
+			$this->pdo->exec( 'CREATE TABLE wp_datamachine_jobs (job_id INTEGER PRIMARY KEY, status TEXT, completed_at TEXT, terminal_accounting_state INTEGER, engine_data TEXT, handler_slug TEXT)' );
+			$this->pdo->sqliteCreateFunction( 'JSON_CONTAINS_PATH', static function ( string $json, string $mode, string ...$paths ): int {
+				if ( 'one' !== $mode ) {
+					throw new \LogicException( 'Expected one matching JSON path' );
 				}
-				return $bytes;
-			}
-
-			return count( $matching );
-		}
-
-		public function get_col( $prepared ): array {
-			return array_keys( array_slice(
-				$this->matching_jobs( $this->extract_cutoff( $prepared['args'] ) ),
-				0,
-				(int) end( $prepared['args'] ),
-				true
-			) );
-		}
-
-		public function query( $prepared ): int {
-			$sql  = $prepared['sql'];
-			$args = $prepared['args'];
-
-			if ( str_contains( $sql, 'OPTIMIZE TABLE' ) ) {
-				++$this->optimize_calls;
+				$data = json_decode( $json, true );
+				foreach ( $paths as $path ) {
+					if ( is_array( $data ) && array_key_exists( substr( $path, 2 ), $data ) ) {
+						return 1;
+					}
+				}
 				return 0;
-			}
-
-			++$this->update_queries;
-			// UPDATE receives the exact ID worklist from the bounded SELECT.
-			$ids                 = array_slice( $args, 1 );
-			$this->batch_sizes[] = count( $ids );
-			foreach ( $ids as $job_id ) {
-				$this->jobs[ $job_id ]['engine_data'] = null;
-			}
-			return count( $ids );
+			} );
+			$this->pdo->sqliteCreateFunction( 'LENGTH', 'strlen', 1 );
+			$this->pdo->sqliteCreateFunction( 'GREATEST', 'max' );
 		}
 
-		private function extract_cutoff( array $args ): string {
-			foreach ( $args as $arg ) {
-				if ( is_string( $arg ) && preg_match( '/^\d{4}-\d{2}-\d{2} /', $arg ) ) {
-					return $arg;
-				}
+		public function prepare( string $query, array $args ): string {
+			$index = 0;
+			$sql   = preg_replace_callback( '/%[ids]/', function ( array $token ) use ( $args, &$index ): string {
+				$value = $args[ $index++ ];
+				return match ( $token[0] ) {
+					'%i' => '"' . str_replace( '"', '""', $value ) . '"',
+					'%d' => (string) (int) $value,
+					'%s' => $this->pdo->quote( $value ),
+				};
+			}, $query );
+			if ( count( $args ) !== $index ) {
+				throw new \LogicException( 'Unexpected prepare arguments' );
 			}
-			return '';
+			return $sql;
 		}
 
-		private function matching_jobs( string $cutoff ): array {
-			$out = array();
-			foreach ( $this->jobs as $id => $row ) {
-				if ( null === $row['completed_at'] ) {
-					continue;
-				}
-				if ( $row['completed_at'] >= $cutoff ) {
-					continue;
-				}
-				if ( null === $row['engine_data'] || '' === $row['engine_data'] ) {
-					continue;
-				}
-				$out[ $id ] = $row;
+		public function get_var( string $query ): mixed {
+			return $this->pdo->query( $query )->fetchColumn();
+		}
+
+		public function get_col( string $query ): array {
+			return $this->pdo->query( $query )->fetchAll( \PDO::FETCH_COLUMN );
+		}
+
+		public function query( string $query ): int {
+			if ( ! preg_match( '/^UPDATE .* WHERE job_id IN \(([\d, ]+)\)/', $query, $match ) ) {
+				throw new \LogicException( 'Shedding must use bounded updates, not rebuild tables' );
 			}
-			return $out;
+			$this->batch_sizes[] = count( explode( ',', $match[1] ) );
+			if ( $this->reopen_on_update ) {
+				$this->reopen_on_update = false;
+				$this->pdo->exec( "UPDATE wp_datamachine_jobs SET status = 'processing', completed_at = NULL WHERE job_id = 1" );
+			}
+			return $this->pdo->exec( $query );
 		}
 	};
 
-	// Seed: 60000 terminal jobs older than the 1-day window (blob present), 5
-	// terminal jobs within the window (must keep blob), 10 in-flight jobs with
-	// no completed_at (must keep blob).
 	$now      = time();
-	$two_days = gmdate( 'Y-m-d H:i:s', $now - ( 2 * DAY_IN_SECONDS ) );
-	$one_hour = gmdate( 'Y-m-d H:i:s', $now - 3600 );
-	$jid      = 1;
-	$blob     = str_repeat( 'x', 4096 );
-
-	for ( $i = 0; $i < 60000; $i++ ) {
-		$fake_wpdb->jobs[ $jid ] = array(
-			'job_id'       => $jid,
-			'source'       => 'direct',
-			'completed_at' => $two_days,
-			'engine_data'  => $blob,
-		);
-		++$jid;
-	}
-	for ( $i = 0; $i < 5; $i++ ) {
-		$fake_wpdb->jobs[ $jid ] = array(
-			'job_id'       => $jid,
-			'source'       => 'direct',
-			'completed_at' => $one_hour,
-			'engine_data'  => $blob,
-		);
-		++$jid;
-	}
-	for ( $i = 0; $i < 10; $i++ ) {
-		$fake_wpdb->jobs[ $jid ] = array(
-			'job_id'       => $jid,
-			'source'       => 'direct',
-			'completed_at' => null,
-			'engine_data'  => $blob,
-		);
-		++$jid;
-	}
-
-	$GLOBALS['wpdb'] = $fake_wpdb;
-
-	// Dry-run path: count + reclaimable bytes must not mutate.
-	$eligible_before = RetentionCleanup::countEngineDataTerminalJobs();
-	$reclaimable     = RetentionCleanup::countEngineDataReclaimableBytes();
-	assert_eds(
-		'count covers only old terminal jobs with a blob (60000)',
-		60000 === $eligible_before,
-		"got {$eligible_before}"
+	$old      = gmdate( 'Y-m-d H:i:s', $now - 3660 );
+	$fresh    = gmdate( 'Y-m-d H:i:s', $now - 3540 );
+	$retained = array(
+		'job_summary'              => array( 'headline' => 'Imported café' ),
+		'artifact_files'           => array( array( 'artifact_ref' => 'job-1:report' ) ),
+		'run_metrics'              => array( 'counts' => array( 'processed' => 1 ) ),
+		'batch'                    => true,
+		'flow_config'              => array( 'ai-step' => array( 'step_type' => 'ai' ) ),
+		'direct_step_data_packets' => array( 'ai-step' => array( 'input' ) ),
 	);
-	assert_eds(
-		'reclaimable bytes sum the eligible blobs (60000 * 4096)',
-		( 60000 * 4096 ) === $reclaimable,
-		"got {$reclaimable}"
-	);
-	assert_eds(
-		'count/dry-run does not mutate rows',
-		0 === $fake_wpdb->update_queries
+	$compact  = json_encode( $retained, JSON_UNESCAPED_UNICODE );
+	$original = json_encode(
+		$retained + array(
+			'_engine_state_ledger'      => array( array( 'patch' => str_repeat( 'x', 4096 ) ) ),
+			'packet_seed_restore'       => null,
+			'batch_state'               => array( 'offset' => 1 ),
+			'packet_fanout_transfer'    => array( 'state' => 'adopted' ),
+			'sync_runner_input_packets' => array( 'input' ),
+		),
+		JSON_UNESCAPED_UNICODE
 	);
 
-	// 60000 eligible rows force the 25000-row batching loop to iterate.
+	$insert = $wpdb->pdo->prepare( 'INSERT INTO wp_datamachine_jobs (status, completed_at, terminal_accounting_state, engine_data, handler_slug) VALUES (?, ?, ?, ?, ?)' );
+	for ( $i = 0; $i < 2001; ++$i ) {
+		$job_status = array( 'completed', 'completed_no_items', 'agent_skipped' )[ $i % 3 ];
+		$insert->execute( array( $job_status, $old, 0 === $i % 2 ? Jobs::TERMINAL_ACCOUNTING_COMPLETE : null, $original, 'rss' ) );
+	}
+
+	$protected = array(
+		'fresh success'        => array( 'completed', $fresh, null, $original ),
+		'failed job'           => array( 'failed', $old, null, $original ),
+		'legacy failed job'    => array( 'failed - timeout', $old, null, $original ),
+		'cancelled job'        => array( 'cancelled', $old, null, $original ),
+		'live job'             => array( 'processing', null, null, $original ),
+		'success without date' => array( 'completed', null, null, $original ),
+		'pending accounting'   => array( 'completed', $old, 0, $original ),
+		'already compact'      => array( 'completed', $old, null, $compact ),
+		'malformed JSON'       => array( 'completed', $old, null, '{' ),
+	);
+	foreach ( $protected as $row ) {
+		$insert->execute( array_merge( $row, array( 'rss' ) ) );
+	}
+
+	assert_eds( 'dry run counts only old successful jobs with removable runtime keys', 2001 === RetentionCleanup::countEngineDataTerminalJobs() );
+	assert_eds( 'dry run estimates bytes removed, not total blob size', 2001 * ( strlen( $original ) - strlen( $compact ) ) === RetentionCleanup::countEngineDataReclaimableBytes() );
+	assert_eds( 'dry run does not update rows', array() === $wpdb->batch_sizes );
+
 	$result = RetentionCleanup::cleanupEngineData();
+	assert_eds( 'cleanup uses multiple bounded updates', array( 1000, 1000, 1 ) === $wpdb->batch_sizes && 2000 === $result['updated'] && ! $result['hit_limit'] );
+	assert_eds( 'compacted rows invalidate the engine-data cache', in_array( 2, $GLOBALS['eds_cache_deletes']['datamachine_engine_data'], true ) );
+	assert_eds( 'job reopened after selection kept its blob', $original === $wpdb->get_var( 'SELECT engine_data FROM wp_datamachine_jobs WHERE job_id = 1' ) );
+	$compacted = $wpdb->get_col( 'SELECT engine_data FROM wp_datamachine_jobs WHERE job_id BETWEEN 2 AND 2001' );
+	assert_eds( 'all three success statuses shed only their working state', array( $compact ) === array_values( array_unique( $compacted ) ) );
+	assert_eds( 'cleanup keeps job rows and promoted handler slug', 2001 + count( $protected ) === (int) $wpdb->get_var( "SELECT COUNT(*) FROM wp_datamachine_jobs WHERE handler_slug = 'rss'" ) );
 
-	assert_eds(
-		'shed looped more than twice (multiple bounded UPDATEs)',
-		$fake_wpdb->update_queries > 2,
-		"update_queries={$fake_wpdb->update_queries}"
-	);
-	assert_eds(
-		'every UPDATE was bounded by the batch size (<=25000)',
-		! empty( $fake_wpdb->batch_sizes ) && max( $fake_wpdb->batch_sizes ) <= 25000
-	);
-	assert_eds(
-		'result reports jobs updated + batch metadata',
-		60000 === $result['updated']
-			&& 25000 === $result['batch_size']
-			&& isset( $result['iterations'] )
-			&& false === $result['hit_limit'],
-		"updated={$result['updated']}"
-	);
+	$job_id = 2002;
+	foreach ( $protected as $name => $row ) {
+		assert_eds( $name . ' kept its engine_data unchanged', $row[3] === $wpdb->get_var( $wpdb->prepare( 'SELECT engine_data FROM wp_datamachine_jobs WHERE job_id = %d', array( $job_id ) ) ) );
+		++$job_id;
+	}
 
-	$shed = array_filter( $fake_wpdb->jobs, static fn( $r ) => null === $r['engine_data'] );
-	$kept = array_filter( $fake_wpdb->jobs, static fn( $r ) => null !== $r['engine_data'] );
-	$rows = count( $fake_wpdb->jobs );
-	assert_eds(
-		'all old terminal jobs had engine_data shed (60000)',
-		60000 === count( $shed )
-	);
-	assert_eds(
-		'fresh + in-flight jobs kept engine_data (15)',
-		15 === count( $kept )
-	);
-	assert_eds(
-		'shedding keeps the row (no jobs deleted)',
-		60015 === $rows,
-		"rows={$rows}"
-	);
+	$wpdb->batch_sizes = array();
+	assert_eds( 'a second pass finds nothing left to shed', 0 === RetentionCleanup::cleanupEngineData()['updated'] && array() === $wpdb->batch_sizes );
 
-	assert_eds(
-		'shed pass never runs OPTIMIZE TABLE',
-		0 === $fake_wpdb->optimize_calls && ! isset( $result['optimized'] )
-	);
-
-	// Nothing left to shed => no further UPDATEs.
-	$fake_wpdb->update_queries = 0;
-	$again                     = RetentionCleanup::cleanupEngineData();
-	assert_eds(
-		'a second pass finds nothing left to shed',
-		0 === $again['updated']
-			&& 0 === $fake_wpdb->update_queries
-			&& 0 === RetentionCleanup::countEngineDataTerminalJobs()
-	);
+	// Exercise the native SQLite eligibility expression, including a JSON null key.
+	define( 'DB_ENGINE', 'sqlite' );
+	$insert->execute( array( 'completed', $old, null, '{"batch_state":null}', 'rss' ) );
+	assert_eds( 'SQLite selects and sheds runtime keys without JSON_CONTAINS_PATH', 1 === RetentionCleanup::countEngineDataTerminalJobs() && 1 === RetentionCleanup::cleanupEngineData()['updated'] && 0 === RetentionCleanup::countEngineDataTerminalJobs() );
 
 	if ( $failed > 0 ) {
 		echo "\nretention-engine-data-shedding-smoke failed: {$failed}/{$total} assertions failed.\n";

@@ -102,6 +102,28 @@ Data Machine's `should_continue` callback is intentionally small because Agents 
 
 Natural completion is still a Data Machine policy decision. If there are no tool calls, the turn runner asks the resolved completion policy whether natural completion is acceptable. Completion assertions can therefore keep the loop running even after a text-only model response.
 
+## Multiple Handler Calls Per Packet (`max_handler_calls`)
+
+By default a pipeline AI step ends its conversation after the first successful handler-tool call (`DataMachineHandlerCompletionPolicy`: "All configured handlers executed"), so one input packet produces one downstream record.
+
+Some inputs contain several records (for example one message listing many dated items). An AI step can opt in to several handler calls per input packet with the integer `max_handler_calls` setting (1-100, default 1) on the flow step config (or, as a fallback, the pipeline step config / workflow AI step):
+
+```bash
+wp datamachine flows update <flow_id> --step=<ai_flow_step_id> --max-handler-calls=20
+```
+
+The same field is accepted by the `datamachine/update-flow-step` ability (`max_handler_calls`), portable flow-step settings (agent bundles / import-export), and workflow specs. Setting it to 1 removes the override.
+
+When `max_handler_calls` > 1:
+
+- The completion policy does not end the conversation on the first successful handler call. It ends on natural completion (the model stops calling tools) or once the number of successful handler calls reaches the cap.
+- The pre-tool mediator rejects handler-tool calls past the cap before any side effect runs (`handler_call_limit_reached`).
+- Each distinct successful handler call becomes its own `ai_handler_complete` packet, stamped with `handler_call_key` (tool name + canonical parameter hash) and a 1-based `handler_call_index`. Exact repeats collapse, and the transition dedupe keeps one packet per call key.
+- Packet-bound execution reservations for handler tools are keyed per call, so distinct records for one packet can execute while replaying an identical call stays idempotent. Exact duplicate tool calls are still rejected, and handler validation and disposition-claim checks still run on every call.
+- The packets continue inline to the downstream publish/upsert step, which records one result per handler call.
+
+Write the flow's prompt so the model calls the handler once per record and then stops calling tools.
+
 ## Completion Assertions
 
 Pipeline and system payloads may include `completion_assertions`. Data Machine resolves them before entering the substrate loop.

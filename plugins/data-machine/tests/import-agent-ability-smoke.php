@@ -213,6 +213,20 @@ namespace {
 			public static function clear_agent_context(): void {
 				self::$context = array();
 			}
+
+			// Direct importAgent() calls in this smoke model an agent administrator (CLI).
+			public static function can_administer_agents(): bool {
+				return true;
+			}
+
+			public static function can_access_agent( int $agent_id, string $minimum_role = 'viewer' ): bool {
+				unset( $agent_id, $minimum_role );
+				return true;
+			}
+
+			public static function acting_user_id(): int {
+				return 1;
+			}
 		}
 		PHP
 	);

@@ -19,6 +19,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 class PageVenueExtractor {
 
 	/**
+	 * Internal provenance flag: the venue name was only guessed from the page
+	 * title or Squarespace site title.
+	 *
+	 * Extractors copy it onto an event together with the guessed name and drop
+	 * it when the event names its own venue. StructuredDataProcessor removes it
+	 * before events are identified or stored.
+	 */
+	public const TITLE_GUESS_KEY = '_venue_from_page_title';
+
+	/**
 	 * US state abbreviations for address parsing.
 	 */
 	private const US_STATES = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY';
@@ -50,7 +60,8 @@ class PageVenueExtractor {
 	 *
 	 * @param string $html Page HTML content
 	 * @param string $source_url Source URL for context
-	 * @return array Venue data with keys: venue, venueAddress, venueCity, venueState, venueZip, venueCountry, venueTimezone
+	 * @return array Venue data with keys: venue, venueAddress, venueCity, venueState, venueZip, venueCountry, venueTimezone,
+	 *               and TITLE_GUESS_KEY (bool)
 	 */
 	public static function extract( string $html, string $source_url = '' ): array {
 		$venue = array(
@@ -62,6 +73,8 @@ class PageVenueExtractor {
 			'venueCountry'  => 'US',
 			'venueTimezone' => '',
 		);
+
+		$venue[ self::TITLE_GUESS_KEY ] = false;
 
 		$jsonld_data = self::extractFromJsonLd( $html );
 		$venue       = array_merge( $venue, array_filter( $jsonld_data ) );
@@ -77,7 +90,8 @@ class PageVenueExtractor {
 		}
 
 		if ( empty( $venue['venue'] ) ) {
-			$venue['venue'] = self::extractVenueName( $html );
+			$venue['venue']                 = self::extractVenueName( $html );
+			$venue[ self::TITLE_GUESS_KEY ] = '' !== $venue['venue'];
 		}
 
 		if ( empty( $venue['venueTimezone'] ) ) {

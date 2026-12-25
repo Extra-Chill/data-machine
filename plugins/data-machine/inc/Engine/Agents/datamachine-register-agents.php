@@ -184,6 +184,9 @@ function datamachine_register_persisted_agents(): void {
 }
 add_action( 'wp_agents_api_init', 'datamachine_register_persisted_agents', 20 );
 
+// After the default priority, so the saved choice wins over other plugins' defaults.
+add_filter( 'wp_agent_is_human_facing', array( PersistedAgentProjector::class, 'filter_human_facing' ), 20, 2 );
+
 /**
  * Materialize runtime-imported Agents API bundles as Data Machine agents.
  *

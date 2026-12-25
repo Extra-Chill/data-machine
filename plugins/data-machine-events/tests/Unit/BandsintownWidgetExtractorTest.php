@@ -95,8 +95,8 @@ class BandsintownWidgetExtractorTest extends WP_UnitTestCase {
 		) as $field => $expected ) {
 			$this->assertSame( $expected, $event[ $field ], $field );
 		}
-		$this->assertCount( 8, $event['artists'] );
-		$this->assertSame( array( 'title' => 'The Ocho' ), $event['artists'][7] );
+		$this->assertCount( 8, $event['performers'] );
+		$this->assertSame( 'The Ocho', $event['performers'][7] );
 	}
 
 	/** Test the GoDaddy iframe srcdoc embed resolves the same widget request. */

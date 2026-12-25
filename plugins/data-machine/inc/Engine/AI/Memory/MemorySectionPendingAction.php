@@ -8,8 +8,8 @@
 namespace DataMachine\Engine\AI\Memory;
 
 use DataMachine\Core\FilesRepository\AgentMemory;
+use DataMachine\Engine\AI\Actions\PendingActionHandler;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
-use DataMachine\Engine\AI\Actions\PendingActionAuthorizationReceipt;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -22,11 +22,9 @@ final class MemorySectionPendingAction {
 
 	public static function register(): void {
 		add_filter(
-			'datamachine_pending_action_handlers',
+			'wp_agent_pending_action_handlers',
 			static function ( array $handlers ): array {
-				$handlers[ self::KIND ] = array(
-					'apply' => array( self::class, 'apply' ),
-				);
+				$handlers[ self::KIND ] = new PendingActionHandler( array( self::class, 'apply' ) );
 				return $handlers;
 			}
 		);
@@ -79,14 +77,12 @@ final class MemorySectionPendingAction {
 		);
 	}
 
-	public static function apply( array $input, array $payload, array $receipt ): array|\WP_Error {
-		$subject    = (string) ( $payload['agent'] ?? $payload['creator'] ?? '' );
-		$workspace  = isset( $payload['workspace'] ) && is_array( $payload['workspace'] ) ? $payload['workspace'] : array();
-		$authorized = PendingActionAuthorizationReceipt::consume( $receipt, self::KIND, self::KIND, $input, $input, $subject, $workspace );
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
-		}
-
+	/**
+	 * Write an approved section change. Only the pending-action handler calls this.
+	 *
+	 * @param array<string,mixed> $input Approved input.
+	 */
+	public static function apply( array $input ): array|\WP_Error {
 		$section = (string) ( $input['section'] ?? '' );
 		$content = (string) ( $input['content'] ?? '' );
 		$mode    = self::mode( (string) ( $input['mode'] ?? 'append' ) );
@@ -100,9 +96,13 @@ final class MemorySectionPendingAction {
 		$memory = new AgentMemory( absint( $input['user_id'] ?? 0 ), absint( $input['agent_id'] ?? 0 ), (string) ( $input['file'] ?? 'MEMORY.md' ) );
 		$result = 'set' === $mode ? $memory->set_section( $section, $content ) : $memory->append_to_section( $section, $content );
 
+		if ( empty( $result['success'] ) ) {
+			return new \WP_Error( 'memory_section_update_failed', $result['message'] );
+		}
+
 		return array(
-			'success' => ! empty( $result['success'] ),
-			'message' => $result['message'] ?? '',
+			'success' => true,
+			'message' => $result['message'],
 			'file'    => (string) ( $input['file'] ?? 'MEMORY.md' ),
 			'section' => $section,
 		);

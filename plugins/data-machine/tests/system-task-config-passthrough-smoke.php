@@ -46,6 +46,7 @@ if ( ! function_exists( 'do_action' ) ) {
 
 require_once __DIR__ . '/../inc/Core/Steps/FlowStepConfig.php';
 require_once __DIR__ . '/../inc/Core/Steps/FlowStepConfigFactory.php';
+require_once __DIR__ . '/../inc/Core/Steps/AI/HandlerCallLimit.php';
 require_once __DIR__ . '/../inc/Core/Steps/WorkflowConfigFactory.php';
 
 use DataMachine\Core\Steps\FlowStepConfig;

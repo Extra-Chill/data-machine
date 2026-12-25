@@ -359,11 +359,24 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 				<a class="<?php echo esc_attr( implode( ' ', $ticket_classes ) ); ?>" data-ticket-ref="<?php echo esc_attr( (string) $post_id ); ?>" role="button" tabindex="0" target="_blank" rel="noopener nofollow">
 					<?php echo esc_html( $ticket_button_text ); ?>
 				</a>
+				<?php
+				/*
+				 * No-JS fallback (issue #4360): link straight to the plain,
+				 * non-affiliate ticket URL — never the `/go` redirect, never an
+				 * affiliate wrapper, never the event permalink (that loops the
+				 * visitor back to this page). No clean URL means no fallback.
+				 */
+				$plain_ticket_url = function_exists( 'data_machine_events_plain_ticket_url' )
+					? data_machine_events_plain_ticket_url( (string) $ticket_url )
+					: '';
+				?>
+				<?php if ( '' !== $plain_ticket_url ) : ?>
 				<noscript>
-					<a href="<?php echo esc_url( (string) get_permalink( $post_id ) ); ?>" class="<?php echo esc_attr( implode( ' ', $ticket_classes ) ); ?> ticket-button--noscript">
+					<a href="<?php echo esc_url( $plain_ticket_url ); ?>" class="<?php echo esc_attr( implode( ' ', $ticket_classes ) ); ?> ticket-button--noscript" target="_blank" rel="nofollow noopener">
 						<?php echo esc_html( $ticket_button_text ); ?>
 					</a>
 				</noscript>
+				<?php endif; ?>
 			<?php else : ?>
 				<a href="<?php echo esc_url( $ticket_url ); ?>" class="<?php echo esc_attr( implode( ' ', $ticket_classes ) ); ?>" target="_blank" rel="noopener">
 					<?php echo esc_html( $ticket_button_text ); ?>
@@ -459,8 +472,9 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 		array(
 			'venue_term_id' => ( ! is_wp_error( $venue_terms ) && ! empty( $venue_terms[0]->term_id ) ) ? (int) $venue_terms[0]->term_id : 0,
 			'venue_data'    => is_array( $venue_data ) ? $venue_data : array(),
+			'start_date'    => (string) $start_date,
 		)
-	); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Every dynamic piece is escaped inside ProseSections before assembly.
+	); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- ProseSections and its extensions provide escaped HTML.
 	?>
 
 </div>

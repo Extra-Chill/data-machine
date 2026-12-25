@@ -340,9 +340,37 @@ class RevenueLedgerAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( 2, $this->storedCount() );
 
 		$query = RevenueLedgerAbilities::query( array( 'source' => 'mediavine', 'start_date' => '2026-06-01', 'end_date' => '2026-06-30', 'include_rows' => true ) );
-		$this->assertSame( '12.623456', $query['totals'][0]['amount'] );
+		$this->assertSame( array(), $query['totals'] );
+		$this->assertSame( array(), $query['currency_totals'] );
+		$this->assertSame( 2, $query['counts']['page_breakdown_rows'] );
 		$this->assertSame( 12.5, $query['rows'][0]['metrics']['rpm'] );
+		$this->assertSame( 'page_breakdown', $query['coverage'][0]['scope'] );
 		$this->assertTrue( $query['coverage'][0]['complete'] );
+	}
+
+	public function test_mediavine_legacy_page_rows_do_not_fill_site_total_gaps(): void {
+		$this->ingest(
+			$this->window(
+				array(
+					array( 'kind' => 'ad_revenue', 'amount' => '460.17', 'currency' => 'USD', 'url' => 'https://example.com/post/', 'object_ref' => 'post:1:42' ),
+				),
+				array( 'source' => 'mediavine', 'import_batch' => 'ec-legacy-mediavine-june' )
+			)
+		);
+		$this->ingest(
+			$this->window(
+				array( array( 'kind' => 'ad_revenue', 'amount' => '617.22', 'currency' => 'USD' ) ),
+				array( 'source' => 'mediavine', 'start_date' => '2026-07-01', 'end_date' => '2026-07-31' )
+			)
+		);
+
+		$query = RevenueLedgerAbilities::query( array( 'source' => 'mediavine', 'kind' => 'ad_revenue', 'start_date' => '2026-06-01', 'end_date' => '2026-07-31', 'include_rows' => true ) );
+		$this->assertSame( array( '617.22' ), array_column( $query['totals'], 'amount' ) );
+		$this->assertSame( array( '617.22' ), array_column( $query['currency_totals'], 'amount' ) );
+		$this->assertSame( 'post:1:42', $query['rows'][0]['object_ref'] );
+		$coverage = array_column( $query['coverage'], null, 'scope' );
+		$this->assertSame( array( array( 'start_date' => '2026-06-01', 'end_date' => '2026-06-30' ) ), $coverage['totals']['gaps'] );
+		$this->assertSame( array( array( 'start_date' => '2026-07-01', 'end_date' => '2026-07-31' ) ), $coverage['page_breakdown']['gaps'] );
 	}
 
 	public function test_stripe_charges_and_payouts_normalize_into_ledger_rows(): void {

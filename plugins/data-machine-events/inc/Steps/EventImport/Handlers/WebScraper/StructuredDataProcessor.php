@@ -12,8 +12,10 @@ namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 
 use DataMachine\Core\ExecutionContext;
 use DataMachineEvents\Core\EventTimeLocalizer;
+use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
 use DataMachineEvents\Steps\EventImport\Handlers\EventImportHandler;
+use DataMachineEvents\Utilities\EventIdentifierGenerator;
 use DataMachineEvents\Utilities\EventSourceIdentity;
 use DataMachineEvents\Utilities\EventSourceUrl;
 
@@ -37,7 +39,7 @@ class StructuredDataProcessor {
 	 * @param string           $source_url        Source URL
 	 * @param array            $config            Handler configuration
 	 * @param ExecutionContext $context           Execution context
-	 * @return array|null Array with 'items' key, or null if no eligible events
+	 * @return array|null Array with 'items' key (possibly empty after a venue rejection), or null to allow fallback.
 	 */
 	public function process(
 		array $events,
@@ -47,6 +49,7 @@ class StructuredDataProcessor {
 		ExecutionContext $context
 	): ?array {
 		$eligible_items = array();
+		$venue_rejected = false;
 		$url_counts     = array();
 		$id_counts      = array();
 		foreach ( $events as $event ) {
@@ -61,6 +64,10 @@ class StructuredDataProcessor {
 		}
 
 		foreach ( $events as $raw_event ) {
+			// Internal provenance: read it here, never store or identify by it.
+			$venue_is_title_guess = ! empty( $raw_event[ PageVenueExtractor::TITLE_GUESS_KEY ] );
+			unset( $raw_event[ PageVenueExtractor::TITLE_GUESS_KEY ] );
+
 			// Count before filtering: an ineligible sibling still makes a URL shared.
 			// A series @id repeated across occurrences is not an occurrence identity.
 			if ( empty( $raw_event['source_item_id'] ) ) {
@@ -97,7 +104,10 @@ class StructuredDataProcessor {
 				continue;
 			}
 
-			$this->applyVenueConfigOverride( $event, $event_config );
+			if ( ! $this->applyVenueConfigOverride( $event, $event_config, $context, $venue_is_title_guess ) ) {
+				$venue_rejected = true;
+				continue;
+			}
 			$event = $this->handler->applyVenueSourceAliases( $event );
 			$event = EventTimeLocalizer::localize( $event, EventTimeLocalizer::venueTimezone( $event, $event_config ) );
 
@@ -118,19 +128,18 @@ class StructuredDataProcessor {
 				);
 			}
 
-			// Extractors that read a structured bill (Bandsintown, DoStuff)
-			// emit `artists` as [{title}]; carry it as the source lineup so
-			// upsert tags every act instead of relying on the AI step.
-			if ( empty( $event['lineup'] ) && ! empty( $event['artists'] ) && is_array( $event['artists'] ) ) {
-				$lineup = array();
+			// DoStuff also supplies rich performer metadata in `artists`.
+			// Carry the names separately, so upsert doesn't rely on the AI step.
+			if ( empty( $event['performers'] ) && ! empty( $event['artists'] ) && is_array( $event['artists'] ) ) {
+				$performers = array();
 				foreach ( $event['artists'] as $act ) {
 					$name = trim( (string) ( is_array( $act ) ? ( $act['title'] ?? $act['name'] ?? '' ) : $act ) );
 					if ( '' !== $name ) {
-						$lineup[] = $name;
+						$performers[] = $name;
 					}
 				}
-				if ( ! empty( $lineup ) ) {
-					$event['lineup'] = $lineup;
+				if ( ! empty( $performers ) ) {
+					$event['performers'] = $performers;
 				}
 			}
 
@@ -189,7 +198,8 @@ class StructuredDataProcessor {
 			);
 		}
 
-		if ( empty( $eligible_items ) ) {
+		// Do not let a less precise extractor or AI fallback re-import rejected rows.
+		if ( empty( $eligible_items ) && ! $venue_rejected ) {
 			return null;
 		}
 
@@ -199,22 +209,93 @@ class StructuredDataProcessor {
 	/**
 	 * Apply static venue config override from handler settings.
 	 *
-	 * @param array &$event Event data (modified in place)
-	 * @param array $config Handler configuration
+	 * A name guessed from the page title is not evidence of a different venue,
+	 * so it always yields to the configured one.
+	 *
+	 * @param array            &$event               Event data (modified in place).
+	 * @param array            $config               Handler configuration.
+	 * @param ExecutionContext $context              Execution context.
+	 * @param bool             $venue_is_title_guess Whether the event's venue name is only the page-title guess.
+	 * @return bool False when the source venue conflicts with the configured venue.
 	 */
-	private function applyVenueConfigOverride( array &$event, array $config ): void {
+	private function applyVenueConfigOverride( array &$event, array $config, ExecutionContext $context, bool $venue_is_title_guess ): bool {
+		$term       = null;
+		$venue_name = '';
+		$venue_meta = array();
 		if ( ! empty( $config['venue'] ) && is_numeric( $config['venue'] ) ) {
 			$term = get_term( (int) $config['venue'], 'venue' );
-			if ( $term && ! is_wp_error( $term ) ) {
-				$event['venue']         = $term->name;
-				$event['venue_term_id'] = (int) $term->term_id;
-				$venue_meta             = \DataMachineEvents\Core\Venue_Taxonomy::get_venue_data( (int) $config['venue'] );
-				$this->applyVenueMeta( $event, $venue_meta );
+			if ( ! $term instanceof \WP_Term ) {
+				return true;
 			}
+			$venue_name = $term->name;
+			$venue_meta = Venue_Taxonomy::get_venue_data( $term->term_id );
 		} elseif ( ! empty( $config['venue_name'] ) ) {
-			$event['venue'] = sanitize_text_field( $config['venue_name'] );
+			$venue_name = sanitize_text_field( $config['venue_name'] );
+		}
+
+		$source_venue = trim( (string) ( $event['venue'] ?? '' ) );
+		if ( ! $venue_is_title_guess && '' !== $venue_name && '' !== $source_venue && 0 !== strcasecmp( $source_venue, $venue_name ) && ! Venue_Taxonomy::venue_names_are_variants(
+			$source_venue,
+			$venue_name,
+			$event['venueState'] ?? '',
+			$venue_meta['state'] ?? $config['venue_state'] ?? '',
+			$event['venueCity'] ?? '',
+			$venue_meta['city'] ?? $config['venue_city'] ?? ''
+		) && ! self::isRoomOfVenue(
+			$source_venue,
+			$venue_name,
+			array( (string) ( $event['venueState'] ?? '' ), (string) ( $event['venueCountry'] ?? '' ) ),
+			array( (string) ( $venue_meta['state'] ?? $config['venue_state'] ?? '' ), (string) ( $venue_meta['country'] ?? $config['venue_country'] ?? '' ) )
+		) ) {
+			$context->log(
+				'warning',
+				'Universal Web Scraper: Skipping event at a different venue than configured',
+				array(
+					'title'            => $event['title'],
+					'source_venue'     => $source_venue,
+					'configured_venue' => $venue_name,
+				)
+			);
+			return false;
+		}
+
+		if ( $term ) {
+			$event['venue']         = $venue_name;
+			$event['venue_term_id'] = (int) $term->term_id;
+			$this->applyVenueMeta( $event, $venue_meta );
+		} elseif ( ! empty( $config['venue_name'] ) ) {
+			$event['venue'] = $venue_name;
 			$this->applyVenueConfigFields( $event, $config );
 		}
+		return true;
+	}
+
+	/**
+	 * Whether a source venue is a separated room label of the configured venue.
+	 *
+	 * Venue_Taxonomy::venue_names_are_variants() never accepts a one-word
+	 * prefix, so "Pianos: Showroom" is not a variant of "Pianos". An explicit
+	 * separator after the complete configured name is stronger evidence. A
+	 * colon marks a room; a dash can also introduce a city ("Metro -
+	 * Baltimore"), so it only counts when both states are known. Cities are not
+	 * compared: Dice files Brooklyn rooms under "New York".
+	 *
+	 * @param string   $source_venue     Venue name from the source.
+	 * @param string   $venue_name       Configured venue name.
+	 * @param string[] $source_region    Source state and country.
+	 * @param string[] $venue_region     Configured state and country.
+	 */
+	private static function isRoomOfVenue( string $source_venue, string $venue_name, array $source_region, array $venue_region ): bool {
+		if ( Venue_Taxonomy::states_conflict( $source_region[0], $venue_region[0], $source_region[1], $venue_region[1] ) ) {
+			return false;
+		}
+
+		$colon_as_dash = (string) preg_replace( '/\s*:\s+/u', ' - ', $source_venue, 1 );
+		if ( $colon_as_dash === $source_venue && ( '' === $source_region[0] || '' === $venue_region[0] ) ) {
+			return false;
+		}
+
+		return EventIdentifierGenerator::hasLeadingVenueName( $colon_as_dash, $venue_name );
 	}
 
 	/**

@@ -20,6 +20,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use DataMachine\Core\EngineData;
 use WP_UnitTestCase;
 use DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy;
@@ -31,10 +32,13 @@ use DataMachineEvents\Core\Venue_Taxonomy;
 use function DataMachineEvents\Core\datamachine_normalize_ticket_url;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class EventDuplicateStrategyTest extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
 
 		if ( ! post_type_exists( 'data_machine_events' ) ) {
 			Event_Post_Type::register();
@@ -105,7 +109,16 @@ class EventDuplicateStrategyTest extends WP_UnitTestCase {
 		$this->assertNull( EventDuplicateStrategy::check( $input ) );
 	}
 
-	public function test_performer_rename_reuses_existing_event_through_import_identity(): void {
+	public static function performer_identity_payloads(): array {
+		return array(
+			'schema.org performer' => array( array( 'performer' => 'Jenna Desmond' ) ),
+			'canonical bill'      => array( array( 'performers' => array( 'Jenna Desmond' ) ) ),
+			'queued headliner'    => array( array( 'metadata' => array( 'headliner' => 'Jenna Desmond' ) ) ),
+		);
+	}
+
+	/** @dataProvider performer_identity_payloads */
+	public function test_performer_rename_reuses_existing_event_through_import_identity( array $billing ): void {
 		[ $term_id, $post_id ] = $this->seedVenueWithEvent(
 			'Extra Chill Presents - An evening with Jenna Desmond (Babe Club)',
 			'2026-12-02 20:00:00'
@@ -114,7 +127,7 @@ class EventDuplicateStrategyTest extends WP_UnitTestCase {
 			'title'     => 'Extra Chill Wednesdays ft. Jenna Desmond from Babe Club',
 			'startDate' => '2026-12-02T20:00',
 		);
-		$engine = new EngineData( array( 'venue_term_id' => $term_id, 'performer' => 'Jenna Desmond' ), null );
+		$engine = new EngineData( array_merge( array( 'venue_term_id' => $term_id ), $billing ), null );
 		$result = EventIdentity::resolve( $event, $engine );
 
 		$this->assertNull( $result['error'] );

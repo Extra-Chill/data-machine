@@ -152,6 +152,7 @@ namespace DataMachineBusiness\OAuth\Providers {
 }
 
 namespace {
+	require_once dirname( __DIR__ ) . '/inc/Abilities/Analytics/DailyReportWindow.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Analytics/GoogleAnalyticsAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Analytics/GoogleSearchConsoleAbilities.php';
 

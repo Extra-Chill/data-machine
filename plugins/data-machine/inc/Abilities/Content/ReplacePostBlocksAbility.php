@@ -11,10 +11,8 @@
 
 namespace DataMachine\Abilities\Content;
 
-use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Content\ContentFormat;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -89,7 +87,7 @@ class ReplacePostBlocksAbility {
 						),
 					),
 					'execute_callback'    => array( self::class, 'execute' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( PostBlocksPermission::class, 'check' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -108,11 +106,13 @@ class ReplacePostBlocksAbility {
 		return self::execute_with_pending_authorization( $input );
 	}
 
-	/** Execute only from the pending-action dispatcher with a one-time receipt. */
-	public static function apply_pending_action( array $input, array $payload, array $receipt ): array|\WP_Error {
-		$authorized = ContentActionHandlers::consume_receipt( 'replace_post_blocks', $input, $payload, $receipt );
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
+	/** Apply a staged edit. Only the pending-action handler calls this, after using the approval's receipt. */
+	public static function apply_approved( array $input ): array|\WP_Error {
+		// Re-check edit_post for the acting principal right before writing:
+		// capabilities may have changed since the action was staged.
+		$can_edit = PostBlocksPermission::authorize_apply( $input );
+		if ( is_wp_error( $can_edit ) ) {
+			return $can_edit;
 		}
 
 		return self::execute_with_pending_authorization( $input );
@@ -270,7 +270,7 @@ class ReplacePostBlocksAbility {
 
 		// --- Preview mode: stage pending action, return preview envelope ---
 		if ( $preview ) {
-			$action_id = PendingActionStore::generate_id();
+			$action_id = PendingActionHelper::generate_id();
 
 			// Build per-block diff data for the frontend.
 			$diffs = array();

@@ -1,0 +1,52 @@
+name: datamachine-recipes
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'plugins/datamachine-recipes/**'
+      # Extensions run against the in-tree core, so a core change re-checks them.
+      - 'plugins/data-machine/**'
+      - '.github/workflows/datamachine-recipes.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/datamachine-recipes/**'
+      # Extensions run against the in-tree core, so a core change re-checks them.
+      - 'plugins/data-machine/**'
+      - '.github/workflows/datamachine-recipes.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: datamachine-recipes-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# These jobs run pull request code (composer install, tests), so they get a
+# read-only token and no GitHub App token. Results go to the job summary and
+# the check status.
+permissions:
+  contents: read
+
+jobs:
+  homeboy:
+    name: Homeboy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Prepare in-tree Data Machine core
+        run: composer install --working-dir=plugins/data-machine --no-dev --no-interaction --no-progress --prefer-dist --classmap-authoritative
+
+      - name: Run Homeboy
+        env:
+          HOMEBOY_WORDPRESS_DEPENDENCY_PATHS: ${{ github.workspace }}/plugins/data-machine
+        uses: Extra-Chill/homeboy-action@f703ee36a8cfbe77cf94ece5cb02a05c04f2ec94 # v2.29.3
+        with:
+          component: plugins/datamachine-recipes
+          comment-key: datamachine-recipes
+          pr-comment: 'off'

@@ -3,14 +3,14 @@
  * Event Block Content Builder
  *
  * Assembles the `data-machine-events/event-details` block markup and the
- * inner paragraph blocks generated from the AI-written event description.
- * Extracted from EventUpsert in #425. Pure refactor — no behavior change.
+ * inner blocks generated from the event description.
  *
  * @package DataMachineEvents\Steps\Upsert\Events
  */
 
 namespace DataMachineEvents\Steps\Upsert\Events;
 
+use DataMachine\Core\Content\ContentFormat;
 use DataMachineEvents\Core\AffiliateRedirectShape;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
@@ -135,8 +135,8 @@ class EventBlockContentBuilder {
 	 * Generate inner blocks from an HTML description.
 	 *
 	 * - Content that already carries block comments passes through unchanged.
-	 * - Content with block-level HTML is converted via html-to-blocks-converter
-	 *   when available, otherwise preserved inside a core/html block.
+	 * - Content with block-level HTML is converted via Data Machine's ContentFormat
+	 *   API, or preserved inside a core/html block if conversion is unavailable or fails.
 	 * - Plain text and inline-only HTML becomes paragraph blocks.
 	 *
 	 * @param string $description HTML description content
@@ -179,18 +179,18 @@ class EventBlockContentBuilder {
 	/**
 	 * Convert block-level HTML to serialized blocks.
 	 *
-	 * Uses html_to_blocks_convert() from the html-to-blocks-converter plugin
-	 * when present. Falls back to a core/html block so block-level markup is
-	 * never nested inside a paragraph.
+	 * Uses Data Machine's bundled Blocks Engine through ContentFormat. If the
+	 * API is unavailable or returns an error or blank output, preserve the
+	 * markup in a core/html block rather than nesting it inside a paragraph.
 	 *
 	 * @param string $html HTML content.
 	 * @return string Serialized block markup.
 	 */
 	private function convert_block_level_html( string $html ): string {
-		if ( function_exists( 'html_to_blocks_convert' ) && function_exists( 'serialize_blocks' ) ) {
-			$blocks = html_to_blocks_convert( $html );
-			if ( is_array( $blocks ) && ! empty( $blocks ) ) {
-				$serialized = trim( (string) serialize_blocks( array_values( array_filter( $blocks ) ) ) );
+		if ( class_exists( ContentFormat::class ) ) {
+			$converted = ContentFormat::convert( $html, 'html', 'blocks' );
+			if ( is_string( $converted ) ) {
+				$serialized = trim( $converted );
 				if ( '' !== $serialized ) {
 					return $serialized;
 				}

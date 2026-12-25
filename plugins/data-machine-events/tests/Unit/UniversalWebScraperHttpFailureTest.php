@@ -7,6 +7,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Core\Fetch\SiteDiscoveryCache;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\UniversalWebScraper;
 use RuntimeException;
 use WP_UnitTestCase;
@@ -15,6 +16,11 @@ use WP_UnitTestCase;
  * Failed transport must escape FetchHandler's empty-success normalization.
  */
 class UniversalWebScraperHttpFailureTest extends WP_UnitTestCase {
+
+	public function set_up(): void {
+		parent::set_up();
+		SiteDiscoveryCache::reset();
+	}
 
 	/**
 	 * Cover direct ICS and ordinary HTML (including ai1ec export URLs).

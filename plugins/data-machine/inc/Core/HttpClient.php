@@ -47,7 +47,7 @@ class HttpClient {
 	 *                        - browser_mode: bool - Use browser-like headers (default false)
 	 *                        - context: string - Context for logging (default 'HTTP Request')
 	 *                        - log_response_body_preview: bool - Include up to 200 response-body bytes in non-2xx log context (default true; other types are rejected)
-	 * @return array{success: true, data: string, status_code: int, headers: mixed, response: array}|array{success: false, error: string, data?: string, status_code?: int, headers?: mixed, response?: array} Response array. Received non-2xx responses include HTTP metadata; transport failures do not.
+	 * @return array{success: true, data: string, status_code: int, headers: mixed, response: array}|array{success: false, error: string, data?: string, status_code?: int, headers?: mixed, response?: array} Response array. Received non-2xx responses include HTTP metadata; transport failures and local refusals do not.
 	 */
 	public static function request( string $method, string $url, array $options = array() ): array {
 		if ( array_key_exists( 'log_response_body_preview', $options ) && ! is_bool( $options['log_response_body_preview'] ) ) {
@@ -363,6 +363,28 @@ class HttpClient {
 	 * @return array{success: false, error: string}
 	 */
 	private static function handleWpError( \WP_Error $response, string $method, string $url, string $context, array $args = array() ): array {
+		// Pre-dispatch policy guards can explicitly mark their WP_Error as a refusal.
+		$error_data = $response->get_error_data();
+		if ( is_array( $error_data ) && true === ( $error_data['datamachine_http_policy_blocked'] ?? false ) ) {
+			do_action(
+				'datamachine_log',
+				'info',
+				'HTTP Request: Blocked by policy before dispatch',
+				array(
+					'context'    => $context,
+					'url'        => $url,
+					'method'     => $method,
+					'error'      => $response->get_error_message(),
+					'error_code' => $response->get_error_code(),
+				)
+			);
+
+			return array(
+				'success' => false,
+				'error'   => $response->get_error_message(),
+			);
+		}
+
 		$error_message = sprintf(
 			'Failed to connect to %1$s: %2$s',
 			$context,

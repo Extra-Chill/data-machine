@@ -167,8 +167,11 @@ class EmailCommand extends BaseCommand {
 	 * --subject=<subject>
 	 * : Email subject. Supports {month}, {year}, {site_name}, {date} placeholders.
 	 *
-	 * --body=<body>
-	 * : Email body content (HTML or plain text).
+	 * [--body=<body>]
+	 * : Email body content (HTML or plain text). Required unless a registered template id is supplied.
+	 *
+	 * [--template=<id>]
+	 * : Registered template id, or `none` to skip the site default and send the supplied body.
 	 *
 	 * [--cc=<emails>]
 	 * : Comma-separated CC addresses.
@@ -192,7 +195,9 @@ class EmailCommand extends BaseCommand {
 	 * ---
 	 *
 	 * [--attachments=<paths>]
-	 * : Comma-separated file paths to attach.
+	 * : Comma-separated file paths to attach. Files named here may come from
+	 * any directory for this immediate send; queued and staged sends only read
+	 * the uploads and Data Machine files directories.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -206,7 +211,8 @@ class EmailCommand extends BaseCommand {
 			'auth_ref'     => $this->mailboxRef( $assoc_args, false ),
 			'to'           => $assoc_args['to'],
 			'subject'      => $assoc_args['subject'],
-			'body'         => $assoc_args['body'],
+			'body'         => $assoc_args['body'] ?? '',
+			'template'     => $assoc_args['template'] ?? '',
 			'cc'           => $assoc_args['cc'] ?? '',
 			'bcc'          => $assoc_args['bcc'] ?? '',
 			'from_name'    => $assoc_args['from-name'] ?? '',
@@ -224,7 +230,24 @@ class EmailCommand extends BaseCommand {
 			$input['attachments'] = array_map( 'trim', explode( ',', $assoc_args['attachments'] ) );
 		}
 
-		$result = $this->runAbility( 'send-email', $input );
+		// The operator named these files on the command line: allow their
+		// directories for this call only.
+		$operator_dirs = array();
+		foreach ( $input['attachments'] as $attachment ) {
+			$real = realpath( $attachment );
+			if ( false !== $real && is_file( $real ) ) {
+				$operator_dirs[] = dirname( $real );
+			}
+		}
+		$allow_operator_dirs = static function ( $directories ) use ( $operator_dirs ) {
+			return array_merge( (array) $directories, $operator_dirs );
+		};
+		add_filter( 'datamachine_email_attachment_allowed_directories', $allow_operator_dirs );
+		try {
+			$result = $this->runAbility( 'send-email', $input );
+		} finally {
+			remove_filter( 'datamachine_email_attachment_allowed_directories', $allow_operator_dirs );
+		}
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
@@ -257,10 +280,10 @@ class EmailCommand extends BaseCommand {
 	 * : Email subject. Supports {month}, {year}, {site_name}, {date} placeholders.
 	 *
 	 * [--body=<body>]
-	 * : Email body content (HTML or plain text). Optional when --template is supplied.
+	 * : Email body content (HTML or plain text). Required unless a registered template id is supplied.
 	 *
 	 * [--template=<id>]
-	 * : Template id resolved via the datamachine_email_templates filter at worker run time.
+	 * : Registered template id resolved at worker run time, or `none` to skip the site default.
 	 *
 	 * [--template-context=<json>]
 	 * : JSON-encoded context object passed to the template callable.
@@ -396,7 +419,12 @@ class EmailCommand extends BaseCommand {
 	 * : Mark fetched messages as read.
 	 *
 	 * [--download-attachments]
-	 * : Download email attachments.
+	 * : Download email attachments. The stored path of every attachment is
+	 * reported in the `files` field, which is added to the output automatically.
+	 *
+	 * [--save-to=<dir>]
+	 * : Copy downloaded attachments into this local directory (implies
+	 * --download-attachments). The `files` field then reports the copied paths.
 	 *
 	 * [--format=<format>]
 	 * : Output format.
@@ -410,10 +438,10 @@ class EmailCommand extends BaseCommand {
 	 * ---
 	 *
 	 * [--fields=<fields>]
-	 * : Comma-separated list of fields to display.
-	 * ---
-	 * default: uid,from,subject,date
-	 * ---
+	 * : Comma-separated list of fields to display. Available: uid, from,
+	 * from_name, to, subject, date, seen, flagged, size, attachments, files,
+	 * message_id, in_reply_to. Defaults to uid,from,subject,date, plus files
+	 * when attachments are downloaded.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -421,10 +449,24 @@ class EmailCommand extends BaseCommand {
 	 *     wp datamachine email fetch --search=ALL --max=50 --headers-only
 	 *     wp datamachine email fetch --search='FROM "boss@company.com"' --max=5
 	 *     wp datamachine email fetch --search=ALL --max=20 --offset=20
+	 *     wp datamachine email fetch --search='UID 1234' --save-to=/tmp/mail
 	 *
 	 * @subcommand fetch
 	 */
 	public function fetch( array $args, array $assoc_args ): void {
+		$save_to  = isset( $assoc_args['save-to'] ) ? (string) $assoc_args['save-to'] : '';
+		$download = isset( $assoc_args['download-attachments'] ) || '' !== $save_to;
+
+		if ( '' !== $save_to && isset( $assoc_args['headers-only'] ) ) {
+			WP_CLI::error( '--save-to cannot be combined with --headers-only; headers-only mode does not read attachments.' );
+			return;
+		}
+
+		if ( '' !== $save_to && ! is_dir( $save_to ) && ! wp_mkdir_p( $save_to ) ) {
+			WP_CLI::error( sprintf( 'Could not create --save-to directory: %s', $save_to ) );
+			return;
+		}
+
 		$input = array(
 			'auth_ref'             => $this->mailboxRef( $assoc_args ),
 			'folder'               => $assoc_args['folder'] ?? 'INBOX',
@@ -433,7 +475,7 @@ class EmailCommand extends BaseCommand {
 			'offset'               => (int) ( $assoc_args['offset'] ?? 0 ),
 			'headers_only'         => isset( $assoc_args['headers-only'] ),
 			'mark_as_read'         => isset( $assoc_args['mark-read'] ),
-			'download_attachments' => isset( $assoc_args['download-attachments'] ),
+			'download_attachments' => $download,
 		);
 
 		$result = $this->runAbility( 'fetch-email', $input );
@@ -455,6 +497,7 @@ class EmailCommand extends BaseCommand {
 		$rows = array();
 		foreach ( $items as $item ) {
 			$meta   = $item['metadata'] ?? array();
+			$files  = self::attachmentPaths( $meta, $save_to );
 			$rows[] = array(
 				'uid'         => $meta['uid'] ?? '',
 				'from'        => $meta['from'] ?? '',
@@ -466,12 +509,13 @@ class EmailCommand extends BaseCommand {
 				'flagged'     => ( $meta['flagged'] ?? false ) ? '*' : '',
 				'size'        => $meta['size'] ?? '',
 				'attachments' => $meta['attachment_count'] ?? '',
+				'files'       => implode( ', ', $files ),
 				'message_id'  => $meta['message_id'] ?? '',
 				'in_reply_to' => $meta['in_reply_to'] ?? '',
 			);
 		}
 
-		$fields = explode( ',', $assoc_args['fields'] ?? 'uid,from,subject,date' );
+		$fields = explode( ',', $assoc_args['fields'] ?? ( $download ? 'uid,from,subject,date,files' : 'uid,from,subject,date' ) );
 		$this->format_items( $rows, $fields, $assoc_args );
 
 		// Pagination info.
@@ -491,6 +535,50 @@ class EmailCommand extends BaseCommand {
 				$has_more ? ' Use --offset=' . $showing_end . ' for next page.' : ''
 			) );
 		}
+	}
+
+	/**
+	 * Resolve the attachment paths for one fetched message.
+	 *
+	 * The fetch ability stores attachments in Data Machine storage and reports
+	 * them under metadata.files (metadata.file_info holds the first one for
+	 * older callers). When $save_to is set, each file is copied there and the
+	 * copied local path is returned instead.
+	 *
+	 * @param array  $meta    Message metadata from the fetch-email ability.
+	 * @param string $save_to Optional local directory to copy attachments into.
+	 * @return string[] Attachment paths.
+	 */
+	public static function attachmentPaths( array $meta, string $save_to = '' ): array {
+		$files = $meta['files'] ?? array();
+		if ( empty( $files ) && ! empty( $meta['file_info'] ) ) {
+			$files = array( $meta['file_info'] );
+		}
+
+		$paths = array();
+		foreach ( $files as $file ) {
+			$source = is_array( $file ) ? (string) ( $file['file_path'] ?? '' ) : '';
+			if ( '' === $source ) {
+				continue;
+			}
+
+			if ( '' === $save_to ) {
+				$paths[] = $source;
+				continue;
+			}
+
+			$dir    = rtrim( $save_to, '/' );
+			$name   = sanitize_file_name( (string) ( $file['filename'] ?? basename( $source ) ) );
+			$target = $dir . '/' . wp_unique_filename( $dir, $name );
+			if ( @copy( $source, $target ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- failure is reported below.
+				$paths[] = $target;
+			} else {
+				WP_CLI::warning( sprintf( 'Could not copy attachment %s to %s', $source, $target ) );
+				$paths[] = $source;
+			}
+		}
+
+		return $paths;
 	}
 
 	/**

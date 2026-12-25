@@ -37,7 +37,8 @@ namespace {
 			$pos       = strrpos( $class, '\\' );
 			$namespace = substr( $class, 0, $pos );
 			$short     = substr( $class, $pos + 1 );
-			eval( "namespace {$namespace}; class {$short} { public static function create_table() { ++\$GLOBALS['create_calls']; ++\$GLOBALS['schema_queries']; } }" );
+			// run() stands in for AgentIdentityScopeUpgrade, which convergence calls after the agent tables.
+			eval( "namespace {$namespace}; class {$short} { public static function create_table() { ++\$GLOBALS['create_calls']; ++\$GLOBALS['schema_queries']; } public static function run() {} }" );
 		}
 	);
 

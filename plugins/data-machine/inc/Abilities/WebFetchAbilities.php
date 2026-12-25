@@ -8,9 +8,12 @@
  * safety rules:
  *
  * - http(s) on the default ports only, no embedded credentials.
- * - Hosts must resolve to public addresses: loopback, private, link-local
- *   (including 169.254.169.254), reserved and unique-local ranges are
- *   rejected before any request, and again for every redirect hop.
+ * - Hosts must resolve to public addresses ({@see PublicAddressGuard}):
+ *   loopback, private, link-local (including 169.254.169.254), reserved,
+ *   multicast and unique-local ranges, plus IPv6 forms that embed one of
+ *   those IPv4 ranges, are rejected before any request and again for every
+ *   redirect hop. The validated address is pinned for the request so the
+ *   transport cannot resolve the host a second time.
  * - Response bodies are capped (2 MB) and returned as extracted text
  *   (50,000 characters max), never raw bytes.
  *
@@ -19,6 +22,7 @@
 
 namespace DataMachine\Abilities;
 
+use DataMachine\Core\Http\PublicAddressGuard;
 use DataMachine\Core\HttpClient;
 
 defined( 'ABSPATH' ) || exit;
@@ -29,6 +33,7 @@ class WebFetchAbilities {
 	public const MAX_CONTENT_CHARS  = 50000;
 	public const MAX_REDIRECTS      = 5;
 	public const TIMEOUT_SECONDS    = 20;
+	public const MAX_EMBEDS         = 10;
 
 	private static bool $registered = false;
 
@@ -63,7 +68,7 @@ class WebFetchAbilities {
 			'datamachine/web-fetch',
 			array(
 				'label'               => __( 'Web Fetch', 'data-machine' ),
-				'description'         => __( 'Fetch a public web page (http/https) and return its title and readable text (up to 50,000 characters). Use it to read an article, show listing, episode page or profile you have a link for. Internal and private network addresses are refused.', 'data-machine' ),
+				'description'         => __( 'Fetch a public web page (http/https) and return its title and readable text (up to 50,000 characters). Use it to read an article, show listing, episode page or profile you have a link for. The result also lists `embeds`: absolute URLs of iframes/frames on the page. If the page text is a shell with no real content (for example a ticket or calendar page), web_fetch the relevant embed URL to read the embedded widget. Internal and private network addresses are refused.', 'data-machine' ),
 				'category'            => 'datamachine-content',
 				'input_schema'        => array(
 					'type'                 => 'object',
@@ -86,6 +91,11 @@ class WebFetchAbilities {
 						'content_length'    => array( 'type' => 'integer' ),
 						'content_truncated' => array( 'type' => 'boolean' ),
 						'fetch_timestamp'   => array( 'type' => 'string' ),
+						'embeds'            => array(
+							'type'        => 'array',
+							'items'       => array( 'type' => 'string' ),
+							'description' => 'Absolute, deduplicated src URLs of <iframe>/<frame> elements (max 10). Fetch one when the page text is an empty shell.',
+						),
 					),
 				),
 				'execute_callback'    => array( self::class, 'execute' ),
@@ -125,12 +135,12 @@ class WebFetchAbilities {
 
 		$current = $url;
 		for ( $hop = 0; $hop <= self::MAX_REDIRECTS; $hop++ ) {
-			$valid = self::validate_public_url( $current );
-			if ( is_wp_error( $valid ) ) {
-				return $valid;
+			$ips = self::resolve_public_url( $current );
+			if ( is_wp_error( $ips ) ) {
+				return $ips;
 			}
 
-			$result = self::http_get( $current );
+			$result = self::http_get( $current, $ips );
 			$status = (int) ( $result['status_code'] ?? 0 );
 
 			if ( $status >= 300 && $status < 400 ) {
@@ -167,6 +177,7 @@ class WebFetchAbilities {
 				'content_length'    => strlen( $content ),
 				'content_truncated' => $truncated,
 				'fetch_timestamp'   => gmdate( 'Y-m-d H:i:s' ),
+				'embeds'            => self::extract_embeds( $body, $current ),
 			);
 		}
 
@@ -180,6 +191,17 @@ class WebFetchAbilities {
 	 * @return true|\WP_Error
 	 */
 	public static function validate_public_url( string $url ) {
+		$ips = self::resolve_public_url( $url );
+		return is_wp_error( $ips ) ? $ips : true;
+	}
+
+	/**
+	 * Validate a URL and return the public addresses its host resolves to.
+	 *
+	 * @param string $url URL.
+	 * @return string[]|\WP_Error
+	 */
+	private static function resolve_public_url( string $url ) {
 		$parts  = wp_parse_url( $url );
 		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
 		$host   = strtolower( trim( (string) ( $parts['host'] ?? '' ), '[]' ) );
@@ -193,21 +215,18 @@ class WebFetchAbilities {
 		if ( isset( $parts['port'] ) && ! in_array( (int) $parts['port'], array( 80, 443 ), true ) ) {
 			return new \WP_Error( 'web_fetch_blocked_host', 'Only the default http and https ports are allowed.', array( 'status' => 403 ) );
 		}
-		if ( 'localhost' === $host || str_ends_with( $host, '.localhost' ) || str_ends_with( $host, '.local' ) || str_ends_with( $host, '.internal' ) ) {
-			return new \WP_Error( 'web_fetch_blocked_host', sprintf( '%s is an internal host.', $host ), array( 'status' => 403 ) );
+
+		$ips = self::with_resolver( static fn() => PublicAddressGuard::resolve_public_host( $host ) );
+		if ( is_wp_error( $ips ) ) {
+			$unresolvable = 'host_unresolvable' === $ips->get_error_code();
+			return new \WP_Error(
+				$unresolvable ? 'web_fetch_unresolvable' : 'web_fetch_blocked_host',
+				$ips->get_error_message(),
+				array( 'status' => $unresolvable ? 400 : 403 )
+			);
 		}
 
-		$ips = filter_var( $host, FILTER_VALIDATE_IP ) ? array( $host ) : self::resolve_host( $host );
-		if ( empty( $ips ) ) {
-			return new \WP_Error( 'web_fetch_unresolvable', sprintf( '%s could not be resolved.', $host ), array( 'status' => 400 ) );
-		}
-		foreach ( $ips as $ip ) {
-			if ( ! self::is_public_ip( $ip ) ) {
-				return new \WP_Error( 'web_fetch_blocked_host', sprintf( '%s resolves to a non-public address.', $host ), array( 'status' => 403 ) );
-			}
-		}
-
-		return true;
+		return $ips;
 	}
 
 	/**
@@ -217,22 +236,7 @@ class WebFetchAbilities {
 	 * @return bool
 	 */
 	public static function is_public_ip( string $ip ): bool {
-		if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
-			return false;
-		}
-		if ( ! filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
-			return false;
-		}
-		$lower = strtolower( $ip );
-		/* Ranges PHP's flags miss: CGNAT, link-local and IPv4-mapped IPv6. */
-		if ( preg_match( '/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./', $ip ) || str_starts_with( $ip, '169.254.' ) || str_starts_with( $ip, '0.' ) ) {
-			return false;
-		}
-		if ( str_starts_with( $lower, 'fe80:' ) || str_starts_with( $lower, 'fc' ) || str_starts_with( $lower, 'fd' ) || str_starts_with( $lower, '::ffff:' ) || '::1' === $lower || '::' === $lower ) {
-			return false;
-		}
-
-		return true;
+		return PublicAddressGuard::is_public_ip( $ip );
 	}
 
 	/**
@@ -272,36 +276,91 @@ class WebFetchAbilities {
 	}
 
 	/**
-	 * Resolve a host to IPv4 and IPv6 addresses.
+	 * Extract absolute, deduplicated iframe/frame src URLs from HTML.
 	 *
-	 * @param string $host Hostname.
-	 * @return string[]
+	 * Readable-text extraction strips tags, which hides content that lives in
+	 * embedded documents (ticket widgets, calendars). Surfacing the embed URLs
+	 * lets the caller decide whether to fetch them; each followed URL is still
+	 * validated by fetch().
+	 *
+	 * @param string $html_content HTML.
+	 * @param string $base_url     URL the HTML was served from (final_url).
+	 * @param int    $limit        Maximum number of embeds to return.
+	 * @return string[] Absolute http(s) URLs in document order.
 	 */
-	private static function resolve_host( string $host ): array {
-		if ( is_callable( self::$resolver ) ) {
-			return (array) call_user_func( self::$resolver, $host );
+	public static function extract_embeds( string $html_content, string $base_url, int $limit = self::MAX_EMBEDS ): array {
+		if ( $limit <= 0 ) {
+			return array();
 		}
 
-		$ips = (array) gethostbynamel( $host );
-		if ( function_exists( 'dns_get_record' ) ) {
-			$records = @dns_get_record( $host, DNS_AAAA ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- DNS failures are reported as unresolvable below.
-			foreach ( (array) $records as $record ) {
-				if ( ! empty( $record['ipv6'] ) ) {
-					$ips[] = $record['ipv6'];
-				}
+		/* Ignore embeds inside comments and scripts. */
+		$html = preg_replace( '/<!--.*?-->/s', '', $html_content );
+		$html = preg_replace( '/<script[^>]*>.*?<\/script>/is', '', (string) $html );
+
+		if ( ! preg_match_all( '/<(?:iframe|frame)\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', (string) $html, $matches, PREG_SET_ORDER ) ) {
+			return array();
+		}
+
+		$embeds = array();
+		foreach ( $matches as $match ) {
+			$src = $match[1] ?? '';
+			if ( '' === $src ) {
+				$src = $match[2] ?? '';
+			}
+			if ( '' === $src ) {
+				$src = $match[3] ?? '';
+			}
+			$src = trim( html_entity_decode( $src, ENT_QUOTES, 'UTF-8' ) );
+			if ( '' === $src || str_starts_with( $src, '#' ) ) {
+				continue;
+			}
+			if ( preg_match( '#^([a-z][a-z0-9+.-]*):#i', $src, $scheme_match ) && ! in_array( strtolower( $scheme_match[1] ), array( 'http', 'https' ), true ) ) {
+				continue;
+			}
+
+			$absolute = self::resolve_location( $base_url, $src );
+			$absolute = preg_replace( '/#.*$/', '', $absolute );
+			if ( ! preg_match( '#^https?://[^/]#i', (string) $absolute ) || in_array( $absolute, $embeds, true ) ) {
+				continue;
+			}
+
+			$embeds[] = $absolute;
+			if ( count( $embeds ) >= $limit ) {
+				break;
 			}
 		}
 
-		return array_values( array_filter( $ips ) );
+		return $embeds;
 	}
 
 	/**
-	 * Perform one GET without following redirects.
+	 * Run a callback with this class's resolver seam applied to the guard.
 	 *
-	 * @param string $url URL.
+	 * @param callable $callback Callback.
+	 * @return mixed
+	 */
+	private static function with_resolver( callable $callback ) {
+		if ( ! is_callable( self::$resolver ) ) {
+			return $callback();
+		}
+
+		$previous                     = PublicAddressGuard::$resolver;
+		PublicAddressGuard::$resolver = self::$resolver;
+		try {
+			return $callback();
+		} finally {
+			PublicAddressGuard::$resolver = $previous;
+		}
+	}
+
+	/**
+	 * Perform one GET without following redirects, pinned to validated IPs.
+	 *
+	 * @param string   $url URL.
+	 * @param string[] $ips Validated public addresses for the URL host.
 	 * @return array HttpClient-style result.
 	 */
-	private static function http_get( string $url ): array {
+	private static function http_get( string $url, array $ips ): array {
 		$options = array(
 			'timeout'             => self::TIMEOUT_SECONDS,
 			'browser_mode'        => true,
@@ -310,7 +369,7 @@ class WebFetchAbilities {
 		);
 
 		if ( is_callable( self::$http_get ) ) {
-			return (array) call_user_func( self::$http_get, $url, $options );
+			return (array) call_user_func( self::$http_get, $url, $options + array( 'pinned_ips' => $ips ) );
 		}
 
 		/* Redirects are followed by fetch() so every hop is validated. */
@@ -320,7 +379,7 @@ class WebFetchAbilities {
 		};
 		add_filter( 'http_request_args', $no_redirects, 999 );
 		try {
-			return HttpClient::get( $url, $options );
+			return PublicAddressGuard::with_pinned_resolution( $url, $ips, static fn() => HttpClient::get( $url, $options ) );
 		} finally {
 			remove_filter( 'http_request_args', $no_redirects, 999 );
 		}
@@ -373,6 +432,9 @@ class WebFetchAbilities {
 		}
 		if ( str_starts_with( $location, '/' ) ) {
 			return $origin . $location;
+		}
+		if ( str_starts_with( $location, '?' ) ) {
+			return $origin . (string) ( $parts['path'] ?? '/' ) . $location;
 		}
 		$path = isset( $parts['path'] ) ? preg_replace( '#/[^/]*$#', '/', $parts['path'] ) : '/';
 

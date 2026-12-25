@@ -101,11 +101,12 @@ class DailyMemoryAbilities {
 	 * principal, only operators (CLI, cron, admin sessions) may name a scope;
 	 * everyone else is denied.
 	 *
-	 * @param array $input Ability input.
+	 * @param array  $input        Ability input.
+	 * @param string $minimum_role Minimum agent access role for a named agent.
 	 * @return DailyMemoryStorage|\WP_Error
 	 */
-	private static function resolveScopedStorage( array $input ): DailyMemoryStorage|\WP_Error {
-		$scope = self::resolveScope( $input );
+	private static function resolveScopedStorage( array $input, string $minimum_role = 'viewer' ): DailyMemoryStorage|\WP_Error {
+		$scope = self::resolveScope( $input, $minimum_role );
 		if ( is_wp_error( $scope ) ) {
 			return $scope;
 		}
@@ -116,10 +117,14 @@ class DailyMemoryAbilities {
 	/**
 	 * Resolve the daily-memory scope for the current caller.
 	 *
-	 * @param array $input Ability input.
+	 * Operators may name any scope. Other managers may only name themselves and
+	 * agents they can access with the required role.
+	 *
+	 * @param array  $input        Ability input.
+	 * @param string $minimum_role Minimum agent access role for a named agent.
 	 * @return array{user_id: int, agent_id: int}|\WP_Error
 	 */
-	public static function resolveScope( array $input ): array|\WP_Error {
+	public static function resolveScope( array $input, string $minimum_role = 'viewer' ): array|\WP_Error {
 		$requested_user  = (int) ( $input['user_id'] ?? 0 );
 		$requested_agent = (int) ( $input['agent_id'] ?? 0 );
 		$principal       = PermissionHelper::get_execution_principal();
@@ -135,6 +140,14 @@ class DailyMemoryAbilities {
 				);
 			}
 
+			if ( ! MemoryScopeAccess::is_operator() ) {
+				if ( ! MemoryScopeAccess::can_access( $requested_user, $requested_agent, $minimum_role ) ) {
+					return self::scopeDenied();
+				}
+
+				$requested_user = PermissionHelper::acting_user_id();
+			}
+
 			return array(
 				'user_id'  => $requested_user,
 				'agent_id' => $requested_agent,
@@ -148,12 +161,11 @@ class DailyMemoryAbilities {
 		$cross_agent = $requested_agent > 0 && $requested_agent !== $agent_id;
 
 		if ( $cross_user || $cross_agent ) {
-			if ( ! PermissionHelper::can_manage() ) {
-				return new \WP_Error(
-					'daily_memory_scope_denied',
-					'Daily memory can only be accessed for the acting user and agent.',
-					array( 'status' => 403 )
-				);
+			if (
+				! PermissionHelper::can_manage()
+				|| ! MemoryScopeAccess::can_access( $cross_user ? $requested_user : 0, $cross_agent ? $requested_agent : 0, $minimum_role )
+			) {
+				return self::scopeDenied();
 			}
 
 			return array(
@@ -165,6 +177,15 @@ class DailyMemoryAbilities {
 		return array(
 			'user_id'  => $user_id,
 			'agent_id' => $agent_id,
+		);
+	}
+
+	/** Standard refusal for a daily-memory scope the caller may not address. */
+	private static function scopeDenied(): \WP_Error {
+		return new \WP_Error(
+			'daily_memory_scope_denied',
+			'Daily memory can only be accessed for the acting user and agent.',
+			array( 'status' => 403 )
 		);
 	}
 
@@ -456,7 +477,7 @@ class DailyMemoryAbilities {
 			);
 		}
 
-		$storage = self::resolveScopedStorage( $input );
+		$storage = self::resolveScopedStorage( $input, 'operator' );
 		if ( is_wp_error( $storage ) ) {
 			return $storage;
 		}
@@ -534,7 +555,7 @@ class DailyMemoryAbilities {
 			);
 		}
 
-		$storage = self::resolveScopedStorage( $input );
+		$storage = self::resolveScopedStorage( $input, 'operator' );
 		if ( is_wp_error( $storage ) ) {
 			return $storage;
 		}

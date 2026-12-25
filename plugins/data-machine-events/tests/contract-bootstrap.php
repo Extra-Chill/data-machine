@@ -66,7 +66,20 @@ namespace {
 	}
 
 	function apply_filters( string $hook, mixed $value ): mixed {
-		return $value;
+		// The seeded producer configures `artist` as its performer taxonomy.
+		return 'data_machine_events_performer_taxonomy' === $hook ? 'artist' : $value;
+	}
+
+	function sanitize_key( string $key ): string {
+		return strtolower( (string) preg_replace( '/[^a-z0-9_\-]/i', '', $key ) );
+	}
+
+	function taxonomy_exists( string $taxonomy ): bool {
+		return in_array( $taxonomy, array( 'artist', 'location', 'promoter', 'venue' ), true );
+	}
+
+	function is_object_in_taxonomy( string $object_type, string $taxonomy ): bool {
+		return taxonomy_exists( $taxonomy );
 	}
 
 	require dirname( __DIR__ ) . '/vendor/autoload.php';

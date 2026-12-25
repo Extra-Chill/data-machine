@@ -10,10 +10,6 @@
 if ( ! defined( 'ABSPATH' ) ) {
 	define( 'ABSPATH', dirname( __DIR__ ) . '/' );
 }
-if ( ! defined( 'DATAMACHINE_PENDING_ACTION_TRANSIENT_FALLBACK' ) ) {
-	define( 'DATAMACHINE_PENDING_ACTION_TRANSIENT_FALLBACK', true );
-}
-
 if ( class_exists( 'PHPUnit\\Framework\\TestCase', false ) ) {
 	return;
 }
@@ -173,8 +169,6 @@ use DataMachine\Engine\Bundle\AgentBundleArrayAdapter;
 use DataMachine\Engine\Bundle\AgentBundleManifest;
 use DataMachine\Engine\Bundle\AgentBundleUpgradePendingAction;
 use DataMachine\Engine\Bundle\AgentBundleUpgradePlanner;
-use DataMachine\Engine\AI\Actions\PendingActionAuthorizationReceipt;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
 
 $failures = 0;
 $total    = 0;
@@ -217,43 +211,6 @@ function extension_rm_tree( string $dir ): void {
 function extension_json_encode( array $value ): string {
 	$encoded = json_encode( $value );
 	return is_string( $encoded ) ? $encoded : '';
-}
-
-function extension_claim_bundle( array $input ): array {
-	static $sequence = 0;
-	$action_id = 'act_bundle_extension_' . ++$sequence;
-	$payload = array(
-		'action_id'   => $action_id,
-		'kind'        => AgentBundleUpgradePendingAction::KIND,
-		'summary'     => 'Apply extension bundle artifacts.',
-		'apply_input' => $input,
-		'workspace'   => array(),
-		'creator'     => '',
-		'metadata'    => array(),
-		'status'      => 'pending',
-		'created_at'  => time(),
-		'expires_at'  => time() + 3600,
-	);
-	$GLOBALS['__bundle_extension_transients'][ 'datamachine_pending_action_' . $action_id ] = $payload;
-	$claimed = PendingActionStore::claim_for_resolution( $action_id, 'bundle-extension-smoke' );
-	if ( ! is_array( $claimed ) ) {
-		throw new RuntimeException( 'Bundle smoke could not claim its pending action.' );
-	}
-	return array( $claimed, PendingActionAuthorizationReceipt::issue( $claimed, 'bundle-extension-smoke' ) );
-}
-
-function extension_apply_authorized_bundle( array $input ) {
-	list( $claimed, $receipt ) = extension_claim_bundle( $input );
-	$GLOBALS['__bundle_extension_last_claim'] = $claimed;
-	$GLOBALS['__bundle_extension_last_receipt'] = $receipt;
-	return AgentBundleUpgradePendingAction::apply( $input, $claimed, $receipt );
-}
-
-function extension_sign_receipt( array $claims ): array {
-	$encoded = rtrim( strtr( base64_encode( wp_json_encode( $claims ) ), '+/', '-_' ), '=' );
-	$secret = (string) get_option( PendingActionAuthorizationReceipt::OPTION_SECRET, '' );
-	$signature = rtrim( strtr( base64_encode( hash_hmac( 'sha256', $encoded, $secret, true ) ), '+/', '-_' ), '=' );
-	return array( 'token' => $encoded . '.' . $signature, 'claims' => $claims );
 }
 
 add_filter(
@@ -409,27 +366,10 @@ $bundle_apply_input = array(
 	'approved_artifacts' => array( 'fake_plugin_artifact:seed' ),
 	'target_artifacts'   => array( $target_artifact, extension_artifact( 'unapproved', array( 'label' => 'Skip' ) ) ),
 );
-$absent_result = AgentBundleUpgradePendingAction::apply( $bundle_apply_input, array(), array() );
-assert_extension_bundle( 'absent receipt is rejected before plugin callback', is_wp_error( $absent_result ) && array() === $applied );
-
-list( $mismatch_claim, $mismatch_receipt ) = extension_claim_bundle( $bundle_apply_input );
-$mismatched_input = $bundle_apply_input;
-$mismatched_input['approved_artifacts'] = array( 'fake_plugin_artifact:unapproved' );
-$mismatch_result = AgentBundleUpgradePendingAction::apply( $mismatched_input, $mismatch_claim, $mismatch_receipt );
-assert_extension_bundle( 'mismatched receipt is rejected before plugin callback', is_wp_error( $mismatch_result ) && array() === $applied );
-
-list( $expired_claim, $expired_receipt ) = extension_claim_bundle( $bundle_apply_input );
-$expired_claims = $expired_receipt['claims'];
-$expired_claims['expires_at'] = time() - 1;
-$expired_result = AgentBundleUpgradePendingAction::apply( $bundle_apply_input, $expired_claim, extension_sign_receipt( $expired_claims ) );
-assert_extension_bundle( 'expired receipt is rejected before plugin callback', is_wp_error( $expired_result ) && array() === $applied );
-
-$apply_result = extension_apply_authorized_bundle( $bundle_apply_input );
+$apply_result = AgentBundleUpgradePendingAction::apply( $bundle_apply_input );
 assert_extension_bundle( 'apply succeeds through plugin callback', true === ( $apply_result['success'] ?? false ) );
 assert_extension_bundle_equals( 'plugin callback received approved artifact', array( array( 'id' => 'seed', 'agent' => 'bundle-agent' ) ), $applied );
 assert_extension_bundle_equals( 'unapproved plugin artifact is staged/skipped', 1, count( $apply_result['skipped'] ?? array() ) );
-$replay_result = AgentBundleUpgradePendingAction::apply( $bundle_apply_input, $GLOBALS['__bundle_extension_last_claim'], $GLOBALS['__bundle_extension_last_receipt'] );
-assert_extension_bundle( 'replayed receipt is rejected without a duplicate plugin callback', is_wp_error( $replay_result ) && 1 === count( $applied ) );
 
 extension_rm_tree( $tmp );
 

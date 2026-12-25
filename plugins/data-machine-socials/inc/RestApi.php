@@ -1439,6 +1439,9 @@ class RestApi {
 			'cover_url'     => $cover_url,
 			'share_to_feed' => $share_to_feed,
 		);
+		if ( is_array( $params['keyword_dm'] ?? null ) ) {
+			$task_params['keyword_dm'] = $params['keyword_dm'];
+		}
 
 		$context = array(
 			'user_id' => get_current_user_id(),

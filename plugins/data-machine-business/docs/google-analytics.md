@@ -37,6 +37,10 @@ Existing GA4 installations do not need a migration step. Data Machine Business u
 - `path_sequence`
 - `aggregate_report`
 
+### `date_stats`
+
+Daily rows default to oldest first. Without `--limit`, GA4 requests up to one row per calendar day in the inclusive range, capped at 1,000 rows. An explicit `--sort-by` or `--limit` can override these defaults. When a standard report is truncated, the ability sets `pagination.truncated` and WP-CLI warns on stderr, including with `--format=json`.
+
 ### `aggregate_report`
 
 `aggregate_report` is the composable, bounded GA4 Data API surface. It accepts exact `date_range` and optional `comparison_date_range` objects (`start_date` and `end_date`), each limited to 400 inclusive days; up to three approved dimensions, eight approved metrics, four AND-combined string filters, two orderings, and 100 rows. It uses one `batchRunReports` call for one or two periods, requests `TOTAL` metric aggregations and property quota, and returns per-period rows, totals, counts, timezone/currency, quota remaining, and explicit sampling, thresholding, other-row, truncation, and empty-result limitations. The upstream batch response must have `kind: "analyticsData#batchRunReports"`, and every upstream report must have `kind: "analyticsData#runReport"`; both values are validated before normalization and omitted from the normalized result.

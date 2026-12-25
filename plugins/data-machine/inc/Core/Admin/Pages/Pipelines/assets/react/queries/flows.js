@@ -252,7 +252,12 @@ export const useRunFlow = () => {
 export const useUpdateFlowHandler = () => {
 	const queryClient = useQueryClient();
 	return useMutation( {
-		mutationFn: async ( { flowStepId, handlerSlug, settings } ) => {
+		mutationFn: async ( {
+			flowStepId,
+			handlerSlug,
+			settings,
+			allowHandlerSwitch,
+		} ) => {
 			// Attempt to find handler details in cache to create model for sanitization
 			let sanitizedSettings = settings;
 			try {
@@ -288,7 +293,8 @@ export const useUpdateFlowHandler = () => {
 			return updateFlowHandler(
 				flowStepId,
 				handlerSlug,
-				sanitizedSettings
+				sanitizedSettings,
+				allowHandlerSwitch
 			);
 		},
 		onSuccess: ( response, variables ) => {

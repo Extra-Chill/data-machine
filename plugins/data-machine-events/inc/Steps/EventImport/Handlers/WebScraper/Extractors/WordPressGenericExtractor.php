@@ -42,6 +42,7 @@
 
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors;
 
+use DataMachineEvents\Core\Fetch\SiteDiscoveryCache;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\PageVenueExtractor;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -82,6 +83,46 @@ class WordPressGenericExtractor extends BaseExtractor {
 		'venuepilot',
 		'showare',
 	);
+
+	/**
+	 * WP REST responses (types probe + CPT collection) memoized for one
+	 * fetch cycle, keyed by URL. Paginated listing pages on the same site
+	 * resolve to the same REST endpoints, so they reuse the first response
+	 * (null = failed request) instead of refetching it per page.
+	 *
+	 * @var array<string, string|null>
+	 */
+	private array $rest_cache = array();
+
+	/**
+	 * Drop memoized REST responses. Called by UniversalWebScraper at the
+	 * start of each fetch cycle.
+	 */
+	public function resetRunCache(): void {
+		$this->rest_cache = array();
+	}
+
+	/**
+	 * Fetch a WP REST URL once per fetch cycle.
+	 *
+	 * Responses are also shared across scraper calls in this PHP process
+	 * through SiteDiscoveryCache (short TTL), so qualifying several
+	 * candidate URLs on one site probes its REST API once (issue #4351).
+	 *
+	 * @param string $url     REST URL.
+	 * @param int    $timeout HTTP timeout.
+	 * @param string $label   Log context label.
+	 */
+	private function fetchRestOnce( string $url, int $timeout, string $label ): ?string {
+		if ( ! array_key_exists( $url, $this->rest_cache ) ) {
+			$this->rest_cache[ $url ] = SiteDiscoveryCache::remember(
+				'wp_generic:' . $url,
+				fn() => $this->fetchUrl( $url, array( 'timeout' => $timeout ), $label )
+			);
+		}
+
+		return $this->rest_cache[ $url ];
+	}
 
 	public function canExtract( string $html ): bool {
 		if ( '' === $html ) {
@@ -146,7 +187,7 @@ class WordPressGenericExtractor extends BaseExtractor {
 		}
 
 		$types_url = $base_url . '/wp-json/wp/v2/types';
-		$types_raw = $this->fetchUrl( $types_url, array( 'timeout' => 15 ), 'WordPressGenericExtractor types' );
+		$types_raw = $this->fetchRestOnce( $types_url, 15, 'WordPressGenericExtractor types' );
 		if ( null === $types_raw ) {
 			return array();
 		}
@@ -162,7 +203,7 @@ class WordPressGenericExtractor extends BaseExtractor {
 		}
 
 		$collection_url = $base_url . '/wp-json/wp/v2/' . rawurlencode( $rest_base ) . '?per_page=50&_embed';
-		$raw            = $this->fetchUrl( $collection_url, array( 'timeout' => 20 ), 'WordPressGenericExtractor collection' );
+		$raw            = $this->fetchRestOnce( $collection_url, 20, 'WordPressGenericExtractor collection' );
 		if ( null === $raw ) {
 			return array();
 		}
@@ -506,6 +547,7 @@ class WordPressGenericExtractor extends BaseExtractor {
 			'eventType'     => 'Event',
 			'source_url'    => '',
 		);
+		$event = $this->withVenueProvenance( $event, $page_venue );
 
 		// Title from first <h1>/<h2>/<h3> inside the article.
 		if ( preg_match( '#<h[123][^>]*>(.*?)</h[123]>#is', $inner, $tm ) ) {

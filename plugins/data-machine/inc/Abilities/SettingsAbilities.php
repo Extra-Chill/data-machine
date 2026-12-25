@@ -15,6 +15,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\NetworkSettings;
 use DataMachine\Core\PluginSettings;
 use DataMachine\Engine\AI\WpAiClientProviderAdmin;
+use DataMachine\Engine\Tasks\RecurringScheduleRegistry;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -86,7 +87,7 @@ class SettingsAbilities {
 			'datamachine/update-settings',
 			array(
 				'label'               => __( 'Update Settings', 'data-machine' ),
-				'description'         => __( 'Partial update of plugin settings. Only provided fields are updated.', 'data-machine' ),
+				'description'         => __( 'Partial update of plugin settings. Only provided fields are updated. Also accepts, as a boolean, the enabled_setting key of any registered recurring schedule.', 'data-machine' ),
 				'category'            => 'datamachine-settings',
 				'input_schema'        => array(
 					'type'       => 'object',
@@ -165,7 +166,7 @@ class SettingsAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeUpdateSettings' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'checkSettingsWritePermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -292,7 +293,7 @@ class SettingsAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeGetToolConfig' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'checkToolConfigReadPermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -329,7 +330,7 @@ class SettingsAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeSaveToolConfig' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'checkSettingsWritePermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -393,13 +394,38 @@ class SettingsAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeUpdateHandlerDefaults' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'checkSettingsWritePermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
 	}
 
 	public function checkPermission(): bool {
+		return PermissionHelper::can_manage();
+	}
+
+	/**
+	 * Global settings, provider, system agent, and tool credential writes
+	 * require the dedicated settings capability, not any management capability.
+	 *
+	 * @return bool
+	 */
+	public function checkSettingsWritePermission(): bool {
+		return PermissionHelper::can_manage_settings();
+	}
+
+	/**
+	 * Masked tool config is readable by managers; unmasked values require the
+	 * settings capability.
+	 *
+	 * @param mixed $input Optional ability input.
+	 * @return bool
+	 */
+	public function checkToolConfigReadPermission( $input = null ): bool {
+		if ( is_array( $input ) && ! empty( $input['show_secrets'] ) ) {
+			return PermissionHelper::can_manage_settings();
+		}
+
 		return PermissionHelper::can_manage();
 	}
 
@@ -462,9 +488,28 @@ class SettingsAbilities {
 		);
 	}
 
-	public function executeUpdateSettings( array $input ): array {
+	public function executeUpdateSettings( array $input ): array|\WP_Error {
 		$all_settings = get_option( 'datamachine_settings', array() );
 		$handled_keys = array();
+
+		// Schedule switches come from the registry. Validate them first, so a
+		// bad value is refused before anything is written.
+		foreach ( array_intersect( RecurringScheduleRegistry::enabledSettingKeys(), array_keys( $input ) ) as $key ) {
+			if ( ! rest_is_boolean( $input[ $key ] ) ) {
+				return new \WP_Error(
+					'invalid_setting_value',
+					sprintf(
+						/* translators: %s: setting key */
+						__( 'Setting "%s" must be true or false.', 'data-machine' ),
+						$key
+					),
+					array( 'status' => 400 )
+				);
+			}
+
+			$all_settings[ $key ] = filter_var( $input[ $key ], FILTER_VALIDATE_BOOLEAN );
+			$handled_keys[]       = $key;
+		}
 
 		if ( isset( $input['cleanup_job_data_on_failure'] ) ) {
 			$all_settings['cleanup_job_data_on_failure'] = (bool) $input['cleanup_job_data_on_failure'];
@@ -822,8 +867,9 @@ class SettingsAbilities {
 		$requires_configuration = $tool_manager->requires_configuration( $tool_id );
 		$is_configured          = $tool_manager->is_tool_configured( $tool_id );
 
-		$fields = array();
-		$config = array();
+		$fields       = array();
+		$config       = array();
+		$show_secrets = ! empty( $input['show_secrets'] ) && PermissionHelper::can_manage_settings();
 
 		if ( $requires_configuration ) {
 			$fields = apply_filters( 'datamachine_get_tool_config_fields', array(), $tool_id );
@@ -842,7 +888,7 @@ class SettingsAbilities {
 				}
 
 				$field_type = $field['type'] ?? '';
-				if ( empty( $input['show_secrets'] ) && in_array( $field_type, array( 'password', 'secret' ), true ) && ! empty( $config[ $field_key ] ) ) {
+				if ( ! $show_secrets && in_array( $field_type, array( 'password', 'secret' ), true ) && ! empty( $config[ $field_key ] ) ) {
 					$value = (string) $config[ $field_key ];
 					if ( strlen( $value ) > 12 ) {
 						$config[ $field_key ] = substr( $value, 0, 4 ) . '****************' . substr( $value, -4 );

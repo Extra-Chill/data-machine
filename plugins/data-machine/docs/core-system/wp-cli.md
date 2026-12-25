@@ -75,7 +75,7 @@ wp datamachine flows run 10 --count=5 --timestamp="2026-01-01 00:00:00"
 wp datamachine flows update 10 --name="New Name"
 wp datamachine flows update 10 --scheduling=daily
 wp datamachine flows update 10 --set-user-message="Summarize this week's source data" --step=ai_2
-wp datamachine flows update 10 --handler-config='{"key":"val"}' --step=fetch_1
+wp datamachine flows update 10 --handler-config='{"rss":{"max_items":10}}' --step=fetch_1
 
 # Delete a flow
 wp datamachine flows delete 10 --yes
@@ -92,6 +92,8 @@ wp datamachine flows memory-files 10 --add=context.md
 **Options**: `--per_page`, `--offset`, `--handler`, `--format`, `--fields`, `--dry-run`, `--yes`
 
 Flows own runnable configuration. Put handler config, prompt queues, per-flow task settings, schedules, and run-time overrides on flows, not on the pipeline template.
+
+`flows update --handler-config` merges settings without changing the step's handler selection. A handler key must name a handler already configured on that step; otherwise the command lists the current handlers and leaves `flow_config` unchanged. For handler-free steps, use `{"params":{...}}`.
 
 ### datamachine flows queue
 
@@ -246,6 +248,15 @@ wp datamachine jobs undo 42 --task-type=alt_text --force
 
 **Options**: `--status`, `--flow`, `--source`, `--since`, `--limit`, `--format`, `--fields`
 
+`recover-stuck` terminal-failure semantics:
+
+- A processing job past the timeout with no live scheduler work fails as `failed - job_timeout`.
+- Whenever recovery fails a parent (generic timeout or lost direct-operation path), its `pending`/`processing` children fail in the same pass with `failed - parent_timed_out` or `failed - parent_job_failed`.
+- A pathless child whose parent is already terminal is an orphan, not an ambiguous pathless child: it fails as `failed - parent_job_failed` (or `parent_job_terminal`) without `--recover-pathless-children`. Children of a live parent still require that flag.
+- A direct operation's recorded Action Scheduler action counts as a live path only while it is `pending` or `in-progress`; an action Action Scheduler already failed does not shield the job from direct-operation recovery.
+
+Recovery always records why it failed a job. Before the timeout pass fails a job as `failed - job_timeout`, it stores `error`, `error_reason`, `error_message`, and `error_detail` in engine_data. `error_detail` includes `failure_source` (`job_reaper` or `recover_stuck`), `recovery_trigger`, `timeout_hours`, the job age, the last activity, and the latest scheduler action. A bare `failed` status override becomes `failed - stuck_status_override` with a recorded cause. `jobs show` reports the cause in `status_reason` and `run_result.error`.
+
 ### datamachine agents
 
 Manage agent identities. **Since**: 0.37.0
@@ -264,6 +275,10 @@ wp datamachine agents create my-agent --name="My Agent" --owner=1
 # Read or update agent config
 wp datamachine agents config my-agent
 wp datamachine agents config my-agent --set='model=gpt-4o'
+
+# List the agent in chat apps such as WordPress Studio, or stop listing it.
+# Its name and description become public; chatting still requires access.
+wp datamachine agents config my-agent --set='human_facing=true'
 
 # Rename an agent (updates DB and filesystem)
 wp datamachine agents rename old-slug new-slug --dry-run
@@ -425,6 +440,8 @@ wp datamachine worker status --format=json
 
 **Options**: `--time-limit`, `--batch-size`, `--drain-limit`, `--drain-time-limit`, `--sleep`, `--stuck-timeout`, `--no-recover-stuck`, `--stop-on-pending-actions`, `--max-passes`, `--stop-before-timeout`, `--once`, `--format`
 
+A completed global queue `--once` pass records a heartbeat even if the queue was empty. Between ticks of the supervised two-minute timer, `worker status` can show `dispatch_evidence.worker_heartbeat_state` as `recent_run` without a held lock. Once that pass is more than four minutes old, the worker health check and WAKE.md warn if due work is waiting and there is no fresh live heartbeat.
+
 ### datamachine drain
 
 Drain due Data Machine Action Scheduler actions until the queue is empty or a budget is reached.
@@ -460,7 +477,7 @@ wp datamachine cycle world-of-wordpress --no-drain
 
 ### datamachine pending-actions
 
-Inspect durable pending approval actions.
+Inspect and decide pending approval actions.
 
 ```bash
 # List approval actions
@@ -473,6 +490,10 @@ wp datamachine pending-actions get act_123
 # Summarize counts by kind/status
 wp datamachine pending-actions summary
 wp datamachine pending-actions summary --status=pending --format=json
+
+# Decide one action as a WordPress user
+wp datamachine pending-actions accept act_123 --user=1
+wp datamachine pending-actions reject act_123 --user=1
 ```
 
 **Options**: `--status`, `--kind`, `--agent`, `--creator`, `--agent_id` (converted to `agent:N`), `--user_id` (converted to `user:N`), `--limit`, `--offset`, `--format`
@@ -858,7 +879,7 @@ wp datamachine external show chubes.net/chubes-bot
 
 # Test or call the remote site with the stored token
 wp datamachine external test chubes.net/chubes-bot
-wp datamachine external call chubes.net/chubes-bot GET /wp-json/wp/v2/users/me
+wp datamachine external call chubes.net/chubes-bot POST /wp-json/wp-abilities/v1/abilities/datamachine/list-agent-files/run --body='{"input":{}}'
 wp datamachine external call chubes.net/chubes-bot POST /wp-json/wp-abilities/v1/abilities/agents/chat/run --body='{"input":{"message":"hello"}}'
 
 # Remove a connection

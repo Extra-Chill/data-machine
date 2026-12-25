@@ -3,7 +3,7 @@
  * Plugin Name: Data Machine Socials
  * Plugin URI: https://github.com/Extra-Chill/data-machine-socials
  * Description: Social media extension for Data Machine. Adds support for Instagram, TikTok, YouTube, Twitter, Facebook, Bluesky, Mastodon, Threads, Pinterest, LinkedIn, Tumblr, and Reddit.
- * Version: 0.42.1
+ * Version: 0.45.0
  * Requires at least: 6.9
  * Requires PHP: 8.2
  * Requires Plugins: data-machine
@@ -18,7 +18,7 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-define( 'DATAMACHINE_SOCIALS_VERSION', '0.42.1' );
+define( 'DATAMACHINE_SOCIALS_VERSION', '0.45.0' );
 define( 'DATAMACHINE_SOCIALS_PATH', plugin_dir_path( __FILE__ ) );
 define( 'DATAMACHINE_SOCIALS_URL', plugin_dir_url( __FILE__ ) );
 
@@ -97,6 +97,7 @@ function datamachine_socials_bootstrap() {
 
 	add_filter( 'datamachine_tasks', function ( array $tasks ): array {
 		$tasks['social_cross_post'] = \DataMachineSocials\Tasks\SocialCrossPostTask::class;
+		$tasks[ \DataMachineSocials\Tasks\InstagramKeywordDmTask::TASK_TYPE ] = \DataMachineSocials\Tasks\InstagramKeywordDmTask::class;
 		return $tasks;
 	} );
 
@@ -104,6 +105,10 @@ function datamachine_socials_bootstrap() {
 
 	// Meta webhook auth preset for flow triggers (Instagram messaging, etc.).
 	\DataMachineSocials\Webhooks\MetaWebhookAuthPreset::register();
+
+	// Comment-keyword DMs: dedupe table + optional polling fallback.
+	\DataMachineSocials\KeywordDm\KeywordDmStore::register();
+	\DataMachineSocials\KeywordDm\KeywordDmPollScheduler::register();
 
 	// Register image generation templates
 	add_filter( 'datamachine/image_generation/templates', function ( array $templates ): array {

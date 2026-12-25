@@ -12,12 +12,16 @@ use AgentsAPI\AI\WP_Agent_Provider_Turn_Request;
 use AgentsAPI\Core\Workspace\WP_Agent_Workspace_Scope;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\Database\Jobs\Jobs;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
 use DataMachine\Engine\AI\Tools\ToolExecutor;
 use DataMachine\Engine\AI\Tools\ToolManager;
 use WP_UnitTestCase;
 
 class ToolExecutorValidationTest extends WP_UnitTestCase {
+
+	// Before each test's transaction, where WordPress would create it as a temporary table.
+	public static function wpSetUpBeforeClass(): void {
+		\AgentsAPI\AI\Approvals\agents_get_pending_action_store()->maybe_install_schema();
+	}
 
 	public function tear_down(): void {
 		remove_all_filters( 'agents_api_action_policy_providers' );
@@ -834,16 +838,15 @@ class ToolExecutorValidationTest extends WP_UnitTestCase {
 			$seen_contexts[2]['input'] ?? null
 		);
 
-		$pending_action = PendingActionStore::get( $write['action_id'] );
+		$pending_action = \AgentsAPI\AI\Approvals\agents_get_pending_action_store()->get( $write['action_id'] );
 		$this->assertSame(
 			array(
 				'scope'     => 'all',
 				'query'     => 'record-2',
 				'operation' => 'write',
 			),
-			$pending_action['apply_input'] ?? null
+			$pending_action?->get_apply_input()
 		);
-		PendingActionStore::delete( $write['action_id'] );
 	}
 
 	public function test_handler_tool_schema_requires_identity_only_for_multi_claim_jobs(): void {

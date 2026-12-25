@@ -79,16 +79,13 @@ class NominatimClient {
 	public const CACHE_PREFIX = 'dme_geocode_';
 
 	/**
-	 * Cache TTL for `geocodeOne()` results (30 days). Matches the previous
+	 * Cache TTL for forward and reverse geocoding (30 days). Matches the previous
 	 * GeocodingAbilities::CACHE_TTL exactly.
 	 */
 	public const CACHE_TTL = 30 * DAY_IN_SECONDS;
 
 	/**
-	 * Seconds to sleep between batched Nominatim requests to respect OSM's
-	 * usage policy. Mirrors the value previously used by
-	 * GeocodingAbilities::executeGeocodeVenues() and
-	 * CheckMissingVenueAddressesCommand.
+	 * Minimum seconds between uncached Nominatim requests in this process.
 	 */
 	public const RATE_LIMIT_SECONDS = 2;
 
@@ -96,6 +93,8 @@ class NominatimClient {
 	private const ENDPOINT_REVERSE = 'https://nominatim.openstreetmap.org/reverse';
 
 	private const HTTP_TIMEOUT = 10;
+
+	private static ?float $last_request_started = null;
 
 	/**
 	 * Forward-search Nominatim and return multiple results with full address
@@ -248,6 +247,12 @@ class NominatimClient {
 			self::ENDPOINT_REVERSE
 		);
 
+		$cache_key = self::CACHE_PREFIX . 'reverse_' . md5( $url );
+		$cached    = get_transient( $cache_key );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
 		$data = self::request( $url, 'Nominatim Reverse' );
 
 		if ( is_wp_error( $data ) ) {
@@ -258,14 +263,17 @@ class NominatimClient {
 			return new \WP_Error( 'nominatim_invalid_response', 'Invalid response from Nominatim reverse endpoint.', array( 'status' => 500 ) );
 		}
 
+		if ( ! empty( $data['address'] ) && is_array( $data['address'] ) ) {
+			set_transient( $cache_key, $data, self::CACHE_TTL );
+		}
+
 		return $data;
 	}
 
 	/**
-	 * Sleep RATE_LIMIT_SECONDS — call between successive Nominatim requests
-	 * in batch loops to respect OSM's usage policy.
+	 * Sleep RATE_LIMIT_SECONDS.
 	 *
-	 * Centralized here so callers don't carry their own sleep constants.
+	 * @deprecated Requests are now paced by the client on cache misses.
 	 */
 	public static function sleepForRateLimit(): void {
 		sleep( self::RATE_LIMIT_SECONDS );
@@ -280,6 +288,15 @@ class NominatimClient {
 	 * @return mixed Decoded JSON value or WP_Error on transport/decode failure.
 	 */
 	private static function request( string $url, string $context ) {
+		$now = hrtime( true ) / 1e9;
+		if ( null !== self::$last_request_started ) {
+			$delay = self::RATE_LIMIT_SECONDS - ( $now - self::$last_request_started );
+			if ( $delay > 0 ) {
+				usleep( (int) ceil( $delay * 1e6 ) );
+			}
+		}
+		self::$last_request_started = hrtime( true ) / 1e9;
+
 		$result = HttpClient::get(
 			$url,
 			array(

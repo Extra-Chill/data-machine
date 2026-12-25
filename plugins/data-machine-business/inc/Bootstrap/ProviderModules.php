@@ -53,6 +53,12 @@ final class ProviderModules {
 				static fn() => new \DataMachineBusiness\Abilities\Analytics\MediavineReportsAbilities()
 			),
 			new ProviderModule(
+				'mediavine-revenue-refresh',
+				array_merge( $abilities, $system_tasks ),
+				array( 'task:mediavine_revenue_refresh' ),
+				static fn() => \DataMachineBusiness\Engine\AI\System\Tasks\MediavineRevenueRefreshTask::register()
+			),
+			new ProviderModule(
 				'stripe',
 				$abilities,
 				array( 'datamachine/stripe-reports' ),

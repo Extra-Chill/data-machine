@@ -35,14 +35,17 @@ class PersistedAgentProjector {
 
 		$agents_repository = $agents_repository ?? new Agents();
 		$registered        = array();
-		$existing_agents   = wp_get_agents();
+		// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
+		$existing_agents = wp_get_agents();
 
-		foreach ( $agents_repository->get_all() as $row ) {
+		foreach ( $agents_repository->get_all_for_registry() as $row ) {
 			$slug = sanitize_title( (string) ( $row['agent_slug'] ?? '' ) );
+			// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
 			if ( '' === $slug || isset( $existing_agents[ $slug ] ) || wp_has_agent( $slug ) ) {
 				continue;
 			}
 
+			// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
 			$agent = wp_register_agent( $slug, self::definition_from_row( $row ) );
 			if ( $agent instanceof \WP_Agent ) {
 				$registered_slug                     = $agent->get_slug();
@@ -52,6 +55,30 @@ class PersistedAgentProjector {
 		}
 
 		return $registered;
+	}
+
+	/**
+	 * Apply an agent's saved `human_facing` choice, however it was registered.
+	 *
+	 * An agent without a saved choice keeps the value it already had. One scoped to a single
+	 * site is only human-facing there.
+	 *
+	 * @param bool      $human_facing Whether people can discover the agent.
+	 * @param \WP_Agent $agent        Registered agent.
+	 */
+	public static function filter_human_facing( bool $human_facing, \WP_Agent $agent ): bool {
+		foreach ( ( new Agents() )->get_all_for_registry() as $row ) {
+			if ( sanitize_title( (string) ( $row['agent_slug'] ?? '' ) ) !== $agent->get_slug() ) {
+				continue;
+			}
+
+			$choice = $row['agent_config']['human_facing'] ?? null;
+			$scope  = (int) ( $row['site_scope'] ?? 0 );
+
+			return is_bool( $choice ) ? $choice && ( 0 === $scope || get_current_blog_id() === $scope ) : $human_facing;
+		}
+
+		return $human_facing;
 	}
 
 	/**
@@ -67,6 +94,7 @@ class PersistedAgentProjector {
 		return array(
 			'label'          => self::label_from_row( $row ),
 			'description'    => self::description_from_row( $row, $config ),
+			'icon_url'       => trim( (string) ( $config['icon_url'] ?? '' ) ),
 			'owner_resolver' => static fn(): int => $owner_id,
 			'default_config' => $config,
 			'subagents'      => AgentSubagentGraph::edges_from_config( $config['subagents'] ?? array(), (string) ( $row['agent_slug'] ?? '' ) ),
@@ -151,7 +179,7 @@ class PersistedAgentProjector {
 	 *
 	 * @param array<string,mixed> $row    Data Machine agent row.
 	 * @param array<string,mixed> $config Agent config.
-	 * @return array<int,callable>
+	 * @return array<array-key,mixed> Filtered values are checked for callability before use.
 	 */
 	private static function metadata_projectors( array $row, array $config ): array {
 		$projectors = array(

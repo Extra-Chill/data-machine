@@ -21,6 +21,7 @@
 
 namespace DataMachineEvents\Steps\Upsert\Events;
 
+use DataMachine\Abilities\Content\UpsertPostAbility;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\PluginSettings;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
@@ -29,7 +30,12 @@ use DataMachineEvents\Core\EventTitleCleaner;
 use DataMachineEvents\Steps\EventImport\JunkPayloadFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CacheInvalidator;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventLineupGrowth;
+use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\EventTermContributions;
+use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
+use DataMachineEvents\Core\EventSourceTitle;
 use DataMachineEvents\Core\DuplicateDetection\EventMergeHelper;
 use DataMachineEvents\Core\VenueParameterProvider;
 use DataMachineEvents\Core\EventSchemaProvider;
@@ -121,20 +127,6 @@ class EventUpsert extends UpsertHandler {
 			$engine          = new EngineData( $engine_snapshot, $job_id );
 		}
 
-		// Workflow imports carry source context in engine data, while direct
-		// ability callers provide these canonical fields explicitly. Normalize
-		// both paths before locking and matching so stable upstream IDs own the
-		// event across revisions instead of falling back to fuzzy identity.
-		$source    = trim( (string) ( $parameters['source'] ?? $engine->get( 'source_type' ) ?? '' ) );
-		$source_id = trim( (string) ( $parameters['source_id'] ?? $engine->get( 'item_identifier' ) ?? '' ) );
-		if ( '' !== $source && '' !== $source_id ) {
-			$parameters['source']    = $source;
-			$parameters['source_id'] = $source_id;
-			if ( empty( $parameters['source_identity'] ) ) {
-				$parameters['source_identity'] = hash( 'sha256', $source . "\0" . $source_id );
-			}
-		}
-
 		// Extract event identity fields (AI title takes precedence, engine data fallback for other fields)
 		// The title is decoded BEFORE sanitization (issue #844): source feeds
 		// deliver HTML-entity-encoded titles ("Foo &amp; Bar"), and storing
@@ -146,9 +138,24 @@ class EventUpsert extends UpsertHandler {
 		$title               = sanitize_text_field( TextNormalization::decode_entities( (string) ( $parameters['title'] ?? $engine->get( 'title' ) ?? '' ) ) );
 		$title               = $this->cleanTitleNoise( $title, $parameters, $engine );
 		$parameters['title'] = $title;
-		$venue               = VenueParameterProvider::resolveField( 'venue', $parameters, $engine->all() );
-		$startDate           = $engine->get( 'startDate' ) ?? $parameters['startDate'] ?? '';
-		$ticketUrl           = $engine->get( 'ticketUrl' ) ?? $parameters['ticketUrl'] ?? '';
+
+		// Workflow imports carry source context in engine data, while direct
+		// ability callers provide these canonical fields explicitly. Normalize
+		// both paths before locking and matching so stable upstream IDs own the
+		// event across revisions instead of falling back to fuzzy identity.
+		// Items that can list several events resolve to one ID per event.
+		$reference = EventIdentity::sourceReference( $parameters, $engine );
+		if ( '' !== $reference['source'] && '' !== $reference['source_id'] ) {
+			$parameters['source']    = $reference['source'];
+			$parameters['source_id'] = $reference['source_id'];
+			if ( empty( $parameters['source_identity'] ) ) {
+				$parameters['source_identity'] = EventIdentity::sourceIdentity( $reference, $engine );
+			}
+		}
+
+		$venue     = VenueParameterProvider::resolveField( 'venue', $parameters, $engine->all() );
+		$startDate = $engine->get( 'startDate' ) ?? $parameters['startDate'] ?? '';
+		$ticketUrl = $engine->get( 'ticketUrl' ) ?? $parameters['ticketUrl'] ?? '';
 
 		// Run the consolidated pre-publish validation gate before any write.
 		//
@@ -162,7 +169,12 @@ class EventUpsert extends UpsertHandler {
 		// of duplicating them. See issue #417.
 		$start_time  = trim( (string) ( $engine->get( 'startTime' ) ?? $parameters['startTime'] ?? '' ) );
 		$source_type = (string) ( $engine->get( 'source_type' ) ?? $parameters['source_type'] ?? '' );
-		$artist      = sanitize_text_field( TextNormalization::decode_entities( (string) ( $engine->get( 'performer' ) ?? $parameters['performer'] ?? $parameters['artist'] ?? '' ) ) );
+		$performers  = array_merge(
+			EventPerformers::fromPayload( $parameters ),
+			EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ),
+			array( (string) ( $engine->get( 'performer' ) ?? $parameters['performer'] ?? '' ) )
+		);
+		$performers  = array_map( static fn( string $name ): string => sanitize_text_field( TextNormalization::decode_entities( $name ) ), $performers );
 
 		$rejection = $this->validateForPublish(
 			array(
@@ -171,7 +183,7 @@ class EventUpsert extends UpsertHandler {
 				'startDate'   => $startDate,
 				'startTime'   => $start_time,
 				'source_type' => $source_type,
-				'artist'      => $artist,
+				'performers'  => $performers,
 			),
 			$parameters,
 			$engine
@@ -197,10 +209,13 @@ class EventUpsert extends UpsertHandler {
 		// Lock on the same venue answer the gate and duplicate detection get
 		// (EventIdentity): an explicit or source-aliased term wins over a name.
 		$identity_venue = EventIdentity::resolveVenue( $parameters, $engine, array( 'handler_config' => $handler_config ) );
-		$lock_keys      = $this->acquireUpsertLocks(
+		// A container item's show can match at any time of the day (#4528), so it
+		// takes every venue/day bucket, like an event with an unknown time.
+		$lock_start = EventIdentity::itemIsSingleEvent( $engine ) ? $identity_start : self::extractDateForQuery( $identity_start );
+		$lock_keys  = $this->acquireUpsertLocks(
 			$title,
 			$venue,
-			$identity_start,
+			$lock_start,
 			(string) ( $parameters['source_identity'] ?? '' ),
 			array(
 				'address' => VenueParameterProvider::resolveField( 'venueAddress', $parameters, $engine->all() ),
@@ -256,6 +271,30 @@ class EventUpsert extends UpsertHandler {
 	 */
 	private function validateForPublish( array $evidence, array $parameters, EngineData $engine ): ?array {
 		return $this->validator->validateForPublish( $evidence, $parameters, $engine );
+	}
+
+	/** Resolve the bill before passing it to the performer taxonomy logic. */
+	private function resolvePerformerBilling( array $parameters, EngineData $engine, string $performer, bool $terms_only = false ): array {
+		$input      = EventPerformers::billing( $parameters );
+		$stored     = EventPerformers::billing( EventPerformers::enginePayload( $engine ) );
+		$additional = array_merge( $input['additional'], $stored['additional'] );
+
+		// The source's structured bill leads. Legacy jobs retain their original
+		// primary selection and append the source's additional names.
+		if ( $stored['canonical'] ) {
+			$primary     = $stored['primary'];
+			$input_names = is_array( $input['primary'] ) ? $input['primary'] : $this->taxonomy_assigner->splitPerformers( $input['primary'] );
+			$additional  = array_merge( $input_names, $additional );
+		} elseif ( $input['canonical'] ) {
+			$primary = $input['primary'];
+		} else {
+			$primary = $terms_only
+				? ( $stored['primary'] ?: $input['primary'] ?: $performer )
+				: ( $input['primary'] ?: $performer ?: $stored['primary'] );
+		}
+
+		$performers = array_values( array_filter( $this->taxonomy_assigner->normalizePerformers( $primary ) ) );
+		return $this->taxonomy_assigner->mergeLineup( $performers, $additional );
 	}
 
 	/**
@@ -316,14 +355,17 @@ class EventUpsert extends UpsertHandler {
 		// through whenever the incoming venue string differs from the
 		// canonical taxonomy term name. See issue #252.
 		// A missing duplicate contract is retryable; it must never become a create.
-		$venueAddress      = VenueParameterProvider::resolveField( 'venueAddress', $parameters, $engine->all() );
-		$venueCity         = VenueParameterProvider::resolveField( 'venueCity', $parameters, $engine->all() );
-		$venueState        = VenueParameterProvider::resolveField( 'venueState', $parameters, $engine->all() );
-		$venueCountry      = VenueParameterProvider::resolveField( 'venueCountry', $parameters, $engine->all() );
-		$source_identity   = (string) ( $parameters['source_identity'] ?? '' );
-		$explicit_festival = trim( (string) ( $handler_config['explicit_festival'] ?? '' ) );
-		$festival_venue    = array( 'festival' => '' );
-		$venue_resolution  = array(
+		$venueAddress     = VenueParameterProvider::resolveField( 'venueAddress', $parameters, $engine->all() );
+		$venueCity        = VenueParameterProvider::resolveField( 'venueCity', $parameters, $engine->all() );
+		$venueState       = VenueParameterProvider::resolveField( 'venueState', $parameters, $engine->all() );
+		$venueCountry     = VenueParameterProvider::resolveField( 'venueCountry', $parameters, $engine->all() );
+		$source_identity  = (string) ( $parameters['source_identity'] ?? '' );
+		$explicit_terms   = self::explicitTerms( $handler_config );
+		$parsed_venue     = array(
+			'venue' => $venue,
+			'terms' => array(),
+		);
+		$venue_resolution = array(
 			'term_id' => 0,
 			'action'  => 'skip',
 		);
@@ -352,20 +394,28 @@ class EventUpsert extends UpsertHandler {
 					(string) ( $parameters['source'] ?? '' ),
 					(string) ( $parameters['source_id'] ?? '' )
 				),
-				'persist_venue'  => function () use ( &$venue_resolution, &$festival_venue, &$parameters, $engine, $handler_config, $explicit_festival, $venue, $venueAddress, $venueCity, $venueState, $venueCountry ): array {
+				'persist_venue'  => function () use ( &$venue_resolution, &$parsed_venue, &$parameters, $engine, $handler_config, $explicit_terms, $venue, $venueAddress, $venueCity, $venueState, $venueCountry ): array {
 					$venue_resolution = $this->taxonomy_assigner->resolveVenue( $parameters, $engine, $handler_config );
-					$festival_venue   = \DataMachineEvents\Core\Venue_Taxonomy::parse_festival_venue( $venue, array(
+					$parsed_venue     = EventTermContributions::parseVenueName( $venue, array(
 						'address' => $venueAddress,
 						'city'    => $venueCity,
 						'state'   => $venueState,
 						'country' => $venueCountry,
 					) );
-					if ( '' !== $explicit_festival ) {
-						$parameters['festival'] = $explicit_festival;
-					} elseif ( '' !== $festival_venue['festival'] ) {
-						$parameters['festival'] = $festival_venue['festival'];
+					foreach ( $parsed_venue['terms'] as $taxonomy => $names ) {
+						// The venue and the bill have their own resolution above
+						// and below; a venue name never overrides either.
+						if ( 'venue' !== $taxonomy && taxonomy_exists( $taxonomy ) && ! EventPerformers::isTaxonomy( $taxonomy ) ) {
+							$parameters[ TaxonomyHandler::getParameterName( $taxonomy ) ] = 1 === count( $names ) ? $names[0] : $names;
+						}
 					}
-					return array_merge( $venue_resolution, array( 'festival' => $parameters['festival'] ?? '' ) );
+					foreach ( $explicit_terms as $taxonomy => $names ) {
+						$parameters[ TaxonomyHandler::getParameterName( $taxonomy ) ] = 1 === count( $names ) ? $names[0] : $names;
+					}
+					return array_merge(
+						$venue_resolution,
+						array( 'terms' => EventTermContributions::incomingTerms( static fn( string $parameter ) => $parameters[ $parameter ] ?? null ) )
+					);
 				},
 			)
 		);
@@ -392,39 +442,46 @@ class EventUpsert extends UpsertHandler {
 			EventMergeHelper::reclaimFromTrashedWinner( $existing_post_id );
 		}
 		$authoritative_venue_id = (int) $venue_resolution['term_id'];
-		$festival_match         = 'festival_lineup' === ( $identity['match']['merge_mode'] ?? '' ) ? $identity['match'] : array();
 
-		if ( $existing_post_id > 0 && 'festival_lineup' === ( $festival_match['merge_mode'] ?? '' ) ) {
-			// A set contributes lineup taxonomy only. Never persist incoming event
-			// fields, source identity, or ticket data over the canonical festival.
-			$artists   = $engine->get( 'artist' ) ?: ( $parameters['artist'] ?? '' );
-			$artists   = $artists ?: ( $engine->get( 'performer' ) ?: ( $parameters['performer'] ?? '' ) );
-			$artists   = $this->taxonomy_assigner->mergeLineup( array_values( array_filter( $this->taxonomy_assigner->normalizeArtists( $artists ) ) ), $engine->get( 'lineup' ) );
-			$selection = $handler_config['taxonomy_artist_selection'] ?? '';
+		if ( $existing_post_id > 0 && EventIdentity::MERGE_APPEND_TERMS === ( $identity['match']['merge_mode'] ?? '' ) ) {
+			// This import contributes terms only, such as one act of a larger bill.
+			// Never persist its event fields, source identity, or ticket data
+			// over the matched event.
+			$performer_taxonomy = EventPerformers::taxonomy();
+			$performers         = $this->resolvePerformerBilling( $parameters, $engine, (string) ( $engine->get( 'performer' ) ?: ( $parameters['performer'] ?? '' ) ), true );
+			$selection          = EventPerformers::selection( $handler_config );
 			if ( is_numeric( $selection ) ) {
-				$artists[] = (int) $selection;
+				$performers[] = (int) $selection;
 			}
-			$prior_artists = $this->taxonomy_assigner->orderedArtistIds( $existing_post_id )['ids'];
-			$set_artists   = array();
-			foreach ( array(
-				'artist'   => $artists,
-				'festival' => array( $festival_match['festival'] ),
-			) as $taxonomy => $names ) {
+			$prior_performers = $this->taxonomy_assigner->orderedPerformerIds( $existing_post_id )['ids'];
+			$set_performers   = array();
+			// The matched event keeps its venue, and a taxonomy that is not
+			// registered on this site is ignored.
+			$append_terms = array_filter(
+				EventTermContributions::terms( $identity['match']['append_terms'] ?? array() ) ?? array(),
+				static fn( string $taxonomy ): bool => 'venue' !== $taxonomy && taxonomy_exists( $taxonomy ),
+				ARRAY_FILTER_USE_KEY
+			);
+			if ( '' !== $performer_taxonomy ) {
+				$performers   = array_merge( $performers, $append_terms[ $performer_taxonomy ] ?? array() );
+				$append_terms = array( $performer_taxonomy => $performers ) + $append_terms;
+			}
+			foreach ( $append_terms as $taxonomy => $names ) {
 				$result = wp_set_object_terms( $existing_post_id, $names, $taxonomy, true );
 				if ( is_wp_error( $result ) ) {
 					return $this->lifecycleErrorResponse( $result, $title );
 				}
-				if ( 'artist' === $taxonomy ) {
+				if ( $performer_taxonomy === $taxonomy ) {
 					foreach ( $result as $tt_id ) {
-						$term = get_term_by( 'term_taxonomy_id', (int) $tt_id, 'artist' );
+						$term = get_term_by( 'term_taxonomy_id', (int) $tt_id, $performer_taxonomy );
 						if ( $term instanceof \WP_Term ) {
-							$set_artists[] = (int) $term->term_id;
+							$set_performers[] = (int) $term->term_id;
 						}
 					}
 				}
 			}
-			// The canonical festival keeps its billing; the set's artists follow.
-			$order_error = $this->taxonomy_assigner->persistArtistOrder( $existing_post_id, $prior_artists, $set_artists );
+			// The matched event keeps its billing; the incoming performers follow.
+			$order_error = $this->taxonomy_assigner->persistPerformerOrder( $existing_post_id, $prior_performers, $set_performers );
 			if ( $order_error ) {
 				return $this->lifecycleErrorResponse( $order_error, $title );
 			}
@@ -436,13 +493,14 @@ class EventUpsert extends UpsertHandler {
 			) );
 		}
 
-		// A match against a human-owned event runs fill-only (#3910): the
-		// person's title, content, image, and single-valued terms are kept and
-		// only empty fields are filled. The import is recorded as a linked
-		// source so re-imports keep resolving to this post.
+		// A match against a human-owned event (#3910), or from an item that
+		// lists several events (#4528), runs fill-only: the existing title,
+		// content, image, and single-valued terms are kept and only empty
+		// fields are filled. The import is recorded as a linked source so
+		// re-imports keep resolving to this post.
 		$fill_only = $existing_post_id > 0 && $this->isFillOnlyMatch( $existing_post_id, $source_identity, $engine );
 		if ( $fill_only && 'trash' === get_post_status( $existing_post_id ) ) {
-			// A person trashed this event; an import must not resurrect it.
+			// This event was trashed; a fill-only import must not resurrect it.
 			EventOwnership::linkSourceIdentity( $existing_post_id, $source_identity );
 			return $this->successResponse(
 				array(
@@ -475,7 +533,11 @@ class EventUpsert extends UpsertHandler {
 		// Fill-only candidates come from the import alone, never from values
 		// hydrated back out of the human event's own date index.
 		$event_data = $this->buildEventData( $parameters, $handler_config, $engine, $fill_only ? 0 : $existing_post_id );
-		if ( ( '' !== $festival_venue['festival'] || 'source_alias' === ( $venue_resolution['matched_via'] ?? '' ) ) && $authoritative_venue_id > 0 ) {
+		$event_data = $this->validator->normalizeEventRange( $event_data );
+		if ( is_wp_error( $event_data ) ) {
+			return $this->lifecycleErrorResponse( $event_data, $title );
+		}
+		if ( ( $parsed_venue['venue'] !== $venue || 'source_alias' === ( $venue_resolution['matched_via'] ?? '' ) ) && $authoritative_venue_id > 0 ) {
 			// Import handlers canonicalize aliased venues before the AI step;
 			// this covers items queued before the alias existed (#878).
 			$canonical_venue = \DataMachineEvents\Core\Venue_Taxonomy::get_venue_data( $authoritative_venue_id );
@@ -526,11 +588,11 @@ class EventUpsert extends UpsertHandler {
 		$post_title    = $event_data['title'];
 		$fill_merge    = null;
 		if ( $fill_only ) {
-			// Keep the person's content; fill only empty event-details fields.
+			// Keep the existing content; fill only empty event-details fields.
 			// No content hash: the hash is import provenance, and the stored
 			// one describes the importer's last write, not this content.
 			$human_post    = get_post( $existing_post_id );
-			$fill_merge    = HumanOwnedEventMerge::merge( $human_post ? $human_post->post_content : '', $block_content, $event_data );
+			$fill_merge    = HumanOwnedEventMerge::merge( $human_post ? $human_post->post_content : '', $block_content, $event_data, $this->fillOnlySkippedAttributes( $existing_post_id, $startDate, $engine ) );
 			$block_content = $fill_merge['content'];
 			$content_hash  = '';
 			$post_title    = $human_post ? $human_post->post_title : $post_title;
@@ -557,6 +619,31 @@ class EventUpsert extends UpsertHandler {
 			// Core's single-valued identity contract must not replace another
 			// source's primary claim when this source matched an existing event.
 			unset( $meta_input[ self::SOURCE_IDENTITY_META_KEY ], $meta_input[ self::SOURCE_NAME_META_KEY ], $meta_input[ self::SOURCE_ID_META_KEY ] );
+		}
+
+		// Only the event's primary source may change or remember the title, and
+		// only when the title it sends differs from the last one it sent. Any
+		// other title on the post is a correction and stays (#4542).
+		$owns_title       = '' !== $source_identity && ! $link_identity;
+		$source_title     = $owns_title ? EventSourceTitle::incoming( $engine ) : '';
+		$remembered_title = $owns_title ? EventSourceTitle::remembered( $existing_post_id ) : '';
+		$title_changed    = '' !== $source_title && '' !== $remembered_title && $source_title !== $remembered_title;
+		if ( $existing_post_id > 0 && ! $title_changed && ( $link_identity || '' !== $remembered_title ) ) {
+			$current_post  = get_post( $existing_post_id );
+			$current_title = $current_post ? $current_post->post_title : '';
+			$post_title    = '' !== trim( $current_title ) ? $current_title : $post_title;
+		}
+		if ( $title_changed ) {
+			// The hash excludes the title, so a matching hash would skip this
+			// write. Without a content_hash input core always writes; the hash
+			// is still stored through meta_input. When only the title changed,
+			// the stored content is written back untouched.
+			$current_post = get_post( $existing_post_id );
+			if ( $current_post && (string) get_post_meta( $existing_post_id, UpsertPostAbility::META_CONTENT_HASH, true ) === $content_hash ) {
+				$block_content = $current_post->post_content;
+			}
+			$meta_input[ UpsertPostAbility::META_CONTENT_HASH ] = $content_hash;
+			$content_hash                                       = '';
 		}
 
 		// 6. Delegate to DM core upsert ability.
@@ -639,7 +726,10 @@ class EventUpsert extends UpsertHandler {
 					'action'  => 'no_change',
 				)
 				: TextNormalization::with_kses_suspended(
-					static fn() => $ability->execute( $upsert_input )
+					static fn() => EventRevisions::without_revisions(
+						$existing_post_id,
+						static fn() => $ability->execute( $upsert_input )
+					)
 				);
 
 			if ( is_wp_error( $result ) ) {
@@ -649,13 +739,21 @@ class EventUpsert extends UpsertHandler {
 
 			$post_id = (int) $result['post_id'];
 			$action  = $result['action'];
+			// The write that carries this title succeeded. A failed one returned
+			// above, so the next run sees the same change and retries it.
+			EventSourceTitle::remember( $post_id, $source_title );
 			if ( $link_identity ) {
-				EventOwnership::linkSourceIdentity( $post_id, $source_identity );
+				// A replay that already holds the primary claim needs no link.
+				if ( $primary_identity !== $source_identity ) {
+					EventOwnership::linkSourceIdentity( $post_id, $source_identity );
+				}
 			} elseif ( '' !== $source_identity ) {
 				update_post_meta( $post_id, self::SOURCE_IDENTITY_META_KEY, $source_identity );
 				update_post_meta( $post_id, self::SOURCE_NAME_META_KEY, sanitize_text_field( (string) ( $parameters['source'] ?? '' ) ) );
 				update_post_meta( $post_id, self::SOURCE_ID_META_KEY, sanitize_text_field( (string) ( $parameters['source_id'] ?? '' ) ) );
 			}
+
+			EventIdentity::recordItemShow( $post_id, $startDate, $engine );
 
 			// Core skips meta_input on unchanged content. Reconcile attribution
 			// here without replacing another source's provenance or erasing a
@@ -683,8 +781,9 @@ class EventUpsert extends UpsertHandler {
 			// 7. Content idempotency does not imply taxonomy or identity integrity.
 			// Skip image work for unchanged content, but always reconcile indexed state.
 			// Fill-only: a person's featured image and single-valued terms stay;
-			// they are only set when currently empty.
-			if ( $fill_only ? ! has_post_thumbnail( $post_id ) : 'no_change' !== $action ) {
+			// they are only set when currently empty. An image from an item that
+			// lists several events is not evidence of any one of them.
+			if ( $fill_only ? EventIdentity::itemIsSingleEvent( $engine ) && ! has_post_thumbnail( $post_id ) : 'no_change' !== $action ) {
 				$this->processEventFeaturedImage( $post_id, $handler_config, $engine );
 			}
 			$keep_terms       = static fn( string $taxonomy ): bool => $fill_only && taxonomy_exists( $taxonomy ) && ! empty( wp_get_object_terms( $post_id, $taxonomy, array( 'fields' => 'ids' ) ) );
@@ -701,7 +800,7 @@ class EventUpsert extends UpsertHandler {
 					)
 				);
 			}
-			if ( ! $keep_terms( 'promoter' ) ) {
+			if ( ! isset( $handler_config['explicit_promoter_ids'] ) && ! $keep_terms( 'promoter' ) ) {
 				$this->taxonomy_assigner->processPromoter( $post_id, $parameters, $engine, $handler_config );
 			}
 
@@ -719,11 +818,6 @@ class EventUpsert extends UpsertHandler {
 				$this->taxonomy_assigner->processEventType( $post_id, $parameters, $engine );
 			}
 
-			// Map performer to artist taxonomy if not explicitly provided.
-			if ( empty( $parameters['artist'] ) && ! empty( $event_data['performer'] ) ) {
-				$parameters['artist'] = $event_data['performer'];
-			}
-
 			$handler_config_for_tax                                = $handler_config;
 			$handler_config_for_tax['taxonomy_venue_selection']    = 'skip';
 			$handler_config_for_tax['taxonomy_promoter_selection'] = 'skip';
@@ -738,13 +832,14 @@ class EventUpsert extends UpsertHandler {
 			// Core replaces terms, so retain these multi-valued event taxonomies on
 			// updates and no_change repairs without changing fresh-create semantics.
 			// Fill-only imports are append-only for every taxonomy.
-			$retained_terms = array();
-			$prior_artists  = 'created' !== $action ? $this->taxonomy_assigner->orderedArtistIds( $post_id ) : array(
+			$performer_taxonomy = EventPerformers::taxonomy();
+			$retained_terms     = array();
+			$prior_performers   = 'created' !== $action ? $this->taxonomy_assigner->orderedPerformerIds( $post_id ) : array(
 				'ids'     => array(),
 				'ordered' => false,
 			);
 			if ( 'created' !== $action ) {
-				foreach ( $fill_only ? get_object_taxonomies( Event_Post_Type::POST_TYPE ) : array( 'artist', 'festival' ) as $taxonomy ) {
+				foreach ( $fill_only ? get_object_taxonomies( Event_Post_Type::POST_TYPE ) : EventTermContributions::multiValuedTaxonomies() as $taxonomy ) {
 					if ( ! taxonomy_exists( $taxonomy ) ) {
 						continue;
 					}
@@ -759,38 +854,41 @@ class EventUpsert extends UpsertHandler {
 
 			$engine_data_array = $engine->all();
 			// Normalize the actual generic-pass input, including its engine fallback.
-			$parameters['artist'] = $this->taxonomy_assigner->normalizeArtists( ! empty( $parameters['artist'] ) ? $parameters['artist'] : ( $engine_data_array['artist'] ?? '' ) );
-			$parameters['artist'] = $this->taxonomy_assigner->mergeLineup( array_values( array_filter( $parameters['artist'], static fn( $artist ) => '' !== $artist ) ), $engine_data_array['lineup'] ?? null );
-			$artist_selection     = $handler_config_for_tax['taxonomy_artist_selection'] ?? 'skip';
-			if ( ! is_numeric( $artist_selection ) && ! in_array( $artist_selection, array( 'skip', 'ai_decides' ), true ) ) {
-				$artist_selection = $this->taxonomy_assigner->normalizeArtists( array( $artist_selection ) )[0];
+			$performers          = $this->resolvePerformerBilling( $parameters, $engine, (string) ( $event_data['performer'] ?? '' ) );
+			$performer_selection = 'skip';
+			if ( '' !== $performer_taxonomy ) {
+				$selection_key       = EventPerformers::selectionKey();
+				$performer_selection = $handler_config_for_tax[ $selection_key ] ?? 'skip';
+				if ( ! is_numeric( $performer_selection ) && ! in_array( $performer_selection, array( 'skip', 'ai_decides' ), true ) ) {
+					$performer_selection = $this->taxonomy_assigner->normalizePerformers( array( $performer_selection ) )[0];
+				}
+				// Every billed performer is a performer of the event, so the
+				// lineup is assigned below regardless of the flow's performer
+				// selection (#3934); the generic pass must not replace it.
+				$handler_config_for_tax[ $selection_key ] = 'skip';
 			}
-			// Every billed performer is an artist of the event, so the lineup
-			// is assigned below regardless of the flow's artist selection
-			// (#3934); the generic pass must not replace it.
-			$handler_config_for_tax['taxonomy_artist_selection'] = 'skip';
 			$this->taxonomy_handler->processTaxonomies( $post_id, $parameters, $handler_config_for_tax, $engine_data_array );
-			$artist_result = $this->taxonomy_assigner->assignArtists( $post_id, $parameters['artist'], $artist_selection, $this->taxonomy_handler );
+			$performer_result = $this->taxonomy_assigner->assignPerformers( $post_id, $performers, $performer_selection, $this->taxonomy_handler );
 			// The lineup was just written non-append, so core stored its billing
-			// order; a pre-selected artist appended after it carries order 0.
-			$incoming_artists = $this->taxonomy_assigner->orderedArtistIds( $post_id )['ids'];
-			if ( is_array( $artist_result ) && empty( $artist_result['success'] ) ) {
+			// order; a pre-selected performer appended after it carries order 0.
+			$incoming_performers = $this->taxonomy_assigner->orderedPerformerIds( $post_id )['ids'];
+			if ( is_array( $performer_result ) && empty( $performer_result['success'] ) ) {
 				do_action(
 					'datamachine_log',
 					'warning',
-					'Event upsert artist assignment failed',
+					'Event upsert performer assignment failed',
 					array(
 						'post_id' => $post_id,
-						'error'   => $artist_result['error'] ?? '',
+						'error'   => $performer_result['error'] ?? '',
 					)
 				);
 			}
 
-			if ( '' !== $explicit_festival && taxonomy_exists( 'festival' ) ) {
-				$festival_result = wp_set_object_terms( $post_id, array( $explicit_festival ), 'festival', true );
-				if ( is_wp_error( $festival_result ) ) {
-					$lifecycle_result = $festival_result;
-					return $this->lifecycleErrorResponse( $festival_result, $title );
+			foreach ( array_filter( $explicit_terms, 'taxonomy_exists', ARRAY_FILTER_USE_KEY ) as $taxonomy => $names ) {
+				$explicit_result = wp_set_object_terms( $post_id, $names, $taxonomy, true );
+				if ( is_wp_error( $explicit_result ) ) {
+					$lifecycle_result = $explicit_result;
+					return $this->lifecycleErrorResponse( $explicit_result, $title );
 				}
 			}
 
@@ -805,16 +903,31 @@ class EventUpsert extends UpsertHandler {
 				}
 			}
 
+			// Explicit assignments replace organizer-derived and retained terms,
+			// even when content is unchanged or the caller wants to clear the list.
+			if ( isset( $handler_config['explicit_promoter_ids'] ) ) {
+				$promoter_result = wp_set_object_terms( $post_id, $handler_config['explicit_promoter_ids'], 'promoter', false );
+				if ( is_wp_error( $promoter_result ) ) {
+					$lifecycle_result = $promoter_result;
+					return $this->lifecycleErrorResponse( $promoter_result, $title );
+				}
+			}
+
 			// Billing order: an existing ordered lineup keeps its order and new
-			// artists follow; a legacy (unordered) lineup is led by the incoming
+			// performers follow; a legacy (unordered) lineup is led by the incoming
 			// billing. Appended re-adds above otherwise land with term_order 0.
-			$order_groups = $prior_artists['ordered']
-				? array( $prior_artists['ids'], $incoming_artists )
-				: array( $incoming_artists, $prior_artists['ids'] );
-			$order_error  = $this->taxonomy_assigner->persistArtistOrder( $post_id, ...$order_groups );
+			$order_groups = $prior_performers['ordered']
+				? array( $prior_performers['ids'], $incoming_performers )
+				: array( $incoming_performers, $prior_performers['ids'] );
+			$order_error  = $this->taxonomy_assigner->persistPerformerOrder( $post_id, ...$order_groups );
 			if ( $order_error ) {
 				$lifecycle_result = $order_error;
 				return $this->lifecycleErrorResponse( $order_error, $title );
+			}
+
+			if ( 'created' !== $action ) {
+				$is_own_source = '' !== $source_identity && $primary_identity === $source_identity;
+				$this->recordLineupGrowth( $post_id, $prior_performers['ids'], $retained_terms, $parameters, $engine, $is_own_source );
 			}
 
 			do_action( 'datamachine_event_taxonomy_processed', $post_id );
@@ -881,6 +994,88 @@ class EventUpsert extends UpsertHandler {
 			 */
 			do_action( 'datamachine_events_after_event_upsert_persistence', $context, $post_id, $lifecycle_result );
 		}
+	}
+
+	/**
+	 * Record the artists this import added to an existing event.
+	 *
+	 * Bookkeeping for the daily lineup check (#4541): a failure is logged and
+	 * never changes the import or its result.
+	 *
+	 * @param int                  $post_id       Event post ID.
+	 * @param int[]                $prior_artists Artist term IDs before the import.
+	 * @param array<string, int[]> $prior_terms   Term IDs before the import by taxonomy.
+	 * @param array                $parameters    Event parameters.
+	 * @param EngineData           $engine        Engine data.
+	 * @param bool                 $is_own_source Whether the event's own source ran this import.
+	 */
+	private function recordLineupGrowth( int $post_id, array $prior_artists, array $prior_terms, array $parameters, EngineData $engine, bool $is_own_source ): void {
+		try {
+			$added = array_diff( $this->taxonomy_assigner->orderedPerformerIds( $post_id )['ids'], $prior_artists );
+			if ( ! $added && ! $this->hasAddedTerms( $post_id, $prior_terms ) ) {
+				return;
+			}
+			$lineup = $is_own_source ? EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ) : array();
+			EventLineupGrowth::record(
+				$post_id,
+				$added,
+				array(
+					'source'  => sanitize_text_field( (string) ( $parameters['source'] ?? '' ) ),
+					'flow_id' => (int) ( $engine->getJobContext()['flow_id'] ?? 0 ),
+					'job_id'  => (int) ( $parameters['job_id'] ?? 0 ),
+					'lineup'  => implode( ' | ', array_filter( $lineup, 'is_string' ) ),
+				)
+			);
+		} catch ( \Throwable $throwable ) {
+			do_action(
+				'datamachine_log',
+				'warning',
+				'Event upsert could not record added artists',
+				array(
+					'post_id' => $post_id,
+					'error'   => $throwable->getMessage(),
+				)
+			);
+		}
+	}
+
+	/**
+	 * Whether an event has multi-valued terms, other than performers, that it did not have before.
+	 *
+	 * @param int                  $post_id     Event post ID.
+	 * @param array<string, int[]> $prior_terms Term IDs before the import by taxonomy.
+	 */
+	private function hasAddedTerms( int $post_id, array $prior_terms ): bool {
+		foreach ( EventTermContributions::multiValuedTermTaxonomies() as $taxonomy ) {
+			$term_ids = wp_get_object_terms( $post_id, $taxonomy, array( 'fields' => 'ids' ) );
+			if ( ! is_wp_error( $term_ids ) && array_diff( array_map( 'intval', $term_ids ), $prior_terms[ $taxonomy ] ?? array() ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Terms the handler config assigns whatever the import says.
+	 *
+	 * `explicit_terms` maps taxonomies to term names; a malformed map is
+	 * ignored. Taxonomies the upsert resolves by its own rules are left out.
+	 *
+	 * @param array $handler_config Handler configuration.
+	 * @return array<string, string[]>
+	 */
+	private static function explicitTerms( array $handler_config ): array {
+		$terms = EventTermContributions::terms( $handler_config['explicit_terms'] ?? array() ) ?? array();
+		return array_diff_key( $terms, array_flip( self::resolvedTaxonomies() ) );
+	}
+
+	/**
+	 * Taxonomies the upsert resolves by its own rules; `explicit_terms` ignores them.
+	 *
+	 * @return string[]
+	 */
+	public static function resolvedTaxonomies(): array {
+		return array( 'venue', 'promoter', 'location', \DataMachineEvents\Core\Event_Type_Taxonomy::TAXONOMY, EventPerformers::taxonomy() );
 	}
 
 	/** Preserve a lifecycle WP_Error while retaining the handler array contract. */
@@ -1061,6 +1256,10 @@ class EventUpsert extends UpsertHandler {
 	/**
 	 * Whether an import matching an existing event must run fill-only.
 	 *
+	 * An item that can list several events is a secondary mention of each show,
+	 * so it never replaces values on any existing event, including one an
+	 * earlier run of the same item created (#4528).
+	 *
 	 * Human-owned events are fill-only, except a submitter's own resubmission:
 	 * an upsert carrying submission context that resolved through the event's
 	 * own primary source identity keeps full-update semantics so a person can
@@ -1072,6 +1271,10 @@ class EventUpsert extends UpsertHandler {
 	 * @return bool
 	 */
 	private function isFillOnlyMatch( int $post_id, string $source_identity, EngineData $engine ): bool {
+		if ( ! EventIdentity::itemIsSingleEvent( $engine ) ) {
+			return true;
+		}
+
 		if ( ! EventOwnership::isHumanOwned( $post_id ) ) {
 			return false;
 		}
@@ -1079,6 +1282,33 @@ class EventUpsert extends UpsertHandler {
 		return ! ( is_array( $engine->get( 'submission' ) )
 			&& '' !== $source_identity
 			&& (string) get_post_meta( $post_id, self::SOURCE_IDENTITY_META_KEY, true ) === $source_identity );
+	}
+
+	/**
+	 * Event-details attributes a fill-only import must not fill.
+	 *
+	 * A container item's show can match an event that starts at another time.
+	 * Its schedule then describes a different clock than the stored start, so
+	 * pairing its end time with that start would be wrong (#4528).
+	 *
+	 * @param int        $post_id Matched event ID.
+	 * @param string     $start   Incoming start date or datetime.
+	 * @param EngineData $engine  Engine data.
+	 * @return string[] Attribute names.
+	 */
+	private function fillOnlySkippedAttributes( int $post_id, string $start, EngineData $engine ): array {
+		if ( EventIdentity::itemIsSingleEvent( $engine ) ) {
+			return array();
+		}
+
+		$dates    = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
+		$stored   = $dates ? (string) $dates->start_datetime : '';
+		$incoming = strtotime( $start );
+		if ( '' === $stored || str_ends_with( $stored, ' 00:00:00' ) || ( false !== $incoming && strtotime( $stored ) === $incoming ) ) {
+			return array();
+		}
+
+		return array( 'startTime', 'endDate', 'endTime', 'occurrenceDates', 'previousStartDate' );
 	}
 
 	/**
@@ -1557,7 +1787,10 @@ class EventUpsert extends UpsertHandler {
 		}
 
 		// Persist datetime values from meta as system-level fallbacks
-		$resolved_post_id = $existing_post_id > 0 ? $existing_post_id : ( $engine->get( 'post_id' ) ?? $parameters['post_id'] ?? 0 );
+		// The job's post_id describes this event only when the item is one event;
+		// otherwise an earlier call for a different event may have written it.
+		$engine_post_id   = EventIdentity::itemIsSingleEvent( $engine ) ? $engine->get( 'post_id' ) : null;
+		$resolved_post_id = $existing_post_id > 0 ? $existing_post_id : ( $engine_post_id ?? $parameters['post_id'] ?? 0 );
 		if ( ! empty( $resolved_post_id ) ) {
 			$this->preserveKnownTimes( (int) $resolved_post_id, $event_data );
 			$this->hydrateStartDateFromMeta( (int) $resolved_post_id, $event_data );
@@ -1653,7 +1886,10 @@ class EventUpsert extends UpsertHandler {
 	}
 
 	private function hydrateEndDateFromMeta( int $post_id, array &$event_data ): void {
-		if ( ! empty( $event_data['endDate'] ) && array_key_exists( 'endTime', $event_data ) ) {
+		// An incoming end time without a date belongs to the incoming start,
+		// not the previously indexed end date (which may be from a reschedule).
+		if ( array_key_exists( 'endTime', $event_data )
+			&& ( ! empty( $event_data['endDate'] ) || '' !== trim( (string) $event_data['endTime'] ) ) ) {
 			return;
 		}
 
@@ -1669,6 +1905,11 @@ class EventUpsert extends UpsertHandler {
 		}
 
 		if ( empty( $event_data['endDate'] ) ) {
+			$start = self::composeIdentityStart( trim( (string) ( $event_data['startDate'] ?? '' ) ), trim( (string) ( $event_data['startTime'] ?? '' ) ) );
+			// A revised start can make the previous end stale even on the same day.
+			if ( $date_obj->format( 'Y-m-d H:i:s' ) < $start ) {
+				return;
+			}
 			$event_data['endDate'] = $date_obj->format( 'Y-m-d' );
 		}
 

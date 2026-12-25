@@ -12,7 +12,9 @@
 
 namespace DataMachineEvents\Steps\Upsert\Events;
 
+use DataMachine\Core\EngineData;
 use DataMachine\Core\Steps\HandlerRegistrationTrait;
+use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsertSettings;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventSchemaProvider;
@@ -101,6 +103,8 @@ class EventUpsertFilters {
 			TaxonomyHandler::getTaxonomyToolParameters( $ue_config, Event_Post_Type::POST_TYPE ),
 			// Venue parameters - filtered by engine data.
 			VenueParameterProvider::getToolParameters( $ue_config, $engine_data ),
+			// Only an item that can list several events has other shows to declare.
+			self::itemShowParameters( $engine_data ),
 		);
 
 		$parameters = self::composeCanonicalParameters( $fragments );
@@ -113,6 +117,28 @@ class EventUpsertFilters {
 			'description'             => 'Create or update WordPress event post. Automatically finds existing events by title, venue, and date. Updates if data changed, skips if unchanged, creates if new.',
 			'parameters'              => $parameters,
 			'handler_config'          => $ue_config,
+		);
+	}
+
+	/**
+	 * Parameters that only apply to an item listing several events.
+	 *
+	 * @param array $engine_data Engine data snapshot.
+	 * @return array Canonical fragment, or an empty array.
+	 */
+	private static function itemShowParameters( array $engine_data ): array {
+		if ( EventIdentity::itemIsSingleEvent( new EngineData( $engine_data, 0 ) ) ) {
+			return array();
+		}
+
+		return array(
+			'properties' => array(
+				EventIdentity::OTHER_SHOW_TIMES_KEY => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'string' ),
+					'description' => 'Only when the source lists more than one separate event by this same act at this same venue on this same date (for example an early and a late set): the start times (HH:MM 24-hour format) of the OTHER events, not this one. Send it on every one of those events. Door times and set times of one show are not separate events. Leave empty otherwise.',
+				),
+			),
 		);
 	}
 

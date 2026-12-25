@@ -879,6 +879,77 @@ class DirectJobOwnershipTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $result['jobs'][0]['system_children_terminalized'] );
 	}
 
+	public function test_failed_direct_action_after_effects_terminalizes_parent_and_children(): void {
+		global $wpdb;
+		wp_set_current_user( $this->owner_id );
+		$created = $this->execute( 'failed-direct-action-after-effects' );
+		if ( ! is_array( $created ) ) {
+			$this->fail( 'Direct workflow execution returned an error.' );
+		}
+		$jobs    = new Jobs();
+		$job_id  = (int) $created['job_id'];
+		$parent  = $jobs->get_job( $job_id );
+		$this->assertTrue( $jobs->start_job( $job_id ) );
+		$this->assertTrue( $jobs->mark_operation_effects_begun( $job_id, (int) $parent['operation_generation'], (string) $parent['operation_claim_token'] ) );
+		$child_id = $jobs->create_job(
+			array(
+				'pipeline_id'   => 'direct',
+				'flow_id'       => 'direct',
+				'source'        => 'pipeline_system_task',
+				'label'         => 'Interrupted system task',
+				'parent_job_id' => $job_id,
+			)
+		);
+		if ( ! is_int( $child_id ) ) {
+			$this->fail( 'Failed to create child job.' );
+		}
+		$this->assertTrue( $jobs->start_job( $child_id ) );
+		$wpdb->update(
+			$wpdb->prefix . 'datamachine_jobs',
+			array( 'created_at' => gmdate( 'Y-m-d H:i:s', time() - 2 * HOUR_IN_SECONDS ) ),
+			array( 'job_id' => $job_id ),
+			array( '%s' ),
+			array( '%d' )
+		);
+		// Action Scheduler already failed the recorded action (worker killed mid-run); the row remains.
+		$this->assertSame(
+			1,
+			$wpdb->update(
+				$wpdb->prefix . 'actionscheduler_actions',
+				array( 'status' => 'failed' ),
+				array( 'action_id' => (int) $parent['operation_action_id'] ),
+				array( '%s' ),
+				array( '%d' )
+			)
+		);
+		$this->assertTrue( DirectOperationRecoveryPolicy::recordedActionExists( (int) $parent['operation_action_id'] ) );
+		$this->assertFalse( DirectOperationRecoveryPolicy::liveRecordedActionExists( (int) $parent['operation_action_id'] ) );
+
+		$result = ( new RecoverStuckJobsAbility() )->execute(
+			array(
+				'job_id'                    => $job_id,
+				'timeout_hours'             => 1,
+				'limit'                     => 3,
+				'recover_pathless_children' => false,
+			)
+		);
+		if ( ! is_array( $result ) ) {
+			$this->fail( 'Recovery returned an error.' );
+		}
+		$parent_after = $jobs->get_job( $job_id );
+		$child_after  = $jobs->get_job( $child_id );
+
+		$this->assertSame( 1, $result['timed_out'] );
+		$this->assertSame( 'terminalized_missing_direct_action', $result['jobs'][0]['status'] );
+		$this->assertSame( 'failed', $result['jobs'][0]['action_status'] );
+		$this->assertSame( 'recorded_operation_action_not_live', $result['jobs'][0]['reason'] );
+		$this->assertSame( 1, $result['jobs'][0]['system_children_terminalized'] );
+		$this->assertSame( JobStatus::FAILED, $parent_after['status'] );
+		$this->assertSame( 'scheduler_path_lost_after_effects', $parent_after['status_reason'] );
+		$this->assertSame( JobStatus::FAILED, $child_after['status'] );
+		$this->assertSame( 'parent_job_failed', $child_after['status_reason'] );
+	}
+
 	public function test_legacy_unowned_job_retains_capability_gated_access(): void {
 		$job_id = ( new Jobs() )->create_job(
 			array(

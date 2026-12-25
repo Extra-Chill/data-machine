@@ -4,7 +4,8 @@
  *
  * Admin-only abilities that link, unlink and list platform-scoped chat identities
  * on WordPress users, and resolve a chat actor to a WordPress person for an agent
- * (`datamachine/resolve-chat-person`).
+ * (`datamachine/resolve-chat-person`), and run a registered ability as that agent
+ * for the actor (`datamachine/run-chat-agent-ability`).
  *
  * Platform names are data: nothing here knows or enumerates specific platforms.
  *
@@ -19,6 +20,18 @@ use DataMachine\Core\Agents\ChatPersonResolver;
 defined( 'ABSPATH' ) || exit;
 
 class ChatIdentityAbilities {
+
+	/**
+	 * Abilities that `datamachine/run-chat-agent-ability` never runs: itself and
+	 * the ones that decide who a chat actor is.
+	 */
+	private const NOT_RUNNABLE_FROM_CHAT = array(
+		'datamachine/run-chat-agent-ability',
+		'datamachine/resolve-chat-person',
+		'datamachine/link-chat-identity',
+		'datamachine/unlink-chat-identity',
+		'datamachine/list-chat-identities',
+	);
 
 	private static bool $registered = false;
 
@@ -37,6 +50,7 @@ class ChatIdentityAbilities {
 			$this->registerUnlink();
 			$this->registerList();
 			$this->registerResolve();
+			$this->registerRunAgentAbility();
 		};
 
 		\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( $register_callback );
@@ -191,6 +205,50 @@ class ChatIdentityAbilities {
 	}
 
 	/**
+	 * No output schema: the result belongs to the ability that ran.
+	 */
+	private function registerRunAgentAbility(): void {
+		wp_register_ability(
+			'datamachine/run-chat-agent-ability',
+			array(
+				'label'               => __( 'Run Chat Agent Ability', 'data-machine' ),
+				'description'         => __( 'Run a registered ability as an agent, on behalf of a linked chat actor with operator or admin access to that agent. Returns the result or error of the ability unchanged.', 'data-machine' ),
+				'category'            => AbilityCategories::AGENT,
+				'input_schema'        => array(
+					'type'       => 'object',
+					'required'   => array( 'agent_slug', 'platform', 'actor_id', 'ability' ),
+					'properties' => array(
+						'agent_slug' => array( 'type' => 'string' ),
+						'platform'   => array( 'type' => 'string' ),
+						'actor_id'   => array(
+							'type'        => 'string',
+							'description' => 'External actor ID on the platform of the person the agent is working for.',
+						),
+						'ability'    => array(
+							'type'        => 'string',
+							'description' => 'Name of the registered ability to run. This ability, resolve-chat-person and the chat identity link abilities are refused.',
+						),
+						'input'      => array(
+							'description' => 'Input for that ability, validated by its own schema. Omit when it takes none.',
+							'anyOf'       => array(
+								array( 'type' => 'object' ),
+								array( 'type' => 'array' ),
+								array( 'type' => 'string' ),
+								array( 'type' => 'number' ),
+								array( 'type' => 'boolean' ),
+								array( 'type' => 'null' ),
+							),
+						),
+					),
+				),
+				'execute_callback'    => array( self::class, 'runAgentAbility' ),
+				'permission_callback' => array( self::class, 'checkPermission' ),
+				'meta'                => array( 'show_in_rest' => false ),
+			)
+		);
+	}
+
+	/**
 	 * Admin-only. The chat bridge calls these as a host operator.
 	 *
 	 * WP-CLI is treated as the host operator, matching PermissionHelper.
@@ -250,6 +308,75 @@ class ChatIdentityAbilities {
 			(string) ( $input['platform'] ?? '' ),
 			(string) ( $input['actor_id'] ?? '' ),
 			(string) ( $input['event'] ?? '' )
+		);
+	}
+
+	/**
+	 * Run a registered ability in an agent's context for a chat actor.
+	 *
+	 * The actor is resolved here again, so a caller cannot pass in a role. The
+	 * ability then runs through the Abilities API, which applies its own
+	 * permission check and input validation.
+	 *
+	 * @param array $input Ability input.
+	 * @return mixed|\WP_Error The ability's own result or error, or a refusal.
+	 */
+	public static function runAgentAbility( array $input ): mixed {
+		$name = (string) ( $input['ability'] ?? '' );
+		if ( in_array( $name, self::NOT_RUNNABLE_FROM_CHAT, true ) ) {
+			return new \WP_Error(
+				'ability_not_runnable_from_chat',
+				sprintf( 'Ability "%s" cannot be run on behalf of a chat actor.', $name ),
+				array( 'status' => 403 )
+			);
+		}
+
+		$access   = ( new ChatPersonResolver() )->resolve_access(
+			(string) ( $input['agent_slug'] ?? '' ),
+			(string) ( $input['platform'] ?? '' ),
+			(string) ( $input['actor_id'] ?? '' )
+		);
+		$identity = $access['identity'];
+		if ( null === $identity ) {
+			return new \WP_Error(
+				$access['reason'],
+				'The chat actor has no access to this agent.',
+				array( 'status' => 'agent_not_found' === $access['reason'] ? 404 : 403 )
+			);
+		}
+
+		$minimum_role = \WP_Agent_Access_Grant::ROLE_OPERATOR;
+		$may_operate  = in_array( $access['role'], array( $minimum_role, \WP_Agent_Access_Grant::ROLE_ADMIN ), true );
+
+		// The filter may withhold operator access here, but not raise a viewer to it.
+		/** This filter is documented in inc/Abilities/PermissionHelper.php */
+		if ( ! $may_operate || ! apply_filters( 'datamachine_can_access_agent', true, $identity->agent_id, $access['user_id'], $minimum_role ) ) {
+			return new \WP_Error(
+				'operator_access_required',
+				'Running an ability as this agent requires operator or admin access to it.',
+				array( 'status' => 403 )
+			);
+		}
+
+		$ability = wp_has_ability( $name ) ? wp_get_ability( $name ) : null;
+		if ( null === $ability ) {
+			return new \WP_Error(
+				'ability_not_found',
+				sprintf( 'Ability "%s" is not registered.', $name ),
+				array( 'status' => 404 )
+			);
+		}
+
+		// An ability without an input schema accepts only null, but a JSON bridge sends {}.
+		$ability_input = $input['input'] ?? null;
+		if ( array() === $ability_input && array() === $ability->get_input_schema() ) {
+			$ability_input = null;
+		}
+
+		return PermissionHelper::run_as_agent_context(
+			$identity->agent_id,
+			$identity->owner_id,
+			static fn() => $ability->execute( $ability_input )
 		);
 	}
 }

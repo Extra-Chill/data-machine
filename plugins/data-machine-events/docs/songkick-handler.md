@@ -56,7 +56,7 @@ No credentials are needed.
 - **Identity:** `source_item_id` is the Songkick event ID: the `/concerts/{id}` ID, or for festival instances the `/id/{id}` ID. It's resolved through `EventSourceIdentity`, so renames and time changes keep the same `item_identifier` and update the same post. Already-processed and claimed items are filtered by the standard `FetchHandler` processed-item and claim flow.
 - **Title:** Songkick's ` @ {venue}` suffix is stripped so the content identity matches the same show from Ticketmaster or Dice for cross-source dedupe. Whitespace is collapsed.
 - **Source URL:** The canonical `https://www.songkick.com/...` URL with `utm_*` tracking and locale prefixes removed. `ticketUrl` is left empty because Songkick isn't the ticket vendor.
-- **Lineup:** `performer[]` becomes `artist` (the headliner) and `lineup` (for multi-act bills).
+- **Performers:** `performer[]` becomes `performers`, ordered by billing with the top-billed name first.
 - **Venue:** Name, street, locality, region, postcode, ISO country (`UK` becomes `GB`), website (`sameAs`, except Songkick's own URLs) and coordinates. Missing, non-numeric, out-of-range or `0,0` coordinates are dropped instead of stored. Events without a venue name (online-only or malformed) are counted as `unmappable_events` and skipped.
 - **Time:** Songkick emits venue-local wall-clock times. The venue's IANA timezone is resolved offline with `VenueTimezoneResolver::resolveOffline()` from coordinates, country and region. `endDate` is only set for multi-day events.
 - **Status:** `EventCancelled`, `EventPostponed` and `EventRescheduled` are passed through as `eventStatus`, so the upsert updates existing posts and never creates a cancelled one.
