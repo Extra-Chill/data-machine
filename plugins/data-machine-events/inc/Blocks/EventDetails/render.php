@@ -24,6 +24,12 @@ use DataMachineEvents\Blocks\Calendar\Grouping\MultiDayResolver;
 use function DataMachineEvents\Core\data_machine_events_is_gated_ticket_url;
 use DataMachineEvents\Blocks\EventDetails\ProseSections;
 use DataMachineEvents\Blocks\EventDetails\OccurrenceDisplay;
+use DataMachineEvents\Core\PrivateCalendar;
+
+// A private calendar shows nothing to visitors who cannot read private events.
+if ( ! PrivateCalendar::current_user_can_view() ) {
+	return '';
+}
 
 $decode_unicode = function ( $str ) {
 	return html_entity_decode( preg_replace( '/\\\\u([0-9a-fA-F]{4})/', '&#x$1;', $str ), ENT_NOQUOTES, 'UTF-8' );

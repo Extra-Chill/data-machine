@@ -24,6 +24,7 @@ $settings = array(
 	'map_display_type'     => Settings_Page::get_setting( 'map_display_type' ),
 	'geonames_username'    => Settings_Page::get_setting( 'geonames_username' ),
 	'next_day_cutoff'      => Settings_Page::get_setting( 'next_day_cutoff' ),
+	'private_calendar'     => Settings_Page::get_setting( 'private_calendar' ),
 );
 
 // Handle settings updates
@@ -56,6 +57,20 @@ settings_errors( 'data_machine_events_messages' );
 					</td>
 				</tr>
 				
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Private Calendar', 'data-machine-events' ); ?></th>
+					<td>
+						<label>
+							<input type="checkbox"
+									name="data_machine_events_settings[private_calendar]"
+									value="1"
+									<?php checked( ! empty( $settings['private_calendar'] ) ); ?> />
+							<?php esc_html_e( 'Keep this calendar private', 'data-machine-events' ); ?>
+						</label>
+						<p class="description"><?php esc_html_e( 'New events from agents and imports are saved as private, event pages and archives are not public, and the calendar shows nothing to visitors who cannot read private events.', 'data-machine-events' ); ?></p>
+					</td>
+				</tr>
+
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Include in Site Archives', 'data-machine-events' ); ?></th>
 					<td>

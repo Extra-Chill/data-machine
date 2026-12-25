@@ -36,6 +36,7 @@ use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventSourceTitle;
+use DataMachineEvents\Core\PrivateCalendar;
 use DataMachineEvents\Core\DuplicateDetection\EventMergeHelper;
 use DataMachineEvents\Core\VenueParameterProvider;
 use DataMachineEvents\Core\EventSchemaProvider;
@@ -610,6 +611,8 @@ class EventUpsert extends UpsertHandler {
 				$post_status = $existing_status;
 			}
 		}
+		// A private calendar never stores a published event (#4340).
+		$post_status = PrivateCalendar::constrain_status( (string) $post_status );
 
 		// 5. Build meta input. Fill-only writes stamp no import provenance.
 		$meta_input       = $fill_only ? array() : $this->buildEventMetaInput( $event_data, $parameters, $engine );
