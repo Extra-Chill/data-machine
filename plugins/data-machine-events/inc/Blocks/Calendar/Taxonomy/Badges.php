@@ -17,6 +17,7 @@
 namespace DataMachineEvents\Blocks\Calendar\Taxonomy;
 
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventVisibility;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -167,8 +168,8 @@ class Badges {
 			INNER JOIN {$wpdb->posts} p ON tr.object_id = p.ID
 			INNER JOIN {$wpdb->terms} t ON tt.term_id = t.term_id
 			WHERE p.post_type = %s
-			AND p.post_status = 'publish'
-		";
+			AND " . EventVisibility::readable_status_sql( 'p.post_status' ) . '
+		';
 
 		if ( ! empty( $excluded_taxonomies ) ) {
 			$placeholders = implode( ', ', array_fill( 0, count( $excluded_taxonomies ), '%s' ) );
