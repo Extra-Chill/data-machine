@@ -137,7 +137,8 @@ class VenueIntervalOverlapAbilities {
 		// Identifiers come from the active site connection; every request value is prepared.
 		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $args ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:enable WordPress.DB.PreparedSQL
-		if ( ! is_array( $rows ) ) {
+		// A failed query also returns an empty array, which would read as an open interval.
+		if ( ! is_array( $rows ) || '' !== (string) $wpdb->last_error ) {
 			return new \WP_Error( 'venue_overlap_query_failed', __( 'The canonical event index could not be queried.', 'data-machine-events' ), array( 'status' => 500 ) );
 		}
 

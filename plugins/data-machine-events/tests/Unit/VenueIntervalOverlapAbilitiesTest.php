@@ -62,6 +62,35 @@ class VenueIntervalOverlapAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( $expected, $actual );
 	}
 
+	public function test_failed_query_is_an_error_instead_of_an_open_interval(): void {
+		global $wpdb;
+		$this->seedEvent( 'Booked', '2027-06-01 10:00:00', '2027-06-01 12:00:00' );
+		$failed = 0;
+		$break  = static function ( string $sql ) use ( &$failed ): string {
+			if ( ! str_contains( $sql, EventDatesTable::table_name() ) ) {
+				return $sql;
+			}
+			++$failed;
+			return 'SELECT FROM WHERE';
+		};
+
+		$suppressed = $wpdb->suppress_errors( true );
+		add_filter( 'query', $break );
+		try {
+			$result = $this->query( '2027-06-01T10:00:00-04:00', '2027-06-01T12:00:00-04:00' );
+		} finally {
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $suppressed );
+		}
+
+		$this->assertSame( 1, $failed );
+		$this->assertWPError( $result );
+		$this->assertSame( 'venue_overlap_query_failed', $result->get_error_code() );
+
+		$recovered = $this->query( '2027-06-01T10:00:00-04:00', '2027-06-01T12:00:00-04:00' );
+		$this->assertCount( 1, $recovered['events'] );
+	}
+
 	public function test_multi_day_range_is_continuous_and_occurrence_dates_do_not_create_indexes(): void {
 		$event_id = $this->seedEvent(
 			'Discrete display dates',
