@@ -2,7 +2,7 @@
 /**
  * Event reminders as scheduled Data Machine flows.
  *
- * An event can carry reminder specs: `{offset_minutes, channel, recipient}`.
+ * An event can carry reminder specs: `{offset_minutes, connector, recipient}`.
  * Each spec becomes one one-time flow on a shared "Event reminders" pipeline.
  * The flow is a single `system_task` step running `dispatch_message`, scheduled
  * through `datamachine/schedule-flow` at the event start minus the offset.
@@ -106,7 +106,7 @@ final class EventReminders {
 	 * The event's stored reminder specs.
 	 *
 	 * @param int $post_id Event post ID.
-	 * @return array<int, array{offset_minutes: int, channel: string, recipient: string}>
+	 * @return array<int, array{offset_minutes: int, connector: string, recipient: string}>
 	 */
 	public static function get( int $post_id ): array {
 		$stored = get_post_meta( $post_id, self::SPEC_META, true );
@@ -147,7 +147,7 @@ final class EventReminders {
 			}
 
 			$offset    = $reminder['offset_minutes'] ?? null;
-			$channel   = sanitize_key( (string) ( $reminder['channel'] ?? '' ) );
+			$connector = sanitize_key( (string) ( $reminder['connector'] ?? '' ) );
 			$recipient = trim( sanitize_text_field( (string) ( $reminder['recipient'] ?? '' ) ) );
 
 			if ( ! is_int( $offset ) && ! ( is_string( $offset ) && ctype_digit( $offset ) ) ) {
@@ -157,13 +157,13 @@ final class EventReminders {
 			if ( $offset < 0 || $offset > self::MAX_OFFSET_MINUTES ) {
 				return new \WP_Error( 'invalid_reminder', sprintf( 'reminders[%d].offset_minutes must be between 0 and %d.', $index, self::MAX_OFFSET_MINUTES ), array( 'status' => 400 ) );
 			}
-			if ( '' === $channel || '' === $recipient ) {
-				return new \WP_Error( 'invalid_reminder', sprintf( 'reminders[%d] needs a channel and a recipient.', $index ), array( 'status' => 400 ) );
+			if ( '' === $connector || '' === $recipient ) {
+				return new \WP_Error( 'invalid_reminder', sprintf( 'reminders[%d] needs a connector and a recipient.', $index ), array( 'status' => 400 ) );
 			}
 
 			$spec = array(
 				'offset_minutes' => $offset,
-				'channel'        => $channel,
+				'connector'      => $connector,
 				'recipient'      => $recipient,
 			);
 
@@ -173,7 +173,7 @@ final class EventReminders {
 		$normalized = array_values( $normalized );
 		usort(
 			$normalized,
-			static fn( array $a, array $b ): int => array( $b['offset_minutes'], $a['channel'], $a['recipient'] ) <=> array( $a['offset_minutes'], $b['channel'], $b['recipient'] )
+			static fn( array $a, array $b ): int => array( $b['offset_minutes'], $a['connector'], $a['recipient'] ) <=> array( $a['offset_minutes'], $b['connector'], $b['recipient'] )
 		);
 
 		return $normalized;
@@ -252,7 +252,7 @@ final class EventReminders {
 	/**
 	 * Reminders the event should have right now, keyed by fingerprint.
 	 *
-	 * The fingerprint covers everything the flow bakes in (fire time, channel,
+	 * The fingerprint covers everything the flow bakes in (fire time, connector,
 	 * recipient, message), so any change to those replaces the flow.
 	 *
 	 * @param \WP_Post $post Event post.
@@ -389,7 +389,7 @@ final class EventReminders {
 					'fire_at'        => gmdate( 'c', (int) ( $entry['fire_at'] ?? 0 ) ),
 					'fire_at_unix'   => (int) ( $entry['fire_at'] ?? 0 ),
 					'offset_minutes' => (int) ( $entry['offset_minutes'] ?? 0 ),
-					'channel'        => (string) ( $entry['channel'] ?? '' ),
+					'connector'      => (string) ( $entry['connector'] ?? '' ),
 					'recipient'      => (string) ( $entry['recipient'] ?? '' ),
 					'message'        => (string) ( $entry['message'] ?? '' ),
 				);
@@ -528,7 +528,7 @@ final class EventReminders {
 							'handler_config' => array(
 								'task_type' => self::TASK_TYPE,
 								'params'    => array(
-									'channel'   => $entry['channel'],
+									'connector' => $entry['connector'],
 									'recipient' => $entry['recipient'],
 									'message'   => $entry['message'],
 								),

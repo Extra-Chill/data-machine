@@ -28,7 +28,7 @@ class EventRemindersTest extends WP_UnitTestCase {
 
 	private const REMINDER = array(
 		'offset_minutes' => 60,
-		'channel'        => 'roadie',
+		'connector'      => 'test-connector',
 		'recipient'      => 'thread-123',
 	);
 
@@ -79,7 +79,7 @@ class EventRemindersTest extends WP_UnitTestCase {
 		$this->assertSame( 'system_task', $step['step_type'] );
 		$settings = $step['flow_step_settings'] ?? $step['handler_config'] ?? array();
 		$this->assertSame( 'dispatch_message', $settings['task_type'] ?? null );
-		$this->assertSame( 'roadie', $settings['params']['channel'] ?? null );
+		$this->assertSame( 'test-connector', $settings['params']['connector'] ?? null );
 		$this->assertSame( 'thread-123', $settings['params']['recipient'] ?? null );
 		$this->assertStringContainsString( 'Reminder Event summer ' . $this->suffix, $settings['params']['message'] ?? '' );
 		$this->assertStringContainsString( 'Thu, Jul 3 at 10:30 AM EDT', $settings['params']['message'] ?? '' );
@@ -145,7 +145,7 @@ class EventRemindersTest extends WP_UnitTestCase {
 				'reminders' => array(
 					array(
 						'offset_minutes' => 15,
-						'channel'        => 'roadie',
+						'connector'      => 'test-connector',
 						'recipient'      => 'thread-123',
 					),
 					self::REMINDER,
@@ -216,7 +216,7 @@ class EventRemindersTest extends WP_UnitTestCase {
 				$sent[] = $input;
 				return array(
 					'sent'       => true,
-					'channel'    => $input['channel'],
+					'connector'  => $input['connector'],
 					'recipient'  => $input['recipient'],
 					'message_id' => 'msg-1',
 				);
@@ -260,7 +260,7 @@ class EventRemindersTest extends WP_UnitTestCase {
 		$this->assertIsArray( $drained, 'The scheduled action started a job for the reminder flow.' );
 		$this->assertTrue( $drained['success'] ?? false, wp_json_encode( $drained ) );
 		$this->assertCount( 1, $sent, 'Exactly one message goes out. ' . wp_json_encode( $drained ) );
-		$this->assertSame( 'roadie', $sent[0]['channel'] );
+		$this->assertSame( 'test-connector', $sent[0]['connector'] );
 		$this->assertSame( 'thread-123', $sent[0]['recipient'] );
 		$this->assertStringContainsString( 'Reminder Event delivered ' . $this->suffix, $sent[0]['message'] );
 		$this->assertNull( ( new Flows() )->get_flow( $flow_id ), 'The one-shot flow deletes itself after the run.' );

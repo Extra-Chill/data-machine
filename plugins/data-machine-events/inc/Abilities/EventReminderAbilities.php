@@ -37,10 +37,10 @@ class EventReminderAbilities {
 		return array(
 			'type'        => 'array',
 			'maxItems'    => EventReminders::MAX_REMINDERS,
-			'description' => __( 'Reminders sent before the event starts through an agents/dispatch-message channel. Each becomes a scheduled one-time flow; moving, cancelling or deleting the event keeps them in step. Pass an empty array to remove all reminders.', 'data-machine-events' ),
+			'description' => __( 'Reminders sent before the event starts through an agents/dispatch-message connector. Each becomes a scheduled one-time flow; moving, cancelling or deleting the event keeps them in step. Pass an empty array to remove all reminders.', 'data-machine-events' ),
 			'items'       => array(
 				'type'       => 'object',
-				'required'   => array( 'offset_minutes', 'channel', 'recipient' ),
+				'required'   => array( 'offset_minutes', 'connector', 'recipient' ),
 				'properties' => array(
 					'offset_minutes' => array(
 						'type'        => 'integer',
@@ -48,13 +48,13 @@ class EventReminderAbilities {
 						'maximum'     => EventReminders::MAX_OFFSET_MINUTES,
 						'description' => __( 'Minutes before the start to send the reminder (60 = one hour before).', 'data-machine-events' ),
 					),
-					'channel'        => array(
+					'connector'      => array(
 						'type'        => 'string',
-						'description' => __( 'Registered dispatch-message channel, e.g. "roadie".', 'data-machine-events' ),
+						'description' => __( 'Registered dispatch-message connector ID.', 'data-machine-events' ),
 					),
 					'recipient'      => array(
 						'type'        => 'string',
-						'description' => __( 'Channel-specific recipient, e.g. a thread or channel ID.', 'data-machine-events' ),
+						'description' => __( 'Connector-specific recipient, e.g. a thread or channel ID.', 'data-machine-events' ),
 					),
 				),
 			),
@@ -74,7 +74,7 @@ class EventReminderAbilities {
 				'fire_at'        => array( 'type' => 'string' ),
 				'fire_at_unix'   => array( 'type' => 'integer' ),
 				'offset_minutes' => array( 'type' => 'integer' ),
-				'channel'        => array( 'type' => 'string' ),
+				'connector'      => array( 'type' => 'string' ),
 				'recipient'      => array( 'type' => 'string' ),
 				'message'        => array( 'type' => 'string' ),
 			),
@@ -84,7 +84,7 @@ class EventReminderAbilities {
 			'data-machine-events/set-event-reminders',
 			array(
 				'label'               => __( 'Set Event Reminders', 'data-machine-events' ),
-				'description'         => __( 'Replace the reminders on an event. Each reminder is sent offset_minutes before the start through a dispatch-message channel, at the right local time including DST. Calling it again with the same reminders changes nothing.', 'data-machine-events' ),
+				'description'         => __( 'Replace the reminders on an event. Each reminder is sent offset_minutes before the start through a dispatch-message connector, at the right local time including DST. Calling it again with the same reminders changes nothing.', 'data-machine-events' ),
 				'category'            => AbilityCategories::EVENTS,
 				'input_schema'        => array(
 					'type'       => 'object',
