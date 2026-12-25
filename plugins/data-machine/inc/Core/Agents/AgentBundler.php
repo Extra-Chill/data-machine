@@ -13,7 +13,9 @@
 
 namespace DataMachine\Core\Agents;
 
+use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Core\Database\RegistryInputCache;
 use DataMachine\Core\Database\Pipelines\Pipelines;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\FilesRepository\DailyMemory;
@@ -213,7 +215,7 @@ class AgentBundler {
 					$portable_slug,
 					(string) $flow['flow_name'],
 					$pipeline_slugs_by_id[ $pipeline_id ] ?? 'pipeline',
-					(string) ( $scheduling['interval'] ?? 'manual' ),
+					\DataMachine\Engine\Scheduling\FlowRoutines::portable_schedule( $scheduling ),
 					is_array( $scheduling['max_items'] ?? null ) ? $scheduling['max_items'] : array(),
 					self::flow_document_steps_from_config(
 						is_array( $flow['flow_config'] ?? null ) ? $flow['flow_config'] : array(),
@@ -456,7 +458,7 @@ class AgentBundler {
 				$document_step['step_type'] = $pipeline_step_types_by_id[ $pipeline_step_id ];
 			}
 
-			foreach ( array( 'step_type', 'handler_slugs', 'flow_step_settings', 'enabled_tools', 'disabled_tools', 'prompt_queue', 'config_patch_queue', 'queue_mode', 'completion_assertions', 'tool_runtime_rules', 'enabled' ) as $field ) {
+			foreach ( array( 'step_type', 'handler_slugs', 'flow_step_settings', 'enabled_tools', 'disabled_tools', 'prompt_queue', 'config_patch_queue', 'queue_mode', 'completion_assertions', 'tool_runtime_rules', 'max_handler_calls', 'enabled' ) as $field ) {
 				if ( array_key_exists( $field, $step ) ) {
 					$document_step[ $field ] = $step[ $field ];
 				}
@@ -684,6 +686,9 @@ class AgentBundler {
 		// Resolve owner.
 		$owner_id           = $this->resolve_import_owner_id( $owner_id );
 		$select_first_agent = $root_import && ! $existing && $this->owner_is_agentless( $owner_id );
+		if ( $root_import && ! $existing && ! $dry_run ) {
+			$this->agents_repo->keep_only_agent_active( $owner_id );
+		}
 
 		$summary = self::import_summary( $bundle, $slug, $owner_id, $bundle_slug, $bundle_version, (bool) $existing, $reconcile_runtime, $bundle_run_artifacts );
 
@@ -830,6 +835,9 @@ class AgentBundler {
 					throw new \RuntimeException( 'Failed to create agent record.' );
 				}
 				$created_agent_id = $agent_id;
+				if ( ! ( new AgentAccess() )->bootstrap_owner_access( $agent_id, $owner_id ) ) {
+					throw new \RuntimeException( 'Failed to give the owner access to the agent.' );
+				}
 			}
 
 			// 2. Write non-identity agent files on fresh install (learned memory
@@ -1610,6 +1618,7 @@ class AgentBundler {
 
 		$owner_id           = $this->resolve_import_owner_id( $owner_id );
 		$select_first_agent = $this->owner_is_agentless( $owner_id );
+		$this->agents_repo->keep_only_agent_active( $owner_id );
 
 		$transaction_started = $this->begin_transaction();
 		if ( ! $transaction_started ) {
@@ -1806,6 +1815,9 @@ class AgentBundler {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 		$result = $wpdb->query( 'START TRANSACTION' );
+		if ( false !== $result ) {
+			RegistryInputCache::set_bundle_transaction( true );
+		}
 
 		return false !== $result;
 	}
@@ -1820,6 +1832,10 @@ class AgentBundler {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception text is not rendered output.
 			throw new \RuntimeException( sprintf( 'Database COMMIT failed: %s', (string) ( $wpdb->last_error ?? 'unknown database error' ) ) );
 		}
+		RegistryInputCache::set_bundle_transaction( false );
+		// Another request may have refilled these snapshots before the commit.
+		$this->agents_repo->invalidate_registry_cache();
+		$this->flows_repo->invalidate_flow_schedules_cache();
 	}
 
 	private function rollback_transaction( bool $started ): ?string {
@@ -1831,6 +1847,7 @@ class AgentBundler {
 		if ( false === $wpdb->query( 'ROLLBACK' ) ) {
 			return (string) ( $wpdb->last_error ?? 'unknown database error' );
 		}
+		RegistryInputCache::set_bundle_transaction( false );
 		return null;
 	}
 
@@ -1968,10 +1985,7 @@ class AgentBundler {
 			$this->pipelines_repo->delete_pipeline( (int) $pipeline_id );
 		}
 		if ( $created_agent_id > 0 ) {
-			global $wpdb;
-			$agents_table = $wpdb->base_prefix . 'datamachine_agents';
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->delete( $agents_table, array( 'agent_id' => (int) $created_agent_id ), array( '%d' ) );
+			$this->agents_repo->delete_agent( $created_agent_id );
 			\DataMachine\Engine\Agents\AgentMaterializer::invalidate();
 		}
 	}

@@ -8,6 +8,7 @@
 
 namespace DataMachine\Tests\Unit\Abilities;
 
+use DataMachine\Abilities\AgentAbilities;
 use DataMachine\Abilities\InjectableMemoryFilesAbility;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\DiskAgentMemoryStore;
@@ -63,5 +64,39 @@ class InjectableMemoryFilesStoreTest extends WP_UnitTestCase {
 			remove_filter( 'wp_agent_memory_store', $store );
 		}
 		$this->assertSame( $host::CONTENT, $files['USER.md'] ?? null );
+	}
+
+	public function test_the_result_carries_the_agent_the_files_belong_to(): void {
+		$owner_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $owner_id );
+		$agents   = new Agents();
+		$active   = $agents->create_if_missing( 'active-agent', 'Active Agent', $owner_id );
+		$explicit = $agents->create_if_missing( 'explicit-agent', 'Explicit Agent', $owner_id );
+		$model    = array(
+			'provider' => 'example',
+			'model'    => 'example-model',
+		);
+		$icon     = 'https://example.com/avatar.png';
+		$agents->update_agent( $explicit, array( 'agent_config' => array( 'mode_models' => array( 'agent' => $model ), 'icon_url' => $icon ) ) );
+		AgentAbilities::setActiveAgent( array( 'agent' => 'active-agent' ) );
+
+		$cases = array(
+			array( array(), array( $active, 'active-agent', 'Active Agent', '' ) ),
+			array( array( 'agent_id' => $explicit ), array( $explicit, 'explicit-agent', 'Explicit Agent', $icon ) ),
+			array( array( 'agent_slug' => 'explicit-agent' ), array( $explicit, 'explicit-agent', 'Explicit Agent', $icon ) ),
+		);
+		foreach ( $cases as list( $input, $expected ) ) {
+			$result = InjectableMemoryFilesAbility::listInjectableFiles( $input );
+			$this->assertSame( array_combine( array( 'agent_id', 'agent_slug', 'agent_name', 'icon_url' ), $expected ), array_diff_key( $result['agent'], array( 'model' => true ) ) );
+		}
+		$this->assertSame( $model, InjectableMemoryFilesAbility::listInjectableFiles( array( 'agent_id' => $explicit ) )['agent']['model'] );
+
+		$errors = array(
+			'agent_not_found' => array( 'agent_slug' => 'missing' ),
+			'agent_mismatch'  => array( 'agent_slug' => 'explicit-agent', 'agent_id' => $active ),
+		);
+		foreach ( $errors as $code => $input ) {
+			$this->assertSame( $code, InjectableMemoryFilesAbility::listInjectableFiles( $input )->get_error_code() );
+		}
 	}
 }

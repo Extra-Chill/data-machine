@@ -15,7 +15,6 @@ namespace DataMachine\Abilities\Content;
 
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -184,20 +183,17 @@ class InsertContentAbility {
 		return self::execute_with_pending_authorization( $input );
 	}
 
-	/** Execute only from the pending-action dispatcher with a one-time receipt. */
-	public static function apply_pending_action( array $input, array $payload, array $receipt ): array|\WP_Error {
-		$input['preview'] = false;
-		$receipt_input    = $input;
-		unset( $receipt_input['preview'] );
-		$authorized = ContentActionHandlers::consume_receipt( 'insert_content', $receipt_input, $payload, $receipt );
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
-		}
-
-		return self::execute_with_pending_authorization( $input );
+	/** Apply a staged edit. Only the pending-action handler calls this, after using the approval's receipt. */
+	public static function apply_approved( array $input ): array|\WP_Error {
+		return self::execute_with_pending_authorization( $input, true );
 	}
 
-	private static function execute_with_pending_authorization( array $input ): array|\WP_Error {
+	/**
+	 * @param array $input Input parameters.
+	 * @param bool  $apply Write the insertion. Only apply_approved() sets
+	 *                     this; every other call stages a preview.
+	 */
+	private static function execute_with_pending_authorization( array $input, bool $apply = false ): array|\WP_Error {
 		// Resolve the target blog. On multisite the post may live on another
 		// site than the one this request landed on; switch to it so the read,
 		// the edit_post capability check, and the eventual apply target the
@@ -214,7 +210,7 @@ class InsertContentAbility {
 		}
 
 		try {
-			return self::execute_in_context( $input, $ctx );
+			return self::execute_in_context( $input, $ctx, $apply );
 		} finally {
 			BlogContext::leave( $ctx );
 		}
@@ -225,15 +221,15 @@ class InsertContentAbility {
 	 *
 	 * @param array           $input Input parameters.
 	 * @param array|\WP_Error $ctx   Blog context token from BlogContext::enter().
+	 * @param bool            $apply Write the insertion instead of staging a preview.
 	 * @return array Result with canonical diff preview data.
 	 */
-	private static function execute_in_context( array $input, $ctx ): array|\WP_Error {
+	private static function execute_in_context( array $input, $ctx, bool $apply ): array|\WP_Error {
 		$post_id               = absint( $input['post_id'] ?? 0 );
 		$blog_id               = absint( $input['blog_id'] ?? 0 );
 		$content               = $input['content'] ?? '';
 		$position              = $input['position'] ?? 'end';
 		$target_paragraph_text = $input['target_paragraph_text'] ?? '';
-		$preview               = ! array_key_exists( 'preview', $input ) || ! empty( $input['preview'] );
 
 		if ( $post_id <= 0 || '' === $content ) {
 			return new \WP_Error( 'invalid_insert_content', 'post_id and content are required.', array( 'status' => 400 ) );
@@ -248,7 +244,8 @@ class InsertContentAbility {
 			return new \WP_Error( 'insert_post_not_found', sprintf( 'Post #%d not found.', $post_id ), array( 'status' => 404 ) );
 		}
 
-		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		// Evaluated inside the target blog context entered above.
+		if ( ! PermissionHelper::can_wp_capability( 'edit_post', $post_id ) ) {
 			return new \WP_Error( 'insert_post_forbidden', 'You do not have permission to edit this post.', array( 'status' => 403 ) );
 		}
 
@@ -292,7 +289,7 @@ class InsertContentAbility {
 				);
 		}
 
-		if ( ! $preview ) {
+		if ( $apply ) {
 			$update = wp_update_post(
 				array(
 					'ID'           => $post_id,
@@ -323,7 +320,7 @@ class InsertContentAbility {
 			);
 		}
 
-		$action_id = PendingActionStore::generate_id();
+		$action_id = PendingActionHelper::generate_id();
 
 		$diff = CanonicalDiffPreview::build(
 			array(

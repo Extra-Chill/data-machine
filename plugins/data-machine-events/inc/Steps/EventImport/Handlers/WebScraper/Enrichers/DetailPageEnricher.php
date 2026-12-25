@@ -9,9 +9,9 @@
  * stage never overwrites a value the listing page already provided.
  *
  * Bounded by policy owned here rather than re-decided per extractor:
- * max follows per fetch run, single attempt per URL, no retries, all
- * requests through BaseExtractor::fetchUrl() so existing HTTP guards
- * apply. Provenance for every filled field is recorded on the event
+ * blocked hosts are skipped before spending the per-run follow budget.
+ * Allowed follows use DetailPageFetcher and the shared HTTP guards.
+ * Provenance for every filled field is recorded on the event
  * under an `enrichment` key (source method + URL), which surfaces in the
  * data packet's raw_source and the test-event-scraper output.
  *
@@ -21,6 +21,7 @@
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers;
 
 use DataMachine\Core\ExecutionContext;
+use DataMachineEvents\Core\Fetch\ProbeLimits;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers\Sources\JsonLdEventSource;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers\Sources\SourceInterface;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers\Sources\TimeTextSource;
@@ -112,9 +113,20 @@ class DetailPageEnricher implements EnricherInterface {
 	 *
 	 * Called by UniversalWebScraper at the start of each fetch cycle so
 	 * the cap spans all pages and extractors within one run.
+	 *
+	 * @param int|null $max_follows Optional per-run cap (probe limits); null keeps MAX_FOLLOWS_PER_RUN.
 	 */
-	public function resetBudget(): void {
-		$this->remaining_follows = self::MAX_FOLLOWS_PER_RUN;
+	public function resetBudget( ?int $max_follows = null ): void {
+		$this->remaining_follows = null === $max_follows
+			? self::MAX_FOLLOWS_PER_RUN
+			: max( 0, min( self::MAX_FOLLOWS_PER_RUN, $max_follows ) );
+	}
+
+	/**
+	 * Whether another follow is allowed (budget left and probe deadline not passed).
+	 */
+	private function canFollow(): bool {
+		return $this->remaining_follows > 0 && ! ProbeLimits::deadlinePassed();
 	}
 
 	/**
@@ -122,7 +134,7 @@ class DetailPageEnricher implements EnricherInterface {
 	 * No ticket fallback or retries: a teaser follows at most one URL.
 	 */
 	public function fetchSectionDetail( string $url, ExecutionContext $context ): ?string {
-		if ( $this->remaining_follows <= 0 ) {
+		if ( ! $this->canFollow() || self::skipBlockedUrl( $url, $context ) ) {
 			return null;
 		}
 		--$this->remaining_follows;
@@ -173,7 +185,7 @@ class DetailPageEnricher implements EnricherInterface {
 		$skipped  = 0;
 
 		foreach ( $events as $index => $event ) {
-			if ( $this->remaining_follows <= 0 || ! $this->needsFields( $event, $active_fields ) ) {
+			if ( ! $this->canFollow() || $this->hasAllFields( $event, $active_fields ) ) {
 				++$skipped;
 				continue;
 			}
@@ -181,6 +193,9 @@ class DetailPageEnricher implements EnricherInterface {
 			$result           = $this->enrichEvent( $event, $active_fields, $listing_url, $context );
 			$events[ $index ] = $result['event'];
 			$followed        += $result['followed'];
+			if ( 0 === $result['followed'] ) {
+				++$skipped;
+			}
 
 			foreach ( $result['filled'] as $field ) {
 				$filled[ $field ] = ( $filled[ $field ] ?? 0 ) + 1;
@@ -215,8 +230,12 @@ class DetailPageEnricher implements EnricherInterface {
 		$filled_total = array();
 
 		foreach ( $this->candidateUrls( $event, $listing_url ) as $url ) {
-			if ( $this->remaining_follows <= 0 || $this->hasAllFields( $event, $fields ) ) {
+			if ( ! $this->canFollow() || $this->hasAllFields( $event, $fields ) ) {
 				break;
+			}
+
+			if ( self::skipBlockedUrl( $url, $context ) ) {
+				continue;
 			}
 
 			--$this->remaining_follows;
@@ -288,6 +307,26 @@ class DetailPageEnricher implements EnricherInterface {
 		return $candidates;
 	}
 
+	/** Skip locally, retaining the event data already supplied by the source. */
+	private static function skipBlockedUrl( string $url, ExecutionContext $context ): bool {
+		if ( ! self::isBlockedHost( $url ) ) {
+			return false;
+		}
+
+		$context->log( 'debug', 'Detail Page Enricher: Skipped host blocked by policy', array( 'host' => wp_parse_url( $url, PHP_URL_HOST ) ) );
+		return true;
+	}
+
+	/**
+	 * Whether a URL's host is on the bot-blocked ticketing blocklist.
+	 *
+	 * @param string $url Candidate URL.
+	 */
+	private static function isBlockedHost( string $url ): bool {
+		return function_exists( '\\DataMachineEvents\\Core\\is_bot_blocked_host' )
+			&& \DataMachineEvents\Core\is_bot_blocked_host( $url );
+	}
+
 	/**
 	 * Run all sources over a fetched page and merge fills into the event.
 	 *
@@ -338,22 +377,6 @@ class DetailPageEnricher implements EnricherInterface {
 	}
 
 	/**
-	 * Whether the event is missing any of the given fields and has a URL to try.
-	 *
-	 * @param array<string, mixed> $event  Event data.
-	 * @param string[]             $fields Fields to check.
-	 * @return bool
-	 */
-	private function needsFields( array $event, array $fields ): bool {
-		foreach ( $fields as $field ) {
-			if ( empty( $event[ $field ] ) && $this->hasCandidateUrl( $event ) ) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
 	 * Whether every given field is non-empty.
 	 *
 	 * @param array<string, mixed> $event  Event data.
@@ -376,7 +399,9 @@ class DetailPageEnricher implements EnricherInterface {
 	 * @return bool
 	 */
 	private function hasCandidateUrl( array $event ): bool {
-		return '' !== (string) ( $event['source_url'] ?? '' )
-			|| '' !== (string) ( $event['ticketUrl'] ?? '' );
+		$source_url = (string) ( $event['source_url'] ?? '' );
+		$ticket_url = (string) ( $event['ticketUrl'] ?? '' );
+		return ( '' !== $source_url && ! self::isBlockedHost( $source_url ) )
+			|| ( '' !== $ticket_url && ! self::isBlockedHost( $ticket_url ) );
 	}
 }

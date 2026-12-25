@@ -381,14 +381,22 @@ class TaxonomyHandler {
 	 * Default behavior (when no filter is hooked) is identical to the
 	 * pre-filter behavior.
 	 *
+	 * Reserved selection modes ({@see SelectionMode::RESERVED_MODES}) are
+	 * configuration values, not terms, and are dropped after the filter runs.
+	 *
+	 * A term that cannot be resolved does not fail the assignment: the other
+	 * terms are still assigned and the failure is listed in `errors`.
+	 *
 	 * @param int    $post_id WordPress post ID
 	 * @param string $taxonomy_name Taxonomy name
-	 * @param mixed  $taxonomy_value Term name(s) - string or array
-	 * @return array Assignment result with success status and details
+	 * @param mixed  $taxonomy_value Term name, slug or ID, or an array of them.
+	 *                               An integer is always a term ID and is never
+	 *                               used as the name of a new term.
+	 * @return array Assignment result with `success`, `term_ids`, and `errors` when any occurred.
 	 */
 	public function assignTaxonomy( int $post_id, string $taxonomy_name, $taxonomy_value ): array {
 		if ( ! $this->validateTaxonomyExists( $taxonomy_name ) ) {
-			return $this->createErrorResult( "Taxonomy '{$taxonomy_name}' does not exist" );
+			return $this->createErrorResult( "Taxonomy '{$taxonomy_name}' does not exist", 'invalid_taxonomy' );
 		}
 
 		/**
@@ -421,39 +429,87 @@ class TaxonomyHandler {
 			return $this->createSuccessResult( $taxonomy_name, array(), array() );
 		}
 
-		$terms    = is_array( $taxonomy_value ) ? $taxonomy_value : array( $taxonomy_value );
-		$term_ids = $this->processTerms( $terms, $taxonomy_name );
+		$terms = is_array( $taxonomy_value ) ? $taxonomy_value : array( $taxonomy_value );
+		$terms = array_values( array_filter( $terms, static fn( $term ) => ! self::isReservedMode( $term ) ) );
+
+		$processed = $this->processTerms( $terms, $taxonomy_name );
+		$term_ids  = $processed['term_ids'];
+		$errors    = $processed['errors'];
 
 		if ( ! empty( $term_ids ) ) {
 			$result = $this->setPostTerms( $post_id, $term_ids, $taxonomy_name );
 			if ( is_wp_error( $result ) ) {
-				return $this->createErrorResult( $result->get_error_message() );
+				$errors[] = array(
+					'code'     => $result->get_error_code(),
+					'message'  => $result->get_error_message(),
+					'term_ids' => $term_ids,
+				);
+
+				return array(
+					'success'  => false,
+					'error'    => $result->get_error_message(),
+					'term_ids' => $term_ids,
+					'errors'   => $errors,
+				);
 			}
 		}
 
-		return $this->createSuccessResult( $taxonomy_name, $terms, $term_ids );
+		$assignment = $this->createSuccessResult( $taxonomy_name, $terms, $term_ids );
+		if ( ! empty( $errors ) ) {
+			$assignment['errors'] = $errors;
+		}
+
+		return $assignment;
+	}
+
+	/**
+	 * Check whether a term value is a reserved selection mode.
+	 *
+	 * @param mixed $term Term value.
+	 * @return bool
+	 */
+	private static function isReservedMode( $term ): bool {
+		return is_string( $term ) && in_array( sanitize_text_field( $term ), SelectionMode::RESERVED_MODES, true );
 	}
 
 	private function validateTaxonomyExists( string $taxonomy_name ): bool {
 		return taxonomy_exists( $taxonomy_name );
 	}
 
+	/**
+	 * Resolve term values to term IDs, collecting per-term failures.
+	 *
+	 * @param array  $terms         Term names, slugs, or IDs.
+	 * @param string $taxonomy_name Taxonomy name.
+	 * @return array{term_ids: array, errors: array}
+	 */
 	private function processTerms( array $terms, string $taxonomy_name ): array {
 		$term_ids = array();
+		$errors   = array();
 
-		foreach ( $terms as $term_name ) {
-			$term_name = sanitize_text_field( $term_name );
-			if ( empty( $term_name ) ) {
+		foreach ( $terms as $term ) {
+			$term_identifier = sanitize_text_field( $term );
+			if ( empty( $term_identifier ) ) {
 				continue;
 			}
 
-			$term_id = $this->findOrCreateTerm( $term_name, $taxonomy_name );
-			if ( false !== $term_id ) {
-				$term_ids[] = $term_id;
+			$result = $this->findOrCreateTerm( $term_identifier, $taxonomy_name, ! is_int( $term ) );
+			if ( is_wp_error( $result ) ) {
+				$errors[] = array(
+					'code'    => $result->get_error_code(),
+					'message' => $result->get_error_message(),
+					'term'    => $term,
+				);
+				continue;
 			}
+
+			$term_ids[] = $result;
 		}
 
-		return $term_ids;
+		return array(
+			'term_ids' => $term_ids,
+			'errors'   => $errors,
+		);
 	}
 
 	/**
@@ -464,18 +520,19 @@ class TaxonomyHandler {
 	 * 2. Term name (exact match)
 	 * 3. Term slug (exact match)
 	 *
-	 * Only creates a new term if no existing term is found.
+	 * Only creates a new term if no existing term is found and creation is allowed.
 	 *
 	 * @param string $term_identifier Term name, slug, or ID
 	 * @param string $taxonomy_name   Taxonomy name
-	 * @return int|false Term ID on success, false on failure
+	 * @param bool   $create          Whether to create a missing term
+	 * @return int|\WP_Error Term ID on success, error on failure
 	 */
-	private function findOrCreateTerm( string $term_identifier, string $taxonomy_name ) {
+	private function findOrCreateTerm( string $term_identifier, string $taxonomy_name, bool $create ): int|\WP_Error {
 		// Use centralized resolve-term ability for all term resolution.
-		$result = ResolveTermAbility::resolve( $term_identifier, $taxonomy_name, true );
+		$result = ResolveTermAbility::resolve( $term_identifier, $taxonomy_name, $create );
 
 		if ( ! is_wp_error( $result ) ) {
-			return $result['term_id'];
+			return (int) $result['term_id'];
 		}
 
 		do_action(
@@ -489,7 +546,7 @@ class TaxonomyHandler {
 			)
 		);
 
-		return false;
+		return $result;
 	}
 
 	private function setPostTerms( int $post_id, array $term_ids, string $taxonomy_name ) {
@@ -502,13 +559,21 @@ class TaxonomyHandler {
 			'taxonomy'   => $taxonomy_name,
 			'term_count' => count( $term_ids ),
 			'terms'      => $terms,
+			'term_ids'   => $term_ids,
 		);
 	}
 
-	private function createErrorResult( string $error_message ): array {
+	private function createErrorResult( string $error_message, string $error_code = 'taxonomy_assignment_failed' ): array {
 		return array(
-			'success' => false,
-			'error'   => $error_message,
+			'success'  => false,
+			'error'    => $error_message,
+			'term_ids' => array(),
+			'errors'   => array(
+				array(
+					'code'    => $error_code,
+					'message' => $error_message,
+				),
+			),
 		);
 	}
 }

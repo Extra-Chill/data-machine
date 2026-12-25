@@ -14,6 +14,7 @@ namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 
 use DataMachine\Core\ExecutionContext;
 use DataMachine\Core\Steps\Fetch\FreshCandidateCollector;
+use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
 use DataMachineEvents\Steps\EventImport\Handlers\EventImportHandler;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\VisionExtractor;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
@@ -148,8 +149,10 @@ class VisionExtractionProcessor {
 			// Return minimal packet - AI step will process the image.
 			// Engine data passed via _engine_data for batch fan-out.
 			$engine_data = array(
-				'image_file_path' => $file_path,
-				'source_url'      => $url,
+				'image_file_path'                => $file_path,
+				'source_url'                     => $url,
+				// The packet's source_type is not a handler slug, so say it here.
+				EventIdentity::ITEM_IS_EVENT_KEY => true,
 			);
 
 			$configured_venue_engine_data = EventEngineData::buildConfiguredVenueEngineData( $config );

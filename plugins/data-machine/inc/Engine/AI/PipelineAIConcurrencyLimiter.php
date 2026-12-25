@@ -65,6 +65,85 @@ class PipelineAIConcurrencyLimiter {
 	}
 
 	/**
+	 * Refuse capacity to a step when every free site slot awaits a woken step.
+	 *
+	 * Each lease release wakes the longest-waiting step; without this check any
+	 * step that runs before the woken action would take its slot. Best-effort:
+	 * any failure lets the step compete for a slot as usual.
+	 *
+	 * Not applied with per-provider limits, where a woken step waiting on a
+	 * full provider would block steps of other providers.
+	 *
+	 * @param string $provider     Provider slug.
+	 * @param mixed  $ownership    Resume ownership state of the asking step.
+	 * @param string $flow_step_id Flow step asking for a slot.
+	 * @param int    $now          Current Unix timestamp; 0 for the current time.
+	 * @return array{acquired:bool,reason:string,limit:int,active:int,delay:int,provider:string,held_for_woken:int}|null Denied result, or null when the step may acquire.
+	 */
+	public static function holdForWoken( string $provider, $ownership, string $flow_step_id, int $now = 0 ): ?array {
+		try {
+			if ( AIConcurrencyBackpressure::isWokenGeneration( $ownership, $flow_step_id ) || self::hasProviderLimits() ) {
+				return null;
+			}
+
+			$now   = $now > 0 ? $now : time();
+			$woken = AIConcurrencyBackpressure::pendingWokenCount( $now );
+			if ( $woken <= 0 ) {
+				return null;
+			}
+
+			$limit = self::siteLimit();
+			$held  = self::liveSiteSlots( $limit, $now );
+			if ( $limit - $held > $woken ) {
+				return null;
+			}
+
+			return array(
+				'acquired'       => false,
+				'reason'         => 'ai_concurrency_limit',
+				'limit'          => $limit,
+				'active'         => $held,
+				'delay'          => self::throttleDelay(),
+				'provider'       => sanitize_key( $provider ),
+				'held_for_woken' => $woken,
+			);
+		} catch ( \Throwable ) {
+			return null;
+		}
+	}
+
+	/** Whether any provider has its own concurrency limit. */
+	private static function hasProviderLimits(): bool {
+		$limits = PluginSettings::resolve( 'pipeline_ai_provider_concurrency_limits', array() );
+		foreach ( is_array( $limits ) ? $limits : array() as $limit ) {
+			if ( (int) $limit > 0 ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** Count unexpired site leases, bypassing option values cached by a long-running worker. */
+	private static function liveSiteSlots( int $limit, int $now ): int {
+		$held = 0;
+		if ( function_exists( 'wp_cache_delete' ) ) {
+			wp_cache_delete( 'notoptions', 'options' );
+		}
+		for ( $slot = 1; $slot <= $limit; ++$slot ) {
+			$option_name = OptionLeaseStore::slotOptionName( self::OPTION_PREFIX, 'site', $slot );
+			if ( function_exists( 'wp_cache_delete' ) ) {
+				wp_cache_delete( $option_name, 'options' );
+			}
+			if ( 'held' === OptionLeaseStore::snapshot( $option_name, self::DEFAULT_TTL, $now )['status'] ) {
+				++$held;
+			}
+		}
+
+		return $held;
+	}
+
+	/**
 	 * Resolve site and optional provider scopes.
 	 *
 	 * @return array<int,array{name:string,limit:int}>
@@ -151,8 +230,8 @@ class PipelineAIConcurrencyLimiter {
 		$held  = 0;
 		$limit = max( 1, $limit );
 		for ( $slot = 1; $slot <= $limit; ++$slot ) {
-			$payload = get_option( OptionLeaseStore::slotOptionName( self::OPTION_PREFIX, $scope, $slot ), array() );
-			if ( is_array( $payload ) && ! empty( $payload ) ) {
+			$payload = OptionLeaseStore::stored( OptionLeaseStore::slotOptionName( self::OPTION_PREFIX, $scope, $slot ) );
+			if ( ! empty( $payload ) ) {
 				++$held;
 			}
 		}

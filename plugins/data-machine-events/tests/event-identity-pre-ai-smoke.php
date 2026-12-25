@@ -75,6 +75,14 @@ namespace DataMachineEvents\Core {
 }
 
 namespace {
+	function apply_filters( string $hook, mixed $value ): mixed {
+		return $value;
+	}
+
+	function sanitize_key( string $key ): string {
+		return strtolower( $key );
+	}
+
 	class WP_Post {
 		public string $post_title;
 		public string $post_content = '';
@@ -180,6 +188,8 @@ namespace DataMachineEvents\Steps\Upsert\Events {
 
 namespace {
 	require_once dirname( __DIR__ ) . '/inc/Utilities/EventIdentifierGenerator.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/EventPerformers.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/EventTermContributions.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/DuplicateDetection/EventIdentity.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/DuplicateDetection/PreAIEventDedupGate.php';
 

@@ -58,6 +58,7 @@ namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Abilities\EventDateQueryAbilities;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventRevisions;
 use function DataMachineEvents\Core\data_machine_events_assemble_affiliate_wrapper;
 use function DataMachineEvents\Core\data_machine_events_is_affiliate_ticket_url;
 use function DataMachineEvents\Core\datamachine_decode_stored_url_artifacts;
@@ -409,7 +410,7 @@ class TicketUrlCanonicalBackfillAbilities {
 
 		$new_content = serialize_blocks( $blocks );
 
-		$result = wp_update_post(
+		$result = EventRevisions::update_post(
 			array(
 				'ID'           => $post_id,
 				'post_content' => $new_content,

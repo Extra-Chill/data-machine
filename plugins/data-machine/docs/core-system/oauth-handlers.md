@@ -305,14 +305,23 @@ not someone "calling" the agent right now).
 
 #### Migration
 
-Existing installs need no action. The legacy site-wide flow
-(`get_account()` / `save_account()` without a context arg) continues to
-work unchanged. Secret fields must be stored as fingerprinted
-`dm:enc:v1:` envelopes; a plaintext or fingerprint-less value reads as null
-with a decryption error, and the wake briefing credential audit reports it.
-Re-authenticate the connection to store it encrypted. Per-user storage activates only
-when callers opt in via `get_account_for_user( $user_id )` or by setting
-`calling_user_id > 0` in the payload.
+The site-wide flow (`get_account()` / `save_account()` without a context arg)
+continues to work unchanged. Per-user storage activates only when callers opt in
+via `get_account_for_user( $user_id )` or by setting `calling_user_id > 0` in the
+payload.
+
+The one-time `auth.legacy-envelopes` migration rewraps old `dm:enc:v1:` envelopes
+without fingerprints across all providers and scopes, if the current auth key
+can decrypt them. It runs in the background or on demand with
+`wp datamachine migrate run --id=auth.legacy-envelopes --format=json`. The run
+reports counts, not credential values, and leaves unrecoverable envelopes
+untouched.
+
+Readers still require fingerprinted envelopes. `wp datamachine auth status
+<provider>` and `wp datamachine auth config <provider>` explain when a credential
+read withheld a value. The credential audit counts legacy envelopes separately
+within its undecryptable totals. Re-authenticate connections whose credentials
+cannot be recovered with the current key.
 
 For production, define `DATAMACHINE_OAUTH_ENCRYPTION_KEY` is **not**
 required: keys are derived from `wp_salt( 'auth' )`, which already pulls

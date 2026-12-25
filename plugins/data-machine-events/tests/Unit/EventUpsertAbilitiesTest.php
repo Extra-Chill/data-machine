@@ -520,6 +520,87 @@ class EventUpsertAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( 'Person', get_term_meta( $terms[0]->term_id, '_promoter_type', true ) );
 	}
 
+	public function test_explicit_promoters_override_organizer_and_clear_on_replay(): void {
+		$input                       = $this->validInput();
+		$first                       = self::factory()->term->create( array( 'taxonomy' => 'promoter' ) );
+		$second                      = self::factory()->term->create( array( 'taxonomy' => 'promoter', 'slug' => 'upsert-promoter' ) );
+		$input['event']['organizer']  = 'Ignored Organizer ' . uniqid();
+		$input['event']['promoters']  = array( $first, 'upsert-promoter' );
+		$ability                     = wp_get_ability( 'data-machine-events/upsert-event' );
+		$result                      = $ability->execute( $input );
+
+		$this->assertNotWPError( $result );
+		$event = $result['event_id'];
+		$this->assertEqualsCanonicalizing( array( $first, $second ), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
+		$this->assertFalse( get_term_by( 'name', $input['event']['organizer'], 'promoter' ) );
+
+		$input['event']['promoters'] = array();
+		$result                      = $ability->execute( $input );
+		$this->assertNotWPError( $result );
+		$this->assertSame( $event, $result['event_id'] );
+		$this->assertSame( array(), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
+	}
+
+	/** Event inputs the ability accepts when it is registered now. */
+	private function eventInputs(): array {
+		$method = new \ReflectionMethod( $this->ability, 'getInputSchema' );
+		$method->setAccessible( true );
+		return $method->invoke( $this->ability )['properties']['event']['properties'];
+	}
+
+	public function test_registered_multi_valued_taxonomy_gets_an_input(): void {
+		register_taxonomy( 'example_series', Event_Post_Type::POST_TYPE );
+		// The last three have an input or rules of their own.
+		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn(): array => array( 'example_series', 'venue', 'promoter', 'location' ) );
+		$inputs = $this->eventInputs();
+		$this->assertSame( 'string', $inputs['example_series']['type'] );
+		$this->assertSame( array( 'type' => 'string' ), $inputs['venue'] );
+		$this->assertArrayNotHasKey( 'promoter', $inputs );
+		$this->assertArrayNotHasKey( 'location', $inputs );
+
+		$input                            = $this->validInput();
+		$input['event']['example_series'] = 'Example Series';
+		$result                           = $this->ability->executeUpsertEvent( $input );
+		$this->assertNotWPError( $result );
+
+		// Updates append.
+		$input['event']['example_series'] = 'Second Series';
+		$updated                          = $this->ability->executeUpsertEvent( $input );
+		$this->assertNotWPError( $updated );
+		$terms = wp_get_object_terms( $result['event_id'], 'example_series', array( 'fields' => 'names' ) );
+		unregister_taxonomy( 'example_series' );
+
+		$this->assertSame( $result['event_id'], $updated['event_id'] );
+		$this->assertEqualsCanonicalizing( array( 'Example Series', 'Second Series' ), $terms );
+	}
+
+	public function test_no_term_input_without_a_registered_taxonomy(): void {
+		register_taxonomy( 'example_series', Event_Post_Type::POST_TYPE );
+		$inputs = $this->eventInputs();
+		$this->assertArrayNotHasKey( 'example_series', $inputs );
+		$this->assertArrayNotHasKey( 'festival', $inputs );
+
+		$input                            = $this->validInput();
+		$input['event']['example_series'] = 'Example Series';
+		$result                           = $this->ability->executeUpsertEvent( $input );
+		$this->assertNotWPError( $result );
+		$terms = wp_get_object_terms( $result['event_id'], 'example_series', array( 'fields' => 'names' ) );
+		unregister_taxonomy( 'example_series' );
+		$this->assertSame( array(), $terms );
+	}
+
+	public function test_unknown_promoter_rejects_upsert_before_persistence(): void {
+		$input                       = $this->validInput();
+		$input['event']['promoters'] = array( PHP_INT_MAX );
+		$result                      = $this->ability->executeUpsertEvent( $input );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'invalid_promoters', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+		$this->assertSame( 0, $this->countEventsWithTitle( $input['event']['title'] ) );
+		$this->assertReservationMissing( $input );
+	}
+
 	public function test_absent_organizer_assigns_no_promoter_term(): void {
 		$input  = $this->validInput();
 		$result = $this->ability->executeUpsertEvent( $input );

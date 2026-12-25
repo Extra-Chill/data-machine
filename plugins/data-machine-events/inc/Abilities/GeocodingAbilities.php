@@ -353,11 +353,6 @@ class GeocodingAbilities {
 
 			$results[] = $venue_result;
 			++$processed;
-
-			// Rate limit — respect Nominatim's usage policy.
-			if ( $processed < $limit ) {
-				NominatimClient::sleepForRateLimit();
-			}
 		}
 
 		$message_parts = array();

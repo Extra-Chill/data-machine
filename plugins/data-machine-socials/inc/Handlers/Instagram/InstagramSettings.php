@@ -22,7 +22,7 @@ class InstagramSettings extends PublishHandlerSettings {
 	 */
 	public static function get_fields(): array {
 		$fields = array(
-			'default_aspect_ratio' => array(
+			'default_aspect_ratio'       => array(
 				'type'        => 'select',
 				'label'       => __( 'Default Aspect Ratio', 'data-machine-socials' ),
 				'description' => __( 'Default aspect ratio for images when posting to Instagram', 'data-machine-socials' ),
@@ -34,7 +34,7 @@ class InstagramSettings extends PublishHandlerSettings {
 				),
 				'default'     => '4:5',
 			),
-			'caption_source'       => array(
+			'caption_source'             => array(
 				'type'        => 'select',
 				'label'       => __( 'Caption Source', 'data-machine-socials' ),
 				'description' => __( 'Where to get the caption from', 'data-machine-socials' ),
@@ -44,6 +44,30 @@ class InstagramSettings extends PublishHandlerSettings {
 					'post_title'   => __( 'Post title', 'data-machine-socials' ),
 				),
 				'default'     => 'content',
+			),
+			'keyword_dm_enabled'         => array(
+				'type'        => 'checkbox',
+				'label'       => __( 'Comment-keyword DM', 'data-machine-socials' ),
+				'description' => __( 'Opt each post published by this flow into comment-keyword DMs (commenters who comment the keyword get a private reply with the link). Off by default.', 'data-machine-socials' ),
+				'default'     => false,
+			),
+			'keyword_dm_keywords'        => array(
+				'type'        => 'text',
+				'label'       => __( 'Comment-keyword DM keywords', 'data-machine-socials' ),
+				'description' => __( 'Comma-separated keywords (text or emoji). Required when keyword DMs are on, unless site default keywords are set.', 'data-machine-socials' ),
+				'default'     => '',
+			),
+			'keyword_dm_template'        => array(
+				'type'        => 'textarea',
+				'label'       => __( 'Comment-keyword DM template', 'data-machine-socials' ),
+				'description' => __( 'DM text with {url} and optional {title}. Required when keyword DMs are on, unless a site default template is set.', 'data-machine-socials' ),
+				'default'     => '',
+			),
+			'keyword_dm_destination_url' => array(
+				'type'        => 'text',
+				'label'       => __( 'Comment-keyword DM link', 'data-machine-socials' ),
+				'description' => __( 'Link sent in the DM. Leave empty to use the source post URL.', 'data-machine-socials' ),
+				'default'     => '',
 			),
 		);
 

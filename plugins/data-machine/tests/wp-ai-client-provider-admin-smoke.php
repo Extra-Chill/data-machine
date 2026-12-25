@@ -211,6 +211,65 @@ namespace {
 	);
 	$assert( 'sk-new-secret' === get_option( 'connectors_ai_openai_api_key' ), 'settings update writes unmasked key to connector option' );
 	$assert( '' === get_option( 'connectors_ai_gemini_api_key', '' ), 'settings update ignores masked round-trip value' );
+	$last_update = end( $GLOBALS['datamachine_provider_admin_updates'] );
+	$assert( array( 'connectors_ai_openai_api_key', 'sk-new-secret', false ) === $last_update, 'provider API key is stored with autoload disabled' );
+
+	// Upgrade flips provider key rows that earlier releases stored autoloaded.
+	$GLOBALS['wpdb'] = new class() {
+		public string $options = 'wp_options';
+		public array $rows     = array(
+			'connectors_ai_openai_api_key'    => 'on',
+			'connectors_ai_anthropic_api_key' => 'auto',
+			'connectors_ai_gemini_api_key'    => 'off',
+			'connectors_ai_openai_model'      => 'on',
+			'blogname'                        => 'on',
+		);
+		public string $last_query = '';
+
+		public function esc_like( string $text ): string {
+			return addcslashes( $text, '_%\\' );
+		}
+
+		public function prepare( string $query, ...$args ) {
+			$args = isset( $args[0] ) && is_array( $args[0] ) ? $args[0] : $args;
+			return array( $query, $args );
+		}
+
+		public function get_col( $prepared ): array {
+			list( $query, $args ) = $prepared;
+			$this->last_query     = $query;
+			$like                 = array_shift( $args );
+			$regex                = '/^' . str_replace( array( '\\_', '%' ), array( '_', '.*' ), $like ) . '$/';
+			$out                  = array();
+			foreach ( $this->rows as $name => $autoload ) {
+				if ( preg_match( $regex, $name ) && in_array( $autoload, $args, true ) ) {
+					$out[] = $name;
+				}
+			}
+			return $out;
+		}
+	};
+	if ( ! function_exists( 'wp_set_option_autoload_values' ) ) {
+		function wp_set_option_autoload_values( array $options ): array {
+			foreach ( $options as $name => $autoload ) {
+				$GLOBALS['wpdb']->rows[ $name ] = false === $autoload ? 'off' : 'on';
+			}
+			return array_fill_keys( array_keys( $options ), true );
+		}
+	}
+
+	$flipped = WpAiClientProviderAdmin::disableApiKeyAutoload();
+	sort( $flipped );
+	$assert( array( 'connectors_ai_anthropic_api_key', 'connectors_ai_openai_api_key' ) === $flipped, 'upgrade disables autoload only for autoloaded provider key rows' );
+	$assert( 'off' === $GLOBALS['wpdb']->rows['connectors_ai_openai_api_key'] && 'off' === $GLOBALS['wpdb']->rows['connectors_ai_anthropic_api_key'], 'provider key rows are no longer autoloaded' );
+	$assert( 'on' === $GLOBALS['wpdb']->rows['connectors_ai_openai_model'] && 'on' === $GLOBALS['wpdb']->rows['blogname'], 'unrelated options keep their autoload flag' );
+	$assert( array() === WpAiClientProviderAdmin::disableApiKeyAutoload(), 'upgrade flip is idempotent' );
+	$assert( 'sk-new-secret' === WpAiClientProviderAdmin::resolveApiKey( 'openai' ), 'non-autoloaded provider key still resolves' );
+
+	$schema     = (string) file_get_contents( dirname( __DIR__ ) . '/inc/setup/schema.php' );
+	$activation = (string) file_get_contents( dirname( __DIR__ ) . '/inc/Core/Bootstrap/ActivationServiceProvider.php' );
+	$assert( str_contains( $schema, 'WpAiClientProviderAdmin::disableApiKeyAutoload()' ), 'version-bump setup flips provider key autoload' );
+	$assert( str_contains( $activation, 'WpAiClientProviderAdmin::disableApiKeyAutoload()' ), 'activation flips provider key autoload' );
 
 	if ( $failures ) {
 		foreach ( $failures as $failure ) {

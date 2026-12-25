@@ -417,7 +417,7 @@ class ConfigureFlowStepsAbility {
 			$flow_step_id = $detail['flow_step_id'];
 			$flow_id      = $detail['flow_id'];
 
-			if ( ! $this->updateHandler( $flow_step_id, $detail['handler_slug'], $operation['handler_config'] ) ) {
+			if ( ! $this->updateHandler( $flow_step_id, $detail['handler_slug'], $operation['handler_config'], allow_handler_switch: ! empty( $target_handler_slug ) ) ) {
 				$errors[] = array(
 					'flow_step_id' => $flow_step_id,
 					'flow_id'      => $flow_id,
@@ -652,7 +652,7 @@ class ConfigureFlowStepsAbility {
 				}
 
 				if ( ! empty( $handler_slug ) || ! empty( $handler_config ) ) {
-					$success = $this->updateHandler( $flow_step_id, $effective_slug, $handler_config );
+					$success = $this->updateHandler( $flow_step_id, $effective_slug, $handler_config, allow_handler_switch: ! empty( $handler_slug ) );
 					if ( ! $success ) {
 						$errors[] = array(
 							'flow_id'      => $flow_id,
@@ -894,7 +894,7 @@ class ConfigureFlowStepsAbility {
 			$flow_step_id = $detail['flow_step_id'];
 			$flow_id      = $detail['flow_id'];
 
-			if ( ! $this->updateHandler( $flow_step_id, $detail['handler_slug'], $operation['handler_config'] ) ) {
+			if ( ! $this->updateHandler( $flow_step_id, $detail['handler_slug'], $operation['handler_config'], allow_handler_switch: ! empty( $target_handler_slug ) ) ) {
 				$errors[] = array(
 					'flow_step_id' => $flow_step_id,
 					'flow_id'      => $flow_id,

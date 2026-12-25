@@ -183,7 +183,9 @@ $packet_a = array(
 $packet_b               = $packet_a;
 $packet_b['timestamp'] = 999;
 
-$ref_a = DataPacketStore::store( $packet_a );
+// Web/cron umask: private files must still be group-writable (#4333).
+$previous_umask = umask( 0022 );
+$ref_a          = DataPacketStore::store( $packet_a );
 $ref_b = DataPacketStore::store( $packet_b );
 
 datamachine_packet_smoke_assert( is_array( $ref_a ) && DataPacketStore::is_ref( $ref_a ), 'store returns packet ref' );
@@ -200,6 +202,10 @@ $context = array(
 );
 $stored = ( new FileStorage() )->store_data_packet( array( $packet_a ), 42, $context );
 datamachine_packet_smoke_assert( is_array( $stored ) && isset( $stored['packet_refs'][0] ), 'job data storage returns packet refs' );
+clearstatcache();
+datamachine_packet_smoke_assert( 0060 === ( fileperms( $ref_a['file_path'] ) & 0060 ), 'data packet file is group-writable under umask 022' );
+datamachine_packet_smoke_assert( 0060 === ( fileperms( $stored['file_path'] ) & 0060 ), 'job data file is group-writable under umask 022' );
+umask( $previous_umask );
 
 $retrieved = ( new FileRetrieval() )->retrieve_data_by_job_id( 42, $context );
 datamachine_packet_smoke_assert( count( $retrieved ) === 1, 'job data retrieval hydrates one packet' );

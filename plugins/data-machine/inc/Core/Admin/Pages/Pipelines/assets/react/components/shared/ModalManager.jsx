@@ -86,6 +86,7 @@ export default function ModalManager() {
 					flowStepId: modalData.flowStepId,
 					handlerSlug: selectedHandlerSlug,
 					settings: {},
+					allowHandlerSwitch: true,
 					pipelineId: modalData.pipelineId,
 					stepType: modalData.stepType,
 				} );

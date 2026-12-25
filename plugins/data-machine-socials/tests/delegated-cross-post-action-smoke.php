@@ -203,6 +203,8 @@ namespace DataMachineSocials\Tracking {
 }
 
 namespace {
+	require_once dirname( __DIR__ ) . '/inc/Abilities/AbstractSocialAbility.php';
+	require_once dirname( __DIR__ ) . '/inc/Abilities/Instagram/InstagramPublishAbility.php';
 	require_once dirname( __DIR__ ) . '/inc/PublishComposerContract.php';
 	require_once dirname( __DIR__ ) . '/inc/Operations/DelegatedCrossPostAction.php';
 	require_once dirname( __DIR__ ) . '/inc/Tasks/SocialCrossPostTask.php';
@@ -311,6 +313,27 @@ namespace {
 	$instagram_boundary['caption']      .= 'b';
 	$instagram_boundary['content_hash'] = hash( 'sha256', $instagram_boundary['caption'] );
 	$assert( is_wp_error( $action['normalize_input']( $instagram_boundary, array() ) ), 'Instagram rejects a caption that its publisher would truncate' );
+
+	$carousel               = $input;
+	$carousel['channels']   = array( 'instagram' );
+	$carousel['media_kind'] = 'carousel';
+	$carousel['asset_refs'] = array();
+	foreach ( range( 201, 221 ) as $id ) {
+		$GLOBALS['delegated_cross_post_assets'][ $id ] = array( 'url' => "https://example.test/uploads/{$id}.jpg", 'mime' => 'image/jpeg' );
+		$carousel['asset_refs'][]                     = array( 'attachment_id' => $id, 'role' => 'image' );
+	}
+	$assert( is_wp_error( $action['normalize_input']( $carousel, array() ) ), 'Instagram rejects a 21-image carousel' );
+	array_pop( $carousel['asset_refs'] );
+	$carousel_normalized = $action['normalize_input']( $carousel, array( 'phase' => 'submit' ) );
+	$assert( ! is_wp_error( $carousel_normalized ), 'Instagram accepts a 20-image carousel on submission' );
+	if ( ! is_wp_error( $carousel_normalized ) ) {
+		$carousel_effect = $action['normalize_input']( $carousel_normalized, array( 'phase' => 'effect' ) );
+		$assert( 20 === count( $carousel_effect['images'] ?? array() ), 'Instagram resolves all 20 carousel images at publish time' );
+	}
+	$carousel['channels'][] = 'twitter';
+	$carousel['asset_refs'] = array_slice( $carousel['asset_refs'], 0, 5 );
+	$carousel_error         = $action['normalize_input']( $carousel, array() );
+	$assert( is_wp_error( $carousel_error ) && 'social_cross_post_unsupported_channel_media' === $carousel_error->get_error_code(), 'mixed Instagram and Twitter carousels retain the four-image Twitter limit' );
 
 	$task = new SocialCrossPostTask();
 	$GLOBALS['delegated_cross_post_parent_jobs'][49] = array(

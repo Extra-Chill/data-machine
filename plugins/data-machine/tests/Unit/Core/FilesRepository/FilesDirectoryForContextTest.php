@@ -74,12 +74,19 @@ class FilesDirectoryForContextTest extends WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * A minimal valid 1x1 PNG so the download type check accepts the file.
+	 */
+	private static function png_bytes(): string {
+		return base64_decode( 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+	}
+
 	public function test_standalone_download_file_stores_file(): void {
 		add_filter(
 			'pre_http_request',
 			static function ( $pre, $args ) {
 				if ( ! empty( $args['filename'] ) ) {
-					file_put_contents( $args['filename'], 'fake-image-bytes' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+					file_put_contents( $args['filename'], self::png_bytes() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 				}
 				return array(
 					'headers'  => array(),
@@ -101,7 +108,7 @@ class FilesDirectoryForContextTest extends WP_UnitTestCase {
 		$this->assertIsArray( $result );
 		$this->assertSame( "{$this->base}/standalone/job-3592/files/flyer.png", $result['path'] );
 		$this->assertFileExists( $result['path'] );
-		$this->assertSame( 'fake-image-bytes', file_get_contents( $result['path'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$this->assertSame( self::png_bytes(), file_get_contents( $result['path'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 
 		wp_delete_file( $result['path'] );
 	}

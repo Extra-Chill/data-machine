@@ -85,14 +85,19 @@ class DrainCommand extends BaseCommand {
 
 		self::requireWritableStorage();
 
+		$time_limit          = isset( $assoc_args['time-limit'] ) ? max( 0, (int) $assoc_args['time-limit'] ) : 0;
+		$stop_before_timeout = isset( $assoc_args['stop-before-timeout'] ) ? max( 0, (int) $assoc_args['stop-before-timeout'] ) : 0;
+
 		$stats = self::drain(
 			array(
-				'limit'               => isset( $assoc_args['limit'] ) ? (int) $assoc_args['limit'] : 0,
-				'batch_size'          => isset( $assoc_args['batch-size'] ) ? (int) $assoc_args['batch-size'] : 25,
-				'time_limit'          => isset( $assoc_args['time-limit'] ) ? (int) $assoc_args['time-limit'] : 0,
-				'stop_before_timeout' => isset( $assoc_args['stop-before-timeout'] ) ? (int) $assoc_args['stop-before-timeout'] : 0,
-				'job_ids'             => isset( $assoc_args['job-id'] ) ? (string) $assoc_args['job-id'] : '',
-				'lane'                => isset( $assoc_args['lane'] ) ? (string) $assoc_args['lane'] : '',
+				'limit'                  => isset( $assoc_args['limit'] ) ? (int) $assoc_args['limit'] : 0,
+				'batch_size'             => isset( $assoc_args['batch-size'] ) ? (int) $assoc_args['batch-size'] : 25,
+				'time_limit'             => $time_limit,
+				'stop_before_timeout'    => $stop_before_timeout,
+				// Do not start an action that cannot finish inside the time limit (#4301).
+				'action_budget_deadline' => self::actionBudgetDeadline( time(), $time_limit, $stop_before_timeout ),
+				'job_ids'                => isset( $assoc_args['job-id'] ) ? (string) $assoc_args['job-id'] : '',
+				'lane'                   => isset( $assoc_args['lane'] ) ? (string) $assoc_args['lane'] : '',
 			)
 		);
 
@@ -111,7 +116,7 @@ class DrainCommand extends BaseCommand {
 	 * so this drain runs concrete due action IDs from that same group instead of
 	 * a hand-maintained hook allow-list.
 	 *
-	 * @param array{limit?:int,batch_size?:int,time_limit?:int,stop_before_timeout?:int,hooks?:string[],job_ids?:string|int[],lane?:string,acquire_lock?:bool,lock_owner?:string} $options Drain options.
+	 * @param array{limit?:int,batch_size?:int,time_limit?:int,stop_before_timeout?:int,hooks?:string[],job_ids?:string|int[],lane?:string,acquire_lock?:bool,lock_owner?:string,action_budget_deadline?:int} $options Drain options.
 	 * @return array<string,int|string> Drain stats.
 	 */
 	public static function drain( array $options = array() ): array {
@@ -157,6 +162,26 @@ class DrainCommand extends BaseCommand {
 				WorkerLock::release( (string) ( $lock['lock_token'] ?? '' ), $lane );
 			}
 		}
+	}
+
+	/**
+	 * Unix time by which an action started by a bounded run must finish.
+	 *
+	 * Actions are only started while the time left before this deadline covers
+	 * their {@see \DataMachine\Core\ActionScheduler\ActionTimeBudget} need, so
+	 * a run stops claiming instead of being killed mid-action (#4301).
+	 *
+	 * @param int $started_at          Run start (Unix seconds).
+	 * @param int $time_limit          Run wall-clock limit in seconds; 0 = unbounded.
+	 * @param int $stop_before_timeout Safety margin before the limit in seconds.
+	 * @return int Deadline, or 0 when the run is unbounded.
+	 */
+	public static function actionBudgetDeadline( int $started_at, int $time_limit, int $stop_before_timeout ): int {
+		if ( $time_limit <= 0 ) {
+			return 0;
+		}
+
+		return $started_at + max( 0, $time_limit - max( 0, $stop_before_timeout ) );
 	}
 
 	/**

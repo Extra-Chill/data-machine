@@ -371,10 +371,6 @@ class CheckMissingVenueAddressesCommand {
 			return null;
 		}
 
-		// Be nice to Nominatim between successive lookups when a single
-		// --apply run touches many venues.
-		NominatimClient::sleepForRateLimit();
-
 		if ( empty( $data['address'] ) ) {
 			return null;
 		}
@@ -418,8 +414,6 @@ class CheckMissingVenueAddressesCommand {
 			);
 			return null;
 		}
-
-		NominatimClient::sleepForRateLimit();
 
 		if ( empty( $data[0] ) || empty( $data[0]['address'] ) ) {
 			return null;

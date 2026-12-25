@@ -22,6 +22,7 @@ Mutation risk means what the tool can change when called successfully:
 | `internal_link_audit` | pipeline | Low mutation | Audit internal links, backlinks, orphans, and broken URLs. | [Internal Link Audit](internal-link-audit.md) |
 | `local_search` | pipeline | Read-only | Search local WordPress posts/pages. | [Local Search](local-search.md) |
 | `web_fetch` | pipeline | Read-only | Fetch readable content from a URL. | [Web Fetch](web-fetch.md) |
+| `web_search` | pipeline | Read-only | Search the web through the site's configured provider (Exa by default). | [Web Search](web-search.md) |
 | `wordpress_post_reader` | pipeline | Read-only | Read a WordPress post by permalink URL. | [WordPress Post Reader](wordpress-post-reader.md) |
 
 ### Pipeline-Policy Tools
@@ -79,6 +80,7 @@ Class/method tool declarations are still explicit exceptions:
 - `agent_memory` and `agent_daily_memory` compose several file/memory abilities behind one action router and resolve agent/user scope before dispatch.
 - `internal_link_audit` composes several internal-link abilities behind one action router and strips internal response keys.
 - `web_fetch` has no registered WordPress ability yet; it remains a class/method tool until a first-class fetch ability exists.
+- `web_search` delegates to `datamachine/web-search` but stays a class/method tool alongside `web_fetch`, because the same class owns the provider configuration handlers (`datamachine/save-tool-config` with `tool_id` `web_search`).
 - Adjacent handler tools remain runtime-generated class/method declarations because their schemas depend on neighboring pipeline handler configuration.
 
 Legacy tool classes extend `BaseTool` and register themselves with `registerTool()`. Registration declares:

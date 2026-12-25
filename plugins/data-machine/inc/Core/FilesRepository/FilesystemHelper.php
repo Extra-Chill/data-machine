@@ -138,6 +138,42 @@ class FilesystemHelper {
 	}
 
 	/**
+	 * Write a file under the private root and leave it group-writable.
+	 *
+	 * The canonical writer for everything below
+	 * DirectoryManager::get_private_base_directory(). WP_Filesystem_Direct's
+	 * put_contents() chmods to FS_CHMOD_FILE, which production commonly defines
+	 * as `0664 & ~umask()`: under the web/cron umask 022 that yields 0644 and the
+	 * CLI agent user (a member of the web group) can no longer overwrite the
+	 * file. It also calls chmod() unsuppressed, which warns with EPERM when the
+	 * file belongs to another user. This helper writes natively and then applies
+	 * an explicit group-writable mode through make_group_writable(), which skips
+	 * non-owned files instead of warning.
+	 *
+	 * `dmprivate://` paths are written through the stream wrapper; permissions
+	 * do not apply there, so no mode handling happens.
+	 *
+	 * @since 0.231.2
+	 *
+	 * @param string $path    Absolute file path or `dmprivate://` URL.
+	 * @param string $content Full file content.
+	 * @return bool True when the full content was written.
+	 */
+	public static function put_private_contents( string $path, string $content ): bool {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents,WordPress.PHP.NoSilencedErrors.Discouraged -- Failure is reported via the return value; mode is applied explicitly below.
+		$written = @file_put_contents( $path, $content );
+		if ( strlen( $content ) !== $written ) {
+			return false;
+		}
+
+		if ( ! PrivateFilesStreamWrapper::owns( $path ) ) {
+			self::make_group_writable( $path, self::AGENT_FILE_PERMISSIONS );
+		}
+
+		return true;
+	}
+
+	/**
 	 * Put a file in the group that shares the directory holding it.
 	 *
 	 * 0664 only means "writable by both runtime users" when both are in the

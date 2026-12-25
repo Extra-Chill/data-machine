@@ -17,6 +17,7 @@ use DataMachine\Core\Agents\AgentIdentityResolver;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\FilesRepository\DirectoryManager;
+use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleAbilityService;
 use DataMachine\Engine\Bundle\AgentBundleArtifactRebase;
@@ -203,7 +204,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'renameAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canRenameAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -358,7 +359,7 @@ class AgentAbilities {
 							),
 							'config'     => array(
 								'type'        => 'object',
-								'description' => 'Agent configuration object.',
+								'description' => 'Agent configuration object. Set human_facing to false to keep the agent out of chat apps and public discovery; it defaults to true for agents an administrator creates.',
 							),
 							'site_scope' => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
@@ -444,8 +445,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'importAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage()
-						|| ( PermissionHelper::in_agent_context() && PermissionHelper::can_use_ability( 'datamachine/import-agent', 'datamachine-agent' ) ),
+					'permission_callback' => array( self::class, 'canImportAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -506,7 +506,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema(),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'inspectAgentBundle' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -526,7 +526,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema(),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'validateAgentBundle' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -575,7 +575,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema(),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'planAgentBundleUpgrade' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -595,7 +595,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema( true ),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'rebaseAgentBundleArtifacts' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -615,7 +615,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema( true ),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'applyAgentBundleUpgrade' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -629,7 +629,7 @@ class AgentAbilities {
 					'input_schema'        => self::bundleLifecycleInputSchema(),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'adoptAgentBundle' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -649,7 +649,7 @@ class AgentAbilities {
 					),
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'resolveAgentBundleUpgradeAction' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -663,7 +663,7 @@ class AgentAbilities {
 					'input_schema'        => self::runAgentBundleInputSchema(),
 					'output_schema'       => self::runAgentBundleOutputSchema(),
 					'execute_callback'    => array( self::class, 'runAgentBundle' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -714,7 +714,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'getAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canReadAgent' ),
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => array(
@@ -754,6 +754,10 @@ class AgentAbilities {
 								'type'        => 'object',
 								'description' => 'New agent configuration (replaces existing config).',
 							),
+							'human_facing' => array(
+								'type'        => 'boolean',
+								'description' => 'Whether chat apps list the agent. Its name and description become public; chatting still requires access.',
+							),
 						),
 					),
 					'output_schema'       => array(
@@ -765,7 +769,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'updateAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerTargetAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -809,7 +813,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'deleteAgent' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerTargetAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -843,7 +847,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'pruneAgents' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -886,7 +890,7 @@ class AgentAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'grantAgentAudienceAccess' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( self::class, 'canAdministerTargetAgent' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -1462,6 +1466,18 @@ class AgentAbilities {
 	public static function importAgent( array $input ): array|\WP_Error {
 		$has_inline_bundle = isset( $input['bundle'] ) && is_array( $input['bundle'] );
 		$source            = trim( (string) ( $input['source'] ?? '' ) );
+		$is_agent_admin    = PermissionHelper::can_administer_agents();
+
+		// Reading local paths, remote archives, and environment-held
+		// credentials is reserved for agent administrators. Everyone else
+		// imports an inline bundle.
+		if ( ! $is_agent_admin && ( ( ! $has_inline_bundle && '' !== $source ) || '' !== trim( (string) ( $input['token_env'] ?? '' ) ) || '' !== trim( (string) ( $input['token'] ?? '' ) ) ) ) {
+			return new \WP_Error(
+				'agent_import_source_forbidden',
+				'Importing from a bundle source requires agent administrator access. Pass an inline bundle instead.',
+				array( 'status' => 403 )
+			);
+		}
 		if ( ! $has_inline_bundle && '' === $source ) {
 			return new \WP_Error(
 				'invalid_agent_bundle_source',
@@ -1515,7 +1531,11 @@ class AgentAbilities {
 			);
 		}
 
-		$owner_id = self::resolve_import_owner_id( isset( $input['owner_id'] ) ? (int) $input['owner_id'] : 0 );
+		// Only agent administrators choose the owner; everyone else imports
+		// as themselves (which also scopes any USER.md template to them).
+		$owner_id = $is_agent_admin
+			? self::resolve_import_owner_id( isset( $input['owner_id'] ) ? (int) $input['owner_id'] : 0 )
+			: PermissionHelper::acting_user_id();
 		if ( $owner_id <= 0 ) {
 			if ( null !== $resolved ) {
 				BundleSource::cleanup( $resolved, $source );
@@ -1575,27 +1595,45 @@ class AgentAbilities {
 		$bundle          = $auth_resolution['bundle'];
 		$auth_warnings   = $auth_resolution['warnings'];
 
+		$existing_visible = $existing && ( $is_agent_admin || PermissionHelper::can_access_agent( (int) $existing['agent_id'] ) );
+
 		if ( $existing && 'skip' === $on_conflict ) {
-			return array(
+			$skipped = array(
 				'success'       => true,
 				'skipped'       => true,
-				'agent_id'      => (int) $existing['agent_id'],
 				'agent_slug'    => $slug,
 				'auth_warnings' => $auth_warnings,
 				'message'       => sprintf( 'Agent "%s" already exists; import skipped.', $slug ),
 			);
+			if ( $existing_visible ) {
+				$skipped = array( 'agent_id' => (int) $existing['agent_id'] ) + $skipped;
+			}
+			return $skipped;
 		}
 
 		if ( $existing && 'upgrade' !== $on_conflict ) {
+			$conflict_data = array(
+				'status'     => 409,
+				'agent_slug' => $slug,
+			);
+			if ( $existing_visible ) {
+				$conflict_data = array( 'agent_id' => (int) $existing['agent_id'] ) + $conflict_data;
+			}
 			return new \WP_Error(
 				'agent_slug_conflict',
 				sprintf( 'Agent slug "%s" already exists. Use on_conflict=skip to no-op, on_conflict=upgrade to reconcile bundle artifacts, or import with a new slug.', $slug ),
-				array(
-					'status'     => 409,
-					'agent_id'   => (int) $existing['agent_id'],
-					'agent_slug' => $slug,
-				)
+				$conflict_data
 			);
+		}
+
+		// Upgrading writes into existing agents (the coordinator and any
+		// subagents named by the bundle). Non-administrators may only write
+		// into agents they own or hold an admin grant for.
+		if ( ! $is_agent_admin ) {
+			$target_error = self::import_target_access_error( $bundle, $slug, $existing ? $existing : null );
+			if ( null !== $target_error ) {
+				return $target_error;
+			}
 		}
 
 		$result = $bundler->import(
@@ -1651,7 +1689,15 @@ class AgentAbilities {
 	 */
 	public static function listAgentBundles( array $input = array() ): array {
 		unset( $input );
-		return self::bundleLifecycleService()->list_installed();
+		$response            = self::bundleLifecycleService()->list_installed();
+		$response['bundles'] = array_values(
+			array_filter(
+				$response['bundles'],
+				static fn( array $bundle ): bool => PermissionHelper::can_access_agent( (int) $bundle['agent_id'] )
+			)
+		);
+
+		return $response;
 	}
 
 	/** @return array<string,mixed> */
@@ -1666,7 +1712,16 @@ class AgentAbilities {
 	 * @return array<string,mixed>
 	 */
 	public static function getAgentBundleStatus( array $input ): array {
-		return self::bundleLifecycleService()->status( (string) ( $input['slug'] ?? '' ) );
+		$status   = self::bundleLifecycleService()->status( (string) ( $input['slug'] ?? '' ) );
+		$agent_id = (int) ( $status['agent_id'] ?? 0 );
+		if ( $agent_id > 0 && ! PermissionHelper::can_access_agent( $agent_id, 'admin' ) ) {
+			return array(
+				'success' => false,
+				'error'   => 'Installed bundle not found.',
+			);
+		}
+
+		return $status;
 	}
 
 	/**
@@ -2105,6 +2160,147 @@ class AgentAbilities {
 		return null;
 	}
 
+	/**
+	 * Permission callback for abilities that span agents or load bundle sources.
+	 *
+	 * An acting agent stays bounded by its owner and token, including inside
+	 * WP-CLI and scheduled runs, where the runtime itself is trusted.
+	 *
+	 * @return bool
+	 */
+	public static function canAdministerAgents(): bool {
+		if ( ! PermissionHelper::can( 'manage_agents' ) || ! PermissionHelper::can_administer_agents() ) {
+			return false;
+		}
+
+		return ! PermissionHelper::in_agent_context() || user_can( PermissionHelper::acting_user_id(), 'manage_options' );
+	}
+
+	/**
+	 * Permission callback for abilities that change one existing agent.
+	 *
+	 * Requires a management capability plus administrative access to the agent
+	 * the input resolves to. Unresolvable input passes so the executor can
+	 * report it as not found.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function canAdministerTargetAgent( $input = null ): bool {
+		if ( ! PermissionHelper::can_manage() ) {
+			return false;
+		}
+
+		$agent_id = self::resolve_agent_input_id( is_array( $input ) ? $input : array() );
+		return is_wp_error( $agent_id ) || PermissionHelper::can_access_agent( $agent_id, 'admin' );
+	}
+
+	/**
+	 * Permission callback for datamachine/get-agent.
+	 *
+	 * `me` lookups resolve to the caller's own agent; any other lookup returns
+	 * the agent's configuration and grants, so it needs administrative access.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function canReadAgent( $input = null ): bool {
+		$input = is_array( $input ) ? $input : array();
+		return self::is_me_lookup( $input ) ? PermissionHelper::can_manage() : self::canAdministerTargetAgent( $input );
+	}
+
+	/**
+	 * Permission callback for datamachine/rename-agent.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public static function canRenameAgent( $input = null ): bool {
+		if ( ! PermissionHelper::can_manage() ) {
+			return false;
+		}
+
+		$old_slug = is_array( $input ) ? sanitize_title( (string) ( $input['old_slug'] ?? '' ) ) : '';
+		$agent    = '' !== $old_slug ? ( new Agents() )->get_by_slug( $old_slug ) : null;
+		return ! $agent || PermissionHelper::can_access_agent( (int) $agent['agent_id'], 'admin' );
+	}
+
+	/** Whether get-agent input asks for the acting principal's own agent. */
+	private static function is_me_lookup( array $input ): bool {
+		return ! empty( $input['me'] )
+			&& empty( $input['agent'] )
+			&& empty( $input['agent_slug'] )
+			&& empty( $input['agent_id'] );
+	}
+
+	/**
+	 * Permission callback for datamachine/import-agent.
+	 *
+	 * Management callers pass. A bearer-token agent context also passes when
+	 * the token names the ability explicitly and the token owner can manage
+	 * agents. Token scope deny-lists apply to both paths.
+	 *
+	 * @return bool
+	 */
+	public static function canImportAgent(): bool {
+		if ( ! PermissionHelper::can_use_ability( 'datamachine/import-agent', 'datamachine-agent' ) ) {
+			return false;
+		}
+
+		if ( PermissionHelper::can_manage() ) {
+			return true;
+		}
+
+		return PermissionHelper::in_agent_context()
+			&& PermissionHelper::token_explicitly_allows_ability( 'datamachine/import-agent' )
+			&& PermissionHelper::agent_owner_can( 'manage_agents' );
+	}
+
+	/**
+	 * Refuse imports that would write into agents the caller cannot administer.
+	 *
+	 * @param array      $bundle   Import bundle.
+	 * @param string     $slug     Target coordinator slug.
+	 * @param array|null $existing Existing coordinator row, when any.
+	 * @return \WP_Error|null
+	 */
+	private static function import_target_access_error( array $bundle, string $slug, ?array $existing ): ?\WP_Error {
+		$targets = array();
+		if ( $existing ) {
+			$targets[ $slug ] = $existing;
+		}
+
+		$children = is_array( $bundle['subagents'] ?? null ) ? $bundle['subagents'] : array();
+		if ( array() !== $children ) {
+			$agents_repo = new Agents();
+			foreach ( $children as $child ) {
+				$child_slug = is_array( $child ) && is_string( $child['slug'] ?? null ) ? trim( $child['slug'] ) : '';
+				if ( '' === $child_slug || isset( $targets[ $child_slug ] ) ) {
+					continue;
+				}
+				$child_row = $agents_repo->get_by_slug( $child_slug );
+				if ( $child_row ) {
+					$targets[ $child_slug ] = $child_row;
+				}
+			}
+		}
+
+		foreach ( $targets as $target_slug => $target ) {
+			if ( ! PermissionHelper::can_access_agent( (int) $target['agent_id'], 'admin' ) ) {
+				return new \WP_Error(
+					'agent_slug_conflict',
+					sprintf( 'Agent slug "%s" already exists and cannot be updated by this import.', $target_slug ),
+					array(
+						'status'     => 409,
+						'agent_slug' => (string) $target_slug,
+					)
+				);
+			}
+		}
+
+		return null;
+	}
+
 	private static function resolve_import_owner_id( int $explicit_owner_id ): int {
 		if ( $explicit_owner_id > 0 ) {
 			return $explicit_owner_id;
@@ -2201,7 +2397,7 @@ class AgentAbilities {
 		$slug     = sanitize_title( $input['agent_slug'] ?? '' );
 		$name     = sanitize_text_field( $input['agent_name'] ?? '' );
 		$owner_id = (int) ( $input['owner_id'] ?? 0 );
-		$config   = $input['config'] ?? array();
+		$config   = is_array( $input['config'] ?? null ) ? $input['config'] : array();
 
 		// Default the owner to the acting user when unspecified — the
 		// datamachine/v1 wrapper route used to inject this default.
@@ -2233,11 +2429,19 @@ class AgentAbilities {
 		}
 
 		// Self-service creation: non-admins can only create agents for themselves.
-		$is_admin = PermissionHelper::can_manage();
+		$is_admin = self::canAdministerAgents();
 
 		if ( ! $is_admin ) {
 			// Force owner to the acting user — non-admins cannot create agents for others.
 			$owner_id = PermissionHelper::acting_user_id();
+
+			// Self-service agents keep only descriptive config. Redirect
+			// allow-lists, token scope defaults, and tool/directive/memory
+			// policies stay with administrators.
+			$config = self::self_service_agent_config( $config );
+
+			// Self-service agents are scoped to the site they were created on.
+			$site_scope = ( function_exists( 'is_multisite' ) && is_multisite() ) ? (int) get_current_blog_id() : false;
 
 			if ( $owner_id <= 0 ) {
 				return new \WP_Error( 'agent_owner_unresolved', 'Could not determine acting user for self-service agent creation.', array( 'status' => 403 ) );
@@ -2263,6 +2467,12 @@ class AgentAbilities {
 			}
 		}
 
+		// Being human-facing publishes an agent's name and description, so only
+		// administrators' agents are by default.
+		if ( $is_admin ) {
+			$config['human_facing'] = (bool) ( $config['human_facing'] ?? true );
+		}
+
 		if ( $owner_id <= 0 ) {
 			return new \WP_Error( 'invalid_agent_owner', 'Owner user ID is required (--owner=<user_id>).', array( 'status' => 400 ) );
 		}
@@ -2284,17 +2494,30 @@ class AgentAbilities {
 		// Check for conflict.
 		$existing = $agents_repo->get_by_slug( $slug );
 		if ( $existing ) {
+			// Only reveal the existing agent's ID to callers who can see it.
+			if ( $is_admin || PermissionHelper::can_access_agent( (int) $existing['agent_id'] ) ) {
+				return new \WP_Error(
+					'agent_slug_conflict',
+					sprintf( 'Agent with slug "%s" already exists (ID: %d).', $slug, $existing['agent_id'] ),
+					array(
+						'status'     => 409,
+						'agent_slug' => $slug,
+						'agent_id'   => (int) $existing['agent_id'],
+					)
+				);
+			}
+
 			return new \WP_Error(
 				'agent_slug_conflict',
-				sprintf( 'Agent with slug "%s" already exists (ID: %d).', $slug, $existing['agent_id'] ),
+				sprintf( 'Agent slug "%s" is not available. Choose a different slug.', $slug ),
 				array(
 					'status'     => 409,
 					'agent_slug' => $slug,
-					'agent_id'   => (int) $existing['agent_id'],
 				)
 			);
 		}
 
+		$agents_repo->keep_only_agent_active( $owner_id );
 		$agent_id = $agents_repo->create_if_missing( $slug, $name, $owner_id, $config, $site_scope );
 
 		if ( ! $agent_id ) {
@@ -2353,6 +2576,33 @@ class AgentAbilities {
 	}
 
 	/**
+	 * Reduce agent config to the keys self-service creators may set.
+	 *
+	 * @param array $config Requested agent config.
+	 * @return array
+	 */
+	private static function self_service_agent_config( array $config ): array {
+		$allowed_keys = array( 'description', 'mode_models' );
+
+		/**
+		 * Filter the agent config keys non-administrators may set on create.
+		 *
+		 * Privileged keys (allowed_redirect_uris, default_scope, tool_policy,
+		 * directive_policy, memory_policy, bundle/subagent metadata) are not
+		 * accepted from self-service creators by default.
+		 *
+		 * @param string[] $allowed_keys Allowed top-level config keys.
+		 */
+		$filtered_keys = apply_filters( 'datamachine_self_service_agent_config_keys', $allowed_keys );
+		$allowed_keys  = array_diff(
+			array_map( 'strval', (array) $filtered_keys ),
+			array( 'allowed_redirect_uris', 'default_scope' )
+		);
+
+		return array_intersect_key( $config, array_flip( $allowed_keys ) );
+	}
+
+	/**
 	 * Resolve public agent ability input to the internal agent ID.
 	 *
 	 * Accepts the slug-first `agent`/`agent_slug` inputs and keeps `agent_id`
@@ -2401,10 +2651,7 @@ class AgentAbilities {
 	 * @return array Agent data or error.
 	 */
 	public static function getAgent( array $input ): array|\WP_Error {
-		$me_mode = ! empty( $input['me'] )
-			&& empty( $input['agent'] )
-			&& empty( $input['agent_slug'] )
-			&& empty( $input['agent_id'] );
+		$me_mode = self::is_me_lookup( $input );
 
 		if ( $me_mode ) {
 			$agent_id = self::resolve_acting_agent_id();
@@ -2442,12 +2689,20 @@ class AgentAbilities {
 		$directory_manager = new DirectoryManager();
 		$agent_dir         = $directory_manager->get_agent_identity_directory( $agent['agent_slug'] );
 
+		// The registered agent also reflects choices made outside Data Machine.
+		// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
+		$registered   = wp_has_agent( $agent['agent_slug'] ) ? wp_get_agent( $agent['agent_slug'] ) : null;
+		$human_facing = $registered instanceof \WP_Agent
+			? $registered->is_human_facing()
+			: true === ( $agent['agent_config']['human_facing'] ?? false );
+
 		$result = array(
 			'success' => true,
 			'agent'   => array(
 				'agent_id'         => (int) $agent['agent_id'],
 				'agent_slug'       => (string) $agent['agent_slug'],
 				'agent_name'       => (string) $agent['agent_name'],
+				'human_facing'     => $human_facing,
 				'owner_id'         => (int) $agent['owner_id'],
 				'agent_config'     => is_array( $agent['agent_config'] ?? null )
 					? $agent['agent_config']
@@ -2606,10 +2861,15 @@ class AgentAbilities {
 			$update['agent_config'] = is_array( $input['agent_config'] ) ? $input['agent_config'] : array();
 		}
 
+		if ( isset( $input['human_facing'] ) ) {
+			$config                 = $update['agent_config'] ?? $agent['agent_config'] ?? array();
+			$update['agent_config'] = array_merge( is_array( $config ) ? $config : array(), array( 'human_facing' => (bool) $input['human_facing'] ) );
+		}
+
 		if ( empty( $update ) ) {
 			return new \WP_Error(
 				'invalid_agent_update',
-				'No fields to update. Provide agent_name or agent_config.',
+				'No fields to update. Provide agent_name, agent_config or human_facing.',
 				array(
 					'status'   => 400,
 					'agent_id' => $agent_id,
@@ -2711,7 +2971,10 @@ class AgentAbilities {
 				continue;
 			}
 
-			$wp_filesystem->put_contents( $filepath, $updated_content, FS_CHMOD_FILE );
+			if ( ! FilesystemHelper::put_private_contents( $filepath, $updated_content ) ) {
+				$files_skipped[] = $filename;
+				continue;
+			}
 			$files_updated[] = $filename;
 		}
 
@@ -3141,9 +3404,7 @@ class AgentAbilities {
 		$wpdb->delete( $access_table, array( 'agent_id' => $agent_id ) );
 
 		// Delete agent record.
-		$agents_table = $wpdb->base_prefix . 'datamachine_agents';
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$deleted = $wpdb->delete( $agents_table, array( 'agent_id' => $agent_id ) );
+		$deleted = $agents_repo->delete_agent( $agent_id );
 		\DataMachine\Engine\Agents\AgentMaterializer::invalidate();
 
 		if ( false === $deleted ) {
@@ -3164,18 +3425,17 @@ class AgentAbilities {
 			$directory_manager = new DirectoryManager();
 			$agent_dir         = $directory_manager->get_agent_identity_directory( $slug );
 			if ( is_dir( $agent_dir ) ) {
-				// Recursive delete.
+				// Recursive delete. getRealPath() is false on dmprivate:// paths, so delete by getPathname().
 				$iterator = new \RecursiveDirectoryIterator( $agent_dir, \RecursiveDirectoryIterator::SKIP_DOTS );
 				$files    = new \RecursiveIteratorIterator( $iterator, \RecursiveIteratorIterator::CHILD_FIRST );
 				foreach ( $files as $file ) {
 					if ( $file->isDir() ) {
-						rmdir( $file->getRealPath() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- DirectoryManager owns agent filesystem paths.
+						rmdir( $file->getPathname() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- DirectoryManager owns agent filesystem paths.
 					} else {
-						wp_delete_file( $file->getRealPath() );
+						wp_delete_file( $file->getPathname() );
 					}
 				}
-				rmdir( $agent_dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- DirectoryManager owns agent filesystem paths.
-				$files_deleted = true;
+				$files_deleted = rmdir( $agent_dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- DirectoryManager owns agent filesystem paths.
 			}
 		}
 

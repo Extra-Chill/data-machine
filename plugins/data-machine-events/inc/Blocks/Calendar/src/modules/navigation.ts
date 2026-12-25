@@ -47,7 +47,11 @@ const STRIP_ON_TODAY_RECOVERY = [
 // Recovery resets only temporal navigation. Search, taxonomy, geo, archive
 // context, and opaque scope constraints continue narrowing the result set.
 
-export type CalendarNavigationAction = 'past' | 'upcoming' | 'today';
+// Widening applies the fallback window as the real scope, so the temporal
+// params that would intersect with it are dropped as well.
+const STRIP_ON_WIDEN = STRIP_ON_TODAY_RECOVERY;
+
+export type CalendarNavigationAction = 'past' | 'upcoming' | 'today' | 'widen';
 
 export function initNavigation(
 	calendar: HTMLElement,
@@ -71,6 +75,18 @@ export function initNavigation(
 			}
 			event.preventDefault();
 			onNavigate( buildTodayRecoveryParams( calendar ), 'today' );
+			return;
+		}
+
+		const widenButton = target.closest< HTMLButtonElement >(
+			'.data-machine-events-fallback-widen[data-scope]'
+		);
+		if ( widenButton ) {
+			event.preventDefault();
+			onNavigate(
+				buildWidenParams( calendar, widenButton.dataset.scope || '' ),
+				'widen'
+			);
 			return;
 		}
 
@@ -119,6 +135,29 @@ export function syncTodayRecovery(
 	if ( button ) {
 		button.hidden = ! hasTodayRecoveryState( calendar, params );
 	}
+}
+
+/**
+ * Apply an empty-state fallback window as the active scope (#4307).
+ *
+ * The calendar's default scope follows the widened window so later control
+ * changes keep it even when no preset chip represents that window.
+ * Search, taxonomy, geo, archive, and scope-token constraints are kept.
+ *
+ * @param calendar
+ * @param scope
+ */
+export function buildWidenParams(
+	calendar: HTMLElement,
+	scope: string
+): URLSearchParams {
+	const params = new URLSearchParams( window.location.search );
+	STRIP_ON_WIDEN.forEach( ( key ) => params.delete( key ) );
+	if ( scope ) {
+		params.set( 'scope', scope );
+		calendar.dataset.scope = scope;
+	}
+	return params;
 }
 
 function buildTodayRecoveryParams( calendar: HTMLElement ): URLSearchParams {

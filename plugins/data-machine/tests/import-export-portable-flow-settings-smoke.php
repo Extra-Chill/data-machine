@@ -79,6 +79,7 @@ if ( ! function_exists( 'datamachine_validate_interval' ) ) {
 
 require_once __DIR__ . '/../inc/Core/Steps/FlowStepConfig.php';
 require_once __DIR__ . '/../inc/Core/Steps/FlowStepConfigFactory.php';
+require_once __DIR__ . '/../inc/Core/Steps/AI/HandlerCallLimit.php';
 require_once __DIR__ . '/../inc/Engine/PortableFlowStepFields.php';
 require_once __DIR__ . '/../inc/Engine/Bundle/AuthRefHandlerConfig.php';
 require_once __DIR__ . '/../inc/Engine/Scheduling/FlowRoutines.php';

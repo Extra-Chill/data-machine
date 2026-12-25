@@ -27,8 +27,8 @@ Message operations take `auth_ref`, a non-secret mailbox handle such as `email_i
 
 | Ability slug | Purpose |
 | --- | --- |
-| `datamachine/send-email` | Send an email (`to`, `subject`, `body`, optional `cc`, `bcc`, `from_name`, `from_email`, `reply_to`, `content_type`, `attachments`, `on_behalf_of`). Subject supports `{month}`, `{year}`, `{site_name}`, and `{date}` placeholders. |
-| `datamachine/send-email-queued` | Queue an email for delivery via Action Scheduler (`send_at`, `priority`). |
+| `datamachine/send-email` | Send an email (`to`, `subject`, `body` or `template`, optional `context`, `cc`, `bcc`, `from_name`, `from_email`, `reply_to`, `content_type`, `attachments`, `on_behalf_of`). Subject supports `{month}`, `{year}`, `{site_name}`, and `{date}` placeholders. |
+| `datamachine/send-email-queued` | Queue an email for delivery via Action Scheduler (`send_at`, `priority`, optional `correlation`). See [Queued email result](#queued-email-result). |
 | `datamachine/fetch-email` | Fetch messages (`folder`, `search_criteria`, `max_messages`, `offset`, `headers_only`, `mark_as_read`, `download_attachments`) or read one by `uid`. |
 | `datamachine/email-reply` | Reply with threading headers (`in_reply_to`, optional `references`). |
 | `datamachine/email-delete` | Delete one message by `uid`. |
@@ -44,6 +44,34 @@ Message operations take `auth_ref`, a non-secret mailbox handle such as `email_i
 | `datamachine/email-mailbox-connect` | Connect or update one inbox (`name`, `credentials`) owned by the current principal. |
 | `datamachine/email-mailbox-grant` | Delegate explicit `operations` on an owned inbox to `agent_id`. |
 | `datamachine/email-forward` | Forward an original message by `uid` from `auth_ref` to `to`, with optional `folder` and introductory `body`. Includes every attachment and an `original.eml` copy. |
+
+## Sending as the site
+
+Both send abilities accept an authorized mailbox `auth_ref`. To omit it, callers must be managers, run in trusted system context, or hold `datamachine_send_site_email` in addition to the usual tool permission. No role receives the new capability by default. Integrators can grant it through a role or `user_has_cap`; scoped agent tokens must also allow `datamachine_send_site_email` when the caller relies on it. Queued sends recheck the issuer's access at delivery time.
+
+Non-managers using this capability cannot override `from_email` or `from_name`. They can set a valid `reply_to`. Managers and system calls retain From overrides when sending without a mailbox ref.
+
+The site sender defaults to the site name and `wordpress@` plus the WordPress network home host (without `www.`), with the address passed through `wp_mail_from`. Use `datamachine_email_site_sender` to filter the `['name' => ..., 'email' => ...]` defaults. The `admin_email` option is no longer a From fallback; the `{admin_email}` message placeholder still works.
+
+## Email body formatting and templates
+
+Both send abilities default to `text/html`. A supplied body without HTML tags is passed through `wpautop()` for HTML delivery: blank lines separate paragraphs and single newlines become line breaks. Existing HTML and `text/plain` bodies are not auto-formatted. A body containing a document root (`<!doctype` or `<html`, case-insensitive) skips both `wpautop()` and the default wrapper. Subject and body placeholders are still resolved after template rendering.
+
+To set a site default, register a callable under an ID in `datamachine_email_templates`, then return that ID from `datamachine_email_default_template`. The default filter is called with `''` (no default) and an input context array containing `has_auth_ref` (bool), `content_type` (the effective content type), and `is_system` (bool, false for eligible sends). Non-string returns are treated as no default.
+
+The filter runs only for user or agent sends with no explicit `template`, no `auth_ref`, an effective type of `text/html`, and a non-blank `body` without a document root. Direct sends in system context and system-issued queued sends skip the filter: trusted server code can select a template explicitly. For eligible queued sends, the worker resolves the default at delivery time based on the verified issuer, not the worker's ambient context.
+
+The default renderer receives the caller's `context` array, with these keys filled only if absent:
+
+| Key | Value |
+| --- | --- |
+| `body_html` | The formatted body, before placeholder replacement. |
+| `subject` | The raw subject, before placeholder replacement. |
+| `subject_html` | The raw subject escaped with `esc_html()`. |
+
+An unknown default ID logs a warning and sends the formatted body without a wrapper. An explicit registered ID takes precedence and its renderer receives only the caller's `context`. An unknown explicit ID still fails the send.
+
+Pass `"template": "none"` to either send ability, or `--template=none` to `wp datamachine email send` or `send-queued`, to skip the default template. The opt-out still requires a body and does not disable auto-formatting for HTML delivery.
 
 ## Approval before sending
 
@@ -120,3 +148,16 @@ curl -X POST https://example.com/wp-json/wp-abilities/v1/abilities/datamachine/f
   -u username:application_password \
   -d '{"input":{"search_criteria":"UNSEEN","headers_only":true,"max_messages":20}}'
 ```
+
+## Queued email result
+
+`datamachine/send-email-queued` accepts an optional `correlation` object of non-secret scalar key/value pairs (string, integer or boolean; at most 20 keys, keys matching `[A-Za-z0-9_.:-]` up to 64 characters, string values up to 255 bytes). Other entries are dropped. The correlation rides inside the encrypted queued payload. It is stripped before `datamachine/send-email` runs and is never logged.
+
+When the correlation is non-empty, the worker fires one action after the terminal outcome:
+
+```php
+do_action( 'datamachine_queued_email_result', 'sent', $correlation, array( 'attempt' => 1, 'action_id' => 123 ) );
+do_action( 'datamachine_queued_email_result', 'failed', $correlation, array( 'attempt' => 3, 'action_id' => 456, 'error' => 'email_send_failed' ) );
+```
+
+`failed` fires after the last attempt (3 in total), or on a terminal failure: `email_queue_authorization_denied`, `email_queue_send_ability_missing`, `email_queue_retry_encryption_failed` or `email_queue_retry_scheduling_failed`. `error` holds a non-secret error code. Intermediate retries fire nothing. `action_id` is the Action Scheduler action that reached the outcome, or `0` if the worker ran outside Action Scheduler.

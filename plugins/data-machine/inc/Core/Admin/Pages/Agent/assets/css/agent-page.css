@@ -608,6 +608,10 @@
 	max-width: 800px;
 }
 
+.datamachine-agent-edit-view .components-toggle-control {
+	margin-top: 16px;
+}
+
 .datamachine-agent-edit-header {
 	display: flex;
 	align-items: center;

@@ -1,0 +1,108 @@
+{
+ "data": [
+  {
+   "id": "6b1adc432c81f4000188fc3b",
+   "type": "event",
+   "status": "on-sale",
+   "name": "New Year's Eve: Time Travel",
+   "date": "2027-01-01T02:00:00Z",
+   "date_end": "2027-01-01T09:00:00Z",
+   "timezone": "America/New_York",
+   "venue": "Saint Vitus",
+   "location": {
+    "state": "New York",
+    "zip": "11237",
+    "country": "United States",
+    "city": "New York City",
+    "region": "Kings County",
+    "lat": 40.707161,
+    "lng": -73.922002,
+    "street": "428 Troutman Street",
+    "place": "America/New_York",
+    "accuracy": 0
+   },
+   "url": "https://link.dice.fm/L15f6f969f3e",
+   "external_url": null,
+   "currency": "USD",
+   "price": null,
+   "ticket_types": [
+    {
+     "id": 1492883,
+     "name": "General Admission",
+     "price": {
+      "total": 3940,
+      "fees": 940,
+      "face_value": 3000
+     },
+     "sold_out": false
+    }
+   ],
+   "promoters": [
+    {
+     "id": 153420,
+     "name": "SV Cathedral LLC"
+    }
+   ],
+   "flags": [
+    "qr-code",
+    "cooling-off-period",
+    "going_ahead"
+   ],
+   "description": "Trimmed fixture description."
+  },
+  {
+   "id": "6b04753119da4700013c04b9",
+   "type": "event",
+   "status": "on-sale",
+   "name": "Piss",
+   "date": "2027-04-21T22:00:00Z",
+   "date_end": "2027-04-22T02:00:00Z",
+   "timezone": "America/New_York",
+   "venue": "Knockdown Center",
+   "location": {
+    "state": "New York",
+    "zip": "11378",
+    "country": "United States",
+    "city": "New York",
+    "region": "Queens County",
+    "lat": 40.71496339999999,
+    "lng": -73.9134793,
+    "street": "52-19 Flushing Avenue",
+    "place": "America/New_York",
+    "accuracy": 0
+   },
+   "url": "https://link.dice.fm/J61dbbe1cd1b",
+   "external_url": null,
+   "currency": "USD",
+   "price": null,
+   "ticket_types": [
+    {
+     "id": 1473901,
+     "name": "General Admission",
+     "price": {
+      "total": 3152,
+      "fees": 1152,
+      "face_value": 2000
+     },
+     "sold_out": true
+    }
+   ],
+   "promoters": [
+    {
+     "id": 153420,
+     "name": "SV Cathedral LLC"
+    }
+   ],
+   "flags": [
+    "qr-code",
+    "cooling-off-period",
+    "going_ahead"
+   ],
+   "description": "Trimmed fixture description."
+  }
+ ],
+ "links": {
+  "self": "https://events-api.dice.fm/api/v2/events",
+  "next": null
+ }
+}

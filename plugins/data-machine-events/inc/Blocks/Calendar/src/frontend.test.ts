@@ -66,6 +66,7 @@ jest.mock( './modules/month-grid-response-renderer', () => ( {
 import { renderMonthGridResponse } from './modules/month-grid-response-renderer';
 import { initCalendarInstance } from './frontend';
 import { initCarousel } from './modules/carousel';
+import { buildWidenParams } from './modules/navigation';
 
 import type { FlatpickrInstance } from './types';
 import type { CalendarQueryChangedDetail } from './modules/query-changed';
@@ -83,7 +84,7 @@ let mockResetCallback: ( params: URLSearchParams ) => void;
 let mockDateChangeCallback: () => void;
 let mockNavigationCallback: (
 	params: URLSearchParams,
-	action: 'past' | 'upcoming' | 'today'
+	action: 'past' | 'upcoming' | 'today' | 'widen'
 ) => void;
 const mockPicker: FlatpickrInstance = {
 	selectedDates: [ new Date( 2026, 7, 10 ), new Date( 2026, 7, 12 ) ],
@@ -215,7 +216,35 @@ describe( 'calendar frontend month-grid integration', () => {
 
 		expect( mockFetch ).not.toHaveBeenCalled();
 		expect( queryDetails() ).toEqual( [
-			{ trigger: 'initial', ...snapshot },
+			{
+				trigger: 'initial',
+				...snapshot,
+				fallback_shown: false,
+				fallback_count: 0,
+			},
+		] );
+	} );
+
+	it( 'reports server-rendered fallback fields with a zero result_count', () => {
+		const calendar = document.querySelector< HTMLElement >(
+			'.data-machine-events-calendar'
+		)!;
+		calendar.dataset.initialQuery = JSON.stringify( {
+			query: { scope: 'tonight' },
+			archive: null,
+			result_count: 0,
+			fallback_shown: true,
+			fallback_count: 4,
+		} );
+		initCalendarInstance( calendar );
+
+		expect( queryDetails() ).toEqual( [
+			expect.objectContaining( {
+				trigger: 'initial',
+				result_count: 0,
+				fallback_shown: true,
+				fallback_count: 4,
+			} ),
 		] );
 	} );
 
@@ -308,6 +337,8 @@ describe( 'calendar frontend month-grid integration', () => {
 				},
 				archive: { taxonomy: 'location', term_id: 12 },
 				result_count: 7,
+				fallback_shown: false,
+				fallback_count: 0,
 			},
 		] );
 		expect(
@@ -495,6 +526,8 @@ describe( 'calendar frontend month-grid integration', () => {
 				trigger: 'geo',
 				archive: { taxonomy: 'location', term_id: 12 },
 				result_count: 0,
+				fallback_shown: false,
+				fallback_count: 0,
 			} ),
 		] );
 		expect(
@@ -507,5 +540,137 @@ describe( 'calendar frontend month-grid integration', () => {
 		expect( new URL( past.href ).pathname ).toBe( '/events/' );
 		expect( new URL( past.href ).search ).toBe( '?scope=tonight&past=1' );
 		expect( mockRenderMonthGridResponse ).not.toHaveBeenCalled();
+	} );
+	it( 'keeps result_count at 0 when a scope fallback renders', async () => {
+		document.body.innerHTML = calendarMarkup( false, 'date-groups' );
+		mockFetch.mockResolvedValueOnce( {
+			ok: true,
+			json: async () => ( {
+				success: true,
+				events: [],
+				grouping: { ordered_dates: [], by_date: {}, gaps: {} },
+				pagination: { current_page: 1, total_pages: 1, total_items: 0 },
+				counter: { showing_count: 0, total_count: 0 },
+				navigation: {},
+				empty_fallback: {
+					shown: true,
+					count: 3,
+					html: '',
+					ladder: {
+						requested_scope: 'tonight',
+						scope: 'this-weekend',
+						header: "Nothing tonight. Here's this weekend (3 events).",
+						action_label: 'Show this weekend',
+						events: [],
+						grouping: { ordered_dates: [], by_date: {}, gaps: {} },
+					},
+				},
+			} ),
+		} as Response );
+		const calendar = document.querySelector< HTMLElement >(
+			'.data-machine-events-calendar'
+		)!;
+		initCalendarInstance( calendar );
+		mockScopeCallback();
+		await flush();
+
+		expect( queryDetails() ).toEqual( [
+			expect.objectContaining( {
+				trigger: 'scope',
+				result_count: 0,
+				fallback_shown: true,
+				fallback_count: 3,
+			} ),
+		] );
+		expect(
+			calendar.querySelector( '.data-machine-events-fallback-header' )
+				?.textContent
+		).toBe( "Nothing tonight. Here's this weekend (3 events)." );
+	} );
+
+	it( 'reports consumer filter fallbacks with their count', async () => {
+		document.body.innerHTML = calendarMarkup( false, 'date-groups' );
+		mockFetch.mockResolvedValueOnce( {
+			ok: true,
+			json: async () => ( {
+				success: true,
+				events: [],
+				grouping: { ordered_dates: [], by_date: {}, gaps: {} },
+				pagination: { current_page: 1, total_pages: 1, total_items: 0 },
+				counter: { showing_count: 0, total_count: 0 },
+				navigation: {},
+				empty_fallback: {
+					shown: true,
+					count: 2,
+					html: '<p class="consumer-fallback">Try these</p>',
+					ladder: null,
+				},
+			} ),
+		} as Response );
+		const calendar = document.querySelector< HTMLElement >(
+			'.data-machine-events-calendar'
+		)!;
+		initCalendarInstance( calendar );
+		mockApplyCallback();
+		await flush();
+
+		expect( queryDetails() ).toEqual( [
+			expect.objectContaining( {
+				trigger: 'taxonomy_filter',
+				result_count: 0,
+				fallback_shown: true,
+				fallback_count: 2,
+			} ),
+		] );
+		expect(
+			calendar.querySelector(
+				'.data-machine-events-no-events .consumer-fallback'
+			)?.textContent
+		).toBe( 'Try these' );
+	} );
+
+	it( 'applies the widen action as the real active scope', async () => {
+		window.history.replaceState(
+			{},
+			'',
+			'/events/?scope=tonight&paged=2&event_search=jam&tax_filter%5Bvenue%5D%5B%5D=42'
+		);
+		document.body.innerHTML = calendarMarkup( false, 'date-groups' );
+		mockFetch.mockResolvedValueOnce( {
+			ok: true,
+			json: async () => ( {
+				success: true,
+				events: [],
+				grouping: { ordered_dates: [], by_date: {}, gaps: {} },
+				pagination: { current_page: 1, total_pages: 1, total_items: 3 },
+				counter: { showing_count: 3, total_count: 3 },
+				navigation: {},
+			} ),
+		} as Response );
+		const calendar = document.querySelector< HTMLElement >(
+			'.data-machine-events-calendar'
+		)!;
+		initCalendarInstance( calendar );
+
+		mockNavigationCallback(
+			buildWidenParams( calendar, 'this-weekend' ),
+			'widen'
+		);
+		await flush();
+
+		const request = requestedParams( 0 );
+		expect( request.get( 'scope' ) ).toBe( 'this-weekend' );
+		expect( request.get( 'event_search' ) ).toBe( 'jam' );
+		expect( request.getAll( 'tax_filter[venue][]' ) ).toEqual( [ '42' ] );
+		expect( request.get( 'scope_token' ) ).toBe( 'opaque-token' );
+		expect( request.has( 'paged' ) ).toBe( false );
+		expect( calendar.dataset.scope ).toBe( 'this-weekend' );
+		expect( window.location.search ).toContain( 'scope=this-weekend' );
+		expect( queryDetails() ).toEqual( [
+			expect.objectContaining( {
+				trigger: 'scope',
+				query: expect.objectContaining( { scope: 'this-weekend' } ),
+			} ),
+		] );
 	} );
 } );

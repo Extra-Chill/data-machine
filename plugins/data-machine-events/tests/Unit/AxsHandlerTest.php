@@ -11,8 +11,13 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\Database\TrackedItems\TrackedItems;
+use DataMachine\Core\EngineData;
+use DataMachineEvents\Core\SourceHealth;
+use DataMachineEvents\Core\VenueSourceAliases;
+use DataMachineEvents\Steps\EventImport\EventImportStep;
 use DataMachineEvents\Steps\EventImport\Handlers\Axs\Axs;
 use DataMachineEvents\Steps\EventImport\Handlers\Axs\AxsSettings;
 use WP_UnitTestCase;
@@ -41,7 +46,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 
 	public function tearDown(): void {
 		remove_action( 'datamachine_log', array( $this, 'captureLog' ), 10 );
-		remove_all_filters( 'pre_http_request' );
+		remove_all_filters( 'pre_http_request', 11 );
 		remove_filter( 'data_machine_events_axs_request_delay_ms', '__return_zero' );
 		delete_transient( Axs::TOKEN_TRANSIENT );
 		parent::tearDown();
@@ -90,7 +95,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( 'axs', $bad_plus['metadata']['source_type'] );
 
 		$chrissy = $bodies['1511128'];
-		$this->assertSame( array( 'Chrissy Chlapecka', 'Slajer' ), $chrissy['metadata']['_engine_data']['lineup'] );
+		$this->assertSame( array( 'Chrissy Chlapecka', 'Slajer' ), $chrissy['metadata']['_engine_data']['performers'] );
 
 		$cancelled = $bodies['1455615'];
 		$this->assertSame( 'EventCancelled', $cancelled['metadata']['_engine_data']['eventStatus'] );
@@ -200,7 +205,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 
 		// AXS moves the Bad Plus show an hour later: only that event re-emits,
 		// under the same stable identity so the upsert updates the same post.
-		remove_all_filters( 'pre_http_request' );
+		remove_all_filters( 'pre_http_request', 11 );
 		$events[0]['eventDateTime'] = substr( $events[0]['eventDateTime'], 0, 11 ) . '21:00:00';
 		$this->mockPages( array( $events ) );
 
@@ -215,6 +220,156 @@ class AxsHandlerTest extends WP_UnitTestCase {
 		$this->assertCount( 0, $this->fetch( $config ) );
 	}
 
+	/**
+	 * Hashes produced by the released mapper for one fixture event: the current
+	 * code, then the code before #4514 (`artist` plus `lineup`).
+	 *
+	 * Do not update these to make a test pass. Production rows hold hashes of
+	 * these shapes, so a mismatch means the change re-imports every event.
+	 *
+	 * @return array<string,array{0:string,1:string,2:int,3:string,4:string}>
+	 */
+	public static function pinnedRevisions(): array {
+		return array(
+			'no performer, on sale' => array(
+				'',
+				'',
+				1,
+				'92613dc6429daab1b387a615725897f07759c85fcc569489d51b5eb10e9427ee',
+				'c4716fc3dd9f46c424dfcdfd5434307edfef8dfa4da3a6088941f692087337af',
+			),
+			'no performer, postponed' => array(
+				'',
+				'',
+				5,
+				'd5f26119b96d3f369f00cf6725dd9bcad372929c8eb7ec4473c145dc053ad9b4',
+				'efdb2de03d5055c588b126df46b2f05ac477c161a49e2fc2b20fa5d3b740b0bb',
+			),
+			'single act, on sale' => array(
+				'Headliner',
+				'',
+				1,
+				'7f4fdb32e777c3c0b0419a5c69793f668f15c634deef99f8fa26249e23f575ab',
+				'37cc59fb22117238384f8ced3eb423284f37bbb2c21640a9accd59f8a0b586cd',
+			),
+			'single act, postponed' => array(
+				'Headliner',
+				'',
+				5,
+				'85b16f9dc851937c402568eb0e90d12ebf1e84cf5e1521db10ff57f0141bb687',
+				'e51dee02a376a63224eca3d323779a213a79a3ce1b4bd6b83dd2936b1ac43629',
+			),
+			'multi act, on sale' => array(
+				'Headliner',
+				'Opener, Second',
+				1,
+				'1aa14dfd4b9c080ab4b89f82dff110adc238ae76ea578f44ea198dadbec2ab8b',
+				'7abc2deabda9c1b76373ec27e824b2f4546c1997e61b5319540d15244d158633',
+			),
+			'multi act, postponed' => array(
+				'Headliner',
+				'Opener, Second',
+				5,
+				'e4506d71be341e7bb79041fa2cdd020bb0c5a75f42f1c1bcaff9a8bf6b459f3f',
+				'fc7305367a7407addcb78dc7e894199ea79e0ffac621692c8e784e4bb17c72f1',
+			),
+			'support acts only, on sale' => array(
+				'',
+				'Opener, Second',
+				1,
+				'725083c540f5f5cfd03c82540fcf63953d862b1619b183e3b5f98c92f3481f04',
+				'78fb09ed2966df29dcfa22e68c505f97c3ad5e12a25fe7d85f383cd72cad29f9',
+			),
+			'support acts only, postponed' => array(
+				'',
+				'Opener, Second',
+				5,
+				'6653be7f11dfafc56e31d66532ff63db34c20b693b6a50134ba00888481cc68c',
+				'80dbb425087ef6a53907228a56bf6e4f73b8fea17b14dfed19cc68528c0d96d0',
+			),
+			'blank support text, on sale' => array(
+				'Headliner',
+				',',
+				1,
+				'7f4fdb32e777c3c0b0419a5c69793f668f15c634deef99f8fa26249e23f575ab',
+				'867b449951b1f5a8ee389f7476a20bdb73925f9fe6c7eb27aa3b9c80c1ae2163',
+			),
+			'blank support text, postponed' => array(
+				'Headliner',
+				',',
+				5,
+				'85b16f9dc851937c402568eb0e90d12ebf1e84cf5e1521db10ff57f0141bb687',
+				'8b4aa59c88ba0f25c1d6e320408b165fc25c6b314e1c92cd1a31af064094ae68',
+			),
+		);
+	}
+
+	/**
+	 * @dataProvider pinnedRevisions
+	 */
+	public function test_pinned_revisions_are_stable( string $headliner, string $support, int $status_id, string $current, string $legacy ): void {
+		$event = ( new Axs() )->convertEvent( $this->pinnedEvent( $headliner, $support, $status_id ) )[0];
+
+		$this->assertSame( $current, Axs::revision( $event ) );
+		$this->assertContains( $legacy, Axs::legacyRevisions( $event ) );
+	}
+
+	public function test_pinned_revisions_of_sold_out_aliased_venue_are_stable(): void {
+		$event = ( new Axs() )->convertEvent( $this->pinnedEvent( 'Headliner', 'Opener, Second', 7 ) )[0];
+		// VenueSourceAliases::canonicalize_event() appends these after the mapped fields.
+		$event['venuePhone']        = '555-0100';
+		$event['venueTicketingUrl'] = 'https://venue.example/tickets';
+		$event['venueCapacity']     = '900';
+
+		$this->assertSame( '68fa8042f141f5c57893505cf270a00a67124f72f04487b06e273a57be33551c', Axs::revision( $event ) );
+		$this->assertContains( '223dd815b13dded0356d952611dccc22c7dab34cce9a5c1bd4af52811dcbf980', Axs::legacyRevisions( $event ) );
+	}
+
+	/**
+	 * The revision must cover every mapped field, so a new or renamed payload
+	 * key cannot drop out of change detection unnoticed.
+	 */
+	public function test_revision_covers_every_mapped_content_field(): void {
+		$event                      = ( new Axs() )->convertEvent( $this->pinnedEvent( 'Headliner', 'Opener', 5 ) )[0];
+		$event['offerAvailability'] = 'SoldOut';
+		$revision                   = Axs::revision( $event );
+
+		foreach ( array_keys( $event ) as $field ) {
+			$changed           = $event;
+			$changed[ $field ] = 'performers' === $field ? array( 'Changed' ) : 'changed';
+			if ( in_array( $field, array( 'source_url', VenueSourceAliases::EVENT_FIELD ), true ) ) {
+				$this->assertSame( $revision, Axs::revision( $changed ), "{$field} is not content." );
+			} else {
+				$this->assertNotSame( $revision, Axs::revision( $changed ), "{$field} must change the revision." );
+			}
+		}
+	}
+
+	/**
+	 * @dataProvider pinnedRevisions
+	 */
+	public function test_every_stored_generation_skips_unchanged_and_admits_changed_events( string $headliner, string $support, int $status_id, string $current, string $legacy ): void {
+		$raw     = $this->pinnedEvent( $headliner, $support, $status_id );
+		$changes = array_fill_keys( array( 'date', 'venue', 'price', 'performers' ), $raw );
+
+		$changes['date']['eventDateTime']                  = '2099-08-16T20:00:00';
+		$changes['venue']['venue']['title']                = 'Other Theater';
+		$changes['price']['ticketPriceHigh']               = '$60.00';
+		$changes['performers']['title']['supportingText'] .= ', Added Act';
+
+		foreach ( array( $current, $legacy ) as $stored ) {
+			$this->seedImported( $raw['eventId'], $stored );
+			$this->assertCount( 0, $this->fetchPinned( $raw ), 'An unchanged event must be skipped.' );
+
+			foreach ( $changes as $field => $changed ) {
+				$this->seedImported( $raw['eventId'], $stored );
+				$packets = $this->fetchPinned( $changed );
+				$this->assertCount( 1, $packets, "Changed {$field} must be processed." );
+				$this->assertNotContains( $packets[0]->addTo( array() )[0]['metadata']['source_revision'], array( $current, $legacy ) );
+			}
+		}
+	}
+
 	public function test_cancellation_after_import_reemits_with_status(): void {
 		$events = array_slice( $this->fixtureEvents(), 0, 1 );
 		$this->mockPages( array( $events ) );
@@ -222,7 +377,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 
 		$this->markProcessed( $this->fetch( $config ) );
 
-		remove_all_filters( 'pre_http_request' );
+		remove_all_filters( 'pre_http_request', 11 );
 		$events[0]['ticketing']['statusId'] = 2;
 		$events[0]['ticketing']['status']   = 'Cancelled';
 		$this->mockPages( array( $events ) );
@@ -248,17 +403,79 @@ class AxsHandlerTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->logsMatching( 'backing off' ) );
 	}
 
-	public function test_block_on_first_page_returns_error_with_block_reason(): void {
+	public function test_forbidden_after_first_page_keeps_items_and_pauses_next_fetch(): void {
+		$this->mockPages( $this->generatedPages( 101 ), 101, array( 2 => 403 ) );
+		$overrides = array( 'venue_ids' => '100811, 101385' );
+		$config    = $this->handlerConfig( $overrides );
+		$key       = 'dme_axs_forbidden_' . md5( $config['flow_id'] . ':' . $this->flow_step_id );
+
+		try {
+			$this->assertCount( 100, $this->fetch( $overrides ) );
+			$this->assertCount( 2, $this->queries );
+			$result = ( new Axs() )->get_fetch_data( 1, $config );
+			$this->assertWPError( $result );
+			$this->assertSame( Axs::DEFERRED_ERROR, $result->get_error_code() );
+			$this->assertCount( 2, $this->queries );
+		} finally {
+			delete_transient( $key );
+		}
+	}
+
+	public function test_forbidden_flow_finishes_without_failure_and_skips_fetches_until_retry(): void {
 		$this->mockPages( array( array() ), 0, array( 1 => 403 ) );
+		$config = $this->handlerConfig( array() );
+		$key    = 'dme_axs_forbidden_' . md5( $config['flow_id'] . ':' . $this->flow_step_id );
+		$engine = array(
+			'flow_config' => array(
+				$this->flow_step_id => array_merge(
+					$config,
+					array(
+						'handler_slugs'   => array( 'axs' ),
+						'handler_configs' => array( 'axs' => array( 'venue_ids' => '100811, 101385' ) ),
+					)
+				),
+			),
+		);
 
-		$handler = new Axs();
-		$result  = $handler->get_fetch_data( 1, $this->handlerConfig( array( 'venue_ids' => '100811' ) ), (string) wp_rand( 10000, 99999 ) );
+		$jobs = new Jobs();
+		$jobs->create_table();
+		try {
+			for ( $run = 0; $run < 2; ++$run ) {
+				$job_id = $jobs->create_job( array( 'pipeline_id' => 1, 'flow_id' => $config['flow_id'] ) );
+				$this->assertIsInt( $job_id );
+				$result = ( new EventImportStep() )->execute(
+					array(
+						'job_id'       => $job_id,
+						'flow_step_id' => $this->flow_step_id,
+						'engine'       => new EngineData( $engine, $job_id ),
+					)
+				);
+				$this->assertSame( 'completed_no_items', $result['status'] );
+				$this->assertSame( Axs::DEFERRED_ERROR, $result['reason'] );
+				$this->assertSame( array(), $result['packets'] );
+				$job_engine = datamachine_get_engine_data( $job_id );
+				$block      = $job_engine['step_results'][ $this->flow_step_id ]['source_block'] ?? array();
+				$this->assertSame( 403, $block['status_code'] ?? null );
+				$this->assertSame( 'cloudflare_managed_challenge', $block['challenge'] );
+				$this->assertGreaterThan( time(), $block['retry_at'] );
+				$health = SourceHealth::classify( array( 'latest_status' => $result['status'] ), $job_engine );
+				$this->assertSame( 'blocked', $health['status'] );
+				$this->assertTrue( $health['needs_attention'] );
+			}
+			$this->assertCount( 1, $this->queries );
+			$this->assertCount( 1, $this->logsMatching( 'pausing requests for 24 hours' ) );
+			$this->assertEmpty( $this->logsMatching( 'Event import handler failed' ) );
 
-		$this->assertWPError( $result );
-		$this->assertSame( 'axs_source_blocked', $result->get_error_code() );
-		$this->assertStringContainsString( 'HTTP 403', $result->get_error_message() );
-		$this->assertSame( 'cloudflare_managed_challenge', $result->get_error_data()['challenge'] );
-		$this->assertCount( 1, $this->queries );
+			// Simulate time passing without sleeping or waiting for WP to evict the transient.
+			$block['retry_at'] = time() - 1;
+			set_transient( $key, $block, DAY_IN_SECONDS );
+			remove_all_filters( 'pre_http_request', 11 );
+			$this->mockPages( array( $this->fixtureEvents() ) );
+			$this->assertNotEmpty( $this->fetch( array( 'venue_ids' => '100811' ) ) );
+			$this->assertCount( 2, $this->queries );
+		} finally {
+			delete_transient( $key );
+		}
 	}
 
 	public function test_rejected_token_is_refreshed_from_axs_homepage(): void {
@@ -310,6 +527,63 @@ class AxsHandlerTest extends WP_UnitTestCase {
 		$result = ( new Axs() )->get_fetch_data( 1, $this->handlerConfig( $overrides ), (string) wp_rand( 10000, 99999 ) );
 		$this->assertIsArray( $result );
 		return $result;
+	}
+
+	private function fetchPinned( array $raw ): array {
+		remove_all_filters( 'pre_http_request', 11 );
+		$this->mockPages( array( array( $raw ) ) );
+		return $this->fetch( array( 'venue_ids' => '100811' ) );
+	}
+
+	/** Start a fresh flow step that already imported the event at this revision. */
+	private function seedImported( string $axs_id, string $revision ): void {
+		$this->flow_step_id = 'axs-step-' . uniqid();
+		( new ProcessedItems() )->add_processed_item( $this->flow_step_id, 'axs', $axs_id, 1 );
+		( new TrackedItems() )->upsert(
+			array(
+				'namespace'       => Axs::trackingNamespace( $this->flow_step_id ),
+				'item_id'         => $axs_id,
+				'item_type'       => 'event',
+				'state'           => TrackedItems::STATE_QUEUED,
+				'source_revision' => $revision,
+			)
+		);
+	}
+
+	/** Raw AXS event behind the pinned hashes. Changing it invalidates them. */
+	private function pinnedEvent( string $headliner, string $support, int $status_id ): array {
+		return array(
+			'eventId'           => '7700001',
+			'title'             => array(
+				'eventTitleText'  => 'Pinned AXS Concert',
+				'headlinersText'  => $headliner,
+				'supportingText'  => $support,
+				'presentedByText' => 'Pinned Presents',
+			),
+			'eventDateTime'     => '2099-08-15T20:00:00',
+			'eventDateTimeZone' => 'America/Denver',
+			'ticketPriceLow'    => '$25.00',
+			'ticketPriceHigh'   => '$40.00',
+			'currency'          => 'USD',
+			'age'               => 'All Ages',
+			'majorCategoryId1'  => '2',
+			'venue'             => array(
+				'venueId'     => '100811',
+				'title'       => 'Pinned Theater',
+				'address'     => '1 Music Way',
+				'city'        => 'Denver',
+				'state'       => 'CO',
+				'postalCode'  => '80206',
+				'countryCode' => 'US',
+				'latitude'    => 39.7,
+				'longitude'   => -104.9,
+			),
+			'ticketing'         => array(
+				'statusId' => $status_id,
+				'status'   => '',
+				'url'      => 'https://www.axs.com/events/7700001/pinned-tickets',
+			),
+		);
 	}
 
 	private function handlerConfig( array $overrides ): array {
@@ -403,6 +677,16 @@ class AxsHandlerTest extends WP_UnitTestCase {
 					return $pre;
 				}
 
+				$this->assertFalse( $pre, 'The AI Web Fetch guard must not block the structured AXS request.' );
+				$this->assertSame( '/v1/events', wp_parse_url( $url, PHP_URL_PATH ) );
+				$this->assertSame( 'GET', $args['method'] );
+				$this->assertSame( 'https://www.axs.com', $args['headers']['Origin'] );
+				$this->assertSame( 'https://www.axs.com/', $args['headers']['Referer'] );
+				$this->assertSame( 'application/json, text/plain, */*', $args['headers']['Accept'] );
+				$this->assertSame( 'en-US,en;q=0.9', $args['headers']['Accept-Language'] );
+				$this->assertSame( Axs::BROWSER_USER_AGENT, $args['headers']['User-Agent'] );
+				$this->assertArrayNotHasKey( 'Sec-Fetch-Mode', $args['headers'] );
+
 				$query = array();
 				parse_str( (string) wp_parse_url( (string) $url, PHP_URL_QUERY ), $query );
 				$this->queries[] = $query;
@@ -430,7 +714,7 @@ class AxsHandlerTest extends WP_UnitTestCase {
 					)
 				);
 			},
-			10,
+			11,
 			3
 		);
 	}

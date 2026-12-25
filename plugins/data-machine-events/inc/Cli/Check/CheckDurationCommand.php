@@ -20,6 +20,7 @@
 
 namespace DataMachineEvents\Cli\Check;
 
+use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\Event_Post_Type;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -246,7 +247,7 @@ class CheckDurationCommand {
 	private function trash_events( array $events ): void {
 		$trashed = 0;
 		foreach ( $events as $event ) {
-			$result = wp_trash_post( $event['id'] );
+			$result = EventRevisions::trash_post( $event['id'] );
 			if ( $result ) {
 				++$trashed;
 				\WP_CLI::log( sprintf( 'Trashed: %d — %s (%d days)', $event['id'], $event['title'], $event['span_days'] ) );

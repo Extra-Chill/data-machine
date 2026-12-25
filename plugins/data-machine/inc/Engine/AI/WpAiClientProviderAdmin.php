@@ -125,8 +125,50 @@ class WpAiClientProviderAdmin {
 				continue;
 			}
 
-			update_option( $setting_name, $new_key, true );
+			// Secrets are never autoloaded: they load only when a request needs them.
+			update_option( $setting_name, $new_key, false );
 		}
+	}
+
+	/**
+	 * Stop autoloading stored Connectors provider API keys.
+	 *
+	 * Earlier releases saved keys with autoload enabled, which put them in
+	 * every request's alloptions payload and object cache. Runs on upgrade;
+	 * idempotent and cheap once every row is flipped. Reads are unaffected:
+	 * get_option() loads non-autoloaded rows on demand.
+	 *
+	 * @since next
+	 *
+	 * @return list<string> Option names whose autoload flag was disabled.
+	 */
+	public static function disableApiKeyAutoload(): array {
+		global $wpdb;
+
+		if ( ! isset( $wpdb ) || ! function_exists( 'wp_set_option_autoload_values' ) ) {
+			return array();
+		}
+
+		$autoload_values = function_exists( 'wp_autoload_values_to_autoload' )
+			? wp_autoload_values_to_autoload()
+			: array( 'yes', 'on', 'auto-on', 'auto' );
+		$autoload_values = array_values( array_filter( array_map( 'strval', (array) $autoload_values ) ) );
+		if ( array() === $autoload_values ) {
+			return array();
+		}
+
+		$placeholders = implode( ',', array_fill( 0, count( $autoload_values ), '%s' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholder list built from a fixed count.
+		$names = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND autoload IN ({$placeholders})", array_merge( array( $wpdb->esc_like( 'connectors_ai_' ) . '%' . $wpdb->esc_like( '_api_key' ) ), $autoload_values ) ) );
+
+		$names = array_values( array_filter( array_map( 'strval', (array) $names ) ) );
+		if ( array() === $names ) {
+			return array();
+		}
+
+		wp_set_option_autoload_values( array_fill_keys( $names, false ) );
+
+		return $names;
 	}
 
 	/**

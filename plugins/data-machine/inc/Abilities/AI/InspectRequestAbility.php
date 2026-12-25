@@ -8,6 +8,7 @@
 namespace DataMachine\Abilities\AI;
 
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Engine\AI\RequestInspector;
 
 defined( 'ABSPATH' ) || exit;
@@ -61,6 +62,27 @@ class InspectRequestAbility {
 		return PermissionHelper::can( 'view_logs' ) || PermissionHelper::can_manage();
 	}
 
+	/**
+	 * Whether the acting principal may inspect a job row.
+	 *
+	 * Owned rows require access to the job's agent or user. Rows without an
+	 * owner are limited to operators who may view every log.
+	 *
+	 * @param array $job Job row.
+	 * @return bool
+	 */
+	private function canInspectJob( array $job ): bool {
+		if ( PermissionHelper::can_view_all_logs() ) {
+			return true;
+		}
+
+		if ( (int) ( $job['agent_id'] ?? 0 ) <= 0 && (int) ( $job['user_id'] ?? 0 ) <= 0 ) {
+			return false;
+		}
+
+		return PermissionHelper::can_access_owned_row( $job );
+	}
+
 	public function execute( array $input ): array|\WP_Error {
 		$job_id = (int) ( $input['job_id'] ?? 0 );
 		if ( $job_id <= 0 ) {
@@ -69,6 +91,18 @@ class InspectRequestAbility {
 				'Missing or invalid job_id.',
 				array(
 					'status' => 400,
+					'job_id' => $job_id,
+				)
+			);
+		}
+
+		$job = ( new Jobs() )->get_job( $job_id );
+		if ( is_array( $job ) && ! $this->canInspectJob( $job ) ) {
+			return new \WP_Error(
+				'job_access_denied',
+				'You do not have permission to access this job.',
+				array(
+					'status' => 403,
 					'job_id' => $job_id,
 				)
 			);

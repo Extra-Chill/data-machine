@@ -43,6 +43,31 @@ class EventDateOnly {
 	}
 
 	/**
+	 * SQL predicate for an indexed event row (the canonical `ed` alias).
+	 *
+	 * Reads the `date_only` column mirrored from the meta flag, so the
+	 * predicate stays a plain column test inside GROUP BY buckets on every
+	 * database engine (no correlated subquery).
+	 */
+	public static function indexed_row_is_date_only_sql(): string {
+		return '(ed.date_only = 1)';
+	}
+
+	/**
+	 * SQL predicate for a timed indexed row (the complement of date-only).
+	 */
+	public static function indexed_row_is_timed_sql(): string {
+		return '(ed.date_only = 0)';
+	}
+
+	/**
+	 * SQL factor that is 1 for timed indexed rows and 0 for date-only rows.
+	 */
+	public static function indexed_row_timed_factor_sql(): string {
+		return '(1 - ed.date_only)';
+	}
+
+	/**
 	 * Whether Event Details block attributes describe a date-only event.
 	 *
 	 * A startDate with a missing/empty startTime is date-only. An explicit
@@ -67,7 +92,7 @@ class EventDateOnly {
 	 */
 	public static function sync_from_attrs( int $post_id, array $attrs ): bool {
 		if ( self::attrs_are_date_only( $attrs ) ) {
-			update_post_meta( $post_id, self::META_KEY, '1' );
+			self::mark( $post_id );
 			return true;
 		}
 
@@ -82,6 +107,17 @@ class EventDateOnly {
 	 */
 	public static function clear( int $post_id ): void {
 		delete_post_meta( $post_id, self::META_KEY );
+		EventDatesTable::set_date_only( $post_id, false );
+	}
+
+	/**
+	 * Set the date-only flag and mirror it onto the indexed dates row.
+	 *
+	 * @param int $post_id Event post ID.
+	 */
+	public static function mark( int $post_id ): void {
+		update_post_meta( $post_id, self::META_KEY, '1' );
+		EventDatesTable::set_date_only( $post_id, true );
 	}
 
 	/**
@@ -145,7 +181,7 @@ class EventDateOnly {
 				if ( $should_flag && ! $is_flagged ) {
 					++$stats['flagged'];
 					if ( ! $dry_run ) {
-						update_post_meta( $post_id, self::META_KEY, '1' );
+						self::mark( $post_id );
 					}
 					if ( $on_flag ) {
 						$on_flag( $post_id );

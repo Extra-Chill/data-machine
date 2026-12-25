@@ -12,6 +12,7 @@ import { useState, useEffect } from '@wordpress/element';
 import {
 	Button,
 	TextControl,
+	ToggleControl,
 	SelectControl,
 	Notice,
 	Spinner,
@@ -236,12 +237,14 @@ const AgentEditView = ( { agentId, onBack } ) => {
 	const updateMutation = useUpdateAgent();
 
 	const [ name, setName ] = useState( '' );
+	const [ humanFacing, setHumanFacing ] = useState( false );
 	const [ saveMessage, setSaveMessage ] = useState( null );
 
 	// Sync form state when agent data loads.
 	useEffect( () => {
 		if ( agent ) {
 			setName( agent.agent_name || '' );
+			setHumanFacing( !! agent.human_facing );
 		}
 	}, [ agent ] );
 
@@ -251,6 +254,10 @@ const AgentEditView = ( { agentId, onBack } ) => {
 		const result = await updateMutation.mutateAsync( {
 			agentId,
 			agent_name: name,
+			// Sent only when changed, so saving a name records no choice.
+			...( humanFacing !== !! agent.human_facing && {
+				human_facing: humanFacing,
+			} ),
 		} );
 
 		if ( result.success ) {
@@ -290,7 +297,9 @@ const AgentEditView = ( { agentId, onBack } ) => {
 		);
 	}
 
-	const isDirty = name !== ( agent.agent_name || '' );
+	const isDirty =
+		name !== ( agent.agent_name || '' ) ||
+		humanFacing !== !! agent.human_facing;
 
 	return (
 		<div className="datamachine-agent-edit-view">
@@ -334,6 +343,19 @@ const AgentEditView = ( { agentId, onBack } ) => {
 						label={ __( 'Display Name', 'data-machine' ) }
 						value={ name }
 						onChange={ setName }
+					/>
+
+					<ToggleControl
+						label={ __(
+							'People can chat with this agent',
+							'data-machine'
+						) }
+						help={ __(
+							'Lists the agent in chat apps such as WordPress Studio. Anyone can see its name and description, but only people with access can chat with it.',
+							'data-machine'
+						) }
+						checked={ humanFacing }
+						onChange={ setHumanFacing }
 					/>
 
 					<div className="datamachine-agent-meta">

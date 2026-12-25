@@ -31,6 +31,7 @@ class CommandRegistry {
 	public static function map() {
 		return array(
 			'data-machine-events set-term-instagram'      => SetTermInstagramCommand::class,
+			'data-machine-events set-term-links'          => SetTermLinksCommand::class,
 			// Handler / scraper testing.
 			'data-machine-events test-event-scraper'      => UniversalWebScraperTestCommand::class,
 			'data-machine-events test-ticketmaster'       => TicketmasterTestCommand::class,
@@ -54,6 +55,7 @@ class CommandRegistry {
 			'data-machine-events check missing-venue-addresses' => Check\CheckMissingVenueAddressesCommand::class,
 			'data-machine-events check orphan-venues'     => Check\CheckOrphanVenuesCommand::class,
 			'data-machine-events check venue-timezones'   => Check\CheckVenueTimezonesCommand::class,
+			'data-machine-events check venue-pins'        => Check\CheckVenuePinsCommand::class,
 			'data-machine-events check orphan-pipelines'  => Check\CheckOrphanPipelinesCommand::class,
 			'data-machine-events check quality'           => Check\CheckQualityCommand::class,
 			'data-machine-events check malformed-dates'   => Check\CheckMalformedDatesCommand::class,
@@ -63,6 +65,7 @@ class CommandRegistry {
 			'data-machine-events check all'               => Check\CheckAllCommand::class,
 
 			// Event + venue maintenance.
+			'data-machine-events cleanup-event-revisions' => CleanupEventRevisionsCommand::class,
 			'data-machine-events update-event'            => UpdateEventCommand::class,
 			'data-machine-events event-ownership'         => EventOwnershipCommand::class,
 			'data-machine-events batch-time-fix'          => BatchTimeFixCommand::class,
@@ -73,6 +76,7 @@ class CommandRegistry {
 			'data-machine-events repair-series-ends'      => SeriesEndRepairCommand::class,
 			'data-machine-events repair-entity-titles'    => EntityTitleRepairCommand::class,
 			'data-machine-events repair-title-noise'      => TitleNoiseRepairCommand::class,
+			'data-machine-events repair-lineups'          => EventLineupRepairCommand::class,
 			'data-machine-events backfill-canonical-ticket-urls' => TicketUrlCanonicalBackfillCommand::class,
 			'data-machine-events geocode-venues'          => GeocodeVenuesCommand::class,
 			'data-machine-events audit-venues'            => AuditVenuesCommand::class,

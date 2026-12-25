@@ -67,6 +67,23 @@ final class WorkerDispatchHealthTest extends WP_UnitTestCase {
 		$this->assertNull( WorkerDispatchHealth::heartbeatSignal( $snapshot['dispatch_evidence'], $snapshot['health'] ) );
 	}
 
+	public function test_recent_once_run_is_not_a_live_claim_or_dispatcher_outage(): void {
+		$report = WorkerDispatchHealth::healthReport(
+			$this->snapshot(
+				array(
+					'due_count'                    => 8,
+					'queue_trigger_state'          => 'overdue',
+					'stale_due_sample_age_seconds' => 1800,
+					'worker_heartbeat_state'       => 'recent_run',
+				)
+			)
+		);
+
+		$this->assertSame( 'worker_ran_recently', $report['condition'] );
+		$this->assertSame( 'ok', $report['status'] );
+		$this->assertNull( $report['worker_heartbeat'] );
+	}
+
 	public function test_no_signal_when_idle(): void {
 		$snapshot = $this->snapshot( array( 'due_count' => 0 ) );
 		$this->assertSame( 'no_due_work', $snapshot['health']['condition'] );

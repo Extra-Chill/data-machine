@@ -20,6 +20,8 @@ Hosts on `proxy_hosts` use the proxy on every tier, so the fetcher skips the sep
 
 The proxy and headless tiers run only after a bot-block signal: a challenge page, HTTP 401/403/429/503, or a dropped connection. An ordinary 404 never starts a browser. Hosts on the web-fetch-guard ticketing blocklist never escalate past browser headers.
 
+Detail enrichment and linked-event discovery skip URLs on that blocklist without spending their follow budget. The AI `web_fetch` tool description lists the same blocked domains so the model can use imported data instead. If a browser-mode GET is still refused by the guard, HttpClient logs one `info` entry (`HTTP Request: Blocked by policy before dispatch`); connection failures still log at `error`.
+
 Challenge detection lives in `ChallengeDetector`. It currently detects Cloudflare managed challenges, SiteGround `sgcaptcha`, DataDome, Incapsula, and generic "Checking your browser" pages.
 
 ## Politeness

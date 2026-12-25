@@ -12,12 +12,16 @@
 
 namespace DataMachine\Abilities\Job;
 
+use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\JobStatus;
 use DataMachine\Core\PendingJobRecoveryPolicy;
 use DataMachine\Core\ChildJobRecoveryPolicy;
+use DataMachine\Core\Database\BaseRepository;
 use DataMachine\Core\DirectJobEnqueuer;
 use DataMachine\Core\DirectOperationRecoveryPolicy;
 use DataMachine\Core\EngineData;
+use DataMachine\Core\Jobs\JobFailureRecord;
+use DataMachine\Core\Jobs\JobReaper;
 use DataMachine\Core\Jobs\SchedulerEvidence;
 use DataMachine\Core\ActionScheduler\BatchScheduler;
 use DataMachine\Core\ActionScheduler\PathlessBatchRecovery;
@@ -39,6 +43,9 @@ class RecoverStuckJobsAbility {
 	private const RECOVERY_CLAIM_TTL   = 300;
 	private const DEFAULT_APPLY_LIMIT   = 3;
 	private const MAX_APPLY_LIMIT       = 100;
+
+	/** Status reason for processing jobs failed by the generic timeout branch. */
+	public const JOB_TIMEOUT_REASON = 'job_timeout';
 
 	/** Per-run bound on pending orphans terminalized (or previewed). */
 	private const MAX_PENDING_ORPHANS_PER_RUN = 500;
@@ -198,6 +205,39 @@ class RecoverStuckJobsAbility {
 		};
 
 		\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( $register_callback );
+	}
+
+	/**
+	 * Permission callback.
+	 *
+	 * Site-wide recovery requires privileged operational access. Other managers
+	 * must name a job or flow, and every named row must be one they may access.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public function checkPermission( $input = null ): bool {
+		if ( PermissionHelper::has_privileged_resource_access( 'manage_flows' ) ) {
+			return true;
+		}
+
+		$input   = is_array( $input ) ? $input : array();
+		$job_id  = is_numeric( $input['job_id'] ?? null ) ? (int) $input['job_id'] : 0;
+		$flow_id = is_numeric( $input['flow_id'] ?? null ) ? (int) $input['flow_id'] : 0;
+		if ( ! PermissionHelper::can_manage() || ( $job_id <= 0 && $flow_id <= 0 ) ) {
+			return false;
+		}
+
+		if ( $flow_id > 0 && ! PermissionHelper::can_access_flow( $flow_id ) ) {
+			return false;
+		}
+
+		if ( $job_id > 0 ) {
+			$job = $this->db_jobs->get_job( $job_id );
+			return ! is_array( $job ) || $this->canAccessJob( $job );
+		}
+
+		return true;
 	}
 
 	/**
@@ -411,6 +451,11 @@ class RecoverStuckJobsAbility {
 					$status = substr( $status, 0, 252 ) . '...';
 				}
 
+				// A bare failure override would terminalize with no recorded cause.
+				if ( $status && JobStatus::isStatusFailure( $status ) && ! JobStatus::fromString( $status )->hasReason() ) {
+					$status = JobStatus::failed( 'stuck_status_override' )->toString();
+				}
+
 				if ( ! $status || ! JobStatus::isStatusFinal( $status ) ) {
 					++$skipped;
 					$this->appendJobDetail( $jobs, $jobs_omitted, array(
@@ -434,6 +479,19 @@ class RecoverStuckJobsAbility {
 					if ( ! $this->consumeTouchBudget( $attempted, $touched, $target_attempts, $apply_limit, null !== $job_id_scope, $exact_target_admitted ) ) {
 						$limit_reached = true;
 						break 2;
+					}
+					if ( JobStatus::isStatusFailure( $status ) && empty( $engine_data['error'] ) && empty( $engine_data['error_message'] ) ) {
+						$override_reason = (string) JobStatus::fromString( $status )->getReason();
+						JobFailureRecord::record(
+							(int) $job->job_id,
+							$override_reason,
+							sprintf( 'Job %d was stuck processing with a final status override (%s) and was finalized by recovery.', (int) $job->job_id, $status ),
+							array(
+								'failure_source'   => $this->failureSource( $recovery_trigger ),
+								'recovery_trigger' => $recovery_trigger,
+								'recovery_pass'    => 'status_override',
+							)
+						);
 					}
 					$result = $this->db_jobs->transition_job_status( (int) $job->job_id, $status, true );
 
@@ -518,6 +576,10 @@ class RecoverStuckJobsAbility {
 				$job_flow_id = (int) $job->flow_id;
 
 				$job_row = $this->db_jobs->get_job( $job_id );
+				if ( is_array( $job_row ) && JobStatus::PROCESSING !== (string) ( $job_row['status'] ?? '' ) ) {
+					// Already moved on in this pass (e.g. a child failed with its parent).
+					continue;
+				}
 				$child_diagnosis = null;
 				if ( is_array( $job_row ) && (int) ( $job_row['parent_job_id'] ?? 0 ) > 0 ) {
 					$child_diagnosis = ChildJobRecoveryPolicy::diagnose(
@@ -533,15 +595,21 @@ class RecoverStuckJobsAbility {
 					$operation_generation = (int) ( $job_row['operation_generation'] ?? 0 );
 					$operation_token      = (string) ( $job_row['operation_claim_token'] ?? '' );
 					$live_execution       = ( new DirectJobEnqueuer( $this->db_jobs ) )->liveGenerationExecution( $job_id, $operation_generation, $operation_token );
+					// Only a pending/in-progress receipt is a live path; a receipt Action
+					// Scheduler already failed (or completed) cannot advance the operation.
+					$recorded_status      = DirectOperationRecoveryPolicy::recordedActionStatus( (int) ( $job_row['operation_action_id'] ?? 0 ) );
 					$direct_recovery      = DirectOperationRecoveryPolicy::diagnose(
 						$job_row,
 						$live_execution,
-						DirectOperationRecoveryPolicy::recordedActionExists( (int) ( $job_row['operation_action_id'] ?? 0 ) )
+						DirectOperationRecoveryPolicy::isLiveActionStatus( $recorded_status )
 					);
+					if ( is_array( $direct_recovery ) ) {
+						$direct_recovery['action_status'] = $recorded_status;
+					}
 				}
 				if ( is_array( $direct_recovery ) ) {
 					$effects_begun = ! empty( $job_row['operation_effects_begun_at'] );
-					$children      = $effects_begun ? DirectOperationRecoveryPolicy::getProcessingSystemTaskChildren( $job_id ) : array();
+					$children      = $effects_begun ? $this->db_jobs->get_nonterminal_child_ids( $job_id ) : array();
 					$disposition   = $effects_begun ? 'terminalize' : 'requeue';
 					if ( $dry_run ) {
 						if ( $effects_begun ) {
@@ -553,8 +621,9 @@ class RecoverStuckJobsAbility {
 						continue;
 					}
 
-					$required_touches = 1 + count( $children );
-					if ( ! $this->hasTouchCapacity( $touched, $apply_limit, $required_touches ) || ! $this->consumeTouchBudget( $attempted, $touched, $target_attempts, $apply_limit, null !== $job_id_scope, $exact_target_admitted ) ) {
+					// Child cleanup rides on the parent's terminalization and is not gated by the
+					// touch cap, so an open-child count can never pin the parent in processing.
+					if ( ! $this->hasTouchCapacity( $touched, $apply_limit, 1 ) || ! $this->consumeTouchBudget( $attempted, $touched, $target_attempts, $apply_limit, null !== $job_id_scope, $exact_target_admitted ) ) {
 						$limit_reached = true;
 						break 2;
 					}
@@ -599,7 +668,19 @@ class RecoverStuckJobsAbility {
 						continue;
 					}
 
-					$status = JobStatus::failed( 'scheduler_path_lost_after_effects' )->toString();
+					$status         = JobStatus::failed( 'scheduler_path_lost_after_effects' )->toString();
+					$direct_message = sprintf( 'Direct operation job %d lost its scheduler action %d after effects began and was failed by recovery.', $job_id, (int) $job_row['operation_action_id'] );
+					$direct_detail  = array(
+						'failure_source'       => $this->failureSource( $recovery_trigger ),
+						'recovery_trigger'     => $recovery_trigger,
+						'recovery_pass'        => 'missing_direct_action',
+						'scheduler_action'     => array(
+							'action_id' => (int) $job_row['operation_action_id'],
+							'status'    => 'missing',
+						),
+						'operation_generation' => (int) $job_row['operation_generation'],
+					);
+					JobFailureRecord::record( $job_id, 'scheduler_path_lost_after_effects', $direct_message, $direct_detail );
 					$result = $this->db_jobs->transition_missing_direct_operation(
 						$job_id,
 						$status,
@@ -616,15 +697,41 @@ class RecoverStuckJobsAbility {
 					++$timed_out;
 					++$mutations;
 					++$mutated;
-					$children_terminalized = 0;
-					foreach ( $children as $child_id ) {
-						$this->consumeTouchBudget( $attempted, $touched, $target_attempts, $apply_limit, null !== $job_id_scope, $exact_target_admitted, false );
-						if ( $this->db_jobs->complete_job( $child_id, $status ) ) {
-							++$children_terminalized;
-							++$mutated;
-						}
-					}
+					$children_terminalized = $this->failChildrenOfTerminalizedParent( $job_id, ChildJobRecoveryPolicy::PARENT_FAILED_REASON, $attempted, $touched, $target_attempts, $apply_limit, null !== $job_id_scope, $exact_target_admitted, $mutated );
 					$this->appendJobDetail( $jobs, $jobs_omitted, DirectOperationRecoveryPolicy::evidence( $job_row, $direct_recovery, 'terminalized_missing_direct_action', $recovery_trigger, $children_terminalized ) );
+					continue;
+				}
+
+				// Orphan of an already-terminal parent: nothing can advance or consume it,
+				// so it is not an ambiguous pathless child and needs no explicit authorization.
+				$parent_status = is_array( $child_diagnosis ) ? $this->parentJobStatus( (int) $job_row['parent_job_id'] ) : null;
+				if ( is_array( $child_diagnosis ) && ChildJobRecoveryPolicy::isOrphanOfTerminalParent( $child_diagnosis, $parent_status ) ) {
+					$orphan_status = ChildJobRecoveryPolicy::orphanTerminalStatus( (string) $parent_status );
+					if ( $dry_run ) {
+						++$pathless_terminal;
+						$this->appendJobDetail( $jobs, $jobs_omitted, $this->childRecoveryEvidence( $job_row, $child_diagnosis, 'would_terminalize_orphaned_child', $recovery_trigger, 'parent_job_terminal' ) + array(
+							'parent_status' => $parent_status,
+							'target_status' => $orphan_status,
+						) );
+						continue;
+					}
+					if ( ! $this->consumeTouchBudget( $attempted, $touched, $target_attempts, $apply_limit, null !== $job_id_scope, $exact_target_admitted ) ) {
+						$limit_reached = true;
+						break 2;
+					}
+					$orphan_result = $this->db_jobs->transition_job_status_result( $job_id, $orphan_status, true );
+					if ( ! empty( $orphan_result['success'] ) && ! empty( $orphan_result['changed'] ) ) {
+						++$pathless_terminal;
+						++$mutations;
+						++$mutated;
+						$this->appendJobDetail( $jobs, $jobs_omitted, $this->childRecoveryEvidence( $job_row, $child_diagnosis, 'terminalized_orphaned_child', $recovery_trigger, 'parent_job_terminal' ) + array(
+							'parent_status' => $parent_status,
+							'target_status' => $orphan_status,
+						) );
+					} else {
+						++$skipped;
+						$this->appendJobDetail( $jobs, $jobs_omitted, $this->childRecoveryEvidence( $job_row, $child_diagnosis, 'skipped', $recovery_trigger, 'orphaned_child_transition_failed' ) );
+					}
 					continue;
 				}
 
@@ -832,12 +939,15 @@ class RecoverStuckJobsAbility {
 					continue;
 				}
 
+				$timeout_status = JobStatus::failed( self::JOB_TIMEOUT_REASON )->toString();
 				if ( $dry_run ) {
 					++$timed_out;
 					$this->appendJobDetail( $jobs, $jobs_omitted, array(
-						'job_id'  => $job_id,
-						'flow_id' => $job_flow_id,
-						'status'  => 'would_timeout',
+						'job_id'          => $job_id,
+						'flow_id'         => $job_flow_id,
+						'status'          => 'would_timeout',
+						'target_status'   => JobStatus::failed( self::JOB_TIMEOUT_REASON )->toString(),
+						'children_to_fail' => count( $this->db_jobs->get_nonterminal_child_ids( $job_id ) ),
 					) );
 				} else {
 					$backup = $engine_data['queued_prompt_backup'] ?? array();
@@ -846,16 +956,28 @@ class RecoverStuckJobsAbility {
 						$limit_reached = true;
 						break 2;
 					}
-					$result = $this->db_jobs->transition_job_status( $job_id, JobStatus::FAILED, true );
+					$timeout_detail  = $this->timeoutFailureDetail( $job_id, is_array( $job_row ) ? $job_row : array(), $engine_data, $timeout_hours, $recovery_trigger );
+					$timeout_message = sprintf(
+						'Job %d stayed processing for more than %d hour(s) with no live scheduler work and was failed by %s recovery.',
+						$job_id,
+						$timeout_hours,
+						$timeout_detail['failure_source']
+					);
+					JobFailureRecord::record( $job_id, self::JOB_TIMEOUT_REASON, $timeout_message, $timeout_detail );
+					$result = $this->db_jobs->transition_job_status( $job_id, $timeout_status, true );
 
 					if ( $result ) {
 						++$timed_out;
 						++$mutations;
 						++$mutated;
+						$children_terminalized = $this->failChildrenOfTerminalizedParent( $job_id, ChildJobRecoveryPolicy::PARENT_TIMED_OUT_REASON, $attempted, $touched, $target_attempts, $apply_limit, null !== $job_id_scope, $exact_target_admitted, $mutated );
 						$this->appendJobDetail( $jobs, $jobs_omitted, array(
-							'job_id'  => $job_id,
-							'flow_id' => $job_flow_id,
-							'status'  => 'timed_out',
+							'job_id'                => $job_id,
+							'flow_id'               => $job_flow_id,
+							'status'                => 'timed_out',
+							'target_status'         => $timeout_status,
+							'reason'                => self::JOB_TIMEOUT_REASON,
+							'children_terminalized' => $children_terminalized,
 						) );
 						// Restore drain-mode queued_prompt_backup if the prior run removed an entry.
 						if ( ! empty( $backup ) ) {
@@ -1036,6 +1158,61 @@ class RecoverStuckJobsAbility {
 		);
 	}
 
+	/**
+	 * Name the recovery path that failed a job, for machine-readable evidence.
+	 *
+	 * @param string $recovery_trigger Recovery initiator.
+	 * @return string `job_reaper` for the scheduled reaper, otherwise `recover_stuck`.
+	 */
+	private function failureSource( string $recovery_trigger ): string {
+		return JobReaper::RECOVERY_TRIGGER === $recovery_trigger ? 'job_reaper' : 'recover_stuck';
+	}
+
+	/**
+	 * Build structured failure evidence for a job failed by the timeout pass.
+	 *
+	 * @param int                 $job_id           Job ID.
+	 * @param array<string,mixed> $job_row          Job row.
+	 * @param array<string,mixed> $engine_data      Job engine data.
+	 * @param int                 $timeout_hours    Timeout window.
+	 * @param string              $recovery_trigger Recovery initiator.
+	 * @return array<string,mixed> Failure detail.
+	 */
+	private function timeoutFailureDetail( int $job_id, array $job_row, array $engine_data, int $timeout_hours, string $recovery_trigger ): array {
+		$created_at = (string) ( $job_row['created_at'] ?? '' );
+		$created_ts = '' === $created_at ? false : strtotime( $created_at . ' UTC' );
+		$metrics    = is_array( $engine_data['run_metrics'] ?? null ) ? $engine_data['run_metrics'] : array();
+		$detail     = array(
+			'failure_source'   => $this->failureSource( $recovery_trigger ),
+			'recovery_trigger' => $recovery_trigger,
+			'recovery_pass'    => 'processing_timeout',
+			'timeout_hours'    => $timeout_hours,
+			'job_created_at'   => '' === $created_at ? null : $created_at,
+			'job_age_seconds'  => false === $created_ts ? null : max( 0, time() - $created_ts ),
+			'last_activity_at' => is_string( $metrics['last_activity_at'] ?? null ) && '' !== $metrics['last_activity_at'] ? $metrics['last_activity_at'] : null,
+		);
+
+		$history = $this->getStepActionHistory( $job_id );
+		$latest  = $history[0] ?? null;
+		if ( is_array( $latest ) ) {
+			$detail['scheduler_action'] = array_filter(
+				array(
+					'action_id'        => (int) ( $latest['action_id'] ?? 0 ),
+					'hook'             => (string) ( $latest['hook'] ?? '' ),
+					'status'           => (string) ( $latest['status'] ?? '' ),
+					'attempts'         => (int) ( $latest['attempts'] ?? 0 ),
+					'scheduled_at_gmt' => (string) ( $latest['scheduled_date_gmt'] ?? '' ),
+					'last_attempt_gmt' => (string) ( $latest['last_attempt_gmt'] ?? '' ),
+				),
+				static fn( $value ) => '' !== $value && 0 !== $value
+			);
+		} else {
+			$detail['scheduler_action'] = array( 'status' => 'not_found' );
+		}
+
+		return array_filter( $detail, static fn( $value ) => null !== $value );
+	}
+
 	/** Whether this engine snapshot belongs to a children_complete pipeline batch parent.
 	 *
 	 * @param array $engine_data Job engine snapshot.
@@ -1084,12 +1261,21 @@ class RecoverStuckJobsAbility {
 	private function getExpiredPendingAIDeferrals( ?int $flow_id, ?int $job_id, int $limit ): array {
 		global $wpdb;
 		$table = $wpdb->prefix . 'datamachine_jobs';
+		$state = "JSON_EXTRACT(engine_data, '$.ai_concurrency_throttle.state')";
+		$retry = "JSON_EXTRACT(engine_data, '$.ai_concurrency_throttle.next_retry_at')";
+		// MySQL returns JSON strings; SQLite returns unquoted scalar values.
+		if ( ! BaseRepository::is_sqlite() ) {
+			$state = "JSON_UNQUOTE({$state})";
+			$retry = "JSON_UNQUOTE({$retry})";
+		}
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Both expressions are fixed SQL literals.
 		$where = $wpdb->prepare(
 			"WHERE status = 'pending'
-			 AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.ai_concurrency_throttle.state')), 'deferred') = 'deferred'
-			 AND JSON_UNQUOTE(JSON_EXTRACT(engine_data, '$.ai_concurrency_throttle.next_retry_at')) < %s",
+			 AND COALESCE({$state}, 'deferred') = 'deferred'
+			 AND {$retry} < %s",
 			gmdate( 'c' )
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( $flow_id ) {
 			$where .= $wpdb->prepare( ' AND flow_id = %d', $flow_id );
 		}
@@ -1608,6 +1794,31 @@ class RecoverStuckJobsAbility {
 		$exact_target_admitted = $exact_scope || $exact_target_admitted;
 		++$touched;
 		return true;
+	}
+
+	/** Current status of a parent job, or null when the parent row is absent. */
+	private function parentJobStatus( int $parent_job_id ): ?string {
+		$parent = $parent_job_id > 0 ? $this->db_jobs->get_job_metadata( $parent_job_id ) : null;
+		return is_array( $parent ) ? (string) ( $parent['status'] ?? '' ) : null;
+	}
+
+	/**
+	 * Fail the open children of a parent this pass just terminalized.
+	 *
+	 * Child cleanup belongs to the parent's terminalization, so it is never
+	 * blocked by the touch cap; touch accounting saturates at the cap. A child
+	 * that loses a race here is healed later as an orphan of a terminal parent.
+	 *
+	 * @return int Children terminalized.
+	 */
+	private function failChildrenOfTerminalizedParent( int $parent_job_id, string $reason, int &$attempted, int &$touched, int &$target_attempts, int $limit, bool $exact_scope, bool &$exact_target_admitted, int &$mutated ): int {
+		$terminalized = count( $this->db_jobs->fail_nonterminal_children( $parent_job_id, $reason ) );
+		for ( $index = 0; $index < $terminalized; ++$index ) {
+			$this->consumeTouchBudget( $attempted, $touched, $target_attempts, $limit, $exact_scope, $exact_target_admitted, false );
+			++$mutated;
+		}
+
+		return $terminalized;
 	}
 
 	/** Ensure a compound recovery path can finish without touching N+1. */

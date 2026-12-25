@@ -22,7 +22,9 @@ class SourceHealth {
 		$reason       = self::rejection_reason( $engine );
 		$materialized = null;
 		$skipped      = 0;
+		$forbidden    = false;
 		foreach ( $engine['step_results'] ?? array() as $step ) {
+			$forbidden = $forbidden || 403 === ( $step['source_block']['status_code'] ?? null );
 			if ( isset( $step['fetch_stages']['source_materialized'] ) ) {
 				$materialized = ( $materialized ?? 0 ) + (int) $step['fetch_stages']['source_materialized'];
 				$skipped     += (int) ( $step['fetch_stages']['processed_skipped'] ?? 0 );
@@ -31,7 +33,10 @@ class SourceHealth {
 		$counts    = $engine['run_metrics']['counts'] ?? array();
 		$published = 'completed' === ( $row['latest_status'] ?? '' ) ? 1 : (int) ( $counts['published'] ?? 0 );
 		$status    = '';
-		if ( str_starts_with( $row['latest_status'] ?? '', 'failed' ) ) {
+		if ( $forbidden ) {
+			$status  = 'blocked';
+			$failure = 'http_403';
+		} elseif ( str_starts_with( $row['latest_status'] ?? '', 'failed' ) ) {
 			$status = 'http_403' === $failure ? 'blocked' : ( in_array( $failure, array( 'http_404', 'http_410' ), true ) ? 'broken_url' : 'failing' );
 		} elseif ( ! $published && $materialized > 0 && $children && count( array_filter( $children, static fn( $child ) => ( 'source_rejected' === $child['status'] || str_contains( str_replace( '_', '-', $child['status'] ), 'source-rejected' ) ) && self::is_content_rejection( $child['reason'] ) ) ) === count( $children ) ) {
 			$status = 'filtered_non_music';

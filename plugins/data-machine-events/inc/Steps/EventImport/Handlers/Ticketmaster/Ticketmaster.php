@@ -146,8 +146,8 @@ class Ticketmaster extends EventImportHandler {
 			)
 		);
 
-		$patterns['title_prefix_no_artist'] = array_merge(
-			(array) ( $patterns['title_prefix_no_artist'] ?? array() ),
+		$patterns['title_prefix_no_performer'] = array_merge(
+			(array) ( $patterns['title_prefix_no_performer'] ?? array() ),
 			array(
 				// Ticketmaster placeholder title prefix when no real attraction is attached.
 				'Upcoming Event',
@@ -345,9 +345,9 @@ class Ticketmaster extends EventImportHandler {
 					);
 					$item_identifier  = '' !== $source_id ? $source_id : $event_identifier;
 					$source_revision  = TicketmasterSourceIdentity::revision( $standardized_event );
-					$legacy_revision  = TicketmasterSourceIdentity::legacyRevision( $standardized_event );
+					$legacy_revisions = TicketmasterSourceIdentity::legacyRevisions( $standardized_event );
 
-					if ( TicketmasterSourceIdentity::shouldSkip( $item_identifier, $source_revision, $context, $legacy_revision ) ) {
+					if ( TicketmasterSourceIdentity::shouldSkip( $item_identifier, $source_revision, $context, $legacy_revisions ) ) {
 							++$pre_fanout_deduped;
 							++$unchanged_count;
 							continue;
@@ -371,9 +371,9 @@ class Ticketmaster extends EventImportHandler {
 					$this->stripVenueMetadataFromEvent( $standardized_event );
 
 					$eligible_items[] = array(
-						'legacy_revision' => $legacy_revision,
-						'title'           => $standardized_event['title'],
-						'content'         => wp_json_encode(
+						'legacy_revisions' => $legacy_revisions,
+						'title'            => $standardized_event['title'],
+						'content'          => wp_json_encode(
 							array(
 								'event'          => $standardized_event,
 								'venue_metadata' => $venue_metadata,
@@ -381,7 +381,7 @@ class Ticketmaster extends EventImportHandler {
 							),
 							JSON_PRETTY_PRINT
 						),
-						'metadata'        => array(
+						'metadata'         => array(
 							'source_type'      => 'ticketmaster',
 							'pipeline_id'      => $context->getPipelineId(),
 							'flow_id'          => $context->getFlowId(),
@@ -459,7 +459,7 @@ class Ticketmaster extends EventImportHandler {
 
 			// Recheck under ownership because another city may have committed the
 			// revision after the pre-cap check but before this claim was acquired.
-			if ( TicketmasterSourceIdentity::shouldSkip( $item_id, $revision, $context, $item['legacy_revision'] ) ) {
+			if ( TicketmasterSourceIdentity::shouldSkip( $item_id, $revision, $context, $item['legacy_revisions'] ) ) {
 				if ( false !== ( $claim['persisted'] ?? true ) ) {
 					$released = ( new ProcessedItems() )->release_owned_claim(
 						$claim['identity_scope'],
@@ -623,27 +623,23 @@ class Ticketmaster extends EventImportHandler {
 			)
 		);
 
-		if ( empty( $handler_config['classification_type'] ) ) {
-			throw new \Exception( 'Ticketmaster handler requires classification_type setting. Job failed.' );
+		$classification_slug = strtolower( $handler_config['classification_type'] ?? '' );
+		if ( '' !== $classification_slug ) {
+			$classifications = self::get_classifications( $api_key );
+			if ( ! isset( $classifications[ $classification_slug ] ) ) {
+				throw new \Exception( 'Invalid Ticketmaster classification_type: ' . esc_html( $classification_slug ) );
+			}
+
+			$params['segmentName'] = $classifications[ $classification_slug ];
+			$context->log(
+				'info',
+				'Ticketmaster: Added segment filter',
+				array(
+					'slug'         => $classification_slug,
+					'segment_name' => $params['segmentName'],
+				)
+			);
 		}
-
-		$classifications     = self::get_classifications( $api_key );
-		$classification_slug = strtolower( $handler_config['classification_type'] );
-
-		if ( ! isset( $classifications[ $classification_slug ] ) ) {
-			throw new \Exception( 'Invalid Ticketmaster classification_type: ' . esc_html( $classification_slug ) );
-		}
-
-		$params['segmentName'] = $classifications[ $classification_slug ];
-
-		$context->log(
-			'info',
-			'Ticketmaster: Added segment filter',
-			array(
-				'slug'         => $classification_slug,
-				'segment_name' => $classifications[ $classification_slug ],
-			)
-		);
 
 		$attraction_ids = self::normalize_attraction_ids( (string) ( $handler_config['attraction_ids'] ?? '' ) );
 		if ( '' !== $attraction_ids ) {
@@ -1070,7 +1066,7 @@ class Ticketmaster extends EventImportHandler {
 		$evidence = array(
 			'source_id'        => (string) ( $raw_event['id'] ?? '' ),
 			'title'            => (string) ( $standardized['title'] ?? '' ),
-			'artist'           => (string) ( $standardized['artist'] ?? '' ),
+			'performers'       => $standardized['performers'] ?? array(),
 			'is_explicit_test' => array_key_exists( 'test', $raw_event ) ? (bool) $raw_event['test'] : null,
 		);
 
@@ -1082,9 +1078,9 @@ class Ticketmaster extends EventImportHandler {
 			'info',
 			'Ticketmaster: Dropped test/placeholder payload',
 			array(
-				'title'     => $evidence['title'],
-				'source_id' => $evidence['source_id'],
-				'artist'    => $evidence['artist'],
+				'title'      => $evidence['title'],
+				'source_id'  => $evidence['source_id'],
+				'performers' => $evidence['performers'],
 			)
 		);
 
@@ -1151,7 +1147,9 @@ class Ticketmaster extends EventImportHandler {
 		}
 
 		$lineup = self::lineupFromEvent( $tm_event );
-		$artist = $lineup[0] ?? ( $tm_event['_embedded']['attractions'][0]['name'] ?? '' );
+		if ( empty( $lineup ) ) {
+			$lineup = array( $tm_event['_embedded']['attractions'][0]['name'] ?? '' );
+		}
 
 		$organizer = '';
 		if ( ! empty( $tm_event['promoter']['name'] ) ) {
@@ -1225,7 +1223,7 @@ class Ticketmaster extends EventImportHandler {
 			'startTime'                     => $start_parsed['time'],
 			'endTime'                       => '',
 			'venue'                         => $this->sanitizeText( $venue_name ),
-			'artist'                        => $this->sanitizeText( $artist ),
+			'performers'                    => array_values( array_filter( array_map( array( $this, 'sanitizeText' ), $lineup ) ) ),
 			'organizer'                     => $this->sanitizeText( $organizer ),
 			'price'                         => $this->sanitizeText( $price ),
 			'ticketUrl'                     => $this->sanitizeUrl( $ticket_url ),
@@ -1251,14 +1249,6 @@ class Ticketmaster extends EventImportHandler {
 		$status     = $tm_event['dates']['status']['code'] ?? '';
 		if ( isset( $status_map[ $status ] ) ) {
 			$event['eventStatus'] = $status_map[ $status ];
-		}
-
-		// Only multi-act bills carry a lineup. Single-act events keep their
-		// existing payload, so their source revision (and import cost) is
-		// unchanged; bills with support acts get a new revision once and are
-		// re-upserted with the full lineup.
-		if ( count( $lineup ) > 1 ) {
-			$event['lineup'] = array_map( array( $this, 'sanitizeText' ), $lineup );
 		}
 
 		return $event;

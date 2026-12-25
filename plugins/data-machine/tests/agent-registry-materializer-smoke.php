@@ -136,7 +136,7 @@ namespace DataMachine\Core\Database\Agents {
 		/** @var array<string, array> */
 		public static array $rows = array();
 
-		public function get_all(): array {
+		public function get_all_for_registry(): array {
 			return array_values( self::$rows );
 		}
 
@@ -171,6 +171,8 @@ namespace DataMachine\Core\Database\Agents {
 			}
 			return $this->create_identity_if_missing( $agent_slug, $agent_name, $owner_id, 'default', $agent_config )['agent_id'];
 		}
+
+		public function keep_only_agent_active( int $owner_id ): void {}
 
 		public function create_identity_if_missing( string $agent_slug, string $agent_name, int $owner_id, string $instance_key, array $agent_config = array() ): array {
 			$key = "{$agent_slug}:{$owner_id}:{$instance_key}";

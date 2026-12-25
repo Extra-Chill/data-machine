@@ -33,7 +33,12 @@ class ScopedDrainService {
 	 * job/lane action filter, claim sizing and its memory soft-limit ratio, then
 	 * shapes the result into its own stats.
 	 *
-	 * @param array{limit?:int,batch_size?:int,time_limit?:int,time_limit_ms?:int,stop_before_timeout?:int,stop_before_timeout_ms?:int,hooks?:string[],job_ids?:string|int[],lane?:string,warning_callback?:callable,execution_context?:string,terminal_status_callback?:callable} $options Drain options.
+	 * When `action_budget_deadline` (Unix seconds) is set, actions whose
+	 * {@see ActionTimeBudget} need exceeds the time left before that deadline are
+	 * not started: they stay pending for a run with enough budget (#4301). A pass
+	 * that started nothing for that reason stops with `action_budget`.
+	 *
+	 * @param array{limit?:int,batch_size?:int,time_limit?:int,time_limit_ms?:int,stop_before_timeout?:int,stop_before_timeout_ms?:int,hooks?:string[],job_ids?:string|int[],lane?:string,warning_callback?:callable,execution_context?:string,terminal_status_callback?:callable,action_budget_deadline?:int} $options Drain options.
 	 * @return array<string,int|string> Drain stats.
 	 */
 	public function drain( array $options = array() ): array {
@@ -46,6 +51,7 @@ class ScopedDrainService {
 		$hooks            = $this->hooksForLane( $lane, $this->normalizeHooks( $options['hooks'] ?? null ) );
 		$warning_callback = is_callable( $options['warning_callback'] ?? null ) ? $options['warning_callback'] : null;
 		$filter           = $this->actionFilter( $job_ids, $lane );
+		$budget_deadline  = max( 0, (int) ( $options['action_budget_deadline'] ?? 0 ) );
 		$drain_options    = array(
 			'group'                    => self::GROUP,
 			'batch_size'               => $batch_size,
@@ -53,7 +59,6 @@ class ScopedDrainService {
 			'allow_group_fallback'     => false,
 			'execution_context'        => (string) ( $options['execution_context'] ?? 'Data Machine drain' ),
 			'terminal_status_callback' => is_callable( $options['terminal_status_callback'] ?? null ) ? $options['terminal_status_callback'] : null,
-			'action_filter'            => $filter,
 			// Unscoped drains size each claim from the due count; job/lane scopes may
 			// sit behind other due work, so they claim deeper and unclaim non-matches.
 			'look_ahead'               => null === $filter,
@@ -67,6 +72,7 @@ class ScopedDrainService {
 		$processed      = 0;
 		$stop_reason    = 'empty';
 		$terminal_state = '';
+		$budget_refused = 0;
 
 		GroupRegistrar::ensureDataMachineGroup();
 		// A group-wide drain re-reads the due hooks after each pass so hooks first
@@ -77,28 +83,59 @@ class ScopedDrainService {
 				break;
 			}
 
-			$elapsed_ms = (int) round( ( microtime( true ) - $started_at ) * 1000 );
-			$stats      = ( new WP_Agent_Workflow_Scoped_Drain() )->drain(
+			$elapsed_ms    = (int) round( ( microtime( true ) - $started_at ) * 1000 );
+			$call_limit_ms = $time_limit_ms > 0 ? max( 1, $time_limit_ms - $elapsed_ms ) : 0;
+			$refused       = 0;
+			$budget_filter = $budget_deadline > 0
+				? ActionTimeBudget::claimFilter( $budget_deadline, (int) ceil( $call_limit_ms / 1000 ), null, $refused )
+				: null;
+			$stats         = ( new WP_Agent_Workflow_Scoped_Drain() )->drain(
 				array(
 					'hooks'         => $scope_hooks,
 					'limit'         => $limit > 0 ? $limit - $processed : 0,
-					'time_limit_ms' => $time_limit_ms > 0 ? max( 1, $time_limit_ms - $elapsed_ms ) : 0,
+					'time_limit_ms' => $call_limit_ms,
+					'action_filter' => $this->combineFilters( $filter, $budget_filter ),
 				) + $drain_options
 			);
 
-			$batches       += (int) $stats['batches'];
-			$warnings      += (int) $stats['warnings'];
-			$processed     += (int) $stats['actions_processed'];
-			$stop_reason    = is_string( $stats['stop_reason'] ?? null ) ? $stats['stop_reason'] : 'empty';
-			$terminal_state = is_string( $stats['terminal_state'] ?? null ) ? $stats['terminal_state'] : '';
+			$budget_refused += $refused;
+			$batches        += (int) $stats['batches'];
+			$warnings       += (int) $stats['warnings'];
+			$processed      += (int) $stats['actions_processed'];
+			$stop_reason     = is_string( $stats['stop_reason'] ?? null ) ? $stats['stop_reason'] : 'empty';
+			$terminal_state  = is_string( $stats['terminal_state'] ?? null ) ? $stats['terminal_state'] : '';
 			$this->reportWarnings( $stats, $warning_callback );
 		} while ( null === $hooks && 'empty' === $stop_reason && (int) $stats['actions_processed'] > 0 && ( 0 === $limit || $processed < $limit ) );
 
-		if ( 'no_progress' === $stop_reason ) {
+		if ( $budget_refused > 0 && 0 === $processed ) {
+			// Nothing started because the remaining budget is too small: a clean stop.
+			$stop_reason = 'action_budget';
+		} elseif ( 'no_progress' === $stop_reason ) {
 			++$warnings;
 		}
 
-		return $this->buildStats( $before_counts, $this->getStatusCounts( $hooks, $job_ids, $lane ), $batches, $warnings, $hooks, $job_ids, $stop_reason, $lane, $terminal_state );
+		$stats                    = $this->buildStats( $before_counts, $this->getStatusCounts( $hooks, $job_ids, $lane ), $batches, $warnings, $hooks, $job_ids, $stop_reason, $lane, $terminal_state );
+		$stats['budget_refusals'] = $budget_refused;
+
+		return $stats;
+	}
+
+	/**
+	 * Combine the scope filter with the budget filter (both must accept).
+	 *
+	 * @param callable|null $scope_filter  Job/lane scope predicate.
+	 * @param callable|null $budget_filter Time-budget predicate.
+	 */
+	private function combineFilters( ?callable $scope_filter, ?callable $budget_filter ): ?callable {
+		if ( null === $budget_filter ) {
+			return $scope_filter;
+		}
+
+		if ( null === $scope_filter ) {
+			return $budget_filter;
+		}
+
+		return static fn ( \ActionScheduler_Action $action ): bool => (bool) $scope_filter( $action ) && (bool) $budget_filter( $action );
 	}
 
 	/**

@@ -1,0 +1,103 @@
+{
+ "events": [
+  {
+   "id": 9287,
+   "start": "2026-12-01",
+   "title": "New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT",
+   "allDay": "false",
+   "doors": "6:30 PM",
+   "url": "#tw-event-dialog-9287",
+   "displayTime": "7:00 PM",
+   "sortkey": "2026-12-01 19:00:00",
+   "venue": "<div class=\"tw-cal-full-venue the-basement\">The Basement</div>",
+   "imageUrl": "<img class=\"event-img\" src=\"https://i.ticketweb.com/i/00/13/66/75/33_Listings.jpg?v=4\" alt=\"New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT\">"
+  },
+  {
+   "id": 10255,
+   "start": "2026-12-02",
+   "title": "Katie Pruitt -  Fools for the Fleeting Tour w/ Anthony da Costa and BAERD",
+   "allDay": "false",
+   "doors": "7:00 PM",
+   "url": "#tw-event-dialog-10255",
+   "displayTime": "8:00 PM",
+   "sortkey": "2026-12-02 20:00:00",
+   "venue": "<div class=\"tw-cal-full-venue the-basement-east\">The Basement East</div>",
+   "imageUrl": "<img class=\"event-img\" src=\"https://i.ticketweb.com/i/00/13/59/13/63_Listings.jpg?v=13\" alt=\"Katie Pruitt -  Fools for the Fleeting Tour w/ Anthony da Costa and BAERD\">"
+  },
+  {
+   "id": 9425,
+   "start": "2026-12-09",
+   "title": "SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more!",
+   "allDay": "false",
+   "doors": "7:00 PM",
+   "url": "#tw-event-dialog-9425",
+   "displayTime": "8:00 PM",
+   "sortkey": "2026-12-09 20:00:00",
+   "venue": "<div class=\"tw-cal-full-venue the-basement-east\">The Basement East</div>",
+   "imageUrl": "<img class=\"event-img\" src=\"https://i.ticketweb.com/i/00/12/82/56/14_Listings.jpg?v=16\" alt=\"SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more!\">"
+  }
+ ],
+ "mobile_events": [
+  {
+   "id": 9287,
+   "start": "2026-12-01",
+   "title": "New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT",
+   "allDay": "false",
+   "doors": "6:30 PM",
+   "url": "#tw-event-dialog-9287",
+   "displayTime": "7:00 PM",
+   "sortkey": "2026-12-01 19:00:00",
+   "venue": "<div class=\"tw-cal-full-venue the-basement\">The Basement</div>",
+   "imageUrl": "<img class=\"event-img\" src=\"https://i.ticketweb.com/i/00/13/66/75/33_Listings.jpg?v=4\" alt=\"New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT\">",
+   "times": [
+    {
+     "id": 9287,
+     "displayTime": "7:00 PM",
+     "doors": "6:30 PM"
+    }
+   ]
+  },
+  {
+   "id": 10255,
+   "start": "2026-12-02",
+   "title": "Katie Pruitt -  Fools for the Fleeting Tour w/ Anthony da Costa and BAERD",
+   "allDay": "false",
+   "doors": "7:00 PM",
+   "url": "#tw-event-dialog-10255",
+   "displayTime": "8:00 PM",
+   "sortkey": "2026-12-02 20:00:00",
+   "venue": "<div class=\"tw-cal-full-venue the-basement-east\">The Basement East</div>",
+   "imageUrl": "<img class=\"event-img\" src=\"https://i.ticketweb.com/i/00/13/59/13/63_Listings.jpg?v=13\" alt=\"Katie Pruitt -  Fools for the Fleeting Tour w/ Anthony da Costa and BAERD\">",
+   "times": [
+    {
+     "id": 10255,
+     "displayTime": "8:00 PM",
+     "doors": "7:00 PM"
+    }
+   ]
+  },
+  {
+   "id": 9425,
+   "start": "2026-12-09",
+   "title": "SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more!",
+   "allDay": "false",
+   "doors": "7:00 PM",
+   "url": "#tw-event-dialog-9425",
+   "displayTime": "8:00 PM",
+   "sortkey": "2026-12-09 20:00:00",
+   "venue": "<div class=\"tw-cal-full-venue the-basement-east\">The Basement East</div>",
+   "imageUrl": "<img class=\"event-img\" src=\"https://i.ticketweb.com/i/00/12/82/56/14_Listings.jpg?v=16\" alt=\"SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more!\">",
+   "times": [
+    {
+     "id": 9425,
+     "displayTime": "8:00 PM",
+     "doors": "7:00 PM"
+    }
+   ]
+  }
+ ],
+ "popupdata": "<div id=\"tw-event-dialog-9287\" style=\"width: 640px;\" class=\"tw-cal-event-popup\">\n <div>\n <div class=\"cal-pop-col30\">\n <div class=\"tw-event-image-cal-pop\">\n <a role=\"link\" title=\"Event Image\" aria-label=\"Event Image\" href=\"https://www.thebasementnashville.com/tm-event/new-faces-night-feat-46/\">\n <img src=\"https://i.ticketweb.com/i/00/13/66/75/33_Original.jpg?v=4\">\n </a>\n </div>\n </div>\n <div class=\"cal-pop-col70\">\n <div class=\"tw-name\">\n <a role=\"link\" title=\"New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT\" aria-label=\"New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT\" style=\"\" href=\"https://www.thebasementnashville.com/tm-event/new-faces-night-feat-46/\">New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT</a>\n </div>\n <div class=\"tw-attractions\">\n with <span>New Faces Night feat.</span> </div>\n <div class=\"tw-venue-name\">\n The Basement, </div>\n <div class=\"tw-date-time\">\n <span class=\"tw-day-of-week\">Tue</span>\n <span class=\"tw-event-date-complete\"><span class=\"tw-event-date\">December 01, 2026</span></span>\n <span class=\"tw-event-time-complete\">7:00 PM</span>\n <span class=\"tw-event-timezone\">CST</span>\n </div>\n <div class=\"tw-prefix-text\"></div>\n </div>\n <div class=\"cal-pop-colfull\">\n <hr />\n <div class=\"tw-description\">\n </div>\n <div class=\"tw-info-price-buy-tix\">\n <a role=\"link\" title=\"New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT - 01\" aria-label=\"New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT - 01\" target=\"_blank\" href=\"https://www.ticketweb.com/event/new-faces-night-feat-casey-the-basement-tickets/13983484?pl=basement\" class=\"button button-primary tw-buy-tix-btn tw_onsale\">Buy Tickets</a>\n <a role=\"link\" title=\"New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT - 01\" aria-label=\"New Faces Night feat. Casey Ray, Valued Customer, Cally Cole &amp; The Cosmos, Dan Parks, Miss Lonely, Really Regular, &amp; BKVLT - 01\" href=\"https://www.thebasementnashville.com/tm-event/new-faces-night-feat-46/\" class=\"button button-primary tw-more-info-btn\">More Info</a>\n </div>\n </div><!-- end .cal-pop-colfull -->\n </div>\n </div><div id=\"tw-event-dialog-10255\" style=\"width: 640px;\" class=\"tw-cal-event-popup\">\n <div>\n <div class=\"cal-pop-col30\">\n <div class=\"tw-event-image-cal-pop\">\n <a role=\"link\" title=\"Event Image\" aria-label=\"Event Image\" href=\"https://www.thebasementnashville.com/tm-event/katie-pruitt-fools-for-the-fleeting-tour-w-anthony-da-costa-and-baerd/\">\n <img src=\"https://i.ticketweb.com/i/00/13/59/13/63_Original.jpg?v=13\">\n </a>\n </div>\n </div>\n <div class=\"cal-pop-col70\">\n <div class=\"tw-name\">\n <a role=\"link\" title=\"Katie Pruitt &#8211; Fools for the Fleeting Tour w/ Anthony da Costa and BAERD\" aria-label=\"Katie Pruitt &#8211; Fools for the Fleeting Tour w/ Anthony da Costa and BAERD\" style=\"\" href=\"https://www.thebasementnashville.com/tm-event/katie-pruitt-fools-for-the-fleeting-tour-w-anthony-da-costa-and-baerd/\">Katie Pruitt &#8211; Fools for the Fleeting Tour w/ Anthony da Costa and BAERD</a>\n </div>\n <div class=\"tw-attractions\">\n with <span>Katie Pruitt</span>, <span>Anthony da Costa</span>, <span>Baerd</span> </div>\n <div class=\"tw-venue-name\">\n The Basement East, </div>\n <div class=\"tw-date-time\">\n <span class=\"tw-day-of-week\">Wed</span>\n <span class=\"tw-event-date-complete\"><span class=\"tw-event-date\">December 02, 2026</span></span>\n <span class=\"tw-event-time-complete\">8:00 PM</span>\n <span class=\"tw-event-timezone\">CST</span>\n </div>\n <div class=\"tw-prefix-text\"></div>\n </div>\n <div class=\"cal-pop-colfull\">\n <hr />\n <div class=\"tw-description\">\n </div>\n <div class=\"tw-info-price-buy-tix\">\n <a role=\"link\" title=\"Katie Pruitt &#8211; Fools for the Fleeting Tour w/ Anthony da Costa and BAERD - 02\" aria-label=\"Katie Pruitt &#8211; Fools for the Fleeting Tour w/ Anthony da Costa and BAERD - 02\" target=\"_blank\" href=\"https://www.ticketweb.com/event/katie-pruitt-the-basement-east-tickets/14988453\" class=\"button button-primary tw-buy-tix-btn tw_onsale\">Buy Tickets</a>\n <a role=\"link\" title=\"Katie Pruitt &#8211; Fools for the Fleeting Tour w/ Anthony da Costa and BAERD - 02\" aria-label=\"Katie Pruitt &#8211; Fools for the Fleeting Tour w/ Anthony da Costa and BAERD - 02\" href=\"https://www.thebasementnashville.com/tm-event/katie-pruitt-fools-for-the-fleeting-tour-w-anthony-da-costa-and-baerd/\" class=\"button button-primary tw-more-info-btn\">More Info</a>\n </div>\n </div><!-- end .cal-pop-colfull -->\n </div>\n </div><div id=\"tw-event-dialog-9425\" style=\"width: 640px;\" class=\"tw-cal-event-popup\">\n <div>\n <div class=\"cal-pop-col30\">\n <div class=\"tw-event-image-cal-pop\">\n <a role=\"link\" title=\"Event Image\" aria-label=\"Event Image\" href=\"https://www.thebasementnashville.com/tm-event/ben-chapmans-peach-jam-4/\">\n <img src=\"https://i.ticketweb.com/i/00/12/82/56/14_Original.jpg?v=16\">\n </a>\n </div>\n </div>\n <div class=\"cal-pop-col70\">\n <div class=\"tw-name\">\n <a role=\"link\" title=\"SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more!\" aria-label=\"SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more!\" style=\"\" href=\"https://www.thebasementnashville.com/tm-event/ben-chapmans-peach-jam-4/\">SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more!</a>\n </div>\n <div class=\"tw-attractions\">\n with <span>Ben Chapman</span> </div>\n <div class=\"tw-venue-name\">\n The Basement East, </div>\n <div class=\"tw-date-time\">\n <span class=\"tw-day-of-week\">Wed</span>\n <span class=\"tw-event-date-complete\"><span class=\"tw-event-date\">December 09, 2026</span></span>\n <span class=\"tw-event-time-complete\">8:00 PM</span>\n <span class=\"tw-event-timezone\">CST</span>\n </div>\n <div class=\"tw-prefix-text\"></div>\n </div>\n <div class=\"cal-pop-colfull\">\n <hr />\n <div class=\"tw-description\">\n </div>\n <div class=\"tw-info-price-buy-tix\">\n <a role=\"link\" title=\"SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more! - 09\" aria-label=\"SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more! - 09\" target=\"_blank\" href=\"https://www.ticketweb.com/event/sold-out-ben-chapmans-peach-the-basement-east-tickets/14100044\" class=\"button button-primary tw-buy-tix-btn tw_onsale\">Buy Tickets</a>\n <a role=\"link\" title=\"SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more! - 09\" aria-label=\"SOLD OUT! Ben Chapman&#039;s Peach Jam w/ Marcus King, Madeline Edwards, Zack Logan, Meg Mcree, Belle Frantz, Briley King and more! - 09\" href=\"https://www.thebasementnashville.com/tm-event/ben-chapmans-peach-jam-4/\" class=\"button button-primary tw-more-info-btn\">More Info</a>\n </div>\n </div><!-- end .cal-pop-colfull -->\n </div>\n </div>",
+ "mobilelistdata": "",
+ "calcount": 2,
+ "error": false
+}
