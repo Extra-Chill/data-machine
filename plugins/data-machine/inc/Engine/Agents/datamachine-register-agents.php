@@ -161,16 +161,15 @@ function datamachine_register_default_admin_agent(): void {
 	/* translators: %s: site title. */
 	$label = '' !== $site_name ? sprintf( __( '%s Agent', 'data-machine' ), $site_name ) : '';
 
-	// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
-	wp_register_agent(
-		$slug,
-		array(
-			'label'          => '' !== $label ? $label : __( 'Site Agent', 'data-machine' ),
-			'description'    => __( 'Default site administrator agent.', 'data-machine' ),
-			'owner_resolver' => static fn() => $default_user_id,
-			'default_config' => $default_config,
-		)
+	$definition = array(
+		'label'          => '' !== $label ? $label : __( 'Site Agent', 'data-machine' ),
+		'description'    => __( 'Default site administrator agent.', 'data-machine' ),
+		'owner_resolver' => static fn() => $default_user_id,
+		'default_config' => $default_config,
 	);
+
+	// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
+	wp_register_agent( $slug, PersistedAgentProjector::with_saved_identity( $slug, $definition ) );
 }
 add_action( 'wp_agents_api_init', 'datamachine_register_default_admin_agent', 10 );
 
