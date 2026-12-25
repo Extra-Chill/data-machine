@@ -200,4 +200,11 @@ agents_api_smoke_assert_equals( array( 'coordinator', 'roadie', 'woocommerce-wik
 agents_api_smoke_assert_equals( 'Declarative Definition', $agents['wordpress-com-wiki']->get_label(), 'first registered definition wins', $failures, $passes );
 agents_api_smoke_assert_equals( array(), $GLOBALS['__agents_api_smoke_wrong'], 'duplicate skip avoids doing-it-wrong notices', $failures, $passes );
 
+echo "\n[3] an agent registered in code keeps the identity it was saved with:\n";
+$in_code = array( 'label' => 'Site Agent', 'description' => 'Default.', 'default_config' => array( 'default_model' => 'from-code' ) );
+$identity = PersistedAgentProjector::with_saved_identity( 'woocommerce-wiki', $in_code, $repository );
+agents_api_smoke_assert_equals( array( 'WooCommerce Wiki', 'https://example.test/woo.png', 'from-code' ), array( $identity['label'], $identity['icon_url'], $identity['default_config']['default_model'] ), 'the saved name and picture win, and the rest stays', $failures, $passes );
+agents_api_smoke_assert_equals( 'Default.', PersistedAgentProjector::with_saved_identity( 'roadie', $in_code, $repository )['description'], 'an unsaved description stays', $failures, $passes );
+agents_api_smoke_assert_equals( $in_code, PersistedAgentProjector::with_saved_identity( 'new', $in_code, $repository ), 'an agent not saved yet is unchanged', $failures, $passes );
+
 agents_api_smoke_finish( 'persisted agent registry smoke', $failures, $passes );

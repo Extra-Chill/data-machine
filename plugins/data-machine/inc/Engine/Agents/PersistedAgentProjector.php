@@ -82,6 +82,28 @@ class PersistedAgentProjector {
 	}
 
 	/**
+	 * Give a definition the name, description and picture its agent was saved with.
+	 *
+	 * An agent registered in code is skipped by `register_persisted_agents()`, so without this
+	 * one that was renamed keeps the name in the code.
+	 *
+	 * @param string              $slug              Agent slug.
+	 * @param array<string,mixed> $definition        WP_Agent registration args.
+	 * @param Agents|null         $agents_repository Optional repository for tests.
+	 * @return array<string,mixed>
+	 */
+	public static function with_saved_identity( string $slug, array $definition, ?Agents $agents_repository = null ): array {
+		foreach ( ( $agents_repository ?? new Agents() )->get_all_for_registry() as $row ) {
+			if ( sanitize_title( (string) ( $row['agent_slug'] ?? '' ) ) === $slug ) {
+				$saved = array_intersect_key( self::definition_from_row( $row ), array_flip( array( 'label', 'description', 'icon_url' ) ) );
+				return array_merge( $definition, array_filter( $saved, static fn( $value ) => '' !== $value ) );
+			}
+		}
+
+		return $definition;
+	}
+
+	/**
 	 * Build WP_Agent registration args from a persisted agent row.
 	 *
 	 * @param array<string,mixed> $row Data Machine agent row.
