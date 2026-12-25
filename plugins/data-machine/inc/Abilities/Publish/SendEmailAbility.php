@@ -25,8 +25,9 @@ namespace DataMachine\Abilities\Publish;
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Abilities\Email\EmailMailboxPermission;
 use DataMachine\Abilities\PermissionHelper;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
+use DataMachine\Engine\AI\Actions\PendingActionHandler;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
-use DataMachine\Engine\AI\Actions\PendingActionAuthorizationReceipt;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -43,7 +44,7 @@ class SendEmailAbility {
 	public function __construct() {
 		if ( null === self::$instance ) {
 			self::$instance = $this;
-			add_filter( 'datamachine_pending_action_handlers', array( self::class, 'pendingActionHandlers' ) );
+			add_filter( 'wp_agent_pending_action_handlers', array( self::class, 'pendingActionHandlers' ) );
 		}
 
 		self::ensure_registered();
@@ -150,17 +151,17 @@ class SendEmailAbility {
 						'body'         => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Email body content (HTML or plain text). Ignored when `template` is supplied. Supports {month}, {year}, {site_name}, {date}, {admin_email} placeholders.', 'data-machine' ),
+							'description' => __( 'Email body content (HTML or plain text). Plain text is formatted for HTML delivery. Ignored when an explicit template id other than `none` is supplied. Supports {month}, {year}, {site_name}, {date}, {admin_email} placeholders.', 'data-machine' ),
 						),
 						'template'     => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Optional template id resolved via the datamachine_email_templates filter. When set, the registered callable receives `context` and its return value is used as the body before placeholder replacement. When empty, `body` is used verbatim.', 'data-machine' ),
+							'description' => __( 'Optional template id resolved via datamachine_email_templates. Omit to allow a site default for HTML mail without a mailbox ref, or pass `none` to send the supplied body without a template.', 'data-machine' ),
 						),
 						'context'      => array(
 							'type'        => 'object',
 							'default'     => array(),
-							'description' => __( 'Opaque context array passed to the template callable. Each template owns its own context contract.', 'data-machine' ),
+							'description' => __( 'Context passed to the template callable. For the site default, missing body_html, subject, and subject_html keys are filled automatically.', 'data-machine' ),
 						),
 						'mail_site_id' => array(
 							'type'        => 'integer',
@@ -175,12 +176,12 @@ class SendEmailAbility {
 						'from_name'    => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender name. Falls back to site name.', 'data-machine' ),
+							'description' => __( 'Sender name override for managers or system sends without a mailbox ref. Defaults to the site sender name.', 'data-machine' ),
 						),
 						'from_email'   => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender email. Falls back to admin email.', 'data-machine' ),
+							'description' => __( 'Sender address override for managers or system sends without a mailbox ref. Defaults to the site sender address.', 'data-machine' ),
 						),
 						'reply_to'     => array(
 							'type'        => 'string',
@@ -191,7 +192,7 @@ class SendEmailAbility {
 							'type'        => 'array',
 							'items'       => array( 'type' => 'string' ),
 							'default'     => array(),
-							'description' => __( 'Array of server file paths to attach', 'data-machine' ),
+							'description' => __( 'Array of server file paths to attach. Files must be inside the uploads or Data Machine files directories.', 'data-machine' ),
 						),
 					),
 				),
@@ -312,11 +313,22 @@ class SendEmailAbility {
 			$config['reply_to']   = $resolved['credentials']['imap_user'];
 			$config['from_name']  = (string) ( $resolved['credentials']['display_name'] ?? '' );
 		} else {
-			$legacy_sender_allowed = is_array( $queued_context )
-				? ! empty( $queued_context['legacy_sender'] ) && ( 'system' === ( $queued_context['issuer_type'] ?? '' ) || $this->userCanManageLegacySender( absint( $queued_context['user_id'] ?? 0 ) ) )
-				: $this->canUseLegacySender();
+			if ( null === $queued_context ) {
+				$can_override_sender   = $this->canOverrideLegacySender();
+				$legacy_sender_allowed = $can_override_sender || $this->canUseLegacySender();
+			} else {
+				// Use the signed issuer, never the worker's ambient permissions.
+				$user_id             = absint( $queued_context['user_id'] ?? 0 );
+				$can_override_sender = 'system' === $queued_context['issuer_type'] || $this->userCanManageLegacySender( $user_id );
+				// phpcs:ignore WordPress.WP.Capabilities.Unknown -- Data Machine defines this opt-in capability; no role receives it by default.
+				$legacy_sender_allowed = $queued_context['legacy_sender'] && ( $can_override_sender || ( $user_id > 0 && user_can( $user_id, 'datamachine_send_site_email' ) ) );
+			}
 			if ( ! $legacy_sender_allowed ) {
 				return new \WP_Error( 'email_auth_ref_required', 'An authorized mailbox ref is required to send email.', array( 'status' => 403 ) );
+			}
+			if ( ! $can_override_sender ) {
+				$config['from_name']  = '';
+				$config['from_email'] = '';
 			}
 		}
 
@@ -331,10 +343,14 @@ class SendEmailAbility {
 		$headers[] = "Content-Type: {$content_type}; charset=UTF-8";
 
 		// From.
-		$from_name  = ! empty( $config['from_name'] ) ? $config['from_name'] : get_bloginfo( 'name' );
-		$from_email = ! empty( $config['from_email'] ) ? $config['from_email'] : get_option( 'admin_email' );
-		if ( $from_name && $from_email ) {
-			$headers[] = sprintf( 'From: %s <%s>', $from_name, $from_email );
+		$site_sender = empty( $config['from_name'] ) || empty( $config['from_email'] ) ? self::siteSender() : array(
+			'name'  => '',
+			'email' => '',
+		);
+		$from_name   = ! empty( $config['from_name'] ) ? $config['from_name'] : $site_sender['name'];
+		$from_email  = ! empty( $config['from_email'] ) ? $config['from_email'] : $site_sender['email'];
+		if ( $from_email ) {
+			$headers[] = $from_name ? sprintf( 'From: %s <%s>', $from_name, $from_email ) : 'From: ' . $from_email;
 		}
 
 		// Reply-To.
@@ -362,32 +378,87 @@ class SendEmailAbility {
 			}
 		}
 
-		// 3. Resolve body — template (if any) renders before placeholder replacement.
-		$template_id = is_string( $config['template'] ) ? trim( $config['template'] ) : '';
-		$body_source = $config['body'];
+		// 3. Format the supplied body and resolve any template before replacing placeholders.
+		$template_id      = is_string( $config['template'] ) ? trim( $config['template'] ) : '';
+		$body_source      = $config['body'];
+		$has_body         = '' !== trim( (string) $body_source );
+		$is_default       = false;
+		$has_auth_ref     = ! empty( $config['auth_ref'] );
+		$is_html_document = 1 === preg_match( '/<(?:!doctype|html)(?=[\s\/>]|$)/i', (string) $body_source );
+		// Queued sends use the verified issuer, not the worker's ambient context.
+		$is_system = null === $queued_context ? PermissionHelper::is_system_context() : 'system' === $queued_context['issuer_type'];
+		if ( in_array( $template_id, array( '', 'none' ), true ) && $has_body && 'text/html' === $content_type && ! $is_html_document && wp_strip_all_tags( $body_source ) === trim( $body_source ) ) {
+			$body_source = wpautop( $body_source );
+		}
 
+		if ( 'none' === $template_id ) {
+			$template_id = '';
+		} elseif ( '' === $template_id && ! $has_auth_ref && 'text/html' === $content_type && $has_body && ! $is_system && ! $is_html_document ) {
+			$input_context = array(
+				'has_auth_ref' => $has_auth_ref,
+				'content_type' => $content_type,
+				'is_system'    => $is_system,
+			);
+			/**
+			 * Selects a registered template for user or agent HTML email with a body and no explicit template or mailbox ref.
+			 *
+			 * System sends (including system-issued queued sends) choose their own template.
+			 * Bodies containing a document root (`<!doctype` or `<html`, case-insensitive)
+			 * also bypass this filter and are not passed through wpautop().
+			 *
+			 * The default renderer receives the caller's context plus missing keys:
+			 * `body_html` (formatted body), `subject` (raw subject), and `subject_html`
+			 * (subject escaped with esc_html()). Placeholders are replaced after rendering.
+			 * An unknown default id logs a warning and sends the formatted body without a wrapper.
+			 * A non-string return is treated as no default.
+			 *
+			 * @param string $template_id   ID from datamachine_email_templates, or an empty string for no default.
+			 * @param array  $input_context Eligibility context with `has_auth_ref` (bool), `content_type` (string),
+			 *                              and `is_system` (bool, false for eligible sends).
+			 *
+			 * @var mixed $template_id Filter callbacks can return values outside the documented contract.
+			 */
+			$template_id = apply_filters( 'datamachine_email_default_template', '', $input_context );
+			$template_id = is_string( $template_id ) ? trim( $template_id ) : '';
+			$is_default  = '' !== $template_id;
+		}
+
+		$renderer = null;
 		if ( '' !== $template_id ) {
 			// Apply the filter lazily inside execute() so consumers can hook at any
 			// priority before the first call. Shape: [ id => callable( array $context ): string ].
 			$templates = apply_filters( 'datamachine_email_templates', array() );
+			$renderer  = is_array( $templates ) ? ( $templates[ $template_id ] ?? null ) : null;
 
-			if ( ! is_array( $templates ) || ! isset( $templates[ $template_id ] ) || ! is_callable( $templates[ $template_id ] ) ) {
-				$error  = sprintf( 'Unknown email template: %s', $template_id );
-				$logs[] = array(
-					'level'   => 'error',
-					'message' => 'Email: ' . $error,
-					'data'    => array(
-						'template'             => $template_id,
-						'registered_templates' => is_array( $templates ) ? array_keys( $templates ) : array(),
-					),
+			if ( ! is_callable( $renderer ) ) {
+				if ( ! $is_default ) {
+					return new \WP_Error( 'email_template_not_found', sprintf( 'Unknown email template: %s', $template_id ), array( 'status' => 400 ) );
+				}
+
+				$message = 'Email: Unknown default template; sending without a wrapper';
+				$data    = array( 'template' => $template_id );
+				$logs[]  = array(
+					'level'   => 'warning',
+					'message' => $message,
+					'data'    => $data,
 				);
-				return new \WP_Error( 'email_template_not_found', $error, array( 'status' => 400 ) );
+				do_action( 'datamachine_log', 'warning', $message, $data );
+				$template_id = '';
+			}
+		}
+
+		if ( is_callable( $renderer ) ) {
+			$context = is_array( $config['context'] ) ? $config['context'] : array();
+			if ( $is_default ) {
+				$context += array(
+					'body_html'    => $body_source,
+					'subject'      => $config['subject'],
+					'subject_html' => esc_html( $config['subject'] ),
+				);
 			}
 
-			$context = is_array( $config['context'] ) ? $config['context'] : array();
-
 			try {
-				$rendered = call_user_func( $templates[ $template_id ], $context );
+				$rendered = call_user_func( $renderer, $context );
 			} catch ( \Throwable $e ) {
 				$logs[] = array(
 					'level'   => 'error',
@@ -419,7 +490,7 @@ class SendEmailAbility {
 					'body_length' => strlen( $body_source ),
 				),
 			);
-		} elseif ( '' === trim( (string) $body_source ) ) {
+		} elseif ( ! $has_body ) {
 			// No template and no body — nothing to send.
 			$logs[] = array(
 				'level'   => 'error',
@@ -433,25 +504,26 @@ class SendEmailAbility {
 		$subject = $this->replacePlaceholders( $config['subject'] );
 		$body    = $this->replacePlaceholders( $body_source );
 
-		// 5. Validate attachments exist.
+		// 5. Validate attachments: real files inside the allowed directories only.
 		$attachments = array();
-		foreach ( $config['attachments'] as $path ) {
-			if ( file_exists( $path ) && is_readable( $path ) ) {
-				$attachments[] = $path;
-				$logs[]        = array(
-					'level'   => 'info',
-					'message' => 'Email: Attachment validated: ' . basename( $path ),
-					'data'    => array(
-						'path' => $path,
-						'size' => filesize( $path ),
-					),
-				);
-			} else {
+		foreach ( (array) $config['attachments'] as $path ) {
+			$resolved_path = \DataMachine\Core\Email\AttachmentPathPolicy::resolve( $path );
+			if ( is_wp_error( $resolved_path ) ) {
 				$logs[] = array(
 					'level'   => 'warning',
-					'message' => 'Email: Attachment not found or not readable: ' . $path,
+					'message' => 'Email: Attachment skipped: ' . ( is_string( $path ) ? basename( $path ) : '(invalid)' ) . '. ' . $resolved_path->get_error_message(),
 				);
+				continue;
 			}
+
+			$attachments[] = $resolved_path;
+			$logs[]        = array(
+				'level'   => 'info',
+				'message' => 'Email: Attachment validated: ' . basename( $resolved_path ),
+				'data'    => array(
+					'size' => filesize( $resolved_path ),
+				),
+			);
 		}
 
 		// 6. Resolve optional per-site SMTP routing.
@@ -550,27 +622,20 @@ class SendEmailAbility {
 		return new \WP_Error( 'email_send_failed', $error_msg, array( 'status' => 400 ) );
 	}
 
-	/** Register the principal-only email approval handler. */
+	/** Register the email approval handler. Only the person the email is sent for may decide. */
 	public static function pendingActionHandlers( array $handlers ): array {
-		$handlers[ self::PENDING_KIND ] = array(
-			'apply'       => array( self::class, 'applyPendingAction' ),
-			'can_resolve' => static function ( array $payload, string $decision, int $user_id ): bool {
-				return 0 < $user_id && ( $payload['apply_input']['on_behalf_of'] ?? null ) === $user_id;
-			},
+		$handlers[ self::PENDING_KIND ] = new PendingActionHandler(
+			array( self::class, 'applyApproved' ),
+			static function ( WP_Agent_Pending_Action $action ): bool {
+				$input = $action->get_apply_input();
+				return get_current_user_id() > 0 && is_array( $input ) && ( $input['on_behalf_of'] ?? null ) === get_current_user_id();
+			}
 		);
 		return $handlers;
 	}
 
-	/** Replay an approved send once, without staging it again. */
-	public static function applyPendingAction( array $input, array $payload, array $receipt ): array|\WP_Error {
-		$authorized = PendingActionAuthorizationReceipt::consume(
-			$receipt, self::PENDING_KIND, self::PENDING_KIND, $input, $input,
-			(string) ( $payload['agent'] ?? $payload['creator'] ?? '' ),
-			is_array( $payload['workspace'] ?? null ) ? $payload['workspace'] : array()
-		);
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
-		}
+	/** Send an approved email without staging it again. Only the pending-action handler calls this. */
+	public static function applyApproved( array $input ): array|\WP_Error {
 		// Approval does not carry queue-worker credentials into a different principal.
 		unset( $input['on_behalf_of'], $input['_mailbox_grant'] );
 		return ( new self() )->execute( $input );
@@ -659,6 +724,10 @@ class SendEmailAbility {
 	}
 
 	private function canUseLegacySender(): bool {
+		return PermissionHelper::acting_user_id() > 0 && PermissionHelper::can( 'send_site_email' );
+	}
+
+	private function canOverrideLegacySender(): bool {
 		// Trusted server code sending as the system (PermissionHelper::run_as_system())
 		// carries the same trust as WP-CLI for the site default sender.
 		if ( PermissionHelper::is_system_context() ) {
@@ -680,6 +749,26 @@ class SendEmailAbility {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Resolve the site From identity using the same default address as wp_mail().
+	 *
+	 * @return array{name: string, email: string}
+	 */
+	public static function siteSender(): array {
+		$host = (string) wp_parse_url( network_home_url(), PHP_URL_HOST );
+		if ( str_starts_with( $host, 'www.' ) ) {
+			$host = substr( $host, 4 );
+		}
+
+		return apply_filters(
+			'datamachine_email_site_sender',
+			array(
+				'name'  => get_bloginfo( 'name' ),
+				'email' => apply_filters( 'wp_mail_from', 'wordpress@' . $host ),
+			)
+		);
 	}
 
 	/**

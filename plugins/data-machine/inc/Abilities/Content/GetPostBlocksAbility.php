@@ -12,7 +12,6 @@
 
 namespace DataMachine\Abilities\Content;
 
-use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Content\ContentFormat;
 
 defined( 'ABSPATH' ) || exit;
@@ -86,7 +85,7 @@ class GetPostBlocksAbility {
 						),
 					),
 					'execute_callback'    => array( self::class, 'execute' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => array( PostBlocksPermission::class, 'check' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);

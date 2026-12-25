@@ -98,6 +98,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\StepTypeAbilities();
 		new \DataMachine\Abilities\LocalSearchAbilities();
 		new \DataMachine\Abilities\WebFetchAbilities();
+		new \DataMachine\Abilities\WebSearchAbilities();
 		new \DataMachine\Abilities\SourceAggregateAbility();
 		new \DataMachine\Abilities\SourceInventoryAbility();
 		new \DataMachine\Abilities\SystemAbilities();
@@ -127,8 +128,6 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\Content\InsertContentAbility();
 		new \DataMachine\Abilities\Content\UpsertPostAbility();
 
-		\DataMachine\Engine\AI\Actions\PendingActionObservers::register( new \DataMachine\Engine\AI\Actions\WordPressActionDispatchObserver() );
-		new \DataMachine\Engine\AI\Actions\PendingActionInspectionAbility();
 		new \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility();
 
 		new \DataMachine\Abilities\Fetch\FetchFilesAbility();

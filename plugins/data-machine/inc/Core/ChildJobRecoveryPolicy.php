@@ -11,6 +11,38 @@ namespace DataMachine\Core;
 defined( 'ABSPATH' ) || exit;
 
 class ChildJobRecoveryPolicy {
+	/** Child failure reason when recovery fails a parent that is not otherwise timed out. */
+	public const PARENT_FAILED_REASON = 'parent_job_failed';
+
+	/** Child failure reason when recovery times out the parent. */
+	public const PARENT_TIMED_OUT_REASON = 'parent_timed_out';
+
+	/** Child failure reason when the parent already reached a non-failure terminal state. */
+	public const PARENT_TERMINAL_REASON = 'parent_job_terminal';
+
+	/**
+	 * Whether a pathless child is an orphan of an already-terminal parent.
+	 *
+	 * Such children cannot be advanced by anyone: the parent will never consume
+	 * their results. They are safe to terminalize without the explicit
+	 * pathless-child authorization, which exists to guard children whose parent
+	 * is still live. A child with an active scheduler path is never an orphan.
+	 *
+	 * @param array<string,mixed> $diagnosis     Result of diagnose().
+	 * @param string|null         $parent_status Parent job status, null when the parent row is absent.
+	 */
+	public static function isOrphanOfTerminalParent( array $diagnosis, ?string $parent_status ): bool {
+		return empty( $diagnosis['has_active_path'] )
+			&& null !== $parent_status
+			&& JobStatus::isStatusFinal( $parent_status );
+	}
+
+	/** Failed status for a child orphaned by a terminal parent, naming the parent's outcome. */
+	public static function orphanTerminalStatus( string $parent_status ): string {
+		$reason = JobStatus::isStatusFailure( $parent_status ) ? self::PARENT_FAILED_REASON : self::PARENT_TERMINAL_REASON;
+		return JobStatus::failed( $reason )->toString();
+	}
+
 	/** Exact decoded scheduler ownership check; avoids numeric-prefix collisions. */
 	public static function actionBelongsToJob( array $args, int $job_id ): bool {
 		return $job_id > 0 && (int) ( $args['job_id'] ?? 0 ) === $job_id;

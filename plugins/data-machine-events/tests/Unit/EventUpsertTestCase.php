@@ -13,6 +13,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use DataMachine\Core\EngineData;
 use WP_UnitTestCase;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
@@ -20,6 +21,8 @@ use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Blocks\Calendar\Cache\CacheInvalidator;
+
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
 
 abstract class EventUpsertTestCase extends WP_UnitTestCase {
 
@@ -36,6 +39,7 @@ abstract class EventUpsertTestCase extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
 
 		// Ensure post type and taxonomies are registered
 		if ( ! post_type_exists( Event_Post_Type::POST_TYPE ) ) {

@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.45.0] - 2026-12-23
+
+### Changed
+- use the Agents API approval store and resolver
+
+## [0.44.2] - 2026-12-19
+
+### Fixed
+- register hyphenated Instagram CLI subcommands
+
+## [0.44.1] - 2026-12-11
+
+### Fixed
+- normalize apostrophes and stretched letters in keyword DM matcher
+
+## [0.44.0] - 2026-12-11
+
+### Added
+- allow 20-image Instagram carousels
+
+## [0.43.1] - 2026-12-10
+
+### Fixed
+- persist full Instagram keyword DM message IDs
+
+## [0.43.0] - 2026-12-08
+
+### Added
+- Instagram comment-keyword private-reply DMs
+
 ## [0.42.1] - 2026-12-04
 
 ### Fixed

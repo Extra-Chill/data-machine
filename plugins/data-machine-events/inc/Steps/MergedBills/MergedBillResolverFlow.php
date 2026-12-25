@@ -2,21 +2,16 @@
 /**
  * Merged-Bill Resolver Flow
  *
- * Action Scheduler wiring for the merged-bill resolver pipeline (issue #256).
+ * Action Scheduler wiring for the merged-bill resolver (issues #256, #4539).
  *
- * Architecture:
- *   1. A recurring scheduled action runs the detector daily, persisting
- *      candidate pairs to datamachine_pending_actions with kind
- *      'merged_bill_resolve'.
- *   2. Any orchestrator listening on
- *      `datamachine_events_merged_bill_pair_queued` drains the queue by
- *      calling the data-machine-events/merged-bill-inspect and
- *      data-machine-events/merged-bill-decide abilities for each pending
- *      pair.
+ *   1. A recurring action runs the detector daily, persisting candidate pairs
+ *      as pending actions with kind 'merged_bill_resolve'.
+ *   2. The same run hands the queue to MergedBillReviewer, which starts one
+ *      agent review job per pair. The agent decides through the
+ *      merged-bill-inspect and merged-bill-decide abilities.
+ *   3. A follow-up action logs what those reviews decided.
  *
- * We do NOT auto-merge from the cron hook. The decision step is always
- * agent-mediated per the issue's anti-pattern guidance: "the detector
- * flags; the agent decides".
+ * The scan itself never merges: the detector flags, the review decides.
  *
  * @package DataMachineEvents\Steps\MergedBills
  * @since   0.34.0
@@ -44,6 +39,7 @@ class MergedBillResolverFlow {
 		self::$registered = true;
 
 		add_action( self::SCAN_HOOK, array( __CLASS__, 'runDetector' ), 10, 0 );
+		MergedBillReviewer::register();
 
 		// Schedule the recurring detector run once Action Scheduler is ready.
 		// We register on init so any caller can also unschedule via the
@@ -93,10 +89,7 @@ class MergedBillResolverFlow {
 	}
 
 	/**
-	 * Run the detector ability and announce any newly-queued pairs.
-	 *
-	 * Listeners on `datamachine_events_merged_bill_pair_queued` can pick up
-	 * each new pair_id and dispatch an agent to inspect+decide.
+	 * Run the detector, then start reviews for the queued pairs.
 	 */
 	public static function runDetector(): void {
 		$params = array(
@@ -107,6 +100,10 @@ class MergedBillResolverFlow {
 
 		$ability = new MergedBillDetectAbilities();
 		$result  = $ability->execute( $params );
+		if ( is_wp_error( $result ) ) {
+			do_action( 'datamachine_log', 'warning', 'Merged-bill detector scan skipped.', array( 'reason' => $result->get_error_message() ) );
+			return;
+		}
 
 		do_action(
 			'datamachine_log',
@@ -120,31 +117,6 @@ class MergedBillResolverFlow {
 			)
 		);
 
-		// Announce each queued pair so orchestrators can dispatch an agent.
-		foreach ( ( $result['pairs'] ?? array() ) as $pair ) {
-			if ( ( $pair['score'] ?? 0 ) < ( $result['threshold'] ?? PHP_INT_MAX ) ) {
-				continue;
-			}
-
-			/**
-			 * Fired for each merged-bill pair that has just been queued
-			 * (or was already queued and re-detected this run).
-			 *
-			 * Listeners should resolve the pair by dispatching an agent
-			 * or REST call to inspect+decide.
-			 *
-			 * @since 0.34.0
-			 *
-			 * @param array $pair {
-			 *     @type string $pair_key
-			 *     @type int    $post_a_id
-			 *     @type int    $post_b_id
-			 *     @type int    $venue_term_id
-			 *     @type string $start_datetime
-			 *     @type int    $score
-			 *     @type array  $signals
-			 * }
-			 */
-		}
+		MergedBillReviewer::run( (int) ( $result['queued'] ?? 0 ) );
 	}
 }

@@ -30,9 +30,8 @@ export const applyBundleUpgrade = ( data ) =>
 
 // Pending-action abilities are not annotated `readonly`, so they run via POST.
 export const fetchBundlePendingActions = () =>
-	executeAbility( 'list-pending-actions', {
-		kind: 'bundle_upgrade',
-		status: 'pending',
+	executeAbility( 'agents/list-pending-actions', {
+		filters: { kind: 'bundle_upgrade', status: 'pending' },
 	} );
 
 // Input: { action_id, decision: 'accepted'|'rejected' }.

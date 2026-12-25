@@ -12,6 +12,9 @@
  * 3. Validate: token not expired, agent active, owner active
  * 4. Set WordPress current user to the agent's owner
  * 5. Set agent context in PermissionHelper (agent_id + capability ceiling)
+ * 6. Scope the request: only Data Machine / Agents API routes accept the
+ *    token, and the owner's WordPress capabilities are intersected with the
+ *    token ceiling for the rest of the request (AgentTokenRequestScope).
  *
  * Only intercepts tokens with the datamachine_ prefix — all other auth
  * mechanisms (WordPress Application Passwords, cookie auth, other plugins)
@@ -74,6 +77,19 @@ class AgentAuthMiddleware {
 		// Only handle datamachine_ prefixed tokens.
 		if ( ! str_starts_with( $raw_token, self::TOKEN_PREFIX ) ) {
 			return null; // Not our token — pass through to WordPress/other auth.
+		}
+
+		// Tokens authenticate only Data Machine and Agents API routes. Every
+		// other REST route (users, plugins, settings, application passwords,
+		// third-party namespaces) rejects them.
+		$route  = AgentTokenRequestScope::current_rest_route();
+		$method = AgentTokenRequestScope::current_request_method();
+		if ( ! AgentTokenRequestScope::is_route_allowed( $route, $method ) ) {
+			return new \WP_Error(
+				'datamachine_token_route_not_allowed',
+				__( 'Agent tokens cannot be used with this endpoint.', 'data-machine' ),
+				array( 'status' => 401 )
+			);
 		}
 
 		$request = self::current_rest_request();
@@ -185,6 +201,10 @@ class AgentAuthMiddleware {
 			: $token_capabilities;
 		PermissionHelper::set_agent_context( $agent_id, $owner_id, $token_scope, $token_id );
 		PermissionHelper::set_execution_principal( $principal );
+
+		// Bound every WordPress capability check in this request by the token
+		// ceiling, not only Data Machine's own checks.
+		AgentTokenRequestScope::activate( $owner_id, $token_capabilities );
 
 		// Expose the caller context for downstream code (host runtimes,
 		// abilities, logging) that wants to know who's calling and where

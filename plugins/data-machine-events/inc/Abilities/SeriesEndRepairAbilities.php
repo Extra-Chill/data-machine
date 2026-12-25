@@ -22,6 +22,7 @@
 namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventSpanGuard;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -178,7 +179,7 @@ class SeriesEndRepairAbilities {
 			if ( ! $dry_run ) {
 				unset( $blocks[ $block_index ]['attrs']['endDate'], $blocks[ $block_index ]['attrs']['endTime'] );
 
-				wp_update_post(
+				EventRevisions::update_post(
 					array(
 						'ID'           => $event->ID,
 						'post_content' => serialize_blocks( $blocks ),

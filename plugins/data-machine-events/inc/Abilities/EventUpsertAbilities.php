@@ -9,6 +9,7 @@ namespace DataMachineEvents\Abilities;
 
 use DataMachine\Core\EngineData;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
+use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
 use DataMachineEvents\Core\EventReminders;
 use DataMachineEvents\Core\PrivateCalendar;
@@ -145,16 +146,25 @@ class EventUpsertAbilities {
 			$config['allow_past_create'] = true;
 		}
 
-		// An explicit festival is caller intent; it is assigned even when no
-		// pipeline festival taxonomy selection exists (#3982).
-		$festival = trim( sanitize_text_field( (string) ( $event['festival'] ?? '' ) ) );
-		unset( $event['festival'] );
-		if ( '' !== $festival ) {
-			$config['explicit_festival'] = $festival;
+		// A term input is caller intent; it is assigned even when no pipeline
+		// selection for its taxonomy exists (#3982).
+		foreach ( self::termInputTaxonomies() as $taxonomy ) {
+			$term = trim( sanitize_text_field( (string) ( $event[ $taxonomy ] ?? '' ) ) );
+			unset( $event[ $taxonomy ] );
+			if ( '' !== $term ) {
+				$config['explicit_terms'][ $taxonomy ] = array( $term );
+			}
 		}
 
-		// Explicit organizer is caller intent, not an AI guess (#849).
-		if ( '' !== trim( (string) ( $event['organizer'] ?? '' ) ) ) {
+		if ( array_key_exists( 'promoters', $event ) ) {
+			$promoter_ids = PromoterTerms::resolve( $event['promoters'] );
+			if ( is_wp_error( $promoter_ids ) ) {
+				return $promoter_ids;
+			}
+			$config['explicit_promoter_ids'] = $promoter_ids;
+			unset( $event['promoters'] );
+		} elseif ( '' !== trim( (string) ( $event['organizer'] ?? '' ) ) ) {
+			// Explicit organizer is caller intent, not an AI guess (#849).
 			$config['promoter_explicit_organizer'] = true;
 		}
 		if ( ! in_array( $config['post_status'], array( 'draft', 'publish', 'pending', 'private' ), true ) ) {
@@ -311,79 +321,131 @@ class EventUpsertAbilities {
 				'event'             => array(
 					'type'       => 'object',
 					'required'   => array( 'title', 'startDate' ),
-					'properties' => array(
-						'title'             => $string,
-						'description'       => $string,
-						'startDate'         => $string,
-						'startTime'         => $string,
-						'endDate'           => $string,
-						'endTime'           => $string,
-						'occurrenceDates'   => array(
-							'type'  => 'array',
-							'items' => $string,
-						),
-						'venue'             => $string,
-						'venue_term_id'     => array(
-							'type'        => 'integer',
-							'minimum'     => 1,
-							'description' => 'Existing venue term ID chosen by the caller. Authoritative over the venue name; a non-existent ID falls back to name resolution.',
-						),
-						'venueAddress'      => $string,
-						'venueCity'         => $string,
-						'venueState'        => $string,
-						'venueZip'          => $string,
-						'venueCountry'      => $string,
-						'venuePhone'        => $string,
-						'venueWebsite'      => $string,
-						'venueTicketingUrl' => $string,
-						'venueCoordinates'  => $string,
-						'venueCapacity'     => $string,
-						'venueTimezone'     => $string,
-						'price'             => $string,
-						'priceCurrency'     => $string,
-						'ticketUrl'         => array(
-							'type'   => 'string',
-							'format' => 'uri',
-						),
-						'source_url'        => array(
-							'type'        => 'string',
-							'format'      => 'uri',
-							'description' => 'Public original listing URL, if known.',
-						),
-						'offerAvailability' => $string,
-						'validFrom'         => array(
-							'type'   => 'string',
-							'format' => 'date-time',
-						),
-						'performer'         => $string,
-						'performerType'     => $string,
-						'organizer'         => array(
-							'type'        => 'string',
-							'description' => 'Organizer/promoter name. An explicitly supplied value creates and assigns a promoter term.',
-						),
-						'organizerType'     => array(
-							'type'        => 'string',
-							'description' => 'Schema.org organizer type, stored as promoter term meta when organizer is supplied.',
-						),
-						'organizerUrl'      => array(
-							'type'        => 'string',
-							'format'      => 'uri',
-							'description' => 'Organizer URL, stored as promoter term meta when organizer is supplied.',
-						),
-						'festival'          => array(
-							'type'        => 'string',
-							'description' => 'Festival name. Assigned as a festival term (appended on updates) and takes precedence over a festival parsed from the venue string.',
-						),
-						'eventStatus'       => $string,
-						'previousStartDate' => $string,
-						'eventType'         => array(
-							'type' => 'string',
-							'enum' => Event_Type_Taxonomy::get_vocabulary_names(),
-						),
-					),
+					'properties' => self::eventProperties() + self::termInputs(),
 				),
 			),
 		);
+	}
+
+	/**
+	 * Schema of the event fields every site accepts.
+	 *
+	 * @return array<string, array>
+	 */
+	private static function eventProperties(): array {
+		$string = array( 'type' => 'string' );
+
+		return array(
+			'title'             => $string,
+			'description'       => $string,
+			'startDate'         => $string,
+			'startTime'         => $string,
+			'endDate'           => $string,
+			'endTime'           => $string,
+			'occurrenceDates'   => array(
+				'type'  => 'array',
+				'items' => $string,
+			),
+			'venue'             => $string,
+			'venue_term_id'     => array(
+				'type'        => 'integer',
+				'minimum'     => 1,
+				'description' => 'Existing venue term ID chosen by the caller. Authoritative over the venue name; a non-existent ID falls back to name resolution.',
+			),
+			'venueAddress'      => $string,
+			'venueCity'         => $string,
+			'venueState'        => $string,
+			'venueZip'          => $string,
+			'venueCountry'      => $string,
+			'venuePhone'        => $string,
+			'venueWebsite'      => $string,
+			'venueTicketingUrl' => $string,
+			'venueCoordinates'  => $string,
+			'venueCapacity'     => $string,
+			'venueTimezone'     => $string,
+			'price'             => $string,
+			'priceCurrency'     => $string,
+			'ticketUrl'         => array(
+				'type'   => 'string',
+				'format' => 'uri',
+			),
+			'source_url'        => array(
+				'type'        => 'string',
+				'format'      => 'uri',
+				'description' => 'Public original listing URL, if known.',
+			),
+			'offerAvailability' => $string,
+			'validFrom'         => array(
+				'type'   => 'string',
+				'format' => 'date-time',
+			),
+			'performer'         => $string,
+			'performers'        => array(
+				'type'        => 'array',
+				'items'       => $string,
+				'description' => 'Performer names in billing order, top-billed first.',
+			),
+			'artist'            => array(
+				'type'        => array( 'string', 'array' ),
+				'items'       => array( 'type' => array( 'string', 'integer' ) ),
+				'description' => 'Deprecated alias for performers. Accepts a billing string or an array of names or artist term IDs.',
+			),
+			'performerType'     => $string,
+			'promoters'         => PromoterTerms::inputSchema(),
+			'organizer'         => array(
+				'type'        => 'string',
+				'description' => 'Organizer name. Creates and assigns a promoter term when promoters is omitted.',
+			),
+			'organizerType'     => array(
+				'type'        => 'string',
+				'description' => 'Schema.org organizer type, stored as promoter term meta when organizer is supplied.',
+			),
+			'organizerUrl'      => array(
+				'type'        => 'string',
+				'format'      => 'uri',
+				'description' => 'Organizer URL, stored as promoter term meta when organizer is supplied.',
+			),
+			'eventStatus'       => $string,
+			'previousStartDate' => $string,
+			'eventType'         => array(
+				'type' => 'string',
+				'enum' => Event_Type_Taxonomy::get_vocabulary_names(),
+			),
+		);
+	}
+
+	/**
+	 * Multi-valued taxonomies that get an event input of their own name.
+	 *
+	 * Leaves out names that are event fields already and taxonomies the upsert
+	 * resolves by its own rules.
+	 *
+	 * @return string[] Taxonomy slugs.
+	 */
+	private static function termInputTaxonomies(): array {
+		return array_values(
+			array_diff(
+				EventTermContributions::multiValuedTaxonomies(),
+				array_keys( self::eventProperties() ),
+				EventUpsert::resolvedTaxonomies()
+			)
+		);
+	}
+
+	/**
+	 * Schema of the inputs termInputTaxonomies() adds.
+	 *
+	 * @return array<string, array>
+	 */
+	private static function termInputs(): array {
+		$inputs = array();
+		foreach ( self::termInputTaxonomies() as $taxonomy ) {
+			$inputs[ $taxonomy ] = array(
+				'type'        => 'string',
+				'description' => sprintf( 'Name of a %s term. Assigned to the event (appended on updates) and takes precedence over one parsed from the venue string.', $taxonomy ),
+			);
+		}
+		return $inputs;
 	}
 
 	private function getOutputSchema(): array {

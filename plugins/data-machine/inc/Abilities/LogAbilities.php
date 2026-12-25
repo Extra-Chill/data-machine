@@ -92,9 +92,8 @@ class LogAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'clear' ),
-					// Aligned with the retired /datamachine/v1/logs wrapper
-					// permission so log-page viewers keep access (#3456).
-					'permission_callback' => fn() => PermissionHelper::can( 'view_logs' ),
+					// Deleting logs is a settings-level operation; view_logs only reads.
+					'permission_callback' => fn() => PermissionHelper::can_manage_settings(),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -163,8 +162,9 @@ class LogAbilities {
 					),
 					'execute_callback'    => array( self::class, 'readLogs' ),
 					// Aligned with the retired /datamachine/v1/logs wrapper
-					// permission so log-page viewers keep access (#3456).
-					'permission_callback' => fn() => PermissionHelper::can( 'view_logs' ),
+					// permission so log-page viewers keep access (#3456);
+					// non-admin viewers are scoped to agents they can access.
+					'permission_callback' => array( self::class, 'canReadLogs' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -196,8 +196,9 @@ class LogAbilities {
 					),
 					'execute_callback'    => array( self::class, 'getMetadata' ),
 					// Aligned with the retired /datamachine/v1/logs wrapper
-					// permission so log-page viewers keep access (#3456).
-					'permission_callback' => fn() => PermissionHelper::can( 'view_logs' ),
+					// permission so log-page viewers keep access (#3456);
+					// non-admin viewers are scoped to agents they can access.
+					'permission_callback' => array( self::class, 'canReadLogs' ),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);
@@ -324,6 +325,44 @@ class LogAbilities {
 	}
 
 	/**
+	 * Permission callback for log reads.
+	 *
+	 * @param mixed $input Optional ability input.
+	 * @return bool
+	 */
+	public static function canReadLogs( $input = null ): bool {
+		if ( ! PermissionHelper::can( 'view_logs' ) ) {
+			return false;
+		}
+
+		$agent_id = is_array( $input ) && isset( $input['agent_id'] ) ? (int) $input['agent_id'] : 0;
+		if ( $agent_id > 0 && ! PermissionHelper::can_view_all_logs() ) {
+			return PermissionHelper::can_access_agent( $agent_id );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Agent allow-list for viewers without all-agent log access.
+	 *
+	 * @param array $input Ability input.
+	 * @return int[]|null Null when the caller may read every agent's logs or targets one accessible agent.
+	 */
+	private static function scopedLogAgentIds( array $input ): ?array {
+		if ( PermissionHelper::can_view_all_logs() ) {
+			return null;
+		}
+
+		$agent_id = isset( $input['agent_id'] ) ? (int) $input['agent_id'] : 0;
+		if ( $agent_id > 0 && PermissionHelper::can_access_agent( $agent_id ) ) {
+			return null;
+		}
+
+		return $agent_id > 0 ? array() : PermissionHelper::accessible_agent_ids();
+	}
+
+	/**
 	 * Read log entries with filtering and pagination.
 	 *
 	 * @param array $input Filters (agent_id, level, since, before, job_id, flow_id, pipeline_id, search, per_page, page).
@@ -339,6 +378,12 @@ class LogAbilities {
 			if ( isset( $input[ $key ] ) ) {
 				$filters[ $key ] = $input[ $key ];
 			}
+		}
+
+		$scoped_agent_ids = self::scopedLogAgentIds( $input );
+		if ( null !== $scoped_agent_ids ) {
+			unset( $filters['agent_id'] );
+			$filters['agent_ids'] = $scoped_agent_ids;
 		}
 
 		$result = $repo->get_logs( $filters );
@@ -362,8 +407,13 @@ class LogAbilities {
 		$repo     = new LogRepository();
 		$agent_id = isset( $input['agent_id'] ) ? (int) $input['agent_id'] : null;
 
-		$metadata     = $repo->get_metadata( $agent_id );
-		$level_counts = $repo->get_level_counts( $agent_id );
+		$scoped_agent_ids = self::scopedLogAgentIds( $input );
+		if ( null !== $scoped_agent_ids ) {
+			$agent_id = null;
+		}
+
+		$metadata     = $repo->get_metadata( $agent_id, $scoped_agent_ids );
+		$level_counts = $repo->get_level_counts( $agent_id, $scoped_agent_ids );
 
 		return array(
 			'success'       => true,

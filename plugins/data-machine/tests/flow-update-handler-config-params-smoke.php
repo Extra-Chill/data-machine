@@ -144,7 +144,7 @@ echo "\n[1] nested-array params is preserved verbatim:\n";
 $raw = array(
 	'task_type' => 'dispatch_message',
 	'params' => array(
-		'channel'   => 'example-channel',
+		'connector' => 'example-connector',
 		'recipient' => 'example-recipient',
 		'message'   => 'hello world',
 	),
@@ -162,7 +162,7 @@ smoke_assert(
 );
 smoke_assert_equals(
 	array(
-		'channel'   => 'example-channel',
+		'connector' => 'example-connector',
 		'recipient' => 'example-recipient',
 		'message'   => 'hello world',
 	),
@@ -174,7 +174,7 @@ echo "\n[2] JSON-string params is decoded into a nested array:\n";
 
 $raw_json_string = array(
 	'task_type' => 'dispatch_message',
-	'params' => '{"channel":"json-channel","recipient":"json-recipient","message":"from json"}',
+	'params' => '{"connector":"json-connector","recipient":"json-recipient","message":"from json"}',
 );
 
 $sanitized_json = SystemTaskSettings::sanitize( $raw_json_string );
@@ -185,7 +185,7 @@ smoke_assert(
 );
 smoke_assert_equals(
 	array(
-		'channel'   => 'json-channel',
+		'connector' => 'json-connector',
 		'recipient' => 'json-recipient',
 		'message'   => 'from json',
 	),

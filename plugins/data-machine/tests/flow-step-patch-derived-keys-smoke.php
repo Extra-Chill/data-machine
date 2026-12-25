@@ -238,8 +238,9 @@ namespace {
 	$create = $ability->execute(
 		array(
 			'flow_step_id'   => 'import_1_900',
-			'handler_slug'   => 'derived_api',
-			'handler_config' => array( 'name' => 'x' ),
+			'handler_slug'         => 'derived_api',
+			'handler_config'       => array( 'name' => 'x' ),
+			'allow_handler_switch' => true,
 		)
 	);
 	derived_keys_assert_same( true, $create['success'] ?? false, 'create succeeds' );

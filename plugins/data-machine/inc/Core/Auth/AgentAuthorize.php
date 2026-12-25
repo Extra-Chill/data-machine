@@ -14,7 +14,8 @@
  * 5. User clicks Deny → redirect to redirect_uri?error=denied
  *
  * Security:
- * - User must be logged in (WordPress session/cookie)
+ * - User must be logged in (WordPress session/cookie); requests authenticated by
+ *   an agent token or application password are refused
  * - User must have access to the agent (owner or granted access)
  * - CSRF protection via WordPress nonce
  * - redirect_uri validated against allowlist or localhost
@@ -25,6 +26,7 @@
 
 namespace DataMachine\Core\Auth;
 
+use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\Database\Agents\AgentTokens;
@@ -145,9 +147,14 @@ class AgentAuthorize {
 	 * Handle GET request — show consent screen or redirect to login.
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 * @return \WP_REST_Response|void Response or redirect.
+	 * @return \WP_REST_Response|\WP_Error|void Response, refusal or redirect.
 	 */
 	public function handle_authorize_get( \WP_REST_Request $request ) {
+		$session_error = $this->require_user_session();
+		if ( null !== $session_error ) {
+			return $session_error;
+		}
+
 		// This is a browser-facing endpoint (user opens it in their browser),
 		// not a typical REST API call. WordPress REST API doesn't validate
 		// cookies without an X-WP-Nonce header, so we manually validate
@@ -228,9 +235,14 @@ class AgentAuthorize {
 	 * Handle POST request — process authorize or deny.
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 * @return void Redirects to redirect_uri.
+	 * @return \WP_Error|void Error, or redirects to redirect_uri.
 	 */
 	public function handle_authorize_post( \WP_REST_Request $request ) {
+		$session_error = $this->require_user_session();
+		if ( null !== $session_error ) {
+			return $session_error;
+		}
+
 		// Same browser cookie validation as the GET handler.
 		if ( ! is_user_logged_in() && ! empty( $_COOKIE[ LOGGED_IN_COOKIE ] ) ) {
 			$logged_in_cookie = sanitize_text_field( wp_unslash( $_COOKIE[ LOGGED_IN_COOKIE ] ) );
@@ -246,6 +258,7 @@ class AgentAuthorize {
 		$action       = sanitize_text_field( $request->get_param( 'action' ) );
 		$scope_key    = sanitize_key( (string) $request->get_param( 'scope_preset' ) );
 		$nonce        = $request->get_param( '_authorize_nonce' );
+		$state        = substr( sanitize_text_field( (string) $request->get_param( 'state' ) ), 0, 128 );
 
 		// Look up agent for redirect URI validation.
 		$agents_repo   = new Agents();
@@ -260,19 +273,19 @@ class AgentAuthorize {
 
 		// Must be logged in.
 		if ( ! is_user_logged_in() ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'not_authenticated', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'not_authenticated' ), $redirect_uri, $state ) );
 			exit;
 		}
 
 		// Verify nonce.
 		if ( ! wp_verify_nonce( $nonce, self::NONCE_ACTION ) ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'invalid_nonce', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'invalid_nonce' ), $redirect_uri, $state ) );
 			exit;
 		}
 
 		// Handle deny.
 		if ( 'deny' === $action ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'access_denied', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'access_denied' ), $redirect_uri, $state ) );
 			exit;
 		}
 
@@ -281,14 +294,14 @@ class AgentAuthorize {
 		$agent       = $agents_repo->get_by_slug( $agent_slug );
 
 		if ( ! $agent ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'agent_not_found', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'agent_not_found' ), $redirect_uri, $state ) );
 			exit;
 		}
 
 		// Verify access.
 		$user_id = get_current_user_id();
 		if ( ! $this->user_can_authorize( $user_id, $agent ) ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'access_denied', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'access_denied' ), $redirect_uri, $state ) );
 			exit;
 		}
 
@@ -298,7 +311,7 @@ class AgentAuthorize {
 		}
 
 		if ( ! isset( $scope_presets[ $scope_key ] ) ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'invalid_scope', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'invalid_scope' ), $redirect_uri, $state ) );
 			exit;
 		}
 
@@ -317,7 +330,7 @@ class AgentAuthorize {
 		);
 
 		if ( ! $result ) {
-			$this->redirect_to_allowed_external_uri( add_query_arg( 'error', 'token_creation_failed', $redirect_uri ) );
+			$this->redirect_to_allowed_external_uri( $this->callback_url( array( 'error' => 'token_creation_failed' ), $redirect_uri, $state ) );
 			exit;
 		}
 
@@ -336,17 +349,59 @@ class AgentAuthorize {
 		);
 
 		// Redirect with token.
-		$callback_url = add_query_arg(
+		$callback_url = $this->callback_url(
 			array(
 				'token'      => $result['raw_token'],
 				'agent_slug' => $agent['agent_slug'],
 				'agent_id'   => (int) $agent['agent_id'],
 			),
-			$redirect_uri
+			$redirect_uri,
+			$state
 		);
 
 		$this->redirect_to_allowed_external_uri( $callback_url );
 		exit;
+	}
+
+	/**
+	 * Require the request to carry the user's own session.
+	 *
+	 * Consent is a decision by a person in a browser. Delegated credentials
+	 * (agent tokens, application passwords) and agent execution contexts
+	 * resolve to a user but cannot give that consent on the user's behalf.
+	 *
+	 * @return \WP_Error|null Error when a delegated credential is in use, null otherwise.
+	 */
+	private function require_user_session(): ?\WP_Error {
+		$delegated = AgentTokenRequestScope::is_active()
+			|| PermissionHelper::in_agent_context()
+			|| ( function_exists( 'rest_get_authenticated_app_password' ) && null !== rest_get_authenticated_app_password() );
+
+		if ( ! $delegated ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'user_session_required',
+			__( 'Agent authorization requires a logged-in user session.', 'data-machine' ),
+			array( 'status' => 403 )
+		);
+	}
+
+	/**
+	 * Build a callback URL, echoing the client's state value when present.
+	 *
+	 * @param array  $args         Callback query args.
+	 * @param string $redirect_uri Validated redirect URI.
+	 * @param string $state        Client-supplied state ('' when absent).
+	 * @return string
+	 */
+	private function callback_url( array $args, string $redirect_uri, string $state ): string {
+		if ( '' !== $state ) {
+			$args['state'] = $state;
+		}
+
+		return add_query_arg( array_map( 'rawurlencode', array_map( 'strval', $args ) ), $redirect_uri );
 	}
 
 	/**
@@ -570,14 +625,24 @@ class AgentAuthorize {
 	 * @param array<string,array<string,mixed>> $presets Scope presets.
 	 */
 	private function get_default_scope_key( array $agent, string $redirect_uri, array $presets ): string {
-		$config  = $agent['agent_config'] ?? array();
-		$default = is_array( $config ) ? sanitize_key( (string) ( $config['default_scope'] ?? '' ) ) : '';
+		unset( $redirect_uri );
 
-		if ( '' !== $default && isset( $presets[ $default ] ) ) {
+		$config      = $agent['agent_config'] ?? array();
+		$default     = is_array( $config ) ? sanitize_key( (string) ( $config['default_scope'] ?? '' ) ) : '';
+		$user_id     = get_current_user_id();
+		$is_operator = $user_id > 0 && user_can( $user_id, 'manage_options' );
+
+		// Only administrators default to the full owner ceiling; everyone else
+		// starts from the narrowest preset and must opt into broader scopes.
+		if ( '' !== $default && isset( $presets[ $default ] ) && ( $is_operator || 'full_owner_ceiling' !== $default ) ) {
 			return $default;
 		}
 
-		return isset( $presets['full_owner_ceiling'] ) ? 'full_owner_ceiling' : (string) array_key_first( $presets );
+		if ( $is_operator && isset( $presets['full_owner_ceiling'] ) ) {
+			return 'full_owner_ceiling';
+		}
+
+		return isset( $presets['read_only'] ) ? 'read_only' : (string) array_key_first( $presets );
 	}
 
 	/**

@@ -2,6 +2,412 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.267.0] - 2026-12-24
+
+### Added
+- run existing abilities as an agent from a chat bridge
+
+## [0.266.4] - 2026-12-24
+
+### Fixed
+- assign wordpress_publish taxonomies through TaxonomyHandler
+
+## [0.266.3] - 2026-12-24
+
+### Fixed
+- let recurring jobs be turned off by setting and stay paused
+
+## [0.266.2] - 2026-12-23
+
+### Fixed
+- release AI slots from the stored lease, not the cache
+
+## [0.266.1] - 2026-12-23
+
+### Fixed
+- update Agents API to 0.60.0
+
+## [0.266.0] - 2026-12-23
+
+### Changed
+- use the Agents API approval store and resolver
+
+## [0.265.4] - 2026-12-23
+
+### Changed
+- retry waiting AI steps less often in long queues
+
+## [0.265.3] - 2026-12-23
+
+### Changed
+- Internal improvements
+
+## [0.265.2] - 2026-12-23
+
+### Fixed
+- give waiting AI steps slots in order
+
+## [0.265.1] - 2026-12-23
+
+### Fixed
+- end agent access when someone leaves a site
+
+## [0.265.0] - 2026-12-23
+
+### Added
+- update Agents API to 0.57.0
+
+## [0.264.0] - 2026-12-23
+
+### Added
+- update Agents API to 0.56.0
+
+## [0.263.0] - 2026-12-23
+
+### Added
+- update Agents API to 0.55.0
+
+## [0.262.0] - 2026-12-22
+
+### Added
+- let people choose whether they can chat with an agent
+
+## [0.261.0] - 2026-12-22
+
+### Added
+- update agents-api to 0.54.0
+
+## [0.260.0] - 2026-12-22
+
+### Added
+- update agents-api to 0.52.0
+
+## [0.259.4] - 2026-12-22
+
+### Fixed
+- require agents-api ^0.51.2
+
+## [0.259.3] - 2026-12-22
+
+### Fixed
+- require agents-api ^0.51.0
+
+## [0.259.2] - 2026-12-22
+
+### Fixed
+- delete an agent's files when they are stored in the database
+- give the owner of an imported agent access to it
+
+## [0.259.1] - 2026-12-22
+
+### Fixed
+- enforce record, token and tool scope consistently
+
+## [0.259.0] - 2026-12-22
+
+### Added
+- list injectable files for an agent named by slug
+
+## [0.258.3] - 2026-12-22
+
+### Fixed
+- require agents-api ^0.49.0
+
+## [0.258.2] - 2026-12-22
+
+### Fixed
+- keep an agent's cron schedule when it moves to another site
+- require agents-api ^0.48.0
+
+## [0.258.1] - 2026-12-22
+
+### Fixed
+- migrate pre-identity-scope agents tables on upgrade
+
+## [0.258.0] - 2026-12-22
+
+### Added
+- require Agents API 0.47.1
+
+## [0.257.0] - 2026-12-22
+
+### Added
+- require Agents API 0.46.1
+
+## [0.256.1] - 2026-12-22
+
+### Fixed
+- keep an owner's only agent active when they get another
+
+## [0.256.0] - 2026-12-22
+
+### Added
+- list injectable files for an agent named by slug
+
+## [0.255.1] - 2026-12-21
+
+### Fixed
+- require agents-api ^0.45.1
+
+## [0.255.0] - 2026-12-21
+
+### Added
+- opt-in max_handler_calls for multiple handler calls per packet
+
+## [0.254.0] - 2026-12-21
+
+### Added
+- require Agents API 0.43.0
+
+## [0.253.0] - 2026-12-21
+
+### Added
+- require Agents API 0.42.1
+
+## [0.252.1] - 2026-12-21
+
+### Fixed
+- shed successful job runtime data hourly
+
+## [0.252.0] - 2026-12-21
+
+### Added
+- require Agents API 0.39
+
+## [0.251.1] - 2026-12-21
+
+### Fixed
+- honor internal linking candidates for custom post types
+
+## [0.251.0] - 2026-12-21
+
+### Added
+- require Agents API 0.36
+
+## [0.250.0] - 2026-12-20
+
+### Added
+- fetch mail by recipient or approved sender
+
+## [0.249.0] - 2026-12-20
+
+### Added
+- require Agents API 0.34
+
+## [0.248.1] - 2026-12-20
+
+### Fixed
+- accept typed values for handler checkboxes
+
+## [0.248.0] - 2026-12-20
+
+### Added
+- require Agents API 0.33
+
+## [0.247.2] - 2026-12-20
+
+### Changed
+- Internal improvements
+
+## [0.247.1] - 2026-12-20
+
+### Fixed
+- prevent implicit handler switches in flow updates
+
+## [0.247.0] - 2026-12-20
+
+### Added
+- require Agents API 0.31
+
+## [0.246.1] - 2026-12-20
+
+### Fixed
+- skip policy-blocked fetches without connection errors
+
+## [0.246.0] - 2026-12-20
+
+### Added
+- resolve recording bridge agent tokens to agent slugs
+
+## [0.245.0] - 2026-12-20
+
+### Added
+- supply Data Machine chat identity links to Agents API
+
+## [0.244.1] - 2026-12-19
+
+### Fixed
+- let registrants own AGENTS.md
+
+## [0.244.0] - 2026-12-19
+
+### Changed
+- rename dispatch-message channel param to connector
+
+## [0.243.0] - 2026-12-19
+
+### Added
+- reply to email sources when WordPress posts publish
+
+## [0.242.3] - 2026-12-18
+
+### Fixed
+- support identity-backed post upserts and late-night calendar SQL
+
+## [0.242.2] - 2026-12-17
+
+### Changed
+- Harden core plugin permissions, file handling, and agent authentication
+
+## [0.242.1] - 2026-12-17
+
+### Fixed
+- auto-resolve single system_task step in flows update --handler-config
+
+## [0.242.0] - 2026-12-16
+
+### Added
+- autop plain-text bodies and a principal-scoped site default template
+
+## [0.241.0] - 2026-12-16
+
+### Added
+- site-sender capability for non-manager tool users; replace admin_email From fallback
+
+## [0.240.4] - 2026-12-14
+
+### Fixed
+- preserve Exa upstream status and classify quota errors
+
+## [0.240.3] - 2026-12-14
+
+### Fixed
+- fence engine-data CAS on stored bytes and cap terminal-accounting replays
+
+## [0.240.2] - 2026-12-14
+
+### Fixed
+- recognize completed timer runs between ticks
+
+## [0.240.1] - 2026-12-14
+
+### Fixed
+- phrase agent guidance as positive instructions
+
+## [0.240.0] - 2026-12-12
+
+### Added
+- list recurring agent tasks in AGENTS.md
+
+## [0.239.3] - 2026-12-12
+
+### Changed
+- Report the agent's avatar URL with its injectable memory context
+
+## [0.239.2] - 2026-12-12
+
+### Fixed
+- pin private files to a temporary directory in standalone smokes
+
+## [0.239.1] - 2026-12-11
+
+### Fixed
+- preserve timeout recovery on SQLite
+
+## [0.239.0] - 2026-12-11
+
+### Added
+- give persisted agents an avatar from config icon_url
+
+## [0.238.0] - 2026-12-11
+
+### Added
+- require WordPress Agents API 0.24.0
+
+## [0.237.1] - 2026-12-11
+
+### Changed
+- cache flow schedules and persisted agents for registry rebuilds
+
+## [0.237.0] - 2026-12-11
+
+### Added
+- require WordPress Agents API 0.23.0
+
+## [0.236.4] - 2026-12-11
+
+### Changed
+- Report the agent's model with its injectable memory files
+
+## [0.236.3] - 2026-12-10
+
+### Fixed
+- migrate legacy credential envelopes
+
+## [0.236.2] - 2026-12-09
+
+### Changed
+- cut the plugin down to the diff block and show-diff
+
+## [0.236.1] - 2026-12-09
+
+### Changed
+- Bring data-machine-editor into the monorepo, with a client-side show-diff ability
+
+## [0.236.0] - 2026-12-09
+
+### Added
+- require Agents API 0.22.0 for the opt-in table conversation store
+
+## [0.235.1] - 2026-12-08
+
+### Fixed
+- gate post-blocks abilities by edit_post instead of operator caps
+
+## [0.235.0] - 2026-12-08
+
+### Added
+- return iframe/frame embeds so agents can follow embedded widgets
+
+## [0.234.0] - 2026-12-08
+
+### Added
+- portrait layout controls for content position, floor, safe area and title cap
+
+## [0.233.1] - 2026-12-07
+
+### Fixed
+- record failure cause when stuck-job recovery fails a job
+
+## [0.233.0] - 2026-12-07
+
+### Added
+- core web search ability with provider seam (Exa default)
+
+## [0.232.1] - 2026-12-06
+
+### Fixed
+- route private-root writers through group-writable put_private_contents
+
+## [0.232.0] - 2026-12-06
+
+### Added
+- list-injectable-memory-files returns the agent the files belong to
+
+## [0.231.1] - 2026-12-06
+
+### Fixed
+- report attachment paths from email fetch and add --save-to
+
+## [0.231.0] - 2026-12-06
+
+### Added
+- fire datamachine_queued_email_result with caller correlation for queued email
+
+### Fixed
+- settle in-flight action on deadline exit and gate claims by time budget
+- reconcile children when stuck-job recovery terminalizes a parent
+
 ## [0.230.4] - 2026-12-06
 
 ### Fixed

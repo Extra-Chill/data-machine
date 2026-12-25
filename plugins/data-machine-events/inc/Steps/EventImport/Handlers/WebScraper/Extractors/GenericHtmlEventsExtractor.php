@@ -286,6 +286,7 @@ class GenericHtmlEventsExtractor extends BaseExtractor {
 			'venueState'   => $page_venue['venueState'] ?? '',
 			'venueCountry' => $page_venue['venueCountry'] ?? 'US',
 		);
+		$event = $this->withVenueProvenance( $event, $page_venue );
 
 		// Extract each field using the pattern list.
 		foreach ( self::FIELD_PATTERNS as $field => $patterns ) {

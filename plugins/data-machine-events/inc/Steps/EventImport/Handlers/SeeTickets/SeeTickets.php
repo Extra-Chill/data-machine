@@ -225,7 +225,7 @@ class SeeTickets extends EventImportHandler {
 				continue;
 			}
 
-			$search_text = $event['title'] . ' ' . $event['artist'] . ' ' . wp_strip_all_tags( $event['description'] );
+			$search_text = $event['title'] . ' ' . ( $event['performers'][0] ?? '' ) . ' ' . wp_strip_all_tags( $event['description'] );
 			if ( ! $this->applyKeywordSearch( $search_text, $config['search'] ?? '' ) ) {
 				continue;
 			}
@@ -432,7 +432,7 @@ class SeeTickets extends EventImportHandler {
 			'endDate'          => $end['date'],
 			'endTime'          => $end['time'],
 			'venue'            => sanitize_text_field( (string) ( $row['venue'] ?? '' ) ),
-			'artist'           => sanitize_text_field( (string) ( $performers[0] ?? '' ) ),
+			'performers'       => array_values( array_filter( array_map( 'sanitize_text_field', $performers ) ) ),
 			'price'            => $this->priceFromOffers( (array) ( $row['offers'] ?? array() ), $country_code ),
 			'ticketUrl'        => $url,
 			'source_url'       => $url,

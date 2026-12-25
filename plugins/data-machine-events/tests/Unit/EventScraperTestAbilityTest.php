@@ -863,6 +863,21 @@ class EventScraperTestAbilityTest extends WP_UnitTestCase {
 		add_filter(
 			'pre_http_request',
 			static function ( $preempt, $args, $url ) use ( $html ) {
+				// Image downloads stream to a file and must be real image bytes.
+				if ( ! empty( $args['filename'] ) && preg_match( '/\.(jpe?g|png|gif|webp)$/i', (string) wp_parse_url( $url, PHP_URL_PATH ) ) ) {
+					file_put_contents( $args['filename'], base64_decode( '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+					return array(
+						'headers'  => array( 'content-type' => 'image/jpeg' ),
+						'body'     => '',
+						'response' => array(
+							'code'    => 200,
+							'message' => 'OK',
+						),
+						'cookies'  => array(),
+						'filename' => $args['filename'],
+					);
+				}
+
 				return array(
 					'headers'  => array(),
 					'body'     => $html,

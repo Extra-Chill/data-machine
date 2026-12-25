@@ -119,9 +119,10 @@ function datamachine_maybe_ensure_current_schema(): void {
  * - a test harness that loads the plugin without activating it
  * - a must-use plugin, for which `register_activation_hook` never fires at all
  *
- * Both calls below are idempotent by construction. `add_cap()` is a no-op for a
+ * Every call below is idempotent by construction. `add_cap()` is a no-op for a
  * capability the role already has, and `activate_defaults_for_site()`
  * uses `add_option()`, which will not overwrite an operator's existing settings.
+ * `disableApiKeyAutoload()` only touches provider key rows still autoloaded.
  * That matters because this runs on every version bump, not only once.
  *
  * Deliberately NOT included: `ComposableFileGenerator::regenerate_all()`. It is
@@ -135,6 +136,7 @@ function datamachine_maybe_ensure_current_schema(): void {
 function datamachine_run_deferred_site_setup(): void {
 	\DataMachine\Core\Bootstrap\ActivationServiceProvider::register_capabilities();
 	\DataMachine\Core\Bootstrap\ActivationServiceProvider::activate_defaults_for_site();
+	\DataMachine\Engine\AI\WpAiClientProviderAdmin::disableApiKeyAutoload();
 }
 
 /**

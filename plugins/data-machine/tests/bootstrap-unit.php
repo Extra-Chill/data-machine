@@ -9,7 +9,8 @@
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
-	define( 'ABSPATH', '/tmp/' );
+	// The fake web root must not contain private-file fixtures when TMPDIR is unset.
+	define( 'ABSPATH', sys_get_temp_dir() . '/datamachine-unit-wordpress/' );
 }
 
 if ( ! function_exists( 'did_action' ) ) {

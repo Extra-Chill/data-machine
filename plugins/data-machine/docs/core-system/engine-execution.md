@@ -71,6 +71,8 @@ The scheduler also carries recovery metadata and AI-concurrency resume actions. 
 
 Common terminal states include `completed`, `completed_no_items`, `agent_skipped`, and `failed`. Waiting, contention, and other nonterminal states remain resumable. Job repository transitions own terminal accounting, cleanup, metrics, and completion hooks; adapters should use job abilities instead of updating rows directly.
 
+Terminal accounting replays unfinished stages from the job's durable receipt. Engine-data projections compare against the stored snapshot, including SQL `NULL` after retention, and can rebuild terminal metrics and lifecycle timestamps from the receipt. After five failed attempts at the same projection stage, bulk reconciliation stops picking up that receipt. It remains incomplete for diagnosis; after repair, a targeted `Jobs::reconcile_terminal_accounting( $job_id )` call can retry it. Core callbacks retain their existing retry behavior.
+
 ### AI Step Missing Prompt Input
 
 `AIStep` never sends a provider request without user content. When no data packets, engine image file, or flow user message produce a message, the step fails before `datamachine_run_conversation()` is called and the job ends `failed` with one of these non-retryable reasons:

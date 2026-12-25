@@ -75,6 +75,24 @@ class PublishStep extends Step {
 		if ( count($handler_slugs) === 1 ) {
 			$handler           = $handler_slugs[0];
 			$tool_result_entry = ToolResultFinder::findHandlerResult($this->dataPackets, $handler, $this->flow_step_id);
+			// Opt-in multi-call AI steps produce one handler result per record.
+			$multi_call_results = ToolResultFinder::findMultiCallHandlerResults( $this->dataPackets, $handler );
+			if ( count( $multi_call_results ) > 1 ) {
+				$updated_packets = $this->dataPackets;
+				foreach ( $multi_call_results as $multi_call_result ) {
+					$updated_packets = $this->create_publish_entry_from_tool_result( $multi_call_result, $updated_packets, $handler, $this->flow_step_id );
+				}
+				$this->log(
+					'info',
+					'AI successfully used handler tool for multiple records',
+					array(
+						'handler' => $handler,
+						'records' => count( $multi_call_results ),
+					)
+				);
+				return $updated_packets;
+			}
+
 			if ( $tool_result_entry ) {
 				$this->log(
 					'info',

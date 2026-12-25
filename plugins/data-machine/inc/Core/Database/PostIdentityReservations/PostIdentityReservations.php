@@ -9,6 +9,7 @@ namespace DataMachine\Core\Database\PostIdentityReservations;
 
 use DataMachine\Core\Database\BaseRepository;
 use DataMachine\Core\Database\TransactionScope;
+use DataMachine\Core\OptionLeaseStore;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -21,6 +22,21 @@ class PostIdentityReservations extends BaseRepository {
 	public const TABLE_NAME     = 'datamachine_post_identity_reservations';
 	public const SCHEMA_VERSION = 1;
 	public const LOCK_TIMEOUT   = 2;
+
+	/**
+	 * SQLite identity fence lifetime in seconds.
+	 *
+	 * SQLite has no connection-scoped advisory lock that a dead process
+	 * releases, so its fence is an expiring option-row lease. A holder that
+	 * dies keeps the identity fenced until the lease expires; retries before
+	 * then get the same retryable lock error as MySQL lock contention.
+	 */
+	public const SQLITE_LEASE_TTL = 300;
+
+	private const SQLITE_LEASE_OPTION_PREFIX = 'datamachine_post_identity_lease_';
+
+	/** @var array<string,array{option_name:string,payload:array<string,mixed>}> SQLite leases acquired by this repository. */
+	private array $acquired_leases = array();
 
 	/** @var array<string,true> Request-local advisory lock ownership. */
 	private static array $held_locks = array();
@@ -133,8 +149,10 @@ class PostIdentityReservations extends BaseRepository {
 
 	/** Resolve the current site's scoped advisory lock name. */
 	public function lock_name( string $identity_hash ): string {
+		// A SQLite site's lease lives in its own options table, in the same
+		// database file as the reservation table, so the table scopes it.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$database = (string) $this->wpdb->get_var( 'SELECT DATABASE()' );
+		$database = self::is_sqlite() ? '' : (string) $this->wpdb->get_var( 'SELECT DATABASE()' );
 		return self::build_lock_name( $database, $this->table_name, $identity_hash );
 	}
 
@@ -149,10 +167,14 @@ class PostIdentityReservations extends BaseRepository {
 			);
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$acquired = $this->wpdb->get_var(
-			$this->wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock_name, self::LOCK_TIMEOUT )
-		);
+		if ( self::is_sqlite() ) {
+			$acquired = $this->acquire_sqlite_lease( $identity_hash, $lock_name );
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$acquired = $this->wpdb->get_var(
+				$this->wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock_name, self::LOCK_TIMEOUT )
+			);
+		}
 
 		if ( '1' === (string) $acquired ) {
 			self::$held_locks[ $lock_name ]         = true;
@@ -179,11 +201,17 @@ class PostIdentityReservations extends BaseRepository {
 
 		$released = null;
 		try {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$released = $this->wpdb->get_var( $this->wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+			if ( isset( $this->acquired_leases[ $identity_hash ] ) ) {
+				$lease    = $this->acquired_leases[ $identity_hash ];
+				$released = OptionLeaseStore::releaseOwned( $lease['option_name'], $lease['payload'] ) ? '1' : '0';
+			} else {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+				$released = $this->wpdb->get_var( $this->wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+			}
 		} finally {
 			unset( self::$held_locks[ $lock_name ] );
 			unset( $this->acquired_locks[ $identity_hash ] );
+			unset( $this->acquired_leases[ $identity_hash ] );
 		}
 		if ( '1' === (string) $released ) {
 			return true;
@@ -191,6 +219,54 @@ class PostIdentityReservations extends BaseRepository {
 
 		$this->log_failure( 'release_lock', 'advisory_lock_release_failed', 'warning' );
 		return false;
+	}
+
+	/** Resolve the option row that fences this identity on SQLite. */
+	public function sqlite_lease_option_name( string $identity_hash ): string {
+		return self::lease_option_for_lock( $this->lock_name( $identity_hash ) );
+	}
+
+	private static function lease_option_for_lock( string $lock_name ): string {
+		return self::SQLITE_LEASE_OPTION_PREFIX . substr( $lock_name, strlen( 'dm-post-identity:' ) );
+	}
+
+	/**
+	 * Take the SQLite identity fence: an atomic option-row lease.
+	 *
+	 * MySQL's GET_LOCK() has no SQLite equivalent (the MySQL-on-SQLite driver
+	 * answers it without locking). The option_name unique key makes the
+	 * insert the single winner, an expired lease is taken over only by an
+	 * exact-value compare-and-swap, and release deletes only the exact payload
+	 * this call stored. Contention waits up to LOCK_TIMEOUT like GET_LOCK().
+	 *
+	 * @return string '1' when acquired, '0' when the identity stayed fenced.
+	 */
+	private function acquire_sqlite_lease( string $identity_hash, string $lock_name ): string {
+		$option_name = self::lease_option_for_lock( $lock_name );
+		$deadline    = microtime( true ) + self::LOCK_TIMEOUT;
+		do {
+			$now     = time();
+			$payload = array(
+				'token'      => wp_generate_uuid4(),
+				'started_at' => $now,
+				'expires_at' => $now + self::SQLITE_LEASE_TTL,
+			);
+			// Another process owns this row; read it fresh on every attempt.
+			wp_cache_delete( $option_name, 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+			$lease = OptionLeaseStore::acquire( $option_name, $payload, self::SQLITE_LEASE_TTL, $now );
+			if ( $lease['acquired'] ) {
+				$this->acquired_leases[ $identity_hash ] = array(
+					'option_name' => $option_name,
+					'payload'     => $payload,
+				);
+				return '1';
+			}
+			if ( microtime( true ) >= $deadline ) {
+				return '0';
+			}
+			usleep( 50000 );
+		} while ( true );
 	}
 
 	/**
@@ -322,7 +398,8 @@ class PostIdentityReservations extends BaseRepository {
 		if ( ! $has_nonunique_post_id || $has_unique_post_id ) {
 			return new \WP_Error( 'identity_schema_post_index', 'Post identity reservation post_id requires a nonunique index.' );
 		}
-		if ( ! $uses_innodb && ! $this->supports_transactional_tables( array( $this->table_name, $this->wpdb->posts ) ) ) {
+		// SQLite's storage guarantee does not come from a table engine; see verify_transactional_storage().
+		if ( ! $uses_innodb && ! self::is_sqlite() && ! $this->supports_transactional_tables( array( $this->table_name, $this->wpdb->posts ) ) ) {
 			return new \WP_Error( 'identity_schema_engine', 'Post identity reservation table must use InnoDB.' );
 		}
 
@@ -341,7 +418,7 @@ class PostIdentityReservations extends BaseRepository {
 				$this->table_name
 			)
 		);
-		if ( 'INNODB' !== strtoupper( (string) $engine ) ) {
+		if ( ! self::is_sqlite() && 'INNODB' !== strtoupper( (string) $engine ) ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			if ( false === $this->wpdb->query( $this->wpdb->prepare( 'ALTER TABLE %i ENGINE=InnoDB', $this->table_name ) ) ) {
 				return false;
@@ -757,13 +834,23 @@ class PostIdentityReservations extends BaseRepository {
 
 	/** @return true|\WP_Error */
 	protected function verify_transactional_storage() {
-		if ( self::is_sqlite() ) {
-			return new \WP_Error( 'identity_storage_unsupported', 'Identity-backed post upserts require transactional InnoDB storage.' );
-		}
 		$schema = $this->validate_schema();
 		if ( is_wp_error( $schema ) ) {
 			$this->log_failure( 'validate_schema', (string) $schema->get_error_code() );
 			return $schema;
+		}
+
+		/*
+		 * Every table of a SQLite site lives in one database file, and a SQLite
+		 * transaction is atomic and durable across all of them. START
+		 * TRANSACTION takes the database write lock up front (BEGIN IMMEDIATE
+		 * on the MySQL-on-SQLite driver), so the reservation row and the shell
+		 * post commit or roll back together and no other writer interleaves.
+		 * That is the guarantee InnoDB supplies on MySQL; the information
+		 * schema engine an emulation layer reports is not evidence of it.
+		 */
+		if ( self::is_sqlite() ) {
+			return true;
 		}
 
 		$tables = array( $this->table_name, $this->wpdb->posts );

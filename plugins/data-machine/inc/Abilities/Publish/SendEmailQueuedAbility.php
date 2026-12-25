@@ -16,6 +16,12 @@
  * rides in `_attempt` inside the payload and is not part of the public
  * input schema.
  *
+ * Callers may pass an opaque `correlation` object of non-secret scalar values.
+ * It rides inside the encrypted payload as `_correlation`, is stripped before
+ * `datamachine/send-email` runs, is never logged, and is echoed back through
+ * the `datamachine_queued_email_result` action once the queued email reaches a
+ * terminal outcome (`sent` or `failed`). Intermediate retries fire nothing.
+ *
  * @package DataMachine\Abilities\Publish
  */
 
@@ -66,6 +72,20 @@ class SendEmailQueuedAbility {
 	private const CLEANUP_LOCK_RETRY_SECONDS = 300;
 	private const MAX_CLEANUP_LOCK_RETRIES   = 1;
 	private const LOCK_TIMEOUT_SECONDS       = 5;
+
+	/**
+	 * Terminal result action and correlation bounds.
+	 */
+	public const RESULT_ACTION                = 'datamachine_queued_email_result';
+	private const CORRELATION_KEY             = '_correlation';
+	private const CORRELATION_MAX_KEYS        = 20;
+	private const CORRELATION_MAX_KEY_LENGTH  = 64;
+	private const CORRELATION_MAX_VALUE_BYTES = 255;
+
+	/**
+	 * Action Scheduler action id currently executing, when known.
+	 */
+	private static int $current_action_id = 0;
 
 	/**
 	 * Authenticated queue payload and compact reference formats.
@@ -187,17 +207,17 @@ class SendEmailQueuedAbility {
 						'body'         => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Email body. Ignored when `template` is supplied.', 'data-machine' ),
+							'description' => __( 'Email body (HTML or plain text). Ignored when an explicit template id other than `none` is supplied.', 'data-machine' ),
 						),
 						'template'     => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Template id resolved via datamachine_email_templates at worker run time.', 'data-machine' ),
+							'description' => __( 'Template id resolved at worker run time. Omit to allow the site default for HTML mail without a mailbox ref, or pass `none` to send the supplied body without a template.', 'data-machine' ),
 						),
 						'context'      => array(
 							'type'        => 'object',
 							'default'     => array(),
-							'description' => __( 'Opaque context passed to the template callable.', 'data-machine' ),
+							'description' => __( 'Context passed to the template callable. For the site default, missing body_html, subject, and subject_html keys are filled automatically.', 'data-machine' ),
 						),
 						'mail_site_id' => array(
 							'type'        => 'integer',
@@ -212,12 +232,12 @@ class SendEmailQueuedAbility {
 						'from_name'    => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender name. Falls back to site name.', 'data-machine' ),
+							'description' => __( 'Sender name override for managers or system sends without a mailbox ref. Defaults to the site sender name.', 'data-machine' ),
 						),
 						'from_email'   => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender email. Falls back to admin email.', 'data-machine' ),
+							'description' => __( 'Sender address override for managers or system sends without a mailbox ref. Defaults to the site sender address.', 'data-machine' ),
 						),
 						'reply_to'     => array(
 							'type'        => 'string',
@@ -228,7 +248,7 @@ class SendEmailQueuedAbility {
 							'type'        => 'array',
 							'items'       => array( 'type' => 'string' ),
 							'default'     => array(),
-							'description' => __( 'Array of server file paths to attach.', 'data-machine' ),
+							'description' => __( 'Array of server file paths to attach. Files must be inside the uploads or Data Machine files directories.', 'data-machine' ),
 						),
 						'send_at'      => array(
 							'type'        => 'string',
@@ -239,6 +259,12 @@ class SendEmailQueuedAbility {
 							'type'        => 'integer',
 							'default'     => 10,
 							'description' => __( 'Reserved for future Action Scheduler priority/group hints; currently informational.', 'data-machine' ),
+						),
+						'correlation'  => array(
+							'type'                 => 'object',
+							'default'              => array(),
+							'additionalProperties' => array( 'anyOf' => array( array( 'type' => 'string' ), array( 'type' => 'integer' ), array( 'type' => 'boolean' ) ) ),
+							'description'          => __( 'Optional opaque, non-secret scalar key/value pairs (string, integer, boolean; at most 20 keys, keys up to 64 characters, string values up to 255 bytes). Never logged and never forwarded to datamachine/send-email. When non-empty, it is passed back via do_action( \'datamachine_queued_email_result\', \'sent\'|\'failed\', $correlation, $meta ) once the queued email reaches a terminal outcome.', 'data-machine' ),
 						),
 					),
 				),
@@ -279,7 +305,26 @@ class SendEmailQueuedAbility {
 
 		add_action( self::WORKER_HOOK, array( $instance, 'runWorker' ), 10, 1 );
 		add_action( self::CLEANUP_HOOK, array( $instance, 'runCleanup' ), 10, 1 );
+		add_action( 'action_scheduler_begin_execute', array( self::class, 'trackActionStart' ), 10, 1 );
+		add_action( 'action_scheduler_after_execute', array( self::class, 'trackActionEnd' ), 10, 0 );
+		add_action( 'action_scheduler_failed_execution', array( self::class, 'trackActionEnd' ), 10, 0 );
 		self::$worker_registered = true;
+	}
+
+	/**
+	 * Record the Action Scheduler action id that is about to execute.
+	 *
+	 * @param mixed $action_id Action id supplied by Action Scheduler.
+	 */
+	public static function trackActionStart( $action_id = 0 ): void {
+		self::$current_action_id = is_numeric( $action_id ) ? max( 0, (int) $action_id ) : 0;
+	}
+
+	/**
+	 * Forget the executing action id once Action Scheduler finishes it.
+	 */
+	public static function trackActionEnd(): void {
+		self::$current_action_id = 0;
 	}
 
 	/**
@@ -324,8 +369,12 @@ class SendEmailQueuedAbility {
 			if ( ! is_object( $auth ) || ! method_exists( $auth, 'resolve_mailbox' ) || is_wp_error( $auth->resolve_mailbox( $input['auth_ref'], 'send' ) ) ) {
 				return $this->queueError( 'email_queue_authorization_failed', 'Mailbox send authorization failed.', 403, $logs );
 			}
-		} elseif ( ! $this->canUseLegacySender() ) {
-			return $this->queueError( 'email_queue_mailbox_required', 'An authorized mailbox ref is required to queue email.', 403, $logs );
+		} elseif ( ! $this->canOverrideLegacySender() ) {
+			if ( ! $this->canUseLegacySender() ) {
+				return $this->queueError( 'email_queue_mailbox_required', 'An authorized mailbox ref is required to queue email.', 403, $logs );
+			}
+			// Do not sign overrides the issuer is not currently allowed to use.
+			unset( $input['from_name'], $input['from_email'] );
 		}
 
 		// Validate the bare minimum here. The underlying ability re-validates
@@ -341,7 +390,15 @@ class SendEmailQueuedAbility {
 		// Strip control fields from payload before scheduling.
 		$priority = isset( $input['priority'] ) ? (int) $input['priority'] : 10;
 		unset( $input['priority'] );
+
+		// Correlation is caller bookkeeping, not message content: keep it out of
+		// the mailbox grant signature and carry it as an internal field.
+		$correlation = self::sanitizeCorrelation( $input['correlation'] ?? array() );
+		unset( $input['correlation'], $input[ self::CORRELATION_KEY ] );
 		$input['_mailbox_grant'] = $this->createMailboxGrant( $input, $context );
+		if ( array() !== $correlation ) {
+			$input[ self::CORRELATION_KEY ] = $correlation;
+		}
 
 		// Initialize the attempt counter. `_attempt` is internal — not part of
 		// the public input schema.
@@ -504,11 +561,13 @@ class SendEmailQueuedAbility {
 	 */
 	private function dispatchPayload( array $payload, array $reference ): void {
 
-		$attempt = isset( $payload['_attempt'] ) ? max( 1, (int) $payload['_attempt'] ) : 1;
-		$grant   = $this->verifyMailboxGrant( $payload );
+		$attempt     = isset( $payload['_attempt'] ) ? max( 1, (int) $payload['_attempt'] ) : 1;
+		$correlation = self::sanitizeCorrelation( $payload[ self::CORRELATION_KEY ] ?? array() );
+		$grant       = $this->verifyMailboxGrant( $payload );
 		if ( is_wp_error( $grant ) || ! $this->currentIssuerAuthorized( $grant ) ) {
 			$this->deleteStoredPayload( $reference );
 			do_action( 'datamachine_log', 'error', 'Email worker: queued authorization denied', array( 'attempt' => $attempt ) );
+			$this->fireResult( 'failed', $correlation, $attempt, 'email_queue_authorization_denied' );
 			return;
 		}
 
@@ -521,12 +580,13 @@ class SendEmailQueuedAbility {
 				'Email worker: datamachine/send-email ability not registered',
 				array( 'attempt' => $attempt )
 			);
+			$this->fireResult( 'failed', $correlation, $attempt, 'email_queue_send_ability_missing' );
 			return;
 		}
 
 		// Strip internal control fields before forwarding to the underlying ability.
 		$ability_input = $payload;
-		unset( $ability_input['_attempt'] );
+		unset( $ability_input['_attempt'], $ability_input[ self::CORRELATION_KEY ] );
 
 		// Delivery is intentionally at-least-once. A process crash after the mail
 		// provider accepts the message but before local option deletion can replay
@@ -543,6 +603,7 @@ class SendEmailQueuedAbility {
 				'Email worker: send succeeded',
 				array( 'attempt' => $attempt )
 			);
+			$this->fireResult( 'sent', $correlation, $attempt );
 			return;
 		}
 
@@ -557,6 +618,7 @@ class SendEmailQueuedAbility {
 					'max_attempts' => self::MAX_ATTEMPTS,
 				)
 			);
+			$this->fireResult( 'failed', $correlation, $attempt, self::sendErrorCode( $result ) );
 			return;
 		}
 
@@ -572,6 +634,7 @@ class SendEmailQueuedAbility {
 				'Email worker: retry payload encryption failed',
 				array( 'attempt' => $attempt )
 			);
+			$this->fireResult( 'failed', $correlation, $attempt, 'email_queue_retry_encryption_failed' );
 			return;
 		}
 		try {
@@ -579,11 +642,13 @@ class SendEmailQueuedAbility {
 		} catch ( \Throwable ) {
 			$this->deleteStoredPayload( $retry_reference );
 			do_action( 'datamachine_log', 'error', 'Email worker: retry scheduling failed', array( 'attempt' => $attempt ) );
+			$this->fireResult( 'failed', $correlation, $attempt, 'email_queue_retry_scheduling_failed' );
 			return;
 		}
 		if ( empty( $retry_action_id ) ) {
 			$this->deleteStoredPayload( $retry_reference );
 			do_action( 'datamachine_log', 'error', 'Email worker: retry scheduling failed', array( 'attempt' => $attempt ) );
+			$this->fireResult( 'failed', $correlation, $attempt, 'email_queue_retry_scheduling_failed' );
 			return;
 		}
 		do_action(
@@ -597,6 +662,87 @@ class SendEmailQueuedAbility {
 				'retry_action_id' => $retry_action_id,
 			)
 		);
+	}
+
+	/**
+	 * Fire the terminal queued-email result action for correlated sends.
+	 *
+	 * Never fires without a correlation, so existing callers observe nothing.
+	 *
+	 * @param string $status      Terminal status: `sent` or `failed`.
+	 * @param array  $correlation Sanitized caller correlation.
+	 * @param int    $attempt     Attempt number that reached the outcome.
+	 * @param string $error       Non-secret error code for failures.
+	 */
+	private function fireResult( string $status, array $correlation, int $attempt, string $error = '' ): void {
+		if ( array() === $correlation ) {
+			return;
+		}
+
+		$meta = array(
+			'attempt'   => $attempt,
+			'action_id' => self::$current_action_id,
+		);
+		if ( 'failed' === $status ) {
+			$meta['error'] = '' !== $error ? $error : 'email_send_failed';
+		}
+
+		do_action( self::RESULT_ACTION, $status, $correlation, $meta );
+	}
+
+	/**
+	 * Extract a non-secret error code from a failed send ability result.
+	 *
+	 * @param mixed $result Send ability result.
+	 */
+	private static function sendErrorCode( $result ): string {
+		if ( is_wp_error( $result ) ) {
+			$code = (string) $result->get_error_code();
+			if ( 1 === preg_match( '/^[A-Za-z0-9_.:-]{1,64}$/D', $code ) ) {
+				return $code;
+			}
+		}
+		return 'email_send_failed';
+	}
+
+	/**
+	 * Bound a caller correlation to non-secret scalar key/value pairs.
+	 *
+	 * Keys are limited to `[A-Za-z0-9_.:-]` and 64 characters; values must be
+	 * strings (at most 255 bytes), integers, or booleans. Anything else is
+	 * dropped, and at most 20 entries are kept.
+	 *
+	 * @param mixed $correlation Raw correlation input.
+	 * @return array<string, string|int|bool>
+	 */
+	public static function sanitizeCorrelation( $correlation ): array {
+		if ( is_object( $correlation ) ) {
+			$correlation = get_object_vars( $correlation );
+		}
+		if ( ! is_array( $correlation ) ) {
+			return array();
+		}
+
+		$clean = array();
+		foreach ( $correlation as $key => $value ) {
+			if ( count( $clean ) >= self::CORRELATION_MAX_KEYS ) {
+				break;
+			}
+			$key = (string) $key;
+			if ( '' === $key || strlen( $key ) > self::CORRELATION_MAX_KEY_LENGTH || 1 !== preg_match( '/^[A-Za-z0-9_.:-]+$/D', $key ) ) {
+				continue;
+			}
+			if ( is_string( $value ) ) {
+				if ( strlen( $value ) > self::CORRELATION_MAX_VALUE_BYTES ) {
+					continue;
+				}
+				$clean[ $key ] = $value;
+			} elseif ( is_int( $value ) || is_bool( $value ) ) {
+				$clean[ $key ] = $value;
+			}
+		}
+
+		return $clean;
 	}
 
 	/**
@@ -922,7 +1068,7 @@ class SendEmailQueuedAbility {
 
 	private function mailboxGrantPayload( array $input, array $grant ): string {
 		$payload = $input;
-		unset( $payload['_attempt'], $payload['_mailbox_grant'] );
+		unset( $payload['_attempt'], $payload['_mailbox_grant'], $payload[ self::CORRELATION_KEY ] );
 		$payload = $this->canonicalizeGrantValue( $payload );
 		return implode( '|', array(
 			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Existing queued grants depend on this signature payload.
@@ -1022,6 +1168,10 @@ class SendEmailQueuedAbility {
 	}
 
 	private function canUseLegacySender(): bool {
+		return PermissionHelper::acting_user_id() > 0 && PermissionHelper::can( 'send_site_email' );
+	}
+
+	private function canOverrideLegacySender(): bool {
 		// Trusted server code sending as the system (PermissionHelper::run_as_system())
 		// carries the same trust as WP-CLI for the site default sender.
 		if ( PermissionHelper::is_system_context() ) {

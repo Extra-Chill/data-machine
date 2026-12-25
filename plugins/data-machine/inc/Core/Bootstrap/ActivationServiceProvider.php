@@ -145,6 +145,7 @@ final class ActivationServiceProvider {
 		}
 
 		\DataMachine\Engine\AI\ComposableFileGenerator::regenerate_all();
+		\DataMachine\Engine\AI\WpAiClientProviderAdmin::disableApiKeyAutoload();
 		update_option( 'datamachine_db_version', DATAMACHINE_VERSION, true );
 	}
 
@@ -254,6 +255,8 @@ final class ActivationServiceProvider {
 		try {
 			\DataMachine\Core\Database\Logs\LogRepository::create_table();
 			self::create_network_agent_tables();
+			// Before anything materializes agents: dbDelta alone leaves a legacy agents table unusable.
+			\DataMachine\Core\Database\Agents\AgentIdentityScopeUpgrade::run();
 
 			$db_pipelines = new \DataMachine\Core\Database\Pipelines\Pipelines();
 			$db_pipelines->create_table();
@@ -274,8 +277,6 @@ final class ActivationServiceProvider {
 			\DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations::create_table();
 			\DataMachine\Core\Database\BundleArtifacts\InstalledBundleArtifacts::create_table();
 			\DataMachine\Core\Database\RunMetadata\RunMetadata::create_table();
-
-			\DataMachine\Engine\AI\Actions\PendingActionStore::create_table();
 
 			self::drop_absent_columns();
 		} catch ( \Throwable $error ) {
@@ -394,7 +395,7 @@ final class ActivationServiceProvider {
 				'indexes' => array( 'PRIMARY', 'pipeline_id', 'user_id', 'agent_id', 'pipeline_portable_slug' ),
 			),
 			$site . 'datamachine_jobs'             => array(
-				'columns' => array( 'job_id', 'user_id', 'agent_id', 'pipeline_id', 'flow_id', 'source', 'label', 'parent_job_id', 'status', 'status_reason', 'engine_data', 'task_type', 'handler_slug', 'idempotency_key', 'request_fingerprint', 'operation_state', 'operation_step_id', 'operation_claimed_at', 'operation_claim_token', 'operation_generation', 'operation_action_id', 'operation_ref_hash', 'operation_effects_begun_at', 'operation_envelope', 'terminal_accounting_state', 'terminal_accounting_owner', 'terminal_accounting_claimed_at', 'terminal_accounting_processed_count', 'created_at', 'completed_at' ),
+				'columns' => array( 'job_id', 'user_id', 'agent_id', 'pipeline_id', 'flow_id', 'source', 'label', 'parent_job_id', 'status', 'status_reason', 'engine_data', 'task_type', 'handler_slug', 'idempotency_key', 'request_fingerprint', 'operation_state', 'operation_step_id', 'operation_claimed_at', 'operation_claim_token', 'operation_generation', 'operation_action_id', 'operation_ref_hash', 'operation_effects_begun_at', 'operation_envelope', 'execution_authority', 'terminal_accounting_state', 'terminal_accounting_owner', 'terminal_accounting_claimed_at', 'terminal_accounting_processed_count', 'terminal_accounting_projection_failures', 'created_at', 'completed_at' ),
 				'indexes' => array( 'PRIMARY', 'status', 'pipeline_id', 'flow_id', 'source', 'parent_job_id', 'user_id', 'agent_id', 'idx_task_type', 'idx_handler_slug', 'idx_created_at', 'idx_flow_created', 'idx_status_created', 'idx_source_created', 'idx_terminal_accounting', 'idx_idempotency_key', 'idx_operation_ref_hash' ),
 			),
 			$site . 'datamachine_processed_items'  => array(
@@ -420,12 +421,6 @@ final class ActivationServiceProvider {
 			$site . 'datamachine_run_metadata'     => array(
 				'columns' => array( 'metadata_id', 'job_id', 'metadata_path', 'metadata_value', 'value_type', 'created_at', 'updated_at' ),
 				'indexes' => array( 'PRIMARY', 'job_path', 'path_value', 'job_id' ),
-			),
-			$site . 'datamachine_pending_actions'  => array(
-				'columns' => array( 'action_id', 'kind', 'summary', 'preview_data', 'apply_input', 'agent', 'workspace_type', 'workspace_id', 'creator', 'context', 'metadata', 'status', 'created_at', 'expires_at', 'resolved_at', 'resolver', 'resolution_result', 'resolution_error', 'resolution_metadata', 'receipt_nonce', 'receipt_consumed_at', 'receipt_operation', 'receipt_evidence' ),
-				'indexes' => array( 'PRIMARY', 'workspace', 'status', 'kind', 'agent', 'creator', 'resolver', 'expires_at', 'created_at' ),
-				// Numeric principals duplicated the canonical agent/creator/resolver strings.
-				'absent'  => array( 'agent_id', 'created_by', 'resolved_by' ),
 			),
 		);
 	}

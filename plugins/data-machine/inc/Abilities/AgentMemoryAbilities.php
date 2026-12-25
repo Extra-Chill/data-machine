@@ -315,7 +315,8 @@ class AgentMemoryAbilities {
 	/**
 	 * Permission callback for get/update/search/list agent memory.
 	 *
-	 * Operators (can_manage()) may access any memory file. Team seats holding
+	 * Management callers pass here; resolveMemory() then limits non-operators
+	 * to their own user scope and to agents they can access. Team seats holding
 	 * use_tools may additionally access their own user-scoped memory (see
 	 * canAccessOwnUserMemory()).
 	 *
@@ -341,7 +342,10 @@ class AgentMemoryAbilities {
 	public static function canAccessOwnUserMemory( $input = null ): bool {
 		$input    = is_array( $input ) ? $input : array();
 		$filename = isset( $input['file'] ) && is_string( $input['file'] ) && '' !== $input['file'] ? $input['file'] : 'MEMORY.md';
-		$layer    = AgentMemory::resolve_layer_for( $filename );
+		if ( ! AgentMemory::is_valid_filename( $filename ) ) {
+			return false;
+		}
+		$layer = AgentMemory::resolve_layer_for( $filename );
 
 		if ( ! in_array(
 			$layer,
@@ -427,7 +431,7 @@ class AgentMemoryAbilities {
 		$mode    = $input['mode'];
 
 		// Check editability for non-MEMORY.md files.
-		$filename = $input['file'] ?? 'MEMORY.md';
+		$filename = $scope->filename;
 		if ( 'MEMORY.md' !== $filename ) {
 			$editable = \DataMachine\Engine\AI\MemoryFileRegistry::is_editable( $filename );
 			if ( ! $editable ) {
@@ -500,7 +504,7 @@ class AgentMemoryAbilities {
 			);
 		}
 
-		$filename = $input['file'] ?? 'MEMORY.md';
+		$filename = $scope->filename;
 		if ( 'MEMORY.md' !== $filename && ! \DataMachine\Engine\AI\MemoryFileRegistry::is_editable( $filename ) ) {
 			return new \WP_Error(
 				'memory_file_read_only',
@@ -600,9 +604,15 @@ class AgentMemoryAbilities {
 		$user_id           = $requested_user_id;
 		$agent_id          = (int) ( $input['agent_id'] ?? 0 );
 		$filename          = $input['file'] ?? 'MEMORY.md';
-		$principal         = PermissionHelper::get_execution_principal();
-		$layer             = AgentMemory::resolve_layer_for( $filename );
-		$user_scoped       = in_array(
+		$filename          = is_string( $filename ) && '' !== $filename ? $filename : 'MEMORY.md';
+		$filename_error    = AgentMemory::filename_error( $filename );
+		if ( null !== $filename_error ) {
+			return new \WP_Error( 'invalid_memory_filename', $filename_error, array( 'status' => 400 ) );
+		}
+
+		$principal   = PermissionHelper::get_execution_principal();
+		$layer       = AgentMemory::resolve_layer_for( $filename );
+		$user_scoped = in_array(
 			$layer,
 			array(
 				\DataMachine\Engine\AI\MemoryFileRegistry::LAYER_USER,
@@ -629,10 +639,12 @@ class AgentMemoryAbilities {
 			$agent_id = self::resolvePrincipalAgentId( $principal->effective_agent_id );
 		}
 
-		if ( null === $principal && $user_scoped && ! PermissionHelper::can_manage() ) {
+		// Principal scope was applied above; only principal-less callers are checked here.
+		$is_restricted = null === $principal && ! MemoryScopeAccess::is_operator();
+		if ( $is_restricted ) {
 			$acting_user_id = PermissionHelper::acting_user_id();
 
-			// Non-operators may only touch their own user-scoped files.
+			// Non-operators may only address their own user scope.
 			if ( $requested_user_id > 0 && $requested_user_id !== $acting_user_id ) {
 				return new \WP_Error(
 					'memory_user_scope_mismatch',
@@ -642,6 +654,18 @@ class AgentMemoryAbilities {
 						$requested_user_id,
 						$acting_user_id
 					),
+					array( 'status' => 403 )
+				);
+			}
+
+			// Agent-layer files belong to the named agent; writing needs a higher role.
+			if (
+				\DataMachine\Engine\AI\MemoryFileRegistry::LAYER_AGENT === $layer
+				&& ! MemoryScopeAccess::can_access( 0, $agent_id, $is_write ? 'operator' : 'viewer' )
+			) {
+				return new \WP_Error(
+					'memory_agent_access_denied',
+					sprintf( 'User %d has no access to agent %d.', $acting_user_id, $agent_id ),
 					array( 'status' => 403 )
 				);
 			}
@@ -659,7 +683,7 @@ class AgentMemoryAbilities {
 					return $resolved_agent;
 				}
 				$agent_id = $resolved_agent;
-			} elseif ( ! PermissionHelper::can_manage() && ! self::userCanAccessAgent( $user_id, $agent_id ) ) {
+			} elseif ( $is_restricted && ! self::userCanAccessAgent( $user_id, $agent_id ) ) {
 				return new \WP_Error(
 					'memory_agent_access_denied',
 					sprintf( 'User %d has no access to agent %d.', $user_id, $agent_id ),

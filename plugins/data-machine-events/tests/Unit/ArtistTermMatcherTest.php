@@ -7,14 +7,18 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use DataMachineEvents\Core\ArtistTermMatcher;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use WP_UnitTestCase;
+
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
 
 class ArtistTermMatcherTest extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
 		if ( ! taxonomy_exists( 'artist' ) ) {
 			register_taxonomy( 'artist', 'data_machine_events' );
 		}
@@ -48,7 +52,7 @@ class ArtistTermMatcherTest extends WP_UnitTestCase {
 		$this->assertSame( $existing, ArtistTermMatcher::findVariantTermId( 'Prince Quail' . $suffix ) );
 		$this->assertSame( $existing, ArtistTermMatcher::findVariantTermId( 'prince quail' . $suffix ) );
 		$this->assertSame( $existing, ArtistTermMatcher::findVariantTermId( 'Claire Solomon' . $suffix ) );
-		$this->assertSame( array( $existing ), ( new EventTaxonomyAssigner() )->normalizeArtists( array( 'Prince Quail' . $suffix ) ) );
+		$this->assertSame( array( $existing ), ( new EventTaxonomyAssigner() )->normalizePerformers( array( 'Prince Quail' . $suffix ) ) );
 	}
 
 	public function test_incoming_parenthetical_resolves_to_existing_plain_term(): void {
@@ -63,7 +67,7 @@ class ArtistTermMatcherTest extends WP_UnitTestCase {
 		$found    = ArtistTermMatcher::findVariantTermId( strtoupper( $name ) );
 		// Either core's exact lookup already sees it (0, handled downstream), or the matcher resolves it.
 		$this->assertContains( $found, array( 0, $existing ) );
-		$this->assertContains( ( new EventTaxonomyAssigner() )->normalizeArtists( array( strtoupper( $name ) ) )[0], array( strtoupper( $name ), $existing ) );
+		$this->assertContains( ( new EventTaxonomyAssigner() )->normalizePerformers( array( strtoupper( $name ) ) )[0], array( strtoupper( $name ), $existing ) );
 	}
 
 	public function test_non_match_and_ambiguity_return_zero(): void {
@@ -71,7 +75,7 @@ class ArtistTermMatcherTest extends WP_UnitTestCase {
 		$this->artist( 'Claire Solomon (Prince Quail' . $suffix . ')' );
 		$this->assertSame( 0, ArtistTermMatcher::findVariantTermId( 'Prince' . $suffix ) );
 		$this->assertSame( 0, ArtistTermMatcher::findVariantTermId( 'Totally New Artist' . $suffix ) );
-		$this->assertSame( array( 'Totally New Artist' . $suffix ), ( new EventTaxonomyAssigner() )->normalizeArtists( array( 'Totally New Artist' . $suffix ) ) );
+		$this->assertSame( array( 'Totally New Artist' . $suffix ), ( new EventTaxonomyAssigner() )->normalizePerformers( array( 'Totally New Artist' . $suffix ) ) );
 
 		// Two different artists share the alias: do not guess.
 		$this->artist( 'Someone Else (Shared Alias' . $suffix . ')' );
@@ -84,6 +88,6 @@ class ArtistTermMatcherTest extends WP_UnitTestCase {
 		$this->artist( $name );
 		$this->artist( 'Somebody (' . $name . ')' );
 		$this->assertSame( 0, ArtistTermMatcher::findVariantTermId( $name ) );
-		$this->assertSame( array( $name ), ( new EventTaxonomyAssigner() )->normalizeArtists( array( $name ) ) );
+		$this->assertSame( array( $name ), ( new EventTaxonomyAssigner() )->normalizePerformers( array( $name ) ) );
 	}
 }

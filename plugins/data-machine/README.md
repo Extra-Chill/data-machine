@@ -93,7 +93,7 @@ Daily memory files are append-only history and are also system-task artifacts: `
 
 Tool access is resolved at runtime by policy classes instead of hardcoded allow-lists. Data Machine combines tool sources, mode policy, handler adjacency, memory policy, and action policy to decide what an agent can see and what requires approval.
 
-When an operation needs human approval, it becomes a **pending action** backed by Agents API approval vocabulary and Data Machine storage/resolution adapters. Pending actions can be inspected and resolved through REST, abilities, tools, and CLI (`wp datamachine pending-actions`).
+When an operation needs human approval, it becomes a **pending action** backed by the Agents API approval store and resolver. Pending actions can be inspected and resolved through REST, abilities, tools, and CLI (`wp datamachine pending-actions`).
 
 ### Abilities API
 
@@ -251,7 +251,7 @@ Full REST API under `datamachine/v1`:
 - `GET|POST|PATCH|DELETE /agents...` — Agent CRUD, current agent, access, tokens
 - `GET /handlers`, `/step-types`, `/providers`, `/tools`, `/settings`, `/system/*` — Discovery and settings
 - `GET|POST /auth/*`, `/email/*`, `/links/*`; `DELETE /processed-items` — Supporting product surfaces
-- `GET|POST /actions/resolve-by-token` — Signed approve/reject links for pending actions (inspection and resolution run through the `datamachine/*-pending-action*` and `agents/resolve-pending-action` abilities)
+- `GET|POST /actions/resolve-by-token` — Signed approve/reject links for pending actions (inspection and resolution run through the `agents/*-pending-action*` abilities)
 
 Detailed endpoint docs live under [`docs/api/`](docs/api/). Routes under `wp-json/datamachine/v1` are the Data Machine product API, not the generic Agents API substrate. Chat sessions and the chat REST surface are owned by Agents API (`agents/chat`) and host chat runtimes, not Data Machine.
 
@@ -262,7 +262,7 @@ Detailed endpoint docs live under [`docs/api/`](docs/api/). Routes under `wp-jso
 | [data-machine-code](https://github.com/Extra-Chill/data-machine-code) | Workspace management, GitHub integration, git operations |
 | [data-machine-socials](../data-machine-socials) | Publish to Instagram (images, carousels, Reels, Stories), Twitter (text + media + video), Facebook, Threads, Bluesky, Pinterest (image + video pins). Reddit fetch. |
 | [data-machine-business](../data-machine-business) | Google Sheets (fetch + publish), Slack, Discord integrations |
-| [data-machine-editor](https://github.com/Extra-Chill/data-machine-editor) | Gutenberg inline diff visualization, accept/reject review, editor sidebar |
+| [data-machine-editor](../data-machine-editor) | Inline diffs in the block editor for reviewing staged content changes |
 | [data-machine-frontend-chat](https://github.com/Extra-Chill/data-machine-frontend-chat) | Floating agent chat widget for any WordPress site |
 | [data-machine-chat-bridge](https://github.com/Extra-Chill/data-machine-chat-bridge) | Message queue, webhook delivery, and REST API for external chat clients |
 | [data-machine-events](../data-machine-events) | Event calendar automation with AI + Gutenberg blocks |

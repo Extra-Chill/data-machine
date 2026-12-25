@@ -48,7 +48,7 @@ final class PortableFlowStepFields {
 			$normalized['queue_mode'] = self::normalize_field( 'queue_mode', $source['queue_mode'], $message_prefix );
 		}
 
-		foreach ( array( 'completion_assertions', 'tool_runtime_rules', 'enabled' ) as $field ) {
+		foreach ( array( 'completion_assertions', 'tool_runtime_rules', 'max_handler_calls', 'enabled' ) as $field ) {
 			if ( array_key_exists( $field, $source ) ) {
 				$normalized[ $field ] = self::normalize_field( $field, $source[ $field ], $message_prefix );
 			}
@@ -81,6 +81,15 @@ final class PortableFlowStepFields {
 				throw new \InvalidArgumentException( self::message( sprintf( '%s must be an object.', $field ), $message_prefix ) );
 			}
 			return $value;
+		}
+
+		if ( \DataMachine\Core\Steps\AI\HandlerCallLimit::FIELD === $field ) {
+			try {
+				return \DataMachine\Core\Steps\AI\HandlerCallLimit::normalize( $value );
+			} catch ( \InvalidArgumentException $e ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception text is not rendered directly.
+				throw new \InvalidArgumentException( self::message( $e->getMessage(), $message_prefix ) );
+			}
 		}
 
 		if ( 'tool_runtime_rules' === $field ) {
@@ -118,7 +127,7 @@ final class PortableFlowStepFields {
 	public static function clear_settings( array $step ): array {
 		$fields = array_merge(
 			self::STRING_LIST_FIELDS,
-			array( self::PROMPT_QUEUE, self::CONFIG_PATCH_QUEUE, 'queue_mode', 'completion_assertions', 'tool_runtime_rules', 'enabled', 'handler_slugs', 'handler_configs', 'flow_step_settings' )
+			array( self::PROMPT_QUEUE, self::CONFIG_PATCH_QUEUE, 'queue_mode', 'completion_assertions', 'tool_runtime_rules', 'max_handler_calls', 'enabled', 'handler_slugs', 'handler_configs', 'flow_step_settings' )
 		);
 		foreach ( $fields as $field ) {
 			unset( $step[ $field ] );

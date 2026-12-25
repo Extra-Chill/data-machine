@@ -10,6 +10,8 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
+
 require_once dirname( __DIR__ ) . '/Support/CommittedFixtureCleanup.php';
 
 use WP_UnitTestCase;
@@ -19,6 +21,8 @@ use DataMachineEvents\Core\Promoter_Taxonomy;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\EventbriteExtractor;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 
 	use \DataMachineEvents\Tests\Support\CommittedFixtureCleanup;
@@ -27,6 +31,7 @@ class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
 		global $wpdb;
 		$wpdb->query( 'COMMIT' );
 		$wpdb->query( 'SET autocommit = 1' );
@@ -160,7 +165,7 @@ class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 		$term_id = (int) $terms[0]->term_id;
 
 		$this->assertSame( 'Vadstena', get_term_meta( $term_id, '_venue_city', true ) );
-		$this->assertSame( 'Sweden', get_term_meta( $term_id, '_venue_country', true ) );
+		$this->assertSame( 'SE', get_term_meta( $term_id, '_venue_country', true ) );
 		$this->assertSame(
 			'Europe/Stockholm',
 			get_term_meta( $term_id, '_venue_timezone', true ),
@@ -877,37 +882,37 @@ class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 	public function test_split_lineup_handles_pipe_and_comma_festival_bill(): void {
 		$this->assertSame(
 			array( 'Fitz and the Tantrums', "Plain White T's", 'Vundabar', 'Beach Weather', 'Hotel Fiction', 'Dani Rucker', 'Rohna' ),
-			$this->assigner->splitLineup( "Fitz and the Tantrums | Plain White T's | Vundabar, Beach Weather | Hotel Fiction | Dani Rucker | Rohna" )
+			$this->assigner->splitPerformers( "Fitz and the Tantrums | Plain White T's | Vundabar, Beach Weather | Hotel Fiction | Dani Rucker | Rohna" )
 		);
 		$this->assertSame(
 			array( 'Deerhoof', 'Sol', 'Iron Lung', 'J.R.C.G.' ),
-			$this->assigner->splitLineup( 'Deerhoof, Sol, Iron Lung, J.R.C.G.' )
+			$this->assigner->splitPerformers( 'Deerhoof, Sol, Iron Lung, J.R.C.G.' )
 		);
 	}
 
 	public function test_split_lineup_handles_billing_separators(): void {
-		$this->assertSame( array( 'Headliner', 'Opener' ), $this->assigner->splitLineup( 'Headliner w/ Opener' ) );
-		$this->assertSame( array( 'Headliner', 'Opener' ), $this->assigner->splitLineup( 'Headliner / Opener' ) );
-		$this->assertSame( array( 'Headliner', 'Guest' ), $this->assigner->splitLineup( 'Headliner feat. Guest' ) );
-		$this->assertSame( array( 'Headliner', 'Guest' ), $this->assigner->splitLineup( 'Headliner (ft. Guest)' ) );
-		$this->assertSame( array( 'Headliner', 'Opener' ), $this->assigner->splitLineup( 'Headliner + Opener' ) );
-		$this->assertSame( array( 'Headliner', 'Opener' ), $this->assigner->splitLineup( 'Headliner &#124; Opener' ) );
+		$this->assertSame( array( 'Headliner', 'Opener' ), $this->assigner->splitPerformers( 'Headliner w/ Opener' ) );
+		$this->assertSame( array( 'Headliner', 'Opener' ), $this->assigner->splitPerformers( 'Headliner / Opener' ) );
+		$this->assertSame( array( 'Headliner', 'Guest' ), $this->assigner->splitPerformers( 'Headliner feat. Guest' ) );
+		$this->assertSame( array( 'Headliner', 'Guest' ), $this->assigner->splitPerformers( 'Headliner (ft. Guest)' ) );
+		$this->assertSame( array( 'Headliner', 'Opener' ), $this->assigner->splitPerformers( 'Headliner + Opener' ) );
+		$this->assertSame( array( 'Headliner', 'Opener' ), $this->assigner->splitPerformers( 'Headliner &#124; Opener' ) );
 	}
 
 	public function test_split_lineup_keeps_ampersand_and_and_names_whole(): void {
 		foreach ( array( 'Richy Mitch & The Coal Miners', 'Fitz and the Tantrums', 'Shevonne & The Force', 'Florence + The Machine', 'AC/DC' ) as $name ) {
-			$this->assertSame( array( $name ), $this->assigner->splitLineup( $name ), $name );
+			$this->assertSame( array( $name ), $this->assigner->splitPerformers( $name ), $name );
 		}
 	}
 
 	public function test_split_lineup_trims_dedupes_and_drops_empties(): void {
-		$this->assertSame( array( 'Vundabar', 'Rohna' ), $this->assigner->splitLineup( ' Vundabar ,, | vundabar | Rohna , ' ) );
-		$this->assertSame( array(), $this->assigner->splitLineup( ' , | ' ) );
+		$this->assertSame( array( 'Vundabar', 'Rohna' ), $this->assigner->splitPerformers( ' Vundabar ,, | vundabar | Rohna , ' ) );
+		$this->assertSame( array(), $this->assigner->splitPerformers( ' , | ' ) );
 	}
 
 	public function test_normalize_artists_splits_strings_but_not_array_elements(): void {
-		$this->assertSame( array( 'Vundabar', 'Rohna' ), $this->assigner->normalizeArtists( 'Vundabar | Rohna' ) );
-		$this->assertSame( array( 'Earth, Wind & Fire' ), $this->assigner->normalizeArtists( array( 'Earth, Wind & Fire' ) ) );
+		$this->assertSame( array( 'Vundabar', 'Rohna' ), $this->assigner->normalizePerformers( 'Vundabar | Rohna' ) );
+		$this->assertSame( array( 'Earth, Wind & Fire' ), $this->assigner->normalizePerformers( array( 'Earth, Wind & Fire' ) ) );
 	}
 
 	public function test_assign_artists_tags_lineup_when_selection_is_skip(): void {
@@ -916,7 +921,7 @@ class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 		$this->assertNotWPError( $existing );
 		$name = get_term( $existing['term_id'], 'artist' )->name;
 
-		$result = $this->assigner->assignArtists( $post_id, array( $name, 'New Lineup Artist ' . uniqid() ), 'skip', new \DataMachine\Core\WordPress\TaxonomyHandler() );
+		$result = $this->assigner->assignPerformers( $post_id, array( $name, 'New Lineup Artist ' . uniqid() ), 'skip', new \DataMachine\Core\WordPress\TaxonomyHandler() );
 
 		$this->assertTrue( $result['success'] );
 		$ids = wp_get_object_terms( $post_id, 'artist', array( 'fields' => 'ids' ) );
@@ -930,13 +935,13 @@ class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 		$this->assertNotWPError( $selected );
 		$handler = new \DataMachine\Core\WordPress\TaxonomyHandler();
 
-		$this->assigner->assignArtists( $post_id, array( 'Lineup Artist ' . uniqid() ), (string) $selected['term_id'], $handler );
+		$this->assigner->assignPerformers( $post_id, array( 'Lineup Artist ' . uniqid() ), (string) $selected['term_id'], $handler );
 		$ids = wp_get_object_terms( $post_id, 'artist', array( 'fields' => 'ids' ) );
 		$this->assertCount( 2, $ids );
 		$this->assertContains( $selected['term_id'], $ids );
 
 		$slug_post = $this->make_event_post();
-		$this->assigner->assignArtists( $slug_post, array(), get_term( $selected['term_id'], 'artist' )->slug, $handler );
+		$this->assigner->assignPerformers( $slug_post, array(), get_term( $selected['term_id'], 'artist' )->slug, $handler );
 		$this->assertSame( array( $selected['term_id'] ), wp_get_object_terms( $slug_post, 'artist', array( 'fields' => 'ids' ) ) );
 	}
 
@@ -944,7 +949,7 @@ class EventTaxonomyAssignerTest extends WP_UnitTestCase {
 		$post_id = $this->make_event_post();
 		wp_set_object_terms( $post_id, 'Manual Artist ' . uniqid(), 'artist' );
 
-		$this->assertNull( $this->assigner->assignArtists( $post_id, array( '' ), 'skip', new \DataMachine\Core\WordPress\TaxonomyHandler() ) );
+		$this->assertNull( $this->assigner->assignPerformers( $post_id, array( '' ), 'skip', new \DataMachine\Core\WordPress\TaxonomyHandler() ) );
 		$this->assertCount( 1, wp_get_object_terms( $post_id, 'artist', array( 'fields' => 'ids' ) ) );
 	}
 }

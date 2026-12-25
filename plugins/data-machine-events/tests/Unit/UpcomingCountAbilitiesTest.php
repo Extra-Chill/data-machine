@@ -17,6 +17,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use WP_UnitTestCase;
 use DataMachineEvents\Abilities\UpcomingCountAbilities;
 use DataMachineEvents\Core\Event_Post_Type;
@@ -24,12 +25,15 @@ use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class UpcomingCountAbilitiesTest extends WP_UnitTestCase {
 
 	private UpcomingCountAbilities $abilities;
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
 
 		if ( ! post_type_exists( 'data_machine_events' ) ) {
 			Event_Post_Type::register();

@@ -158,7 +158,7 @@ class ResidentAdvisor extends EventImportHandler {
 				continue;
 			}
 
-			$search_text = $event['title'] . ' ' . $event['artist'] . ' ' . ( $event['description'] ?? '' );
+			$search_text = $event['title'] . ' ' . implode( ', ', $event['performers'] ) . ' ' . ( $event['description'] ?? '' );
 			if ( ! $this->applyKeywordSearch( $search_text, $config['search'] ?? '' ) ) {
 				continue;
 			}
@@ -631,7 +631,7 @@ class ResidentAdvisor extends EventImportHandler {
 			'startTime'        => $start['time'],
 			'endTime'          => $end['time'],
 			'venue'            => $this->sanitizeText( html_entity_decode( (string) ( $venue['name'] ?? '' ), ENT_QUOTES ) ),
-			'artist'           => $this->sanitizeText( implode( ', ', $artists ) ),
+			'performers'       => array_values( array_filter( array_map( array( $this, 'sanitizeText' ), $artists ) ) ),
 			'price'            => $this->sanitizeText( html_entity_decode( (string) ( $event['cost'] ?? '' ), ENT_QUOTES ) ),
 			'ticketUrl'        => $event_url,
 			'source_url'       => $event_url,

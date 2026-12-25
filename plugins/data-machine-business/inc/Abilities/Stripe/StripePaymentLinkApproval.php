@@ -7,8 +7,8 @@
  *
  * - can_resolve: signed approve/reject link, or a site administrator.
  *   No agent grant is staged, so agents cannot approve their own requests.
- * - apply: consume the one-time receipt, re-check the request against the
- *   limits in force now, then create product -> price -> payment link with
+ * - apply: the handler uses the one-time receipt, then re-checks the request against the
+ *   limits in force now and creates product -> price -> payment link with
  *   idempotency keys derived from the request, so a retried approval can
  *   never create a second link.
  * - rejected / expired: nothing to clean up, because nothing was created.
@@ -18,8 +18,11 @@
 
 namespace DataMachineBusiness\Abilities\Stripe;
 
+use AgentsAPI\AI\Approvals\WP_Agent_Approval_Decision;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
 use DataMachine\Core\HttpClient;
-use DataMachine\Engine\AI\Actions\PendingActionAuthorizationReceipt;
+use DataMachine\Engine\AI\Actions\PendingActionHandler;
+use DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility;
 use DataMachineBusiness\Abilities\Analytics\StripeReportsAbilities;
 
 defined( 'ABSPATH' ) || exit;
@@ -40,7 +43,7 @@ final class StripePaymentLinkApproval {
 		if ( self::$registered ) {
 			return;
 		}
-		add_filter( 'datamachine_pending_action_handlers', array( self::class, 'handlers' ) );
+		add_filter( 'wp_agent_pending_action_handlers', array( self::class, 'handlers' ) );
 		self::$registered = true;
 	}
 
@@ -61,32 +64,19 @@ final class StripePaymentLinkApproval {
 	 */
 	public static function handlers( $handlers ): array {
 		$handlers               = is_array( $handlers ) ? $handlers : array();
-		$handlers[ self::KIND ] = array(
-			'apply'       => array( self::class, 'apply' ),
-			'can_resolve' => array( self::class, 'can_resolve' ),
-		);
+		$handlers[ self::KIND ] = new PendingActionHandler( array( self::class, 'apply' ), array( self::class, 'can_resolve' ) );
 		return $handlers;
 	}
 
 	/**
-	 * Who may approve or reject a Payment Link.
+	 * Only a site administrator or a signed link may decide a Payment Link.
 	 *
-	 * @param mixed $payload  Pending action payload.
-	 * @param mixed $decision accepted|rejected.
-	 * @param mixed $user_id  Current user during resolution.
-	 * @param mixed $context  Resolver context.
-	 * @return true|\WP_Error
+	 * @param WP_Agent_Pending_Action    $action   Stored action.
+	 * @param WP_Agent_Approval_Decision $decision Decision about to be made.
 	 */
-	public static function can_resolve( $payload, $decision, $user_id, $context = array() ) {
-		unset( $payload, $decision );
-		if ( is_array( $context ) && 'signed_url' === ( $context['resolution_transport'] ?? '' ) ) {
-			return true;
-		}
-		$user_id = (int) $user_id;
-		if ( $user_id > 0 && user_can( $user_id, 'manage_options' ) ) {
-			return true;
-		}
-		return new \WP_Error( 'payment_link_requires_admin', 'Only a site administrator can approve a Stripe Payment Link.', array( 'status' => 403 ) );
+	public static function can_resolve( WP_Agent_Pending_Action $action, WP_Agent_Approval_Decision $decision ): bool {
+		return current_user_can( 'manage_options' )
+			|| SignPendingActionResolutionAbility::is_resolving( $action->get_action_id(), $decision );
 	}
 
 	/**
@@ -107,22 +97,12 @@ final class StripePaymentLinkApproval {
 	/**
 	 * Create the approved Payment Link.
 	 *
-	 * Three parameters are required by the resolver's apply contract.
+	 * Only the pending-action handler calls this, after using the approval's receipt.
 	 *
-	 * @param array $input   Stored apply_input.
-	 * @param array $payload Stored pending action payload.
-	 * @param array $receipt One-time authorization receipt.
+	 * @param array $input Approved input.
 	 * @return array|\WP_Error
 	 */
-	public static function apply( array $input, array $payload, array $receipt ) {
-		// Consume first: an approval can never be replayed into a second link.
-		$subject    = (string) ( $payload['agent'] ?? $payload['creator'] ?? '' );
-		$workspace  = isset( $payload['workspace'] ) && is_array( $payload['workspace'] ) ? $payload['workspace'] : array();
-		$authorized = PendingActionAuthorizationReceipt::consume( $receipt, self::KIND, self::KIND, $input, $input, $subject, $workspace );
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
-		}
-
+	public static function apply( array $input ) {
 		// Re-check against the limits in force now, not the ones at staging.
 		$link = StripePaymentLinkPolicy::normalize( $input, StripePaymentLinkPolicy::limits() );
 		if ( is_wp_error( $link ) ) {

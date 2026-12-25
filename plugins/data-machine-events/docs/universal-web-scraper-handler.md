@@ -35,6 +35,18 @@ The handler registers extraction layers (specialized extractors + HTML fallback)
 21. **Schema.org Microdata** (`MicrodataExtractor`): Parses itemtype/itemprop markup
 22. **HTML section extraction** (fallback): Uses XPath selector rules to extract one candidate section at a time for downstream processing. Includes high-confidence selectors for `brownbearsw.com` (Sahara Lounge).
 
+**Advertised iCal feed** (`AdvertisedCalendarFeed`): When no extractor yields events on the first listing page, the handler looks for `<link rel="alternate" type="text/calendar" href="...">` (e.g. City Winery's client-rendered Shopify pages). The href is resolved against the page URL, unsafe characters such as raw spaces are percent-encoded, and the feed is parsed by `IcsExtractor` (extraction method `ics_feed`). Extractors that match the page keep precedence: the feed is tried after them and before the linked-page, HTML-section, and vision fallbacks.
+
+**TicketWeb plugin calendar view** (`TicketWebPluginCalendar`): The TicketWeb/Ticketmaster "Event Discovery" WordPress plugin's calendar view (`.tw-plugin-calendar`, FullCalendar) has no events in its static HTML; its inline script POSTs `action=get_events_for_calendar` with a nonce and a `params` JSON string to the site's `admin-ajax.php`. When no extractor yields events on the first page and that inline config is present, the handler sends the same request (`start`/`end` = today to +90 days, `params` verbatim, `calcount=1`) and `TicketWebPluginExtractor::extractCalendarResponse()` normalizes the `events` list plus the `popupdata` blocks (detail link, buy link, price) into `ticketweb_plugin` events. This is tried before the advertised iCal feed. The list view (`.tw-section` blocks) is handled directly by `TicketWebPluginExtractor`, including dates like `Wed Dec, 9 2026`.
+
+**Dice event list widget** (`DiceEventListWidget`): Venue sites embed Dice's widget with an inline `DiceEventListWidget.create({...})` config and no event data in the HTML. When no extractor yields events on the first page, the handler reads every distinct config (plain or JSON-escaped inside page data) and requests `partners-endpoint.dice.fm/api/v2/events` with the page's own `apiKey` and its `venues`, `promoters`, `cities` and `tags` filters. A config without a key or without any filter is skipped and logged, because an unfiltered request returns Dice's whole catalog. `numberOfEvents` only affects display and is ignored. Paging stops after `DiceEventListWidget::MAX_PAGES` requests per scraped page, or earlier under probe limits. Events are reported as `dice_widget`; the key is never logged or stored. A failed or malformed response logs a warning and the remaining fallbacks run. The request, paging and event conversion live in `DicePartnerApi`, shared with the Dice.fm handler.
+
+**Rooms of a pinned venue**: when a flow pins a venue, structured events that explicitly name another venue are skipped. Besides the usual name variants, a separated room label after the complete pinned name is accepted (`Pianos: Showroom` for `Pianos`) unless the states conflict. A dash label (`Venue - Cafe`) additionally needs both states to be known, since a dash can also introduce a city.
+
+**Page title guesses**: a venue name that was only guessed from the page `<title>` or the Squarespace site title does not count as the source naming a venue, so the pinned venue replaces it along with its address and metadata. A name from the event itself (JSON-LD location, API venue, row text) still has to match, even when it equals the title.
+
+Detail-page enrichment never follows ticket URLs on the web-fetch guard's bot-blocked host list (`ticketweb.com`, `ticketmaster.com`, ...), which only ever answer 403.
+
 ### Page Venue Extraction
 
 The handler includes a `PageVenueExtractor` (@since v0.8.18) that provides multi-layered venue metadata parsing from site headers and footers. This is particularly useful when event listings are sparse but the parent site contains rich venue information.
@@ -98,7 +110,8 @@ The handler provides high-fidelity extraction for venues using the Prekindle tic
 The handler extracts events from WordPress sites using the RHP Events plugin:
 
 - **Automatic Detection**: Identifies `.rhpSingleEvent` elements in page HTML
-- **Event Data**: Extracts title, date, doors/show times, venue, price, age restriction, and images
+- **Event Data**: Extracts title, date, doors/show times, venue, price, age restriction, and images. Venue names come from each row's venue link, with the legacy tagline as a fallback.
+- **Venue Filter**: On shared listings, append `?rhp_venue=the-broadberry-2` to the source URL (or use `&` if the URL already has a query). Use commas for multiple slugs, e.g. `rhp_venue=the-broadberry-2,richmond-music-hall`. Only rows with a matching `/venue/<slug>/` link are imported; this query parameter is not sent to the origin.
 - **Year Detection**: Parses month separators (e.g., "December 2025") to determine event year
 - **Ticket Links**: Captures external ticket URLs (Etix, etc.) and event detail URLs
 - **Price Parsing**: Handles advance and day-of pricing formats
@@ -156,7 +169,7 @@ The handler uses VenueFieldsTrait for venue configuration:
 - **Venue Dropdown**: Select from existing venue taxonomy terms
 - **Create New Venue**: Enter venue name and address details
 - **Address Autocomplete**: Venue fields support coordinate lookup via the plugin's OpenStreetMap/Nominatim-based geocoding endpoint
-- **Override Behavior**: Handler venue config overrides extracted venue data
+- **Override Behavior**: For structured events, the configured venue is applied when the extracted venue is blank, only guessed from the page title, matches, or is a recognized name variant. Rows that name a different venue are skipped and logged.
 
 ## Configuration Notes
 
