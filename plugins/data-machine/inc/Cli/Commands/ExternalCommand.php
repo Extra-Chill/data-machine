@@ -92,12 +92,16 @@ class ExternalCommand extends BaseCommand {
 		if ( isset( $assoc_args['verify'] ) ) {
 			WP_CLI::log( sprintf( 'Verifying token against https://%s...', $site ) );
 
-			$response = wp_remote_get(
-				sprintf( 'https://%s/wp-json/wp/v2/users/me', $site ),
+			// Agent tokens only authenticate Data Machine routes, so probe the
+			// list-agent-files ability rather than a core endpoint.
+			$response = wp_remote_post(
+				sprintf( 'https://%s/wp-json/wp-abilities/v1/abilities/datamachine/list-agent-files/run', $site ),
 				array(
 					'headers' => array(
 						'Authorization' => 'Bearer ' . $token,
+						'Content-Type'  => 'application/json',
 					),
+					'body'    => (string) wp_json_encode( array( 'input' => new \stdClass() ) ),
 					'timeout' => 15,
 				)
 			);
@@ -115,7 +119,8 @@ class ExternalCommand extends BaseCommand {
 				return;
 			}
 
-			WP_CLI::log( sprintf( '  Authenticated as: %s (ID: %d)', $body['name'] ?? 'unknown', $body['id'] ?? 0 ) );
+			$files = is_array( $body ) && is_array( $body['files'] ?? null ) ? $body['files'] : array();
+			WP_CLI::log( sprintf( '  Authenticated: %d agent file(s) accessible', count( $files ) ) );
 		}
 
 		// Store the token.
@@ -275,25 +280,8 @@ class ExternalCommand extends BaseCommand {
 
 		WP_CLI::log( sprintf( 'Testing connection to %s...', $site ) );
 
-		// Test 1: Authentication.
-		$auth = RemoteAgentClient::request( $site, $agent_slug, 'GET', '/wp-json/wp/v2/users/me', array( 'timeout' => 15 ) );
-
-		if ( ! $auth['success'] ) {
-			WP_CLI::error( sprintf( 'Authentication failed: %s', $auth['error'] ?? 'unknown error' ) );
-			return;
-		}
-
-		$user_body = is_array( $auth['body'] ) ? $auth['body'] : array();
-		WP_CLI::log(
-			sprintf(
-				'  Auth:      OK — %s (ID: %d)',
-				$user_body['name'] ?? 'unknown',
-				(int) ( $user_body['id'] ?? 0 )
-			)
-		);
-
-		// Test 2: Agent memory access. The /files/agent wrapper routes were
-		// retired in #3456 — probe the list-agent-files ability run route.
+		// Agent tokens only authenticate Data Machine routes, so a single
+		// list-agent-files ability call proves both auth and memory access.
 		$memory = RemoteAgentClient::request(
 			$site,
 			$agent_slug,
@@ -305,13 +293,15 @@ class ExternalCommand extends BaseCommand {
 			)
 		);
 
-		if ( $memory['success'] ) {
-			$body  = is_array( $memory['body'] ) ? $memory['body'] : array();
-			$files = is_array( $body['files'] ?? null ) ? $body['files'] : array();
-			WP_CLI::log( sprintf( '  Memory:    OK — %d file(s) accessible', count( $files ) ) );
-		} else {
-			WP_CLI::log( sprintf( '  Memory:    HTTP %d (Data Machine may not be active on this site)', $memory['status_code'] ) );
+		if ( ! $memory['success'] ) {
+			WP_CLI::error( sprintf( 'Authentication failed: %s', $memory['error'] ?? sprintf( 'HTTP %d', (int) ( $memory['status_code'] ?? 0 ) ) ) );
+			return;
 		}
+
+		$body  = is_array( $memory['body'] ) ? $memory['body'] : array();
+		$files = is_array( $body['files'] ?? null ) ? $body['files'] : array();
+		WP_CLI::log( '  Auth:      OK' );
+		WP_CLI::log( sprintf( '  Memory:    OK — %d file(s) accessible', count( $files ) ) );
 
 		WP_CLI::success( sprintf( 'Connection to %s is working.', $site ) );
 	}
@@ -375,7 +365,10 @@ class ExternalCommand extends BaseCommand {
 		$redirect_uri = (string) ( $assoc_args['redirect-uri'] ?? '' );
 		$label        = (string) ( $assoc_args['label'] ?? '' );
 
-		$url = RemoteAgentClient::build_authorize_url( $site, $agent_slug, $redirect_uri, $label );
+		// Single-use pending authorization: the callback only accepts a token
+		// that carries this state, and stores it under this site + agent.
+		$state = AgentAuthCallback::create_pending_state( $site, $agent_slug );
+		$url   = RemoteAgentClient::build_authorize_url( $site, $agent_slug, $redirect_uri, $label, $state );
 
 		WP_CLI::log( '' );
 		WP_CLI::log( 'Open the following URL in a browser while logged in to the remote site as a user with access to the agent:' );
@@ -383,6 +376,7 @@ class ExternalCommand extends BaseCommand {
 		WP_CLI::log( '  ' . $url );
 		WP_CLI::log( '' );
 		WP_CLI::log( sprintf( 'After you click Authorize, a bearer token will be delivered to this site and stored as "%s/%s".', $site, $agent_slug ) );
+		WP_CLI::log( sprintf( 'This authorization link is single-use and expires in %d minutes.', (int) ( AgentAuthCallback::STATE_TTL / 60 ) ) );
 		WP_CLI::log( 'Verify afterwards with: wp datamachine external list' );
 
 		if ( ! empty( $assoc_args['open'] ) ) {
@@ -419,7 +413,8 @@ class ExternalCommand extends BaseCommand {
 	 * : HTTP method: GET, POST, PUT, PATCH, DELETE.
 	 *
 	 * <path>
-	 * : Path on the remote site (e.g., "/wp-json/wp/v2/posts") or full URL.
+	 * : Path on the remote site (e.g., "/wp-json/datamachine/v1/trigger/42") or full URL.
+	 *   Agent tokens authenticate Data Machine and Agents API routes only.
 	 *
 	 * [--body=<json>]
 	 * : JSON-encoded request body.
@@ -442,11 +437,9 @@ class ExternalCommand extends BaseCommand {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     # Who am I on the remote site?
-	 *     wp datamachine external call remote.example/content-agent GET /wp-json/wp/v2/users/me
-	 *
-	 *     # List wiki articles
-	 *     wp datamachine external call remote.example/content-agent GET /wp-json/wp/v2/wiki
+	 *     # List the remote agent's memory files
+	 *     wp datamachine external call remote.example/content-agent POST /wp-json/wp-abilities/v1/abilities/datamachine/list-agent-files/run \\
+	 *         --body='{"input":{}}'
 	 *
 	 *     # Trigger a flow on the peer site
 	 *     wp datamachine external call remote.example/content-agent POST /wp-json/datamachine/v1/trigger/42 \

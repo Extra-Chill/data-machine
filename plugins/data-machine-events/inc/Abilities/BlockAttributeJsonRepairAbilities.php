@@ -19,6 +19,7 @@
 namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventRevisions;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -208,7 +209,7 @@ class BlockAttributeJsonRepairAbilities {
 				continue;
 			}
 			if ( ! $dry_run ) {
-				$result = wp_update_post(
+				$result = EventRevisions::update_post(
 					wp_slash(
 						array(
 							'ID'           => (int) $post->ID,

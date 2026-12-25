@@ -8,8 +8,8 @@
  *
  * - can_resolve: signed approve/reject link, or a site administrator.
  *   Agents never get here: no agent grant is staged.
- * - apply: consume the one-time receipt, re-read the live ad set, re-check
- *   it against the hard limits, then activate ad -> ad set -> campaign.
+ * - apply: the handler uses the one-time receipt, then re-reads the live ad
+ *   set, re-checks it against the hard limits and activates ad -> ad set -> campaign.
  *   Out-of-policy at approval time deletes the campaign.
  * - rejected / expired: delete the paused campaign.
  *
@@ -19,7 +19,10 @@
 
 namespace DataMachineSocials\Abilities\Facebook;
 
-use DataMachine\Engine\AI\Actions\PendingActionAuthorizationReceipt;
+use AgentsAPI\AI\Approvals\WP_Agent_Approval_Decision;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
+use DataMachine\Engine\AI\Actions\PendingActionHandler;
+use DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility;
 use DataMachineSocials\Handlers\Facebook\FacebookGraphClient;
 
 defined( 'ABSPATH' ) || exit;
@@ -39,9 +42,9 @@ final class FacebookPromotionApproval {
 		if ( self::$registered ) {
 			return;
 		}
-		add_filter( 'datamachine_pending_action_handlers', array( self::class, 'handlers' ) );
-		add_action( 'datamachine_pending_action_resolved', array( self::class, 'on_resolved' ), 10, 2 );
-		add_action( 'datamachine_pending_action_expired', array( self::class, 'on_expired' ) );
+		add_filter( 'wp_agent_pending_action_handlers', array( self::class, 'handlers' ) );
+		add_action( 'wp_agent_pending_action_resolved', array( self::class, 'on_resolved' ), 10, 2 );
+		add_action( 'wp_agent_pending_action_expired', array( self::class, 'on_expired' ) );
 		self::$registered = true;
 	}
 
@@ -64,57 +67,31 @@ final class FacebookPromotionApproval {
 	 */
 	public static function handlers( $handlers ): array {
 		$handlers                      = is_array( $handlers ) ? $handlers : array();
-		$handlers[ self::KIND ]        = array(
-			'apply'       => array( self::class, 'apply' ),
-			'can_resolve' => array( self::class, 'can_resolve' ),
-		);
-		$handlers[ self::UPDATE_KIND ] = array(
-			'apply'       => array( self::class, 'apply_update' ),
-			'can_resolve' => array( self::class, 'can_resolve' ),
-		);
+		$handlers[ self::KIND ]        = new PendingActionHandler( array( self::class, 'apply' ), array( self::class, 'can_resolve' ) );
+		$handlers[ self::UPDATE_KIND ] = new PendingActionHandler( array( self::class, 'apply_update' ), array( self::class, 'can_resolve' ) );
 		return $handlers;
 	}
 
 	/**
-	 * Who may approve or reject spend.
+	 * Only a site administrator or a signed link may decide spend.
 	 *
-	 * @param mixed $payload  Pending action payload.
-	 * @param mixed $decision accepted|rejected.
-	 * @param mixed $user_id  Current user during resolution.
-	 * @param mixed $context  Resolver context.
-	 * @return true|\WP_Error
+	 * @param WP_Agent_Pending_Action    $action   Stored action.
+	 * @param WP_Agent_Approval_Decision $decision Decision about to be made.
 	 */
-	public static function can_resolve( $payload, $decision, $user_id, $context = array() ) {
-		unset( $payload, $decision );
-		if ( is_array( $context ) && 'signed_url' === ( $context['resolution_transport'] ?? '' ) ) {
-			return true;
-		}
-		$user_id = (int) $user_id;
-		if ( $user_id > 0 && user_can( $user_id, 'manage_options' ) ) {
-			return true;
-		}
-		return new \WP_Error( 'spend_requires_admin', 'Only a site administrator can approve paid promotion spend.', array( 'status' => 403 ) );
+	public static function can_resolve( WP_Agent_Pending_Action $action, WP_Agent_Approval_Decision $decision ): bool {
+		return current_user_can( 'manage_options' )
+			|| SignPendingActionResolutionAbility::is_resolving( $action->get_action_id(), $decision );
 	}
 
 	/**
 	 * Activate an approved promotion.
 	 *
-	 * Three parameters are required by the resolver's apply contract.
+	 * Only the pending-action handler calls this, after using the approval's receipt.
 	 *
-	 * @param array $input   Stored apply_input.
-	 * @param array $payload Stored pending action payload.
-	 * @param array $receipt One-time authorization receipt.
+	 * @param array $input Approved input.
 	 * @return array|\WP_Error
 	 */
-	public static function apply( array $input, array $payload, array $receipt ) {
-		// Consume first: an approval can never be replayed into a second activation.
-		$subject    = (string) ( $payload['agent'] ?? $payload['creator'] ?? '' );
-		$workspace  = isset( $payload['workspace'] ) && is_array( $payload['workspace'] ) ? $payload['workspace'] : array();
-		$authorized = PendingActionAuthorizationReceipt::consume( $receipt, self::KIND, self::KIND, $input, $input, $subject, $workspace );
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
-		}
-
+	public static function apply( array $input ) {
 		$graph = FacebookGraphClient::for_ads();
 		if ( is_wp_error( $graph ) ) {
 			return $graph;
@@ -158,19 +135,10 @@ final class FacebookPromotionApproval {
 	 * against the current hard limits before writing. A rejected or
 	 * expired edit changes nothing; the promotion keeps running as it was.
 	 *
-	 * @param array $input   Stored apply_input: adset_id, fields, currency_offset.
-	 * @param array $payload Stored pending action payload.
-	 * @param array $receipt One-time authorization receipt.
+	 * @param array $input Approved input: adset_id, fields, currency_offset.
 	 * @return array|\WP_Error
 	 */
-	public static function apply_update( array $input, array $payload, array $receipt ) {
-		$subject    = (string) ( $payload['agent'] ?? $payload['creator'] ?? '' );
-		$workspace  = isset( $payload['workspace'] ) && is_array( $payload['workspace'] ) ? $payload['workspace'] : array();
-		$authorized = PendingActionAuthorizationReceipt::consume( $receipt, self::UPDATE_KIND, self::UPDATE_KIND, $input, $input, $subject, $workspace );
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
-		}
-
+	public static function apply_update( array $input ) {
 		$graph = FacebookGraphClient::for_ads();
 		if ( is_wp_error( $graph ) ) {
 			return $graph;

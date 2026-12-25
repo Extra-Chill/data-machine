@@ -3,6 +3,7 @@
 
 define( 'ABSPATH', __DIR__ . '/' );
 
+require_once __DIR__ . '/../inc/Core/JobStatus.php';
 require_once __DIR__ . '/../inc/Core/ChildJobRecoveryPolicy.php';
 
 use DataMachine\Core\ChildJobRecoveryPolicy;
@@ -128,6 +129,18 @@ $assert(
 	'N+1 claim remains denied without action while execution heartbeat is fresh',
 	! ChildJobRecoveryPolicy::canClaimNextGeneration( $generation_job, $fresh_running_engine, array(), strtotime( '2026-07-22T12:00:00Z' ) )
 );
+
+$pathless = array( 'has_active_path' => false );
+$active   = array( 'has_active_path' => true );
+$assert( 'pathless child of a failed parent is an orphan', ChildJobRecoveryPolicy::isOrphanOfTerminalParent( $pathless, 'failed' ) );
+$assert( 'pathless child of a compound-failed parent is an orphan', ChildJobRecoveryPolicy::isOrphanOfTerminalParent( $pathless, 'failed - job_timeout' ) );
+$assert( 'pathless child of a completed parent is an orphan', ChildJobRecoveryPolicy::isOrphanOfTerminalParent( $pathless, 'completed' ) );
+$assert( 'pathless child of a processing parent stays guarded', ! ChildJobRecoveryPolicy::isOrphanOfTerminalParent( $pathless, 'processing' ) );
+$assert( 'pathless child of a pending parent stays guarded', ! ChildJobRecoveryPolicy::isOrphanOfTerminalParent( $pathless, 'pending' ) );
+$assert( 'pathless child with a missing parent row stays guarded', ! ChildJobRecoveryPolicy::isOrphanOfTerminalParent( $pathless, null ) );
+$assert( 'child with an active scheduler path is never an orphan', ! ChildJobRecoveryPolicy::isOrphanOfTerminalParent( $active, 'failed' ) );
+$assert( 'orphan of failed parent fails with parent_job_failed', 'failed - parent_job_failed' === ChildJobRecoveryPolicy::orphanTerminalStatus( 'failed' ) );
+$assert( 'orphan of non-failure terminal parent names the terminal parent', 'failed - parent_job_terminal' === ChildJobRecoveryPolicy::orphanTerminalStatus( 'completed' ) );
 
 echo "\nChild job recovery policy smoke complete: {$total} assertions, {$failed} failures.\n";
 exit( $failed > 0 ? 1 : 0 );

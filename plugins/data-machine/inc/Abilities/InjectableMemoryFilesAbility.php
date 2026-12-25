@@ -20,8 +20,11 @@
 namespace DataMachine\Abilities;
 
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Core\PluginSettings;
 use DataMachine\Core\FilesRepository\AgentMemory;
 use DataMachine\Engine\AI\MemoryFileRegistry;
+use DataMachine\Engine\Agents\PersistedAgentProjector;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -44,14 +47,18 @@ class InjectableMemoryFilesAbility {
 				'datamachine/list-injectable-memory-files',
 				array(
 					'label'               => 'List Injectable Memory Files',
-					'description'         => 'List the memory files registered for injection for an agent that exist in the active memory store, with layer metadata and each file\'s on-disk path, optionally with each file\'s content. A file supplied by a plugin\'s memory store may have no copy at that path. Agnostic to how the list is consumed.',
+					'description'         => 'List the memory files registered for injection for an agent that exist in the active memory store, with layer metadata and each file\'s on-disk path, optionally with each file\'s content. A file supplied by a plugin\'s memory store may have no copy at that path. The agent comes with its avatar URL (empty when it has none) and the provider and model it runs on in the agent mode. Agnostic to how the list is consumed.',
 					'category'            => 'datamachine-memory',
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
 							'agent_id'        => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
-								'description' => 'Agent ID. Takes priority over user_id when provided. Without agent_id or user_id, the calling user\'s active agent.',
+								'description' => 'Agent ID. Takes priority over user_id when provided. Without agent_id, agent_slug or user_id, the calling user\'s active agent.',
+							),
+							'agent_slug'      => array(
+								'type'        => 'string',
+								'description' => 'Agent slug, instead of agent_id. Files are scoped to the agent\'s owner unless user_id is provided. A slug no agent has is an error.',
 							),
 							'user_id'         => array(
 								'type'        => 'integer',
@@ -69,6 +76,27 @@ class InjectableMemoryFilesAbility {
 						'type'       => 'object',
 						'properties' => array(
 							'success' => array( 'type' => 'boolean' ),
+							'agent'   => array(
+								'anyOf' => array(
+									array(
+										'type'       => 'object',
+										'properties' => array(
+											'agent_id'   => array( 'type' => 'integer' ),
+											'agent_slug' => array( 'type' => 'string' ),
+											'agent_name' => array( 'type' => 'string' ),
+											'icon_url'   => array( 'type' => 'string' ),
+											'model'      => array(
+												'type' => 'object',
+												'properties' => array(
+													'provider' => array( 'type' => 'string' ),
+													'model'    => array( 'type' => 'string' ),
+												),
+											),
+										),
+									),
+									array( 'type' => 'null' ),
+								),
+							),
 							'files'   => array(
 								'type'  => 'array',
 								'items' => array(
@@ -107,15 +135,32 @@ class InjectableMemoryFilesAbility {
 	 * the same way as AgentMemoryAbilities::getMemory for the same scope, so a
 	 * consumer gets the whole context in one call.
 	 *
-	 * Without agent_id or user_id, the scope is the calling user's active
-	 * agent, as datamachine/get-active-agent resolves it.
+	 * Without agent_id, agent_slug or user_id, the scope is the calling user's
+	 * active agent, as datamachine/get-active-agent resolves it. A named agent
+	 * never falls back to the active one, so a runtime starting one of a site's
+	 * agents can't be given another's memory. The result's agent
+	 * is the agent the files were resolved for, or null when there is none.
 	 *
 	 * @param array $input Input parameters.
-	 * @return array{success: bool, files: array<int, array{filename: string, layer: string, path: string, priority: int, content?: string}>}|\WP_Error
+	 * @return array{success: bool, agent: array{agent_id: int, agent_slug: string, agent_name: string, icon_url: string, model: mixed}|null, files: array<int, array{filename: string, layer: string, path: string, priority: int, content?: string}>}|\WP_Error
 	 */
 	public static function listInjectableFiles( array $input ): array|\WP_Error {
 		$agent_id = (int) ( $input['agent_id'] ?? 0 );
 		$user_id  = (int) ( $input['user_id'] ?? 0 );
+
+		// The user the caller named; an owner filled in below is not a request for that user.
+		$named_user_id = $user_id;
+		if ( isset( $input['agent_slug'] ) ) {
+			$named = ( new Agents() )->get_by_slug( (string) $input['agent_slug'] );
+			if ( ! $named ) {
+				return new \WP_Error( 'agent_not_found', 'No agent has this slug.', array( 'status' => 404 ) );
+			}
+			if ( 0 !== $agent_id && (int) $named['agent_id'] !== $agent_id ) {
+				return new \WP_Error( 'agent_mismatch', 'agent_id and agent_slug name different agents.', array( 'status' => 400 ) );
+			}
+			$agent_id = (int) $named['agent_id'];
+			$user_id  = 0 !== $user_id ? $user_id : (int) $named['owner_id'];
+		}
 		if ( 0 === $agent_id && 0 === $user_id ) {
 			$active = AgentAbilities::getActiveAgent( array() );
 			if ( is_wp_error( $active ) ) {
@@ -125,6 +170,29 @@ class InjectableMemoryFilesAbility {
 				$agent_id = (int) $active['agent']['agent_id'];
 				$user_id  = (int) $active['agent']['owner_id'];
 			}
+		} elseif ( ! MemoryScopeAccess::can_access( $named_user_id, $agent_id ) ) {
+			return new \WP_Error(
+				'memory_scope_denied',
+				'You do not have permission to access memory for this user or agent.',
+				array( 'status' => 403 )
+			);
+		}
+
+		// Non-operators only ever see their own user layer.
+		if ( ! MemoryScopeAccess::is_operator() ) {
+			$user_id = PermissionHelper::acting_user_id();
+		}
+
+		$agent = null;
+		$row   = $agent_id > 0 ? ( new Agents() )->get_agent( $agent_id ) : null;
+		if ( $row ) {
+			$agent = array(
+				'agent_id'   => (int) $row['agent_id'],
+				'agent_slug' => (string) $row['agent_slug'],
+				'agent_name' => (string) $row['agent_name'],
+				'icon_url'   => PersistedAgentProjector::definition_from_row( $row )['icon_url'],
+				'model'      => PluginSettings::resolveModelForAgentMode( (int) $row['agent_id'], 'agent' ),
+			);
 		}
 
 		$injection_contexts = array(
@@ -186,6 +254,7 @@ class InjectableMemoryFilesAbility {
 
 		return array(
 			'success' => true,
+			'agent'   => $agent,
 			'files'   => $files,
 		);
 	}

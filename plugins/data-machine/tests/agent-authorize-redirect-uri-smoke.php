@@ -17,6 +17,12 @@ if ( ! function_exists( 'wp_parse_url' ) ) {
 	}
 }
 
+if ( ! function_exists( 'add_query_arg' ) ) {
+	function add_query_arg( array $args, string $url ): string {
+		return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . http_build_query( $args );
+	}
+}
+
 require_once dirname( __DIR__ ) . '/inc/Core/Auth/AgentAuthorize.php';
 
 $reflection = new ReflectionClass( DataMachine\Core\Auth\AgentAuthorize::class );
@@ -82,6 +88,18 @@ $assert(
 $assert(
 	'wildcard treats implicit and explicit default ports consistently',
 	true === $uri_matches( 'https://example.com:443/cb', 'https://example.com/*' )
+);
+
+$callback_url = new ReflectionMethod( $authorize, 'callback_url' );
+$with_state   = $callback_url->invoke( $authorize, array( 'token' => 'datamachine_a_b' ), 'https://example.com/cb', 'abc123' );
+$assert(
+	'callback URL echoes client state',
+	str_contains( $with_state, 'state=abc123' ) && str_contains( $with_state, 'token=datamachine_a_b' ),
+	$with_state
+);
+$assert(
+	'callback URL omits empty state',
+	! str_contains( $callback_url->invoke( $authorize, array( 'error' => 'access_denied' ), 'https://example.com/cb', '' ), 'state=' )
 );
 
 echo "\n{$pass} passed, {$fail} failed\n";

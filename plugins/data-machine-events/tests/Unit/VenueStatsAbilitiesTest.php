@@ -106,4 +106,13 @@ class VenueStatsAbilitiesTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( time() - 60, $result['queried_at'] );
 		$this->assertLessThanOrEqual( time(), $result['queried_at'] );
 	}
+
+	public function test_venue_stats_accepts_no_input_and_unknown_fields(): void {
+		$ability = wp_get_ability( 'data-machine-events/venue-stats' );
+
+		$this->assertInstanceOf( \WP_Ability::class, $ability );
+		$this->assertSame( array(), $ability->normalize_input( null ) );
+		$this->assertTrue( $ability->validate_input( array() ) );
+		$this->assertTrue( $ability->validate_input( array( 'unexpected' => 1 ) ) );
+	}
 }

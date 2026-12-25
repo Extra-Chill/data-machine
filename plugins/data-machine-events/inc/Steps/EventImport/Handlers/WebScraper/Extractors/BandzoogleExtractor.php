@@ -277,6 +277,7 @@ class BandzoogleExtractor extends BaseExtractor {
 			'source_url'    => '',
 			'price'         => '',
 		);
+		$event = $this->withVenueProvenance( $event, $page_venue );
 
 		// Title + event detail page URL.
 		if ( preg_match( '/<h2[^>]*class="[^"]*event-title[^"]*"[^>]*>\s*<a\s+href="([^"]+)"[^>]*>(.*?)<\/a>\s*<\/h2>/is', $html, $m ) ) {
@@ -287,6 +288,7 @@ class BandzoogleExtractor extends BaseExtractor {
 		if ( $is_bandsintown && preg_match( '/<h2[^>]*class="[^"]*event-title[^"]*"[^>]*>(.*?)<\/h2>/is', $html, $m ) ) {
 			$event['title'] = $this->sanitizeText( html_entity_decode( wp_strip_all_tags( $m[1] ), ENT_QUOTES, 'UTF-8' ) );
 			$event['venue'] = $event['title'];
+			unset( $event[ PageVenueExtractor::TITLE_GUESS_KEY ] );
 			// Tour stops must not inherit another stop's page-level address.
 			foreach ( array( 'venueAddress', 'venueCity', 'venueState', 'venueZip', 'venueCountry', 'venueTimezone' ) as $field ) {
 				$event[ $field ] = '';
@@ -324,6 +326,7 @@ class BandzoogleExtractor extends BaseExtractor {
 
 				if ( '' !== $location['venue'] && ! $this->isSubRoomTimeLabel( $loc_text ) ) {
 					$event['venue'] = $location['venue'];
+					unset( $event[ PageVenueExtractor::TITLE_GUESS_KEY ] );
 				}
 
 				// When the location parsed into address components it is
@@ -731,6 +734,7 @@ class BandzoogleExtractor extends BaseExtractor {
 			'source_url'    => '',
 			'price'         => '',
 		);
+		$event = $this->withVenueProvenance( $event, $page_venue );
 
 		// time[datetime] -> ISO 8601.
 		if ( preg_match( '/<time[^>]+datetime="([^"]+)"/i', $html, $m ) ) {
@@ -763,6 +767,7 @@ class BandzoogleExtractor extends BaseExtractor {
 			$venue_text = $this->sanitizeText( html_entity_decode( wp_strip_all_tags( $m[1] ), ENT_QUOTES, 'UTF-8' ) );
 			if ( '' !== $venue_text ) {
 				$event['venue'] = $venue_text;
+				unset( $event[ PageVenueExtractor::TITLE_GUESS_KEY ] );
 			}
 		}
 

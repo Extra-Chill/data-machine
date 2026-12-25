@@ -10,6 +10,8 @@
 
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors;
 
+use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\PageVenueExtractor;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -31,7 +33,7 @@ class SquarespaceExtractor extends BaseExtractor {
 		// pages still extract even when nothing else fires.
 		$single = $this->extractSingleItem( $data );
 		if ( ! empty( $single ) ) {
-			$page_venue = \DataMachineEvents\Steps\EventImport\Handlers\WebScraper\PageVenueExtractor::extract( $html, $source_url );
+			$page_venue = PageVenueExtractor::extract( $html, $source_url );
 			$event      = $this->normalizeItem( $single, $page_venue );
 			if ( ! empty( $event['title'] ) ) {
 				return array( $event );
@@ -95,7 +97,7 @@ class SquarespaceExtractor extends BaseExtractor {
 		}
 
 		// Extract venue info from page context as fallback
-		$page_venue = \DataMachineEvents\Steps\EventImport\Handlers\WebScraper\PageVenueExtractor::extract( $html, $source_url );
+		$page_venue = PageVenueExtractor::extract( $html, $source_url );
 
 		$events = array();
 		foreach ( $raw_items as $raw_item ) {
@@ -1026,6 +1028,7 @@ class SquarespaceExtractor extends BaseExtractor {
 			'venueTimezone' => $page_venue['venueTimezone'] ?? '',
 			'source_url'    => '',
 		);
+		$event = $this->withVenueProvenance( $event, $page_venue );
 
 		if ( is_scalar( $item['id'] ?? null ) && '' !== trim( (string) $item['id'] ) ) {
 			$event['source_item_id'] = trim( (string) $item['id'] );
@@ -1058,6 +1061,7 @@ class SquarespaceExtractor extends BaseExtractor {
 
 		if ( ! empty( $location['addressTitle'] ) ) {
 			$event['venue'] = $this->sanitizeText( $location['addressTitle'] );
+			unset( $event[ PageVenueExtractor::TITLE_GUESS_KEY ] );
 		}
 
 		if ( ! empty( $location['addressLine1'] ) ) {

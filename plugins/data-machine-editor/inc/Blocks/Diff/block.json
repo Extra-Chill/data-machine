@@ -1,0 +1,27 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "datamachine/diff",
+	"title": "Data Machine Diff",
+	"category": "common",
+	"icon": "editor-code",
+	"description": "A proposed change, shown inline, that the user accepts or rejects.",
+	"keywords": [ "diff", "ai", "datamachine", "change", "revision" ],
+	"attributes": {
+		"actionId": { "type": "string", "default": "" },
+		"diffType": { "type": "string", "default": "edit" },
+		"originalContent": { "type": "string", "default": "" },
+		"replacementContent": { "type": "string", "default": "" },
+		"searchPattern": { "type": "string", "default": "" },
+		"summary": { "type": "string", "default": "" },
+		"status": { "type": "string", "default": "pending" },
+		"originalBlockContent": { "type": "string", "default": "" },
+		"previewBlockContent": { "type": "string", "default": "" }
+	},
+	"supports": {
+		"html": false,
+		"inserter": false
+	},
+	"editorScript": "datamachine-diff-block",
+	"editorStyle": "datamachine-diff-block"
+}

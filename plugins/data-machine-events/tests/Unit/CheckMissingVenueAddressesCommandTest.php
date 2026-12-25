@@ -153,9 +153,9 @@ class CheckMissingVenueAddressesCommandTest extends WP_UnitTestCase {
 
 		$this->assertSame( '801 Red River St', get_term_meta( $term_id, '_venue_address', true ) );
 		$this->assertSame( 'Austin', get_term_meta( $term_id, '_venue_city', true ) );
-		$this->assertSame( 'Texas', get_term_meta( $term_id, '_venue_state', true ) );
+		$this->assertSame( 'TX', get_term_meta( $term_id, '_venue_state', true ) );
 		$this->assertSame( '78701', get_term_meta( $term_id, '_venue_zip', true ) );
-		$this->assertSame( 'United States', get_term_meta( $term_id, '_venue_country', true ) );
+		$this->assertSame( 'US', get_term_meta( $term_id, '_venue_country', true ) );
 
 		// Reverse-geocode was called once with the exact stored coords.
 		$this->assertSame( array( '30.2672,-97.7431' ), $cmd->reverse_calls );
@@ -184,7 +184,7 @@ class CheckMissingVenueAddressesCommandTest extends WP_UnitTestCase {
 
 		$this->assertSame( '801 Red River St', get_term_meta( $term_id, '_venue_address', true ) );
 		$this->assertSame( 'Austin', get_term_meta( $term_id, '_venue_city', true ) );
-		$this->assertSame( 'Texas', get_term_meta( $term_id, '_venue_state', true ) );
+		$this->assertSame( 'TX', get_term_meta( $term_id, '_venue_state', true ) );
 		$this->assertSame( '78701', get_term_meta( $term_id, '_venue_zip', true ) );
 
 		// Reverse-geocode was NOT called — no coordinates available.
@@ -221,7 +221,7 @@ class CheckMissingVenueAddressesCommandTest extends WP_UnitTestCase {
 		// City was NOT overwritten.
 		$this->assertSame( 'Existing City', get_term_meta( $term_id, '_venue_city', true ) );
 		// Other empty fields were filled.
-		$this->assertSame( 'Texas', get_term_meta( $term_id, '_venue_state', true ) );
+		$this->assertSame( 'TX', get_term_meta( $term_id, '_venue_state', true ) );
 		$this->assertSame( '78701', get_term_meta( $term_id, '_venue_zip', true ) );
 	}
 

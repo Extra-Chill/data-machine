@@ -19,6 +19,7 @@ namespace DataMachineEvents\Abilities;
 use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\EventVisibility;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -32,13 +33,13 @@ class UpcomingCountAbilities {
 	/**
 	 * Return the complete finite set of unfiltered inventory cache shapes.
 	 *
-	 * Location is the only hierarchical supported taxonomy, so it has both the
-	 * default leaf inventory and the root-inclusive variant used by stats.
+	 * Location has both the default leaf inventory and the root-inclusive
+	 * variant used by stats. Every other taxonomy has one direct-count shape.
 	 *
 	 * @return array<int,array{taxonomy:string,exclude_roots:bool}>
 	 */
 	public static function inventoryCacheShapes(): array {
-		return array(
+		$shapes = array(
 			array(
 				'taxonomy'      => 'location',
 				'exclude_roots' => true,
@@ -51,15 +52,25 @@ class UpcomingCountAbilities {
 				'taxonomy'      => 'venue',
 				'exclude_roots' => false,
 			),
-			array(
-				'taxonomy'      => 'artist',
-				'exclude_roots' => false,
-			),
-			array(
-				'taxonomy'      => 'festival',
-				'exclude_roots' => false,
-			),
 		);
+
+		foreach ( array_diff( self::countableTaxonomies(), array( 'venue', 'location' ) ) as $taxonomy ) {
+			$shapes[] = array(
+				'taxonomy'      => $taxonomy,
+				'exclude_roots' => false,
+			);
+		}
+
+		return $shapes;
+	}
+
+	/**
+	 * Taxonomies the upcoming-counts ability accepts.
+	 *
+	 * @return string[]
+	 */
+	public static function countableTaxonomies(): array {
+		return array_values( array_unique( array_merge( array( 'venue', 'location' ), EventTermContributions::multiValuedTaxonomies() ) ) );
 	}
 
 	/**
@@ -99,8 +110,7 @@ class UpcomingCountAbilities {
 						'properties' => array(
 							'taxonomy'        => array(
 								'type'        => 'string',
-								'enum'        => array( 'venue', 'location', 'artist', 'festival' ),
-								'description' => __( 'Taxonomy to count events for.', 'data-machine-events' ),
+								'description' => __( 'Taxonomy to count events for: venue, location, the configured performer taxonomy, or another registered multi-valued event taxonomy.', 'data-machine-events' ),
 							),
 							'exclude_roots'   => array(
 								'type'        => 'boolean',
@@ -211,6 +221,9 @@ class UpcomingCountAbilities {
 
 		if ( ! taxonomy_exists( $taxonomy ) ) {
 			return new \WP_Error( 'invalid_taxonomy', "Taxonomy '{$taxonomy}' does not exist.", array( 'status' => 400 ) );
+		}
+		if ( ! in_array( $taxonomy, self::countableTaxonomies(), true ) ) {
+			return new \WP_Error( 'invalid_taxonomy', "Taxonomy '{$taxonomy}' is not countable for events.", array( 'status' => 400 ) );
 		}
 
 		// Rollup mode: ancestor terms report distinct upcoming events across

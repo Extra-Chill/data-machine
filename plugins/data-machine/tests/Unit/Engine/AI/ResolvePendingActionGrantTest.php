@@ -9,15 +9,21 @@ namespace DataMachine\Tests\Unit\Engine\AI;
 
 use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\PermissionHelper;
-use DataMachine\Engine\AI\Actions\PendingActionAuthorizationReceipt;
-use DataMachine\Engine\AI\Actions\PendingActionScope;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
-use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
+use DataMachine\Engine\AI\Actions\PendingActionHandler;
+use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use WP_UnitTestCase;
+
+use function AgentsAPI\AI\Approvals\agents_get_pending_action_store;
+use function AgentsAPI\AI\Approvals\agents_resolve_pending_action;
 
 class ResolvePendingActionGrantTest extends WP_UnitTestCase {
 
 	private const KIND = 'test_event_submission';
+
+	// Before each test's transaction, where WordPress would create it as a temporary table.
+	public static function wpSetUpBeforeClass(): void {
+		\AgentsAPI\AI\Approvals\agents_get_pending_action_store()->maybe_install_schema();
+	}
 
 	/** @dataProvider resolution_cases */
 	public function test_resolver_grant_delegates_guest_action( string $principal_type, ?array $grant_override, string $decision, bool $with_evidence, bool $allowed, array $context = array(), bool $handler_allowed = true ): void {
@@ -32,40 +38,26 @@ class ResolvePendingActionGrantTest extends WP_UnitTestCase {
 			),
 			$grant_override ?? array()
 		);
-		$action_id = 'act_' . wp_generate_uuid4();
-		$this->assertTrue(
-			PendingActionStore::store(
-				$action_id,
-				array(
-					'kind'            => self::KIND,
-					'summary'         => 'Review a guest submission.',
-					'apply_input'     => array( 'submission' => 123 ),
-					'metadata'        => array( 'datamachine' => array( 'resolver_grants' => null === $grant_override ? array() : array( $grant ) ) ),
-				)
+		$staged = PendingActionHelper::stage(
+			array(
+				'kind'            => self::KIND,
+				'summary'         => 'Review a guest submission.',
+				'apply_input'     => array( 'submission' => 123 ),
+				'context'         => array( 'session_id' => 'submission-session' ),
+				'resolver_grants' => null === $grant_override ? array() : array( $grant ),
 			)
 		);
+		$this->assertTrue( $staged['staged'] );
+		$action_id = $staged['action_id'];
 
 		$applied  = 0;
 		$handlers = static function ( array $map ) use ( &$applied, $handler_allowed ): array {
-			$map[ self::KIND ] = array(
-				'can_resolve' => static fn() => $handler_allowed,
-				'apply'       => static function ( array $input, array $stored, array $receipt ) use ( &$applied ) {
-					$authorization = PendingActionAuthorizationReceipt::authorization( $stored );
-					$authorized    = PendingActionAuthorizationReceipt::consume(
-						$receipt,
-						self::KIND,
-						$authorization['operation'],
-						$authorization['target'],
-						$input,
-						(string) ( $stored['agent'] ?? $stored['creator'] ?? '' ),
-						$stored['workspace']
-					);
-					if ( is_wp_error( $authorized ) ) {
-						return $authorized;
-					}
+			$map[ self::KIND ] = new PendingActionHandler(
+				static function () use ( &$applied ) {
 					++$applied;
 					return array( 'success' => true );
 				},
+				static fn(): bool => $handler_allowed
 			);
 			return $map;
 		};
@@ -78,11 +70,10 @@ class ResolvePendingActionGrantTest extends WP_UnitTestCase {
 		}
 		$principal = static fn(): ?WP_Agent_Execution_Principal => PermissionHelper::get_execution_principal();
 		add_filter( 'agents_api_execution_principal', $principal );
-		add_filter( 'datamachine_pending_action_handlers', $handlers );
+		add_filter( 'wp_agent_pending_action_handlers', $handlers );
 
 		try {
-			$this->assertFalse( PendingActionScope::can_access_payload( PendingActionStore::get( $action_id ) ) );
-			$result = ResolvePendingActionAbility::execute(
+			$result = agents_resolve_pending_action(
 				array(
 					'action_id' => $action_id,
 					'decision'  => $decision,
@@ -93,22 +84,19 @@ class ResolvePendingActionGrantTest extends WP_UnitTestCase {
 
 			if ( $allowed ) {
 				$this->assertNotWPError( $result );
-				$this->assertTrue( $result['success'] );
 				$this->assertSame( $decision, $result['decision'] );
 				$this->assertSame( 'accepted' === $decision ? 1 : 0, $applied );
-				$this->assertSame( $decision, PendingActionStore::inspect( $action_id )['status'] );
+				$this->assertSame( $decision, agents_get_pending_action_store()->get( $action_id, true )->get_status() );
 			} else {
 				$this->assertWPError( $result );
-				$this->assertSame( 'You do not have permission to resolve this pending action.', $result->get_error_message() );
 				$this->assertSame( 0, $applied );
-				$this->assertNotNull( PendingActionStore::get( $action_id ) );
+				$this->assertSame( 'pending', agents_get_pending_action_store()->get( $action_id, true )->get_status() );
 			}
 		} finally {
-			remove_filter( 'datamachine_pending_action_handlers', $handlers );
+			remove_filter( 'wp_agent_pending_action_handlers', $handlers );
 			remove_filter( 'agents_api_execution_principal', $principal );
 			PermissionHelper::clear_agent_context();
 			wp_set_current_user( 0 );
-			PendingActionStore::delete( $action_id );
 		}
 	}
 
@@ -123,8 +111,9 @@ class ResolvePendingActionGrantTest extends WP_UnitTestCase {
 			'wrong kind'            => array( 'agent', array( 'kinds' => array( 'other_kind' ) ), 'accepted', true, false ),
 			'wrong decision'        => array( 'agent', array(), 'rejected', true, false ),
 			'missing evidence'      => array( 'agent', array(), 'accepted', false, false ),
-			'operator-wide request' => array( 'agent', array(), 'accepted', true, false, array( 'operator_wide' => true ) ),
-			'outside session scope' => array( 'agent', array(), 'accepted', true, false, array( 'session_id' => 'unrelated-session' ) ),
+			'ungranted system task' => array( 'system_task', null, 'accepted', true, false ),
+			'claimed in context'    => array( 'agent', null, 'accepted', true, false, array( 'resolver_grants' => array( array() ), 'auth_source' => 'system' ) ),
+			'other session granted' => array( 'agent', array( 'session_id' => 'unrelated-session' ), 'accepted', true, false ),
 			'handler veto'          => array( 'agent', array(), 'accepted', true, false, array(), false ),
 		);
 	}

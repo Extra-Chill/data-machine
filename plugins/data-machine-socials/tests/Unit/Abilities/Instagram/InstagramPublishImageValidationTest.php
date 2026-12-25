@@ -89,7 +89,7 @@ class InstagramPublishImageValidationTest extends WP_UnitTestCase {
 	}
 
 	public function test_malformed_urls_and_oversized_carousels_fail_before_auth(): void {
-		foreach ( array( array( 'not-a-url.jpg' ), array_fill( 0, 11, 'https://example.com/photo.jpg' ) ) as $images ) {
+		foreach ( array( array( 'not-a-url.jpg' ), array_fill( 0, 21, 'https://example.com/photo.jpg' ) ) as $images ) {
 			$result = InstagramPublishAbility::execute_publish( array( 'content' => 'Invalid', 'image_urls' => $images ) );
 			$this->assertWPError( $result );
 			$this->assertSame( 'missing_param', $result->get_error_code() );

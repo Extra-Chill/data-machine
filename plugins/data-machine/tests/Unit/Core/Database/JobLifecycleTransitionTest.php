@@ -425,6 +425,115 @@ class JobLifecycleTransitionTest extends WP_UnitTestCase {
 		$this->assertSame( 'scheduler_path_lost', $job['engine_data']['job_status_reason'] );
 	}
 
+	public function test_generic_timeout_carries_reason_and_fails_open_children(): void {
+		$parent_id     = $this->createTestJob( array( 'label' => 'Timed-out parent' ) );
+		$processing_id = $this->createTestJob( array( 'label' => 'Processing child', 'parent_job_id' => $parent_id ) );
+		$pending_id    = $this->createTestJob( array( 'label' => 'Pending child', 'parent_job_id' => $parent_id ) );
+		$done_id       = $this->createTestJob( array( 'label' => 'Completed child', 'parent_job_id' => $parent_id ) );
+		$this->assertTrue( $this->db_jobs->start_job( $parent_id ) );
+		$this->assertTrue( $this->db_jobs->start_job( $processing_id ) );
+		$this->assertTrue( $this->db_jobs->complete_job( $done_id, JobStatus::COMPLETED ) );
+		$this->ageJob( $parent_id, 3 );
+
+		$dry_run = $this->recover( array( 'dry_run' => true, 'job_id' => $parent_id, 'timeout_hours' => 1 ) );
+		$this->assertSame( 'would_timeout', $dry_run['jobs'][0]['status'] );
+		$this->assertSame( 'failed - job_timeout', $dry_run['jobs'][0]['target_status'] );
+		$this->assertSame( 2, $dry_run['jobs'][0]['children_to_fail'] );
+		$this->assertSame( JobStatus::PROCESSING, $this->db_jobs->get_job( $processing_id )['status'] );
+
+		$result = $this->recover( array( 'job_id' => $parent_id, 'timeout_hours' => 1 ) );
+		$this->assertSame( 1, $result['timed_out'] );
+		$this->assertSame( 2, $result['jobs'][0]['children_terminalized'] );
+
+		$parent = $this->db_jobs->get_job( $parent_id );
+		$this->assertSame( JobStatus::FAILED, $parent['status'] );
+		$this->assertSame( 'job_timeout', $parent['status_reason'] );
+		$this->assertSame( 'job_timeout', $parent['engine_data']['job_status_reason'] );
+
+		foreach ( array( $processing_id, $pending_id ) as $child_id ) {
+			$child = $this->db_jobs->get_job( $child_id );
+			$this->assertSame( JobStatus::FAILED, $child['status'] );
+			$this->assertSame( ChildJobRecoveryPolicy::PARENT_TIMED_OUT_REASON, $child['status_reason'] );
+		}
+		$this->assertSame( JobStatus::COMPLETED, $this->db_jobs->get_job( $done_id )['status'] );
+	}
+
+	public function test_orphan_of_failed_parent_heals_without_pathless_authorization(): void {
+		$parent_id = $this->createTestJob( array( 'label' => 'Already failed parent' ) );
+		$child_id  = $this->createTestJob( array( 'label' => 'Orphaned child', 'parent_job_id' => $parent_id ) );
+		$this->assertTrue( $this->db_jobs->start_job( $child_id ) );
+		// Legacy state: parent failed by an older recovery that left the child open.
+		$this->assertTrue( $this->db_jobs->start_job( $parent_id ) );
+		$this->assertTrue( $this->db_jobs->transition_job_status( $parent_id, JobStatus::FAILED, true ) );
+		$this->ageJob( $child_id, 3 );
+
+		// Worker default: pathless-child recovery is not authorized.
+		$input   = array( 'job_id' => $child_id, 'timeout_hours' => 1, 'recover_pathless_children' => false );
+		$dry_run = $this->recover( array( 'dry_run' => true ) + $input );
+		$this->assertSame( 0, $dry_run['pathless_policy_skipped'] );
+		$this->assertSame( 'would_terminalize_orphaned_child', $dry_run['jobs'][0]['status'] );
+		$this->assertSame( JobStatus::PROCESSING, $this->db_jobs->get_job( $child_id )['status'] );
+
+		$result = $this->recover( $input );
+		$this->assertSame( 0, $result['pathless_policy_skipped'] );
+		$this->assertSame( 1, $result['pathless_terminal'] );
+		$this->assertSame( 'terminalized_orphaned_child', $result['jobs'][0]['status'] );
+		$this->assertSame( 'parent_job_terminal', $result['jobs'][0]['reason'] );
+
+		$child = $this->db_jobs->get_job( $child_id );
+		$this->assertSame( JobStatus::FAILED, $child['status'] );
+		$this->assertSame( ChildJobRecoveryPolicy::PARENT_FAILED_REASON, $child['status_reason'] );
+	}
+
+	public function test_pathless_child_of_live_parent_remains_guarded(): void {
+		$parent_id = $this->createTestJob( array( 'label' => 'Live parent' ) );
+		$child_id  = $this->createTestJob( array( 'label' => 'Guarded child', 'parent_job_id' => $parent_id ) );
+		$this->assertTrue( $this->db_jobs->start_job( $parent_id ) );
+		$this->assertTrue( $this->db_jobs->start_job( $child_id ) );
+		$this->ageJob( $child_id, 3 );
+
+		$result = $this->recover( array( 'job_id' => $child_id, 'timeout_hours' => 1, 'recover_pathless_children' => false ) );
+		$this->assertSame( 1, $result['pathless_policy_skipped'] );
+		$this->assertSame( 0, $result['pathless_terminal'] );
+		$this->assertSame( 'pathless_child_apply_policy_required', $result['jobs'][0]['reason'] );
+		$this->assertSame( JobStatus::PROCESSING, $this->db_jobs->get_job( $child_id )['status'] );
+		$this->assertSame( JobStatus::PROCESSING, $this->db_jobs->get_job( $parent_id )['status'] );
+	}
+
+	/**
+	 * @param array<string,mixed> $data Job data.
+	 */
+	private function createTestJob( array $data ): int {
+		$job_id = $this->db_jobs->create_job( $data );
+		if ( ! is_int( $job_id ) ) {
+			$this->fail( 'Failed to create test job.' );
+		}
+		return $job_id;
+	}
+
+	/**
+	 * @param array<string,mixed> $input Recovery input.
+	 * @return array<string,mixed>
+	 */
+	private function recover( array $input ): array {
+		$result = ( new RecoverStuckJobsAbility() )->execute( $input );
+		if ( ! is_array( $result ) ) {
+			$this->fail( 'Recovery returned an error.' );
+		}
+		return $result;
+	}
+
+	private function ageJob( int $job_id, int $hours ): void {
+		global $wpdb;
+		$wpdb->update(
+			$wpdb->prefix . 'datamachine_jobs',
+			array( 'created_at' => gmdate( 'Y-m-d H:i:s', time() - $hours * HOUR_IN_SECONDS ) ),
+			array( 'job_id' => $job_id ),
+			array( '%s' ),
+			array( '%d' )
+		);
+	}
+
 	public function test_long_running_recovery_takeover_blocks_terminal_callbacks(): void {
 		$parent_id = $this->db_jobs->create_job( array( 'label' => 'Generation parent' ) );
 		$child_id  = $this->db_jobs->create_job( array( 'label' => 'Generation child', 'parent_job_id' => $parent_id ) );

@@ -212,15 +212,14 @@ class SystemAgentServiceProvider {
 					'label'           => 'Daily failed-jobs cleanup',
 				)
 			),
-			RetentionCleanup::TASK_ENGINE_DATA     => array_merge(
-				$daily_first_run,
-				array(
-					'task_type'       => RetentionCleanup::TASK_ENGINE_DATA,
-					'interval'        => 'daily',
-					'enabled_setting' => 'retention_engine_data_enabled',
-					'default_enabled' => true,
-					'label'           => 'Daily terminal-job engine_data shedding',
-				)
+			RetentionCleanup::TASK_ENGINE_DATA     => array(
+				'task_type'          => RetentionCleanup::TASK_ENGINE_DATA,
+				'interval'           => 'hourly',
+				'enabled_setting'    => 'retention_engine_data_enabled',
+				'default_enabled'    => true,
+				'label'              => 'Hourly successful-job engine_data shedding',
+				'first_run_callback' => 'strtotime',
+				'first_run_arg'      => '+1 hour',
 			),
 			RetentionCleanup::TASK_LOGS            => array_merge(
 				$daily_first_run,

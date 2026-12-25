@@ -22,7 +22,10 @@ Compares existing and incoming event data to determine if updates are needed.
 
 ### Taxonomy Management
 
-Handles venue and promoter taxonomy assignment with custom handlers.
+Handles venue and promoter taxonomy assignment with custom handlers. Billed
+performers are assigned to the taxonomy returned by
+`data_machine_events_performer_taxonomy` (none by default); see
+[Performer filters](integration-api.md#performer-filters).
 
 ### Engine Data Integration
 
@@ -57,6 +60,8 @@ Main entry point for event upsert operations.
 **Parameters:**
 - `$parameters`: AI-provided event data (title, venue, startDate, etc.)
 - `$handler_config`: Handler configuration (post status, taxonomy settings, etc.)
+
+**Performer fields:** Send `performers` (an array of names, top-billed first) in import payloads and in the `event` object for `data-machine-events/upsert-event`. Keep `performer` as the separate schema.org display string. An ordered bill is assigned to the existing `artist` taxonomy. A nonempty source bill leads when both the importer and the upsert parameters supply `performers`. Queued and stored payloads can still use `lineup` or `headliner`, and callers can still use `artist` (a billing string or an array) as a deprecated alias. The payload shape change can cause one new source revision for previously imported listings; it does not change their source identity.
 
 **Returns:** Success response with action type and post data
 
@@ -110,6 +115,230 @@ Updates existing event posts with changed data.
 4. Reassign taxonomies
 5. Maintain existing relationships
 
+## Source Identity and Multi-Event Items
+
+A stable source identity (`source` + `source_id`) claims an event before
+venue/date duplicate detection runs, so later revisions of a listing follow
+corrected titles, dates, and times.
+
+- An explicit `source_id` from a direct caller is used verbatim.
+- When the fetched item is one event, the job's `item_identifier` is the source ID.
+- When the item may list several events (an email, article, or file), the
+  source ID is `item_identifier` plus a hash of that event's title, start, and
+  venue. Each event gets its own claim and its own duplicate detection, and
+  replaying the item resolves to the same posts. If a revised item changes an
+  event's title, start, or venue, only duplicate detection links it to the
+  earlier post.
+
+An item counts as one event when its engine data has a `startDate` or a
+`submission`, or when its `source_type` is a registered `event_import` handler.
+A source can state it directly by setting the boolean `item_is_event` in the
+packet's `_engine_data`; that value wins over the other checks.
+
+A job's `post_id` engine value is ignored for multi-event items, because an
+earlier call for a different event may have written it.
+
+**Secondary mentions.** A multi-event item only mentions each show; it is not
+the show's own listing. When one of its events matches an existing event,
+whoever created that event, the upsert runs **fill-only** (see the rules under
+Human-Owned Events). That includes events an earlier run of the same item
+created. The item's image is not added to a matched event, because it may belong
+to another show. Importers whose item is one event keep full-update semantics.
+
+**Same headliner, different time.** If ordinary duplicate detection finds
+nothing, a multi-event item's show matches the only event at the same resolved
+venue and date with the same headliner (from the title or the lead artist),
+whatever its start time. The stored start is kept, and the item's end time is
+not filled in next to a start it does not belong to.
+
+**Early and late sets.** When the item lists several shows by one act at that
+venue and date, the model passes the other start times in `otherShowTimes`.
+The start time then decides again, so the sets stay separate events in any call
+order. The parameter is only offered for multi-event items. The start the item
+gave for each matched event is kept in `_datamachine_event_item_show`, so a
+replay is not mistaken for a second set. If the model omits `otherShowTimes`,
+a second set more than two hours away is still kept apart from an event the
+item already resolved to, but the result then depends on call order.
+
+## Source Titles
+
+The content hash does not cover the title, so the upsert remembers the last
+title the source sent in `_datamachine_event_source_title` and compares the
+next one with it:
+
+| Remembered title | Result for an existing event |
+|---|---|
+| Same as incoming | The post keeps its current title, including a hand correction, even when other details change. |
+| Different | The incoming title is written, the action is `updated`, and the new title is remembered. |
+| None yet | The title follows the content hash: it is written only if something else changed. The incoming title is remembered. |
+
+- The compared title is the source's own (`title` in engine data), not the AI
+  step's wording, which can vary between runs. The title that gets written is
+  still the AI step's wording when there is one.
+- Both sides are entity-decoded, sanitized, and cleaned as for saving, so `&`
+  and `&amp;` are the same title.
+- Only the event's primary source identity may change or remember the title. A
+  second source linked to the event never changes it.
+- When the pre-AI duplicate gate skips an unchanged item, it remembers the
+  title for an event that has none yet, because the upsert does not run.
+- Nothing is remembered on a fill-only import, on a failed write, or when the
+  import has no source identity or no source title (for example raw HTML
+  sections and flyers, where only the AI step names the event).
+- A source whose item ID is derived from the title gets a new identity when it
+  renames a show, so that rename counts as a second source.
+
+## Lineup Repair
+
+`wp data-machine-events repair-lineups --events=<ids>` removes artists that a
+false duplicate match added. It is a dry run by default and needs explicit event
+IDs. An artist is removed only when both are true:
+
+- The event does not name it in its title, content, performer field, or the
+  source lineup stored by the import that created it (while that job exists).
+- A different published event, at another venue on an overlapping date, has the
+  artist and names it. An event that also names this event's headliner does not
+  count, because it may be the same show under another venue name or the same
+  tour. The artist is then `unclear` with the reason `same_show`.
+
+The creating job is looked up in the event's own flow first, then among up to
+1,000 jobs of any flow that started near the event's creation
+(`datamachine_events_creating_job_scan_limit`). If it is not found and more jobs
+could hold it, the source lineup is unknown. Artists the event does not name are
+then `unclear` with the reason `source_unknown`, and the event does not count as
+one that leaves an artist unnamed. The same applies to an event without a
+publish date, because its creation time is unknown.
+
+The headliner is the first artist in the title, else the first artist the event
+names, else the first in the list.
+
+`--shared-strays` adds a second rule for artists that leaked through an import
+batch (#3962) and have no show of their own on that date. It removes an artist,
+with the reason `shared_stray`, only when all of these are true:
+
+- The event's title names its headliner, and the event does not name the artist.
+- At least three other published events of the same source flow
+  (`_datamachine_post_flow_id`) also list the artist without naming it. Each has
+  its own headliner in its title and is at a different venue from this event.
+  Human-owned events and events whose lineup a
+  [term check](lineup-check.md#checking-other-taxonomies) protects do not count.
+- No event of that flow at the same venue and date names the artist.
+- No published event names both the artist and this event's headliner.
+
+House bands and resident DJs who repeat at one venue therefore stay, and so do
+nights whose title names no artist. The rule cannot recognize every club night,
+so leave those out of `--events` and read the dry run first. `evidence_event` is
+one of the events that share the stray. At most 50 events are read per artist
+and lookup; when that is not enough to decide, the artist stays.
+
+Any other artist stays, reported as `keep` or `unclear`. An event always keeps
+at least one artist. Human-owned events and events whose lineup a term check
+protects are skipped.
+`--apply` changes only performer terms and stores the previous ordered list in
+`_datamachine_event_lineup_repair`; `--restore` puts it back. Restore leaves an
+event alone if its artists changed after the repair, unless `--force` is given.
+
+A daily task applies the certain part of this repair to changed events; see
+[Lineup check](lineup-check.md).
+
+## Extension Points
+
+Another plugin can match events and contribute terms without the upsert knowing
+its taxonomy. This plugin has no rules for festivals, series or tours: without
+another plugin, "Festival at Venue" is an ordinary event at a venue of that name.
+
+| Extension point | Purpose |
+|---|---|
+| `datamachine_duplicate_strategies` filter | Register a duplicate strategy. Lower priorities run first; use one below 5 to run before the built-in event strategy, which includes ticket URL matching. |
+| `EventDuplicateStrategy::venueContext( array $context )` | The incoming venue: `term`, `match_status` and `authoritative`. Do not match when the status is `ambiguous` or `conflict`. |
+| `EventDuplicateStrategy::candidatePagesByDate( string $date, ?int $venue_term_id )` | Pages of events on a date, optionally at one venue. |
+| `EventDuplicateStrategy::duplicateResult( int $post_id, string $strategy )` | Logs the match and builds the result to return. |
+| `data_machine_events_parse_venue_name` filter `( array $parsed, string $name, array $venue_data )` | Clean a venue name and read terms out of it. Return `array( 'venue' => string, 'terms' => array( taxonomy => string[] ) )`. |
+| `data_machine_events_multi_valued_taxonomies` filter `( string[] $taxonomies )` | Taxonomies whose terms accumulate across imports and that upcoming counts accept. The performer taxonomy is always included. |
+| `data_machine_events_term_checks` filter `( EventTermCheck[] $checks )` | Find and remove wrong terms of a taxonomy in the daily check, and protect lineups merged on purpose. See [Lineup check](lineup-check.md#checking-other-taxonomies). |
+
+A malformed filter return is ignored and the unfiltered value is used.
+
+**Terms-only merge.** A match normally gets an ordinary update. With
+`merge_mode` set to `append_terms`, the upsert adds the terms in `append_terms`
+and the incoming performers, billed after the existing ones. It writes no other
+incoming field, source identity, or ticket data. Unregistered taxonomies and
+`venue` are ignored.
+
+```php
+use DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy;
+use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
+
+add_filter( 'datamachine_duplicate_strategies', function ( array $strategies ): array {
+	$strategies[] = array(
+		'id'        => 'example_series',
+		'post_type' => 'data_machine_events',
+		'priority'  => 1,
+		'callback'  => function ( array $input ): ?array {
+			$venue = EventDuplicateStrategy::venueContext( $input['context'] );
+			if ( ! $venue['term'] || ! str_contains( $input['title'], 'Example Series' ) ) {
+				return null;
+			}
+			$date = substr( $input['context']['startDate'] ?? '', 0, 10 );
+			foreach ( EventDuplicateStrategy::candidatePagesByDate( $date, $venue['term']->term_id ) as $events ) {
+				foreach ( $events as $event ) {
+					if ( has_term( 'Example Series', 'series', $event ) ) {
+						$result = EventDuplicateStrategy::duplicateResult( $event->ID, 'example_series' );
+
+						$result['match']['merge_mode']   = EventIdentity::MERGE_APPEND_TERMS;
+						$result['match']['append_terms'] = array( 'series' => array( 'Example Series' ) );
+						return $result;
+					}
+				}
+			}
+			return null;
+		},
+	);
+	return $strategies;
+} );
+```
+
+**Venue names.** Terms read from a venue name are assigned like terms sent in the
+import, so the flow's selection for that taxonomy applies. Terms for `venue`,
+the performer taxonomy, or an unregistered taxonomy are ignored, and terms from
+the `explicit_terms` setting win over parsed ones. A callback may resolve
+venues itself: while a name is being parsed, only a shorter one is filtered
+again, so parsing always ends.
+
+**Explicit terms.** The handler config setting `explicit_terms`, a map of
+taxonomy => term names, assigns those terms to every event it imports, whatever
+the flow's selection. They are appended on updates. A malformed map, an
+unregistered taxonomy, and taxonomies with their own rules (venue, promoter,
+location, event type, performers) are ignored.
+
+**Incoming terms.** Every taxonomy in `data_machine_events_multi_valued_taxonomies`,
+except the performer taxonomy, also gets:
+
+- An entry named after the taxonomy in the context a duplicate strategy receives,
+  such as `$context['example_series']`. It is a string or an array of strings,
+  and `''` when the import has none. It holds the terms the upsert would assign,
+  including parsed and explicit ones. The check before the AI step passes the
+  terms known by then. A core context field of the same name wins.
+- An optional input of that name on the `data-machine-events/upsert-event`
+  ability, passed on as `explicit_terms`. Inputs are built when the ability is
+  registered, so add the filter on `plugins_loaded`. Taxonomies with their own
+  input or rules get none.
+
+## Merging Duplicate Events
+
+`EventMergeHelper::merge()` keeps one event (the winner) and trashes the other.
+The `merge-event-posts` ability, merged-bill review, and
+`wp data-machine-events check clean-duplicates` all use it. The winner receives:
+
+- The trashed event's URL history and source identities.
+- Its ticket URL, when the winner has none.
+- Its artists, added after the winner's own. An artist is added only when either
+  event names it in its title, content, performer field, or stored source
+  lineup, so stray artists do not spread. A human-owned winner keeps its lineup.
+
+If the merge fails, all of this is undone. The result and the ability's log entry
+list the added artists in `added_artist_ids`. The `clean-duplicates` dry run shows
+them in `add_artists`, and a candidate ID goes stale if they change.
+
 ## Human-Owned Events
 
 Imports must not overwrite events a person created or edited. When an import
@@ -119,7 +348,7 @@ matches a **human-owned** event, the upsert runs **fill-only**:
   attributes are filled from the import, and a description is added only when
   the event has none.
 - Venue, promoter, location, and event-type terms are set only when the event
-  has none; every other taxonomy (artists, festivals) is append-only.
+  has none; every other taxonomy (such as artists) is append-only.
 - Status is never changed. A person's draft or pending event is not published,
   and a trashed one is not restored.
 - No import provenance is written: no content hash, `_datamachine_event_source*`

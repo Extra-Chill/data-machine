@@ -19,7 +19,10 @@
 namespace DataMachine\Abilities\Fetch;
 
 use DataMachine\Abilities\Email\EmailMailboxPermission;
+use DataMachine\Core\Email\MailboxEndpointPolicy;
+use DataMachine\Core\Email\SourceReplyContext;
 use DataMachine\Core\FilesRepository\DirectoryManager;
+use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 use DataMachine\Abilities\Fetch\Traits\HasApplyKeywordSearch;
 use DataMachine\Abilities\Fetch\Traits\HasApplyKeywordExclusion;
@@ -207,7 +210,13 @@ class FetchEmailAbility {
 		if ( is_wp_error( $resolved ) ) {
 			return $resolved;
 		}
-		$config = array_merge( $config, $resolved['credentials'] );
+		$config                              = array_merge( $config, $resolved['credentials'] );
+		$config['capture_publication_reply'] = ! empty( $context );
+
+		$endpoint = MailboxEndpointPolicy::check( $resolved['credentials'], 'imap' );
+		if ( is_wp_error( $endpoint ) ) {
+			return $endpoint;
+		}
 
 		$mailbox = $this->buildMailboxString(
 			$config['imap_host'],
@@ -220,8 +229,8 @@ class FetchEmailAbility {
 		$connection = @imap_open( $mailbox, $config['imap_user'], $config['imap_password'] );
 
 		if ( false === $connection ) {
-			$imap_error = imap_last_error();
-			return new \WP_Error( 'email_imap_connection_failed', 'IMAP connection failed: ' . $imap_error, array( 'status' => 400 ) );
+			$imap_error = (string) imap_last_error();
+			return new \WP_Error( 'email_imap_connection_failed', MailboxEndpointPolicy::connection_error( $resolved['credentials'], 'IMAP connection failed: ', $imap_error ), array( 'status' => 400 ) );
 		}
 
 		// Single message fetch by UID (detail mode).
@@ -460,6 +469,7 @@ class FetchEmailAbility {
 		$from       = $header_info->from[0] ?? null;
 		$from_email = $from ? ( $from->mailbox . '@' . $from->host ) : '';
 		$from_name  = isset( $from->personal ) ? imap_utf8( $from->personal ) : '';
+		$reply_to   = $this->replyToAddress( $header_info );
 		$date       = isset( $header_info->date ) ? gmdate( 'Y-m-d\TH:i:s\Z', strtotime( $header_info->date ) ) : '';
 		$message_id = $header_info->message_id ?? '';
 
@@ -487,6 +497,7 @@ class FetchEmailAbility {
 				'item_identifier'   => $message_id,
 				'from'              => $from_email,
 				'from_name'         => $from_name,
+				'reply_to'          => $reply_to,
 				'to'                => $to_address,
 				'date'              => $date,
 				'original_date_gmt' => $date,
@@ -496,6 +507,25 @@ class FetchEmailAbility {
 				'in_reply_to'       => $header_info->in_reply_to ?? '',
 			),
 		);
+	}
+
+	/**
+	 * First valid Reply-To address from parsed headers, or an empty string.
+	 *
+	 * Bulk mailers commonly send From a shared mailer address while Reply-To
+	 * names the real person, so replies should prefer this address.
+	 *
+	 * @param object $header_info Result of imap_headerinfo().
+	 * @return string
+	 */
+	private function replyToAddress( object $header_info ): string {
+		$reply_to = $header_info->reply_to[0] ?? null;
+		if ( ! is_object( $reply_to ) || empty( $reply_to->mailbox ) || empty( $reply_to->host ) ) {
+			return '';
+		}
+
+		$address = $reply_to->mailbox . '@' . $reply_to->host;
+		return is_email( $address ) ? $address : '';
 	}
 
 	/**
@@ -521,6 +551,7 @@ class FetchEmailAbility {
 		$from       = $header_info->from[0] ?? null;
 		$from_email = $from ? ( $from->mailbox . '@' . $from->host ) : '';
 		$from_name  = isset( $from->personal ) ? imap_utf8( $from->personal ) : '';
+		$reply_to   = $this->replyToAddress( $header_info );
 		$date       = isset( $header_info->date ) ? gmdate( 'Y-m-d\TH:i:s\Z', strtotime( $header_info->date ) ) : '';
 		$message_id = $header_info->message_id ?? '';
 		$in_reply   = $header_info->in_reply_to ?? '';
@@ -576,6 +607,7 @@ class FetchEmailAbility {
 			'item_identifier'   => $message_id,
 			'from'              => $from_email,
 			'from_name'         => $from_name,
+			'reply_to'          => $reply_to,
 			'to'                => $to_address,
 			'date'              => $date,
 			'original_date_gmt' => $date,
@@ -586,6 +618,17 @@ class FetchEmailAbility {
 			'in_reply_to'       => $in_reply,
 			'references'        => $references,
 		);
+
+		// Only retain the loop-prevention decision, not the raw headers.
+		if ( ! empty( $config['capture_publication_reply'] ) && is_email( $from_email ) ) {
+			$raw_headers                        = imap_fetchheader( $connection, $uid, FT_UID );
+			$metadata['publication_reply_skip'] = SourceReplyContext::skipReason(
+				$from_email,
+				$config['imap_user'],
+				$raw_headers,
+				$reply_to
+			);
+		}
 
 		// Expose every downloaded attachment under metadata.files so callers
 		// that need access to attachments beyond the first can read them.
@@ -779,11 +822,10 @@ class FetchEmailAbility {
 		$safe_filename = sanitize_file_name( $attachment_info['filename'] );
 		$file_path     = $target_dir . '/' . wp_unique_filename( $target_dir, $safe_filename );
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-		$written = file_put_contents( $file_path, $decoded );
-		if ( false === $written ) {
+		if ( ! FilesystemHelper::put_private_contents( $file_path, $decoded ) ) {
 			return null;
 		}
+		$written = strlen( $decoded );
 
 		return array(
 			'file_path' => $file_path,

@@ -228,6 +228,28 @@ class ChatIdentityLinks {
 	}
 
 	/**
+	 * Append the user's chat identities for Agents API channel access.
+	 *
+	 * @param list<array{connector: string, external_user_id: string}> $links Links already supplied to the filter.
+	 * @param int                                                    $user_id WordPress user ID.
+	 * @return list<array{connector: string, external_user_id: string}>
+	 */
+	public static function append_agents_api_identity_links( array $links, int $user_id ): array {
+		if ( $user_id <= 0 ) {
+			return $links;
+		}
+
+		foreach ( self::list_links( $user_id ) as $link ) {
+			$links[] = array(
+				'connector'        => $link['platform'],
+				'external_user_id' => $link['actor_id'],
+			);
+		}
+
+		return $links;
+	}
+
+	/**
 	 * Find all user IDs holding an actor on a platform.
 	 *
 	 * Matches any of the user's meta rows for the platform, so every linked

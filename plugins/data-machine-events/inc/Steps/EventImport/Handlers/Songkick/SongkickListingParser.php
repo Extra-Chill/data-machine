@@ -265,7 +265,7 @@ class SongkickListingParser {
 			'endDate'          => $end_date,
 			'endTime'          => $end_time,
 			'venue'            => $venue,
-			'artist'           => $lineup[0] ?? '',
+			'performers'       => $lineup,
 			'price'            => '',
 			'ticketUrl'        => '',
 			'source_url'       => $source_url,
@@ -280,10 +280,6 @@ class SongkickListingParser {
 			'venueCoordinates' => $coordinates,
 			'venueTimezone'    => $timezone,
 		);
-
-		if ( count( $lineup ) > 1 ) {
-			$event['lineup'] = $lineup;
-		}
 
 		if ( isset( self::STATUS_MAP[ $status_key ] ) && 'EventScheduled' !== $status_key ) {
 			$event['eventStatus'] = self::STATUS_MAP[ $status_key ];

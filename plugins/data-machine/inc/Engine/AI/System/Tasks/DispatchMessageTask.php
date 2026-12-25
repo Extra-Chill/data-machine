@@ -3,8 +3,8 @@
  * Dispatch Message System Task.
  *
  * Thin wrapper around the canonical `agents/dispatch-message` ability
- * (agents-api v0.107.0+). Lets Data Machine flows hand an outbound
- * message off to whichever channel transport is registered via the
+ * (agents-api v0.26.0+). Lets Data Machine flows hand an outbound
+ * message off to whichever connector is registered via the
  * `wp_agent_dispatch_message_handler` filter — without DM needing any
  * knowledge of the underlying transport runtime.
  *
@@ -18,7 +18,7 @@
  *     {
  *       "task": "dispatch_message",
  *       "params": {
- *         "channel": "<channel-id>",
+ *         "connector": "<connector-id>",
  *         "recipient": "<transport-specific recipient id>",
  *         "message": "<text body>",
  *         "conversation_id": null,
@@ -28,8 +28,9 @@
  *       }
  *     }
  *
- * Required input: `channel`, `recipient`, `message`. Everything else is
- * optional and passes through to the ability untouched.
+ * Required input: `connector`, `recipient`, `message`. The outbound connector
+ * identifier is an opaque, product-defined id. Everything else is optional
+ * and passes through to the ability untouched.
  *
  * `message`, `recipient` and `conversation_id` may contain `{{...}}`
  * placeholders resolved against the most recent upstream DataPacket, so a
@@ -112,7 +113,7 @@ class DispatchMessageTask extends SystemTask {
 	public static function getTaskMeta(): array {
 		return array(
 			'label'           => 'Dispatch Message',
-			'description'     => 'Send one outbound message through a registered channel transport via the agents/dispatch-message ability.',
+			'description'     => 'Send one outbound message through a registered connector via the agents/dispatch-message ability.',
 			'setting_key'     => null,
 			'default_enabled' => true,
 			'trigger'         => 'On-demand via CLI, REST, or pipeline step',
@@ -125,17 +126,23 @@ class DispatchMessageTask extends SystemTask {
 	 * Execute dispatch message task.
 	 *
 	 * Resolves the canonical `agents/dispatch-message` ability and forwards
-	 * the configured `params`. Fails the job cleanly when the ability is not
-	 * registered or when the ability returns a WP_Error. On success, stores
-	 * the canonical output
-	 * (`sent`, `channel`, `recipient`, `message_id`, `metadata`) in the
+	 * the configured `params`. Fails the job cleanly when `connector` is missing,
+	 * the ability is not registered, or the ability returns a WP_Error. On
+	 * success, stores the canonical output
+	 * (`sent`, `connector`, `recipient`, `message_id`, `metadata`) in the
 	 * job result envelope alongside a `completed_at` timestamp — mirroring
 	 * AgentCallTask's success shape.
 	 *
 	 * @param int   $jobId  DM Job ID.
-	 * @param array $params Task params with `channel`, `recipient`, `message` and optional passthrough fields.
+	 * @param array $params Task params with `connector`, `recipient`, `message` and optional passthrough fields.
 	 */
 	public function executeTask( int $jobId, array $params ): void {
+		$input = $this->extractAbilityInput( $params );
+		if ( ! is_string( $input['connector'] ?? null ) || '' === trim( $input['connector'] ) ) {
+			$this->failJob( $jobId, 'Dispatch message requires a non-empty connector.' );
+			return;
+		}
+
 		$ability = wp_get_ability( self::ABILITY_SLUG );
 		if ( ! $ability ) {
 			$this->failJob(
@@ -145,10 +152,7 @@ class DispatchMessageTask extends SystemTask {
 			return;
 		}
 
-		$input = $this->resolvePlaceholders(
-			$this->extractAbilityInput( $params ),
-			$this->latestPacket( $params )
-		);
+		$input = $this->resolvePlaceholders( $input, $this->latestPacket( $params ) );
 
 		$result = $ability->execute( $input );
 
@@ -183,7 +187,7 @@ class DispatchMessageTask extends SystemTask {
 	 * Pull the canonical ability input out of the task params.
 	 *
 	 * Accepts either the wrapped shape used by SystemTaskStep
-	 * (`{ task, params: { channel, recipient, message, ... } }`) or a
+	 * (`{ task, params: { connector, recipient, message, ... } }`) or a
 	 * flat shape where the canonical fields are already on `$params`.
 	 *
 	 * Unknown keys on `$params['params']` pass through untouched so

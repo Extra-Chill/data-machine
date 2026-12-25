@@ -93,7 +93,7 @@ class GoogleSearchConsole extends BaseTool {
 				),
 					'limit'        => array(
 					'type'        => 'integer',
-					'description' => 'Row limit (default: 25, max: 25000).',
+					'description' => 'Row limit (default: 25, or the number of days up to 1000 for date_stats; max: 25000).',
 				),
 					'url_filter'   => array(
 					'type'        => 'string',

@@ -294,6 +294,7 @@ namespace DataMachine\Core\Database\Agents {
 	class Agents extends \DataMachineTestRepository {}
 	class AgentAccess extends \DataMachineTestRepository {}
 	class AgentTokens extends \DataMachineTestRepository {}
+	class AgentIdentityScopeUpgrade extends \DataMachineTestRepository {}
 }
 
 namespace DataMachine\Core\Database\Logs {
@@ -336,12 +337,9 @@ namespace DataMachine\Core\Database\RunMetadata {
 	class RunMetadata extends \DataMachineTestRepository {}
 }
 
-namespace DataMachine\Engine\AI\Actions {
-	class PendingActionStore extends \DataMachineTestRepository {}
-}
-
 namespace DataMachine\Engine\AI {
 	class ComposableFileGenerator extends \DataMachineTestRepository {}
+	class WpAiClientProviderAdmin extends \DataMachineTestRepository {}
 }
 
 namespace DataMachine\Core\FilesRepository {

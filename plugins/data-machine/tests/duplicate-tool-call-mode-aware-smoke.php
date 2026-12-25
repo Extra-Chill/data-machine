@@ -40,8 +40,8 @@ datamachine_dup_msg_assert(
 $system_error = ConversationManager::duplicateToolCallError( 'foo', 'system' );
 
 datamachine_dup_msg_assert(
-	str_contains( $system_error, 'end the conversation' ),
-	'Explicit system mode emits the end-the-conversation guidance.'
+	str_contains( $system_error, 'Use the result you already have. The task is done — end the conversation now.' ),
+	'Explicit system mode directs the AI to use the earlier result and end the conversation immediately.'
 );
 datamachine_dup_msg_assert(
 	! str_contains( $system_error, 'publish handler' ),
@@ -53,8 +53,8 @@ datamachine_dup_msg_assert(
 $pipeline_error = ConversationManager::duplicateToolCallError( 'foo', 'pipeline' );
 
 datamachine_dup_msg_assert(
-	str_contains( $pipeline_error, 'next required pipeline action' ),
-	'Pipeline mode instructs the AI to move to the next required pipeline action.'
+	str_contains( $pipeline_error, 'Move on to the next required pipeline action using the result you already have.' ),
+	'Pipeline mode directs the AI to use the earlier result for the next required pipeline action.'
 );
 datamachine_dup_msg_assert(
 	! str_contains( $pipeline_error, 'end the conversation' ),
@@ -74,8 +74,8 @@ datamachine_dup_msg_assert(
 $bridge_error = ConversationManager::duplicateToolCallError( 'foo', 'bridge' );
 
 datamachine_dup_msg_assert(
-	str_contains( $bridge_error, 'Continue' ),
-	'Bridge mode instructs the AI to continue its response to the user.'
+	str_contains( $bridge_error, 'Continue your response to the user using the result you already have.' ),
+	'Bridge mode directs the AI to use the earlier result to continue its response.'
 );
 datamachine_dup_msg_assert(
 	! str_contains( $bridge_error, 'end the conversation' ),

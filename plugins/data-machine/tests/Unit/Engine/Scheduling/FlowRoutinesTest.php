@@ -9,6 +9,7 @@
 namespace DataMachine\Tests\Unit\Engine\Scheduling;
 
 use AgentsAPI\AI\Routines\WP_Agent_Routine;
+use AgentsAPI\AI\Routines\WP_Agent_Routine_Action_Scheduler_Bridge;
 use AgentsAPI\AI\Routines\WP_Agent_Routine_Registry;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
@@ -120,6 +121,34 @@ class FlowRoutinesTest extends WP_UnitTestCase {
 			)
 		);
 		$this->assertFalse( FlowRoutines::filter_ability_permission( false, $cross_target, null ), 'Routine ids may not execute abilities outside the allow-list.' );
+	}
+
+	public function test_paused_system_routine_stays_paused_until_resumed(): void {
+		$routine_id = FlowRoutines::system_routine_id( 'job_reaper' );
+		$this->boot_new_request();
+		$this->assertNotNull( $this->next_wake( $routine_id ), 'The built-in routine starts out scheduled.' );
+
+		$this->assertTrue( wp_pause_routine( $routine_id ) );
+		$this->boot_new_request();
+		$this->assertTrue( WP_Agent_Routine_Registry::backend()->is_paused( $routine_id ) );
+		$this->assertNull( $this->next_wake( $routine_id ), 'Boot must not schedule a paused routine.' );
+
+		$this->assertTrue( wp_resume_routine( $routine_id ), 'A paused routine must stay known to the registry.' );
+		$this->boot_new_request();
+		$this->assertFalse( WP_Agent_Routine_Registry::backend()->is_paused( $routine_id ) );
+		$this->assertNotNull( $this->next_wake( $routine_id ) );
+	}
+
+	/** Drop per-request routine state, then boot as the next request would. */
+	private function boot_new_request(): void {
+		WP_Agent_Routine_Registry::reset();
+		WP_Agent_Routine_Registry::reset_backend();
+		WP_Agent_Routine_Action_Scheduler_Bridge::instance()->reset_pending_cache_for_tests();
+		FlowRoutines::boot();
+	}
+
+	private function next_wake( string $routine_id ): ?int {
+		return WP_Agent_Routine_Registry::backend()->next_runs( array( $routine_id ) )[ $routine_id ];
 	}
 
 	private function create_flow( string $name ): int {

@@ -509,6 +509,17 @@ class EventDateQueryAbilities {
 			}
 		}
 
+		// Scan the wider indexed window, then apply the exact Calendar predicate.
+		$window_start = $date_start . ' ' . ( $time_start ? $time_start : '00:00:00' );
+		$window_end   = $date_end . ' ' . ( $time_end ? $time_end : '23:59:59' );
+		$window_where = '';
+		if ( '' !== $date_start && '' !== $date_end && isset( $input['calendar_floating_dates'] ) ) {
+			$floating_dates = $input['calendar_floating_dates'];
+			$window_where   = UpcomingFilter::calendar_window_where( $window_start, $window_end, $floating_dates );
+			$window_start   = min( $window_start, $floating_dates['start'] . ' 00:00:00' );
+			$window_end     = max( $window_end, $floating_dates['end'] . ' 23:59:59' );
+		}
+
 		// Bounded windows must scan the date indexes, not all posts matching a
 		// broad location. Keep customized/compound requests on the canonical path.
 		$window_query_args = null;
@@ -521,7 +532,7 @@ class EventDateQueryAbilities {
 			&& '' === $date_match && '' !== $date_start && '' !== $date_end
 			&& in_array( $fields, array( 'ids', 'all' ), true )
 			&& ! $this->hasCustomizedMatchingQuery( $input ) ) {
-			return $this->executeWindowQuery( $query_args, $date_start . ' ' . ( $time_start ? $time_start : '00:00:00' ), $date_end . ' ' . ( $time_end ? $time_end : '23:59:59' ), $fields, $order, $per_page, $page, $indexed_statuses );
+			return $this->executeWindowQuery( $query_args, $window_start, $window_end, $fields, $order, $per_page, $page, $window_where, $indexed_statuses );
 		}
 
 		// Build the posts_clauses filter for date filtering + ordering.
@@ -539,7 +550,8 @@ class EventDateQueryAbilities {
 			$status,
 			! empty( $input[ self::CAPTURE_COUNT_QUERY_VAR ] ),
 			is_array( $input[ self::CAPTURE_AGGREGATE_QUERY_VAR ] ?? null ) ? $input[ self::CAPTURE_AGGREGATE_QUERY_VAR ] : array(),
-			! empty( $input['rank_exact_search'] ) ? $exact_search_tt : array()
+			! empty( $input['rank_exact_search'] ) ? $exact_search_tt : array(),
+			'' !== $window_where ? UpcomingFilter::upcoming_bounded_where( $window_start, $window_end ) . ' AND ' . $window_where : ''
 		);
 		add_filter( 'posts_clauses', $clauses_filter );
 		$filters[] = $clauses_filter;
@@ -642,13 +654,16 @@ class EventDateQueryAbilities {
 	 * posts the driving table. UNION ALL is safe: the start ranges are disjoint
 	 * and event_dates has one row per post. Sort/page only the resulting slice.
 	 */
-	private function executeWindowQuery( array $args, string $start, string $end, string $fields, string $order, int $per_page, int $page, array $statuses = array( 'publish' ) ): array {
+	private function executeWindowQuery( array $args, string $start, string $end, string $fields, string $order, int $per_page, int $page, string $window_where, array $statuses = array( 'publish' ) ): array {
 		global $wpdb;
 
 		$table = EventDatesTable::table_name();
 		$where = $wpdb->prepare( 'p.post_type = %s', Event_Post_Type::POST_TYPE )
 			. ' AND ' . EventVisibility::status_sql( 'p.post_status', $statuses )
 			. ' AND ' . EventVisibility::status_sql( 'ed.post_status', $statuses );
+		if ( '' !== $window_where ) {
+			$where .= ' AND ' . $window_where;
+		}
 		if ( ! empty( $args['post__not_in'] ) ) {
 			$where .= ' AND ed.post_id NOT IN (' . implode( ',', array_map( 'absint', $args['post__not_in'] ) ) . ')';
 		}
@@ -1455,6 +1470,7 @@ class EventDateQueryAbilities {
 	 * @param bool   $count_sql  Whether clauses are building a direct count.
 	 * @param array  $aggregate  Optional trusted date aggregate expressions.
 	 * @param int[]  $rank_terms Exact term_taxonomy_ids to rank before other hits.
+	 * @param string $window_where Prepared Calendar window predicate, if different for date-only events.
 	 * @return callable The posts_clauses filter callback.
 	 */
 	private function buildDateClauses(
@@ -1469,9 +1485,10 @@ class EventDateQueryAbilities {
 		$status,
 		bool $count_sql,
 		array $aggregate = array(),
-		array $rank_terms = array()
+		array $rank_terms = array(),
+		string $window_where = ''
 	): callable {
-		return function ( $clauses ) use ( $scope, $date_start, $date_end, $date_match, $days_ahead, $time_start, $time_end, $order, $status, $count_sql, $aggregate, $rank_terms ) {
+		return function ( $clauses ) use ( $scope, $date_start, $date_end, $date_match, $days_ahead, $time_start, $time_end, $order, $status, $count_sql, $aggregate, $rank_terms, $window_where ) {
 			global $wpdb;
 			$table = EventDatesTable::table_name();
 
@@ -1482,7 +1499,9 @@ class EventDateQueryAbilities {
 
 			// JOIN — only add once.
 			if ( strpos( $clauses['join'], $table ) === false ) {
-				$join_type        = $count_sql && $can_count_rows_directly ? 'STRAIGHT_JOIN' : 'INNER JOIN';
+				// The SQLite drop-in does not support MySQL's STRAIGHT_JOIN hint.
+				$use_join_hint    = $count_sql && $can_count_rows_directly && ! \DataMachine\Core\Database\BaseRepository::is_sqlite();
+				$join_type        = $use_join_hint ? 'STRAIGHT_JOIN' : 'INNER JOIN';
 				$clauses['join'] .= " {$join_type} {$table} AS ed ON {$wpdb->posts}.ID = ed.post_id";
 			}
 
@@ -1494,7 +1513,7 @@ class EventDateQueryAbilities {
 				$bucket_count        = $count_rows_directly ? 'COUNT(*)' : "COUNT(DISTINCT {$wpdb->posts}.ID)";
 				$clauses['fields']   = "{$start_expression} AS start_date, {$end_expression} AS end_date, {$bucket_count} AS bucket_count";
 				$clauses['distinct'] = '';
-				$clauses['groupby']  = "{$start_expression}, {$end_expression}";
+				$clauses['groupby']  = 'start_date, end_date';
 			} elseif ( $count_sql ) {
 				$clauses['fields']   = $count_rows_directly ? 'COUNT(*)' : "{$wpdb->posts}.ID";
 				$clauses['distinct'] = $count_rows_directly ? '' : 'DISTINCT';
@@ -1515,6 +1534,8 @@ class EventDateQueryAbilities {
 				$end_ts            = strtotime( $start . ' +1 day' );
 				$end               = false !== $end_ts ? gmdate( 'Y-m-d H:i:s', $end_ts ) : '';
 				$clauses['where'] .= $wpdb->prepare( ' AND ed.start_datetime >= %s AND ed.start_datetime < %s', $start, $end );
+			} elseif ( '' !== $window_where ) {
+				$clauses['where'] .= ' AND ' . $window_where;
 			} elseif ( ! empty( $date_start ) || ! empty( $date_end ) ) {
 				// Explicit date range — delegates to UpcomingFilter.
 				if ( ! empty( $date_start ) ) {

@@ -59,6 +59,8 @@ use DataMachine\Engine\Actions\Handlers\StepLifecycleHandler;
 use DataMachine\Core\Database\TrackedItems\TrackedItems;
 use AgentsAPI\AI\Approvals\WP_Agent_Approval_Decision;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Status;
+use DataMachine\Engine\AI\Actions\PendingActionHelper;
 
 /**
  * Register core Data Machine action hooks.
@@ -101,19 +103,19 @@ function datamachine_register_core_actions() {
 		2
 	);
 	add_action(
-		'datamachine_pending_action_resolved',
+		'wp_agent_pending_action_resolved',
 		function ( WP_Agent_Pending_Action $action, WP_Agent_Approval_Decision $decision, string $resolver ): void {
-			unset( $resolver );
+			unset( $decision, $resolver );
 
-			$metadata    = $action->get_metadata();
-			$datamachine = is_array( $metadata['datamachine'] ?? null ) ? $metadata['datamachine'] : array();
-			$context     = is_array( $datamachine['context'] ?? null ) ? $datamachine['context'] : array();
-			$job_id      = (int) ( $context['job_id'] ?? 0 );
-			if ( $job_id <= 0 ) {
-				return;
+			// An approved action that could not be applied is announced too, as failed.
+			$key    = array(
+				WP_Agent_Pending_Action_Status::ACCEPTED => 'accepted_actions',
+				WP_Agent_Pending_Action_Status::REJECTED => 'rejected_actions',
+			)[ $action->get_status() ] ?? '';
+			$job_id = (int) ( PendingActionHelper::context( $action )['job_id'] ?? 0 );
+			if ( $job_id > 0 && '' !== $key ) {
+				\DataMachine\Core\RunMetrics::increment( $job_id, $key );
 			}
-			$key = $decision->is_accepted() ? 'accepted_actions' : 'rejected_actions';
-			\DataMachine\Core\RunMetrics::increment( $job_id, $key );
 		},
 		10,
 		3

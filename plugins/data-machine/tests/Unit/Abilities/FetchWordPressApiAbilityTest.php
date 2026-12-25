@@ -47,7 +47,7 @@ class FetchWordPressApiAbilityTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'json_error', $result->get_error_data() );
 	}
 
-	public function test_upstream_http_error_preserves_code_status_and_data(): void {
+	public function test_upstream_http_error_preserves_code_and_status_without_body(): void {
 		$result = $this->execute_with_response(
 			'Missing upstream resource.',
 			404,
@@ -59,7 +59,7 @@ class FetchWordPressApiAbilityTest extends WP_UnitTestCase {
 		$this->assertSame( 'fetch_http_status', $result->get_error_code() );
 		$this->assertSame( 404, $result->get_error_data()['status'] );
 		$this->assertSame( 404, $result->get_error_data()['status_code'] );
-		$this->assertSame( 'Missing upstream resource.', $result->get_error_data()['body'] );
+		$this->assertArrayNotHasKey( 'body', $result->get_error_data() );
 		$this->assertArrayHasKey( 'logs', $result->get_error_data() );
 	}
 

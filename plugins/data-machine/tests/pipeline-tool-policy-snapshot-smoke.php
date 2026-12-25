@@ -188,6 +188,7 @@ datamachine_pipeline_policy_register_test_ability( 'test/runner' );
 
 require_once __DIR__ . '/../inc/Core/Steps/FlowStepConfig.php';
 require_once __DIR__ . '/../inc/Core/Steps/FlowStepConfigFactory.php';
+require_once __DIR__ . '/../inc/Core/Steps/AI/HandlerCallLimit.php';
 require_once __DIR__ . '/../inc/Core/Steps/WorkflowConfigFactory.php';
 require_once __DIR__ . '/../inc/Core/Steps/AI/ToolPolicy/PipelineToolPolicyArgs.php';
 require_once __DIR__ . '/../inc/Core/DataPath.php';

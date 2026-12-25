@@ -174,14 +174,16 @@ class RequestMetadataSmokeStore implements WP_Agent_Conversation_Store {
 	public array $sessions = array();
 	public array $updated  = array();
 
-	public function create_session( WP_Agent_Workspace_Scope $workspace, int $user_id, string $agent_slug = '', array $metadata = array(), string $context = 'chat' ): string {
+	public function create_session( WP_Agent_Workspace_Scope $workspace, int $user_id, string $agent_slug = '', array $metadata = array(), string $context = 'chat', string $scope = '', ?string $parent_session_id = null ): string {
 		$metadata['workspace'] = $workspace->to_array();
 		$this->sessions['smoke-session'] = compact( 'user_id', 'agent_slug', 'metadata', 'context' );
 		return 'smoke-session';
 	}
 
 	public function list_sessions( WP_Agent_Workspace_Scope $workspace, int $user_id, array $args = array() ): array { return array(); }
-	public function get_session( string $session_id ): ?array { return null; }
+	public function get_session( string $session_id, bool $include_messages = true ): ?array { return null; }
+	public function read_messages( string $session_id, int $cursor = 0, int $limit = 50 ): array|\WP_Error|null { return null; }
+	public function append_messages( string $session_id, array $messages ): bool { return true; }
 	public function update_session( string $session_id, array $messages, array $metadata = array(), string $provider = '', string $model = '', ?string $provider_response_id = null ): bool {
 		unset( $provider_response_id );
 		$this->updated[ $session_id ] = compact( 'messages', 'metadata', 'provider', 'model' );

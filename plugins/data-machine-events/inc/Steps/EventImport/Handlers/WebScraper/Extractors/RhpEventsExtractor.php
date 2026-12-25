@@ -11,6 +11,7 @@
 
 namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors;
 
+use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\PageVenueExtractor;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -18,6 +19,19 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class RhpEventsExtractor extends BaseExtractor {
+
+	public const VENUE_QUERY_PARAM = 'rhp_venue';
+
+	/** @return string[]|null Requested slugs, or null when no filter is configured. */
+	public static function venueFilterFromUrl( string $url ): ?array {
+		parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $params );
+		$filter = $params[ self::VENUE_QUERY_PARAM ] ?? null;
+		if ( null === $filter ) {
+			return null;
+		}
+
+		return is_string( $filter ) ? array_map( 'trim', explode( ',', strtolower( $filter ) ) ) : array();
+	}
 
 	public function canExtract( string $html ): bool {
 		return strpos( $html, 'rhpSingleEvent' ) !== false
@@ -36,13 +50,22 @@ class RhpEventsExtractor extends BaseExtractor {
 		$page_venue = PageVenueExtractor::extract( $html, $source_url );
 
 		$current_year = $this->detectYear( $xpath );
+		$venue_filter = self::venueFilterFromUrl( $source_url );
 		$events       = array();
 
 		foreach ( $event_nodes as $event_node ) {
 			$normalized = $this->normalizeEvent( $xpath, $event_node, $current_year, $source_url );
+			if ( null !== $venue_filter && ( ! isset( $normalized['venueSlug'] ) || ! in_array( $normalized['venueSlug'], $venue_filter, true ) ) ) {
+				continue;
+			}
 			if ( ! empty( $normalized['title'] ) ) {
-				$normalized = $this->mergePageVenueData( $normalized, $page_venue );
-				$events[]   = $normalized;
+				$event_venue = $normalized['venue'] ?? '';
+				$page_name   = $page_venue['venue'];
+				// Page-level address and timezone belong to the site's venue, not its siblings.
+				if ( '' === $event_venue || '' === $page_name || 0 === strcasecmp( $event_venue, $page_name ) || Venue_Taxonomy::venue_names_are_variants( $event_venue, $page_name ) ) {
+					$normalized = $this->mergePageVenueData( $normalized, $page_venue );
+				}
+				$events[] = $normalized;
 			}
 		}
 
@@ -195,9 +218,26 @@ class RhpEventsExtractor extends BaseExtractor {
 	/**
 	 * Parse venue from event node.
 	 *
-	 * RHP displays venue in the tagline area.
+	 * Prefer the per-row venue link; older templates use the tagline.
 	 */
 	private function parseVenue( array &$event, \DOMXPath $xpath, \DOMElement $node ): void {
+		$link = $this->queryFirstElement( $xpath, ".//a[contains(concat(' ', normalize-space(@class), ' '), ' venueLink ')]", $node );
+		if ( $link ) {
+			$path = (string) wp_parse_url( $link->getAttribute( 'href' ), PHP_URL_PATH );
+			if ( preg_match( '#(?:^|/)venue/([^/]+)/?$#', $path, $matches ) ) {
+				$event['venueSlug'] = strtolower( rawurldecode( $matches[1] ) );
+			}
+
+			$name = $this->sanitizeText( $link->getAttribute( 'title' ) );
+			if ( '' === $name ) {
+				$name = $this->sanitizeText( $link->textContent );
+			}
+			if ( '' !== $name ) {
+				$event['venue'] = $name;
+				return;
+			}
+		}
+
 		$venue_node = $this->queryFirstElement( $xpath, ".//*[contains(@class, 'eventTagLine')]", $node );
 		if ( $venue_node ) {
 			$event['venue'] = $this->sanitizeText( $venue_node->textContent );

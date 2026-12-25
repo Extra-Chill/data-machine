@@ -75,6 +75,14 @@ class SelfServiceAgentCreationTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_non_admin_agent_is_not_publicly_listed(): void {
+		wp_set_current_user( $this->subscriber_id );
+
+		AgentAbilities::createAgent( array( 'agent_slug' => 'member-bot', 'config' => array( 'human_facing' => true ) ) );
+
+		$this->assertFalse( ( new \WP_Agent( 'member-bot', array( 'label' => 'Member' ) ) )->is_human_facing() );
+	}
+
 	public function test_admin_can_create_agent_for_another_user(): void {
 		wp_set_current_user( $this->admin_id );
 

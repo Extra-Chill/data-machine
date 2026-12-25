@@ -2,7 +2,8 @@
 /**
  * Artist term matcher.
  *
- * Resolves an incoming artist name to an existing `artist` term before a new
+ * Resolves an incoming performer name to an existing term in the configured
+ * performer taxonomy (EventPerformers::taxonomy(), e.g. `artist`) before a new
  * term would be created, so naming variants do not spawn duplicates (#4260).
  * An existing "Claire Solomon (Prince Quail)" must absorb an incoming
  * "Prince Quail" instead of a second "Prince Quail" term being created.
@@ -27,8 +28,6 @@ namespace DataMachineEvents\Core;
 defined( 'ABSPATH' ) || exit;
 
 class ArtistTermMatcher {
-
-	public const TAXONOMY = 'artist';
 
 	/** Maximum candidate terms inspected per lookup key. */
 	private const CANDIDATE_LIMIT = 200;
@@ -125,11 +124,12 @@ class ArtistTermMatcher {
 	 * @return int Term ID, or 0 when the name has an exact term, no match, or an ambiguous match.
 	 */
 	public static function findVariantTermId( string $name ): int {
-		$name = trim( $name );
-		if ( '' === $name || ! taxonomy_exists( self::TAXONOMY ) ) {
+		$name     = trim( $name );
+		$taxonomy = EventPerformers::taxonomy();
+		if ( '' === $name || '' === $taxonomy ) {
 			return 0;
 		}
-		if ( get_term_by( 'name', $name, self::TAXONOMY ) ) {
+		if ( get_term_by( 'name', $name, $taxonomy ) ) {
 			return 0;
 		}
 
@@ -143,7 +143,7 @@ class ArtistTermMatcher {
 		$exact   = array();
 		$variant = array();
 		foreach ( $needles as $needle ) {
-			foreach ( self::candidates( $needle ) as $term ) {
+			foreach ( self::candidates( $needle, $taxonomy ) as $term ) {
 				$term_id = (int) $term->term_id;
 				if ( self::key( $term->name ) === self::key( $name ) ) {
 					$exact[ $term_id ] = $term_id;
@@ -162,7 +162,7 @@ class ArtistTermMatcher {
 	 *
 	 * @return \WP_Term[]
 	 */
-	private static function candidates( string $needle ): array {
+	private static function candidates( string $needle, string $taxonomy ): array {
 		$needle = TextNormalization::decode_entities( trim( $needle ) );
 		if ( '' === $needle ) {
 			return array();
@@ -176,7 +176,7 @@ class ArtistTermMatcher {
 		foreach ( array_unique( $likes ) as $like ) {
 			$found = get_terms(
 				array(
-					'taxonomy'               => self::TAXONOMY,
+					'taxonomy'               => $taxonomy,
 					'hide_empty'             => false,
 					'name__like'             => $like,
 					'number'                 => self::CANDIDATE_LIMIT,

@@ -677,6 +677,10 @@ class Venue_Taxonomy {
 			}
 		}
 
+		// "Los Angeles, CA" is a city plus its state (#4421). Split it before
+		// matching and before persisting so _venue_city never stores the suffix.
+		$venue_data = self::split_venue_data_city_state( $venue_data );
+
 		$identity   = self::resolve_venue_identity( $venue_name, $venue_data );
 		$venue_name = $identity['venue_name'];
 		unset( $venue_data[ self::UNVERIFIED_FIELDS_KEY ] );
@@ -924,42 +928,6 @@ class Venue_Taxonomy {
 	}
 
 	/**
-	 * Split festival context only when the suffix identifies an existing venue.
-	 * Unknown suffixes and ordinary artist/venue strings remain untouched.
-	 */
-	public static function parse_festival_venue( string $name, array $data = array() ): array {
-		// An explicit "@" is the festival/venue separator, so venue names may
-		// themselves contain "at" or dashes ("Spa Beach Park at St. Pete Pier").
-		// Without one, try split points left to right so the venue keeps any
-		// separator words after the first qualifying festival prefix.
-		$pattern = preg_match( '/\s@\s/u', $name ) ? '/\s+@\s+/u' : '/\s+(?:@|at|-|—)\s+/iu';
-		if ( preg_match_all( $pattern, $name, $matches, PREG_OFFSET_CAPTURE ) ) {
-			foreach ( $matches[0] as $match ) {
-				$festival = trim( substr( $name, 0, $match[1] ) );
-				$venue    = trim( substr( $name, $match[1] + strlen( $match[0] ) ) );
-				if ( '' === $festival || '' === $venue ) {
-					continue;
-				}
-				$known_festival = taxonomy_exists( 'festival' ) ? get_term_by( 'name', $festival, 'festival' ) : false;
-				if ( ! $known_festival && ! preg_match( '/\b(?:festival|fest)\b/iu', $festival ) ) {
-					continue;
-				}
-				$identity = self::resolve_venue_identity( $venue, $data );
-				if ( ! empty( $identity['term_id'] ) && 'matched' === $identity['match_status'] ) {
-					return array(
-						'venue'    => $identity['term']->name,
-						'festival' => $festival,
-					);
-				}
-			}
-		}
-		return array(
-			'venue'    => $name,
-			'festival' => '',
-		);
-	}
-
-	/**
 	 * Resolve an existing venue without creating a term or merging metadata.
 	 *
 	 * This exposes the same address-first and geographically qualified name
@@ -980,7 +948,7 @@ class Venue_Taxonomy {
 	 * @return array{term: \WP_Term|null, term_id: int|null, match_status: string, matched_via: string, conflicting_term_ids: int[], venue_name: string, room?: string}
 	 */
 	public static function resolve_venue_identity( string $venue_name, array $venue_data = array() ): array {
-		$venue_name        = self::parse_festival_venue( $venue_name, $venue_data )['venue'];
+		$venue_name        = EventTermContributions::parseVenueName( $venue_name, $venue_data )['venue'];
 		$extracted_address = self::extract_address_from_name( $venue_name );
 		if ( ! empty( $extracted_address ) ) {
 			$venue_name = $extracted_address['name'];
@@ -990,6 +958,7 @@ class Venue_Taxonomy {
 				}
 			}
 		}
+		$venue_data = self::split_venue_data_city_state( $venue_data );
 
 		$alias_match = VenueSourceAliases::resolve( $venue_name, $venue_data );
 		if ( $alias_match ) {
@@ -1146,8 +1115,11 @@ class Venue_Taxonomy {
 
 			foreach ( $candidates as $venue ) {
 				// The name already matches, so differently formatted addresses
-				// only conflict on a different house number (#4292).
-				if ( self::has_geographic_conflict( (int) $venue->term_id, $venue_data, true ) ) {
+				// only conflict on a different house number (#4292). The same
+				// pin or the same street + postal code is the same building, so
+				// city labels never split it (#4421).
+				if ( ! self::has_same_place_evidence( (int) $venue->term_id, $venue_data )
+					&& self::has_geographic_conflict( (int) $venue->term_id, $venue_data, true ) ) {
 					$conflicting[] = $venue;
 				} else {
 					$compatible[] = $venue;
@@ -2370,6 +2342,15 @@ class Venue_Taxonomy {
 	 * @return bool
 	 */
 	private static function has_geographic_conflict( int $term_id, array $venue_data, bool $lenient_address = false ): bool {
+		// A city carrying its state ("Los Angeles, CA") is compared as the
+		// split city and state on both sides (#4421).
+		$venue_data = self::split_venue_data_city_state( $venue_data );
+		$stored_geo = self::split_city_state(
+			(string) get_term_meta( $term_id, self::$meta_fields['city'], true ),
+			(string) get_term_meta( $term_id, self::$meta_fields['state'], true ),
+			(string) get_term_meta( $term_id, self::$meta_fields['country'], true )
+		);
+
 		// Equal street + postal code, or equal coordinates + postal code
 		// (#4030: "Palms" vs "Isle of Palms"), reconcile differing city labels.
 		$skip_city = self::has_matching_street_and_postal_code( $term_id, $venue_data )
@@ -2383,7 +2364,7 @@ class Venue_Taxonomy {
 
 			// A value the source never supplied is a guess, not evidence.
 			$incoming = self::is_unverified_field( $venue_data, $field ) ? '' : ( $venue_data[ $field ] ?? '' );
-			$stored   = get_term_meta( $term_id, self::$meta_fields[ $field ], true );
+			$stored   = isset( $stored_geo[ $field ] ) ? $stored_geo[ $field ] : get_term_meta( $term_id, self::$meta_fields[ $field ], true );
 
 			if ( '' === trim( (string) $incoming ) || '' === trim( (string) $stored ) ) {
 				continue;
@@ -2453,6 +2434,110 @@ class Venue_Taxonomy {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Same-building evidence that overrides city-label differences (#4421).
+	 *
+	 * Stored coordinates within the evidence radius of the incoming ones, or
+	 * the same street identity plus the same postal code, place a same-named
+	 * candidate in the same building. A contradicting state or country still
+	 * wins, so the evidence never crosses regions.
+	 *
+	 * @param int                  $term_id    Stored venue term ID.
+	 * @param array<string, mixed> $venue_data Incoming venue metadata.
+	 * @return bool
+	 */
+	private static function has_same_place_evidence( int $term_id, array $venue_data ): bool {
+		$venue_data = self::split_venue_data_city_state( $venue_data );
+
+		if ( ! self::has_strong_location_evidence( $term_id, $venue_data ) ) {
+			return false;
+		}
+
+		$stored_country   = (string) get_term_meta( $term_id, self::$meta_fields['country'], true );
+		$incoming_country = self::is_unverified_field( $venue_data, 'country' ) ? '' : (string) ( $venue_data['country'] ?? '' );
+		if ( '' !== trim( $incoming_country ) && '' !== trim( $stored_country )
+			&& self::normalize_geographic_value( $incoming_country, 'country' ) !== self::normalize_geographic_value( $stored_country, 'country' ) ) {
+			return false;
+		}
+
+		$stored         = self::split_city_state(
+			(string) get_term_meta( $term_id, self::$meta_fields['city'], true ),
+			(string) get_term_meta( $term_id, self::$meta_fields['state'], true ),
+			$stored_country
+		);
+		$incoming_state = self::is_unverified_field( $venue_data, 'state' ) ? '' : (string) ( $venue_data['state'] ?? '' );
+
+		return ! self::states_conflict( $incoming_state, $stored['state'], $incoming_country, $stored_country );
+	}
+
+	/**
+	 * Split a US city value that carries its state ("Los Angeles, CA",
+	 * "Los Angeles, California") into city and state (#4421).
+	 *
+	 * The suffix is split only when it names a US state, DC, or territory,
+	 * the country is empty or US, and any supplied state agrees with it.
+	 * An empty state is filled from the suffix. Anything else is returned
+	 * unchanged.
+	 *
+	 * @param string $city    City value.
+	 * @param string $state   State value, when supplied.
+	 * @param string $country Country value, when supplied.
+	 * @return array{city: string, state: string}
+	 */
+	public static function split_city_state( string $city, string $state = '', string $country = '' ): array {
+		$unchanged = array(
+			'city'  => $city,
+			'state' => $state,
+		);
+
+		if ( ! preg_match( '/^\s*([^,]+?)\s*,\s*([^,]+?)\s*$/u', $city, $parts ) ) {
+			return $unchanged;
+		}
+
+		if ( '' !== trim( $country ) && 'us' !== self::normalize_geographic_value( $country, 'country' ) ) {
+			return $unchanged;
+		}
+
+		$embedded = self::normalize_geographic_value( $parts[2], 'state' );
+		if ( ! isset( self::$us_state_names[ strtoupper( $embedded ) ] ) ) {
+			return $unchanged;
+		}
+
+		if ( '' !== trim( $state ) && self::normalize_geographic_value( $state, 'state' ) !== $embedded ) {
+			return $unchanged;
+		}
+
+		return array(
+			'city'  => $parts[1],
+			'state' => '' !== trim( $state ) ? $state : $parts[2],
+		);
+	}
+
+	/**
+	 * Apply split_city_state() to a venue data array.
+	 *
+	 * A state is filled from the city only when the city is verified source
+	 * data; an unverified city never supplies a state.
+	 *
+	 * @param array<string, mixed> $venue_data Venue data.
+	 * @return array<string, mixed>
+	 */
+	private static function split_venue_data_city_state( array $venue_data ): array {
+		if ( ! isset( $venue_data['city'] ) || ! is_string( $venue_data['city'] ) || false === strpos( $venue_data['city'], ',' ) ) {
+			return $venue_data;
+		}
+
+		$state = (string) ( $venue_data['state'] ?? '' );
+		$split = self::split_city_state( $venue_data['city'], $state, (string) ( $venue_data['country'] ?? '' ) );
+
+		$venue_data['city'] = $split['city'];
+		if ( '' === trim( $state ) && '' !== $split['state'] && ! self::is_unverified_field( $venue_data, 'city' ) ) {
+			$venue_data['state'] = $split['state'];
+		}
+
+		return $venue_data;
 	}
 
 	/**
@@ -2937,7 +3022,8 @@ class Venue_Taxonomy {
 	 * @param array $venue_data New venue data
 	 */
 	private static function smart_merge_venue_meta( $term_id, $venue_data ) {
-		$result = VenueProfileMutations::updateSystem( (int) $term_id, $venue_data, VenueProfileMutations::STRATEGY_FILL_EMPTY );
+		$venue_data = self::split_venue_data_city_state( (array) $venue_data );
+		$result     = VenueProfileMutations::updateSystem( (int) $term_id, $venue_data, VenueProfileMutations::STRATEGY_FILL_EMPTY );
 
 		if ( is_wp_error( $result ) || empty( $result['success'] ) ) {
 			return;
@@ -2963,7 +3049,8 @@ class Venue_Taxonomy {
 			return false;
 		}
 
-		$result = VenueProfileMutations::updateSystem( (int) $term_id, $venue_data );
+		$venue_data = self::split_venue_data_city_state( (array) $venue_data );
+		$result     = VenueProfileMutations::updateSystem( (int) $term_id, $venue_data );
 
 		if ( is_wp_error( $result ) || empty( $result['success'] ) ) {
 			return false;
@@ -2977,7 +3064,7 @@ class Venue_Taxonomy {
 	 *
 	 * @param int  $term_id Venue term ID
 	 * @param bool $force   Re-geocode even when coordinates exist. Existing
-	 *                      coordinates are kept when no new result is found.
+	 *                      coordinates are kept if no replacement can be found.
 	 * @return bool True if geocoding was performed, false otherwise
 	 */
 	public static function maybe_geocode_venue( $term_id, bool $force = false ) {
@@ -2991,10 +3078,14 @@ class Venue_Taxonomy {
 			return false;
 		}
 
-		$venue_data  = self::get_venue_data( $term_id );
-		$coordinates = self::geocode_address( $venue_data );
+		$venue_data   = self::get_venue_data( $term_id );
+		$pin_is_wrong = ! empty( $existing_coords ) && false === self::stored_pin_matches_region( $venue_data );
+		$coordinates  = self::geocode_address( $venue_data, $pin_is_wrong );
 
-		// A forced re-geocode that finds nothing leaves the venue as it was (#903).
+		// Keep the #903 guard unless reverse geocoding proves the pin wrong.
+		if ( ! $coordinates && $pin_is_wrong ) {
+			$coordinates = self::geocode_city_centroid( $venue_data );
+		}
 		if ( ! $coordinates && ! empty( $existing_coords ) ) {
 			return false;
 		}
@@ -3122,10 +3213,11 @@ class Venue_Taxonomy {
 	 * Tries multiple query strategies to handle messy address data from imports.
 	 * Falls back to venue name + city if structured address queries fail.
 	 *
-	 * @param array $venue_data Venue data with address fields
-	 * @return string|null Coordinates as "lat,lng" or null on failure
+	 * @param array $venue_data Venue data with address fields.
+	 * @param bool  $require_verified_region Require positive region evidence for a replacement pin.
+	 * @return string|null Coordinates as "lat,lng" or null on failure.
 	 */
-	public static function geocode_address( $venue_data ) {
+	public static function geocode_address( $venue_data, bool $require_verified_region = false ) {
 		$queries = self::build_geocode_queries( $venue_data );
 
 		if ( empty( $queries ) ) {
@@ -3135,7 +3227,7 @@ class Venue_Taxonomy {
 		$region = self::geocode_expected_region( $venue_data );
 
 		foreach ( $queries as $strategy => $query ) {
-			$coordinates = self::query_nominatim( $query, $region['country'], $region['state'] );
+			$coordinates = self::query_nominatim( $query, $region['country'], $region['state'], $require_verified_region );
 
 			if ( $coordinates ) {
 				do_action(
@@ -3378,9 +3470,12 @@ class Venue_Taxonomy {
 	 *             `"lat,lng"` return contract.
 	 *
 	 * @param string $query Search query string.
+	 * @param string $country_code Expected ISO alpha-2 country code.
+	 * @param string $state_code Expected US postal state code.
+	 * @param bool   $require_verified_region Reject results without region evidence.
 	 * @return string|null Coordinates as "lat,lng" or null on failure.
 	 */
-	public static function query_nominatim( string $query, string $country_code = '', string $state_code = '' ): ?string {
+	public static function query_nominatim( string $query, string $country_code = '', string $state_code = '', bool $require_verified_region = false ): ?string {
 		if ( empty( $query ) ) {
 			return null;
 		}
@@ -3429,6 +3524,10 @@ class Venue_Taxonomy {
 			return null;
 		}
 
+		if ( $require_verified_region && ! self::geocode_result_has_region( $result, $state_code ) ) {
+			return null;
+		}
+
 		return $result['lat'] . ',' . $result['lng'];
 	}
 
@@ -3456,6 +3555,79 @@ class Venue_Taxonomy {
 			'country' => $country,
 			'state'   => $state,
 		);
+	}
+
+	/**
+	 * Check the stored pin against the venue's known country and US state.
+	 *
+	 * @param array $venue_data Venue data including coordinates.
+	 * @return bool|null True for a match, false for a contradiction, null when unverified.
+	 */
+	public static function stored_pin_matches_region( array $venue_data ): ?bool {
+		$region = self::geocode_expected_region( $venue_data );
+		$point  = self::parse_coordinates( (string) ( $venue_data['coordinates'] ?? '' ) );
+		if ( '' === $region['country'] || null === $point ) {
+			return null;
+		}
+
+		$result = NominatimClient::reverseGeocode( ...$point );
+		if ( is_wp_error( $result ) || ! is_array( $result['address'] ?? null ) ) {
+			return null;
+		}
+
+		$address      = $result['address'];
+		$country_code = (string) ( $address['country_code'] ?? '' );
+		$region_code  = (string) ( $address['ISO3166-2-lvl4'] ?? '' );
+		if ( '' === $region_code && 'us' === strtolower( $country_code ) ) {
+			$state       = VenueTimezoneResolver::normalizeUsState( (string) ( $address['state'] ?? '' ) );
+			$region_code = '' !== $state ? 'US-' . $state : '';
+		}
+
+		return self::verified_region_match(
+			array(
+				'country_code' => $country_code,
+				'region_code'  => $region_code,
+			),
+			$region
+		);
+	}
+
+	/**
+	 * Unlike forward address matching, a verified match requires region evidence.
+	 */
+	private static function verified_region_match( array $result, array $region ): ?bool {
+		if ( ! self::geocode_result_matches_region( $result, $region['country'], $region['state'] ) ) {
+			return false;
+		}
+
+		return self::geocode_result_has_region( $result, $region['state'] ) ? true : null;
+	}
+
+	private static function geocode_result_has_region( array $result, string $state_code ): bool {
+		$required = '' !== $state_code ? 'region_code' : 'country_code';
+		return ! empty( $result[ $required ] );
+	}
+
+	/**
+	 * Last-resort approximate pin for a venue whose old pin is known wrong.
+	 */
+	private static function geocode_city_centroid( array $venue_data ): ?string {
+		$city   = html_entity_decode( trim( (string) ( $venue_data['city'] ?? '' ) ) );
+		$region = self::geocode_expected_region( $venue_data );
+		if ( '' === $city ) {
+			return null;
+		}
+
+		// Use city + state where available, always scoped by country.
+		$state  = '' !== $region['state'] ? $region['state'] : trim( (string) ( $venue_data['state'] ?? '' ) );
+		$query  = '' !== $state ? $city . ', ' . $state : $city;
+		$result = NominatimClient::geocodeOne( $query, strtolower( $region['country'] ) );
+		if ( is_wp_error( $result ) || true !== self::verified_region_match( $result, $region ) ) {
+			return null;
+		}
+
+		$coordinates = $result['lat'] . ',' . $result['lng'];
+		return null !== self::parse_coordinates( $coordinates ) ? $coordinates : null;
 	}
 
 	/**

@@ -13,6 +13,7 @@ use DataMachine\Core\Steps\Publish\Handlers\PublishHandler;
 use DataMachine\Core\Steps\HandlerRegistrationTrait;
 use DataMachine\Core\Selection\SelectionMode;
 
+use DataMachine\Core\WordPress\EmailSourcePublicationReply;
 use DataMachine\Core\WordPress\TaxonomyHandler;
 use DataMachine\Core\WordPress\WordPressSettingsResolver;
 use DataMachine\Core\WordPress\WordPressPublishHelper;
@@ -124,7 +125,8 @@ class WordPress extends PublishHandler {
 				if ( SelectionMode::isAiDecides( $selection ) && ! empty( $parameters[ $param_name ] ) ) {
 					$taxonomies[ $taxonomy ] = $parameters[ $param_name ];
 				} elseif ( SelectionMode::isPreSelected( $selection ) ) {
-					$taxonomies[ $taxonomy ] = $selection;
+					// A numeric selection is a stored term ID, never the name of a term to create.
+					$taxonomies[ $taxonomy ] = is_numeric( $selection ) ? (int) $selection : $selection;
 				}
 			}
 		}
@@ -239,6 +241,12 @@ class WordPress extends PublishHandler {
 		}
 
 		$post_id = $result['post_id'] ?? null;
+		if ( $post_id ) {
+			$reply = EmailSourcePublicationReply::prepare( $engine, $handler_config );
+			if ( $reply ) {
+				EmailSourcePublicationReply::store( (int) $post_id, $reply );
+			}
+		}
 
 		return $this->successResponse(
 			array(

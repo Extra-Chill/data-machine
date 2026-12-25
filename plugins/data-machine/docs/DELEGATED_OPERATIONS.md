@@ -159,10 +159,13 @@ starts; it atomically fences the queued generation before removing its scheduled
 action. An executing operation cannot claim safe cancellation.
 
 The bounded operation envelope is stored separately from executable workflow
-state. Short-window terminal `engine_data` shedding removes normalized runtime,
-workflow, and diagnostic state while preserving the frozen authorization context
-and validated canonical result. Canonical capture is a replayable terminal core
-accounting stage; a failed envelope write prevents that stage from advancing.
+state. The hourly `engine_data` sweep removes known runtime-only fields from
+successful jobs once they are more than an hour past completion and terminal
+accounting has finished. It preserves workflow inspection and diagnostic fields;
+failed and cancelled snapshots are kept until whole-row retention. The frozen
+authorization context and validated canonical result are unaffected. Canonical
+capture is a replayable terminal core accounting stage; a failed envelope write
+prevents that stage from advancing.
 Normal completed/failed/cancelled whole-row retention defines the operation's
 final storage lifetime, with cancelled age measured from cancellation completion.
 

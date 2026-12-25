@@ -146,3 +146,42 @@ describe( 'calendar empty-state recovery', () => {
 		);
 	} );
 } );
+
+describe( 'calendar empty-state widen action', () => {
+	it( 'applies the fallback scope while preserving result constraints', () => {
+		window.history.replaceState(
+			{},
+			'',
+			'/events/?scope=tonight&paged=3&event_search=jam&tax_filter%5Bvenue%5D%5B%5D=42&lat=32.78&lng=-79.93'
+		);
+		document.body.innerHTML = `
+			<div class="data-machine-events-calendar" data-scope="tonight">
+				<div class="data-machine-events-content">
+					<div class="data-machine-events-no-events data-machine-events-scope-fallback">
+						<button type="button" class="data-machine-events-fallback-widen" data-scope="this-weekend">Show this weekend</button>
+					</div>
+				</div>
+			</div>`;
+		const calendar = document.querySelector< HTMLElement >(
+			'.data-machine-events-calendar'
+		)!;
+		const navigate = jest.fn();
+		initNavigation( calendar, navigate );
+
+		calendar
+			.querySelector< HTMLButtonElement >(
+				'.data-machine-events-fallback-widen'
+			)!
+			.click();
+
+		expect( navigate ).toHaveBeenCalledTimes( 1 );
+		const [ params, action ] = navigate.mock.calls[ 0 ];
+		expect( action ).toBe( 'widen' );
+		expect( params.get( 'scope' ) ).toBe( 'this-weekend' );
+		expect( params.get( 'paged' ) ).toBeNull();
+		expect( params.get( 'event_search' ) ).toBe( 'jam' );
+		expect( params.getAll( 'tax_filter[venue][]' ) ).toEqual( [ '42' ] );
+		expect( params.get( 'lat' ) ).toBe( '32.78' );
+		expect( calendar.dataset.scope ).toBe( 'this-weekend' );
+	} );
+} );

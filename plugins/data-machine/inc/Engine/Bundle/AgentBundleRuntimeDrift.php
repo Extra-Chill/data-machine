@@ -7,6 +7,8 @@
 
 namespace DataMachine\Engine\Bundle;
 
+use DataMachine\Engine\Scheduling\FlowRoutines;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -193,7 +195,7 @@ final class AgentBundleRuntimeDrift {
 	private static function scheduling_preview( array $scheduling ): array {
 		$preview       = array(
 			'enabled'   => (bool) ( $scheduling['enabled'] ?? false ),
-			'interval'  => (string) ( $scheduling['interval'] ?? 'manual' ),
+			'interval'  => FlowRoutines::portable_schedule( $scheduling ),
 			'max_items' => is_array( $scheduling['max_items'] ?? null ) ? $scheduling['max_items'] : array(),
 		);
 		$run_artifacts = BundleSchema::normalize_run_artifact_egress_policy( $scheduling['run_artifacts'] ?? array() );

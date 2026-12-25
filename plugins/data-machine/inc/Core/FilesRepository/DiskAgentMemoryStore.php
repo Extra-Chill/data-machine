@@ -61,7 +61,7 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 	public function read( WP_Agent_Memory_Scope $scope, array $metadata_fields = WP_Agent_Memory_Metadata::FIELDS ): WP_Agent_Memory_Read_Result {
 		$filepath = $this->resolve_filepath( $scope );
 
-		if ( ! file_exists( $filepath ) ) {
+		if ( null === $filepath || ! file_exists( $filepath ) ) {
 			return WP_Agent_Memory_Read_Result::not_found();
 		}
 
@@ -92,14 +92,12 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 	 */
 	public function write( WP_Agent_Memory_Scope $scope, string $content, ?string $if_match = null, ?WP_Agent_Memory_Metadata $metadata = null ): WP_Agent_Memory_Write_Result {
 		$filepath = $this->resolve_filepath( $scope );
-		$dir      = dirname( $filepath );
+		if ( null === $filepath ) {
+			return WP_Agent_Memory_Write_Result::failure( 'invalid_path' );
+		}
+		$dir = dirname( $filepath );
 
 		if ( ! $this->directory_manager->ensure_directory_exists( $dir ) ) {
-			return WP_Agent_Memory_Write_Result::failure( 'io' );
-		}
-
-		$fs = FilesystemHelper::get();
-		if ( ! $fs ) {
 			return WP_Agent_Memory_Write_Result::failure( 'io' );
 		}
 
@@ -109,7 +107,9 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 			// The directory is writable, so replace the file atomically instead.
 			$ok = self::replace_via_temp_file( $filepath, $content );
 		} else {
-			$ok = $fs->put_contents( $filepath, $content, FS_CHMOD_FILE );
+			// Explicit group-writable mode, no FS_CHMOD_FILE chmod: avoids 0644
+			// under umask 022 and EPERM warnings on non-owned files (#4327).
+			$ok = FilesystemHelper::put_private_contents( $filepath, $content );
 		}
 
 		if ( false === $ok ) {
@@ -182,7 +182,8 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 	 * @inheritDoc
 	 */
 	public function exists( WP_Agent_Memory_Scope $scope ): bool {
-		return file_exists( $this->resolve_filepath( $scope ) );
+		$filepath = $this->resolve_filepath( $scope );
+		return null !== $filepath && file_exists( $filepath );
 	}
 
 	/**
@@ -190,6 +191,9 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 	 */
 	public function delete( WP_Agent_Memory_Scope $scope ): WP_Agent_Memory_Write_Result {
 		$filepath = $this->resolve_filepath( $scope );
+		if ( null === $filepath ) {
+			return WP_Agent_Memory_Write_Result::failure( 'invalid_path' );
+		}
 
 		if ( ! file_exists( $filepath ) ) {
 			// Idempotent: deleting a missing file is success.
@@ -322,10 +326,18 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 
 	/**
 	 * Resolve a scope to its absolute filesystem path, honoring registered
-	 * convention paths (e.g. AGENTS.md at ABSPATH).
+	 * convention paths (e.g. a composed AGENTS.md).
+	 *
+	 * Returns null when the filename is not a valid memory filename
+	 * ({@see AgentMemory::filename_error()}) or when the resolved path would
+	 * land outside the layer directory, so no read or write happens.
 	 */
-	private function resolve_filepath( WP_Agent_Memory_Scope $scope ): string {
-		$layer_dir = $this->resolve_layer_directory( $scope );
+	private function resolve_filepath( WP_Agent_Memory_Scope $scope ): ?string {
+		if ( null !== AgentMemory::filename_error( $scope->filename ) ) {
+			return null;
+		}
+
+		$layer_dir = rtrim( $this->resolve_layer_directory( $scope ), '/' );
 
 		// Convention-path files (e.g. AGENTS.md) override the layer directory.
 		$convention = MemoryFileRegistry::resolve_filepath( $scope->filename, $layer_dir );
@@ -333,7 +345,51 @@ class DiskAgentMemoryStore implements WP_Agent_Memory_Store {
 			return $convention;
 		}
 
-		return $layer_dir . '/' . ltrim( $scope->filename, '/' );
+		$filepath = $layer_dir . '/' . $scope->filename;
+
+		return self::is_contained( $filepath, $layer_dir ) ? $filepath : null;
+	}
+
+	/**
+	 * Whether a file path stays inside a directory once symlinks resolve.
+	 *
+	 * The filename is already restricted to plain relative segments, so the
+	 * lexical path is contained. This additionally resolves the deepest
+	 * existing ancestor of the path (or the file itself) and requires it to
+	 * stay under the resolved layer directory. Stream-wrapper paths
+	 * (`dmprivate://`) have no symlinks and are accepted lexically.
+	 *
+	 * @param string $filepath  Candidate file path.
+	 * @param string $layer_dir Layer directory without trailing slash.
+	 */
+	private static function is_contained( string $filepath, string $layer_dir ): bool {
+		if ( ! str_starts_with( $filepath, $layer_dir . '/' ) ) {
+			return false;
+		}
+
+		if ( str_contains( $layer_dir, '://' ) ) {
+			return true;
+		}
+
+		$real_layer = realpath( $layer_dir );
+		if ( false === $real_layer ) {
+			// Nothing below a missing layer directory exists yet.
+			return true;
+		}
+
+		$probe     = $filepath;
+		$layer_len = strlen( $layer_dir );
+		$probe_len = strlen( $probe );
+		while ( $probe_len > $layer_len ) {
+			if ( file_exists( $probe ) || is_link( $probe ) ) {
+				$real_probe = realpath( $probe );
+				return false !== $real_probe && str_starts_with( $real_probe, rtrim( $real_layer, '/' ) . '/' );
+			}
+			$probe     = dirname( $probe );
+			$probe_len = strlen( $probe );
+		}
+
+		return true;
 	}
 
 	/**

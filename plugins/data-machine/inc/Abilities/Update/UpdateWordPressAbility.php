@@ -192,6 +192,17 @@ class UpdateWordPressAbility {
 			);
 		}
 
+		if ( ! PermissionHelper::can_wp_capability( 'edit_post', $post_id ) ) {
+			return new \WP_Error(
+				'wordpress_update_forbidden',
+				'The acting user cannot edit this post.',
+				array(
+					'status'  => 403,
+					'post_id' => $post_id,
+				)
+			);
+		}
+
 		$block_companion_modes = array_filter(
 			array(
 				'title'      => ! empty( $title ),

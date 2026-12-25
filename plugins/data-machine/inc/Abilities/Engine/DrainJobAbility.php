@@ -47,19 +47,24 @@ class DrainJobAbility {
 						'type'       => 'object',
 						'required'   => array( 'job_id' ),
 						'properties' => array(
-							'job_id'         => array(
+							'job_id'                 => array(
 								'type'        => 'integer',
 								'description' => __( 'Job ID to drain.', 'data-machine' ),
 							),
-							'step_budget'    => array(
+							'step_budget'            => array(
 								'type'        => 'integer',
 								'default'     => self::DEFAULT_STEP_BUDGET,
 								'description' => __( 'Maximum Action Scheduler actions to execute before stopping.', 'data-machine' ),
 							),
-							'time_budget_ms' => array(
+							'time_budget_ms'         => array(
 								'type'        => 'integer',
 								'default'     => self::DEFAULT_TIME_BUDGET_MS,
 								'description' => __( 'Maximum wall-clock milliseconds to drain before stopping.', 'data-machine' ),
+							),
+							'action_budget_deadline' => array(
+								'type'        => 'integer',
+								'default'     => 0,
+								'description' => __( 'Optional Unix time by which started actions must finish; actions needing more time than remains are left pending.', 'data-machine' ),
 							),
 						),
 					),
@@ -156,6 +161,7 @@ class DrainJobAbility {
 					ScopedDrainService::HOOK_EXECUTE_STEP,
 					ScopedDrainService::HOOK_BATCH_CHUNK,
 				),
+				'action_budget_deadline'   => max( 0, (int) ( $input['action_budget_deadline'] ?? 0 ) ),
 				'execution_context'        => 'Data Machine drain-job ability',
 				'terminal_status_callback' => $terminal_status,
 				'warning_callback'         => static function ( string $message ) use ( &$last_error ): void {
@@ -174,7 +180,7 @@ class DrainJobAbility {
 		$actions_drained   = (int) ( $drain_stats['actions_processed'] ?? 0 );
 		$remaining_actions = (int) ( $drain_stats['remaining_pending'] ?? 0 );
 		$wall_time_ms      = $this->elapsedMs( $started_at );
-		$budget_exhausted  = '' === $terminal_state && in_array( (string) ( $drain_stats['stop_reason'] ?? '' ), array( 'limit', 'time_limit', 'timeout_margin' ), true );
+		$budget_exhausted  = '' === $terminal_state && in_array( (string) ( $drain_stats['stop_reason'] ?? '' ), array( 'limit', 'time_limit', 'timeout_margin', 'action_budget' ), true );
 
 		$result = array(
 			'success'           => true,

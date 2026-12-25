@@ -250,10 +250,25 @@ request:
   registered and its wake executes `datamachine/dispatch-system-task`.
 - If the setting resolves to false, the routine is not registered and any
   prior schedule is cancelled.
+- Any declared `enabled_setting` can be saved as a boolean, for example
+  `wp datamachine settings set retention_logs_enabled false`.
+- A routine paused with `wp_pause_routine( 'system-<schedule_id>' )` stays
+  paused across requests until `wp_resume_routine()`.
 - Drift repair runs through `Registry::reconcile()` via
   `wp datamachine flows reconcile-schedules`.
 
 Routine wakes are schedule-scoped because one task can have multiple schedules with different params or cadences.
+
+## Outbound message tasks
+
+`dispatch_message` forwards `connector`, `recipient`, and `message` to the
+`agents/dispatch-message` ability. The connector is an opaque, product-defined
+identifier. The job result records the connector returned by the ability.
+
+With Agents API 0.26.0, use `connector` instead of `channel` in new task
+configs. The per-site `flows.dispatch-message-connector` migration renames the
+key in stored flow steps. Action Scheduler runs it in batches, or operators
+can run `wp datamachine migrate run --id=flows.dispatch-message-connector`.
 
 ## SystemTaskStep
 

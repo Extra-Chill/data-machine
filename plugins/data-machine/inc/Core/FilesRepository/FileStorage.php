@@ -242,7 +242,7 @@ class FileStorage {
 			return false;
 		}
 
-		if ( ! $fs || ! $fs->put_contents( $file_path, $json_data ) ) {
+		if ( ! $fs || ! FilesystemHelper::put_private_contents( $file_path, $json_data ) ) {
 			$error = ! $fs
 				? 'WordPress filesystem API is unavailable.'
 				: self::describeWriteFailure( $file_path );

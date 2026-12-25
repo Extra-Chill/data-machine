@@ -2,6 +2,231 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.117.2] - 2026-12-24
+
+### Fixed
+- let pinned venue replace page title venue guesses
+
+## [0.117.1] - 2026-12-24
+
+### Changed
+- remove festival rules from the plugin
+
+## [0.117.0] - 2026-12-24
+
+### Added
+- import Dice event list widget events in the universal scraper
+
+## [0.116.1] - 2026-12-24
+
+### Fixed
+- stop the daily lineup check falling behind on slow job lookups
+
+## [0.116.0] - 2026-12-23
+
+### Changed
+- use the Agents API approval store and resolver
+
+## [0.115.7] - 2026-12-23
+
+### Fixed
+- keep source revisions stable across payload renames
+
+## [0.115.6] - 2026-12-23
+
+### Changed
+- let other plugins add term checks to the daily lineup check
+
+## [0.115.5] - 2026-12-23
+
+### Changed
+- add extension points for outside duplicate and venue-name rules
+
+## [0.115.4] - 2026-12-23
+
+### Fixed
+- stop unknown input crashing the venue-stats ability
+
+## [0.115.3] - 2026-12-22
+
+### Changed
+- data-machine-events: automatic checks for wrong artists and false festivals on imported events
+
+## [0.115.2] - 2026-12-22
+
+### Fixed
+- apply title-only source changes and keep corrected titles
+
+## [0.115.1] - 2026-12-22
+
+### Fixed
+- keep the losing event's artists when merging duplicates
+
+## [0.115.0] - 2026-12-22
+
+### Added
+- remove shared stray artists and guard same-show evidence
+
+### Fixed
+- review queued merged-bill pairs automatically
+
+## [0.114.19] - 2026-12-22
+
+### Fixed
+- remove artists added by false festival matches
+
+## [0.114.18] - 2026-12-22
+
+### Fixed
+- use renamed performer helpers in item show matching
+
+## [0.114.17] - 2026-12-22
+
+### Changed
+- make performer taxonomy configurable instead of hardcoding artist
+
+### Fixed
+- fill only missing fields when a multi-event item matches an existing event
+
+## [0.114.16] - 2026-12-22
+
+### Fixed
+- require real festival evidence before merging lineups
+
+## [0.114.15] - 2026-12-22
+
+### Fixed
+- give each event in a multi-event item its own source identity
+
+## [0.114.14] - 2026-12-21
+
+### Changed
+- expose prose and AI field filters
+
+## [0.114.13] - 2026-12-21
+
+### Fixed
+- load EventPerformers in event identity smoke test
+
+## [0.114.12] - 2026-12-21
+
+### Fixed
+- suppress import revisions and repair cleanup snapshots
+
+## [0.114.11] - 2026-12-20
+
+### Fixed
+- ignore stale stored ends on reimport
+
+## [0.114.10] - 2026-12-20
+
+### Fixed
+- protect pinned venue identity on flow settings saves
+
+## [0.114.9] - 2026-12-20
+
+### Fixed
+- keep RHP shows at their listed venues
+
+## [0.114.8] - 2026-12-20
+
+### Fixed
+- skip policy-blocked fetches without connection errors
+
+## [0.114.7] - 2026-12-20
+
+### Fixed
+- back off after AXS 403s without failing scheduled jobs
+
+## [0.114.6] - 2026-12-18
+
+### Fixed
+- support identity-backed post upserts and late-night calendar SQL
+
+## [0.114.5] - 2026-12-17
+
+### Fixed
+- use SQLite-compatible joins for calendar counts
+
+## [0.114.4] - 2026-12-17
+
+### Changed
+- Harden core plugin permissions, file handling, and agent authentication
+
+## [0.114.3] - 2026-12-15
+
+### Fixed
+- keep date-only events on their calendar date
+
+## [0.114.2] - 2026-12-13
+
+### Fixed
+- convert event descriptions with the bundled Blocks Engine
+
+## [0.114.1] - 2026-12-13
+
+### Fixed
+- support the promoters flag in update-event CLI
+
+## [0.114.0] - 2026-12-13
+
+### Added
+- add streaming and social links to artist and venue terms
+
+## [0.113.2] - 2026-12-13
+
+### Fixed
+- store venue country and US state canonically at write time
+
+## [0.113.1] - 2026-12-12
+
+### Fixed
+- don't split a known venue when the city carries a state suffix or the pin matches
+
+## [0.113.0] - 2026-12-11
+
+### Added
+- let hosts correct zero-result calendar searches with a full re-search
+
+## [0.112.3] - 2026-12-11
+
+### Changed
+- delegate calendar search corrections to hosts
+
+## [0.112.2] - 2026-12-10
+
+### Fixed
+- detect and repair out-of-region venue pins
+
+## [0.112.1] - 2026-12-09
+
+### Fixed
+- link no-JS ticket fallback to plain ticket URL instead of permalink
+
+## [0.112.0] - 2026-12-09
+
+### Added
+- extract TicketWeb Event Discovery plugin venues (date format + AJAX calendar)
+
+## [0.111.2] - 2026-12-08
+
+### Fixed
+- cache WP REST discovery per site across scraper calls
+- extract First Avenue show-card grid
+
+## [0.111.1] - 2026-12-07
+
+### Fixed
+- bounded probe mode for test-event-scraper
+
+## [0.111.0] - 2026-12-06
+
+### Added
+- TicketWeb WordPress plugin extractor
+
+### Fixed
+- align calendar empty_fallback assignment for phpcs
+
 ## [0.110.6] - 2026-12-06
 
 ### Fixed

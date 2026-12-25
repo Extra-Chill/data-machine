@@ -55,6 +55,7 @@ function datamachine_uninstall_site() {
 	delete_option( 'datamachine_schema_fingerprint' );
 	delete_option( 'datamachine_as_group_verified' );
 	delete_option( 'datamachine_agents_reconciled' );
+	delete_option( \DataMachine\Core\ActionScheduler\WorkerDispatchHealth::LAST_ONCE_COMPLETION_OPTION );
 
 	// Unified auth data.
 	delete_option( 'datamachine_auth_data' );
@@ -76,7 +77,7 @@ function datamachine_uninstall_site() {
 		// installs that never ran the upgrade that drops them.
 		$datamachine_tables_to_drop = array(
 			$wpdb->prefix . 'datamachine_chat_sessions',
-			\DataMachine\Engine\AI\Actions\PendingActionStore::get_table_name(),
+			$wpdb->prefix . 'datamachine_pending_actions',
 			$wpdb->prefix . \DataMachine\Core\Database\RunMetadata\RunMetadata::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\BundleArtifacts\InstalledBundleArtifacts::TABLE_NAME,
 			$wpdb->prefix . \DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations::TABLE_NAME,
@@ -110,7 +111,7 @@ function datamachine_uninstall_site() {
 	// outside the web root or in the database (dropped with the tables).
 	if ( ! \DataMachine\Core\FilesRepository\PrivateFilesBackend::uses_database() ) {
 		$datamachine_private_dir = ( new \DataMachine\Core\FilesRepository\DirectoryManager() )->get_private_base_directory();
-		if ( is_dir( $datamachine_private_dir ) ) {
+		if ( is_dir( $datamachine_private_dir ) && datamachine_uninstall_may_delete_private_root( $datamachine_private_dir ) ) {
 			datamachine_recursive_delete( $datamachine_private_dir );
 		}
 	}
@@ -119,6 +120,7 @@ function datamachine_uninstall_site() {
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesConflictDedupeMigration::STATE_OPTION );
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesBackendDrainMigration::STATE_OPTION );
 	delete_option( \DataMachine\Core\FilesRepository\PrivateFilesGroupWritableMigration::STATE_OPTION );
+	delete_option( \DataMachine\Core\Database\Migrations\LegacyPendingActionsMigration::STATE_OPTION );
 	delete_option( \DataMachine\Core\Database\Migrations\MigrationRunner::COMPLETED_OPTION );
 	delete_option( \DataMachine\Core\Database\Migrations\MigrationRunner::LEASE_OPTION );
 	// Markers written by the 0.229.x request-time migration.
@@ -226,6 +228,37 @@ function datamachine_uninstall_network_options() {
 	foreach ( $datamachine_network_options as $datamachine_option ) {
 		delete_site_option( $datamachine_option );
 	}
+}
+
+/**
+ * Whether uninstall may recursively remove the private root.
+ *
+ * Only Data Machine's own root qualifies: the default detected
+ * `datamachine-private-<hash>` directory or one carrying the ownership
+ * marker. An operator-configured directory that Data Machine did not create
+ * (e.g. a shared data or home directory) is left in place. Core, content,
+ * uploads and home directories, and their ancestors, are never removed, even
+ * through the filter.
+ *
+ * @param string $dir Private root directory.
+ * @return bool
+ */
+function datamachine_uninstall_may_delete_private_root( $dir ) {
+	if ( \DataMachine\Core\FilesRepository\PrivateRootOwnership::is_protected_path( $dir ) ) {
+		return false;
+	}
+
+	/**
+	 * Filter whether uninstall removes the private files root.
+	 *
+	 * @param bool   $delete Whether Data Machine owns the directory.
+	 * @param string $dir    Private root directory.
+	 */
+	return (bool) apply_filters(
+		'datamachine_uninstall_delete_private_root',
+		\DataMachine\Core\FilesRepository\PrivateRootOwnership::is_owned( $dir ),
+		$dir
+	);
 }
 
 /**

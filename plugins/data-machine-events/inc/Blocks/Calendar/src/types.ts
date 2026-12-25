@@ -244,7 +244,7 @@ export interface CalendarEventDisplay {
 	formatted_time_display: string;
 	/** Multi-day "through Mar 22" label shown on a start day, or "". */
 	multi_day_label: string;
-	/** Timezone-aware ISO 8601 start timestamp for the `data-date` attribute. */
+	/** ISO 8601 start for `data-date`: a bare date when the start time is unknown. */
 	iso_start_date: string;
 	/** Unicode-decoded venue name for the `data-venue` attribute. */
 	venue_name: string;
@@ -301,8 +301,10 @@ export interface CalendarDataNavigation {
 
 /** Search fallback state and consumer prelude for the current query. */
 export interface CalendarDataSearch {
-	/** True when a zero-result search was answered by fallback terms. */
+	/** True when a zero-result search was answered by a corrected query or fallback terms. */
 	fallback: boolean;
+	/** Host-corrected query whose full search answered the request; empty otherwise. */
+	corrected_query?: string;
 	/** Plain-text notice shown above fallback results; empty otherwise. */
 	notice: string;
 	/** Server-sanitized (wp_kses_post) prelude HTML; empty without a search. */
@@ -325,6 +327,28 @@ export interface CalendarDataResponse {
 		name: string;
 		slug: string;
 	}[];
+	empty_fallback?: CalendarEmptyFallback;
+}
+
+/**
+ * Empty-state fallback (#4307). Present when the requested query returned
+ * zero events; `pagination` / `counter` still describe the requested query.
+ */
+export interface CalendarEmptyFallback {
+	shown: boolean;
+	/** Events or items shown by the fallback. */
+	count: number;
+	/** Consumer fallback HTML, sanitized server-side with wp_kses_post(). */
+	html: string;
+	/** Wider-scope results when the scope ladder found events. */
+	ladder: {
+		requested_scope: string;
+		scope: string;
+		header: string;
+		action_label: string;
+		events: CalendarEventItem[];
+		grouping: CalendarGrouping;
+	} | null;
 }
 
 export interface FilterResponse {
@@ -347,6 +371,7 @@ export interface EventDisplayVars {
 	show_performer: boolean;
 	multi_day_label: string;
 	venue_name: string;
+	/** A floating YYYY-MM-DD date or an offset-bearing start datetime. */
 	iso_start_date: string;
 	/** Empty when the ticket URL is an affiliate/redirect wrapper. See `is_affiliate_ticket`. */
 	ticket_url: string;
