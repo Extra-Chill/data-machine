@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.267.2] - 2026-12-25
+
+### Fixed
+- keep the default agent's saved name
+
 ## [0.267.1] - 2026-12-25
 
 ### Fixed
