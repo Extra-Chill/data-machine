@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "28e36d9760c0d6123809a2b4400774b1",
+    "content-hash": "f9d99fd7e36f9022a9a3c9980ce1c5ef",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -820,16 +820,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.63.0",
+            "version": "v0.65.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "5eb83262164c015ab74e62baa4bcb1cc6682c42c"
+                "reference": "91ad58e186d18f221b229631b9567e22f6c3d04a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/5eb83262164c015ab74e62baa4bcb1cc6682c42c",
-                "reference": "5eb83262164c015ab74e62baa4bcb1cc6682c42c",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/91ad58e186d18f221b229631b9567e22f6c3d04a",
+                "reference": "91ad58e186d18f221b229631b9567e22f6c3d04a",
                 "shasum": ""
             },
             "require": {
@@ -993,6 +993,7 @@
                     "php tests/workflow-branch-concurrency-gate-smoke.php",
                     "php tests/action-scheduler-runner-policy-smoke.php",
                     "php tests/action-scheduler-runner-features-smoke.php",
+                    "php tests/action-scheduler-claim-recovery-smoke.php",
                     "php tests/workflow-scoped-drain-smoke.php",
                     "php tests/workflow-run-awaiter-smoke.php",
                     "php tests/workflow-request-controller-smoke.php",
@@ -1029,7 +1030,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-25T15:12:21+00:00"
+            "time": "2026-12-26T16:54:15+00:00"
         }
     ],
     "packages-dev": [],
@@ -1045,5 +1046,5 @@
     "platform-overrides": {
         "php": "8.3.0"
     },
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

@@ -506,6 +506,7 @@ namespace {
 		$policy = AgentsAPI\AI\Workflows\WP_Agent_Action_Scheduler_Runner_Policy::base_policy();
 		datamachine_action_scheduler_assert( $expected === $policy['async_dispatch_outside_admin'], "{$context}: async_dispatch_outside_admin resolves " . var_export( $expected, true ) );
 		datamachine_action_scheduler_assert( $expected === $policy['retry_transient_claim_deadlocks'], "{$context}: retry_transient_claim_deadlocks resolves " . var_export( $expected, true ) );
+		datamachine_action_scheduler_assert( $expected === $policy['recover_dead_process_claims'], "{$context}: recover_dead_process_claims resolves " . var_export( $expected, true ) );
 	}
 
 	function datamachine_assert_queue_tuning( array $expected, string $context ): void {
