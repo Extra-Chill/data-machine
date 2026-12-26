@@ -15,7 +15,9 @@
  *   for sources that expose a stable venue ID.
  * - Fingerprint: `fingerprint:<normalized name>|<street identity key>`, for
  *   sources without venue IDs, built from the exact wrong name and street
- *   the source sends.
+ *   the source sends. A source that sends only a non-US street address has
+ *   the street as its venue name, so there the form is
+ *   `fingerprint:<street and house number>|<city and country>`.
  *
  * Aliases live as multi-value term meta on the canonical venue term. An
  * alias belongs to at most one venue. A resolved alias means the source's
@@ -82,7 +84,9 @@ class VenueSourceAliases {
 	 * Build a fingerprint alias from the name and street a source sends.
 	 *
 	 * Requires a real street component (house number + street type) so a
-	 * bare name or a city-only string can never become an alias.
+	 * bare name or a city-only string can never become an alias. The street
+	 * may also be the venue name itself ("Lepeniotou 20" in "Athina 105 54,
+	 * Greece"); see VenueStreetName::fingerprint().
 	 *
 	 * @param string $venue_name Source venue name.
 	 * @param string $address    Source street address.
@@ -90,7 +94,9 @@ class VenueSourceAliases {
 	 */
 	public static function fingerprint( string $venue_name, string $address ): string {
 		if ( ! Venue_Taxonomy::address_has_street_component( $address ) ) {
-			return '';
+			$place = VenueStreetName::fingerprint( $venue_name, $address );
+
+			return '' !== $place ? self::FINGERPRINT_PREFIX . $place : '';
 		}
 
 		$name   = Venue_Taxonomy::normalize_venue_name_for_matching( $venue_name );
@@ -129,9 +135,20 @@ class VenueSourceAliases {
 			}
 			$fingerprint = self::fingerprint( $pair[0], $pair[1] );
 			if ( '' === $fingerprint ) {
-				// Already-normalized fingerprints use a street identity key,
-				// which no longer carries a street type. Accept them verbatim.
-				return self::FINGERPRINT_PREFIX . trim( $pair[0] ) . '|' . trim( $pair[1] );
+				// An already-normalized fingerprint uses a street identity key,
+				// which no longer carries a street type. It can match only if
+				// some street reduces to exactly that key.
+				$key = trim( $pair[1] );
+				if ( str_contains( $key, ' ' ) && Venue_Taxonomy::street_identity_key( $key . ' st' ) === $key ) {
+					$fingerprint = self::fingerprint( $pair[0], $key . ' st' );
+				}
+			}
+			if ( '' === $fingerprint ) {
+				return new \WP_Error(
+					'venue_alias_unmatchable',
+					'This fingerprint alias can never match. Use "fingerprint:<name>|<house number and street>", or "fingerprint:<street and house number>|<city, country>" for a source that sends a non-US street address as the venue name.',
+					array( 'status' => 400 )
+				);
 			}
 			return $fingerprint;
 		}
@@ -225,12 +242,16 @@ class VenueSourceAliases {
 	}
 
 	/**
-	 * Rewrite an import handler's standardized event to the aliased venue.
+	 * Rewrite an import handler's standardized event to its canonical venue.
 	 *
 	 * Runs before handlers build event identity, the AI packet, and engine
 	 * data, so the source's wrong venue name and address never reach the
 	 * model or the stored event. Canonical fields that are empty stay empty:
 	 * the source value for an aliased venue is known to be unreliable.
+	 *
+	 * Without an alias, a venue name that is really the street address of one
+	 * known venue is rewritten too. That source data is correct, so it still
+	 * fills fields the canonical venue leaves empty.
 	 *
 	 * @param array $event Standardized event using `venue` / `venue*` keys.
 	 * @return array Event, rewritten when an alias resolves.
@@ -240,9 +261,14 @@ class VenueSourceAliases {
 		$venue_data = array(
 			'source_identity' => (string) ( $event[ self::EVENT_FIELD ] ?? '' ),
 			'address'         => (string) ( $event['venueAddress'] ?? '' ),
+			'city'            => (string) ( $event['venueCity'] ?? '' ),
+			'state'           => (string) ( $event['venueState'] ?? '' ),
+			'country'         => (string) ( $event['venueCountry'] ?? '' ),
 		);
 
-		$term = self::resolve( $venue_name, $venue_data );
+		$term     = self::resolve( $venue_name, $venue_data );
+		$is_alias = null !== $term;
+		$term     = $term ?? VenueStreetName::find_venue( $venue_name, $venue_data );
 		if ( ! $term ) {
 			return $event;
 		}
@@ -251,13 +277,16 @@ class VenueSourceAliases {
 
 		$event['venue'] = $term->name;
 		foreach ( self::EVENT_FIELD_MAP as $event_key => $data_key ) {
-			$event[ $event_key ] = (string) ( $canonical[ $data_key ] ?? '' );
+			$value = (string) ( $canonical[ $data_key ] ?? '' );
+			if ( $is_alias || '' !== $value ) {
+				$event[ $event_key ] = $value;
+			}
 		}
 
 		do_action(
 			'datamachine_log',
 			'debug',
-			'Source venue canonicalized through venue source alias',
+			$is_alias ? 'Source venue canonicalized through venue source alias' : 'Source venue canonicalized through its street address',
 			array(
 				'source_venue' => $venue_name,
 				'term_id'      => (int) $term->term_id,
@@ -338,13 +367,16 @@ class VenueSourceAliases {
 			return new \WP_Error( 'venue_not_found', 'Venue not found.', array( 'status' => 404 ) );
 		}
 
-		$alias = self::normalize( $alias );
-		if ( is_wp_error( $alias ) ) {
-			return $alias;
-		}
-
+		// A stored alias that is no longer valid must stay removable.
+		$alias = trim( $alias );
 		if ( ! in_array( $alias, self::get( $term_id ), true ) ) {
-			return false;
+			$alias = self::normalize( $alias );
+			if ( is_wp_error( $alias ) ) {
+				return $alias;
+			}
+			if ( ! in_array( $alias, self::get( $term_id ), true ) ) {
+				return false;
+			}
 		}
 
 		return delete_term_meta( $term_id, self::META_KEY, $alias );
