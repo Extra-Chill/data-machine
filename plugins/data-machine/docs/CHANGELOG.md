@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.268.0] - 2026-12-26
+
+### Added
+- write short conversation titles in the background
+
 ## [0.267.4] - 2026-12-26
 
 ### Fixed
