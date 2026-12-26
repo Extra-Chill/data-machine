@@ -131,6 +131,7 @@ System tasks are background operations that run outside the normal pipeline exec
 |-----------|-------|-------------|
 | `image_generation` | `ImageGenerationTask` | AI-powered image generation |
 | `alt_text_generation` | `AltTextTask` | AI-generated alt text for images |
+| `conversation_title_generation` | `ConversationTitleTask` | AI-written titles for chat conversations |
 | `internal_linking` | `InternalLinkingTask` | Automated internal link injection |
 | `daily_memory_generation` | `DailyMemoryTask` | Daily memory synthesis and MEMORY.md cleanup |
 | `meta_description_generation` | `MetaDescriptionTask` | AI-generated meta descriptions |

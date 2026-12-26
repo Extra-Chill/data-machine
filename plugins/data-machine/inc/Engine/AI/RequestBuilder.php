@@ -37,7 +37,8 @@ class RequestBuilder {
 	 * @param string $model       Model identifier
 	 * @param array  $tools       Raw tools array from filters
 	 * @param array  $modes       Execution modes.
-	 * @param array  $payload     Step payload (session_id, job_id, flow_step_id, data, etc)
+	 * @param array  $payload     Step payload (session_id, job_id, flow_step_id, data, etc). Set private_prompt
+	 *                            to keep provider error text out of the dispatch log.
 	 * @param array|null $request_metadata Optional output parameter for request metadata.
 	 * @return \WordPress\AiClient\Results\DTO\GenerativeAiResult|\WP_Error AI response from wp-ai-client.
 	 */
@@ -268,7 +269,8 @@ class RequestBuilder {
 				array(
 					'success'       => ! is_wp_error( $result ),
 					'error_code'    => is_wp_error( $result ) ? $result->get_error_code() : null,
-					'error_message' => is_wp_error( $result ) ? $result->get_error_message() : null,
+					// Providers can quote the prompt in an error; callers with private prompts log the code only.
+					'error_message' => is_wp_error( $result ) && empty( $payload['private_prompt'] ) ? $result->get_error_message() : null,
 				)
 			),
 			fn( $v ) => null !== $v
