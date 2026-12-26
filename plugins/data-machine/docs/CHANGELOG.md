@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.267.4] - 2026-12-26
+
+### Fixed
+- update Agents API to 0.65.0 and recover dead queue claims
+
 ## [0.267.3] - 2026-12-25
 
 ### Fixed
