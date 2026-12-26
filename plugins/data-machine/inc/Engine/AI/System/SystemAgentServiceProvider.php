@@ -19,6 +19,7 @@ use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Engine\AI\System\Tasks\AgentCallTask;
 use DataMachine\Engine\AI\System\Tasks\AltTextTask;
+use DataMachine\Engine\AI\System\Tasks\ConversationTitleTask;
 use DataMachine\Engine\AI\System\Tasks\Corpus\CorpusEmbedChunksTask;
 use DataMachine\Engine\AI\System\Tasks\Corpus\CorpusIndexTask;
 use DataMachine\Engine\AI\System\Tasks\Corpus\CorpusRefreshTask;
@@ -68,6 +69,7 @@ class SystemAgentServiceProvider {
 		$this->registerActionSchedulerHooks();
 		RetentionActionSchedulerTask::registerNativeRetention();
 		WakeBriefingTask::registerStalenessGuard();
+		ConversationTitleListener::register();
 	}
 
 	/**
@@ -101,6 +103,7 @@ class SystemAgentServiceProvider {
 		$tasks['source_inventory']                       = SourceInventoryTask::class;
 		$tasks['image_generation']                       = ImageGenerationTask::class;
 		$tasks['alt_text_generation']                    = AltTextTask::class;
+		$tasks['conversation_title_generation']          = ConversationTitleTask::class;
 		$tasks['internal_linking']                       = InternalLinkingTask::class;
 		$tasks['daily_memory_generation']                = DailyMemoryTask::class;
 		$tasks['wake_briefing']                          = WakeBriefingTask::class;

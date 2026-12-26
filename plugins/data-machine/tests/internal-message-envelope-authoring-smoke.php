@@ -16,6 +16,7 @@ $production_files = array(
 	'inc/Engine/AI/RequestInspector.php',
 	'inc/Engine/AI/Directives/DirectiveRenderer.php',
 	'inc/Engine/AI/System/Tasks/AltTextTask.php',
+	'inc/Engine/AI/System/Tasks/ConversationTitleTask.php',
 	'inc/Engine/AI/System/Tasks/MetaDescriptionTask.php',
 	'inc/Engine/AI/System/Tasks/DailyMemoryTask.php',
 	'inc/Engine/AI/System/Tasks/InternalLinkingTask.php',
