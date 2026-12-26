@@ -294,7 +294,8 @@ class VenueMergeHelper {
 		}
 
 		if ( $record_aliases ) {
-			$aliases     = VenueSourceAliases::get( $loser_id );
+			// An alias saved before validation may never match; drop it.
+			$aliases     = array_filter( VenueSourceAliases::get( $loser_id ), static fn( string $alias ): bool => ! is_wp_error( VenueSourceAliases::normalize( $alias ) ) );
 			$fingerprint = VenueSourceAliases::fingerprint( $loser->name, (string) get_term_meta( $loser_id, '_venue_address', true ) );
 			if ( '' !== $fingerprint ) {
 				$aliases[] = $fingerprint;

@@ -455,7 +455,7 @@ class VenueAbilities {
 			'data-machine-events/update-venue-source-aliases',
 			array(
 				'label'               => __( 'Update Venue Source Aliases', 'data-machine-events' ),
-				'description'         => __( 'Add or remove source aliases that pin a source\'s venue to this canonical venue. Imports resolve aliases before address and name matching and never merge the aliased source\'s venue data. Aliases look like "ticketmaster:<venue id>" or "fingerprint:<source venue name>|<source street address>".', 'data-machine-events' ),
+				'description'         => __( 'Add or remove source aliases that pin a source\'s venue to this canonical venue. Imports resolve aliases before address and name matching and never merge the aliased source\'s venue data. Aliases look like "ticketmaster:<venue id>" or "fingerprint:<source venue name>|<source street address>". When a source sends only a non-US street address, use "fingerprint:<street and house number>|<city, country>", e.g. "fingerprint:Lepeniotou 20|Athina 105 54, Greece". An alias that can never match is rejected.', 'data-machine-events' ),
 				'category'            => 'datamachine-events-venues',
 				'input_schema'        => array(
 					'type'       => 'object',
@@ -839,7 +839,7 @@ class VenueAbilities {
 		}
 		foreach ( $to_remove as $alias ) {
 			$normalized = VenueSourceAliases::normalize( $alias );
-			if ( is_wp_error( $normalized ) ) {
+			if ( is_wp_error( $normalized ) && ! in_array( trim( $alias ), VenueSourceAliases::get( $term_id ), true ) ) {
 				return $normalized;
 			}
 		}
@@ -855,7 +855,8 @@ class VenueAbilities {
 
 		$removed = array();
 		foreach ( $to_remove as $alias ) {
-			$normalized = VenueSourceAliases::normalize( $alias );
+			$stored     = in_array( trim( $alias ), VenueSourceAliases::get( $term_id ), true );
+			$normalized = $stored ? trim( $alias ) : VenueSourceAliases::normalize( $alias );
 			if ( is_wp_error( $normalized ) ) {
 				return $normalized;
 			}
