@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.117.4] - 2026-12-27
+
+### Fixed
+- match venues by non-US street address
+
 ## [0.117.3] - 2026-12-25
 
 ### Fixed
