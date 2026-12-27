@@ -32,6 +32,7 @@
 namespace DataMachine\Engine\Scheduling;
 
 use AgentsAPI\AI\Routines\WP_Agent_Routine;
+use AgentsAPI\AI\Routines\WP_Agent_Routine_Cron;
 use AgentsAPI\AI\Routines\WP_Agent_Routine_Registry;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
 use DataMachine\Core\Database\Flows\Flows;
@@ -711,23 +712,25 @@ final class FlowRoutines {
 	}
 
 	/**
-	 * Validate a cron expression with Action Scheduler's bundled CronExpression.
+	 * Next run of a cron expression, on the site's clock as its routine runs.
+	 *
+	 * @param string $expression Cron expression.
+	 * @param int    $after      Unix timestamp.
+	 * @return int|null Unix timestamp, or null when the expression can't be read or never matches.
+	 */
+	public static function next_cron_run( string $expression, int $after ): ?int {
+		return WP_Agent_Routine_Cron::is_valid( $expression )
+			? WP_Agent_Routine_Cron::next( $expression, wp_timezone_string(), $after )
+			: null;
+	}
+
+	/**
+	 * Whether a cron expression can be read and has a next run.
 	 *
 	 * @param string $expression Cron expression.
 	 */
 	public static function is_valid_cron_expression( string $expression ): bool {
-		if ( ! class_exists( 'CronExpression' ) ) {
-			return false;
-		}
-
-		try {
-			$cron = \CronExpression::factory( $expression );
-			$cron->getNextRunDate();
-			return true;
-		} catch ( \Exception $error ) {
-			unset( $error );
-			return false;
-		}
+		return null !== self::next_cron_run( $expression, time() );
 	}
 
 	/**
@@ -749,18 +752,8 @@ final class FlowRoutines {
 			return $shortcuts[ $expression ];
 		}
 
-		if ( ! class_exists( 'CronExpression' ) ) {
-			return $expression;
-		}
-
-		try {
-			$cron     = \CronExpression::factory( $expression );
-			$next_run = $cron->getNextRunDate();
-			return sprintf( 'Next: %s', $next_run->format( 'Y-m-d H:i:s' ) );
-		} catch ( \Exception $error ) {
-			unset( $error );
-			return $expression;
-		}
+		$next_run = self::next_cron_run( $expression, time() );
+		return null === $next_run ? $expression : sprintf( 'Next: %s', wp_date( 'Y-m-d H:i:s T', $next_run ) );
 	}
 
 	/**

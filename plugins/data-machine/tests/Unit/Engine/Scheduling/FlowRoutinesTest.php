@@ -88,6 +88,16 @@ class FlowRoutinesTest extends WP_UnitTestCase {
 		$this->assertSame( 'manual', (string) ( $stored['interval'] ?? '' ) );
 	}
 
+	public function test_cron_flow_runs_and_reports_its_next_run_on_the_sites_clock(): void {
+		update_option( 'timezone_string', 'America/New_York' );
+		$flow_id = $this->create_flow( 'Morning flow' );
+		$this->assertTrue( FlowRoutines::sync( $flow_id, array( 'interval' => 'cron', 'cron_expression' => '0 9 * * *' ) ) );
+
+		$next = (int) $this->next_wake( FlowRoutines::routine_id( $flow_id ) );
+		$this->assertSame( '09:00', wp_date( 'H:i', $next ) );
+		$this->assertSame( 'Next: ' . wp_date( 'Y-m-d H:i:s T', $next ), FlowRoutines::describe_cron_expression( '0 9 * * *' ) );
+	}
+
 	public function test_permission_filter_allows_owned_flow_routines_and_denies_others(): void {
 		$flow_id = $this->create_flow( 'Permission flow' );
 		$this->assertTrue( FlowRoutines::sync( $flow_id, array( 'interval' => 'hourly' ) ) );
