@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.273.1] - 2026-12-27
+
+### Fixed
+- stop a deleted agent's scheduled flows
+
 ## [0.273.0] - 2026-12-27
 
 ### Added
