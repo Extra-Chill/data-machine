@@ -1453,6 +1453,7 @@ class ExecuteStepAbility {
 	 * AI output headed into a handler-requiring step is a single logical
 	 * conversation result. Keep matching handler completions together so
 	 * PublishStep/UpsertStep can enforce their own multi-handler contracts.
+	 * An agent gets one message with every packet, instead of one for each.
 	 *
 	 * @param array $current_step_config Current flow step config.
 	 * @param array $next_step_config    Next flow step config.
@@ -1477,6 +1478,14 @@ class ExecuteStepAbility {
 			return array(
 				'mode'    => 'inline',
 				'packets' => $handler_packets,
+			);
+		}
+
+		// One message carries everything the earlier steps found.
+		if ( 'agent_message' === $next_step_type ) {
+			return array(
+				'mode'    => 'inline',
+				'packets' => $dataPackets,
 			);
 		}
 
