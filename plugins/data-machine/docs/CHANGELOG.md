@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.269.2] - 2026-12-27
+
+### Fixed
+- protect webhook credentials in flows and jobs
+
 ## [0.269.1] - 2026-12-27
 
 ### Fixed
