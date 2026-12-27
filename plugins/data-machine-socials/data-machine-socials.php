@@ -106,7 +106,8 @@ function datamachine_socials_bootstrap() {
 	// Meta webhook auth preset for flow triggers (Instagram messaging, etc.).
 	\DataMachineSocials\Webhooks\MetaWebhookAuthPreset::register();
 
-	// Comment-keyword DMs: dedupe table + optional polling fallback.
+	// Keyword DMs: minimize webhook job data, dedupe sends and optionally poll comments.
+	add_filter( 'datamachine_engine_snapshot', array( \DataMachineSocials\KeywordDm\InstagramWebhookSnapshot::class, 'reduce' ) );
 	\DataMachineSocials\KeywordDm\KeywordDmStore::register();
 	\DataMachineSocials\KeywordDm\KeywordDmPollScheduler::register();
 

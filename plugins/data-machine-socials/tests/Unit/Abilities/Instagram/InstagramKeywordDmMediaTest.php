@@ -669,19 +669,44 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 		$this->assertSame( 'Guide: https://example.com/source', $this->sends()[0]['body']['message']['text'] );
 	}
 
-	public function test_publish_rejects_keyword_dm_for_stories(): void {
+	public function test_publish_persists_story_keyword_dm_rules(): void {
+		$this->mockPublishGraph();
 		$result = InstagramPublishAbility::execute_publish(
 			array(
 				'content'         => 'Story',
 				'media_kind'      => 'story',
 				'story_image_url' => 'https://example.com/s.jpg',
 				'source_url'      => 'https://example.com/source',
-				'keyword_dm'      => array( 'enabled' => true ),
+				'keyword_dm'      => array( 'rules' => array( array( 'id' => 'story-link', 'keywords' => 'LINK' ) ) ),
 			)
 		);
 
+		$this->assertTrue( $result['success'] );
+		$this->assertTrue( $result['keyword_dm']['enabled'] );
+		$config = MediaKeywordDmConfig::get( self::MEDIA_ID );
+		$this->assertTrue( $config['is_story'] );
+		$this->assertSame( 'https://example.com/source', $config['rules'][0]['destination_url'] );
+	}
+
+	public function test_enable_live_story_by_id_or_url(): void {
+		$url = 'https://www.instagram.com/stories/example_account/123/';
+		$this->routes['/own_ig_id/stories?'] = array( 'data' => array( array( 'id' => '456', 'permalink' => $url ) ) );
+		$ability = new InstagramKeywordDmMediaAbility();
+		$options = array( 'destination_url' => 'https://example.com/source' );
+
+		$result = $ability->enable( array( 'media_id' => '456', 'is_story' => true ) + $options );
+		$this->assertTrue( $result['data']['config']['is_story'] );
+		$this->assertSame( $url, $result['data']['config']['permalink'] );
+		MediaKeywordDmConfig::delete( '456' );
+		$result = $ability->enable( array( 'permalink' => $url . '?igsh=share' ) + $options );
+		$this->assertSame( '456', $result['data']['media_id'] );
+		$this->assertTrue( $result['data']['config']['is_story'] );
+
+		$this->routes['/own_ig_id/stories?'] = array( 'data' => array() );
+		$result = $ability->enable( array( 'permalink' => $url ) + $options );
 		$this->assertWPError( $result );
-		$this->assertSame( 'unsupported_keyword_dm', $result->get_error_code() );
+		$this->assertSame( 'story_not_found', $result->get_error_code() );
+		$this->assertFalse( $ability->disable( array( 'permalink' => $url ) )['data']['config']['enabled'] );
 	}
 
 	public function test_handler_keyword_dm_options_are_opt_in(): void {

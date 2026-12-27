@@ -2,7 +2,7 @@
 
 Data Machine Socials registers a `meta` preset on core's `datamachine_webhook_auth_presets` filter. With it, Meta can deliver Instagram messaging webhooks straight to a standard flow trigger (`/wp-json/datamachine/v1/trigger/<flow_id>`). No custom receiver is needed.
 
-The receiver path is read-only. Nothing in this setup sends, replies to, marks read, or changes Instagram messages or conversations.
+The receiver and the flyer-import setup below are read-only. Adding the optional keyword-DM task lets a shared flow respond to opted-in comments and story replies.
 
 ## Preset
 
@@ -44,7 +44,9 @@ Run `wp datamachine flows webhook presets` to confirm that the preset is registe
 
 Meta allows **one callback URL per app and object**. Instagram `messages` and `comments` share the `instagram` object. Do not register a second flow URL for the same app: Meta would move delivery away from the existing flow.
 
-To receive both fields, use one agent-owned flow. Put a `system_task` step with `task_type` set to `instagram_keyword_dm` **before** the `webhook_payload` fetch and `event_flyer` steps. In the system task settings set `params` to `{"forward_to_messaging":true}`. The task handles comment changes first and finishes the run unless the same payload contains a messaging attachment URL. The messaging fetch uses the mapping below and ignores comment changes. A mixed delivery can therefore process both kinds of event. The messaging steps do not reply to DMs; only matching comments can trigger a keyword DM.
+To receive both fields, use one agent-owned flow. Put a `system_task` step with `task_type` set to `instagram_keyword_dm` **before** the `webhook_payload` fetch and `event_flyer` steps. In the system task settings set `params` to `{"forward_to_messaging":true}`. The task handles comment changes and text replies to opted-in stories, then finishes the run unless the same payload contains a messaging attachment URL. The downstream fetch uses the mapping below and ignores comment changes. A mixed delivery can send keyword DMs and import flyers independently. See [story reply setup](instagram-keyword-dm.md#story-replies).
+
+On flows with this task, Socials uses `datamachine_engine_snapshot` to reduce `webhook_trigger.payload` **after** signature verification and **before** core saves the job. Comment changes are unchanged. For enabled stories, only reply text, story ID, sender ID and message ID are kept. With `forward_to_messaging`, the documented first-attachment URL, title, type, sender ID and message ID are kept for flyer imports. Ordinary DM text, echoes and unused messaging fields are dropped; other flows are unaffected. Shared flows using a custom mapping should use these retained fields.
 
 Enable the Meta trigger on the shared flow, then run `wp datamachine-socials instagram webhook subscribe --flow=<flow_id> --fields=comments,messages`. The command preserves existing app fields and refuses to change the callback URL by default. If migrating from a different URL, add `--replace-callback` **after** the shared flow is ready: it moves all current Instagram fields to that flow.
 

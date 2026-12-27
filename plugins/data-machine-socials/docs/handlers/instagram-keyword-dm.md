@@ -1,10 +1,10 @@
-# Instagram comment-keyword DMs
+# Instagram keyword DMs
 
 When someone comments a configured keyword on an Instagram post that has keyword DMs turned on, the account sends that person a DM with the post's destination link. Meta calls this DM a *private reply*. This is a native replacement for "comment a word to get the link" tools.
 
 The DM is always a fixed template that the team writes. Nothing in this path generates text with AI.
 
-**Keyword DMs are opt-in per post.** Nothing is sent for a media item until it is explicitly enabled, either when it is published (`keyword_dm` publish option) or afterwards (`keyword-dm enable`). There is no account-wide "all posts" switch.
+**Keyword DMs are opt-in per post or story.** Nothing is sent for a media item until it is explicitly enabled, either when it is published (`keyword_dm` publish option) or afterwards (`keyword-dm enable`). There is no account-wide "all posts" switch.
 
 **The plugin has no built-in keyword or template.** Keywords and the DM template are always operator-configured, either on the media/post itself or as site defaults. The site defaults start empty. Enabling a post without keywords or a template fails with `keyword_dm_not_configured` (the error names what is missing) unless the matching site default has been set. If a media/post ends up with no keywords or no template at processing time (for example, the site defaults it relied on were cleared), nothing is sent and the comment is logged as skipped with reason `not_configured`.
 
@@ -44,7 +44,7 @@ wp datamachine-socials instagram keyword-dm settings --set='{"keywords":["GUIDE"
 - `template` is required unless a site default template is set. If either is missing, the call fails with `keyword_dm_not_configured` before anything is published.
 - `destination_url` falls back to the permalink of `post_id` (the WordPress post the media comes from), then to `source_url`. If none of these gives a valid URL, the call fails with `invalid_keyword_dm` before anything is published.
 - `title`, `public_reply` and `public_reply_text` are optional.
-- Stories have no comments, so `keyword_dm` on a story is rejected with `unsupported_keyword_dm`.
+- With `media_kind: "story"`, `keyword_dm` listens for direct replies to that story instead of comments. Public reply settings are ignored.
 
 After a successful publish, the config is saved under the returned `media_id` and the result includes `keyword_dm: { enabled, config }`. A failure to save the config does not undo the publish. It shows up in `keyword_dm.error` and in the log.
 
@@ -137,6 +137,30 @@ Every outcome is logged through `datamachine_log`. The process ability returns `
 | `duplicate` | This comment already received a reply (or has a send in progress), or there are no unclaimed matching rules for the commenter on this media item. |
 | `message_too_long` | No unclaimed matching rule message fits in the 1,000-byte limit. |
 
+## Story replies
+
+To offer a link, put a prompt such as “Reply LINK” in the story itself. Configure the destination you want to send (for example, an article or tickets URL); the short-lived Meta CDN URL in the webhook is not a destination.
+
+```bash
+# Publish an image story and opt in at publish time.
+wp datamachine-socials instagram publish-story --image=https://example.com/story.jpg --keyword-dm=LINK --keyword-dm-url=https://example.com/guide --keyword-dm-template='Here you go: {url}'
+
+# List live stories (datamachine/instagram-read, action: stories).
+wp datamachine-socials instagram stories
+
+# Enable an existing story by Graph media ID or story URL.
+wp datamachine-socials instagram keyword-dm enable --story --media-id=<id> --url=https://example.com/guide --keyword=LINK --template='Here you go: {url}'
+wp datamachine-socials instagram keyword-dm enable --permalink=https://www.instagram.com/stories/extrachill/<id>/ --url=https://example.com/guide --keyword=LINK --template='Here you go: {url}'
+```
+
+For the enable ability, pass `is_story: true` with a story `media_id`, or pass a story URL as `permalink`. The target must be present in the connected account's paginated `/stories` list. The saved config is marked `is_story` and keyed by the Graph media ID. Story replies require that explicit config; share-tracker overrides do not opt in stories. Polling never fetches comments for a marked story.
+
+Use the [shared Meta callback](instagram-messaging-webhook.md#sharing-the-callback-with-keyword-dms) with `comments,messages`. Only inbound text replies carrying `message.reply_to.story.id` are eligible; ordinary DMs, inline replies and echoes do not trigger a send. Story replies use `datamachine/instagram-message-send` inside Meta's 24-hour messaging window, not the 7-day comment private-reply window.
+
+As with comments, a person can receive each rule's link once per media item. If several unsent rules match, they are combined in order into one DM, at most 1,000 UTF-8 bytes. Rules that do not fit are left available for a later reply; links are never truncated. Failed sends release claims. Redelivery of an answered message is deduped using a fixed-length key derived from its message ID, without migrating existing comment dedupe rows.
+
+Verify in live testing that `reply_to.story.id` equals the media ID from both publishing and the `/stories` list. Test from an Instagram account without a Meta app role.
+
 ## Link resolution (media ID → config)
 
 Each comment's media ID is resolved in this order. The first match decides:
@@ -149,7 +173,7 @@ A media item that matches none of these, or that matches without being enabled, 
 
 ### Where media configs are stored
 
-Media configs are saved in one non-autoloaded option, `datamachine_socials_keyword_dm_media`, as a map of `media_id` to config. Each config has media-level fields (`enabled`, `post_id`, `permalink`, `source`, `created_at`, `updated_at`) and either an ordered `rules` list or the legacy flat rule fields (`destination_url`, `keywords`, `template`, `public_reply`, `public_reply_text`, `title`).
+Media configs are saved in one non-autoloaded option, `datamachine_socials_keyword_dm_media`, as a map of `media_id` to config. Each config has media-level fields (`enabled`, `is_story`, `post_id`, `permalink`, `source`, `created_at`, `updated_at`) and either an ordered `rules` list or the legacy flat rule fields (`destination_url`, `keywords`, `template`, `public_reply`, `public_reply_text`, `title`).
 
 An option fits here because configs are only created deliberately, by an operator or a publish call. That keeps the set small (dozens to a few hundred entries). Reading it on every comment is a single cached `get_option()`, and there's no table schema to install or migrate. The dedupe/send log grows with comment traffic, so it keeps its own table (below).
 

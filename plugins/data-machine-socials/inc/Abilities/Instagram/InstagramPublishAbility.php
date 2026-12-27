@@ -183,7 +183,7 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 							),
 							'keyword_dm'         => array(
 								'type'        => 'object',
-								'description' => 'Opt this media into comment-keyword DMs with flat settings or an ordered rules list. Destinations fall back to the post permalink, then source_url. Not supported for stories.',
+								'description' => 'Opt this media into keyword DMs for comments or story replies, with flat settings or an ordered rules list. Destinations fall back to the post permalink, then source_url.',
 								'properties'  => array(
 									'rules'   => MediaKeywordDmConfig::rules_schema(),
 									'enabled' => array(
@@ -404,9 +404,6 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 		if ( array_key_exists( 'enabled', $options ) && ! filter_var( $options['enabled'], FILTER_VALIDATE_BOOLEAN ) ) {
 			return null;
 		}
-		if ( 'story' === $media_kind ) {
-			return new \WP_Error( 'unsupported_keyword_dm', 'Instagram Stories do not have comments; keyword_dm is not supported for stories', array( 'status' => 400 ) );
-		}
 
 		$post_id = absint( $input['post_id'] ?? ( $options['post_id'] ?? 0 ) );
 		if ( $post_id && ! get_post( $post_id ) ) {
@@ -414,9 +411,10 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 		}
 
 		$patch = array(
-			'enabled' => true,
-			'source'  => 'publish',
-			'post_id' => $post_id ? $post_id : null,
+			'enabled'  => true,
+			'source'   => 'publish',
+			'is_story' => 'story' === $media_kind,
+			'post_id'  => $post_id ? $post_id : null,
 		) + array_intersect_key( $options, array_flip( array_merge( array( 'rules' ), MediaKeywordDmConfig::RULE_FIELDS ) ) );
 
 		return MediaKeywordDmConfig::prepare( $patch, array(), (string) ( $input['source_url'] ?? '' ) );

@@ -3,11 +3,10 @@
  * Instagram keyword-DM system task (webhook trigger path).
  *
  * Wire a flow with a `system_task` step using this task, then enable the
- * flow's webhook trigger with `--preset=meta`. Meta POSTs `comments` webhook
- * events to `/datamachine/v1/trigger/{flow_id}`; core verifies the
- * `X-Hub-Signature-256` HMAC and stores the body as the job's
- * `webhook_trigger.payload`. This task extracts every comment change and
- * runs it through datamachine/instagram-keyword-dm-process.
+ * flow's webhook trigger with `--preset=meta`. Meta POSTs `comments`
+ * and `messages` events to `/datamachine/v1/trigger/{flow_id}`. Core
+ * verifies the signature before the engine snapshot is built. This task
+ * reads comment changes and story replies from `webhook_trigger.payload`.
  *
  * @package DataMachineSocials\Tasks
  */
@@ -19,9 +18,13 @@ use DataMachine\Core\Steps\Fetch\Handlers\WebhookPayload\WebhookPayload;
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
 use DataMachineSocials\Abilities\Instagram\InstagramKeywordDmAbility;
 use DataMachineSocials\KeywordDm\MetaCommentsWebhookPayload;
+use DataMachineSocials\KeywordDm\MetaStoryRepliesWebhookPayload;
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * @phpstan-type PayloadSummary array{comments: int, story_replies: int, sent: int, skipped: int, errors: string[], results: array}
+ */
 class InstagramKeywordDmTask extends SystemTask {
 
 	public const TASK_TYPE = 'instagram_keyword_dm';
@@ -36,14 +39,15 @@ class InstagramKeywordDmTask extends SystemTask {
 		$payload = self::payloadFromParams( $params );
 		$results = self::processPayload( $payload );
 
-		if ( ! empty( $results['errors'] ) && 0 === $results['sent'] && 0 === $results['skipped'] ) {
+		$forward = ! empty( $params['forward_to_messaging'] ) && self::hasMessagingAttachment( $payload );
+		if ( ! $forward && ! empty( $results['errors'] ) && 0 === $results['sent'] && 0 === $results['skipped'] ) {
 			$this->failJob( $jobId, 'Instagram keyword DM failed: ' . implode( '; ', $results['errors'] ) );
 			return;
 		}
 
 		// In a shared flow, only deliveries with an attachment should reach
 		// the downstream messaging fetch and flyer import steps.
-		if ( ! empty( $params['forward_to_messaging'] ) && ! self::hasMessagingAttachment( $payload ) ) {
+		if ( ! empty( $params['forward_to_messaging'] ) && ! $forward ) {
 			$results['job_status'] = JobStatus::COMPLETED;
 		}
 
@@ -86,19 +90,20 @@ class InstagramKeywordDmTask extends SystemTask {
 	}
 
 	/**
-	 * Run every comment in a Meta webhook payload through the process ability.
+	 * Run comments and story replies through the shared keyword DM processor.
 	 *
 	 * @param array $payload Meta webhook body.
-	 * @return array{comments: int, sent: int, skipped: int, errors: string[], results: array}
+	 * @return PayloadSummary
 	 */
 	public static function processPayload( array $payload ): array {
 		$ability = new InstagramKeywordDmAbility();
 		$summary = array(
-			'comments' => 0,
-			'sent'     => 0,
-			'skipped'  => 0,
-			'errors'   => array(),
-			'results'  => array(),
+			'comments'      => 0,
+			'story_replies' => 0,
+			'sent'          => 0,
+			'skipped'       => 0,
+			'errors'        => array(),
+			'results'       => array(),
 		);
 
 		foreach ( MetaCommentsWebhookPayload::extract( $payload ) as $comment ) {
@@ -108,15 +113,31 @@ class InstagramKeywordDmTask extends SystemTask {
 				$summary['errors'][] = $comment['comment_id'] . ': ' . $result->get_error_message();
 				continue;
 			}
-			if ( 'sent' === ( $result['data']['status'] ?? '' ) ) {
-				++$summary['sent'];
-			} else {
-				++$summary['skipped'];
+			self::recordResult( $summary, $result['data'] );
+		}
+
+		foreach ( MetaStoryRepliesWebhookPayload::extract( $payload ) as $reply ) {
+			++$summary['story_replies'];
+			$result = $ability->processStoryReply( $reply );
+			if ( is_wp_error( $result ) ) {
+				$summary['errors'][] = 'Story keyword DM could not be sent (' . $result->get_error_code() . ').';
+				continue;
 			}
-			$summary['results'][] = $result['data'];
+			self::recordResult( $summary, $result['data'] );
 		}
 
 		return $summary;
+	}
+
+	/**
+	 * @param PayloadSummary $summary Running webhook summary.
+	 * @param array          $data    Result of processing one event.
+	 * @param-out PayloadSummary $summary
+	 */
+	private static function recordResult( array &$summary, array $data ): void {
+		$status = 'sent' === ( $data['status'] ?? '' ) ? 'sent' : 'skipped';
+		++$summary[ $status ];
+		$summary['results'][] = $data;
 	}
 
 	/** Engine data (including the webhook payload) is needed from the parent job. */
@@ -135,11 +156,11 @@ class InstagramKeywordDmTask extends SystemTask {
 	 */
 	public static function getTaskMeta(): array {
 		return array(
-			'label'           => __( 'Instagram Comment Keyword DM', 'data-machine-socials' ),
-			'description'     => __( 'Sends a private reply with the post link when a Meta comments webhook carries a configured keyword.', 'data-machine-socials' ),
+			'label'           => __( 'Instagram Keyword DM', 'data-machine-socials' ),
+			'description'     => __( 'Sends a link when an Instagram comment or story reply contains a configured keyword.', 'data-machine-socials' ),
 			'setting_key'     => null,
 			'default_enabled' => true,
-			'trigger'         => 'Meta comments webhook',
+			'trigger'         => 'Meta Instagram webhook',
 			'trigger_type'    => 'event',
 			'supports_run'    => false,
 		);
