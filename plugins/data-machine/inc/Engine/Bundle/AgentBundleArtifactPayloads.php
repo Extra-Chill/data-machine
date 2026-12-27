@@ -61,7 +61,7 @@ final class AgentBundleArtifactPayloads {
 				'flow_name'         => (string) ( $flow['name'] ?? '' ),
 				'flow_config'       => is_array( $flow['steps'] ?? null ) ? $flow['steps'] : array(),
 				'scheduling_config' => array(
-					'enabled'   => 'manual' !== (string) ( $flow['schedule'] ?? 'manual' ),
+					'enabled'   => 'manual' !== (string) ( $flow['schedule'] ?? 'manual' ) && false !== ( $flow['enabled'] ?? true ),
 					'interval'  => (string) ( $flow['schedule'] ?? 'manual' ),
 					'max_items' => is_array( $flow['max_items'] ?? null ) ? $flow['max_items'] : array(),
 				),

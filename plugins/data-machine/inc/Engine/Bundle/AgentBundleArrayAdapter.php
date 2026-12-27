@@ -136,7 +136,7 @@ final class AgentBundleArrayAdapter {
 				'flow_name'            => $flow['name'],
 				'flow_config'          => $flow_config,
 				'scheduling_config'    => array(
-					'enabled'   => 'manual' !== $flow['schedule'],
+					'enabled'   => 'manual' !== $flow['schedule'] && false !== ( $flow['enabled'] ?? true ),
 					'interval'  => $flow['schedule'],
 					'max_items' => $flow['max_items'],
 				),
@@ -388,7 +388,8 @@ final class AgentBundleArrayAdapter {
 				FlowRoutines::portable_schedule( $scheduling ),
 				is_array( $scheduling['max_items'] ?? null ) ? $scheduling['max_items'] : array(),
 				self::flow_steps_from_config( $flow['flow_config'] ?? array(), $pipeline_step_types_by_id ),
-				BundleSchema::normalize_run_artifact_egress_policy( $flow['run_artifacts'] ?? $scheduling['run_artifacts'] ?? array() )
+				BundleSchema::normalize_run_artifact_egress_policy( $flow['run_artifacts'] ?? $scheduling['run_artifacts'] ?? array() ),
+				false !== ( $scheduling['enabled'] ?? true )
 			);
 		}
 		return $files;
