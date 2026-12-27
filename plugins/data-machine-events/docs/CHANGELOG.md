@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.119.1] - 2026-12-27
+
+### Fixed
+- drop the country suffix from venue cities
+
 ## [0.119.0] - 2026-12-27
 
 ### Added
