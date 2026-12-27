@@ -56,6 +56,7 @@ class EventUpdateAbilities {
 	private const STRUCTURAL_FIELDS = array(
 		'event',
 		'venue',
+		'room',
 		'description',
 		'gallery',
 		'title',
@@ -135,6 +136,10 @@ class EventUpdateAbilities {
 							'venue'             => array(
 								'type'        => 'integer',
 								'description' => 'Existing venue term ID to assign',
+							),
+							'room'              => array(
+								'type'        => 'string',
+								'description' => 'Room within the venue; an empty string clears it',
 							),
 							'description'       => array(
 								'type'        => 'string',
@@ -421,7 +426,7 @@ class EventUpdateAbilities {
 			}
 			$input_warnings = array_merge( $batch_warnings, $this->stripUnknownFields( $event_update ) );
 			$result         = $this->updateSingleEvent( $event_update );
-			if ( ! $is_batch && 'invalid_promoters' === ( $result['error_code'] ?? '' ) ) {
+			if ( ! $is_batch && in_array( $result['error_code'] ?? '', array( 'invalid_promoters', 'invalid_event_room' ), true ) ) {
 				return new \WP_Error( $result['error_code'], $result['error'], $result['error_data'] );
 			}
 			if ( ! empty( $input_warnings ) ) {
@@ -545,7 +550,7 @@ class EventUpdateAbilities {
 		}
 
 		// Validate post-level changes before any persistence, including in batch updates.
-		$post_fields = array_intersect( array( 'title', 'featuredImage', 'artists', 'promoters' ), array_keys( $event_update ) );
+		$post_fields = array_intersect( array( 'title', 'featuredImage', 'artists', 'promoters', 'room' ), array_keys( $event_update ) );
 		if ( $post_fields && ! current_user_can( 'edit_post', $post_id ) ) {
 			return $this->updateErrorResult( $post, new \WP_Error( 'event_update_forbidden', 'You cannot edit this event.', array( 'status' => 403 ) ) );
 		}
@@ -554,6 +559,12 @@ class EventUpdateAbilities {
 				return $this->updateErrorResult( $post, new \WP_Error( 'invalid_event_title', 'Title must be a non-empty string.', array( 'status' => 400 ) ) );
 			}
 			$event_update['title'] = sanitize_text_field( $event_update['title'] );
+		}
+		if ( array_key_exists( 'room', $event_update ) ) {
+			if ( ! is_string( $event_update['room'] ) ) {
+				return $this->updateErrorResult( $post, new \WP_Error( 'invalid_event_room', 'Room must be a string.', array( 'status' => 400 ) ) );
+			}
+			$event_update['room'] = sanitize_text_field( $event_update['room'] );
 		}
 		if ( array_key_exists( 'featuredImage', $event_update ) ) {
 			$image_id = filter_var( $event_update['featuredImage'], FILTER_VALIDATE_INT );
@@ -612,6 +623,9 @@ class EventUpdateAbilities {
 		$warnings       = array();
 		if ( isset( $event_update['title'] ) && $event_update['title'] !== $post->post_title ) {
 			$updated_fields[] = 'title';
+		}
+		if ( isset( $event_update['room'] ) && get_post_meta( $post_id, '_event_room', true ) !== $event_update['room'] ) {
+			$updated_fields[] = 'room';
 		}
 		if ( isset( $event_update['featuredImage'] ) && (int) get_post_thumbnail_id( $post_id ) !== $event_update['featuredImage'] ) {
 			$updated_fields[] = 'featuredImage';
@@ -719,7 +733,7 @@ class EventUpdateAbilities {
 				$updated_fields[] = 'venue';
 			}
 
-			if ( ! empty( array_diff( $updated_fields, array( 'venue', 'featuredImage', 'artists', 'promoters' ) ) ) ) {
+			if ( ! empty( array_diff( $updated_fields, array( 'venue', 'featuredImage', 'artists', 'promoters', 'room' ) ) ) ) {
 				$blocks[ $block_index ]['attrs'] = $new_attrs;
 				/** @var array<int, array{blockName: string|null, attrs: array<string,mixed>, innerBlocks: array<int,array>, innerHTML: string, innerContent: array<int,string|null>}> $blocks Same shape parse_blocks() returns; restated because the by-reference inner-block and attrs writes above lose the element shape to static analysis (runtime shape is unchanged). */
 				$new_content         = serialize_blocks( $blocks );
@@ -770,6 +784,11 @@ class EventUpdateAbilities {
 					$lifecycle_result = $this->updateErrorResult( $post, $assigned );
 					return $this->rollbackSourceResult( $post_id, $lifecycle_result );
 				}
+			}
+
+			if ( in_array( 'room', $updated_fields, true ) && ! update_post_meta( $post_id, '_event_room', wp_slash( $event_update['room'] ) ) ) {
+				$lifecycle_result = $this->updateErrorResult( $post, new \WP_Error( 'event_room_update_failed', 'Failed to update the event room.' ) );
+				return $lifecycle_result;
 			}
 
 			// Keep the `event_type` taxonomy — the input of record (#761) — in
