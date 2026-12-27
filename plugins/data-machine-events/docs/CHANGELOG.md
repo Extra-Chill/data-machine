@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.118.0] - 2026-12-27
+
+### Added
+- allow room edits through update-event
+
 ## [0.117.4] - 2026-12-27
 
 ### Fixed
