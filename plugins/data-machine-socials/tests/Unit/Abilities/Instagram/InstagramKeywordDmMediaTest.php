@@ -124,7 +124,7 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 				'media_id'        => self::MEDIA_ID,
 				'destination_url' => 'https://example.com/story',
 				'title'           => 'Great Show',
-				'template'        => 'Read "{title}": {url}',
+				'template'        => "Love you <3 💜\nRead \"{title}\": {url}",
 			)
 		);
 		$this->assertTrue( $enabled['success'] );
@@ -137,18 +137,18 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 		$this->assertSame( 'media_config', $result['data']['source'] );
 		$sends = $this->sends();
 		$this->assertCount( 1, $sends );
-		$this->assertSame( 'Read "Great Show": https://example.com/story', $sends[0]['body']['message']['text'] );
+		$this->assertSame( "Love you <3 💜\nRead \"Great Show\": https://example.com/story", $sends[0]['body']['message']['text'] );
 	}
 
 	public function test_media_config_falls_back_to_site_keywords_and_template(): void {
-		KeywordDmSettings::update_defaults( array( 'keywords' => array( 'INFO' ), 'template' => 'More: {url}' ) );
+		KeywordDmSettings::update_defaults( array( 'keywords' => array( 'INFO' ), 'template' => "More <3 & more:\n{url}\n" ) );
 		MediaKeywordDmConfig::save( self::MEDIA_ID, array( 'enabled' => true, 'destination_url' => 'https://example.com/a' ) );
 
 		$this->assertSame( InstagramKeywordDmAbility::SKIP_NO_KEYWORD, ( new InstagramKeywordDmAbility() )->execute( $this->comment() )['data']['reason'] );
 		$result = ( new InstagramKeywordDmAbility() )->execute( $this->comment( array( 'text' => 'info please' ) ) );
 
 		$this->assertSame( 'sent', $result['data']['status'] );
-		$this->assertSame( 'More: https://example.com/a', $this->sends()[0]['body']['message']['text'] );
+		$this->assertSame( "More <3 & more:\nhttps://example.com/a\n", $this->sends()[0]['body']['message']['text'] );
 	}
 
 	/** (c) Media not enabled sends nothing. */

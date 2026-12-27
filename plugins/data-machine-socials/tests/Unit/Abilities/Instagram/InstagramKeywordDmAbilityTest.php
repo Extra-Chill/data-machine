@@ -156,7 +156,9 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 	}
 
 	public function test_combined_send_claims_both_rules_and_rejects_retry(): void {
-		$this->configure_rules();
+		$url      = 'https://example.com/event?note=a%20b&ref=ig';
+		$template = "Love you <3 💜\nTickets & info: https://example.com/info?q=a%20b&ref=ig\n{url}";
+		$this->configure_rules( array( 'template' => $template, 'destination_url' => $url ) );
 		$comment = $this->comment( array( 'text' => '❤️ CBTM' ) );
 		// Webhook and poll may have different identity information for the same comment.
 		$other_delivery = array(
@@ -180,7 +182,7 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 		$this->assertSame( 'duplicate', $retry['data']['reason'] );
 		$sends = $this->urlsMatching( '/messages' );
 		$this->assertCount( 1, $sends );
-		$this->assertSame( "Here you go: https://example.com/event%20link\n\nHere you go: https://example.com/tip", $sends[0]['body']['message']['text'] );
+		$this->assertSame( str_replace( '{url}', $url, $template ) . "\n\nHere you go: https://example.com/tip", $sends[0]['body']['message']['text'] );
 		foreach ( array( 'event', 'tip' ) as $id ) {
 			$row = KeywordDmStore::find( 'instagram', 'media_1', 'id:fan_1', $id );
 			$this->assertSame( 'sent', $row['status'] );
@@ -217,6 +219,24 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 		$this->assertNull( KeywordDmStore::find( 'instagram', 'media_1', 'id:fan_1', 'tip' ) );
 		$this->assertSame( 'duplicate', $this->ability->execute( $comment )['data']['reason'] );
 		$this->assertSame( array( 'tip' ), $this->ability->execute( array( 'comment_id' => 'comment_2' ) + $comment )['data']['sent_rules'] );
+	}
+
+	public function test_legacy_escaped_heart_is_decoded_before_combined_byte_check(): void {
+		$inline_url = 'https://example.com/info?q=a%20b&lt;3=ig';
+		$event      = "Love you <3 $inline_url https://example.com/event%20link";
+		$tip        = 'Here you go: https://example.com/tip';
+		// At exactly 1,000 bytes after restoring the heart, both rules must fit.
+		$prefix = str_repeat( 'a', 1000 - strlen( $event . "\n\n" . $tip ) );
+		$this->configure_rules();
+		$configs                                    = MediaKeywordDmConfig::all();
+		$configs['media_1']['rules'][0]['template'] = $prefix . "Love you &lt;3 $inline_url {url}";
+		update_option( MediaKeywordDmConfig::OPTION, $configs );
+
+		$result = $this->ability->execute( $this->comment( array( 'text' => 'CBTM ❤️' ) ) );
+		$this->assertSame( array( 'event', 'tip' ), $result['data']['sent_rules'] );
+		$sends = $this->urlsMatching( '/messages' );
+		$this->assertCount( 1, $sends );
+		$this->assertSame( $prefix . $event . "\n\n" . $tip, $sends[0]['body']['message']['text'] );
 	}
 
 	public function test_historical_flat_send_blocks_same_comment_after_rule_split(): void {
@@ -333,8 +353,8 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 			$this->post_id,
 			array(
 				'keywords'        => array( 'TICKETS' ),
-				'template'        => 'Tickets: {url}',
-				'destination_url' => 'https://example.com/event/1',
+				'template'        => "Tickets <3 & info 💜:\n{url}",
+				'destination_url' => 'https://example.com/event/1?q=a%20b&ref=ig',
 			)
 		);
 
@@ -342,7 +362,7 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 
 		$result = $this->ability->execute( $this->comment( array( 'text' => 'tickets?' ) ) );
 		$this->assertSame( 'sent', $result['data']['status'] );
-		$this->assertSame( 'Tickets: https://example.com/event/1', $this->urlsMatching( '/messages' )[0]['body']['message']['text'] );
+		$this->assertSame( "Tickets <3 & info 💜:\nhttps://example.com/event/1?q=a%20b&ref=ig", $this->urlsMatching( '/messages' )[0]['body']['message']['text'] );
 	}
 
 	public function test_shared_post_without_opt_in_sends_nothing(): void {

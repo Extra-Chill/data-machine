@@ -356,6 +356,7 @@ final class MediaKeywordDmConfig {
 			case 'keywords':
 				return KeywordMatcher::normalize( $value );
 			case 'template':
+				return KeywordDmSettings::normalize_template( (string) $value );
 			case 'public_reply_text':
 				return trim( sanitize_textarea_field( (string) $value ) );
 			case 'destination_url':

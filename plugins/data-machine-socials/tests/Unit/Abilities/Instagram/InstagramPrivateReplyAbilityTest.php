@@ -53,6 +53,7 @@ class InstagramPrivateReplyAbilityTest extends WP_UnitTestCase {
 	public function test_sends_private_reply_addressed_to_comment(): void {
 		$this->authenticate();
 		$captured = array();
+		$message  = "Love you <3 Tickets: https://venmo.com/x?note=a%20b&ref=ig\nThanks! 💜\n";
 
 		add_filter( 'pre_http_request', function ( $preempt, $args, $url ) use ( &$captured ) {
 			$captured = array(
@@ -68,7 +69,7 @@ class InstagramPrivateReplyAbilityTest extends WP_UnitTestCase {
 
 		$result = $this->ability->execute( array(
 			'comment_id'        => 'comment_1',
-			'message'           => 'Here it is: https://example.com/a',
+			'message'           => $message,
 			'comment_timestamp' => gmdate( 'c', time() - HOUR_IN_SECONDS ),
 		) );
 
@@ -77,7 +78,7 @@ class InstagramPrivateReplyAbilityTest extends WP_UnitTestCase {
 		$this->assertSame( 'mid_1', $result['data']['message_id'] );
 		$this->assertStringContainsString( '/page_1/messages', $captured['url'] );
 		$this->assertSame( array( 'comment_id' => 'comment_1' ), $captured['body']['recipient'] );
-		$this->assertSame( 'Here it is: https://example.com/a', $captured['body']['message']['text'] );
+		$this->assertSame( $message, $captured['body']['message']['text'] );
 		$this->assertSame( 'page_tok', $captured['body']['access_token'] );
 		$this->assertArrayNotHasKey( 'id', $captured['body']['recipient'] );
 	}
@@ -109,7 +110,7 @@ class InstagramPrivateReplyAbilityTest extends WP_UnitTestCase {
 		} );
 		$result = $this->ability->execute( array(
 			'comment_id'        => 'comment_1',
-			'message'           => str_repeat( '🥶', 250 ) . ' https://example.com/event',
+			'message'           => '<3 ' . str_repeat( '🥶', 250 ),
 			'comment_timestamp' => time() - HOUR_IN_SECONDS,
 		) );
 		$this->assertWPError( $result );

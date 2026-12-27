@@ -119,13 +119,13 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 
 	public function execute( array $input ): array|\WP_Error {
 		$comment_id = sanitize_text_field( (string) ( $input['comment_id'] ?? '' ) );
-		// Keep percent-encoded URL segments intact; sanitize_textarea_field strips them.
-		$message = wp_strip_all_tags( wp_check_invalid_utf8( (string) ( $input['message'] ?? '' ) ) );
+		// This is plain text in a JSON body, not HTML. Keep literal text and URLs intact.
+		$message = wp_check_invalid_utf8( (string) ( $input['message'] ?? '' ) );
 
 		if ( '' === $comment_id ) {
 			return new \WP_Error( 'missing_param', 'comment_id is required', array( 'status' => 400 ) );
 		}
-		if ( '' === $message ) {
+		if ( '' === trim( $message ) ) {
 			return new \WP_Error( 'missing_param', 'message is required', array( 'status' => 400 ) );
 		}
 		if ( strlen( $message ) > self::MAX_MESSAGE_LENGTH ) {
