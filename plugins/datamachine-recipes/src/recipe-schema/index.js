@@ -5,76 +5,65 @@
  * Features specialized components for duration input, array management, and tag handling.
  * Generates structured data attributes for server-side Schema.org markup rendering.
  *
- * @package DataMachineRecipes
+ * @package
  * @since 1.0.0
  */
 
+/**
+ * WordPress dependencies
+ */
 import { registerBlockType } from '@wordpress/blocks';
-import { InspectorControls, useBlockProps } from '@wordpress/block-editor';
+import { useBlockProps } from '@wordpress/block-editor';
 import { 
-    PanelBody, 
     TextControl, 
     TextareaControl, 
     Button, 
     SelectControl, 
-    ToggleControl,
-    Notice,
-    __experimentalNumberControl as NumberControl
 } from '@wordpress/components';
-import { useState, useEffect } from '@wordpress/element';
+import { useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 /**
- * Duration Input Component
+ * Edit an ISO 8601 recipe duration using separate hour and minute fields.
  *
- * Specialized input component for ISO 8601 duration fields (prepTime, cookTime, totalTime).
- * Provides separate hour/minute inputs and automatically converts to ISO 8601 format.
- * Parses existing duration values on mount for editing existing recipes.
- *
- * @param {string}   label    Field label for display
- * @param {string}   value    Current ISO 8601 duration value (e.g., "PT30M")
- * @param {Function} onChange Callback when duration value changes
+ * @param {Object}   props          Component props.
+ * @param {string}   props.label    Field group label.
+ * @param {string}   props.value    Current duration (e.g. "PT30M").
+ * @param {Function} props.onChange Receives the new duration after an edit.
  */
 const DurationInput = ({ label, value, onChange }) => {
-    const [hours, setHours] = useState(0);
-    const [minutes, setMinutes] = useState(0);
-    
-    useEffect(() => {
-        if (value && value.startsWith('PT')) {
-            const duration = value.substring(2);
-            const hourMatch = duration.match(/(\d+)H/);
-            const minuteMatch = duration.match(/(\d+)M/);
-            
-            if (hourMatch) setHours(parseInt(hourMatch[1]));
-            if (minuteMatch) setMinutes(parseInt(minuteMatch[1]));
+    const duration = value?.startsWith('PT') ? value.slice(2) : '';
+    const hours = Number(duration.match(/(\d+)H/)?.[1] ?? 0);
+    const minutes = Number(duration.match(/(\d+)M/)?.[1] ?? 0);
+
+    const updateDuration = (nextHours, nextMinutes) => {
+        if (nextHours === hours && nextMinutes === minutes) {
+            return;
         }
-    }, []);
-    
-    useEffect(() => {
-        let newValue = 'PT';
-        if (hours > 0) newValue += hours + 'H';
-        if (minutes > 0) newValue += minutes + 'M';
-        if (newValue === 'PT') newValue = '';
-        
-        onChange(newValue);
-    }, [hours, minutes]);
-    
+
+        const hourPart = nextHours > 0 ? `${nextHours}H` : '';
+        const minutePart = nextMinutes > 0 ? `${nextMinutes}M` : '';
+        onChange(hourPart || minutePart ? `PT${hourPart}${minutePart}` : '');
+    };
+
     return (
-        <div className="recipe-duration-input">
-            <label>{label}</label>
+        <div className="recipe-duration-input" role="group" aria-label={label}>
+            <span className="recipe-field-label">{label}</span>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                <NumberControl
+                <TextControl
+                    type="number"
                     label={__('Hours', 'datamachine-recipes')}
                     value={hours}
                     min={0}
-                    onChange={(value) => setHours(parseInt(value) || 0)}
+                    onChange={(input) => updateDuration(Math.max(0, parseInt(input, 10) || 0), minutes)}
                 />
-                <NumberControl
+                <TextControl
+                    type="number"
                     label={__('Minutes', 'datamachine-recipes')}
                     value={minutes}
                     min={0}
                     max={59}
-                    onChange={(value) => setMinutes(parseInt(value) || 0)}
+                    onChange={(input) => updateDuration(hours, Math.min(59, Math.max(0, parseInt(input, 10) || 0)))}
                 />
             </div>
         </div>
@@ -82,20 +71,17 @@ const DurationInput = ({ label, value, onChange }) => {
 };
 
 /**
- * Array Input Component
+ * Edit a list of items.
  *
- * Dynamic array input component for managing lists of strings (ingredients, instructions).
- * Provides add/remove functionality with textarea inputs for multi-line content.
- * Maintains array state and provides callbacks for parent component updates.
- *
- * @param {string}   label       Field label for display
- * @param {Array}    items       Current array of string values
- * @param {Function} onChange    Callback when array values change
- * @param {string}   placeholder Placeholder text for new items
+ * @param {Object}   props             Component props.
+ * @param {string}   props.label       Field group label.
+ * @param {string[]} props.items       Current items.
+ * @param {Function} props.onChange    Receives the updated items.
+ * @param {string}   props.placeholder Placeholder for new items.
  */
 const ArrayInput = ({ label, items, onChange, placeholder }) => (
-    <div className="recipe-array-input">
-        <label>{label}</label>
+    <div className="recipe-array-input" role="group" aria-label={label}>
+        <span className="recipe-field-label">{label}</span>
         {items.map((item, index) => (
             <div key={index} style={{ display: 'flex', gap: '10px', marginBottom: '10px' }}>
                 <TextareaControl
@@ -116,7 +102,7 @@ const ArrayInput = ({ label, items, onChange, placeholder }) => (
                     isDestructive
                     onClick={() => {
                         const removeItem = (itemIndex) => {
-                            const newItems = items.filter((item, index) => index !== itemIndex);
+                            const newItems = items.filter((_, i) => i !== itemIndex);
                             onChange(newItems);
                         };
                         removeItem(index);
@@ -138,15 +124,12 @@ const ArrayInput = ({ label, items, onChange, placeholder }) => (
 );
 
 /**
- * Tag Input Component
+ * Edit a list of tags.
  *
- * Tag management component for arrays of short strings (categories, keywords, diet types).
- * Provides visual tag display with removal buttons and text input for adding new tags.
- * Prevents duplicate entries and handles keyboard interaction (Enter to add).
- *
- * @param {string}   label    Field label for display
- * @param {Array}    tags     Current array of tag strings
- * @param {Function} onChange Callback when tag array changes
+ * @param {Object}   props          Component props.
+ * @param {string}   props.label    Field group label.
+ * @param {string[]} props.tags     Current tags.
+ * @param {Function} props.onChange Receives the updated tags.
  */
 const TagInput = ({ label, tags, onChange }) => {
     const [inputValue, setInputValue] = useState('');
@@ -159,8 +142,8 @@ const TagInput = ({ label, tags, onChange }) => {
     };
     
     return (
-        <div className="recipe-tag-input">
-            <label>{label}</label>
+        <div className="recipe-tag-input" role="group" aria-label={label}>
+            <span className="recipe-field-label">{label}</span>
             <div style={{ marginBottom: '10px' }}>
                 {tags.map((tag, index) => (
                     <span 
@@ -178,7 +161,7 @@ const TagInput = ({ label, tags, onChange }) => {
                         <button
                             onClick={() => {
                                 const removeTag = (tagIndex) => {
-                                    onChange(tags.filter((tag, index) => index !== tagIndex));
+                                    onChange(tags.filter((_, i) => i !== tagIndex));
                                 };
                                 removeTag(index);
                             }}
@@ -222,7 +205,7 @@ registerBlockType('datamachine-recipes/recipe-schema', {
     category: 'common',
     description: __('Complete Schema.org Recipe structured data block', 'datamachine-recipes'),
     
-    edit: ({ attributes, setAttributes }) => {
+    edit: function RecipeEdit({ attributes, setAttributes }) {
         const {
             recipeName,
             description,
@@ -238,11 +221,8 @@ registerBlockType('datamachine-recipes/recipe-schema', {
             suitableForDiet,
             keywords,
             cookingMethod,
-            video,
-            author,
             estimatedCost,
-            tool,
-            supply
+            tool
         } = attributes;
 
         const blockProps = useBlockProps();
