@@ -203,6 +203,8 @@ Schedule and queue policy is intentionally conservative:
 - Existing flow schedules are preserved during upgrades.
 - Queue slots (`prompt_queue`, `config_patch_queue`, `queue_mode`) seed new flows but are preserved on upgrades so runtime backlogs are not discarded.
 
+A paused flow has `"enabled": false` next to its `schedule` in `flows/<flow-slug>.json`. It keeps its schedule and arrives paused when the bundle is installed. Without the field, a scheduled flow runs.
+
 Portable flow-step policy fields are explicit in `flows/<flow-slug>.json`:
 
 - `enabled_tools`: flow-scoped AI allow-list consumed by `ToolPolicyResolver`.

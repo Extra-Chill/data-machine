@@ -670,6 +670,39 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $search['data']['match_count'] ?? 0 );
 	}
 
+	public function test_a_paused_flow_stays_paused_across_export_and_import(): void {
+		$bundle                                  = $this->fixture_bundle( 'scheduled-bot' );
+		$bundle['flows'][0]['scheduling_config'] = array( 'interval' => 'daily' );
+		$bundle['flows'][]                       = array(
+			'flow_name'         => 'Paused Flow',
+			'portable_slug'     => 'paused-flow',
+			'scheduling_config' => array(
+				'interval' => 'daily',
+				'enabled'  => false,
+			),
+		) + $bundle['flows'][0];
+		$this->assertTrue( (bool) $this->bundler->import( $bundle, null, $this->owner_id )['success'] );
+
+		$export = $this->bundler->export_directory_object( 'scheduled-bot', array( 'profile' => 'move' ) );
+		$moved  = AgentBundleArrayAdapter::to_array_bundle( $export['directory'] );
+		$this->assertTrue( (bool) $this->bundler->import( $moved, 'moved-bot', $this->owner_id )['success'] );
+
+		$agent   = $this->agents_repo->get_by_slug( 'moved-bot' );
+		$enabled = array();
+		foreach ( $this->flows_repo->get_all_flows( null, (int) $agent['agent_id'] ) as $flow ) {
+			$this->assertSame( 'daily', $flow['scheduling_config']['interval'] );
+			$enabled[ $flow['portable_slug'] ] = $flow['scheduling_config']['enabled'];
+		}
+		ksort( $enabled );
+		$this->assertSame(
+			array(
+				'paused-flow'      => false,
+				'static-site-flow' => true,
+			),
+			$enabled
+		);
+	}
+
 	public function test_move_export_carries_memory_and_no_credentials(): void {
 		$store                     = new DailyMemoryImportFakeStore();
 		$this->memory_store_filter = static fn() => $store;
