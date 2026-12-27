@@ -300,6 +300,8 @@ wp datamachine agents token revoke my-agent 3
 
 # Portable agent bundle lifecycle
 wp datamachine agents export my-agent --format=zip --destination=/tmp/my-agent.zip
+# Everything the agent remembers and no credentials, to move it to another site
+wp datamachine agents export my-agent --profile=move --format=zip --destination=/tmp/my-agent.zip
 wp datamachine agents import /tmp/my-agent.zip --dry-run
 wp datamachine agents install /tmp/my-agent-bundle --slug=my-agent --dry-run
 wp datamachine agents installed

@@ -25,6 +25,12 @@ if ( ! function_exists( 'sanitize_key' ) ) {
 	}
 }
 
+if ( ! function_exists( 'absint' ) ) {
+	function absint( $value ) {
+		return abs( (int) $value );
+	}
+}
+
 if ( ! function_exists( 'wp_json_encode' ) ) {
 	function wp_json_encode( $data, $options = 0, $depth = 512 ) {
 		return json_encode( $data, $options, $depth );
@@ -87,6 +93,13 @@ require_once __DIR__ . '/agents-api-loader.php';
 datamachine_tests_require_agents_api();
 require_once dirname( __DIR__ ) . '/vendor/autoload.php';
 
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Metadata;
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Query;
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Read_Result;
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Scope;
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store;
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store_Capabilities;
+use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Write_Result;
 use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Flows\Flows;
@@ -132,6 +145,39 @@ final class ExportConfigDirectoryManager extends DirectoryManager {
 		return sys_get_temp_dir() . '/missing-user-' . $user_id;
 	}
 }
+
+/** The agent here has no daily memory. */
+final class ExportConfigEmptyMemoryStore implements WP_Agent_Memory_Store {
+	public function capabilities(): WP_Agent_Memory_Store_Capabilities {
+		return WP_Agent_Memory_Store_Capabilities::none();
+	}
+
+	public function read( WP_Agent_Memory_Scope $scope, array $metadata_fields = WP_Agent_Memory_Metadata::FIELDS ): WP_Agent_Memory_Read_Result {
+		return WP_Agent_Memory_Read_Result::not_found();
+	}
+
+	public function write( WP_Agent_Memory_Scope $scope, string $content, ?string $if_match = null, ?WP_Agent_Memory_Metadata $metadata = null ): WP_Agent_Memory_Write_Result {
+		throw new LogicException( 'Export must not write memory.' );
+	}
+
+	public function exists( WP_Agent_Memory_Scope $scope ): bool {
+		return false;
+	}
+
+	public function delete( WP_Agent_Memory_Scope $scope ): WP_Agent_Memory_Write_Result {
+		throw new LogicException( 'Export must not delete memory.' );
+	}
+
+	public function list_layer( WP_Agent_Memory_Scope $scope_query, ?WP_Agent_Memory_Query $query = null ): array {
+		return array();
+	}
+
+	public function list_subtree( WP_Agent_Memory_Scope $scope_query, string $prefix, ?WP_Agent_Memory_Query $query = null ): array {
+		return array();
+	}
+}
+
+add_filter( 'wp_agent_memory_store', static fn() => new ExportConfigEmptyMemoryStore() );
 
 $failures = array();
 $passes   = 0;
@@ -232,7 +278,7 @@ add_filter(
 
 echo "=== Agent Bundle Export Config Projection Smoke (#2913) ===\n";
 
-foreach ( array( 'share', 'backup', 'fork' ) as $profile ) {
+foreach ( array( 'share', 'move', 'backup', 'fork' ) as $profile ) {
 	echo "\n[{$profile}] Adopted agent export remains portable\n";
 	$result    = export_config_bundler( $agent )->export_directory_object( 'events-bot', array( 'profile' => $profile ) );
 	$directory = $result['directory'] ?? null;
