@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.272.0] - 2026-12-27
+
+### Added
+- message an agent in a chat as a flow step
+
 ## [0.271.1] - 2026-12-27
 
 ### Fixed
