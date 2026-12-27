@@ -402,6 +402,35 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->urlsMatching( '/page_1/messages' ) );
 	}
 
+	public function test_legacy_campaign_polls_with_the_existing_page_credentials(): void {
+		$media_id = '18156940360540724';
+		SocialShareTracker::record( $this->post_id, 'instagram', $media_id, 'https://www.instagram.com/p/example/' );
+		$this->assertArrayNotHasKey( 'auth_method', $this->auth->get_account() );
+		remove_all_filters( 'pre_http_request' );
+		$urls = array();
+		add_filter( 'pre_http_request', function ( $preempt, $args, $url ) use ( $media_id, &$urls ) {
+			$urls[] = $url;
+			if ( 1 === count( $urls ) ) {
+				$this->assertStringStartsWith( 'https://graph.facebook.com/v23.0/' . $media_id . '/comments?', $url );
+				parse_str( wp_parse_url( $url, PHP_URL_QUERY ), $query );
+				$this->assertSame( 'page_tok', $query['access_token'] );
+				$body = array( 'data' => array( array( 'id' => 'legacy-comment', 'text' => 'LINK', 'timestamp' => gmdate( 'c' ), 'from' => array( 'id' => 'fan_a' ) ) ) );
+			} else {
+				$this->assertSame( 'https://graph.facebook.com/v23.0/page_1/messages', $url );
+				$payload = json_decode( $args['body'], true );
+				$this->assertSame( 'page_tok', $payload['access_token'] );
+				$this->assertSame( array( 'comment_id' => 'legacy-comment' ), $payload['recipient'] );
+				$body = array( 'message_id' => 'mid' );
+			}
+			return array( 'response' => array( 'code' => 200 ), 'body' => wp_json_encode( $body ) );
+		}, 10, 3 );
+
+		$result = $this->ability->poll( array( 'media_id' => $media_id ) );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 1, $result['data']['sent'] );
+		$this->assertCount( 2, $urls );
+	}
+
 	public function test_poll_processes_recent_comments_with_same_ability(): void {
 		remove_all_filters( 'pre_http_request' );
 		$sends = 0;

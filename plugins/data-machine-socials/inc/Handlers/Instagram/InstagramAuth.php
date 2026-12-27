@@ -13,6 +13,7 @@
 namespace DataMachineSocials\Handlers\Instagram;
 
 use DataMachine\Core\HttpClient;
+use DataMachineSocials\Auth\CredentialResolver;
 use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -21,11 +22,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 
-	const AUTH_URL      = 'https://www.facebook.com/' . FacebookAuth::GRAPH_API_VERSION . '/dialog/oauth';
-	const TOKEN_URL     = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION . '/oauth/access_token';
-	const GRAPH_API_URL = 'https://graph.instagram.com';
-	const FB_API_URL    = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
-	const SCOPES        = 'instagram_basic,instagram_content_publish,instagram_manage_insights,instagram_manage_messages,instagram_manage_comments,pages_read_engagement,pages_manage_metadata,pages_messaging';
+	const AUTH_URL            = 'https://www.facebook.com/' . FacebookAuth::GRAPH_API_VERSION . '/dialog/oauth';
+	const TOKEN_URL           = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION . '/oauth/access_token';
+	const GRAPH_API_URL       = 'https://graph.instagram.com';
+	const INSTAGRAM_API_URL   = self::GRAPH_API_URL . '/' . FacebookAuth::GRAPH_API_VERSION;
+	const INSTAGRAM_AUTH_URL  = 'https://www.instagram.com/oauth/authorize';
+	const INSTAGRAM_TOKEN_URL = 'https://api.instagram.com/oauth/access_token';
+	const INSTAGRAM_SCOPES    = 'instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments,instagram_business_manage_messages,instagram_business_manage_insights';
+	const FACEBOOK_LOGIN      = 'facebook_login';
+	const INSTAGRAM_LOGIN     = 'instagram_login';
+	const FB_API_URL          = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
+	const SCOPES              = 'instagram_basic,instagram_content_publish,instagram_manage_insights,instagram_manage_messages,instagram_manage_comments,pages_read_engagement,pages_manage_metadata,pages_messaging';
 
 	/**
 	 * Page fields subscribed to during OAuth so the Conversations API can
@@ -46,17 +53,30 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 */
 	public function get_config_fields(): array {
 		return array(
-			'app_id'     => array(
-				'label'       => __( 'App ID', 'data-machine-socials' ),
-				'type'        => 'text',
-				'required'    => true,
-				'description' => __( 'Your Instagram application App ID from developers.facebook.com', 'data-machine-socials' ),
+			'auth_method'          => array(
+				'label'       => __( 'Login method for new connections', 'data-machine-socials' ),
+				'type'        => 'select',
+				'options'     => array(
+					self::FACEBOOK_LOGIN  => __( 'Facebook Login', 'data-machine-socials' ),
+					self::INSTAGRAM_LOGIN => __( 'Instagram Login', 'data-machine-socials' ),
+				),
+				'description' => __( 'Defaults to Facebook Login. Does not change the connected account.', 'data-machine-socials' ),
 			),
-			'app_secret' => array(
-				'label'       => __( 'App Secret', 'data-machine-socials' ),
-				'type'        => 'text',
-				'required'    => true,
-				'description' => __( 'Your Instagram application App Secret from developers.facebook.com', 'data-machine-socials' ),
+			'app_id'               => array(
+				'label' => __( 'Facebook App ID', 'data-machine-socials' ),
+				'type'  => 'text',
+			),
+			'app_secret'           => array(
+				'label' => __( 'Facebook App Secret', 'data-machine-socials' ),
+				'type'  => 'password',
+			),
+			'instagram_app_id'     => array(
+				'label' => __( 'Instagram App ID (from the Instagram product)', 'data-machine-socials' ),
+				'type'  => 'text',
+			),
+			'instagram_app_secret' => array(
+				'label' => __( 'Instagram App Secret (from the Instagram product)', 'data-machine-socials' ),
+				'type'  => 'password',
 			),
 		);
 	}
@@ -68,7 +88,62 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 */
 	public function is_configured(): bool {
 		$config = $this->get_config();
-		return ! empty( $config['app_id'] ) && ! empty( $config['app_secret'] );
+		$prefix = self::INSTAGRAM_LOGIN === ( $config['auth_method'] ?? '' ) ? 'instagram_' : '';
+		return ! empty( $config[ $prefix . 'app_id' ] ) && ! empty( $config[ $prefix . 'app_secret' ] );
+	}
+
+	/** Register this secret for credential encryption and audit. */
+	public static function encrypted_fields( array $fields, string $provider ): array {
+		if ( 'instagram' === $provider ) {
+			$fields[] = 'instagram_app_secret';
+		}
+		return $fields;
+	}
+
+	public function get_auth_method(): string {
+		return self::INSTAGRAM_LOGIN === ( $this->get_account()['auth_method'] ?? '' ) ? self::INSTAGRAM_LOGIN : self::FACEBOOK_LOGIN;
+	}
+
+	/** Resolve the connected account's API host, media identity and messaging credentials. */
+	public function get_graph_context(): array {
+		$method = $this->get_auth_method();
+		$token  = trim( (string) $this->get_valid_access_token() );
+		$id     = (string) $this->get_user_id();
+		$is_ig  = self::INSTAGRAM_LOGIN === $method;
+		$page   = $is_ig ? array() : $this->get_page_context();
+
+		return array(
+			'auth_method'       => $method,
+			'base_url'          => $is_ig ? self::INSTAGRAM_API_URL : self::FB_API_URL,
+			'access_token'      => $token,
+			'ig_user_id'        => $id,
+			'messaging_node_id' => $is_ig ? $id : ( is_wp_error( $page ) ? '' : $page['id'] ),
+			'messaging_token'   => $is_ig ? $token : ( is_wp_error( $page ) ? '' : $page['access_token'] ),
+		);
+	}
+
+	/** Resolve the provider through the registry, then validate the media API token. */
+	public static function resolve_media_graph( bool $require_business_discovery = false ): array|\WP_Error {
+		$auth = CredentialResolver::provider( 'instagram', 'Instagram', false, self::class );
+		if ( is_wp_error( $auth ) ) {
+			return $auth;
+		}
+		if ( $require_business_discovery && self::INSTAGRAM_LOGIN === $auth->get_auth_method() ) {
+			return new \WP_Error( 'instagram_business_discovery_unavailable', __( 'Instagram Business Discovery requires Facebook Login with a linked Page.', 'data-machine-socials' ), array( 'status' => 400 ) );
+		}
+		$graph = $auth->get_graph_context();
+		return '' !== $graph['access_token'] ? $graph : new \WP_Error( 'missing_auth', __( 'Instagram access token is missing or expired. Re-authorize in WP Admin > Data Machine > Settings.', 'data-machine-socials' ), array( 'status' => 401 ) );
+	}
+
+	/** Validate the messaging portion of the graph context. */
+	public function get_messaging_context(): array|\WP_Error {
+		$graph = $this->get_graph_context();
+		if ( '' === $graph['messaging_node_id'] || '' === $graph['messaging_token'] ) {
+			return self::INSTAGRAM_LOGIN === $graph['auth_method']
+				? new \WP_Error( 'instagram_credentials_missing', __( 'Reconnect Instagram to restore messaging access.', 'data-machine-socials' ), array( 'status' => 401 ) )
+				: $this->missing_page_token_error();
+		}
+		return $graph;
 	}
 
 	/**
@@ -95,7 +170,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	protected function do_refresh_token( string $current_token ): array|\WP_Error|null {
 		$config = $this->get_config();
 
-		if ( ! empty( $config['app_id'] ) && ! empty( $config['app_secret'] ) ) {
+		if ( self::FACEBOOK_LOGIN === $this->get_auth_method() && ! empty( $config['app_id'] ) && ! empty( $config['app_secret'] ) ) {
 			$params = array(
 				'grant_type'        => 'fb_exchange_token',
 				'client_id'         => $config['app_id'],
@@ -167,7 +242,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 */
 	public function get_valid_access_token(): ?string {
 		$account = $this->get_account();
-		if ( is_array( $account ) && ! empty( $account['page_access_token'] ) ) {
+		if ( self::INSTAGRAM_LOGIN !== ( $account['auth_method'] ?? '' ) && ! empty( $account['page_access_token'] ) ) {
 			return $account['page_access_token'];
 		}
 
@@ -190,7 +265,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 			return false;
 		}
 
-		if ( ! empty( $account['page_access_token'] ) ) {
+		if ( self::INSTAGRAM_LOGIN !== ( $account['auth_method'] ?? '' ) && ! empty( $account['page_access_token'] ) ) {
 			return true;
 		}
 
@@ -213,7 +288,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 */
 	public function schedule_proactive_refresh(): bool {
 		$account = $this->get_account();
-		if ( is_array( $account ) && ! empty( $account['page_access_token'] ) ) {
+		if ( self::INSTAGRAM_LOGIN !== ( $account['auth_method'] ?? '' ) && ! empty( $account['page_access_token'] ) ) {
 			wp_clear_scheduled_hook( $this->get_cron_hook_name() );
 			return false;
 		}
@@ -272,16 +347,20 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 		$page_token = $this->get_page_access_token();
 
 		if ( empty( $page_id ) || empty( $page_token ) ) {
-			return new \WP_Error(
-				self::PAGE_TOKEN_ERROR_CODE,
-				__( 'Instagram messaging requires a Page access token. Reconnect Instagram to grant one.', 'data-machine-socials' ),
-				array( 'status' => 401 )
-			);
+			return $this->missing_page_token_error();
 		}
 
 		return array(
 			'id'           => $page_id,
 			'access_token' => $page_token,
+		);
+	}
+
+	private function missing_page_token_error(): \WP_Error {
+		return new \WP_Error(
+			self::PAGE_TOKEN_ERROR_CODE,
+			__( 'Instagram messaging requires a Page access token. Reconnect Instagram to grant one.', 'data-machine-socials' ),
+			array( 'status' => 401 )
 		);
 	}
 
@@ -408,41 +487,52 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 * @return string Authorization URL
 	 */
 	public function get_authorization_url(): string {
-		$state = $this->oauth2->create_state( 'instagram' );
-
 		$config = $this->get_config();
+		$is_ig  = self::INSTAGRAM_LOGIN === ( $config['auth_method'] ?? '' );
+		$state  = $this->oauth2->create_state( 'instagram', array( 'auth_method' => $is_ig ? self::INSTAGRAM_LOGIN : self::FACEBOOK_LOGIN ) );
 		$params = array(
-			'client_id'            => $config['app_id'] ?? '',
+			'client_id'            => $config[ $is_ig ? 'instagram_app_id' : 'app_id' ] ?? '',
 			'redirect_uri'         => $this->get_callback_url(),
-			'scope'                => self::SCOPES,
+			'scope'                => $is_ig ? self::INSTAGRAM_SCOPES : self::SCOPES,
 			'response_type'        => 'code',
 			'state'                => $state,
 			'force_authentication' => '1',
 		);
 
-		return $this->oauth2->get_authorization_url( self::AUTH_URL, $params );
+		if ( $is_ig ) {
+			$params['enable_fb_login'] = '0';
+		}
+
+		return $this->oauth2->get_authorization_url( $is_ig ? self::INSTAGRAM_AUTH_URL : self::AUTH_URL, $params );
 	}
 
 	/**
 	 * Handle OAuth callback from Instagram
 	 */
 	public function handle_oauth_callback() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth state parameter provides CSRF protection via OAuth2Handler
 		$config = $this->get_config();
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth2Handler consumes and verifies state before exchanging the code.
+		$state   = isset( $_GET['state'] ) && is_string( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : '';
+		$payload = $this->oauth2->peek_state( 'instagram', $state );
+		$is_ig   = self::INSTAGRAM_LOGIN === ( $payload['auth_method'] ?? '' );
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth state parameter provides CSRF protection via OAuth2Handler
 		$code = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : '';
 
-		$this->oauth2->handle_callback(
+		return $this->oauth2->handle_callback(
 			'instagram',
-			self::TOKEN_URL,
+			$is_ig ? self::INSTAGRAM_TOKEN_URL : self::TOKEN_URL,
 			array(
-				'client_id'     => $config['app_id'] ?? '',
-				'client_secret' => $config['app_secret'] ?? '',
+				'client_id'     => $config[ $is_ig ? 'instagram_app_id' : 'app_id' ] ?? '',
+				'client_secret' => $config[ $is_ig ? 'instagram_app_secret' : 'app_secret' ] ?? '',
 				'grant_type'    => 'authorization_code',
 				'redirect_uri'  => $this->get_callback_url(),
 				'code'          => $code,
 			),
-			function ( $short_lived_token_data ) use ( $config ) {
+			function ( $short_lived_token_data ) use ( $config, $is_ig ) {
+				if ( $is_ig ) {
+					return $this->resolve_instagram_login_account( $short_lived_token_data, $config );
+				}
+
 				$access_token = $short_lived_token_data['access_token'];
 
 				/*
@@ -454,7 +544,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 				 * access_token — a Page token derived from the long-lived User token
 				 * never expires and is what all Instagram API calls should use.
 				 */
-																				$resolved_username = '';
+				$resolved_username = '';
 				$page_id           = '';
 				$page_access_token = '';
 				$user_id           = $short_lived_token_data['user_id'] ?? null;
@@ -477,7 +567,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 				 * Try Facebook token extension (fb_exchange_token) for Facebook Login tokens.
 				 * Falls back to Instagram ig_exchange_token for backward compatibility.
 				 */
-								$long_lived = $this->exchange_for_long_lived_token_fb( $access_token, $config );
+				$long_lived = $this->exchange_for_long_lived_token_fb( $access_token, $config );
 				if ( is_wp_error( $long_lived ) ) {
 					// Fallback: try Instagram endpoint (legacy Basic Display tokens).
 					$long_lived = $this->exchange_for_long_lived_token( $access_token, $user_id, $config );
@@ -487,7 +577,8 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 					return $long_lived;
 				}
 
-				$long_lived['user_id'] = $user_id;
+				$long_lived['user_id']     = $user_id;
+				$long_lived['auth_method'] = self::FACEBOOK_LOGIN;
 
 				if ( '' !== $page_id ) {
 					$long_lived['page_id'] = $page_id;
@@ -514,7 +605,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 				 * when present (Facebook Login path). Only hit the username-only endpoint
 				 * as a fallback for legacy Instagram Basic Display tokens.
 				 */
-												$username = $resolved_username;
+				$username = $resolved_username;
 				if ( '' === $username ) {
 					$looked_up = $this->get_username_from_token( $long_lived['access_token'], $user_id );
 					if ( is_wp_error( $looked_up ) ) {
@@ -536,10 +627,57 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 			null, // No token transform needed after exchange
 			function ( $account_data ) {
 				$saved = $this->save_account( $account_data );
-				$this->schedule_proactive_refresh();
+				if ( $saved ) {
+					$this->schedule_proactive_refresh();
+				}
 				return $saved;
 			}
 		);
+	}
+
+	/** Exchange the Instagram token and resolve the professional account without a Page. */
+	private function resolve_instagram_login_account( array $short_lived, array $config ): array|\WP_Error {
+		$user_id = (string) ( $short_lived['user_id'] ?? '' );
+		$account = $this->exchange_for_long_lived_token(
+			$short_lived['access_token'],
+			$user_id,
+			array( 'app_secret' => $config['instagram_app_secret'] ?? '' )
+		);
+		if ( is_wp_error( $account ) ) {
+			return $account;
+		}
+
+		$result  = HttpClient::get(
+			self::INSTAGRAM_API_URL . '/me?' . http_build_query( array(
+				'fields'       => 'user_id,username',
+				'access_token' => $account['access_token'],
+			) ),
+			array( 'context' => 'Instagram Login - Resolve Account' )
+		);
+		$profile = $result['success'] ? json_decode( $result['data'], true, 512, JSON_BIGINT_AS_STRING ) : array();
+		if ( empty( $profile['user_id'] ) || empty( $profile['username'] ) ) {
+			return new \WP_Error( 'instagram_profile_unavailable', __( 'Could not resolve the Instagram professional account.', 'data-machine-socials' ) );
+		}
+
+		$account['auth_method']       = self::INSTAGRAM_LOGIN;
+		$account['login_user_id']     = $user_id;
+		$account['user_id']           = (string) $profile['user_id'];
+		$account['username']          = $profile['username'];
+		$fields                       = array( 'comments', 'messages' );
+		$result                       = HttpClient::post(
+			self::INSTAGRAM_API_URL . '/' . rawurlencode( $account['user_id'] ) . '/subscribed_apps?subscribed_fields=' . implode( ',', $fields ),
+			array(
+				'context' => 'Instagram Login - Subscribe App',
+				'headers' => array( 'Authorization' => 'Bearer ' . $account['access_token'] ),
+			)
+		);
+		$body                         = $result['success'] ? json_decode( $result['data'], true ) : array();
+		$account['subscribed']        = ! empty( $body['success'] );
+		$account['subscribed_fields'] = $account['subscribed'] ? $fields : array();
+		if ( ! $account['subscribed'] ) {
+			do_action( 'datamachine_log', 'warning', 'Instagram Login: webhook subscription failed. Connection proceeded normally.', array( 'user_id' => $account['user_id'] ) );
+		}
+		return $account;
 	}
 
 	/**

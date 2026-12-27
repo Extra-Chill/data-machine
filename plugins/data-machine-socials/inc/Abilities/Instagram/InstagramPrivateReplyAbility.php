@@ -8,8 +8,8 @@
  * of the comment being made. The 7-day window is enforced locally so expired
  * comments are rejected with a clear error instead of a raw Graph failure.
  *
- * Graph call: POST /{page_id}/messages with `recipient: { comment_id }`,
- * authenticated with the Page access token stored on the account.
+ * Graph call: POST /{messaging-node}/messages with `recipient: { comment_id }`.
+ * The messaging node and token depend on the account's login method.
  *
  * @package    DataMachineSocials
  * @subpackage Abilities\Instagram
@@ -19,7 +19,6 @@ namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\PublishAuthorization;
 
@@ -27,7 +26,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	const MAX_MESSAGE_LENGTH = 1000;
 
@@ -136,14 +134,14 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 			return $auth;
 		}
 
-		$page = $auth->get_page_context();
+		$page = $auth->get_messaging_context();
 		if ( is_wp_error( $page ) ) {
 			return $page;
 		}
 
 		$comment_time = self::parseTimestamp( $input['comment_timestamp'] ?? null );
 		if ( null === $comment_time ) {
-			$comment_time = $this->fetchCommentTimestamp( $comment_id, (string) $auth->get_valid_access_token() );
+			$comment_time = $this->fetchCommentTimestamp( $page, $comment_id );
 			if ( is_wp_error( $comment_time ) ) {
 				return $comment_time;
 			}
@@ -161,7 +159,7 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 			);
 		}
 
-		return $this->sendPrivateReply( $page['id'], $page['access_token'], $comment_id, $message );
+		return $this->sendPrivateReply( $page, $comment_id, $message );
 	}
 
 	/**
@@ -169,15 +167,15 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 	 *
 	 * @return int|\WP_Error Unix seconds.
 	 */
-	private function fetchCommentTimestamp( string $comment_id, string $access_token ): int|\WP_Error {
-		if ( '' === $access_token ) {
+	private function fetchCommentTimestamp( array $graph, string $comment_id ): int|\WP_Error {
+		if ( '' === $graph['access_token'] ) {
 			return new \WP_Error( 'missing_auth', 'Instagram access token is unavailable; pass comment_timestamp explicitly.', array( 'status' => 401 ) );
 		}
 
-		$url    = self::GRAPH_API_URL . '/' . rawurlencode( $comment_id ) . '?' . http_build_query(
+		$url    = $graph['base_url'] . '/' . rawurlencode( $comment_id ) . '?' . http_build_query(
 			array(
 				'fields'       => 'id,timestamp',
-				'access_token' => $access_token,
+				'access_token' => $graph['access_token'],
 			)
 		);
 		$result = HttpClient::get(
@@ -201,22 +199,26 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 		return $time;
 	}
 
-	private function sendPrivateReply( string $page_id, string $page_token, string $comment_id, string $message ): array|\WP_Error {
-		$url = self::GRAPH_API_URL . '/' . rawurlencode( $page_id ) . '/messages';
+	private function sendPrivateReply( array $graph, string $comment_id, string $message ): array|\WP_Error {
+		$url     = $graph['base_url'] . '/' . rawurlencode( $graph['messaging_node_id'] ) . '/messages';
+		$headers = array( 'Content-Type' => 'application/json' );
+		$payload = array(
+			'recipient' => array( 'comment_id' => $comment_id ),
+			'message'   => array( 'text' => $message ),
+		);
+		if ( InstagramAuth::INSTAGRAM_LOGIN === $graph['auth_method'] ) {
+			$headers['Authorization'] = 'Bearer ' . $graph['messaging_token'];
+		} else {
+			$payload['access_token'] = $graph['messaging_token'];
+		}
 
 		$result = HttpClient::post(
 			$url,
 			array(
 				'context' => 'Instagram Private Reply',
 				'timeout' => 30,
-				'headers' => array( 'Content-Type' => 'application/json' ),
-				'body'    => wp_json_encode(
-					array(
-						'recipient'    => array( 'comment_id' => $comment_id ),
-						'message'      => array( 'text' => $message ),
-						'access_token' => $page_token,
-					)
-				),
+				'headers' => $headers,
+				'body'    => wp_json_encode( $payload ),
 			)
 		);
 

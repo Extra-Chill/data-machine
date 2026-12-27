@@ -18,8 +18,6 @@ namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Abilities\PermissionHelper;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
-use DataMachineSocials\Auth\CredentialResolver;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAccountSettings;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\PublishAuthorization;
@@ -242,6 +240,11 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 		$all   = is_string( $input['slide'] ?? null ) && 'all' === strtolower( trim( $input['slide'] ) );
 		$slide = $all ? 0 : max( 0, (int) ( $input['slide'] ?? 0 ) );
 
+		$graph = InstagramAuth::resolve_media_graph( true );
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
+		}
+
 		$username = InstagramAccountSettings::normalizeUsername( (string) ( $input['username'] ?? '' ) );
 		if ( ! $username ) {
 			$username = $parsed['username'] ? $parsed['username'] : $this->ownerFromPostPage( $parsed['shortcode'] );
@@ -250,7 +253,7 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'instagram_owner_unknown', 'Could not determine the account that owns this post. Pass `username` (the poster\'s handle).' );
 		}
 
-		$post = $this->findPost( $username, $parsed['shortcode'] );
+		$post = $this->findPost( $graph, $username, $parsed['shortcode'] );
 		if ( is_wp_error( $post ) ) {
 			return $post;
 		}
@@ -319,12 +322,8 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 	}
 
 	/** Page the owner's Business Discovery media until the shortcode matches. */
-	private function findPost( string $username, string $shortcode ): array|\WP_Error {
-		$credentials = CredentialResolver::token( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
-		}
-		$user_id = $credentials['provider']->get_user_id();
+	private function findPost( array $graph, string $username, string $shortcode ): array|\WP_Error {
+		$user_id = $graph['ig_user_id'];
 		if ( ! $user_id ) {
 			return new \WP_Error( 'missing_auth', 'Instagram account ID unavailable. Re-authorize in WP Admin > Data Machine > Settings.', array( 'status' => 401 ) );
 		}
@@ -332,10 +331,10 @@ class InstagramPostImageAbility extends AbstractSocialAbility {
 		for ( $page = 0; $page < self::MAX_PAGES; $page++ ) {
 			$media    = 'media.limit(50)' . ( $after ? '.after(' . $after . ')' : '' );
 			$fields   = "business_discovery.username({$username}){username,{$media}{id,timestamp,media_type,caption,media_url,thumbnail_url,permalink,children{media_url,media_type,thumbnail_url}}}";
-			$url      = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION . '/' . rawurlencode( $user_id );
+			$url      = $graph['base_url'] . '/' . rawurlencode( $user_id );
 			$response = wp_remote_get( add_query_arg( array( 'fields' => $fields ), $url ), array(
 				'timeout' => 30,
-				'headers' => array( 'Authorization' => 'Bearer ' . $credentials['token'] ),
+				'headers' => array( 'Authorization' => 'Bearer ' . $graph['access_token'] ),
 			) );
 			if ( is_wp_error( $response ) ) {
 				return new \WP_Error( 'instagram_api', 'Instagram request failed. Please retry.' );

@@ -12,7 +12,6 @@
 namespace DataMachineSocials\Abilities\Instagram;
 
 use DataMachine\Core\HttpClient;
-use DataMachineSocials\Handlers\Facebook\FacebookAuth;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
 use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\PublishAuthorization;
@@ -21,7 +20,6 @@ defined( 'ABSPATH' ) || exit;
 
 class InstagramCommentReplyAbility extends AbstractSocialAbility {
 
-	const GRAPH_API_URL = 'https://graph.facebook.com/' . FacebookAuth::GRAPH_API_VERSION;
 
 	const MAX_REPLY_LENGTH = 1000;
 
@@ -73,12 +71,10 @@ class InstagramCommentReplyAbility extends AbstractSocialAbility {
 	}
 
 	public function execute( array $input ): array|\WP_Error {
-		$credentials = $this->resolveCredentials( 'instagram', 'Instagram', false, InstagramAuth::class );
-		if ( is_wp_error( $credentials ) ) {
-			return $credentials;
+		$graph = InstagramAuth::resolve_media_graph();
+		if ( is_wp_error( $graph ) ) {
+			return $graph;
 		}
-
-		$access_token = $credentials['token'];
 
 		$comment_id = sanitize_text_field( $input['comment_id'] ?? '' );
 		$message    = trim( sanitize_textarea_field( $input['message'] ?? '' ) );
@@ -95,11 +91,11 @@ class InstagramCommentReplyAbility extends AbstractSocialAbility {
 			$message = mb_substr( $message, 0, self::MAX_REPLY_LENGTH );
 		}
 
-		return $this->replyToComment( $access_token, $comment_id, $message );
+		return $this->replyToComment( $graph, $comment_id, $message );
 	}
 
-	private function replyToComment( string $access_token, string $comment_id, string $message ): array|\WP_Error {
-		$url = self::GRAPH_API_URL . '/' . rawurlencode( $comment_id ) . '/replies';
+	private function replyToComment( array $graph, string $comment_id, string $message ): array|\WP_Error {
+		$url = $graph['base_url'] . '/' . rawurlencode( $comment_id ) . '/replies';
 
 		$result = HttpClient::post(
 			$url,
@@ -107,7 +103,7 @@ class InstagramCommentReplyAbility extends AbstractSocialAbility {
 				'context' => 'Instagram Comment Reply',
 				'timeout' => 30,
 				'body'    => array(
-					'access_token' => $access_token,
+					'access_token' => $graph['access_token'],
 					'message'      => $message,
 				),
 			)
