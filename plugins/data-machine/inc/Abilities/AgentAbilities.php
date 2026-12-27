@@ -20,6 +20,7 @@ use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FilesystemHelper;
 use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleAbilityService;
+use DataMachine\Engine\Bundle\AgentBundleArrayAdapter;
 use DataMachine\Engine\Bundle\AgentBundleArtifactRebase;
 use DataMachine\Engine\Bundle\AgentBundleRunner;
 use DataMachine\Engine\Bundle\BundleSource;
@@ -115,7 +116,7 @@ class AgentAbilities {
 				'datamachine/export-agent',
 				array(
 					'label'               => 'Export Agent',
-					'description'         => 'Export an agent as a portable bundle directory or ZIP archive.',
+					'description'         => 'Export an agent as a portable bundle: a directory, a ZIP archive, or the bundle itself in the result.',
 					'category'            => 'datamachine-agent',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -143,8 +144,8 @@ class AgentAbilities {
 							),
 							'format'       => array(
 								'type'        => 'string',
-								'enum'        => array( 'directory', 'zip' ),
-								'description' => 'Output format. Defaults to directory.',
+								'enum'        => array( 'directory', 'zip', 'inline' ),
+								'description' => 'Output format. inline returns the bundle in the result, as datamachine/import-agent accepts it, and writes no file; it is not available for the backup profile, which carries saved credentials. Defaults to directory.',
 							),
 							'reproducible' => array(
 								'type'        => 'boolean',
@@ -158,6 +159,7 @@ class AgentAbilities {
 							'success'      => array( 'type' => 'boolean' ),
 							'path'         => array( 'type' => 'string' ),
 							'format'       => array( 'type' => 'string' ),
+							'bundle'       => array( 'type' => 'object' ),
 							'profile'      => array( 'type' => 'string' ),
 							'manifest'     => array( 'type' => 'object' ),
 							'agent_id'     => array( 'type' => 'integer' ),
@@ -3033,10 +3035,10 @@ class AgentAbilities {
 		if ( 'dir' === $format ) {
 			$format = 'directory';
 		}
-		if ( ! in_array( $format, array( 'directory', 'zip' ), true ) ) {
+		if ( ! in_array( $format, array( 'directory', 'zip', 'inline' ), true ) ) {
 			return new \WP_Error(
 				'invalid_agent_export_format',
-				'format must be directory or zip.',
+				'format must be directory, zip, or inline.',
 				array(
 					'status'   => 400,
 					'agent_id' => $agent_id,
@@ -3054,6 +3056,17 @@ class AgentAbilities {
 					'status'   => 400,
 					'agent_id' => $agent_id,
 					'profile'  => $profile,
+				)
+			);
+		}
+
+		if ( 'inline' === $format && 'backup' === $profile ) {
+			return new \WP_Error(
+				'invalid_agent_export_format',
+				'The backup profile carries saved credentials, so it is only written to a file.',
+				array(
+					'status'   => 400,
+					'agent_id' => $agent_id,
 				)
 			);
 		}
@@ -3086,6 +3099,19 @@ class AgentAbilities {
 			);
 		}
 
+		$result = array(
+			'success'      => true,
+			'agent_id'     => $agent_id,
+			'agent_slug'   => $agent_slug,
+			'profile'      => $profile,
+			'format'       => $format,
+			'reproducible' => $reproducible,
+			'manifest'     => $manifest,
+		);
+		if ( 'inline' === $format ) {
+			return $result + array( 'bundle' => AgentBundleArrayAdapter::to_array_bundle( $directory ) );
+		}
+
 		try {
 			if ( 'directory' === $format ) {
 				$directory->write( $destination );
@@ -3104,16 +3130,7 @@ class AgentAbilities {
 			);
 		}
 
-		return array(
-			'success'      => true,
-			'agent_id'     => $agent_id,
-			'agent_slug'   => $agent_slug,
-			'profile'      => $profile,
-			'format'       => $format,
-			'reproducible' => $reproducible,
-			'path'         => $written_path,
-			'manifest'     => $manifest,
-		);
+		return $result + array( 'path' => $written_path );
 	}
 
 	private static function writeBundleZip( AgentBundleDirectory $directory, string $zip_path, string $agent_slug, bool $reproducible = false ): string {

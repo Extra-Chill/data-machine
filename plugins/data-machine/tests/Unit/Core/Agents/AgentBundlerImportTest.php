@@ -28,6 +28,7 @@ use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store_Capabilities;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Write_Result;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Abilities\AgentAbilities;
 use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
 use DataMachine\Core\Database\Agents\AgentAccess;
@@ -701,6 +702,24 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 			),
 			$enabled
 		);
+	}
+
+	public function test_an_inline_export_imports_after_crossing_as_json(): void {
+		$bundle = $this->fixture_bundle( 'inline-bot' );
+		$this->assertTrue( (bool) $this->bundler->import( $bundle, null, $this->owner_id )['success'] );
+
+		$export = AgentAbilities::exportAgent( array( 'agent' => 'inline-bot', 'profile' => 'move', 'format' => 'inline' ) );
+		$result = AgentAbilities::importAgent(
+			array(
+				'bundle' => json_decode( wp_json_encode( $export['bundle'] ), true ),
+				'slug'   => 'inline-copy',
+			)
+		);
+
+		$this->assertTrue( $result['success'] );
+		$copy = $this->agents_repo->get_by_slug( 'inline-copy' );
+		$this->assertCount( count( $bundle['flows'] ), $this->flows_repo->get_all_flows( null, (int) $copy['agent_id'] ) );
+		$this->assertWPError( AgentAbilities::exportAgent( array( 'agent' => 'inline-bot', 'profile' => 'backup', 'format' => 'inline' ) ) );
 	}
 
 	public function test_move_export_carries_memory_and_no_credentials(): void {
