@@ -94,7 +94,7 @@ class GoogleAnalyticsAbilities {
 	const AGGREGATE_MAX_RESPONSE_BYTES   = 4194304;
 	const AGGREGATE_BATCH_RESPONSE_KIND  = 'analyticsData#batchRunReports';
 	const AGGREGATE_REPORT_RESPONSE_KIND = 'analyticsData#runReport';
-	const AGGREGATE_DIMENSIONS           = array( 'browser', 'country', 'countryId', 'date', 'deviceCategory', 'eventName', 'firstUserDefaultChannelGroup', 'firstUserMedium', 'firstUserSource', 'hostName', 'landingPage', 'month', 'newVsReturning', 'operatingSystem', 'pagePath', 'pageTitle', 'region', 'sessionCampaignName', 'sessionDefaultChannelGroup', 'sessionMedium', 'sessionSource', 'week' );
+	const AGGREGATE_DIMENSIONS           = array( 'browser', 'city', 'cityId', 'continent', 'continentId', 'country', 'countryId', 'date', 'deviceCategory', 'eventName', 'firstUserDefaultChannelGroup', 'firstUserMedium', 'firstUserSource', 'hostName', 'landingPage', 'month', 'newVsReturning', 'operatingSystem', 'pagePath', 'pageTitle', 'region', 'sessionCampaignName', 'sessionDefaultChannelGroup', 'sessionMedium', 'sessionSource', 'subContinent', 'subContinentId', 'week' );
 	const AGGREGATE_METRICS              = array( 'activeUsers', 'averageSessionDuration', 'bounceRate', 'engagedSessions', 'engagementRate', 'eventCount', 'eventsPerSession', 'keyEvents', 'newUsers', 'screenPageViews', 'screenPageViewsPerSession', 'sessionKeyEventRate', 'sessions', 'sessionsPerUser', 'totalUsers', 'userKeyEventRate' );
 
 	/**

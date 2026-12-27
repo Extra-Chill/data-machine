@@ -25,11 +25,22 @@ $valid_aggregate = array(
 );
 $unknown_aggregate = $valid_aggregate;
 $unknown_aggregate['unexpected'] = true;
+
+$city_aggregate                  = $valid_aggregate;
+$city_aggregate['dimensions']    = array( 'city', 'region' );
+$city_id_aggregate               = $valid_aggregate;
+$city_id_aggregate['dimensions'] = array( 'cityId' );
+$unknown_dimension               = $valid_aggregate;
+$unknown_dimension['dimensions'] = array( 'notARealDimension' );
+
 $legacy_with_extra = array( 'action' => 'page_stats', 'limit' => 10000, 'consumer_context' => 'preserved' );
 
 $checks = array(
 	! is_wp_error( rest_validate_value_from_schema( $valid_aggregate, $schema, 'aggregate' ) ),
 	is_wp_error( rest_validate_value_from_schema( $unknown_aggregate, $schema, 'aggregate' ) ),
+	! is_wp_error( rest_validate_value_from_schema( $city_aggregate, $schema, 'aggregate' ) ),
+	! is_wp_error( rest_validate_value_from_schema( $city_id_aggregate, $schema, 'aggregate' ) ),
+	is_wp_error( rest_validate_value_from_schema( $unknown_dimension, $schema, 'aggregate' ) ),
 	! is_wp_error( rest_validate_value_from_schema( $legacy_with_extra, $schema, 'legacy' ) ),
 );
 
@@ -38,4 +49,4 @@ if ( in_array( false, $checks, true ) ) {
 	exit( 1 );
 }
 
-echo "3 assertions passed.\n";
+echo count( $checks ) . " assertions passed.\n";
