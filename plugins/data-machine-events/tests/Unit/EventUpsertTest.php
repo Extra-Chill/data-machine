@@ -14,6 +14,7 @@ require_once __DIR__ . '/EventUpsertTestCase.php';
 require_once dirname( __DIR__ ) . '/Support/RevisionStorage.php';
 
 use DataMachine\Core\EngineData;
+use DataMachineEvents\Abilities\EventUpdateAbilities;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\EventbriteExtractor;
@@ -42,6 +43,30 @@ class EventUpsertTest extends EventUpsertTestCase {
 		$this->assertSame( $post_id, (int) $updated['data']['post_id'] );
 		$this->assertSame( 'Fixture Terrace', get_post_meta( $post_id, '_event_room', true ) );
 		$this->assertStringContainsString( '>Fixture Terrace at Fixture Pavilion</a>', \DataMachineEvents\Blocks\Calendar\Taxonomy\Badges::render_taxonomy_badges( $post_id ) );
+	}
+
+	public function test_fill_only_reimport_preserves_a_room_edit_and_clear(): void {
+		$event   = array(
+			'title'     => 'Fixture Room Correction',
+			'venue'     => 'Fixture Room Correction Venue',
+			'startDate' => self::future_year() . '-11-20',
+			'startTime' => '20:00',
+			'room'      => 'Imported Room',
+		);
+		$created = $this->invoke_upsert( $event );
+		$this->assertTrue( $created['success'] ?? false, wp_json_encode( $created ) );
+		$post_id = (int) $created['data']['post_id'];
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$ability = new EventUpdateAbilities();
+
+		foreach ( array( 'Corrected Room', '' ) as $room ) {
+			$updated = $ability->executeUpdateEvent( array( 'event' => $post_id, 'room' => $room ) );
+			$this->assertSame( 'updated', $updated['results'][0]['status'] );
+			$reimported = $this->invoke_upsert( $event );
+			$this->assertTrue( $reimported['success'] ?? false, wp_json_encode( $reimported ) );
+			$this->assertSame( $post_id, (int) $reimported['data']['post_id'] );
+			$this->assertSame( $room, get_post_meta( $post_id, '_event_room', true ) );
+		}
 	}
 
 	/**

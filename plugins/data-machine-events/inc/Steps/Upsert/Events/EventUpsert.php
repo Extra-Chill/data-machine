@@ -767,14 +767,16 @@ class EventUpsert extends UpsertHandler {
 
 			// Room lives outside block content, so reconcile it on no-change imports too.
 			$room = sanitize_text_field( (string) ( $engine->get( 'room' ) ?? $parameters['room'] ?? '' ) );
-			if ( '' !== $room && ( ! $fill_only || '' === get_post_meta( $post_id, '_event_room', true ) ) ) {
+			// An explicitly cleared room still counts as set for fill-only imports.
+			$can_fill_room = ! $fill_only || ! metadata_exists( 'post', $post_id, '_event_room' );
+			if ( '' !== $room && $can_fill_room ) {
 				update_post_meta( $post_id, '_event_room', wp_slash( $room ) );
 			}
 			// A same-address venue match whose name adds a qualifier ("Off The
 			// Rails Outdoors" at the "Off the Rails" address) is that venue's
 			// room (#4292). It only fills an event that has no room yet.
 			$derived_room = sanitize_text_field( (string) ( $venue_resolution['room'] ?? '' ) );
-			if ( '' === $room && '' !== $derived_room && '' === get_post_meta( $post_id, '_event_room', true ) ) {
+			if ( '' === $room && '' !== $derived_room && $can_fill_room && '' === get_post_meta( $post_id, '_event_room', true ) ) {
 				update_post_meta( $post_id, '_event_room', wp_slash( $derived_room ) );
 			}
 
