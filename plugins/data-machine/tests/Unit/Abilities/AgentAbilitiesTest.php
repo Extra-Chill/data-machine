@@ -11,6 +11,8 @@
 namespace DataMachine\Tests\Unit\Abilities;
 
 use DataMachine\Abilities\AgentAbilities;
+use DataMachine\Core\Database\Flows\Flows;
+use DataMachine\Engine\Scheduling\FlowRoutines;
 use WP_UnitTestCase;
 
 class AgentAbilitiesTest extends WP_UnitTestCase {
@@ -215,6 +217,33 @@ class AgentAbilitiesTest extends WP_UnitTestCase {
 		// Verify it's gone.
 		$lookup = AgentAbilities::getAgent( array( 'agent_slug' => 'delete-me-bot' ) );
 		$this->assertInstanceOf( \WP_Error::class, $lookup );
+	}
+
+	public function test_deleting_an_agent_stops_its_scheduled_flows_only(): void {
+		$flow_of = function ( string $slug ): int {
+			$agent_id = (int) AgentAbilities::createAgent( array( 'agent_slug' => $slug, 'owner_id' => $this->admin_id ) )['agent_id'];
+			$pipeline = wp_get_ability( 'datamachine/create-pipeline' )->execute( array( 'pipeline_name' => $slug, 'agent_id' => $agent_id ) );
+			$flow_id  = (int) ( new Flows() )->create_flow(
+				array(
+					'pipeline_id'       => (int) $pipeline['pipeline_id'],
+					'flow_name'         => $slug,
+					'flow_config'       => array(),
+					'scheduling_config' => array( 'interval' => 'manual' ),
+					'agent_id'          => $agent_id,
+				)
+			);
+			$this->assertTrue( FlowRoutines::sync( $flow_id, array( 'interval' => 'daily' ) ) );
+			$this->assertNotNull( FlowRoutines::next_run( $flow_id ) );
+			return $flow_id;
+		};
+		$deleted = $flow_of( 'leaving-bot' );
+		$kept    = $flow_of( 'staying-bot' );
+
+		AgentAbilities::deleteAgent( array( 'agent_slug' => 'leaving-bot' ) );
+
+		$this->assertNull( FlowRoutines::next_run( $deleted ) );
+		$this->assertFalse( ( new Flows() )->get_flow_scheduling( $deleted )['enabled'] );
+		$this->assertNotNull( FlowRoutines::next_run( $kept ) );
 	}
 
 	public function test_deleteAgent_not_found(): void {

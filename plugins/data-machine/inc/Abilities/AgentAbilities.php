@@ -3385,8 +3385,8 @@ class AgentAbilities {
 	/**
 	 * Delete an agent.
 	 *
-	 * Removes the agent record and access grants. Does NOT delete
-	 * the filesystem directory (use --delete-files for that).
+	 * Removes the agent record and access grants, and pauses its flows. Does
+	 * NOT delete the filesystem directory (use --delete-files for that).
 	 *
 	 * @param array $input { agent_slug or agent_id, delete_files? }.
 	 * @return array Result.
@@ -3434,6 +3434,23 @@ class AgentAbilities {
 					'agent_slug' => $slug,
 				)
 			);
+		}
+
+		// A flow without its agent must not keep running. Paused, it can still be moved or deleted.
+		foreach ( ( new \DataMachine\Core\Database\Flows\Flows() )->get_all_flows( null, $agent_id ) as $flow ) {
+			$paused = \DataMachine\Engine\Scheduling\FlowRoutines::pause( (int) $flow['flow_id'] );
+			if ( is_wp_error( $paused ) ) {
+				do_action(
+					'datamachine_log',
+					'error',
+					'Could not pause the flow of a deleted agent',
+					array(
+						'flow_id'  => (int) $flow['flow_id'],
+						'agent_id' => $agent_id,
+						'error'    => $paused->get_error_message(),
+					)
+				);
+			}
 		}
 
 		// Optionally delete files.
