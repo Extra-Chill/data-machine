@@ -501,6 +501,21 @@ class FlowsCommand extends BaseCommand {
 		if ( $is_paused ) {
 			WP_CLI::log( 'Status:       PAUSED' );
 		}
+		$credentials = $scheduling['webhook_credentials'] ?? array();
+		if ( ! empty( $credentials ) ) {
+			WP_CLI::log( sprintf( 'Webhook bearer token:    %s', $credentials['token_set'] ? 'set' : 'unset' ) );
+			WP_CLI::log( sprintf( 'Webhook handshake token: %s', $credentials['challenge_token_set'] ? 'set' : 'unset' ) );
+			WP_CLI::log( sprintf( 'Webhook legacy secret:   %s', $credentials['legacy_secret_set'] ? 'set' : 'unset' ) );
+			$secret_labels = array(
+				'secrets'        => 'Webhook secret',
+				'inline_secrets' => 'Inline webhook secret',
+			);
+			foreach ( $secret_labels as $key => $label ) {
+				foreach ( $credentials[ $key ] as $entry ) {
+					WP_CLI::log( sprintf( '%s %s: %s', $label, $entry['id'], $entry['set'] ? 'set' : 'unset' ) );
+				}
+			}
+		}
 		WP_CLI::log( sprintf( 'Last run:     %s', $flow['last_run_display'] ?? 'Never' ) );
 		WP_CLI::log( sprintf( 'Next run:     %s', $flow['next_run_display'] ?? 'Not scheduled' ) );
 		WP_CLI::log( sprintf( 'Running:      %s', ( $flow['is_running'] ?? false ) ? 'Yes' : 'No' ) );

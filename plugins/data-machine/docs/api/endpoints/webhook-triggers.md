@@ -25,7 +25,9 @@ hand-written or expanded from a **preset** registered via the
 ## Bearer mode
 
 Generated with `wp datamachine flows webhook enable <flow_id>`. The flow gets a
-32-byte hex token. Callers present it in the `Authorization` header:
+32-byte hex token. Save it when it is first returned. Enabling again, including
+re-enabling with a stored token, reports `token_set: true` without returning
+`token`. Callers present the token in the `Authorization` header:
 
 ```bash
 curl -X POST https://example.com/wp-json/datamachine/v1/trigger/42 \
@@ -36,7 +38,17 @@ curl -X POST https://example.com/wp-json/datamachine/v1/trigger/42 \
 
 Token comparison is timing-safe via `hash_equals`. Rotate with
 `wp datamachine flows webhook regenerate <flow_id>` — the old token is
-invalidated immediately.
+invalidated immediately. Regeneration returns the new token once; update any
+callers using the old one.
+
+Flow responses that include `scheduling_config` show a `webhook_credentials`
+summary instead of credential values. `token_set` and `challenge_token_set`
+report whether the bearer and handshake tokens are stored, and
+`legacy_secret_set` reports the same for the old single-secret field.
+`secrets` and `inline_secrets` list secret IDs with a `set` flag for each.
+These flags indicate storage, not whether a stored credential is usable.
+Sending the returned scheduling config back in an update preserves the
+omitted credentials; the summary itself is not stored.
 
 ## HMAC mode — the template verifier
 

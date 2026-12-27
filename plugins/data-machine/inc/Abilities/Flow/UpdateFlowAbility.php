@@ -10,6 +10,7 @@
 
 namespace DataMachine\Abilities\Flow;
 
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
@@ -162,7 +163,7 @@ class UpdateFlowAbility {
 			'success'   => true,
 			'flow_id'   => $flow_id,
 			'flow_name' => $updated_flow['flow_name'] ?? '',
-			'flow_data' => $updated_flow,
+			'flow_data' => $updated_flow ? WebhookCredentials::for_flow_read( $updated_flow ) : null,
 			'message'   => 'Flow updated successfully',
 		);
 	}
