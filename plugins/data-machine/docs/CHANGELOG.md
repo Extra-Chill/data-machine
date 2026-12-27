@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.270.0] - 2026-12-27
+
+### Added
+- support curated term aliases
+
 ## [0.269.2] - 2026-12-27
 
 ### Fixed
