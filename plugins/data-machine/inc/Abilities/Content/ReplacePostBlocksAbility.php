@@ -293,17 +293,18 @@ class ReplacePostBlocksAbility {
 				)
 			);
 
+			$title = '' !== $post->post_title ? $post->post_title : sprintf( '#%d', $post_id );
 			// Stage on the ORIGIN (calling) blog — see EditPostBlocksAbility for
 			// the full rationale: the per-blog pending-action store must hold
 			// the action where the accept/resolve turn will look for it.
 			$envelope = BlogContext::run_on_origin(
 				$ctx,
-				static function () use ( $action_id, $post_id, $replacements, $blog_id, $diff ) {
+				static function () use ( $action_id, $post_id, $replacements, $blog_id, $diff, $title ) {
 					return PendingActionHelper::stage(
 						array(
 							'action_id'    => $action_id,
 							'kind'         => 'replace_post_blocks',
-							'summary'      => sprintf( 'Preview block replacements on post #%d.', $post_id ),
+							'summary'      => sprintf( 'Edit “%s”', $title ),
 							'apply_input'  => BlogContext::with_blog_id(
 								array(
 									'post_id'      => $post_id,

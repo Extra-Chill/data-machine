@@ -284,6 +284,7 @@ class EditPostBlocksAbility {
 				)
 			);
 
+			$title = '' !== $post->post_title ? $post->post_title : sprintf( '#%d', $post_id );
 			// Stage on the ORIGIN (calling) blog: the pending-action store is
 			// per-blog and the accept/resolve turn runs on the calling blog, so
 			// the action must persist there — not in the target blog we're
@@ -291,12 +292,12 @@ class EditPostBlocksAbility {
 			// blog via the stamped blog_id in apply_input.
 			$envelope = BlogContext::run_on_origin(
 				$ctx,
-				static function () use ( $action_id, $post_id, $edits, $blog_id, $diff ) {
+				static function () use ( $action_id, $post_id, $edits, $blog_id, $diff, $title ) {
 					return PendingActionHelper::stage(
 						array(
 							'action_id'    => $action_id,
 							'kind'         => 'edit_post_blocks',
-							'summary'      => sprintf( 'Preview edits to post #%d.', $post_id ),
+							'summary'      => sprintf( 'Edit “%s”', $title ),
 							'apply_input'  => BlogContext::with_blog_id(
 								array(
 									'post_id' => $post_id,
