@@ -531,7 +531,7 @@ class LocalProxyForwarder {
 		$user = substr( $user, 0, 255 );
 		$pass = substr( $pass, 0, 255 );
 
-		return "\x01" . chr( strlen( $user ) ) . $user . chr( strlen( $pass ) ) . $pass;
+		return "\x01" . pack( 'C', strlen( $user ) ) . $user . pack( 'C', strlen( $pass ) ) . $pass;
 	}
 
 	/**
@@ -548,7 +548,7 @@ class LocalProxyForwarder {
 			$address = "\x04" . inet_pton( $host );
 		} else {
 			$host    = substr( $host, 0, 255 );
-			$address = "\x03" . chr( strlen( $host ) ) . $host;
+			$address = "\x03" . pack( 'C', strlen( $host ) ) . $host;
 		}
 
 		return "\x05\x01\x00" . $address . pack( 'n', $port );

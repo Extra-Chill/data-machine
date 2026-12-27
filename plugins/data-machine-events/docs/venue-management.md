@@ -90,6 +90,16 @@ In the Universal Web Scraper's **Title Venue Prefixes** setting, use `Stage Mark
 
 To consolidate a duplicate venue, run `wp data-machine-events merge-venue-as-room <source-term-id> <target-term-id> --room='Gallery Stage'`. The command previews by default; add `--apply` to move events, update flow references, and remove the source term. Existing event rooms are preserved. Omit `--room` for a plain duplicate merge.
 
+### Feeds that send only a street address
+
+Some feeds name no venue: an iCal `LOCATION` of `Lepeniotou 20, Athina 105 54, Greece` is read as venue `Lepeniotou 20` at `Athina 105 54, Greece`. `VenueStreetName` recognizes a street with its house number in the venue name:
+
+- **Flow with a configured venue:** the event is accepted when that street and house number are in the configured venue's address and the city, state and country do not conflict. Other venues are still skipped.
+- **No configured venue:** the event goes to the one venue at that street and house number in the same non-US city. A venue stored without a city needs the same country instead. If several venues share the address, nothing is matched automatically.
+- **Alias:** pin the source with `data-machine-events/update-venue-source-aliases`, for example `fingerprint:Lepeniotou 20|Athina 105 54, Greece`. Use the street and house number, then the city and country exactly as the feed sends them. An alias that can never match is rejected with `venue_alias_unmatchable`.
+
+Countries must be known to `VenueTimezoneResolver::normalizeCountry()`. Local city names such as "Athina" are mapped in `VenueStreetName::LOCAL_CITY_NAMES`.
+
 ## Map Display Types
 
 ### Available Tile Layers

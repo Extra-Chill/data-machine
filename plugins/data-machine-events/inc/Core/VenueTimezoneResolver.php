@@ -556,6 +556,8 @@ class VenueTimezoneResolver {
 			'switzerland'              => 'CH',
 			'czechia'                  => 'CZ',
 			'hungary'                  => 'HU',
+			'greece'                   => 'GR',
+			'hellas'                   => 'GR',
 		);
 
 		$key = mb_strtolower( $country, 'UTF-8' );

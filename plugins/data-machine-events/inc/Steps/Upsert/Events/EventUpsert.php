@@ -537,8 +537,8 @@ class EventUpsert extends UpsertHandler {
 		if ( is_wp_error( $event_data ) ) {
 			return $this->lifecycleErrorResponse( $event_data, $title );
 		}
-		if ( ( $parsed_venue['venue'] !== $venue || 'source_alias' === ( $venue_resolution['matched_via'] ?? '' ) ) && $authoritative_venue_id > 0 ) {
-			// Import handlers canonicalize aliased venues before the AI step;
+		if ( ( $parsed_venue['venue'] !== $venue || in_array( $venue_resolution['matched_via'] ?? '', array( 'source_alias', 'street_name' ), true ) ) && $authoritative_venue_id > 0 ) {
+			// Import handlers canonicalize these venues before the AI step;
 			// this covers items queued before the alias existed (#878).
 			$canonical_venue = \DataMachineEvents\Core\Venue_Taxonomy::get_venue_data( $authoritative_venue_id );
 			if ( ! empty( $canonical_venue['name'] ) ) {

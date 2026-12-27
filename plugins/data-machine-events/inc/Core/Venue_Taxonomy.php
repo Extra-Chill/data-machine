@@ -938,8 +938,10 @@ class Venue_Taxonomy {
 	 * @param array  $venue_data Venue metadata.
 	 * Curated source aliases (#878) are checked first: an editor has declared
 	 * that this source's venue is a specific term, so neither the source's
-	 * address nor its name gets a vote. `matched_via` reports which rule
-	 * produced a match (`source_alias`, `address`, or `name`; '' otherwise)
+	 * address nor its name gets a vote. A name that is really the non-US
+	 * street address of one venue is checked next (`street_name`).
+	 * `matched_via` reports which rule produced a match (`source_alias`,
+	 * `street_name`, `address`, `proximity`, or `name`; '' otherwise)
 	 * while `match_status` keeps its existing values for callers.
 	 *
 	 * An address match also carries `room`: the qualifier the incoming name
@@ -969,6 +971,18 @@ class Venue_Taxonomy {
 				'matched_via'          => 'source_alias',
 				'conflicting_term_ids' => array(),
 				'venue_name'           => $alias_match->name,
+			);
+		}
+
+		$street_match = VenueStreetName::find_venue( $venue_name, $venue_data );
+		if ( $street_match ) {
+			return array(
+				'term'                 => $street_match,
+				'term_id'              => (int) $street_match->term_id,
+				'match_status'         => 'matched',
+				'matched_via'          => 'street_name',
+				'conflicting_term_ids' => array(),
+				'venue_name'           => $street_match->name,
 			);
 		}
 

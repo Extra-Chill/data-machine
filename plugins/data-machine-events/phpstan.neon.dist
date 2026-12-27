@@ -1,0 +1,5 @@
+# Homeboy adds its WordPress ruleset, level and stubs to this file.
+parameters:
+    scanFiles:
+        # Agents API lives in Data Machine's vendor directory, absent from a fresh checkout.
+        - tests/phpstan/agents-api-approvals.stub.php
