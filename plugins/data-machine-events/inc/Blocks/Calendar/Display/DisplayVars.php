@@ -80,7 +80,7 @@ class DisplayVars {
 		// cannot be formatted. Degrade gracefully — return empty display vars for
 		// the date fields rather than throwing on the render path. See #394.
 		if ( $start_datetime_obj instanceof DateTime ) {
-			$iso_start_date = $start_datetime_obj->format( 'c' );
+			$iso_start_date = $is_date_only ? $start_date : $start_datetime_obj->format( 'c' );
 
 			$is_multi_day    = ! empty( $display_context['is_multi_day'] );
 			$is_continuation = ! empty( $display_context['is_continuation'] );

@@ -92,8 +92,9 @@ URL & Sitemap actions:
 - Default: 3 days ago (for finalized data)
 
 **limit** (integer)
-- Default: 25
+- Default: 25, except `date_stats`, which defaults to the number of calendar days in the inclusive range, capped at 1,000 rows.
 - Maximum: 25,000
+- `date_stats` returns rows oldest first. The ability reports row-limit truncation in `pagination.truncated` and WP-CLI warns on stderr. Dates without data may be absent even when the series is not truncated.
 
 **url_filter** (string)
 - Filter results to URLs containing this string

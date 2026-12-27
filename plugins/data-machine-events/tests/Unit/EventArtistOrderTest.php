@@ -80,6 +80,18 @@ class EventArtistOrderTest extends EventUpsertTestCase {
 		$this->assertSame( array( 1, 2, 3 ), $this->term_orders( $post_id ) );
 	}
 
+	public function test_performers_array_tags_the_ordered_bill_without_splitting_names(): void {
+		$event = $this->event( array() );
+		unset( $event['artist'] );
+		$event['performers'] = array( 'Top Billing, Inc.', 'Opening Act' );
+		$event['performer']  = 'Schema Display Name';
+
+		$result = $this->invoke_upsert( $event );
+
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$this->assertSame( $event['performers'], $this->ordered_names( (int) $result['data']['post_id'] ) );
+	}
+
 	public function test_update_keeps_existing_order_and_appends_new_artists(): void {
 		$created = $this->invoke_upsert( $this->event( array( 'Order Alpha', 'Order Bravo', 'Order Charlie' ) ) );
 		$this->assertTrue( $created['success'], wp_json_encode( $created ) );

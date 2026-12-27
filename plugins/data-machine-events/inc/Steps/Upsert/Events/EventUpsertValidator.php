@@ -16,7 +16,9 @@
 namespace DataMachineEvents\Steps\Upsert\Events;
 
 use DataMachine\Core\EngineData;
+use DataMachineEvents\Core\DateTimeParser;
 use DataMachineEvents\Core\EventSchemaProvider;
+use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
 use DataMachineEvents\Steps\EventImport\JunkPayloadFilter;
 
@@ -51,6 +53,44 @@ class EventUpsertValidator {
 		$this->tool_class  = $tool_class;
 	}
 
+	/** Normalize the merged import range before it reaches persistence checks. */
+	public function normalizeEventRange( array $event ): array|\WP_Error {
+		$start_date = trim( (string) ( $event['startDate'] ?? '' ) );
+		$end_date   = trim( (string) ( $event['endDate'] ?? '' ) );
+		if ( ! DateTimeParser::isValidYmd( $start_date ) || ( '' !== $end_date && ! DateTimeParser::isValidYmd( $end_date ) ) ) {
+			return $event;
+		}
+
+		if ( $end_date > $start_date ) {
+			return $event;
+		}
+
+		if ( '' === $end_date || $end_date === $start_date ) {
+			$start_time = trim( (string) ( $event['startTime'] ?? '' ) );
+			$end_time   = trim( (string) ( $event['endTime'] ?? '' ) );
+			$clock      = '/\A(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\z/';
+			if ( ! preg_match( $clock, $start_time ) || ! preg_match( $clock, $end_time ) ) {
+				return $event;
+			}
+
+			// Compare venue-local wall clocks without applying the server timezone or DST.
+			$zone  = new \DateTimeZone( 'UTC' );
+			$start = new \DateTimeImmutable( $start_date . ' ' . $start_time, $zone );
+			$end   = new \DateTimeImmutable( $start_date . ' ' . $end_time, $zone );
+			if ( $end >= $start ) {
+				return $event;
+			}
+
+			$next_day_end = $end->modify( '+1 day' );
+			if ( $next_day_end->getTimestamp() - $start->getTimestamp() <= 8 * HOUR_IN_SECONDS ) {
+				$event['endDate'] = $next_day_end->format( 'Y-m-d' );
+				return $event;
+			}
+		}
+
+		return new \WP_Error( 'event_upsert_invalid_range', __( 'The event end must be later than its start.', 'data-machine-events' ), array( 'status' => 400 ) );
+	}
+
 	/**
 	 * Consolidated pre-publish validation gate.
 	 *
@@ -77,7 +117,7 @@ class EventUpsertValidator {
 	 *     @type string $startDate
 	 *     @type string $startTime
 	 *     @type string $source_type
-	 *     @type string $artist
+	 *     @type string[] $performers
 	 * }
 	 * @param array      $parameters Full tool parameters.
 	 * @param EngineData $engine     Engine data.
@@ -202,7 +242,7 @@ class EventUpsertValidator {
 		$junk_evidence = array(
 			'source_id'        => (string) ( $engine->get( 'item_identifier' ) ?? $parameters['item_identifier'] ?? '' ),
 			'title'            => $title,
-			'artist'           => (string) ( $evidence['artist'] ?? '' ),
+			'performers'       => EventPerformers::fromPayload( $evidence ),
 			// The raw upstream test flag is evaluated at fetch time; at the
 			// upsert boundary it is unknown, so leave it null and let the
 			// title/id pattern buckets do the work.
@@ -396,13 +436,13 @@ class EventUpsertValidator {
 		// must not auto-publish a junk date. Treat it like a missing date so the
 		// existing rejection path fires and the AI calls reject_source instead.
 		// Mirrors the junk-title guard. See issue #394.
-		if ( ! \DataMachineEvents\Core\DateTimeParser::isValidYmd( $start_date ) ) {
+		if ( ! DateTimeParser::isValidYmd( $start_date ) ) {
 			return 'none';
 		}
 
 		// A present-but-invalid endDate is equally unstorable; reject rather than
 		// concatenate a malformed DATETIME downstream.
-		if ( '' !== $end_date && ! \DataMachineEvents\Core\DateTimeParser::isValidYmd( $end_date ) ) {
+		if ( '' !== $end_date && ! DateTimeParser::isValidYmd( $end_date ) ) {
 			return 'none';
 		}
 

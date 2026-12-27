@@ -215,14 +215,14 @@ abstract class SettingsHandler {
 	}
 
 	/**
-	 * Sanitize checkbox field.
+	 * Sanitize checkbox values from forms and typed JSON.
 	 *
 	 * @param array  $raw_settings Raw settings array.
 	 * @param string $key          Field key.
 	 * @return bool Checkbox value as boolean.
 	 */
 	protected static function sanitizeCheckbox( array $raw_settings, string $key ): bool {
-		return isset( $raw_settings[ $key ] ) && '1' === $raw_settings[ $key ];
+		return filter_var( $raw_settings[ $key ] ?? false, FILTER_VALIDATE_BOOLEAN );
 	}
 
 	/**

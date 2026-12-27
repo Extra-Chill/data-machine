@@ -1,17 +1,19 @@
 # Database Schema
 
-Data Machine persists workflow definitions, execution state, access control, source tracking, artifacts, approvals, and logs in custom tables. The authoritative installation path is `ActivationServiceProvider::ensure_all_tables()`; table names and columns are authoritative in each repository's `TABLE_NAME` and `create_table()` implementation.
+Data Machine persists workflow definitions, execution state, access control, source tracking, artifacts, and logs in custom tables. The authoritative installation path is `ActivationServiceProvider::ensure_all_tables()`; table names and columns are authoritative in each repository's `TABLE_NAME` and `create_table()` implementation.
 
-The current install path creates 16 named tables. Agent identity tables use `$wpdb->base_prefix`; workflow tables generally use the current site's `$wpdb->prefix`.
+The current install path creates 15 named tables. Agent identity tables use `$wpdb->base_prefix`; workflow tables generally use the current site's `$wpdb->prefix`.
 
 | Scope | Tables |
 |---|---|
 | Network agent identity | `datamachine_agents`, `datamachine_agent_access`, `datamachine_agent_principal_access`, `datamachine_agent_tokens` |
 | Workflow and execution | `datamachine_pipelines`, `datamachine_flows`, `datamachine_jobs`, `datamachine_batch_items`, `datamachine_run_metadata` |
 | Source and content identity | `datamachine_processed_items`, `datamachine_tracked_items`, `datamachine_post_identity_reservations` |
-| Artifacts, approvals, and operations | `datamachine_bundle_artifacts`, `datamachine_pending_actions`, `datamachine_logs` |
+| Artifacts and operations | `datamachine_bundle_artifacts`, `datamachine_logs` |
 
-The detailed sections below explain the primary product tables. The implementations under `inc/Core/Database/` and `inc/Engine/AI/Actions/PendingActionStore.php` define tables not expanded here.
+The detailed sections below explain the primary product tables. The implementations under `inc/Core/Database/` define tables not expanded here.
+
+Approvals live in the Agents API table `{prefix}agents_api_pending_actions`. A site that used an earlier version keeps its `datamachine_pending_actions` table as the source of the `approvals.agents-api-store` migration; see [Pending Actions](pending-actions.md#actions-from-the-earlier-table).
 
 ## Multisite deletion and orphan cleanup
 
@@ -233,26 +235,35 @@ CREATE TABLE wp_datamachine_agents (
     agent_slug VARCHAR(200) NOT NULL,
     agent_name VARCHAR(200) NOT NULL,
     owner_id BIGINT(20) UNSIGNED NOT NULL,
+    instance_key LONGTEXT NOT NULL,
+    instance_key_hash CHAR(64) NOT NULL,
+    provisioning_token CHAR(64) NOT NULL DEFAULT '',
+    provisioning_started_at DATETIME NULL DEFAULT NULL,
+    provisioned_at DATETIME NULL DEFAULT CURRENT_TIMESTAMP,
+    site_scope BIGINT(20) UNSIGNED NULL DEFAULT NULL,
     agent_config LONGTEXT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (agent_id),
-    UNIQUE KEY agent_slug (agent_slug),
+    UNIQUE KEY agent_identity_scope_hash (agent_slug, owner_id, instance_key_hash),
     KEY owner_id (owner_id),
-    KEY status (status)
+    KEY site_scope (site_scope)
 );
 ```
 
 **Fields**:
 - `agent_id` - Auto-increment primary key
-- `agent_slug` - Unique identifier for filesystem directory naming and CLI reference
+- `agent_slug` - Agent identifier for filesystem directory naming and CLI reference; unique together with `owner_id` and the instance key
 - `agent_name` - Human-readable display name
-- `owner_id` - WordPress user ID of the agent's creator/owner
+- `owner_id` - WordPress user ID of the agent's owner
+- `instance_key` / `instance_key_hash` - Materialized instance (`default` unless a runtime asks for another) and its SHA-256 digest, which the unique key uses
+- `provisioning_token`, `provisioning_started_at`, `provisioned_at` - Provisioning lease and completion time
+- `site_scope` - Optional site the agent is scoped to
 - `agent_config` - JSON configuration (AI provider preferences, model settings)
-- `status` - Agent status: `'active'` or `'inactive'`
 - `created_at` - Creation timestamp
 - `updated_at` - Last modification timestamp
+
+Tables created before the identity scope schema had `UNIQUE KEY agent_slug (agent_slug)`. Schema convergence migrates them; see `AgentIdentityScopeUpgrade`.
 
 ### `wp_datamachine_agent_access`
 

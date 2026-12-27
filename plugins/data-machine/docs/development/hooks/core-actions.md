@@ -37,6 +37,32 @@ Fires only for a newly persisted identity, not a repeated link.
 Listeners should use the role/previous-role and principal type to decide whether
 a grant represents onboarding; these actions impose no integration policy.
 
+## Approval Actions
+
+Agents API announces the outcome of [pending actions](../../core-system/pending-actions.md), once per action.
+
+### `wp_agent_pending_action_resolved`
+
+**Purpose**: Fires after an action is decided.
+
+**Parameters**: `WP_Agent_Pending_Action $action`, `WP_Agent_Approval_Decision $decision`, `string $resolver`.
+
+It also fires when an approved action fails to apply. The decision is then still `accepted`, so check the status before treating the change as made:
+
+```php
+add_action( 'wp_agent_pending_action_resolved', function ( $action, $decision, $resolver ) {
+    if ( 'accepted' === $action->get_status() ) {
+        // The change was applied.
+    }
+}, 10, 3 );
+```
+
+### `wp_agent_pending_action_expired`
+
+**Purpose**: Fires after an action expires without a decision.
+
+**Parameters**: `WP_Agent_Pending_Action $action`.
+
 ## Pipeline Execution Actions
 
 ### `datamachine_run_flow_now`

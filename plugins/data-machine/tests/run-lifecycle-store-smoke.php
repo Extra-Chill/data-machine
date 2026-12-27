@@ -133,6 +133,8 @@ namespace {
 				array(
 					'job_id'       => $this->insert_id,
 					'engine_data'  => null,
+					'task_type'    => null,
+					'handler_slug' => null,
 					'created_at'   => '2026-06-19 11:59:00',
 					'completed_at' => null,
 				),
@@ -235,6 +237,7 @@ namespace {
 
 	$wpdb = new Datamachine_Run_Lifecycle_Smoke_Wpdb();
 
+	require_once __DIR__ . '/smoke-bootstrap.php';
 	require_once __DIR__ . '/../inc/Core/JobStatus.php';
 	require_once __DIR__ . '/../inc/Core/Database/BaseRepository.php';
 	require_once __DIR__ . '/../inc/Core/Database/LifecycleStateTransition.php';

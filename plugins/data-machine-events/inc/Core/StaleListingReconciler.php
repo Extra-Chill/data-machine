@@ -423,7 +423,7 @@ class StaleListingReconciler {
 			update_post_meta( $post_id, self::RETIRED_REASON_META, self::RETIRE_REASON_SOURCE_UNLISTED );
 			update_post_meta( $post_id, self::RETIRED_AT_META, gmdate( 'Y-m-d H:i:s' ) );
 
-			$result = wp_trash_post( $post_id );
+			$result = EventRevisions::trash_post( $post_id );
 
 			if ( ! $result instanceof \WP_Post ) {
 				delete_post_meta( $post_id, self::RETIRED_REASON_META );

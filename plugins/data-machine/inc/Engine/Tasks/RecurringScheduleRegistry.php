@@ -154,6 +154,20 @@ class RecurringScheduleRegistry {
 	}
 
 	/**
+	 * Setting keys that switch registered schedules on or off.
+	 *
+	 * @return list<string>
+	 */
+	public static function enabledSettingKeys(): array {
+		$keys = array_filter(
+			array_column( self::all(), 'enabled_setting' ),
+			static fn( $key ): bool => is_string( $key ) && '' !== $key
+		);
+
+		return array_values( array_unique( $keys ) );
+	}
+
+	/**
 	 * The Action Scheduler hook that fires for this schedule.
 	 *
 	 * Hooks are schedule-scoped, not task-scoped. A task can have multiple

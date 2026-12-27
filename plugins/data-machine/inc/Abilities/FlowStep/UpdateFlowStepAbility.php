@@ -10,6 +10,7 @@
 
 namespace DataMachine\Abilities\FlowStep;
 
+use DataMachine\Core\Steps\AI\HandlerCallLimit;
 use DataMachine\Core\Steps\FlowStepConfig;
 
 defined( 'ABSPATH' ) || exit;
@@ -36,43 +37,54 @@ class UpdateFlowStepAbility {
 						'type'       => 'object',
 						'required'   => array( 'flow_step_id' ),
 						'properties' => array(
-							'flow_step_id'       => array(
+							'flow_step_id'         => array(
 								'type'        => 'string',
 								'description' => __( 'Flow step ID to update', 'data-machine' ),
 							),
-							'handler_slug'       => array(
+							'handler_slug'         => array(
 								'type'        => 'string',
-								'description' => __( 'Handler slug to set (uses existing if empty)', 'data-machine' ),
+								'description' => __( 'Configured handler slug to update (uses the primary if omitted)', 'data-machine' ),
 							),
-							'handler_config'     => array(
+							'allow_handler_switch' => array(
+								'type'        => 'boolean',
+								'description' => __( 'Allow an explicit handler_slug to change the handler selection for this step.', 'data-machine' ),
+								'default'     => false,
+							),
+							'handler_config'       => array(
 								'type'        => 'object',
 								'description' => __( 'Single handler configuration settings to merge. Prefer handler_configs for new callers.', 'data-machine' ),
 							),
-							'handler_configs'    => array(
+							'handler_configs'      => array(
 								'type'        => 'object',
 								'description' => __( 'Canonical handler configuration map keyed by handler slug.', 'data-machine' ),
 							),
-							'flow_step_settings' => array(
+							'flow_step_settings'   => array(
 								'type'        => 'object',
 								'description' => __( 'Canonical settings object for handler-free flow steps.', 'data-machine' ),
 							),
-							'user_message'       => array(
+							'user_message'         => array(
 								'type'        => 'string',
 								'description' => __( 'User message for AI steps', 'data-machine' ),
 							),
-							'add_handler'        => array(
+							'max_handler_calls'    => array(
+								'type'        => 'integer',
+								'minimum'     => 1,
+								'maximum'     => HandlerCallLimit::MAX_LIMIT,
+								'description' => __( 'AI steps only: maximum successful handler-tool calls per input packet. Default 1 ends the conversation after the first handler call; higher values let one input produce several records.', 'data-machine' ),
+							),
+							'add_handler'          => array(
 								'type'        => 'string',
 								'description' => __( 'Add an additional handler to this step (multi-handler mode). Provide handler slug.', 'data-machine' ),
 							),
-							'add_handler_config' => array(
+							'add_handler_config'   => array(
 								'type'        => 'object',
 								'description' => __( 'Configuration for the handler being added via add_handler.', 'data-machine' ),
 							),
-							'remove_handler'     => array(
+							'remove_handler'       => array(
 								'type'        => 'string',
 								'description' => __( 'Remove a handler from this step (multi-handler mode). Provide handler slug to remove.', 'data-machine' ),
 							),
-							'validate_only'      => array(
+							'validate_only'        => array(
 								'type'        => 'boolean',
 								'description' => __( 'Validate and return the effective update without persisting.', 'data-machine' ),
 								'default'     => false,
@@ -107,13 +119,22 @@ class UpdateFlowStepAbility {
 	 * @return array Result with update status.
 	 */
 	public function execute( array $input ): array|\WP_Error {
-		$flow_step_id       = $input['flow_step_id'] ?? null;
-		$handler_slug       = $input['handler_slug'] ?? null;
-		$handler_configs    = is_array( $input['handler_configs'] ?? null ) ? $input['handler_configs'] : array();
-		$flow_step_settings = is_array( $input['flow_step_settings'] ?? null ) ? $input['flow_step_settings'] : array();
-		$handler_config     = $input['handler_config'] ?? array();
-		$user_message       = $input['user_message'] ?? null;
-		$validate_only      = ! empty( $input['validate_only'] );
+		$flow_step_id         = $input['flow_step_id'] ?? null;
+		$handler_slug         = $input['handler_slug'] ?? null;
+		$allow_handler_switch = true === ( $input['allow_handler_switch'] ?? false ) && is_string( $handler_slug ) && '' !== $handler_slug;
+		$handler_configs      = is_array( $input['handler_configs'] ?? null ) ? $input['handler_configs'] : array();
+		$flow_step_settings   = is_array( $input['flow_step_settings'] ?? null ) ? $input['flow_step_settings'] : array();
+		$handler_config       = $input['handler_config'] ?? array();
+		$user_message         = $input['user_message'] ?? null;
+		$validate_only        = ! empty( $input['validate_only'] );
+		$max_handler_calls    = null;
+		if ( array_key_exists( 'max_handler_calls', $input ) && null !== $input['max_handler_calls'] ) {
+			try {
+				$max_handler_calls = HandlerCallLimit::normalize( $input['max_handler_calls'] );
+			} catch ( \InvalidArgumentException $e ) {
+				return new \WP_Error( 'invalid_max_handler_calls', $e->getMessage(), array( 'status' => 400 ) );
+			}
+		}
 
 		if ( empty( $flow_step_id ) || ! is_string( $flow_step_id ) ) {
 			return new \WP_Error( 'invalid_flow_step_id', 'flow_step_id is required and must be a string', array( 'status' => 400 ) );
@@ -127,17 +148,18 @@ class UpdateFlowStepAbility {
 			$handler_config = $flow_step_settings;
 		}
 
-		$has_handler_update = ! empty( $handler_slug ) || ! empty( $handler_config ) || ! empty( $handler_configs ) || ! empty( $flow_step_settings );
+		$has_handler_update = null !== $handler_slug || ! empty( $handler_config ) || ! empty( $handler_configs ) || ! empty( $flow_step_settings );
 		$has_message_update = null !== $user_message;
 		$has_add_handler    = ! empty( $input['add_handler'] );
 		$has_remove_handler = ! empty( $input['remove_handler'] );
+		$has_handler_limit  = null !== $max_handler_calls;
 
-		if ( $validate_only && ( $has_message_update || $has_add_handler || $has_remove_handler ) ) {
+		if ( $validate_only && ( $has_message_update || $has_add_handler || $has_remove_handler || $has_handler_limit ) ) {
 			return new \WP_Error( 'invalid_validate_only_update', 'validate_only currently supports handler configuration updates only', array( 'status' => 400 ) );
 		}
 
-		if ( ! $has_handler_update && ! $has_message_update && ! $has_add_handler && ! $has_remove_handler ) {
-			return new \WP_Error( 'invalid_flow_step_update', 'At least one of handler_slug, handler_config, user_message, add_handler, or remove_handler is required', array( 'status' => 400 ) );
+		if ( ! $has_handler_update && ! $has_message_update && ! $has_add_handler && ! $has_remove_handler && ! $has_handler_limit ) {
+			return new \WP_Error( 'invalid_flow_step_update', 'At least one of handler_slug, handler_config, user_message, max_handler_calls, add_handler, or remove_handler is required', array( 'status' => 400 ) );
 		}
 
 		$validation = $this->validateFlowStepId( $flow_step_id );
@@ -160,11 +182,35 @@ class UpdateFlowStepAbility {
 
 		$existing_step = is_array( $validation['step_config'] ?? null ) ? $validation['step_config'] : array();
 
+		if ( $has_handler_limit && 'ai' !== ( $existing_step['step_type'] ?? '' ) ) {
+			return new \WP_Error( 'invalid_max_handler_calls', 'max_handler_calls applies to AI steps only', array( 'status' => 400 ) );
+		}
+
 		$updated_fields           = array();
 		$effective_handler_config = null;
 
 		if ( $has_handler_update ) {
 			$effective_slug = FlowStepConfig::getEffectiveSlug( $existing_step, $handler_slug ?? '' );
+
+			if ( FlowStepConfig::usesHandler( $existing_step ) && ! $allow_handler_switch ) {
+				$current_handlers = FlowStepConfig::getHandlerSlugs( $existing_step );
+				$target_slug      = $handler_slug ?? $effective_slug;
+				if ( ! in_array( $target_slug, $current_handlers, true ) ) {
+					return new \WP_Error(
+						'handler_not_configured',
+						sprintf(
+							'Cannot update handler config for "%s" on step %s. Current handlers: %s.',
+							$target_slug,
+							$flow_step_id,
+							$current_handlers ? implode( ', ', $current_handlers ) : '(none)'
+						),
+						array(
+							'status'           => 400,
+							'current_handlers' => $current_handlers,
+						)
+					);
+				}
+			}
 
 			if ( empty( $effective_slug ) ) {
 				return new \WP_Error( 'invalid_handler', 'Unable to determine handler: no handler_slug provided, stored, or step_type available', array( 'status' => 400 ) );
@@ -185,7 +231,7 @@ class UpdateFlowStepAbility {
 				}
 			}
 
-			$handler_update = $this->updateHandler( $flow_step_id, $effective_slug, $handler_config, $validate_only );
+			$handler_update = $this->updateHandler( $flow_step_id, $effective_slug, $handler_config, $validate_only, $allow_handler_switch );
 
 			if ( ! $handler_update ) {
 				return new \WP_Error( 'flow_step_update_failed', 'Failed to update handler configuration', array( 'status' => 500 ) );
@@ -251,6 +297,14 @@ class UpdateFlowStepAbility {
 			}
 
 			$updated_fields[] = 'user_message';
+		}
+
+		if ( $has_handler_limit ) {
+			if ( ! $this->updateMaxHandlerCalls( $flow_step_id, (int) $max_handler_calls ) ) {
+				return new \WP_Error( 'flow_step_update_failed', 'Failed to update max_handler_calls', array( 'status' => 500 ) );
+			}
+
+			$updated_fields[] = HandlerCallLimit::FIELD;
 		}
 
 		if ( ! $validate_only ) {

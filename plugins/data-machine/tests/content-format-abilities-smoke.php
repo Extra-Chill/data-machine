@@ -20,6 +20,10 @@ namespace DataMachine\Abilities {
 			public static function acting_user_id(): int {
 				return 0;
 			}
+
+			public static function get_acting_token_id(): ?int {
+				return null;
+			}
 		}
 	}
 }
@@ -502,6 +506,7 @@ namespace {
 			$serialized = array();
 			foreach ( $blocks as $block ) {
 				$name         = $block['blockName'] ?? 'core/freeform';
+				$name         = preg_replace( '#^core/#', '', $name );
 				$html         = $block['innerHTML'] ?? '';
 				$serialized[] = "<!-- wp:{$name} -->\n{$html}\n<!-- /wp:{$name} -->";
 			}

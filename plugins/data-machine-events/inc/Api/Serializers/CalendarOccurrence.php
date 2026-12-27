@@ -7,6 +7,8 @@
 
 namespace DataMachineEvents\Api\Serializers;
 
+use DataMachineEvents\Core\EventPerformers;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -21,11 +23,20 @@ final class CalendarOccurrence {
 	 * @return array{event: array<string,mixed>, occurrence: array<string,mixed>}
 	 */
 	public static function serialize( array $serialized ): array {
-		$event      = $serialized['event'];
-		$taxonomies = array();
+		$event              = $serialized['event'];
+		$taxonomies         = array();
+		$performer_taxonomy = EventPerformers::taxonomy();
 
-		foreach ( array( 'artist', 'location', 'promoter' ) as $taxonomy ) {
-			$taxonomies[ $taxonomy ] = array_map(
+		// The v1 contract names performer terms `artist` (legacy alias); they
+		// come from the configured performer taxonomy, or are empty without one.
+		$sources = array(
+			'artist'   => $performer_taxonomy,
+			'location' => 'location',
+			'promoter' => 'promoter',
+		);
+
+		foreach ( $sources as $contract_key => $taxonomy ) {
+			$taxonomies[ $contract_key ] = array_map(
 				static function ( array $term ): array {
 					return array(
 						'term_id' => $term['term_id'],
@@ -33,7 +44,7 @@ final class CalendarOccurrence {
 						'slug'    => $term['slug'],
 					);
 				},
-				$event['taxonomies'][ $taxonomy ] ?? array()
+				'' === $taxonomy ? array() : ( $event['taxonomies'][ $taxonomy ] ?? array() )
 			);
 		}
 

@@ -251,7 +251,7 @@ class AuthAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeDisconnectAuth' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'canManageSiteAccounts' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -291,7 +291,7 @@ class AuthAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeRevokeAuthForUser' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'canRevokeUserAccount' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -328,7 +328,7 @@ class AuthAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeSaveAuthConfig' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'canSaveAuthConfig' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -364,7 +364,7 @@ class AuthAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeSetAuthToken' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'canSetAuthToken' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -397,7 +397,7 @@ class AuthAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeRefreshAuth' ),
-				'permission_callback' => array( $this, 'checkPermission' ),
+				'permission_callback' => array( $this, 'canManageSiteAccounts' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -430,6 +430,84 @@ class AuthAbilities {
 
 	public function checkPermission(): bool {
 		return PermissionHelper::can_manage();
+	}
+
+	/**
+	 * Permission callback for abilities that change site-level connected accounts.
+	 *
+	 * @return bool
+	 */
+	public function canManageSiteAccounts(): bool {
+		return PermissionHelper::can_manage_settings();
+	}
+
+	/**
+	 * Permission callback for datamachine/revoke-auth-for-user.
+	 *
+	 * Managers may revoke their own credentials; revoking another user's
+	 * requires privileged settings access.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public function canRevokeUserAccount( $input = null ): bool {
+		$input = is_array( $input ) ? $input : array();
+		return PermissionHelper::can_manage() && $this->canAddressUserAccount( absint( $input['user_id'] ?? 0 ) );
+	}
+
+	/**
+	 * Permission callback for datamachine/save-auth-config.
+	 *
+	 * Provider configuration is a site-level credential setting. A named agent
+	 * or user account must also be one the caller may manage.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public function canSaveAuthConfig( $input = null ): bool {
+		return PermissionHelper::can_manage_settings() && $this->canAddressAccountScope( $input );
+	}
+
+	/**
+	 * Permission callback for datamachine/set-auth-token.
+	 *
+	 * Managers may set tokens for themselves and for agents they administer.
+	 * A token that resolves to the site account requires settings access.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	public function canSetAuthToken( $input = null ): bool {
+		if ( ! PermissionHelper::can_manage() || ! $this->canAddressAccountScope( $input ) ) {
+			return false;
+		}
+
+		return array() !== $this->getPrincipalContext( is_array( $input ) ? $input : array() )
+			|| PermissionHelper::can_manage_settings();
+	}
+
+	/**
+	 * Whether the caller may manage the agent and user accounts named in input.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	private function canAddressAccountScope( $input ): bool {
+		$input    = is_array( $input ) ? $input : array();
+		$agent_id = absint( $input['agent_id'] ?? 0 );
+		$user_id  = absint( $input['user_id'] ?? 0 );
+
+		if ( $agent_id > 0 && ! PermissionHelper::can_access_agent( $agent_id, 'admin' ) ) {
+			return false;
+		}
+
+		return $user_id <= 0 || $this->canAddressUserAccount( $user_id );
+	}
+
+	/** Whether the caller may manage a user's stored provider account. */
+	private function canAddressUserAccount( int $user_id ): bool {
+		return PermissionHelper::has_privileged_resource_access( 'manage_settings' )
+			|| ( $user_id > 0 && PermissionHelper::acting_user_id() === $user_id );
 	}
 
 	/**

@@ -12,16 +12,19 @@ defined( 'ABSPATH' ) || exit;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store;
 use DataMachine\Abilities\AbilityScopePermissionFilter;
 use DataMachine\Abilities\AgentAbilities;
+use DataMachine\Core\Agents\ChatIdentityLinks;
 use DataMachine\Core\Auth\AgentAccessFilterBridge;
 use DataMachine\Core\Auth\AgentAccessStoreAdapter;
 use DataMachine\Core\Content\ContentFormat;
+use DataMachine\Core\Database\Agents\AgentAccess;
+use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\DiskAgentMemoryStore;
 use DataMachine\Core\Identity\AgentIdentityStoreAdapter;
 use DataMachine\Core\OAuth\HttpBasicAuthProvider;
 use DataMachine\Core\PluginSettings;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
-use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
+use DataMachine\Engine\AI\Actions\PendingActionDecisionPolicy;
+use DataMachine\Engine\AI\Actions\PendingActionOrigin;
 use DataMachine\Engine\AI\AgentModeRegistry;
 use DataMachine\Engine\AI\IterationBudgetRegistry;
 use DataMachine\Engine\AI\WpAiClientCache;
@@ -55,10 +58,14 @@ final class HostIntegrationServiceProvider {
 			add_action( 'agents_api_loaded', array( AgentIdentityStoreAdapter::class, 'register' ) );
 		}
 		AgentAccessFilterBridge::register();
+		add_action( 'remove_user_from_blog', array( AgentAccess::class, 'revoke_for_site' ), 10, 2 );
+		add_action( 'deleted_user', array( AgentAccess::class, 'revoke_for_deleted_user' ) );
+		add_filter( 'agents_api_identity_links', array( ChatIdentityLinks::class, 'append_agents_api_identity_links' ), 10, 2 );
+		add_filter( 'agents_api_principal_agent_slug', array( self::class, 'principal_agent_slug' ) );
 
-		add_filter( 'wp_agent_pending_action_store', array( self::class, 'pending_action_store' ) );
-		add_filter( 'wp_agent_pending_action_resolver', array( self::class, 'pending_action_resolver' ) );
 		add_filter( 'agents_pending_action_permission', array( self::class, 'pending_action_permission' ) );
+		PendingActionDecisionPolicy::register();
+		PendingActionOrigin::register();
 		add_filter( 'datamachine/image_generation/templates', array( self::class, 'register_image_templates' ) ); // phpcs:ignore WordPress.NamingConventions.ValidHookName
 
 		IterationBudgetRegistry::register(
@@ -91,6 +98,21 @@ final class HostIntegrationServiceProvider {
 		add_action( 'init', array( \DataMachine\Engine\AI\ComposableFileInvalidation::class, 'register_hooks' ) );
 	}
 
+	/** Map Data Machine's numeric agent identity to the Agents API slug. */
+	public static function principal_agent_slug( mixed $slug ): mixed {
+		if ( ! is_string( $slug ) ) {
+			return $slug;
+		}
+
+		$id = str_starts_with( $slug, 'agent:' ) ? substr( $slug, 6 ) : $slug;
+		if ( ! ctype_digit( $id ) ) {
+			return $slug;
+		}
+
+		$agent = ( new Agents() )->get_agent( (int) $id );
+		return $agent['agent_slug'] ?? $slug;
+	}
+
 	/** Register Data Machine's disk-backed default through the canonical store seam. */
 	public static function register_memory_store(): void {
 		if ( false === has_filter( 'wp_agent_memory_store', array( self::class, 'memory_store' ) ) ) {
@@ -121,19 +143,9 @@ final class HostIntegrationServiceProvider {
 		return $fields;
 	}
 
-	/** Return the Agents API pending-action store adapter. */
-	public static function pending_action_store() {
-		return PendingActionStore::adapter();
-	}
-
-	/** Return the Agents API pending-action resolver adapter. */
-	public static function pending_action_resolver() {
-		return ResolvePendingActionAbility::adapter();
-	}
-
-	/** Check pending-action permission. */
-	public static function pending_action_permission(): bool {
-		return \DataMachine\Abilities\PermissionHelper::can( 'use_tools' ) || \DataMachine\Abilities\PermissionHelper::can_manage();
+	/** Let Data Machine users and agents reach the approval abilities. Each action is then checked against the caller. */
+	public static function pending_action_permission( mixed $allowed ): bool {
+		return true === $allowed || \DataMachine\Abilities\PermissionHelper::can( 'use_tools' ) || \DataMachine\Abilities\PermissionHelper::can_manage();
 	}
 
 	/** @param array<string, class-string> $templates Image template classes. */

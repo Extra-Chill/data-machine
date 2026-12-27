@@ -487,47 +487,81 @@ final class DelegatedOperationTest extends WP_UnitTestCase {
 		$this->assertSame( 'delegated_projection_failed', $logs[0]['context']['error_code'] );
 	}
 
-	public function test_bounded_envelope_survives_shedding_and_cancelled_row_expires(): void {
+	public function test_bounded_envelope_survives_successful_job_shedding(): void {
 		global $wpdb;
 		$service = new DelegatedOperationService();
+		$jobs    = new Jobs();
+		wp_set_current_user( $this->first_actor );
+
+		$submission            = $this->submission( 'retained-success' );
+		$submitted             = $service->submit( $submission );
+		$job                   = $this->job( 'retained-success' );
+		$job_id                = (int) $job['job_id'];
+		$engine                = $job['engine_data'];
+		$engine['batch_state'] = array( 'offset' => 1 );
+		$this->assertTrue( $jobs->store_engine_data( $job_id, $engine ) );
+		$this->assertTrue( $jobs->complete_job( $job_id, JobStatus::COMPLETED ) );
+		$this->assertSame(
+			1,
+			$wpdb->update(
+				$wpdb->prefix . Jobs::TABLE_NAME,
+				array( 'completed_at' => '2000-01-01 00:00:00' ),
+				array( 'job_id' => $job_id )
+			)
+		);
+
+		$before = $jobs->get_job( $job_id );
+		$this->assertArrayHasKey( 'batch_state', $before['engine_data'] );
+		$this->assertSame( 1, RetentionCleanup::cleanupEngineData()['updated'] );
+		$shed = $jobs->get_job( $job_id );
+		unset( $before['engine_data']['batch_state'] );
+		$this->assertEquals( $before['engine_data'], $shed['engine_data'] );
+		$this->assertSame( $submitted['operation_ref'], $shed['operation_envelope']['delegated_operation']['operation_ref'] );
+
+		$replayed = $service->submit( $submission );
+		$this->assertTrue( $replayed['replayed'] );
+		$this->assertSame( $submitted['operation_ref'], $replayed['operation_ref'] );
+		$this->assertArrayNotHasKey( 'batch_state', $jobs->get_job( $job_id )['engine_data'] );
+	}
+
+	public function test_cancelled_job_keeps_engine_data_until_row_expires(): void {
+		global $wpdb;
+		$service = new DelegatedOperationService();
+		$jobs    = new Jobs();
 		wp_set_current_user( $this->first_actor );
 		$submission              = $this->submission( 'retained-cancelled' );
 		$submission['timestamp'] = time() + HOUR_IN_SECONDS;
-		$submitted               = $service->submit( $submission );
-		$this->assertSame(
-			'cancelled',
-			$service->cancel(
-				array(
-					'action'        => 'owner/write-record',
-					'operation_ref' => $submitted['operation_ref'],
-				)
-			)['status']
-		);
-		$job = $this->job( 'retained-cancelled' );
+		$submitted              = $service->submit( $submission );
+
+		$job                   = $this->job( 'retained-cancelled' );
+		$job_id                = (int) $job['job_id'];
+		$engine                = $job['engine_data'];
+		$engine['batch_state'] = array( 'offset' => 1 );
+		$this->assertTrue( $jobs->store_engine_data( $job_id, $engine ) );
+		$this->assertSame( 'cancelled', $service->cancel( $this->operationRequest( $submitted ) )['status'] );
+
 		$old = '2000-01-01 00:00:00';
 		$wpdb->update(
 			$wpdb->prefix . Jobs::TABLE_NAME,
 			array( 'created_at' => $old ),
-			array( 'job_id' => $job['job_id'] )
+			array( 'job_id' => $job_id )
 		);
-		$this->assertSame( 0, ( new Jobs() )->delete_old_jobs( 'cancelled', 1 ) );
-		$wpdb->update(
-			$wpdb->prefix . Jobs::TABLE_NAME,
-			array(
-				'completed_at' => $old,
-			),
-			array( 'job_id' => $job['job_id'] )
+		$this->assertSame( 0, $jobs->delete_old_jobs( 'cancelled', 1 ) );
+		$this->assertSame(
+			1,
+			$wpdb->update(
+				$wpdb->prefix . Jobs::TABLE_NAME,
+				array( 'completed_at' => $old ),
+				array( 'job_id' => $job_id )
+			)
 		);
-		$cleanup = RetentionCleanup::cleanupEngineData();
-		$this->assertSame( 1, $cleanup['updated'] );
-		$shed = ( new Jobs() )->get_job( (int) $job['job_id'] );
-		$this->assertEmpty( $shed['engine_data'] );
-		$this->assertSame( $submitted['operation_ref'], $shed['operation_envelope']['delegated_operation']['operation_ref'] );
-		$replayed = $service->submit( $submission );
-		$this->assertSame( $submitted['operation_ref'], $replayed['operation_ref'] );
-		$this->assertEmpty( ( new Jobs() )->get_job( (int) $job['job_id'] )['engine_data'] );
-		$this->assertSame( 1, ( new Jobs() )->delete_old_jobs( 'cancelled', 1 ) );
-		$this->assertNull( ( new Jobs() )->get_job( (int) $job['job_id'] ) );
+
+		$before = $jobs->get_job( $job_id );
+		$this->assertArrayHasKey( 'batch_state', $before['engine_data'] );
+		$this->assertSame( 0, RetentionCleanup::cleanupEngineData()['updated'] );
+		$this->assertSame( $before['engine_data'], $jobs->get_job( $job_id )['engine_data'] );
+		$this->assertSame( 1, $jobs->delete_old_jobs( 'cancelled', 1 ) );
+		$this->assertNull( $jobs->get_job( $job_id ) );
 	}
 
 	private function submission( string $operation_id, string $value = 'stable' ): array {

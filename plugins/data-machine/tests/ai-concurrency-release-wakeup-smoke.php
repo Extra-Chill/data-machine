@@ -1,6 +1,9 @@
 <?php
 /**
- * Pure-PHP smoke coverage for release-side AI concurrency wake-up (#3499).
+ * Pure-PHP smoke coverage for release-side AI concurrency wake-up (#3499, #4570).
+ *
+ * The wpdb double re-implements the queue reads over in-memory actions;
+ * AIConcurrencyBackpressureQueueTest runs the real SQL.
  *
  * Run with: php tests/ai-concurrency-release-wakeup-smoke.php
  *
@@ -39,6 +42,7 @@ namespace {
 
 	define( 'ABSPATH', __DIR__ . '/' );
 	define( 'DAY_IN_SECONDS', 86400 );
+	define( 'ARRAY_A', 'ARRAY_A' );
 
 	$GLOBALS['wake_actions']        = array();
 	$GLOBALS['wake_schedule_calls'] = 0;
@@ -79,7 +83,7 @@ namespace {
 		$GLOBALS['wake_canceled'] = array();
 	}
 
-	function wake_add_action( int $action_id, array $args, int $scheduled_at, string $status = 'pending', string $hook = \DataMachine\Engine\AI\AIConcurrencyBackpressure::RESUME_HOOK, string $group = '' ): void {
+	function wake_add_action( int $action_id, array $args, int $scheduled_at, string $status = 'pending', string $hook = \DataMachine\Engine\AI\AIConcurrencyBackpressure::RESUME_HOOK, string $group = '', int $priority = 10, int $claim_id = 0 ): void {
 		$GLOBALS['wake_actions'][] = array(
 			'action_id' => $action_id,
 			'hook'      => $hook,
@@ -87,6 +91,8 @@ namespace {
 			'group'     => $group,
 			'status'    => $status,
 			'timestamp' => $scheduled_at,
+			'priority'  => $priority,
+			'claim_id'  => $claim_id,
 		);
 	}
 
@@ -174,7 +180,7 @@ namespace {
 		return array_map( 'wake_action_object', $matched );
 	}
 
-	function as_schedule_single_action( int $timestamp, string $hook, array $args = array(), string $group = '', bool $unique = false ): int {
+	function as_schedule_single_action( int $timestamp, string $hook, array $args = array(), string $group = '', bool $unique = false, int $priority = 10 ): int {
 		++$GLOBALS['wake_schedule_calls'];
 		if ( ! empty( $GLOBALS['wake_schedule_error'] ) ) {
 			return 0;
@@ -196,9 +202,70 @@ namespace {
 		}
 
 		$action_id = $GLOBALS['wake_next_action_id']++;
-		wake_add_action( $action_id, $args, $timestamp, 'pending', $hook, $group );
+		wake_add_action( $action_id, $args, $timestamp, 'pending', $hook, $group, $priority );
 		return $action_id;
 	}
+
+	/** In-memory stand-in for the direct Action Scheduler reads. */
+	class Wake_Smoke_Wpdb {
+		public string $prefix     = 'wp_';
+		public string $last_error = '';
+		public bool $fail         = false;
+		public bool $null_count   = false;
+		public int $queries       = 0;
+
+		public function prepare( string $query, mixed ...$args ): array {
+			return array( $query, $args );
+		}
+
+		public function get_results( array $prepared, string $output = '' ): array {
+			unset( $output );
+			$this->guard();
+			list( , $args )                               = $prepared;
+			list( $table, $hook, $status, $woken, $limit ) = $args;
+			assert_wake_smoke( 'waiter read is bounded and targets the actions table', 'wp_actionscheduler_actions' === $table && $limit > 0 && $limit <= 10 );
+			$rows = array_filter(
+				$GLOBALS['wake_actions'],
+				static fn( array $action ): bool => $action['hook'] === $hook && $action['status'] === $status && 0 === $action['claim_id'] && $action['priority'] !== $woken
+			);
+			usort( $rows, static fn( array $a, array $b ): int => array( $a['args']['job_id'], $b['action_id'] ) <=> array( $b['args']['job_id'], $a['action_id'] ) );
+			$rows = array_slice( $rows, 0, $limit );
+			return array_map(
+				static fn( array $action ): array => array(
+					'action_id'   => (string) $action['action_id'],
+					'action_args' => json_encode( $action['args'] ),
+				),
+				$rows
+			);
+		}
+
+		public function get_var( array $prepared ): ?string {
+			$this->guard();
+			if ( $this->null_count ) {
+				return null;
+			}
+			list( , $args ) = $prepared;
+			if ( 3 === count( $args ) ) {
+				return (string) count( wake_filter_actions( array( 'hook' => $args[1], 'status' => $args[2] ) ) );
+			}
+			list( , $hook, $status, $from, $to, $priority ) = $args;
+			return (string) count(
+				array_filter(
+					$GLOBALS['wake_actions'],
+					static fn( array $action ): bool => $action['hook'] === $hook && $action['status'] === $status && $action['priority'] === $priority
+						&& gmdate( 'Y-m-d H:i:s', $action['timestamp'] ) >= $from && gmdate( 'Y-m-d H:i:s', $action['timestamp'] ) <= $to
+				)
+			);
+		}
+
+		private function guard(): void {
+			++$this->queries;
+			if ( $this->fail ) {
+				throw new \RuntimeException( 'synthetic database failure' );
+			}
+		}
+	}
+	$GLOBALS['wpdb'] = new Wake_Smoke_Wpdb();
 
 	class ActionScheduler_Store {
 		public function cancel_action( int $action_id ): void {
@@ -206,6 +273,11 @@ namespace {
 				throw new \RuntimeException( 'synthetic cancel failure' );
 			}
 			$GLOBALS['wake_canceled'][] = $action_id;
+			if ( is_callable( $GLOBALS['wake_on_cancel'] ?? null ) ) {
+				$on_cancel                 = $GLOBALS['wake_on_cancel'];
+				$GLOBALS['wake_on_cancel'] = null;
+				$on_cancel( $action_id );
+			}
 			foreach ( $GLOBALS['wake_actions'] as $index => $action ) {
 				if ( (int) $action['action_id'] === $action_id ) {
 					$GLOBALS['wake_actions'][ $index ]['status'] = 'canceled';
@@ -282,35 +354,42 @@ namespace {
 	$resume_args2 = array( 'job_id' => 502, 'flow_step_id' => 'ai-2', 'operation_generation' => 0, 'operation_claim_token' => '', 'ai_resume_generation' => 11 );
 	$resume_args3 = array( 'job_id' => 503, 'flow_step_id' => 'ai-3', 'operation_generation' => 0, 'operation_claim_token' => '', 'ai_resume_generation' => 10 );
 
-	echo "Case 1: wake-up selects the earliest future-scheduled waiter and only one\n";
+	echo "Case 1: wake-up selects the longest-waiting job and only one\n";
 	wake_reset_actions();
-	wake_add_action( 11, $resume_args2, $now + 600, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
-	wake_add_action( 12, $resume_args1, $now + 300, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
-	wake_add_action( 13, $resume_args3, $now - 5, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
+	// Newer job deferred moments ago, oldest job overdue, middle job overdue even longer.
+	wake_add_action( 11, $resume_args2, $now + 60, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
+	wake_add_action( 12, $resume_args1, $now - 300, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
+	wake_add_action( 13, $resume_args3, $now - 1600, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
 
 	$wake = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
-	assert_wake_smoke( 'wake targets the earliest future-scheduled waiter', $wake['woke'] && 12 === $wake['previous_action_id'], (string) wp_json_encode( $wake ) );
+	assert_wake_smoke( 'overdue older waiter beats newer future and overdue waiters', $wake['woke'] && 12 === $wake['previous_action_id'], (string) wp_json_encode( $wake ) );
 	assert_wake_smoke( 'wake preserves waiter identity', 501 === $wake['job_id'] && 'ai-1' === $wake['flow_step_id'] && 8 === $wake['generation'] );
 	assert_wake_smoke( 'wake schedules exactly one replacement action', 1 === $GLOBALS['wake_schedule_calls'] && $wake['action_id'] > 0 );
 	$replacement = wake_find_action( $wake['action_id'] );
 	assert_wake_smoke( 'replacement runs immediately instead of on backoff', null !== $replacement && $now === (int) $replacement['timestamp'] );
+	assert_wake_smoke( 'replacement outranks the default priority', AIConcurrencyBackpressure::WOKEN_PRIORITY === (int) $replacement['priority'] && AIConcurrencyBackpressure::WOKEN_PRIORITY < 10 );
 	assert_wake_smoke( 'predecessor is canceled after replacement exists', array( 12 ) === $GLOBALS['wake_canceled'] );
 	assert_wake_smoke( 'replacement reuses the same continuation group', AIConcurrencyBackpressure::continuationGroup() === (string) ( $replacement['group'] ?? '' ) );
 	assert_wake_smoke( 'exactly one pending continuation remains for the woken generation', 1 === count( wake_filter_actions( array( 'hook' => AIConcurrencyBackpressure::RESUME_HOOK, 'args' => $resume_args1, 'status' => 'pending' ) ) ) );
 	assert_wake_smoke( 'all waiters share the single stable resume group', 'data-machine-ai-resume' === AIConcurrencyBackpressure::continuationGroup() && AIConcurrencyBackpressure::continuationGroup() === AIConcurrencyBackpressure::continuationGroup() );
 
-	assert_wake_smoke( 'due-now waiters are never selected as wake targets', 503 !== $wake['job_id'] );
+	$second_wake = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
+	assert_wake_smoke( 'next release skips the woken job and wakes the next oldest', $second_wake['woke'] && 502 === $second_wake['job_id'], (string) wp_json_encode( $second_wake ) );
 
-	echo "Case 2: wake-up is a no-op without a future waiter\n";
+	echo "Case 2: wake-up is a no-op without an eligible waiter\n";
 	wake_reset_actions();
 	$GLOBALS['wake_schedule_calls'] = 0;
 	$empty_wake                     = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
 	assert_wake_smoke( 'no waiter means no wake', ! $empty_wake['woke'] && 'no_deferred_waiter' === $empty_wake['reason'] );
 	assert_wake_smoke( 'no-op wake schedules nothing', 0 === $GLOBALS['wake_schedule_calls'] );
 
-	wake_add_action( 14, $resume_args3, $now - 30, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
-	$due_only = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
-	assert_wake_smoke( 'only due-now pending actions is also a no-op', ! $due_only['woke'] && 0 === $GLOBALS['wake_schedule_calls'] );
+	wake_add_action( 14, $resume_args1, $now - 30, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup(), 10, 77 );
+	wake_add_action( 15, $resume_args2, $now - 30, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup(), AIConcurrencyBackpressure::WOKEN_PRIORITY );
+	$ineligible = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
+	assert_wake_smoke( 'claimed and already-woken actions are skipped', ! $ineligible['woke'] && 0 === $GLOBALS['wake_schedule_calls'] );
+	wake_add_action( 16, $resume_args3, $now - 30, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
+	$eligible = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
+	assert_wake_smoke( 'overdue waiter behind claimed and woken ones is still woken', $eligible['woke'] && 16 === $eligible['previous_action_id'] );
 
 	echo "Case 3: wake-up honors generation ownership\n";
 	wake_reset_actions();
@@ -333,8 +412,11 @@ namespace {
 
 	$ownership = EngineData::retrieve( 502 )['ai_concurrency_resume_ownership'] ?? array();
 	assert_wake_smoke( 'ownership action_id is repointed to the replacement', (int) ( $ownership['action_id'] ?? 0 ) === $ownership_wake['action_id'], (string) wp_json_encode( $ownership ) );
+	assert_wake_smoke( 'ownership records that the generation was woken', true === ( $ownership['woken'] ?? null ) && ! AIConcurrencyBackpressure::isWokenGeneration( $ownership, 'ai-2' ) );
 	assert_wake_smoke( 'ownership keeps the original claim token and generation', 'token-502' === (string) ( $ownership['token'] ?? '' ) && 11 === (int) ( $ownership['generation'] ?? 0 ) && 'scheduled' === (string) ( $ownership['status'] ?? '' ) );
 	assert_wake_smoke( 'replaced generation begins exactly once after wake', AIConcurrencyBackpressure::beginGeneration( 502, 'ai-2', 11, $now + 1 ) );
+	$running_ownership = EngineData::retrieve( 502 )['ai_concurrency_resume_ownership'];
+	assert_wake_smoke( 'running step knows it was woken', AIConcurrencyBackpressure::isWokenGeneration( $running_ownership, 'ai-2' ) && ! AIConcurrencyBackpressure::isWokenGeneration( $running_ownership, 'ai-other' ) );
 	assert_wake_smoke( 'duplicate execution of the replacement is fenced', ! AIConcurrencyBackpressure::beginGeneration( 502, 'ai-2', 11, $now + 2 ) );
 
 	wake_reset_actions();
@@ -342,6 +424,43 @@ namespace {
 	wake_add_action( 31, $resume_args1, $now + 60, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
 	$mismatched_wake = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
 	assert_wake_smoke( 'wake without recorded ownership still wakes the waiter', $mismatched_wake['woke'] && 31 === $mismatched_wake['previous_action_id'] );
+
+	echo "Case 3b: simultaneous releases do not wake one waiter twice\n";
+	$scheduled_owner = static fn( string $flow_step_id, int $generation, int $action_id ): array => array(
+		'ai_concurrency_resume_ownership' => array(
+			'flow_step_id'      => $flow_step_id,
+			'generation'        => $generation,
+			'source_generation' => $generation - 1,
+			'status'            => 'scheduled',
+			'token'             => 'token',
+			'action_id'         => $action_id,
+		),
+	);
+	wake_reset_actions();
+	EngineData::$engines = array(
+		501 => $scheduled_owner( 'ai-1', 8, 32 ),
+		502 => $scheduled_owner( 'ai-2', 11, 33 ),
+	);
+	wake_add_action( 32, $resume_args1, $now - 60, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
+	wake_add_action( 33, $resume_args2, $now - 60, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
+	// The rival release repoints job 501 between our cancel and our repoint.
+	$GLOBALS['wake_on_cancel'] = static function () use ( $resume_args1, $now ): void {
+		wake_add_action( 900, $resume_args1, $now, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup(), AIConcurrencyBackpressure::WOKEN_PRIORITY );
+		AIConcurrencyBackpressure::repointScheduledAction( 501, 'ai-1', 8, 32, 900 );
+	};
+	$race_wake = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
+	assert_wake_smoke( 'losing release wakes the next waiter instead', $race_wake['woke'] && 502 === $race_wake['job_id'] && '' === $race_wake['reason'], (string) wp_json_encode( $race_wake ) );
+	$live_501 = wake_filter_actions( array( 'args' => $resume_args1, 'status' => 'pending' ) );
+	assert_wake_smoke( 'only the winning replacement stays live', array( 900 ) === array_column( $live_501, 'action_id' ), (string) wp_json_encode( $live_501 ) );
+
+	wake_reset_actions();
+	EngineData::$engines = array( 501 => $scheduled_owner( 'ai-1', 8, 0 ) );
+	wake_add_action( 34, $resume_args1, $now + 10, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup() );
+	$early_wake = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
+	AIConcurrencyBackpressure::recordScheduledAction( 501, 'ai-1', 8, 'token', 34 );
+	$early_owner = EngineData::retrieve( 501 )['ai_concurrency_resume_ownership'];
+	assert_wake_smoke( 'waking an action before its ID is recorded keeps the replacement', $early_wake['woke'] && $early_wake['action_id'] === $early_owner['action_id'] && ! empty( $early_owner['woken'] ) );
+	EngineData::$engines = array();
 
 	echo "Case 4: wake-up failures never break the releasing job\n";
 	wake_reset_actions();
@@ -359,6 +478,11 @@ namespace {
 	$cancel_fail_wake            = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
 	$GLOBALS['wake_fail_cancel'] = false;
 	assert_wake_smoke( 'cancel failure is contained and reported', ! $cancel_fail_wake['woke'] && str_starts_with( (string) $cancel_fail_wake['reason'], 'wake_failed:' ), (string) wp_json_encode( $cancel_fail_wake ) );
+
+	$GLOBALS['wpdb']->fail = true;
+	$query_fail_wake       = AIConcurrencyBackpressure::wakeEarliestDeferred( $now );
+	$GLOBALS['wpdb']->fail = false;
+	assert_wake_smoke( 'query failure is contained and reported', ! $query_fail_wake['woke'] && str_starts_with( (string) $query_fail_wake['reason'], 'wake_failed:' ) );
 
 	echo "Case 5: deferred snapshot reports count, median and max generation\n";
 	wake_reset_actions();
@@ -380,6 +504,20 @@ namespace {
 	wake_reset_actions();
 	$empty_snapshot = AIConcurrencyBackpressure::deferredSnapshot();
 	assert_wake_smoke( 'empty queue reports zero without generations', $empty_snapshot['available'] && 0 === $empty_snapshot['pending'] && null === $empty_snapshot['generation_median'] && null === $empty_snapshot['generation_max'] );
+
+	echo "Case 5b: waiting count drives the fallback delay\n";
+	wake_add_action( 55, $resume_args1, $now - 60 );
+	wake_add_action( 56, $resume_args2, $now + 3600 );
+	wake_add_action( 57, $resume_args3, $now, 'in-progress' );
+	$queries_before = $GLOBALS['wpdb']->queries;
+	assert_wake_smoke( 'waiting count covers pending actions with one query', 2 === AIConcurrencyBackpressure::waitingCount() && 1 === $GLOBALS['wpdb']->queries - $queries_before );
+	$GLOBALS['wpdb']->fail = true;
+	assert_wake_smoke( 'throwing count falls back to the backoff', null === AIConcurrencyBackpressure::waitingCount() );
+	$GLOBALS['wpdb']->fail       = false;
+	$GLOBALS['wpdb']->null_count = true;
+	assert_wake_smoke( 'failed count falls back to the backoff', 120 === AIConcurrencyBackpressure::fallbackDelaySeconds( 120, AIConcurrencyBackpressure::waitingCount() ) );
+	$GLOBALS['wpdb']->null_count = false;
+	wake_reset_actions();
 
 	echo "Case 6: lease release and limiter utilization stay observable\n";
 	$GLOBALS['wake_options']['datamachine_settings'] = array( 'pipeline_ai_concurrency_limit' => 2 );
@@ -404,7 +542,43 @@ namespace {
 	$released_utilization = PipelineAIConcurrencyLimiter::utilization();
 	assert_wake_smoke( 'release empties the site slot count', 0 === $released_utilization['site']['held'] );
 
-	echo "Case 7: production wiring keeps the release-side hook and the 120s cap\n";
+	echo "Case 6b: freed slots are held for woken steps\n";
+	$set_limits = static function ( int $site, array $providers = array() ): void {
+		$GLOBALS['wake_options']['datamachine_settings'] = array(
+			'pipeline_ai_concurrency_limit'           => $site,
+			'pipeline_ai_provider_concurrency_limits' => $providers,
+		);
+		\DataMachine\Core\PluginSettings::clearCache();
+	};
+	$hold_now = time();
+	$woken    = array(
+		'flow_step_id' => 'ai-1',
+		'status'       => 'running',
+		'woken'        => true,
+	);
+	$set_limits( 2 );
+	wake_reset_actions();
+	$busy = PipelineAIConcurrencyLimiter::acquire( 'openai', array( 'job_id' => 701, 'flow_step_id' => 'ai-1' ) );
+	assert_wake_smoke( 'no woken step means no hold', null === PipelineAIConcurrencyLimiter::holdForWoken( 'openai', null, 'ai-1', $hold_now ) );
+
+	wake_add_action( 61, $resume_args1, $hold_now, 'pending', AIConcurrencyBackpressure::RESUME_HOOK, AIConcurrencyBackpressure::continuationGroup(), AIConcurrencyBackpressure::WOKEN_PRIORITY, 9 );
+	$held = PipelineAIConcurrencyLimiter::holdForWoken( 'openai', null, 'ai-1', $hold_now );
+	assert_wake_smoke( 'newer step is deferred when the only free slot is held', is_array( $held ) && false === $held['acquired'] && 2 === $held['limit'] && 1 === $held['active'] && $held['delay'] > 0 && 1 === $held['held_for_woken'], (string) wp_json_encode( $held ) );
+	assert_wake_smoke( 'woken step is not held back', null === PipelineAIConcurrencyLimiter::holdForWoken( 'openai', $woken, 'ai-1', $hold_now ) );
+	assert_wake_smoke( 'woken marker of another step does not count', null !== PipelineAIConcurrencyLimiter::holdForWoken( 'openai', $woken, 'ai-2', $hold_now ) );
+	assert_wake_smoke( 'expired hold is ignored', null === PipelineAIConcurrencyLimiter::holdForWoken( 'openai', null, 'ai-1', $hold_now + AIConcurrencyBackpressure::WOKEN_HOLD_SECONDS + 1 ) );
+
+	$set_limits( 3 );
+	assert_wake_smoke( 'spare slots beyond the held ones stay available', null === PipelineAIConcurrencyLimiter::holdForWoken( 'openai', null, 'ai-1', $hold_now ) );
+	$set_limits( 2, array( 'openai' => 1 ) );
+	assert_wake_smoke( 'provider limits skip the hold', null === PipelineAIConcurrencyLimiter::holdForWoken( 'anthropic', null, 'ai-1', $hold_now ) );
+	$set_limits( 2 );
+	$GLOBALS['wpdb']->fail = true;
+	assert_wake_smoke( 'hold failure lets the step run', null === PipelineAIConcurrencyLimiter::holdForWoken( 'openai', null, 'ai-1', $hold_now ) );
+	$GLOBALS['wpdb']->fail = false;
+	$busy['lease']->release();
+
+	echo "Case 7: production wiring keeps the release-side hook and the backoff cap\n";
 	$ai_src           = file_get_contents( __DIR__ . '/../inc/Core/Steps/AI/AIStep.php' ) ?: '';
 	$backpressure_src = file_get_contents( __DIR__ . '/../inc/Engine/AI/AIConcurrencyBackpressure.php' ) ?: '';
 	$limiter_src      = file_get_contents( __DIR__ . '/../inc/Engine/AI/PipelineAIConcurrencyLimiter.php' ) ?: '';
@@ -415,10 +589,11 @@ namespace {
 	assert_wake_smoke( 'wake-up schedules before canceling the predecessor', strpos( $backpressure_src, 'as_schedule_single_action' ) < strpos( $backpressure_src, 'cancel_action' ) );
 	assert_wake_smoke( 'wake-up repoints ownership to stay generation-consistent', str_contains( $backpressure_src, 'repointScheduledAction' ) );
 	assert_wake_smoke( 'wake-up never throws through the release path', str_contains( $backpressure_src, 'catch ( \Throwable $wake_error )' ) );
+	assert_wake_smoke( 'AIStep checks the hold before acquiring', strpos( $ai_src, 'PipelineAIConcurrencyLimiter::holdForWoken(' ) < strpos( $ai_src, 'PipelineAIConcurrencyLimiter::acquire(' ) );
 	assert_wake_smoke( 'limiter exposes read-only utilization', str_contains( $limiter_src, 'public static function utilization(' ) );
 	assert_wake_smoke( 'worker status surfaces lease utilization and deferred resume stats', str_contains( $worker_src, 'ai_lease_site_slots_held' ) && str_contains( $worker_src, 'ai_resume_generation_median' ) );
 
-	assert_wake_smoke( 'capped backoff uses the lowered ceiling', 120 === AIConcurrencyBackpressure::delaySeconds( 10, 30, 120 ) );
+	assert_wake_smoke( 'exponential backoff stays capped before queue scaling', 120 === AIConcurrencyBackpressure::delaySeconds( 10, 30, 120 ) );
 	assert_wake_smoke( 'backoff still grows exponentially below the cap', 40 === AIConcurrencyBackpressure::delaySeconds( 10, 2, 120 ) );
 
 	echo "\nAI concurrency release wake-up smoke complete: {$total} assertions, {$failed} failures.\n";

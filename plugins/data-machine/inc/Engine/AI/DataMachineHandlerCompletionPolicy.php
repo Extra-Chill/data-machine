@@ -29,13 +29,22 @@ class DataMachineHandlerCompletionPolicy implements WP_Agent_Conversation_Comple
 	/** @var DataMachineCompletionAssertions Generic completion assertions. */
 	private DataMachineCompletionAssertions $assertions;
 
+	/** @var int Maximum successful handler calls before completion (1 = end on first). */
+	private int $max_handler_calls;
+
+	/** @var int Successful handler calls recorded so far. */
+	private int $handler_call_count = 0;
+
 	/**
 	 * @param array                                $configured_handlers Required handler slugs.
 	 * @param DataMachineCompletionAssertions|null $assertions          Optional generic assertions.
+	 * @param int                                  $max_handler_calls   Opt-in handler call cap. 1 keeps the
+	 *                                                                  historical end-on-first-handler behavior.
 	 */
-	public function __construct( array $configured_handlers = array(), ?DataMachineCompletionAssertions $assertions = null ) {
+	public function __construct( array $configured_handlers = array(), ?DataMachineCompletionAssertions $assertions = null, int $max_handler_calls = 1 ) {
 		$this->configured_handlers = array_values( $configured_handlers );
 		$this->assertions          = $assertions ?? new DataMachineCompletionAssertions();
+		$this->max_handler_calls   = max( 1, $max_handler_calls );
 	}
 
 	/**
@@ -85,6 +94,11 @@ class DataMachineHandlerCompletionPolicy implements WP_Agent_Conversation_Comple
 		$handler_slug = $tool_def['handler'] ?? null;
 		if ( $handler_slug ) {
 			$this->executed_handler_slugs[] = $handler_slug;
+		}
+		++$this->handler_call_count;
+
+		if ( $this->max_handler_calls > 1 ) {
+			return $this->multiCallDecision( $runtime_context, $turn_count, $tool_name );
 		}
 
 		if ( empty( $this->configured_handlers ) ) {
@@ -175,6 +189,50 @@ class DataMachineHandlerCompletionPolicy implements WP_Agent_Conversation_Comple
 				'satisfied'            => $evaluation['satisfied'],
 				'required'             => $this->assertions->required(),
 				'continuation_message' => DataMachineCompletionAssertions::buildNudge( $evaluation['missing'], $messages ),
+			)
+		);
+	}
+
+	/**
+	 * Decide completion after a successful handler call in opt-in multi-call mode.
+	 *
+	 * The conversation keeps going so the model can emit further records for the
+	 * same input packet. It ends on natural completion (model stops calling
+	 * tools) or as soon as the configured cap is reached.
+	 *
+	 * @param array  $runtime_context Caller-owned runtime context.
+	 * @param int    $turn_count      Current turn count.
+	 * @param string $tool_name       Tool that just ran.
+	 * @return WP_Agent_Conversation_Completion_Decision
+	 */
+	private function multiCallDecision( array $runtime_context, int $turn_count, string $tool_name ): WP_Agent_Conversation_Completion_Decision {
+		$context = array(
+			'tool_name'          => $tool_name,
+			'turn_count'         => $turn_count,
+			'handler_call_count' => $this->handler_call_count,
+			'max_handler_calls'  => $this->max_handler_calls,
+		);
+
+		if ( $this->handler_call_count < $this->max_handler_calls ) {
+			return WP_Agent_Conversation_Completion_Decision::incomplete(
+				'AIConversationLoop: Handler executed, awaiting additional handler calls',
+				array_merge( $context, array( 'remaining_handlers' => $this->remainingConfiguredHandlers() ) )
+			);
+		}
+
+		$missing_assertions = $this->incompleteAssertionsDecision( $runtime_context, $turn_count );
+		if ( null !== $missing_assertions ) {
+			return $missing_assertions;
+		}
+
+		return WP_Agent_Conversation_Completion_Decision::complete(
+			'AIConversationLoop: Handler call limit reached, ending conversation',
+			array_merge(
+				$context,
+				array(
+					'executed_handlers'   => array_values( array_unique( $this->executed_handler_slugs ) ),
+					'configured_handlers' => $this->configured_handlers,
+				)
 			)
 		);
 	}

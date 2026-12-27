@@ -33,6 +33,7 @@ Core should expose behavior through abilities, hooks, REST, CLI, handlers, and b
 - **Pipeline Execution Axes**: Queue, fan-out, per-step iteration, and scheduled runs as separate dimensions ([architecture/pipeline-execution-axes.md](architecture/pipeline-execution-axes.md)).
 - **Troubleshooting Problem Flows**: Automated monitoring of consecutive failures/no-items and how to resolve them ([core-system/troubleshooting-problem-flows.md](core-system/troubleshooting-problem-flows.md)).
 - **Abilities API**: Current `datamachine/*` domain inventory, permission model, and registration contract ([core-system/abilities-api.md](core-system/abilities-api.md)).
+- **Chat bridge abilities**: Resolving chat actors and running abilities as an agent from a chat bridge ([core-system/chat-bridge-abilities.md](core-system/chat-bridge-abilities.md)).
 - **WP-CLI**: Current command surface including cycle, drain, worker, pending actions, retention, and bundles ([core-system/wp-cli.md](core-system/wp-cli.md)).
 
 ### Architecture Deep Dives
@@ -137,7 +138,7 @@ Use these source files as authoritative anchors when docs and code disagree:
 - `inc/Api/` registers the Data Machine REST product API.
 - `inc/Engine/AI/conversation-loop.php` shows the Data Machine turn runner and Agents API loop boundary.
 - `inc/Engine/AI/Tools/` contains tool sources, execution, and policy resolution.
-- `inc/Engine/AI/Actions/` contains pending-action adapters, REST/ability surfaces, and resolver plumbing.
+- `inc/Engine/AI/Actions/` contains action policy, pending-action staging, decision rules, and signed approval links.
 - `inc/Engine/AI/System/Tasks/` contains background system tasks including daily memory and retention.
 
 ## Component Coverage

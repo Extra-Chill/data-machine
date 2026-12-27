@@ -378,10 +378,31 @@ class ProcessedItemsAbilities {
 	/**
 	 * Permission callback for abilities.
 	 *
+	 * Requires a management capability plus access to the flow or pipeline the
+	 * input refers to, through `flow_step_id` or `clear_type` + `target_id`.
+	 *
+	 * @param mixed $input Ability input.
 	 * @return bool True if user has permission.
 	 */
-	public function checkPermission(): bool {
-		return PermissionHelper::can_manage();
+	public function checkPermission( $input = null ): bool {
+		if ( ! PermissionHelper::can_manage() ) {
+			return false;
+		}
+
+		$input  = is_array( $input ) ? $input : array();
+		$target = array();
+
+		// Normalize the step ID the same way the executors do before resolving its flow.
+		if ( is_scalar( $input['flow_step_id'] ?? null ) ) {
+			$target['flow_step_id'] = sanitize_text_field( (string) $input['flow_step_id'] );
+		}
+
+		if ( is_numeric( $input['target_id'] ?? null ) ) {
+			$key            = 'pipeline' === ( $input['clear_type'] ?? null ) ? 'pipeline_id' : 'flow_id';
+			$target[ $key ] = (int) $input['target_id'];
+		}
+
+		return PermissionHelper::can_access_workflow_input( $target );
 	}
 
 	/** Execute the stale deferred-identity operational report. */
@@ -391,6 +412,16 @@ class ProcessedItemsAbilities {
 		$after_id      = max( 0, (int) ( $input['after_id'] ?? 0 ) );
 		$page          = $this->db_processed_items->find_stale_deferrals( $max_age_hours, $limit, $after_id );
 		$items         = $page['items'];
+
+		// Privileged operators see every deferral; other managers see their flows'.
+		if ( ! empty( $items ) && ! PermissionHelper::has_privileged_resource_access( 'manage_flows' ) ) {
+			$items = array_values(
+				array_filter(
+					$items,
+					static fn( array $item ): bool => PermissionHelper::can_access_workflow_input( array( 'flow_step_id' => (string) ( $item['flow_step_id'] ?? '' ) ) )
+				)
+			);
+		}
 
 		if ( ! empty( $items ) ) {
 			do_action(

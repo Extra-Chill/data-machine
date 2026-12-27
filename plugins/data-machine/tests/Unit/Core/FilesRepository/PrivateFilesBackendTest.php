@@ -12,6 +12,7 @@
 
 namespace DataMachine\Tests\Unit\Core\FilesRepository;
 
+use DataMachine\Abilities\AgentAbilities;
 use DataMachine\Abilities\AgentMemoryAbilities;
 use DataMachine\Abilities\File\AgentFileAbilities;
 use DataMachine\Cli\Commands\MemoryCommand;
@@ -138,6 +139,33 @@ class PrivateFilesBackendTest extends WP_UnitTestCase {
 		$this->assertIsArray( $ref );
 		$this->assertStringStartsWith( $root . '/data-packets/', $ref['file_path'] );
 		$this->assertStringContainsString( $marker, (string) file_get_contents( $ref['file_path'] ) );
+	}
+
+	/**
+	 * @dataProvider backend_provider
+	 */
+	public function test_deleting_an_agent_removes_its_files( string $type ): void {
+		$this->use_backend( $type );
+		$created = AgentAbilities::createAgent(
+			array(
+				'agent_slug' => 'delete-me-' . $type,
+				'owner_id'   => $this->user_id,
+			)
+		);
+		$this->assertIsArray( $created );
+		$dir = ( new DirectoryManager() )->get_agent_identity_directory( 'delete-me-' . $type );
+		$this->assertFileExists( $dir . '/SOUL.md' );
+
+		$deleted = AgentAbilities::deleteAgent(
+			array(
+				'agent_id'     => $created['agent_id'],
+				'delete_files' => true,
+			)
+		);
+
+		$this->assertTrue( $deleted['files_deleted'] );
+		clearstatcache();
+		$this->assertDirectoryDoesNotExist( $dir );
 	}
 
 	/**

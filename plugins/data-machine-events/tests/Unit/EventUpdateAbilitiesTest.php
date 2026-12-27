@@ -7,14 +7,19 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
+
 require_once dirname( __DIR__ ) . '/Support/CommittedFixtureCleanup.php';
 
 use DataMachineEvents\Abilities\EventUpdateAbilities;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventSchemaProvider;
+use DataMachineEvents\Core\Promoter_Taxonomy;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use WP_Error;
 use WP_UnitTestCase;
+
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
 
 class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 
@@ -24,6 +29,10 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
+		// A fresh install points the privacy policy at post ID 3; recycled test
+		// IDs can land an event there, which core then refuses to let editors edit.
+		update_option( 'wp_page_for_privacy_policy', 0 );
 		$this->trackCommittedFixtures();
 
 		$this->registerEventObjects();
@@ -107,6 +116,65 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 			$this->assertSame( 'failed', $result['results'][0]['status'] );
 			$this->assertSame( $title, get_post( $event )->post_title );
 		}
+	}
+
+	public function test_promoters_replace_by_id_and_slug_and_clear_in_batch(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$event   = $this->makeEvent();
+		$first   = self::factory()->term->create( array( 'taxonomy' => 'promoter' ) );
+		$second  = self::factory()->term->create( array( 'taxonomy' => 'promoter', 'slug' => 'second-promoter' ) );
+		$ability = wp_get_ability( 'data-machine-events/update-event' );
+
+		foreach ( array( $first => $first, 'second-promoter' => $second ) as $identifier => $term_id ) {
+			$result = $ability->execute( array( 'event' => $event, 'promoters' => array( $identifier ) ) );
+			$this->assertNotWPError( $result );
+			$this->assertSame( array( 'promoters' ), $result['results'][0]['updated_fields'] );
+			$this->assertSame( array( $term_id ), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
+		}
+
+		$result = $ability->execute( array( 'events' => array( array( 'event' => $event, 'promoters' => array() ) ) ) );
+		$this->assertNotWPError( $result );
+		$this->assertSame( array( 'promoters' ), $result['results'][0]['updated_fields'] );
+		$this->assertSame( array(), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
+	}
+
+	public function test_unknown_promoter_prevents_event_writes(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$event = $this->makeEvent();
+		$title = get_post( $event )->post_title;
+		$old   = self::factory()->term->create( array( 'taxonomy' => 'promoter' ) );
+		$new   = self::factory()->term->create( array( 'taxonomy' => 'promoter' ) );
+		wp_set_object_terms( $event, array( $old ), 'promoter' );
+
+		$input  = array( 'event' => $event, 'title' => 'Must not save', 'promoters' => array( $new, 'missing-promoter' ) );
+		$result = $this->ability->executeUpdateEvent( $input );
+		$this->assertWPError( $result );
+		$this->assertSame( 'invalid_promoters', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+		$batch = $this->ability->executeUpdateEvent( array( 'events' => array( $input ) ) );
+		$this->assertSame( 'invalid_promoters', $batch['results'][0]['error_code'] );
+		$this->assertSame( 400, $batch['results'][0]['error_status'] );
+		$this->assertSame( $title, get_post( $event )->post_title );
+		$this->assertSame( array( $old ), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
+	}
+
+	public function test_source_update_assigns_promoters(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		add_filter( 'datamachine_events_update_source_event_permission', '__return_true' );
+		$event   = $this->makeSourceEvent();
+		$term    = self::factory()->term->create( array( 'taxonomy' => 'promoter', 'slug' => 'source-promoter' ) );
+		$ability = wp_get_ability( EventUpdateAbilities::SOURCE_ABILITY_NAME );
+		$input   = $this->sourceInput( $event, array( 'promoters' => array( 'source-promoter' ) ) );
+		$result  = $ability->execute( $input );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( array( 'promoters' ), $result['updated_fields'] );
+		$this->assertNotSame( $input['expected_fingerprint'], $result['fingerprint'] );
+		$input['promoters'] = array();
+		$stale = $ability->execute( $input );
+		$this->assertWPError( $stale );
+		$this->assertSame( 'source_event_fingerprint_conflict', $stale->get_error_code() );
+		$this->assertSame( array( $term ), wp_get_object_terms( $event, 'promoter', array( 'fields' => 'ids' ) ) );
 	}
 
 	public function test_gallery_renders_two_column_core_gallery_and_replaces_on_reset(): void {
@@ -748,6 +816,9 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 		}
 		if ( ! taxonomy_exists( 'venue' ) ) {
 			Venue_Taxonomy::register();
+		}
+		if ( ! taxonomy_exists( 'promoter' ) ) {
+			Promoter_Taxonomy::register();
 		}
 	}
 

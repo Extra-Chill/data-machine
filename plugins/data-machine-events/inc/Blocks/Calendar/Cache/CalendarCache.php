@@ -45,6 +45,8 @@ class CalendarCache {
 	const TTL_FULL_UPCOMING      = HOUR_IN_SECONDS;
 	const TTL_FULL_PAST          = 24 * HOUR_IN_SECONDS;
 
+	private const DATE_BUCKET_VERSION = 2; // Date-only rows no longer use the late-night cutoff.
+
 	/** Request-local, site/generation-scoped transition entries. */
 	private static array $transitions = array();
 
@@ -112,6 +114,7 @@ class CalendarCache {
 			// switching the filter at runtime invalidates stale buckets. The
 			// same-night classification cutoff (#833) also shapes rendered
 			// output, so it rides along too.
+			'bucket_version'  => self::DATE_BUCKET_VERSION,
 			'cutoff_hour'     => \DataMachineEvents\Blocks\Calendar\Grouping\LateNightCutoff::cutoff_hour(),
 			'next_day_cutoff' => \DataMachineEvents\Admin\Settings_Page::get_next_day_cutoff(),
 			'next_transition' => $live_upcoming ? self::next_upcoming_transition() : '',
@@ -167,6 +170,7 @@ class CalendarCache {
 			'geo_lng'           => (string) ( $envelope['geo_lng'] ?? '' ),
 			'geo_radius'        => (int) ( $envelope['geo_radius'] ?? 0 ),
 			'geo_radius_unit'   => (string) ( $envelope['geo_radius_unit'] ?? '' ),
+			'bucket_version'    => self::DATE_BUCKET_VERSION,
 			'cutoff_hour'       => \DataMachineEvents\Blocks\Calendar\Grouping\LateNightCutoff::cutoff_hour(),
 			// Same-night classification cutoff (#833) shapes rendered output.
 			'next_day_cutoff'   => \DataMachineEvents\Admin\Settings_Page::get_next_day_cutoff(),

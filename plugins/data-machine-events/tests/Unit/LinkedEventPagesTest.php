@@ -72,6 +72,19 @@ class LinkedEventPagesTest extends WP_UnitTestCase {
 		$this->assertSame( array( self::SOURCE ), $this->requests );
 	}
 
+	public function test_blocked_links_do_not_use_the_follow_budget(): void {
+		$this->mockHttp( '' );
+		$stage = new LinkedEventPages();
+		$stage->resetBudget( 1 );
+		$events = $stage->extract(
+			'<a href="https://www.axs.com/events/1">Tickets</a><a href="https://tickets.example/show-one">Details</a>',
+			self::SOURCE
+		);
+
+		$this->assertCount( 1, $events );
+		$this->assertSame( array( 'https://tickets.example/show-one' ), $this->requests );
+	}
+
 	public function test_cap_spans_calls_and_reset_starts_new_cycle(): void {
 		$this->mockHttp( '' );
 		$html = '';

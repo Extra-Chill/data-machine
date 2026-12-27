@@ -14,6 +14,7 @@ namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors;
 
 use DataMachineEvents\Core\DateTimeParser;
 use DataMachineEvents\Core\PriceFormatter;
+use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\PageVenueExtractor;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\QueriesDom;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -508,7 +509,8 @@ abstract class BaseExtractor implements ExtractorInterface {
 	 * Merge page-level venue data into an event array.
 	 *
 	 * Fills in venue name and address fields that are empty in the
-	 * event but present in the page-level venue data.
+	 * event but present in the page-level venue data. A merged name keeps its
+	 * page-title provenance.
 	 *
 	 * @since 0.15.1
 	 * @param array $event      Event data array.
@@ -518,10 +520,32 @@ abstract class BaseExtractor implements ExtractorInterface {
 	protected function mergePageVenueData( array $event, array $page_venue ): array {
 		$fields = array( 'venue', 'venueAddress', 'venueCity', 'venueState', 'venueZip', 'venueCountry', 'venueTimezone' );
 
+		if ( empty( $event['venue'] ) ) {
+			$event = $this->withVenueProvenance( $event, $page_venue );
+		}
+
 		foreach ( $fields as $field ) {
 			if ( empty( $event[ $field ] ) && ! empty( $page_venue[ $field ] ) ) {
 				$event[ $field ] = $page_venue[ $field ];
 			}
+		}
+
+		return $event;
+	}
+
+	/**
+	 * Flag an event whose venue name is the page-title guess.
+	 *
+	 * Call when the page-level venue name is copied onto an event; unset
+	 * PageVenueExtractor::TITLE_GUESS_KEY when the event names its own venue.
+	 *
+	 * @param array $event      Event data array.
+	 * @param array $page_venue Page-level venue data from PageVenueExtractor.
+	 * @return array Event, flagged when the page venue name is a guess.
+	 */
+	protected function withVenueProvenance( array $event, array $page_venue ): array {
+		if ( ! empty( $page_venue[ PageVenueExtractor::TITLE_GUESS_KEY ] ) ) {
+			$event[ PageVenueExtractor::TITLE_GUESS_KEY ] = true;
 		}
 
 		return $event;

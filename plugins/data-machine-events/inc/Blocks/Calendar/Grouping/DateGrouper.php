@@ -134,13 +134,10 @@ class DateGrouper {
 				// effective_start_date re-check overrode the resolver's verdict
 				// and produced "through <date>" badges plus ghost "Ongoing"
 				// entries on the following day.
-				// Date-only events (#4315) carry no startTime after hydration,
-				// but the SQL day buckets/pagination bounds still see their
-				// stored 00:00:00, so group on that same value to keep the PHP
-				// and SQL layers agreeing on the display day.
+				// Midnight is only a storage placeholder for an unknown time.
 				$effective_start_date = LateNightCutoff::display_date_from_strings(
 					$start_date,
-					$event_data['startTime'] ?? ( ! empty( $event_data['dateOnly'] ) ? '00:00:00' : '' )
+					empty( $event_data['dateOnly'] ) ? ( $event_data['startTime'] ?? '' ) : ''
 				);
 				$event_dates          = array( $effective_start_date );
 			}

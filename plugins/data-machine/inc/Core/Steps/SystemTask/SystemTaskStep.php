@@ -20,6 +20,7 @@
 
 namespace DataMachine\Core\Steps\SystemTask;
 
+use DataMachine\Core\Auth\JobAuthority;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Agents\AgentIdentity;
 use DataMachine\Core\Agents\AgentIdentityResolver;
@@ -332,7 +333,7 @@ class SystemTaskStep extends Step {
 				wp_set_current_user( $delegated_owner_id );
 			} elseif ( $owner_id > 0 && $parent_agent_id > 0 ) {
 				wp_set_current_user( $owner_id );
-				PermissionHelper::set_system_agent_context( $parent_agent_id, $owner_id );
+				PermissionHelper::set_system_agent_context( $parent_agent_id, $owner_id, JobAuthority::normalize( $parent_job['execution_authority'] ?? null ) );
 				$context_set = true;
 			}
 

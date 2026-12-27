@@ -115,6 +115,7 @@ $GLOBALS['datamachine_http_client_responses'] = array(
 	$normal_response,
 	$rate_limit_response,
 	new WP_Error( 'http_request_failed', 'Connection timed out' ),
+	new WP_Error( 'test_policy_refusal', 'Do not retry this URL.', array( 'datamachine_http_policy_blocked' => true ) ),
 );
 $GLOBALS['datamachine_http_client_logs'] = array();
 
@@ -180,6 +181,16 @@ http_client_error_contract_assert( 'transport failure has a non-empty error', ''
 http_client_error_contract_assert( 'transport failure has no status code', ! array_key_exists( 'status_code', $transport_result ) );
 http_client_error_contract_assert( 'transport failure has no response headers', ! array_key_exists( 'headers', $transport_result ) );
 http_client_error_contract_assert( 'transport failure has no raw response', ! array_key_exists( 'response', $transport_result ) );
+
+$transport_log = $GLOBALS['datamachine_http_client_logs'][3];
+http_client_error_contract_assert( 'transport failure logs a connection error', array( 'error', 'HTTP Request: Connection failed' ) === array_slice( $transport_log, 0, 2 ) );
+
+echo "\n[6] Local policy refusal\n";
+$logs_before_policy = count( $GLOBALS['datamachine_http_client_logs'] );
+$policy_result      = HttpClient::get( 'https://example.test/policy-blocked' );
+$policy_logs        = array_slice( $GLOBALS['datamachine_http_client_logs'], $logs_before_policy );
+http_client_error_contract_assert( 'policy refusal returns its guidance without a connection failure or HTTP status', array( 'success' => false, 'error' => 'Do not retry this URL.' ) === $policy_result );
+http_client_error_contract_assert( 'policy refusal emits one distinct info log', 1 === count( $policy_logs ) && array( 'info', 'HTTP Request: Blocked by policy before dispatch' ) === array_slice( $policy_logs[0], 0, 2 ) );
 
 echo "\n{$total} assertions, {$failed} failures\n";
 exit( $failed > 0 ? 1 : 0 );

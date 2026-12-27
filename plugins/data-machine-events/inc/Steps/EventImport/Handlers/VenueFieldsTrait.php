@@ -191,7 +191,8 @@ trait VenueFieldsTrait {
 	 * the venue fields actually present in $settings. Sparse handler-config
 	 * patches that only touch e.g. `venue` (or non-venue keys) therefore
 	 * leave stored venue meta untouched instead of overwriting it with
-	 * sanitizer defaults.
+	 * sanitizer defaults. A conflicting venue identity leaves the pinned
+	 * term and the flow settings unchanged.
 	 * Stores both term_id AND venue fields in handler_config for dual storage.
 	 *
 	 * @param array $settings Sanitized settings array (modified in place)
@@ -249,6 +250,31 @@ trait VenueFieldsTrait {
 			}
 
 			if ( ! empty( $changed_fields ) ) {
+				$conflict = self::pinned_venue_conflict( $original_data, $venue_data, $settings['venue_name'] ?? '' );
+				if ( '' !== $conflict ) {
+					do_action(
+						'datamachine_log',
+						'warning',
+						'Skipped pinned venue meta update on flow settings save: venue identity conflict.',
+						array(
+							'venue_term_id' => $venue_term_id,
+							'conflict'      => $conflict,
+						)
+					);
+					return $settings;
+				}
+
+				// Keep submitted context for the writer's city/state split, even if
+				// unchanged. Dropping it could make a city suffix supply a new state.
+				if ( isset( $changed_fields['city'] ) && str_contains( $changed_fields['city'], ',' ) ) {
+					$changed_fields += array_intersect_key(
+						$venue_data,
+						array(
+							'state'   => true,
+							'country' => true,
+						)
+					);
+				}
 				Venue_Taxonomy::update_venue_meta( $venue_term_id, $changed_fields );
 			}
 		}
@@ -258,6 +284,58 @@ trait VenueFieldsTrait {
 		}
 
 		return $settings;
+	}
+
+	/**
+	 * Compare identity evidence before a flow writes shared venue metadata.
+	 * Missing fields are not contradictions; a street correction in the same
+	 * city or a city correction at the same street can still be saved.
+	 *
+	 * @param array  $stored   Pinned term data.
+	 * @param array  $incoming Submitted venue metadata (possibly sparse).
+	 * @param string $name     Submitted venue name, if present.
+	 * @return string Conflict reason, or an empty string when compatible.
+	 */
+	private static function pinned_venue_conflict( array $stored, array $incoming, string $name ): string {
+		$incoming_country = $incoming['country'] ?? '';
+		$stored_country   = (string) ( $stored['country'] ?? '' );
+		$incoming_geo     = Venue_Taxonomy::split_city_state( $incoming['city'] ?? '', $incoming['state'] ?? '', $incoming_country );
+		$stored_geo       = Venue_Taxonomy::split_city_state( (string) ( $stored['city'] ?? '' ), (string) ( $stored['state'] ?? '' ), $stored_country );
+
+		$incoming_country = Venue_Taxonomy::normalize_geographic_value( $incoming_country, 'country' );
+		$stored_country   = Venue_Taxonomy::normalize_geographic_value( $stored_country, 'country' );
+		if ( '' !== $incoming_country && '' !== $stored_country && $incoming_country !== $stored_country ) {
+			return 'country';
+		}
+		if ( Venue_Taxonomy::states_conflict( $incoming_geo['state'], $stored_geo['state'], $incoming_country, $stored_country ) ) {
+			return 'state';
+		}
+
+		$incoming_city = Venue_Taxonomy::normalize_geographic_value( $incoming_geo['city'], 'city' );
+		$stored_city   = Venue_Taxonomy::normalize_geographic_value( $stored_geo['city'], 'city' );
+		if ( '' !== $incoming_city && '' !== $stored_city && $incoming_city !== $stored_city ) {
+			$incoming_street = Venue_Taxonomy::street_identity_key( $incoming['address'] ?? '' );
+			$stored_street   = Venue_Taxonomy::street_identity_key( (string) ( $stored['address'] ?? '' ) );
+			if ( '' !== $incoming_street && '' !== $stored_street && $incoming_street !== $stored_street ) {
+				return 'city_and_street';
+			}
+		}
+
+		$name        = trim( $name );
+		$stored_name = trim( $stored['name'] ?? '' );
+		if ( '' !== $name && '' !== $stored_name && 0 !== strcasecmp( $name, $stored_name )
+			&& ! Venue_Taxonomy::venue_names_are_variants(
+				$name,
+				$stored_name,
+				! empty( $incoming_geo['state'] ) ? $incoming_geo['state'] : $stored_geo['state'],
+				$stored_geo['state'],
+				! empty( $incoming_geo['city'] ) ? $incoming_geo['city'] : $stored_geo['city'],
+				$stored_geo['city']
+			) ) {
+			return 'name';
+		}
+
+		return '';
 	}
 
 	/**

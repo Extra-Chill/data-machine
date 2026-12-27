@@ -145,6 +145,13 @@ class ImageGenerationAbilities {
 			return new \WP_Error( 'image_prompt_required', 'Image generation requires a prompt.', array( 'status' => 400 ) );
 		}
 
+		// The generated image is written to this post later by a system task that
+		// has no acting user, so the target is authorized here.
+		$post_id = absint( $input['post_id'] ?? 0 );
+		if ( $post_id > 0 && ! PermissionHelper::can_wp_capability( 'edit_post', $post_id ) ) {
+			return new \WP_Error( 'image_post_forbidden', 'You do not have permission to edit this post.', array( 'status' => 403 ) );
+		}
+
 		$config   = self::get_config();
 		$provider = ! empty( $input['provider'] ) ? sanitize_text_field( $input['provider'] ) : ( $config['default_provider'] ?? '' );
 		$model    = ! empty( $input['model'] ) ? sanitize_text_field( $input['model'] ) : ( $config['default_model'] ?? '' );
@@ -259,8 +266,8 @@ class ImageGenerationAbilities {
 		if ( ! empty( $input['agent_slug'] ) ) {
 			$context['agent_slug'] = sanitize_text_field( $input['agent_slug'] );
 		}
-		if ( ! empty( $input['post_id'] ) ) {
-			$context['post_id'] = (int) $input['post_id'];
+		if ( $post_id > 0 ) {
+			$context['post_id'] = $post_id;
 		}
 		if ( ! empty( $input['mode'] ) ) {
 			$context['mode'] = sanitize_text_field( $input['mode'] );

@@ -274,7 +274,13 @@ class WebhookPayload extends FetchHandler {
 	 */
 	private static function buildImageFilename( string $url, int|string $index ): string {
 		$path     = (string) wp_parse_url( $url, PHP_URL_PATH );
-		$basename = substr( sanitize_file_name( basename( $path ) ), -80 );
+		$basename = sanitize_file_name( basename( $path ) );
+		$stem     = trim( substr( str_replace( '.', '-', (string) pathinfo( $basename, PATHINFO_FILENAME ) ), -70 ), '-' );
+		$ext      = strtolower( (string) pathinfo( $basename, PATHINFO_EXTENSION ) );
+		$filetype = '' !== $ext ? wp_check_filetype( $basename ) : array( 'type' => false );
+		// Keep the URL extension only when it names an image; otherwise the
+		// downloader derives the extension from the downloaded content.
+		$basename = $stem . ( ! empty( $filetype['type'] ) && str_starts_with( (string) $filetype['type'], 'image/' ) ? '.' . $ext : '' );
 		$filename = 'webhook_image_' . time() . '_' . sanitize_key( (string) $index ) . '_' . substr( md5( $url ), 0, 12 );
 
 		return '' === $basename ? $filename : $filename . '_' . $basename;

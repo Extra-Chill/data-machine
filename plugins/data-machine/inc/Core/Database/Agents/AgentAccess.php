@@ -509,6 +509,55 @@ class AgentAccess extends BaseRepository {
 	}
 
 	/**
+	 * End a person's access when they leave a site.
+	 *
+	 * The table covers the whole network, so only grants for that site's agents end.
+	 * Grants for network-wide agents end when the person leaves their last site.
+	 * Runs before WordPress removes them, so the site is still in their list.
+	 *
+	 * @param int $user_id User being removed.
+	 * @param int $blog_id Site they are being removed from.
+	 */
+	public static function revoke_for_site( int $user_id, int $blog_id ): void {
+		$other_sites = array_diff( array_map( 'intval', array_keys( get_blogs_of_user( $user_id, true ) ) ), array( $blog_id ) );
+		self::revoke_where( $user_id, static fn( ?int $scope ): bool => null === $scope ? array() === $other_sites : $scope === $blog_id );
+	}
+
+	/**
+	 * End all of a person's access when their account is deleted.
+	 *
+	 * On multisite `deleted_user` also fires when someone is only removed from a
+	 * site, so this checks that the account is gone.
+	 *
+	 * @param int $user_id Deleted user.
+	 */
+	public static function revoke_for_deleted_user( int $user_id ): void {
+		if ( ! get_userdata( $user_id ) ) {
+			self::revoke_where( $user_id, static fn(): bool => true );
+		}
+	}
+
+	/**
+	 * Revoke a person's grants on the agents whose site scope matches.
+	 *
+	 * @param int      $user_id User ID.
+	 * @param callable $matches Receives the agent's site ID, or null for a network-wide agent.
+	 */
+	private static function revoke_where( int $user_id, callable $matches ): void {
+		$access    = new self();
+		$agent_ids = array_map( 'intval', $access->get_agent_ids_for_user( $user_id ) );
+		if ( array() === $agent_ids ) {
+			return;
+		}
+		foreach ( ( new Agents() )->get_agents_by_ids( $agent_ids ) as $agent ) {
+			$scope = isset( $agent['site_scope'] ) ? (int) $agent['site_scope'] : null;
+			if ( $matches( $scope ) ) {
+				$access->revoke_access( (string) $agent['agent_id'], $user_id );
+			}
+		}
+	}
+
+	/**
 	 * Convert a persisted access row into the Agents API grant contract.
 	 *
 	 * @param array<string,mixed> $row Database row.

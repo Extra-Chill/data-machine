@@ -668,7 +668,11 @@ class JobsCommand extends BaseCommand {
 		$items   = $output['jobs'];
 		$summary = $output['summary'];
 		if ( empty( $items ) ) {
-			WP_CLI::success( 'No terminal jobs have incomplete accounting.' );
+			if ( $summary['incomplete'] > 0 ) {
+				WP_CLI::warning( sprintf( 'No terminal jobs are eligible for bulk replay; %d still have incomplete accounting.', $summary['incomplete'] ) );
+			} else {
+				WP_CLI::success( 'No terminal jobs have incomplete accounting.' );
+			}
 			return;
 		}
 

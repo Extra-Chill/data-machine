@@ -95,7 +95,7 @@ namespace AgentsAPI\AI\Approvals {
 
 // The Agents API registers ability categories and abilities from callbacks that
 // live in this namespace and call the helpers unqualified.
-namespace AgentsAPI\AI\Channels {
+namespace AgentsAPI\AI\Connectors {
 	if ( ! function_exists( __NAMESPACE__ . '\\wp_has_ability_category' ) ) {
 		function wp_has_ability_category( string $slug ): bool {
 			return function_exists( '\\wp_has_ability_category' ) ? \wp_has_ability_category( $slug ) : false;

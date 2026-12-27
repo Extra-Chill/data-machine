@@ -5,6 +5,7 @@ namespace DataMachine\Abilities\Email;
 
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
+use DataMachine\Core\Email\MailboxEndpointPolicy;
 use DataMachine\Core\Email\MailboxTransport;
 
 defined( 'ABSPATH' ) || exit;
@@ -76,6 +77,10 @@ final class ForwardEmailAbility {
 		$folder = $input['folder'] ?? 'INBOX';
 		if ( ! is_string( $folder ) || preg_match( '/[\r\n\x00{}]/', $folder ) || ! preg_match( '/^[a-z0-9.-]+$/i', $config['imap_host'] ) ) {
 			return new \WP_Error( 'email_folder_invalid', 'Invalid mailbox folder or host.' );
+		}
+		$endpoint = MailboxEndpointPolicy::check( $config, 'imap' );
+		if ( is_wp_error( $endpoint ) ) {
+			return $endpoint;
 		}
 		$flags  = 'ssl' === ( $config['imap_encryption'] ?? 'ssl' ) ? '/imap/ssl/validate-cert' : '/imap/tls/validate-cert';
 		$prefix = sprintf( '{%s:%d%s}', $config['imap_host'], (int) ( $config['imap_port'] ?? 993 ), $flags );

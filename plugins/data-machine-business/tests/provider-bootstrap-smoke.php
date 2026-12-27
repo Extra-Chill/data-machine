@@ -98,6 +98,7 @@ $expected_ids   = array(
 	'indexnow',
 	'google-analytics',
 	'mediavine',
+	'mediavine-revenue-refresh',
 	'stripe',
 	'impact',
 	'revenue-ledger',

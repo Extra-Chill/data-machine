@@ -13,13 +13,18 @@ trait FetchHttpGetTrait {
 
 	/**
 	 * Make HTTP GET request.
+	 *
+	 * Uses wp_safe_remote_get() so the source URL and every redirect hop are
+	 * validated by core (wp_http_validate_url()); internal sources can be
+	 * allowed with core's `http_request_host_is_external` filter. Error data
+	 * never carries the response body.
 	 */
 	private function httpGet( string $url, array $options ): array|\WP_Error {
 		$args = array(
 			'timeout' => $options['timeout'] ?? 30,
 		);
 
-		$response = wp_remote_get( $url, $args );
+		$response = wp_safe_remote_get( $url, $args );
 
 		if ( is_wp_error( $response ) ) {
 			return new \WP_Error(
@@ -44,7 +49,6 @@ trait FetchHttpGetTrait {
 					'status'      => $status_code >= 400 && $status_code <= 599 ? $status_code : 502,
 					'url'         => $url,
 					'status_code' => $status_code,
-					'body'        => $body,
 				)
 			);
 		}

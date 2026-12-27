@@ -12,6 +12,7 @@
 namespace DataMachine\Abilities;
 
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Agents\AgentIdentityResolver;
 
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
@@ -643,6 +644,12 @@ class SystemAbilities {
 			return new \WP_Error( 'task_manual_run_unsupported', "Task '{$task_type}' does not support manual execution.", array( 'status' => 422 ) );
 		}
 
+		// Checked on the raw params, before the agent keys move to the scheduler context.
+		$identity_allowed = self::authorizeRunTaskIdentity( $task_params );
+		if ( is_wp_error( $identity_allowed ) ) {
+			return $identity_allowed;
+		}
+
 		$task_context = self::extractRunTaskContext( $task_params );
 
 		$validation = self::validateRunTaskParams( $task_type, $meta, $task_params );
@@ -695,6 +702,69 @@ class SystemAbilities {
 			'job_id'    => $job_id,
 			'message'   => "{$label} scheduled (Job #{$job_id}).",
 		);
+	}
+
+	/**
+	 * Verify the caller may run a task as the agents and users its params name.
+	 *
+	 * The scheduled job runs as the requested agent's owner, and task bodies read
+	 * agent and user IDs from their params, including the nested `context`.
+	 * Callers that administer agents, WP-CLI and queue runs may name anyone.
+	 *
+	 * @param array $params Raw task params.
+	 * @return true|\WP_Error
+	 */
+	private static function authorizeRunTaskIdentity( array $params ): bool|\WP_Error {
+		if ( PermissionHelper::can_administer_agents() ) {
+			return true;
+		}
+
+		$denied    = new \WP_Error(
+			'task_identity_forbidden',
+			'You do not have permission to run tasks as the requested agent or user.',
+			array( 'status' => 403 )
+		);
+		$sources   = array( $params, is_array( $params['context'] ?? null ) ? $params['context'] : array() );
+		$allowed   = array( PermissionHelper::acting_user_id() );
+		$is_unset  = static fn( $value ): bool => null === $value || '' === $value || 0 === $value || '0' === $value;
+		$resolver  = new AgentIdentityResolver();
+		$is_scalar = static fn( $value ): bool => is_int( $value ) || is_string( $value );
+
+		foreach ( $sources as $source ) {
+			foreach ( array( 'agent', 'agent_id', 'agent_slug' ) as $key ) {
+				$value = $source[ $key ] ?? null;
+				if ( $is_unset( $value ) ) {
+					continue;
+				}
+				if ( ! $is_scalar( $value ) ) {
+					return $denied;
+				}
+
+				$by_id = 'agent_id' === $key || ( 'agent' === $key && is_numeric( $value ) );
+				try {
+					$identity = $resolver->resolve_agent_identity( $by_id ? array( 'agent_id' => (int) $value ) : array( 'agent_slug' => (string) $value ) );
+				} catch ( \InvalidArgumentException $e ) {
+					return $denied;
+				}
+
+				if ( ! PermissionHelper::can_access_agent( $identity->agent_id, 'operator' ) ) {
+					return $denied;
+				}
+				$allowed[] = $identity->owner_id;
+			}
+		}
+
+		foreach ( $sources as $source ) {
+			$user_id = $source['user_id'] ?? null;
+			if ( $is_unset( $user_id ) ) {
+				continue;
+			}
+			if ( ! $is_scalar( $user_id ) || ! in_array( (int) $user_id, $allowed, true ) ) {
+				return $denied;
+			}
+		}
+
+		return true;
 	}
 
 	/**

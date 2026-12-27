@@ -10,6 +10,8 @@
 
 namespace DataMachine\Abilities\Flow;
 
+use DataMachine\Abilities\PermissionHelper;
+
 defined( 'ABSPATH' ) || exit;
 
 class GetFlowsAbility {
@@ -150,6 +152,8 @@ class GetFlowsAbility {
 				);
 			}
 
+			list( $user_id, $agent_id ) = PermissionHelper::scope_owner_filters( $user_id, $agent_id );
+
 			$filters_applied = array(
 				'pipeline_id'  => $pipeline_id,
 				'user_id'      => $user_id,
@@ -175,6 +179,10 @@ class GetFlowsAbility {
 			} else {
 				$flows = $this->getAllFlowsPaginated( $effective_per_page, $offset, $user_id, $agent_id );
 				$total = $this->countAllFlows( $user_id, $agent_id );
+			}
+
+			if ( ! PermissionHelper::has_privileged_resource_access( 'manage_flows' ) ) {
+				$flows = array_values( array_filter( $flows, static fn( $flow ) => is_array( $flow ) && PermissionHelper::can_access_owned_row( $flow ) ) );
 			}
 
 			if ( $handler_slug ) {

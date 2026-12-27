@@ -179,6 +179,7 @@ class ElfsightEventsExtractor extends BaseExtractor {
 			$normalized['venueState']   = $page_venue['venueState'] ?? '';
 			$normalized['venueZip']     = $page_venue['venueZip'] ?? '';
 			$normalized['venueCountry'] = $page_venue['venueCountry'] ?? 'US';
+			$normalized                 = $this->withVenueProvenance( $normalized, $page_venue );
 		}
 
 		return $normalized;

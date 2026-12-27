@@ -34,6 +34,7 @@ class TaskRegistryTest extends WP_UnitTestCase {
 		// Built-in tasks should be registered via the ServiceProvider.
 		$this->assertArrayHasKey( 'image_generation', $handlers );
 		$this->assertArrayHasKey( 'alt_text_generation', $handlers );
+		$this->assertArrayHasKey( 'conversation_title_generation', $handlers );
 		$this->assertArrayHasKey( 'internal_linking', $handlers );
 		$this->assertArrayHasKey( 'daily_memory_generation', $handlers );
 		$this->assertArrayHasKey( 'meta_description_generation', $handlers );

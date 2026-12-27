@@ -44,6 +44,8 @@ The ability runner returns the ability's output directly (no `{success, data}` w
 | `datamachine/get-flow-steps` | Get all configured steps for a flow (`flow_id`), or one step (`flow_step_id`). |
 | `datamachine/update-flow-step` | Update one flow step: `handler_slug` + `handler_config` settings, `user_message`, or multi-handler `add_handler`/`remove_handler`. |
 
+`datamachine/update-flow-step` treats `handler_slug` as a config target by default, not a request to change handler selection. An intentional assignment or replacement requires both `handler_slug` and `allow_handler_switch: true`. To add or remove handlers on a multi-handler step, use `add_handler` or `remove_handler`.
+
 ## Queue Abilities
 
 All queue abilities require `flow_id` and `flow_step_id`.

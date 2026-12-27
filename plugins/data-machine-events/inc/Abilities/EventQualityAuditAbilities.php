@@ -16,6 +16,7 @@ namespace DataMachineEvents\Abilities;
 use DataMachineEvents\Abilities\EventDateQueryAbilities;
 use DataMachineEvents\Core\AffiliateRedirectShape;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventLineupCheck;
 use DataMachineEvents\Core\EventSpanGuard;
 use DataMachineEvents\Core\TextNormalization;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
@@ -94,6 +95,7 @@ class EventQualityAuditAbilities {
 							'corrupted_affiliate_redirect' => array( 'type' => 'object' ),
 							'long_span_no_occurrences'     => array( 'type' => 'object' ),
 							'entity_title'                 => array( 'type' => 'object' ),
+							'lineup_check'                 => array( 'type' => 'object' ),
 							'culprit_flows'                => array( 'type' => 'array' ),
 							'message'                      => array( 'type' => 'string' ),
 						),
@@ -376,6 +378,8 @@ class EventQualityAuditAbilities {
 			'corrupted_affiliate_redirect' => $corrupted_redirect_result,
 			'long_span_no_occurrences'     => $long_span_result,
 			'entity_title'                 => $entity_title_result,
+			// Stored totals of the daily lineup check; independent of the filters above.
+			'lineup_check'                 => EventLineupCheck::summary(),
 			'culprit_flows'                => array_slice( $culprit_flow_counts, 0, $limit ),
 			'message'                      => empty( $message_parts )
 				? 'No major quality issues found.'

@@ -7,6 +7,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use DataMachine\Core\EngineData;
 use DataMachineEvents\Blocks\Calendar\Cache\CacheInvalidator;
 use DataMachineEvents\Core\EventDatesTable;
@@ -16,6 +17,8 @@ use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
 use WP_UnitTestCase;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class EventUpsertLifecycleTest extends WP_UnitTestCase {
 
 	private EventUpsert $handler;
@@ -23,6 +26,7 @@ class EventUpsertLifecycleTest extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
 
 		if ( ! post_type_exists( 'data_machine_events' ) ) {
 			Event_Post_Type::register();

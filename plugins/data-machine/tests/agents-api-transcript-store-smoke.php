@@ -92,8 +92,21 @@ class AgentsApiFakeTranscriptStore implements WP_Agent_Conversation_Store {
 		return $session_id;
 	}
 
-	public function get_session( string $session_id ): ?array {
+	public function get_session( string $session_id, bool $include_messages = true ): ?array {
 		return $this->sessions[ $session_id ] ?? null;
+	}
+
+	public function read_messages( string $session_id, int $cursor = 0, int $limit = 50 ): array|\WP_Error|null {
+		$session = $this->sessions[ $session_id ] ?? null;
+		return null === $session ? null : array_slice( $session['messages'], $cursor, $limit );
+	}
+
+	public function append_messages( string $session_id, array $messages ): bool {
+		if ( ! isset( $this->sessions[ $session_id ] ) ) {
+			return false;
+		}
+		array_push( $this->sessions[ $session_id ]['messages'], ...$messages );
+		return true;
 	}
 
 	public function list_sessions( WP_Agent_Workspace_Scope $workspace, int $user_id, array $args = array() ): array {

@@ -15,6 +15,7 @@ use DataMachine\Core\Content\ContentFormat;
 use DataMachine\Core\SourceDate;
 use DataMachine\Core\WordPress\MediaLibraryImporter;
 use DataMachine\Core\WordPress\PostTracking;
+use DataMachine\Core\WordPress\TaxonomyHandler;
 use DataMachine\Core\WordPress\WordPressPublishHelper;
 use DataMachine\Core\WordPress\WordPressSettingsResolver;
 
@@ -335,52 +336,14 @@ class PublishWordPressAbility {
 
 		$taxonomy_results = array();
 		if ( ! empty( $taxonomies ) && is_array( $taxonomies ) ) {
+			$taxonomy_handler = new TaxonomyHandler();
 			foreach ( $taxonomies as $taxonomy => $terms ) {
-				if ( ! is_array( $terms ) ) {
-					$terms = array( $terms );
-				}
-
-				$term_ids = array();
-				$errors   = array();
-				foreach ( $terms as $term ) {
-					if ( is_numeric( $term ) ) {
-						$term_ids[] = intval( $term );
-					} else {
-						$term_obj = get_term_by( 'name', $term, $taxonomy );
-						if ( ! $term_obj ) {
-							$term_obj = get_term_by( 'slug', $term, $taxonomy );
-						}
-						if ( $term_obj ) {
-							$term_ids[] = $term_obj->term_id;
-						} else {
-							$result = wp_insert_term( $term, $taxonomy );
-							if ( is_wp_error( $result ) ) {
-								$errors[] = array(
-									'code'    => $result->get_error_code(),
-									'message' => $result->get_error_message(),
-									'term'    => $term,
-								);
-								continue;
-							}
-							$term_ids[] = $result['term_id'];
-						}
-					}
-				}
-
-				if ( ! empty( $term_ids ) ) {
-					$set_result = wp_set_object_terms( $post_id, $term_ids, $taxonomy );
-					if ( is_wp_error( $set_result ) ) {
-						$errors[] = array(
-							'code'     => $set_result->get_error_code(),
-							'message'  => $set_result->get_error_message(),
-							'term_ids' => $term_ids,
-						);
-					}
-				}
+				$assignment = $taxonomy_handler->assignTaxonomy( $post_id, (string) $taxonomy, $terms );
+				$errors     = $assignment['errors'] ?? array();
 
 				$taxonomy_results[ $taxonomy ] = array(
 					'success'  => empty( $errors ),
-					'term_ids' => $term_ids,
+					'term_ids' => $assignment['term_ids'],
 				);
 				if ( ! empty( $errors ) ) {
 					$taxonomy_results[ $taxonomy ]['errors'] = $errors;

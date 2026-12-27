@@ -289,7 +289,8 @@ class FetchWordPressApiAbility {
 			$image_info = null;
 
 			if ( $download_images && ! empty( $image_url ) ) {
-				$file_check = wp_check_filetype( $image_url );
+				// Judge the type by the URL path; a query string must not supply the extension.
+				$file_check = wp_check_filetype( basename( (string) wp_parse_url( $image_url, PHP_URL_PATH ) ) );
 				$mime_type  = $file_check['type'] ? $file_check['type'] : 'application/octet-stream';
 
 				if ( strpos( $mime_type, 'image/' ) === 0 && in_array( $mime_type, array( 'image/jpeg', 'image/png', 'image/gif', 'image/webp' ), true ) ) {

@@ -207,17 +207,17 @@ class SendEmailQueuedAbility {
 						'body'         => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Email body. Ignored when `template` is supplied.', 'data-machine' ),
+							'description' => __( 'Email body (HTML or plain text). Ignored when an explicit template id other than `none` is supplied.', 'data-machine' ),
 						),
 						'template'     => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Template id resolved via datamachine_email_templates at worker run time.', 'data-machine' ),
+							'description' => __( 'Template id resolved at worker run time. Omit to allow the site default for HTML mail without a mailbox ref, or pass `none` to send the supplied body without a template.', 'data-machine' ),
 						),
 						'context'      => array(
 							'type'        => 'object',
 							'default'     => array(),
-							'description' => __( 'Opaque context passed to the template callable.', 'data-machine' ),
+							'description' => __( 'Context passed to the template callable. For the site default, missing body_html, subject, and subject_html keys are filled automatically.', 'data-machine' ),
 						),
 						'mail_site_id' => array(
 							'type'        => 'integer',
@@ -232,12 +232,12 @@ class SendEmailQueuedAbility {
 						'from_name'    => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender name. Falls back to site name.', 'data-machine' ),
+							'description' => __( 'Sender name override for managers or system sends without a mailbox ref. Defaults to the site sender name.', 'data-machine' ),
 						),
 						'from_email'   => array(
 							'type'        => 'string',
 							'default'     => '',
-							'description' => __( 'Sender email. Falls back to admin email.', 'data-machine' ),
+							'description' => __( 'Sender address override for managers or system sends without a mailbox ref. Defaults to the site sender address.', 'data-machine' ),
 						),
 						'reply_to'     => array(
 							'type'        => 'string',
@@ -248,7 +248,7 @@ class SendEmailQueuedAbility {
 							'type'        => 'array',
 							'items'       => array( 'type' => 'string' ),
 							'default'     => array(),
-							'description' => __( 'Array of server file paths to attach.', 'data-machine' ),
+							'description' => __( 'Array of server file paths to attach. Files must be inside the uploads or Data Machine files directories.', 'data-machine' ),
 						),
 						'send_at'      => array(
 							'type'        => 'string',
@@ -369,8 +369,12 @@ class SendEmailQueuedAbility {
 			if ( ! is_object( $auth ) || ! method_exists( $auth, 'resolve_mailbox' ) || is_wp_error( $auth->resolve_mailbox( $input['auth_ref'], 'send' ) ) ) {
 				return $this->queueError( 'email_queue_authorization_failed', 'Mailbox send authorization failed.', 403, $logs );
 			}
-		} elseif ( ! $this->canUseLegacySender() ) {
-			return $this->queueError( 'email_queue_mailbox_required', 'An authorized mailbox ref is required to queue email.', 403, $logs );
+		} elseif ( ! $this->canOverrideLegacySender() ) {
+			if ( ! $this->canUseLegacySender() ) {
+				return $this->queueError( 'email_queue_mailbox_required', 'An authorized mailbox ref is required to queue email.', 403, $logs );
+			}
+			// Do not sign overrides the issuer is not currently allowed to use.
+			unset( $input['from_name'], $input['from_email'] );
 		}
 
 		// Validate the bare minimum here. The underlying ability re-validates
@@ -1164,6 +1168,10 @@ class SendEmailQueuedAbility {
 	}
 
 	private function canUseLegacySender(): bool {
+		return PermissionHelper::acting_user_id() > 0 && PermissionHelper::can( 'send_site_email' );
+	}
+
+	private function canOverrideLegacySender(): bool {
 		// Trusted server code sending as the system (PermissionHelper::run_as_system())
 		// carries the same trust as WP-CLI for the site default sender.
 		if ( PermissionHelper::is_system_context() ) {

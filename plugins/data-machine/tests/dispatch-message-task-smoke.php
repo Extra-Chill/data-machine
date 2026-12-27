@@ -12,7 +12,7 @@
  *   2. When the ability is not registered, the task fails the job with a
  *      clear error message.
  *   3. When a handler returns canonical output, the task completes the
- *      job and surfaces `sent / channel / recipient / message_id /
+ *      job and surfaces `sent / connector / recipient / message_id /
  *      metadata` in the result envelope.
  *   4. When a handler returns a WP_Error, the task fails the job and
  *      propagates the error code + message.
@@ -245,7 +245,7 @@ namespace {
 		array(
 			'task'   => 'dispatch_message',
 			'params' => array(
-				'channel'   => 'example-channel',
+				'connector' => 'example-connector',
 				'recipient' => 'example-recipient',
 				'message'   => 'hi',
 			),
@@ -263,7 +263,7 @@ namespace {
 
 	$success_payload = array(
 		'sent'       => true,
-		'channel'    => 'example-channel',
+		'connector'  => 'example-connector',
 		'recipient'  => 'example-recipient',
 		'message_id' => 'msg_42',
 		'metadata'   => array( 'delivered_at' => 'now' ),
@@ -280,11 +280,24 @@ namespace {
 	};
 
 	$task->executeTask(
+		201,
+		array(
+			'channel'   => 'legacy-only',
+			'recipient' => 'example-recipient',
+			'message'   => 'not sent',
+		)
+	);
+	dispatch_assert_equals( 0, count( $success_ability->invocations ), 'missing connector: ability not called' );
+	dispatch_assert_equals( 1, count( $base::$failed ), 'missing connector: job failed once' );
+	dispatch_assert_contains( 'connector', $base::$failed[0]['message'], 'missing connector: error names the required key' );
+	$base::resetCalls();
+
+	$task->executeTask(
 		202,
 		array(
 			'task'   => 'dispatch_message',
 			'params' => array(
-				'channel'         => 'example-channel',
+				'connector'       => 'example-connector',
 				'recipient'       => 'example-recipient',
 				'message'         => 'hello world',
 				'conversation_id' => null,
@@ -301,14 +314,14 @@ namespace {
 
 	$completed_data = $base::$completed[0]['data'];
 	dispatch_assert_equals( true, $completed_data['sent'] ?? null, 'success: sent flag in envelope' );
-	dispatch_assert_equals( 'example-channel', $completed_data['channel'] ?? null, 'success: channel in envelope' );
+	dispatch_assert_equals( 'example-connector', $completed_data['connector'] ?? null, 'success: connector in envelope' );
 	dispatch_assert_equals( 'example-recipient', $completed_data['recipient'] ?? null, 'success: recipient in envelope' );
 	dispatch_assert_equals( 'msg_42', $completed_data['message_id'] ?? null, 'success: message_id in envelope' );
 	dispatch_assert_equals( array( 'delivered_at' => 'now' ), $completed_data['metadata'] ?? null, 'success: metadata in envelope' );
 	dispatch_assert_true( isset( $completed_data['completed_at'] ), 'success: completed_at timestamp present' );
 
 	$forwarded = $success_ability->invocations[0] ?? array();
-	dispatch_assert_equals( 'example-channel', $forwarded['channel'] ?? null, 'success: channel forwarded' );
+	dispatch_assert_equals( 'example-connector', $forwarded['connector'] ?? null, 'success: connector forwarded' );
 	dispatch_assert_equals( 'example-recipient', $forwarded['recipient'] ?? null, 'success: recipient forwarded' );
 	dispatch_assert_equals( 'hello world', $forwarded['message'] ?? null, 'success: message forwarded' );
 	dispatch_assert_true( array_key_exists( 'conversation_id', $forwarded ) && null === $forwarded['conversation_id'], 'success: conversation_id forwarded as null' );
@@ -323,7 +336,7 @@ namespace {
 
 	$error_ability = new DispatchMessageTask_FakeAbility(
 		static function ( array $input ) {
-			return new \WP_Error( 'transport_offline', 'Channel transport is offline.' );
+			return new \WP_Error( 'transport_offline', 'Connector is offline.' );
 		}
 	);
 
@@ -336,7 +349,7 @@ namespace {
 		array(
 			'task'   => 'dispatch_message',
 			'params' => array(
-				'channel'   => 'example-channel',
+				'connector' => 'example-connector',
 				'recipient' => 'example-recipient',
 				'message'   => 'will fail',
 			),
@@ -347,7 +360,7 @@ namespace {
 	dispatch_assert_equals( 1, count( $base::$failed ), 'wp_error: job failed once' );
 	dispatch_assert_equals( 303, $base::$failed[0]['job_id'], 'wp_error: failed job id propagated' );
 	dispatch_assert_contains( 'transport_offline', $base::$failed[0]['message'], 'wp_error: error code surfaced' );
-	dispatch_assert_contains( 'Channel transport is offline.', $base::$failed[0]['message'], 'wp_error: error message surfaced' );
+	dispatch_assert_contains( 'Connector is offline.', $base::$failed[0]['message'], 'wp_error: error message surfaced' );
 
 	echo "\n[6] flat-shape params (no nested params key) also work:\n";
 
@@ -357,7 +370,7 @@ namespace {
 		static function ( array $input ) {
 			return array(
 				'sent'       => true,
-				'channel'    => $input['channel'] ?? '',
+				'connector'  => $input['connector'] ?? '',
 				'recipient'  => $input['recipient'] ?? '',
 				'message_id' => 'flat_1',
 				'metadata'   => array(),
@@ -374,7 +387,7 @@ namespace {
 		array(
 			'task'      => 'dispatch_message',
 			'task_type' => 'dispatch_message',
-			'channel'   => 'flat-channel',
+			'connector' => 'flat-connector',
 			'recipient' => 'flat-recipient',
 			'message'   => 'flat body',
 		)
@@ -382,7 +395,7 @@ namespace {
 
 	dispatch_assert_equals( 1, count( $base::$completed ), 'flat shape: job completed' );
 	$flat_forwarded = $flat_ability->invocations[0] ?? array();
-	dispatch_assert_equals( 'flat-channel', $flat_forwarded['channel'] ?? null, 'flat shape: channel forwarded' );
+	dispatch_assert_equals( 'flat-connector', $flat_forwarded['connector'] ?? null, 'flat shape: connector forwarded' );
 	dispatch_assert_equals( 'flat-recipient', $flat_forwarded['recipient'] ?? null, 'flat shape: recipient forwarded' );
 	dispatch_assert_equals( 'flat body', $flat_forwarded['message'] ?? null, 'flat shape: message forwarded' );
 	dispatch_assert_true( ! array_key_exists( 'task', $flat_forwarded ), 'flat shape: task scaffolding stripped' );
@@ -392,7 +405,7 @@ namespace {
 	$base::resetCalls();
 	$tpl_ability = new DispatchMessageTask_FakeAbility(
 		static function ( array $input ) {
-			return array( 'sent' => true, 'channel' => $input['channel'], 'recipient' => $input['recipient'], 'message_id' => null, 'metadata' => array() );
+			return array( 'sent' => true, 'connector' => $input['connector'], 'recipient' => $input['recipient'], 'message_id' => null, 'metadata' => array() );
 		}
 	);
 	$GLOBALS['dispatch_message_ability_resolver'] = static function ( string $slug ) use ( $tpl_ability ) {
@@ -411,7 +424,7 @@ namespace {
 	$task->executeTask(
 		601,
 		array(
-			'channel'          => 'chan',
+			'connector'        => 'example-connector',
 			'recipient'        => '{{metadata.room}}fixed',
 			'message'          => "{{title}} | {{ content }} | {{body}} | {{metadata.run_url}} | {{metadata.nested.sha}} | {{metadata.count}} | {{metadata.list}} | [{{metadata.missing.path}}] | [{{nope}}]",
 			'conversation_id'  => 'run-{{metadata.nested.sha}}',
@@ -439,7 +452,7 @@ namespace {
 	);
 	dispatch_assert_equals( 'fixed', $tpl['recipient'] ?? null, 'placeholders: recipient templated, missing path empty' );
 	dispatch_assert_equals( 'run-abc123', $tpl['conversation_id'] ?? null, 'placeholders: conversation_id templated' );
-	dispatch_assert_equals( 'chan', $tpl['channel'] ?? null, 'placeholders: channel untouched' );
+	dispatch_assert_equals( 'example-connector', $tpl['connector'] ?? null, 'placeholders: connector untouched' );
 	foreach ( array( 'task_type', 'pipeline_job_id', 'pipeline_step_id', 'scheduled_at', 'agent_id', 'user_id', 'job', 'flow_id', 'flow_step_id', 'data_packets', 'engine_data', 'job_id', 'pipeline_id' ) as $leak ) {
 		dispatch_assert_true( ! array_key_exists( $leak, $tpl ), "placeholders: pipeline context key {$leak} stripped from ability input" );
 	}
@@ -450,7 +463,7 @@ namespace {
 	$task->executeTask(
 		602,
 		array(
-			'channel'   => 'chan',
+			'connector' => 'example-connector',
 			'recipient' => 'room',
 			'message'   => 'static {{title}} stays literal',
 		)
@@ -462,7 +475,7 @@ namespace {
 	$task->executeTask(
 		603,
 		array(
-			'channel'      => 'chan',
+			'connector'    => 'example-connector',
 			'recipient'    => 'room',
 			'message'      => 'empty {{title}}',
 			'data_packets' => array(),

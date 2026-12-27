@@ -134,8 +134,11 @@ class RevenueCommand extends BaseCommand {
 			WP_CLI::line( self::jsonOutput( $result ) );
 			return;
 		}
+		if ( $result['counts']['page_breakdown_rows'] > 0 ) {
+			WP_CLI::warning( sprintf( '%d Mediavine page breakdown row(s) excluded from revenue totals. Use --format=json --rows to inspect them.', $result['counts']['page_breakdown_rows'] ) );
+		}
 		if ( empty( $result['totals'] ) ) {
-			WP_CLI::success( 'No ledger rows in this window. Use --format=json for coverage.' );
+			WP_CLI::success( 'No rows contribute to revenue totals in this window. Use --format=json for coverage.' );
 			return;
 		}
 		$this->format_items( $result['totals'], array( 'source', 'kind', 'currency', 'amount', 'rows' ), $assoc_args );
@@ -191,7 +194,7 @@ class RevenueCommand extends BaseCommand {
 			WP_CLI::success( 'No stored periods in this window.' );
 			return;
 		}
-		$this->format_items( self::coverageTable( $result['coverage'] ), array( 'source', 'account', 'kinds', 'first_date', 'last_date', 'covered', 'gaps' ), $assoc_args );
+		$this->format_items( self::coverageTable( $result['coverage'] ), array( 'source', 'account', 'scope', 'kinds', 'first_date', 'last_date', 'covered', 'gaps' ), $assoc_args );
 	}
 
 	/** Merge CLI flags into an ingest payload. */
@@ -243,6 +246,7 @@ class RevenueCommand extends BaseCommand {
 			static fn( array $entry ): array => array(
 				'source'     => $entry['source'],
 				'account'    => $entry['account'],
+				'scope'      => $entry['scope'],
 				'kinds'      => implode( ',', $entry['kinds'] ),
 				'first_date' => $entry['first_date'],
 				'last_date'  => $entry['last_date'],

@@ -213,9 +213,9 @@ class OptionLeaseStore {
 		?callable $is_stale = null
 	): array {
 		$now     = $now ?? time();
-		$payload = get_option( $option_name, array() );
+		$payload = self::stored( $option_name );
 
-		if ( ! is_array( $payload ) || empty( $payload ) ) {
+		if ( empty( $payload ) ) {
 			return array(
 				'status'      => 'unlocked',
 				'payload'     => array(),
@@ -240,10 +240,73 @@ class OptionLeaseStore {
 			return;
 		}
 
-		$payload = get_option( $option_name, array() );
-		if ( is_array( $payload ) && hash_equals( (string) ( $payload['token'] ?? '' ), $token ) ) {
-			delete_option( $option_name );
+		$payload = self::stored( $option_name );
+		if ( hash_equals( (string) ( $payload['token'] ?? '' ), $token ) ) {
+			self::releaseOwned( $option_name, $payload );
 		}
+	}
+
+	/**
+	 * Read a lease from its database row, bypassing the options cache.
+	 *
+	 * Concurrent holders can leave the shared cache with an old payload, or
+	 * with a live row marked missing. A release that trusted it would skip the
+	 * delete and leave the slot locked until it expired.
+	 *
+	 * @return array<string,mixed> Stored payload, or an empty array.
+	 */
+	public static function stored( string $option_name ): array {
+		global $wpdb;
+		if ( isset( $wpdb->options ) && method_exists( $wpdb, 'get_var' ) && method_exists( $wpdb, 'prepare' ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lease ownership must come from the row, not the cache.
+			$payload = $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, $option_name ) );
+			$payload = is_string( $payload ) ? maybe_unserialize( $payload ) : array();
+		} else {
+			// Lightweight test runtimes may not provide wpdb.
+			$payload = get_option( $option_name, array() );
+		}
+
+		return is_array( $payload ) ? $payload : array();
+	}
+
+	/**
+	 * Atomically delete a lease only while the exact owner payload is stored.
+	 *
+	 * Unlike release(), the delete is one compare-and-delete statement, so a
+	 * holder whose expired lease was taken over cannot delete the new owner's
+	 * row, and the caller learns whether it still owned the lease.
+	 *
+	 * @param string              $option_name Option name.
+	 * @param array<string,mixed> $payload     Exact payload the caller acquired.
+	 * @return bool True only when this call deleted the caller's own lease.
+	 */
+	public static function releaseOwned( string $option_name, array $payload ): bool {
+		if ( '' === (string) ( $payload['token'] ?? '' ) ) {
+			return false;
+		}
+
+		global $wpdb;
+		if ( isset( $wpdb->options ) && method_exists( $wpdb, 'query' ) && method_exists( $wpdb, 'prepare' ) ) {
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Exact-value compare-and-delete is the ownership fence.
+			$deleted = $wpdb->query(
+				$wpdb->prepare(
+					'DELETE FROM %i WHERE option_name = %s AND option_value = %s',
+					$wpdb->options,
+					$option_name,
+					maybe_serialize( $payload )
+				)
+			);
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+
+			wp_cache_delete( $option_name, 'options' );
+			return 1 === $deleted;
+		}
+
+		// Lightweight test runtimes may not provide wpdb; retain exact-payload verification.
+		if ( get_option( $option_name, null ) !== $payload ) {
+			return false;
+		}
+		return delete_option( $option_name );
 	}
 
 	/**
@@ -268,8 +331,8 @@ class OptionLeaseStore {
 			return false;
 		}
 
-		$current = get_option( $option_name, array() );
-		if ( ! is_array( $current ) || ! hash_equals( (string) ( $current['token'] ?? '' ), $token ) ) {
+		$current = self::stored( $option_name );
+		if ( ! hash_equals( (string) ( $current['token'] ?? '' ), $token ) ) {
 			return false;
 		}
 		$now = $now ?? time();

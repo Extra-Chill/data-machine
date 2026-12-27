@@ -750,21 +750,104 @@ class AgentMemory {
 	}
 
 	/**
+	 * File extensions a memory file may use.
+	 *
+	 * @since next
+	 * @return string[] Lower-case extensions without the leading dot.
+	 */
+	public static function allowed_extensions(): array {
+		/**
+		 * Filter the file extensions agent memory files may use.
+		 *
+		 * @since next
+		 * @param string[] $extensions Lower-case extensions without the leading dot. Default array( 'md' ).
+		 */
+		$extensions = (array) apply_filters( 'datamachine_agent_memory_file_extensions', array( 'md' ) );
+		$extensions = array_map( static fn( $ext ): string => strtolower( ltrim( (string) $ext, '.' ) ), $extensions );
+
+		return array_values( array_filter( $extensions, static fn( string $ext ): bool => 1 === preg_match( '/^[a-z0-9]+$/', $ext ) && 1 !== preg_match( '/^(php\d*|phtml|phar|pht|phps)$/', $ext ) ) );
+	}
+
+	/**
+	 * Validate a caller-supplied memory filename or layer-relative path.
+	 *
+	 * A valid name is a relative path of one or more segments separated by
+	 * forward slashes. Each segment uses only [A-Za-z0-9._-], no segment is
+	 * `.` or `..`, and the final segment ends in an allowed extension
+	 * ({@see self::allowed_extensions()}). Absolute paths, backslashes and NUL
+	 * bytes are refused.
+	 *
+	 * @since next
+	 * @param string $filename Raw filename or relative path.
+	 * @return string|null Human-readable reason when invalid, null when valid.
+	 */
+	public static function filename_error( string $filename ): ?string {
+		if ( '' === trim( $filename ) ) {
+			return 'Memory filename is empty.';
+		}
+
+		if ( str_contains( $filename, "\0" ) || str_contains( $filename, '\\' ) ) {
+			return 'Memory filename contains a disallowed character.';
+		}
+
+		if ( str_starts_with( $filename, '/' ) ) {
+			return 'Memory filename must be relative to the memory directory.';
+		}
+
+		$segments = explode( '/', $filename );
+		foreach ( $segments as $segment ) {
+			if ( '' === $segment || '.' === $segment || '..' === $segment ) {
+				return 'Memory filename must not contain empty, "." or ".." path segments.';
+			}
+			if ( 1 !== preg_match( '/^[a-zA-Z0-9._-]+$/', $segment ) ) {
+				return 'Memory filename segments may only contain letters, numbers, dots, dashes and underscores.';
+			}
+		}
+
+		$extension = strtolower( (string) pathinfo( (string) end( $segments ), PATHINFO_EXTENSION ) );
+		if ( ! in_array( $extension, self::allowed_extensions(), true ) ) {
+			return sprintf( 'Memory files must use one of these extensions: %s.', implode( ', ', array_map( static fn( string $ext ): string => '.' . $ext, self::allowed_extensions() ) ) );
+		}
+
+		return null;
+	}
+
+	/**
+	 * Whether a caller-supplied memory filename is valid.
+	 *
+	 * @since next
+	 * @param string $filename Raw filename or relative path.
+	 * @return bool
+	 */
+	public static function is_valid_filename( string $filename ): bool {
+		return null === self::filename_error( $filename );
+	}
+
+	/**
 	 * Sanitize a filename to prevent directory traversal.
 	 *
 	 * Allows forward-slashes so callers can address relative paths within
 	 * a layer (e.g. 'contexts/pipeline.md', 'daily/2026/04/17.md'); each
-	 * segment is run through basename's allow-list.
+	 * segment is run through basename's allow-list. NUL bytes and
+	 * backslashes are removed and `.` / `..` segments are dropped, so the
+	 * result always stays inside the layer directory. Extension checks are
+	 * enforced by the store ({@see DiskAgentMemoryStore}) and by callers via
+	 * {@see self::filename_error()}.
 	 *
 	 * @since 0.45.0
 	 * @param string $filename Raw filename or relative path.
 	 * @return string Sanitized filename.
 	 */
 	private function sanitize_filename( string $filename ): string {
+		$filename = str_replace( array( "\0", '\\' ), '', $filename );
 		$segments = array_filter( explode( '/', $filename ), static fn( string $segment ): bool => '' !== $segment );
 		$clean    = array();
 		foreach ( $segments as $segment ) {
-			$clean[] = preg_replace( '/[^a-zA-Z0-9._-]/', '', basename( $segment ) );
+			$segment = preg_replace( '/[^a-zA-Z0-9._-]/', '', basename( $segment ) );
+			if ( '' === $segment || '.' === $segment || '..' === $segment ) {
+				continue;
+			}
+			$clean[] = $segment;
 		}
 		return implode( '/', $clean );
 	}

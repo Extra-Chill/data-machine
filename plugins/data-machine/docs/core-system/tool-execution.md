@@ -207,11 +207,10 @@ The result is an Agents API `approval_required` message with:
 
 | Field | Purpose |
 |---|---|
-| `payload.pending_action.action_id` | Identifier to resolve later. |
-| `payload.pending_action.summary` | Human-readable preview summary. |
-| `payload.pending_action.preview` | Renderable preview data. |
-| `payload.resolve_with` | Ability a human uses to resolve the action: `agents/resolve-pending-action` (run over REST at `/wp-abilities/v1`, or `wp datamachine pending-actions accept\|reject`). The model does not resolve its own staged actions. |
-| `payload.resolve_params` | Required resolution arguments. |
+| `payload.action_id` | Identifier to resolve later. |
+| `payload.summary` | Human-readable preview summary. |
+| `payload.preview` | Renderable preview data. |
+| `payload.metadata.datamachine.resolve_with` | Ability a human uses to resolve the action: `agents/resolve-pending-action` (run over REST at `/wp-abilities/v1`, or `wp datamachine pending-actions accept\|reject`). The model does not resolve its own staged actions. |
 | top-level `staged` and `action_id` | Data Machine compatibility fields for internal callers. |
 
 Tools should not hand-roll this envelope. Use `PendingActionHelper` so the store shape, approval message, and compatibility fields stay aligned.

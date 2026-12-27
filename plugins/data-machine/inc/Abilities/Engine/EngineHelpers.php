@@ -41,9 +41,12 @@ trait EngineHelpers {
 	 * Engine operations are system-level (triggered by Action Scheduler),
 	 * but restrict direct invocation to administrators.
 	 *
+	 * Referenced flows and jobs must be accessible to the acting scope.
+	 *
+	 * @param mixed $input Optional ability input.
 	 * @return bool True if permitted.
 	 */
-	public function checkPermission(): bool {
-		return \DataMachine\Abilities\PermissionHelper::can_manage();
+	public function checkPermission( $input = null ): bool {
+		return \DataMachine\Abilities\PermissionHelper::can_manage_workflow_input( $input );
 	}
 }

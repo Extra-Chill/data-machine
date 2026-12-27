@@ -2,8 +2,9 @@
 /**
  * EventMergeHelper
  *
- * Shared pairwise merge primitive for event posts. Trashes the loser and
- * forward-merges its ticket URL into the winner when the winner lacks one.
+ * Shared pairwise merge primitive for event posts. Trashes the loser,
+ * forward-merges its ticket URL into the winner when the winner lacks one, and
+ * adds its artists that the listings name to the winner's lineup.
  *
  * Used by both:
  *   - `wp data-machine-events check clean-duplicates` (CleanDuplicatesCommand)
@@ -20,8 +21,12 @@
 
 namespace DataMachineEvents\Core\DuplicateDetection;
 
+use DataMachineEvents\Core\EventRevisions;
 use DataMachine\Core\Database\PostIdentityReservations\PostIdentityReservations;
 use DataMachineEvents\Core\EventOwnership;
+use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\EventLineupRepair;
+use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
 use const DataMachineEvents\Core\EVENT_TICKET_URL_META_KEY;
 
@@ -42,8 +47,9 @@ class EventMergeHelper {
 	 *
 	 * Trashes the loser after transferring its URL history to the winner.
 	 * Optionally forward-merges the ticket URL into the winner when the winner
-	 * has none and the loser has one. Returns a structured result so callers
-	 * can report on what happened.
+	 * has none and the loser has one. The loser's artists from artistsToAdd()
+	 * follow the winner's own. Returns a structured result so callers can report
+	 * on what happened.
 	 *
 	 * Both IDs must refer to existing event posts. The caller is responsible
 	 * for picking which post wins (e.g. oldest, longest body, has ticket URL).
@@ -62,6 +68,7 @@ class EventMergeHelper {
 	 *     loser_id: int,
 	 *     trashed: bool,
 	 *     ticket_url_merged: bool,
+	 *     added_artist_ids: int[],
 	 *     error: string|null,
 	 * }
 	 */
@@ -72,6 +79,7 @@ class EventMergeHelper {
 			'loser_id'          => $loser_id,
 			'trashed'           => false,
 			'ticket_url_merged' => false,
+			'added_artist_ids'  => array(),
 			'error'             => null,
 		);
 
@@ -130,11 +138,13 @@ class EventMergeHelper {
 			}
 		}
 
-		$handoff = self::handoffSourceIdentities( $winner_id, $loser_id );
-		$trashed = false;
+		$artist_transfer = self::addArtists( $winner_id, $loser_id );
+		$added_artists   = is_wp_error( $artist_transfer ) ? array() : $artist_transfer;
+		$handoff         = is_wp_error( $artist_transfer ) ? $artist_transfer : self::handoffSourceIdentities( $winner_id, $loser_id );
+		$trashed         = false;
 		if ( ! is_wp_error( $handoff ) ) {
 			update_post_meta( $loser_id, self::MERGED_INTO_META_KEY, $winner_id );
-			$trashed = wp_trash_post( $loser_id );
+			$trashed = EventRevisions::trash_post( $loser_id );
 		}
 		if ( ! $trashed ) {
 			if ( ! is_wp_error( $handoff ) ) {
@@ -148,6 +158,7 @@ class EventMergeHelper {
 				}
 				self::removeIdentityLinks( $winner_id, $handoff['links'] );
 			}
+			self::removeArtists( $winner_id, $added_artists );
 			delete_post_meta( $loser_id, self::MERGED_INTO_META_KEY );
 			self::removeTransferredSlugs( $winner_id, $transferred_slugs );
 			self::restoreMetaValues( $loser_id, '_wp_old_slug', $loser_old_slug_values );
@@ -159,10 +170,69 @@ class EventMergeHelper {
 		}
 
 		$result['ticket_url_merged'] = $ticket_url_was_modified;
+		$result['added_artist_ids']  = $added_artists;
 		$result['trashed']           = true;
 		$result['success']           = true;
 
 		return $result;
+	}
+
+	/**
+	 * The loser's artists a merge adds to the winner, in the loser's billing order.
+	 *
+	 * Imported events can hold stray artists (#4536, #4540), so an artist counts
+	 * only when one of the two listings names it. A human-owned winner keeps its
+	 * lineup. Writes nothing.
+	 *
+	 * @param int $winner_id Post ID to keep.
+	 * @param int $loser_id  Post ID to trash.
+	 * @return int[] Artist term IDs.
+	 */
+	public static function artistsToAdd( int $winner_id, int $loser_id ): array {
+		if ( EventOwnership::isHumanOwned( $winner_id ) ) {
+			return array();
+		}
+		$assigner = new EventTaxonomyAssigner();
+		$listings = new EventLineupRepair();
+		$missing  = array_diff( $assigner->orderedPerformerIds( $loser_id )['ids'], $assigner->orderedPerformerIds( $winner_id )['ids'] );
+		return array_values(
+			array_filter(
+				$missing,
+				static fn( int $artist_id ): bool => $listings->names_artist( $loser_id, $artist_id ) || $listings->names_artist( $winner_id, $artist_id )
+			)
+		);
+	}
+
+	/**
+	 * Append the loser's supported artists to the winner's lineup.
+	 *
+	 * @param int $winner_id Post ID to keep.
+	 * @param int $loser_id  Post ID to trash.
+	 * @return int[]|\WP_Error Added artist term IDs, or an error with the lineup unchanged.
+	 */
+	private static function addArtists( int $winner_id, int $loser_id ): array|\WP_Error {
+		$added = self::artistsToAdd( $winner_id, $loser_id );
+		if ( ! $added ) {
+			return array();
+		}
+		$assigner = new EventTaxonomyAssigner();
+		$previous = $assigner->orderedPerformerIds( $winner_id );
+		// Several artists without a stored order have no known headliner. Writing
+		// an order would invent one, so the added artists stay unordered as well.
+		$unordered = ! $previous['ordered'] && count( $previous['ids'] ) > 1;
+		$set       = wp_set_object_terms( $winner_id, $unordered ? $added : array_merge( $previous['ids'], $added ), EventPerformers::taxonomy(), $unordered );
+		if ( is_wp_error( $set ) || array_diff( $added, $assigner->orderedPerformerIds( $winner_id )['ids'] ) ) {
+			self::removeArtists( $winner_id, $added );
+			return is_wp_error( $set ) ? $set : new \WP_Error( 'event_artist_transfer_failed', 'Failed to transfer event artists.' );
+		}
+		return $added;
+	}
+
+	/** Remove only artists added by this attempt; the others keep their order. */
+	private static function removeArtists( int $post_id, array $artist_ids ): void {
+		if ( $artist_ids ) {
+			wp_remove_object_terms( $post_id, $artist_ids, EventPerformers::taxonomy() );
+		}
 	}
 
 	/**

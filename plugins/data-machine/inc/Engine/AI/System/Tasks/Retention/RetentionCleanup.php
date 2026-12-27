@@ -16,12 +16,14 @@ use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\Logs\LogRepository;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\DirectJobEnqueuer;
+use DataMachine\Core\EngineStateLedger;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FileCleanup;
 use DataMachine\Core\FilesRepository\PacketStoreCleanup;
 use DataMachine\Core\JobArtifactSurfaces;
 use DataMachine\Core\JobStatus;
 use DataMachine\Core\Jobs\SchedulerEvidence;
+use DataMachine\Core\PacketEngineData;
 use DataMachine\Engine\AI\AIConcurrencyBackpressure;
 use DataMachine\Core\PluginSettings;
 
@@ -58,8 +60,20 @@ class RetentionCleanup {
 	/** Most reference rows one packet-store reference scan may read before failing closed. */
 	private const PACKET_STORE_REFERENCE_SCAN_MAX_ROWS = 100000;
 
-	/** Days after a job goes terminal before its engine_data is shed. */
-	private const ENGINE_DATA_TERMINAL_MAX_AGE_DAYS = 1.0;
+	/** One hour after successful completion, expressed in days for retention reporting. */
+	private const ENGINE_DATA_TERMINAL_MAX_AGE_DAYS = 1 / 24;
+
+	/** Runtime-only fields; keep the projected values, request snapshot and operator metadata. */
+	private const ENGINE_DATA_RUNTIME_KEYS = array(
+		EngineStateLedger::SNAPSHOT_KEY,
+		PacketEngineData::SEED_RESTORE_KEY,
+		'batch_state',
+		'packet_fanout_transfer',
+		'sync_runner_input_packets',
+	);
+
+	/** Keep JSON rewrites in smaller batches than Action Scheduler row deletes. */
+	public const ENGINE_DATA_BATCH_SIZE = 1000;
 
 	/** Ceiling, in days, on keeping failed step actions for live jobs. */
 	private const LIVE_JOB_EVIDENCE_MAX_AGE_DAYS = 7.0;
@@ -108,22 +122,11 @@ class RetentionCleanup {
 	}
 
 	/**
-	 * Age (in days) after a job goes terminal before its engine_data is shed.
+	 * Age (in days) after successful completion before working state is shed.
 	 *
-	 * engine_data is the engine's working memory for a job (data packets, AI
-	 * tool-call context, intermediate step results). It is required *while the
-	 * job runs*, but carries no value once the job is terminal — yet it is the
-	 * single heaviest column on the jobs table (a multi-KB longtext per row).
-	 * On high-volume installs that is hundreds of MB of dead blob resident for
-	 * the entire whole-row retention window (14-30d).
-	 *
-	 * This is a *short* window (hours, not days) measured against
-	 * `completed_at`: shed the blob soon after the job finishes while KEEPING
-	 * the row (status, timing, counts, promoted handler_slug) for
-	 * stats/history/dedup. The longer whole-row deletion windows
-	 * (completedJobsMaxAgeDays / failedJobsMaxAgeDays) are untouched.
-	 *
-	 * The window is fixed at 1 day.
+	 * Measured against `completed_at`. The hourly sweep keeps the job row
+	 * and fields read by job details, diagnostics and request inspection.
+	 * Failed and cancelled jobs keep the full snapshot until row retention.
 	 *
 	 * @return float Window in days.
 	 */
@@ -757,77 +760,88 @@ class RetentionCleanup {
 	}
 
 	/**
-	 * Count terminal jobs whose engine_data is eligible to be shed.
+	 * Shared selection and write guard for successful jobs with runtime data.
 	 *
-	 * Terminal == `completed_at` is set (every final status path stamps it).
-	 * Eligible == still carrying a non-empty engine_data blob older than the
-	 * short terminal window.
+	 * A NULL accounting state is a legacy row; a modern row must finish
+	 * terminal accounting before any working state can be removed.
 	 *
-	 * @return int Eligible job count.
+	 * @return array{0:string,1:array} SQL predicate and its prepare arguments.
 	 */
+	private static function engineDataEligibility( string $cutoff, array $paths ): array {
+		$placeholders = implode( ', ', array_fill( 0, count( $paths ), '%s' ) );
+		$has_runtime  = BaseRepository::is_sqlite()
+			? implode( ' OR ', array_fill( 0, count( $paths ), 'JSON_TYPE(engine_data, %s) IS NOT NULL' ) )
+			: "JSON_CONTAINS_PATH(engine_data, 'one', {$placeholders})";
+
+		return array(
+			"status IN (%s, %s, %s) AND completed_at < %s AND (terminal_accounting_state IS NULL OR terminal_accounting_state = %d) AND CASE WHEN JSON_VALID(engine_data) THEN ({$has_runtime}) ELSE 0 END",
+			array_merge( JobStatus::SUCCESS_STATUSES, array( $cutoff, Jobs::TERMINAL_ACCOUNTING_COMPLETE ), $paths ),
+		);
+	}
+
+	private static function engineDataCutoff(): string {
+		return gmdate( 'Y-m-d H:i:s', time() - (int) round( self::engineDataTerminalMaxAgeDays() * DAY_IN_SECONDS ) );
+	}
+
+	private static function engineDataRuntimePaths(): array {
+		return array_map( static fn( string $key ): string => '$.' . $key, self::ENGINE_DATA_RUNTIME_KEYS );
+	}
+
+	/** Count successful jobs whose engine_data still contains removable working state. */
 	public static function countEngineDataTerminalJobs(): int {
 		global $wpdb;
 
-		$days = self::engineDataTerminalMaxAgeDays();
+		$table = $wpdb->prefix . 'datamachine_jobs';
 
-		$table  = $wpdb->prefix . 'datamachine_jobs';
-		$cutoff = gmdate( 'Y-m-d H:i:s', time() - (int) round( $days * DAY_IN_SECONDS ) );
+		list( $where, $args ) = self::engineDataEligibility( self::engineDataCutoff(), self::engineDataRuntimePaths() );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM %i WHERE completed_at IS NOT NULL AND completed_at < %s AND engine_data IS NOT NULL AND engine_data != ''",
-				$table,
-				$cutoff
-			)
+			$wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE {$where}", array_merge( array( $table ), $args ) ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Predicate uses fixed SQL and placeholders.
 		);
 	}
 
 	/**
 	 * Estimate reclaimable engine_data bytes on eligible terminal jobs.
 	 *
-	 * Powers CLI dry-run reporting. Uses CHAR_LENGTH so the figure reflects
-	 * the live blob weight that the shed will free inside the tablespace.
-	 * Skipped (returns 0) on SQLite, where the byte sizing functions and the
-	 * disk-reclaim concern do not apply.
+	 * Powers CLI dry-run reporting. Compare the stored byte length to the
+	 * compacted length, not the size of the entire snapshot. As before,
+	 * InnoDB space estimates are not reported on SQLite.
 	 *
 	 * @return int Reclaimable bytes (approximate).
 	 */
 	public static function countEngineDataReclaimableBytes(): int {
 		global $wpdb;
 
-		$days = self::engineDataTerminalMaxAgeDays();
-
-		if ( class_exists( BaseRepository::class ) && BaseRepository::is_sqlite() ) {
+		if ( BaseRepository::is_sqlite() ) {
 			return 0;
 		}
 
-		$table  = $wpdb->prefix . 'datamachine_jobs';
-		$cutoff = gmdate( 'Y-m-d H:i:s', time() - (int) round( $days * DAY_IN_SECONDS ) );
+		$table        = $wpdb->prefix . 'datamachine_jobs';
+		$paths        = self::engineDataRuntimePaths();
+		$placeholders = implode( ', ', array_fill( 0, count( $paths ), '%s' ) );
+
+		list( $where, $args ) = self::engineDataEligibility( self::engineDataCutoff(), $paths );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COALESCE(SUM(LENGTH(engine_data)), 0) FROM %i WHERE completed_at IS NOT NULL AND completed_at < %s AND engine_data IS NOT NULL AND engine_data != ''",
-				$table,
-				$cutoff
+				"SELECT COALESCE(SUM(GREATEST(0, LENGTH(engine_data) - LENGTH(JSON_REMOVE(engine_data, {$placeholders})))), 0) FROM %i WHERE {$where}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Predicate and replacement use fixed SQL and placeholders.
+				array_merge( $paths, array( $table ), $args )
 			)
 		);
 	}
 
 	/**
-	 * Shed engine_data from terminal jobs older than the short window.
+	 * Shed runtime-only engine_data from successful jobs older than the short window.
 	 *
-	 * Sets `engine_data = NULL` on jobs that have been terminal for longer than
-	 * engineDataTerminalMaxAgeDays(), KEEPING the row. The heavy working-state
-	 * blob is the only thing dropped; status, timing, counts, handler_slug, and
-	 * retention-safe request_fingerprint/operation columns survive for
-	 * stats/history/idempotent replay. Whole-row deletion
-	 * (cleanupCompletedJobs/cleanupFailedJobs) handles the longer window.
+	 * Remove only known working-state keys, keeping artifact references,
+	 * metrics, workflow configuration, direct-step input and other readable
+	 * context. Whole-row deletion still handles the longer window.
 	 *
 	 * The UPDATE is batched by id (bounded LIMIT per pass, shared iteration +
-	 * wall-clock caps) so it never locks or times out on a multi-hundred-K-row
-	 * table — the same batching contract #2617 introduced for AS deletes. Disk
+	 * wall-clock caps) to limit lock duration and bound each pass, following
+	 * the batching contract #2617 introduced for AS deletes. Disk
 	 * reclaim is handled separately by reclaimTableSpace() (an UPDATE frees
 	 * space inside the tablespace but not to the OS without a rebuild).
 	 *
@@ -839,16 +853,20 @@ class RetentionCleanup {
 		$days = self::engineDataTerminalMaxAgeDays();
 
 		$table          = $wpdb->prefix . 'datamachine_jobs';
-		$cutoff         = gmdate( 'Y-m-d H:i:s', time() - (int) round( $days * DAY_IN_SECONDS ) );
-		$batch_size     = self::actionSchedulerBatchSize();
+		$paths          = self::engineDataRuntimePaths();
+		$path_slots     = implode( ', ', array_fill( 0, count( $paths ), '%s' ) );
+		$batch_size     = self::ENGINE_DATA_BATCH_SIZE;
 		$max_iterations = self::actionSchedulerMaxIterations();
 		$max_runtime    = self::actionSchedulerMaxRuntimeSeconds();
 		$deadline       = microtime( true ) + $max_runtime;
 		$iterations     = 0;
 		$hit_limit      = false;
 		$updated        = 0;
+		$after_id       = 0;
 
-		do {
+		list( $where, $args ) = self::engineDataEligibility( self::engineDataCutoff(), $paths );
+
+		while ( true ) {
 			if ( $iterations >= $max_iterations || microtime( true ) >= $deadline ) {
 				$hit_limit = true;
 				break;
@@ -858,38 +876,35 @@ class RetentionCleanup {
 			// Select first so MySQL never has to update through a self-subquery.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$job_ids = $wpdb->get_col(
-				$wpdb->prepare(
-					"SELECT job_id FROM %i WHERE completed_at IS NOT NULL AND completed_at < %s AND engine_data IS NOT NULL AND engine_data != '' ORDER BY job_id ASC LIMIT %d",
-					$table,
-					$cutoff,
-					$batch_size
+				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Arguments include placeholders in the predicate.
+					"SELECT job_id FROM %i WHERE job_id > %d AND {$where} ORDER BY job_id ASC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Predicate uses fixed SQL and placeholders.
+					array_merge( array( $table, $after_id ), $args, array( $batch_size ) )
 				)
 			);
 			$job_ids = array_map( 'intval', $job_ids );
 			if ( empty( $job_ids ) ) {
-				$affected = 0;
 				break;
 			}
 
+			// Recheck eligibility in case a job was reopened since the SELECT.
 			$placeholders = implode( ', ', array_fill( 0, count( $job_ids ), '%d' ) );
-			$query        = "UPDATE %i SET engine_data = NULL WHERE job_id IN ({$placeholders})";
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Placeholders are generated above.
-			$affected = $wpdb->query( $wpdb->prepare( $query, array_merge( array( $table ), $job_ids ) ) );
+			$query        = "UPDATE %i SET engine_data = JSON_REMOVE(engine_data, {$path_slots}) WHERE job_id IN ({$placeholders}) AND {$where}";
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Predicate and replacement use fixed SQL and placeholders.
+			$affected = $wpdb->query( $wpdb->prepare( $query, array_merge( array( $table ), $paths, $job_ids, $args ) ) );
 			if ( false === $affected ) {
 				self::log(
 					'Scheduled cleanup failed to shed engine_data',
 					array( 'database_error' => $wpdb->last_error )
 				);
-				$affected = 0;
 				break;
 			}
 			foreach ( $job_ids as $job_id ) {
 				wp_cache_delete( $job_id, 'datamachine_engine_data' );
 			}
 
-			$affected = (int) $affected;
-			$updated += $affected;
-		} while ( $affected > 0 );
+			$updated += (int) $affected;
+			$after_id = end( $job_ids );
+		}
 
 		if ( $updated > 0 || $hit_limit ) {
 			self::log(

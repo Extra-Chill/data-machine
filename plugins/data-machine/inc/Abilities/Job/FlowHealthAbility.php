@@ -10,6 +10,8 @@
 
 namespace DataMachine\Abilities\Job;
 
+use DataMachine\Abilities\PermissionHelper;
+
 defined( 'ABSPATH' ) || exit;
 
 class FlowHealthAbility {
@@ -83,6 +85,9 @@ class FlowHealthAbility {
 		}
 		if ( ! $flow ) {
 			return new \WP_Error( 'flow_not_found', sprintf( 'Flow %d not found', $flow_id ), array( 'status' => 404 ) );
+		}
+		if ( ! PermissionHelper::can_access_flow( $flow ) ) {
+			return new \WP_Error( 'flow_access_denied', 'You do not have permission to access this flow.', array( 'status' => 403 ) );
 		}
 
 		$health      = $this->db_jobs->get_flow_health( $flow_id );

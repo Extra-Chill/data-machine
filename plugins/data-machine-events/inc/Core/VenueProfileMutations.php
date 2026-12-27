@@ -241,7 +241,7 @@ class VenueProfileMutations {
 				);
 			}
 
-			$normalized = self::normalizeChanges( $changes );
+			$normalized = self::normalizeChanges( $term_id, $changes );
 			if ( is_wp_error( $normalized ) ) {
 				return self::rollbackError( $term_id, $normalized, $transaction_open, $connection_quarantined, $quarantine_closed );
 			}
@@ -451,12 +451,13 @@ class VenueProfileMutations {
 	}
 
 	/**
-	 * Sanitize values owned by this contract.
+	 * Sanitize and canonicalize values owned by this contract.
 	 *
+	 * @param int   $term_id Venue term ID.
 	 * @param array $changes Raw changes.
 	 * @return array|\WP_Error
 	 */
-	private static function normalizeChanges( array $changes ): array|\WP_Error {
+	private static function normalizeChanges( int $term_id, array $changes ): array|\WP_Error {
 		$normalized = array();
 		foreach ( $changes as $field => $value ) {
 			if ( 'instagram' === $field ) {
@@ -501,6 +502,23 @@ class VenueProfileMutations {
 				$normalized[ $field ] = sanitize_text_field( $value );
 			}
 		}
+		$country_code = '';
+		if ( isset( $normalized['country'] ) ) {
+			$country_code = VenueTimezoneResolver::normalizeCountry( $normalized['country'] );
+			if ( '' !== $country_code ) {
+				$normalized['country'] = $country_code;
+			}
+		} elseif ( isset( $normalized['state'] ) ) {
+			$country_code = VenueTimezoneResolver::normalizeCountry( (string) get_term_meta( $term_id, self::canonicalMetaFields()['country'], true ) );
+		}
+
+		if ( 'US' === $country_code && isset( $normalized['state'] ) ) {
+			$state_code = VenueTimezoneResolver::normalizeUsState( $normalized['state'] );
+			if ( '' !== $state_code ) {
+				$normalized['state'] = $state_code;
+			}
+		}
+
 		return $normalized;
 	}
 

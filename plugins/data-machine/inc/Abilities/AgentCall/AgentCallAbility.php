@@ -16,6 +16,11 @@ defined( 'ABSPATH' ) || exit;
 
 class AgentCallAbility {
 
+	/**
+	 * Default upper bound for a webhook request timeout, in seconds.
+	 */
+	public const MAX_TIMEOUT_SECONDS = 30;
+
 	public function __construct() {
 		$this->registerAbility();
 	}
@@ -68,7 +73,10 @@ class AgentCallAbility {
 										'enum'        => array( 'fire_and_forget' ),
 										'description' => __( 'Delivery mode. Only fire_and_forget is supported now.', 'data-machine' ),
 									),
-									'timeout'  => array( 'type' => 'integer' ),
+									'timeout'  => array(
+										'type'        => 'integer',
+										'description' => __( 'Request timeout in seconds, capped at 30 by default.', 'data-machine' ),
+									),
 									'reply_to' => array( 'type' => 'string' ),
 								),
 							),
@@ -145,7 +153,7 @@ class AgentCallAbility {
 		$transport_auth   = is_array( $target['auth'] ?? null ) ? $target['auth'] : array();
 		$auth_header_name = (string) ( $transport_auth['header_name'] ?? '' );
 		$auth_token       = (string) ( $transport_auth['token'] ?? '' );
-		$timeout          = max( 1, (int) ( $delivery['timeout'] ?? 30 ) );
+		$timeout          = self::clampTimeout( $delivery['timeout'] ?? self::MAX_TIMEOUT_SECONDS );
 		$results          = array();
 		$errors           = array();
 
@@ -186,6 +194,24 @@ class AgentCallAbility {
 	}
 
 	/**
+	 * Clamp a requested webhook timeout to [1, max] seconds.
+	 *
+	 * @param mixed $requested Requested timeout.
+	 * @return int
+	 */
+	public static function clampTimeout( $requested ): int {
+		/**
+		 * Filter the maximum agent_call webhook timeout, in seconds.
+		 *
+		 * @param int $max Default 30.
+		 */
+		$max = (int) apply_filters( 'datamachine_agent_call_max_timeout', self::MAX_TIMEOUT_SECONDS );
+		$max = max( 1, $max );
+
+		return min( $max, max( 1, (int) $requested ) );
+	}
+
+	/**
 	 * Normalize one URL, newline-separated URLs, or URL arrays.
 	 *
 	 * @param mixed $webhook_urls_input Target ID value.
@@ -213,12 +239,17 @@ class AgentCallAbility {
 			$headers[ $auth_header_name ] = $auth_token;
 		}
 
-		$response = wp_remote_post(
+		// wp_safe_remote_post() applies core's reject_unsafe_urls policy:
+		// http(s) only, ports 80/443/8080, and no loopback or private-range
+		// hosts (redirect targets included). Operators that deliver to an
+		// internal agent can allow its host with the core
+		// http_request_host_is_external filter.
+		$response = wp_safe_remote_post(
 			$url,
 			array(
 				'headers' => $headers,
-				'body'    => wp_json_encode( $payload ),
-				'timeout' => $timeout,
+				'body'    => (string) wp_json_encode( $payload ),
+				'timeout' => (float) $timeout,
 			)
 		);
 
@@ -265,9 +296,9 @@ class AgentCallAbility {
 			'warning',
 			'Agent call webhook received non-success response',
 			array(
-				'url'           => $this->sanitizeUrlForLog( $url ),
-				'status_code'   => $status_code,
-				'response_body' => wp_remote_retrieve_body( $response ),
+				'url'            => $this->sanitizeUrlForLog( $url ),
+				'status_code'    => $status_code,
+				'response_bytes' => strlen( (string) wp_remote_retrieve_body( $response ) ),
 			)
 		);
 		return new \WP_Error(

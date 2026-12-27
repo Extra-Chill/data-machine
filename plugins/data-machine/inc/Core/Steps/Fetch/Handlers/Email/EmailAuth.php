@@ -214,7 +214,8 @@ class EmailAuth extends BaseAuthProvider {
 				'type' => $allowed[0]['owner_type'],
 				'id'   => $allowed[0]['owner_id'],
 			),
-			'credentials' => $allowed[0]['account'],
+			// Principal-owned mailboxes connect only to public servers on standard ports.
+			'credentials' => array( \DataMachine\Core\Email\MailboxEndpointPolicy::RESTRICTED => true ) + $allowed[0]['account'],
 		);
 		return $resolved;
 	}

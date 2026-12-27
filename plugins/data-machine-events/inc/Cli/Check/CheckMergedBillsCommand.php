@@ -4,7 +4,7 @@
  *
  * Scanner for merged-bill duplicate candidates: same venue + same exact
  * start_datetime + different titles, scored on lineup overlap and other
- * signals. High-confidence pairs are queued into datamachine_pending_actions
+ * signals. High-confidence pairs are queued as pending actions
  * for the agent decision step to resolve.
  *
  * Operator surface for issue #256. Mirrors the shape of CleanDuplicatesCommand.
@@ -46,7 +46,7 @@ class CheckMergedBillsCommand {
 	 * ---
 	 *
 	 * [--dry-run]
-	 * : Show what would be queued without writing to pending_actions.
+	 * : Show what would be queued without creating pending actions.
 	 *
 	 * [--format=<format>]
 	 * : Output format for the per-pair table.
@@ -79,6 +79,10 @@ class CheckMergedBillsCommand {
 
 		$ability = new MergedBillDetectAbilities();
 		$result  = $ability->execute( $input );
+		if ( is_wp_error( $result ) ) {
+			\WP_CLI::error( $result->get_error_message() );
+			return;
+		}
 
 		\WP_CLI::log(
 			sprintf(
@@ -131,12 +135,12 @@ class CheckMergedBillsCommand {
 		}
 
 		if ( $result['dry_run'] ) {
-			\WP_CLI::log( 'DRY RUN — no rows written to datamachine_pending_actions.' );
+			\WP_CLI::log( 'DRY RUN — no pending actions were created.' );
 			return;
 		}
 
 		\WP_CLI::success(
-			sprintf( 'Queued %d pair(s) into datamachine_pending_actions (kind=%s).', $result['queued'], MergedBillDetectAbilities::PENDING_ACTION_KIND )
+			sprintf( 'Queued %d pair(s) as pending actions (kind=%s).', $result['queued'], MergedBillDetectAbilities::PENDING_ACTION_KIND )
 		);
 	}
 }

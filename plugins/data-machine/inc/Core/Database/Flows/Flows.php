@@ -4,6 +4,7 @@ namespace DataMachine\Core\Database\Flows;
 
 use DataMachine\Abilities\Flow\QueueAbility;
 use DataMachine\Core\Database\BaseRepository;
+use DataMachine\Core\Database\RegistryInputCache;
 
 /**
  * Flows Database Class
@@ -125,6 +126,7 @@ class Flows extends BaseRepository {
 		}
 
 		$flow_id = $this->wpdb->insert_id;
+		$this->invalidate_flow_schedules_cache();
 
 		do_action(
 			'datamachine_log',
@@ -137,6 +139,7 @@ class Flows extends BaseRepository {
 			)
 		);
 
+		do_action( 'datamachine_flow_changed', (int) $flow_id );
 		return $flow_id;
 	}
 
@@ -214,6 +217,45 @@ class Flows extends BaseRepository {
 	}
 
 	/**
+	 * Page through raw flow configs containing a JSON string token.
+	 *
+	 * This is a prefilter only; callers must check the decoded structure.
+	 *
+	 * @param string $token    String value or key to look for.
+	 * @param int    $after_id Only return flows after this ID.
+	 * @param int    $limit    Maximum number of rows to read.
+	 * @return list<array{flow_id:int|string,flow_config:string}>|null Rows, or null on database error.
+	 */
+	public function get_flow_config_candidates( string $token, int $after_id, int $limit ): ?array {
+		$wpdb = $this->wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Migration reads must see current data.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT flow_id, flow_config FROM %i WHERE flow_id > %d AND INSTR(flow_config, %s) > 0 ORDER BY flow_id ASC LIMIT %d',
+				$this->table_name,
+				$after_id,
+				wp_json_encode( $token ),
+				$limit
+			),
+			ARRAY_A
+		);
+
+		if ( ! is_array( $rows ) || '' !== $wpdb->last_error ) {
+			return null;
+		}
+
+		$candidates = array();
+		foreach ( $rows as $row ) {
+			$candidates[] = array(
+				'flow_id'     => (int) ( $row['flow_id'] ?? 0 ),
+				'flow_config' => (string) ( $row['flow_config'] ?? '' ),
+			);
+		}
+
+		return $candidates;
+	}
+
+	/**
 	 * Atomically replace flow_config only if it still matches the expected JSON.
 	 *
 	 * Used by queue consumers to avoid two workers consuming the same head item
@@ -222,10 +264,22 @@ class Flows extends BaseRepository {
 	 * @param int    $flow_id              Flow ID.
 	 * @param string $expected_config_json Raw flow_config JSON read before mutation.
 	 * @param array  $new_flow_config      New decoded flow_config to persist.
-	 * @return bool True when the compare-and-swap updated one row.
+	 * @return bool True when the compare-and-swap updated one row or confirmed a no-op.
 	 */
 	public function compare_and_swap_flow_config( int $flow_id, string $expected_config_json, array $new_flow_config ): bool {
 		$new_config_json = wp_json_encode( $new_flow_config );
+		return false !== $new_config_json && $this->compare_and_swap_flow_config_json( $flow_id, $expected_config_json, $new_config_json );
+	}
+
+	/**
+	 * Compare and swap raw JSON without normalizing the stored shape.
+	 *
+	 * @param int    $flow_id              Flow ID.
+	 * @param string $expected_config_json Raw flow_config JSON read before mutation.
+	 * @param string $new_config_json      Encoded replacement flow_config.
+	 * @return bool True when the compare-and-swap updated one row or confirmed a no-op.
+	 */
+	public function compare_and_swap_flow_config_json( int $flow_id, string $expected_config_json, string $new_config_json ): bool {
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 		$result = $this->wpdb->query(
@@ -259,7 +313,7 @@ class Flows extends BaseRepository {
 		// MySQL counts changed rows, so a write that leaves the config
 		// byte-identical affects 0 rows. That is a successful no-op, not a
 		// conflict, as long as the stored config still matches the snapshot.
-		if ( hash_equals( $expected_config_json, (string) $new_config_json ) ) {
+		if ( hash_equals( $expected_config_json, $new_config_json ) ) {
 			return hash_equals( $expected_config_json, (string) $this->get_flow_config_json( $flow_id ) );
 		}
 
@@ -334,12 +388,55 @@ class Flows extends BaseRepository {
 	}
 
 	/**
+	 * Get flows containing a step of the given type without loading unrelated configs.
+	 *
+	 * @param string $step_type Step type slug.
+	 * @return array Matching flows with decoded configs, ordered by ID.
+	 */
+	public function get_flows_with_step_type( string $step_type ): array {
+		// The string search is only a prefilter: the value could also occur in task params.
+		$wpdb = $this->wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the live definitions for composition.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT flow_id, flow_name, flow_config, scheduling_config FROM %i WHERE INSTR(flow_config, %s) > 0 ORDER BY flow_id ASC',
+				$this->table_name,
+				wp_json_encode( $step_type )
+			),
+			ARRAY_A
+		);
+
+		$flows = array();
+		foreach ( $rows ?? array() as $row ) {
+			$config = json_decode( $row['flow_config'], true );
+			if ( ! is_array( $config ) ) {
+				continue;
+			}
+			foreach ( $config as $step ) {
+				if ( is_array( $step ) && ( $step['step_type'] ?? null ) === $step_type ) {
+					$row['flow_config']       = $config;
+					$row['scheduling_config'] = json_decode( $row['scheduling_config'], true );
+					$flows[]                  = $row;
+					break;
+				}
+			}
+		}
+
+		return $flows;
+	}
+
+	/**
 	 * Get the minimal persisted fields needed to audit schedule coverage.
 	 *
 	 * @return array Flow schedule definitions ordered by flow ID.
 	 */
 	public function get_flow_schedules(): array {
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Fresh operational coverage must be read from Data Machine's owned table.
+		$cached = RegistryInputCache::get( $this->table_name );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Cache miss for the schedule snapshot.
 		$flows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
 				'SELECT flow_id, flow_name, scheduling_config FROM %i ORDER BY flow_id ASC',
@@ -349,15 +446,23 @@ class Flows extends BaseRepository {
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 
-		if ( ! is_array( $flows ) ) {
+		if ( ! is_array( $flows ) || '' !== $this->wpdb->last_error ) {
 			return array();
 		}
 
 		foreach ( $flows as &$flow ) {
 			$flow['scheduling_config'] = json_decode( $flow['scheduling_config'], true ) ?? array();
 		}
+		unset( $flow );
+
+		RegistryInputCache::set( $this->table_name, $flows );
 
 		return $flows;
+	}
+
+	/** Invalidate the cached schedule snapshot for this site's flows table. */
+	public function invalidate_flow_schedules_cache(): void {
+		RegistryInputCache::delete( $this->table_name );
 	}
 
 	/**
@@ -737,14 +842,9 @@ class Flows extends BaseRepository {
 		}
 
 		if ( array_key_exists( 'agent_id', $flow_data ) ) {
-			$agent_id = $flow_data['agent_id'];
-			if ( null === $agent_id ) {
-				$update_data['agent_id'] = null;
-				$update_formats[]        = null;
-			} else {
-				$update_data['agent_id'] = absint( $agent_id );
-				$update_formats[]        = '%d';
-			}
+			$agent_id                = $flow_data['agent_id'];
+			$update_data['agent_id'] = null === $agent_id ? null : absint( $agent_id );
+			$update_formats[]        = '%d';
 		}
 
 		if ( empty( $update_data ) ) {
@@ -779,6 +879,14 @@ class Flows extends BaseRepository {
 				)
 			);
 			return false;
+		}
+
+		if ( $result > 0 && ( isset( $update_data['flow_name'] ) || isset( $update_data['scheduling_config'] ) ) ) {
+			$this->invalidate_flow_schedules_cache();
+		}
+
+		if ( $result > 0 ) {
+			do_action( 'datamachine_flow_changed', $flow_id );
 		}
 
 		return true;
@@ -820,6 +928,8 @@ class Flows extends BaseRepository {
 			return false;
 		}
 
+		$this->invalidate_flow_schedules_cache();
+
 		do_action(
 			'datamachine_log',
 			'debug',
@@ -829,6 +939,7 @@ class Flows extends BaseRepository {
 			)
 		);
 
+		do_action( 'datamachine_flow_changed', $flow_id );
 		return true;
 	}
 
@@ -857,6 +968,11 @@ class Flows extends BaseRepository {
 				)
 			);
 			return false;
+		}
+
+		if ( $result > 0 ) {
+			$this->invalidate_flow_schedules_cache();
+			do_action( 'datamachine_flow_changed', $flow_id );
 		}
 
 		return true;
@@ -907,6 +1023,7 @@ class Flows extends BaseRepository {
 				array( '%d', '%s' )
 			);
 			if ( 1 === $updated ) {
+				$this->invalidate_flow_schedules_cache();
 				return true;
 			}
 			if ( false === $updated ) {
@@ -1258,7 +1375,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL -- Table name from $this->table_name, not user input.
 			$result = $this->wpdb->query(
 				$this->wpdb->prepare(
-					"UPDATE {$this->table_name} SET agent_id = %d WHERE agent_id IS NULL",
+					'UPDATE %i SET agent_id = %d WHERE agent_id IS NULL',
+					$this->table_name,
 					$to_agent_id
 				)
 			);
@@ -1268,7 +1386,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL -- Table name from $this->table_name, not user input.
 			$result = $this->wpdb->query(
 				$this->wpdb->prepare(
-					"UPDATE {$this->table_name} SET agent_id = %d WHERE agent_id = %d",
+					'UPDATE %i SET agent_id = %d WHERE agent_id = %d',
+					$this->table_name,
 					$to_agent_id,
 					$from_agent_id
 				)
@@ -1325,7 +1444,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL
 			$count = $this->wpdb->get_var(
 				$this->wpdb->prepare(
-					"SELECT COUNT(*) FROM {$this->table_name} WHERE agent_id = %d",
+					'SELECT COUNT(*) FROM %i WHERE agent_id = %d',
+					$this->table_name,
 					$agent_id
 				)
 			);
@@ -1379,7 +1499,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL
 			$result = $this->wpdb->query(
 				$this->wpdb->prepare(
-					"UPDATE {$this->table_name} SET agent_id = %d WHERE pipeline_id = %d AND (agent_id IS NULL OR agent_id != %d)",
+					'UPDATE %i SET agent_id = %d WHERE pipeline_id = %d AND (agent_id IS NULL OR agent_id != %d)',
+					$this->table_name,
 					$to_agent_id,
 					$pipeline_id,
 					$to_agent_id
@@ -1391,7 +1512,8 @@ class Flows extends BaseRepository {
 			// phpcs:disable WordPress.DB.PreparedSQL
 			$result = $this->wpdb->query(
 				$this->wpdb->prepare(
-					"UPDATE {$this->table_name} SET agent_id = %d WHERE pipeline_id = %d AND agent_id = %d",
+					'UPDATE %i SET agent_id = %d WHERE pipeline_id = %d AND agent_id = %d',
+					$this->table_name,
 					$to_agent_id,
 					$pipeline_id,
 					$from_agent_id

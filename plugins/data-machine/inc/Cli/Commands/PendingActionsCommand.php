@@ -7,12 +7,17 @@
 
 namespace DataMachine\Cli\Commands;
 
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Store;
+use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Cli\BaseCommand;
-use DataMachine\Engine\AI\Actions\PendingActionInspectionAbility;
-use DataMachine\Engine\AI\Actions\PendingActionScope;
-use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
 use DataMachine\Core\Auth\UserSessionAgentContext;
+use DataMachine\Core\Database\Migrations\LegacyPendingActionsMigration;
+use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use WP_CLI;
+
+use function AgentsAPI\AI\Approvals\agents_get_pending_action_store;
+use function AgentsAPI\AI\Approvals\agents_resolve_pending_action;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -22,15 +27,12 @@ defined( 'ABSPATH' ) || exit;
 class PendingActionsCommand extends BaseCommand {
 
 	/**
-	 * Accept a pending action through the canonical resolver.
+	 * Accept a pending action as the user selected with --user.
 	 *
 	 * ## OPTIONS
 	 *
 	 * <action_id>
 	 * : Pending action ID.
-	 *
-	 * [--operator-wide]
-	 * : Resolve outside the current caller scope (requires manage permissions).
 	 *
 	 * [--format=<format>]
 	 * : Output format. Use json to include the resolver result.
@@ -40,15 +42,12 @@ class PendingActionsCommand extends BaseCommand {
 	}
 
 	/**
-	 * Reject a pending action through the canonical resolver.
+	 * Reject a pending action as the user selected with --user.
 	 *
 	 * ## OPTIONS
 	 *
 	 * <action_id>
 	 * : Pending action ID.
-	 *
-	 * [--operator-wide]
-	 * : Resolve outside the current caller scope (requires manage permissions).
 	 *
 	 * [--format=<format>]
 	 * : Output format. Use json to include the resolver result.
@@ -66,20 +65,18 @@ class PendingActionsCommand extends BaseCommand {
 			WP_CLI::error( 'Select a WordPress user with --user to resolve pending actions.' );
 		}
 
+		LegacyPendingActionsMigration::import_one( $action_id );
 		$result = UserSessionAgentContext::with_cli_user(
-			static fn() => ResolvePendingActionAbility::execute(
+			static fn() => agents_resolve_pending_action(
 				array(
-					'action_id'     => $action_id,
-					'decision'      => $decision,
-					'operator_wide' => ! empty( $assoc_args['operator-wide'] ),
+					'action_id' => $action_id,
+					'decision'  => $decision,
 				)
 			)
 		);
 		if ( is_wp_error( $result ) ) {
-			$result = ResolvePendingActionAbility::error_result( $result );
-		}
-		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( (string) ( $result['error'] ?? 'Pending action could not be resolved.' ) );
+			WP_CLI::error( $result->get_error_message() );
+			return;
 		}
 		WP_CLI::success( sprintf( 'Pending action %s.', $decision ) );
 		if ( 'json' === ( $assoc_args['format'] ?? '' ) ) {
@@ -93,7 +90,7 @@ class PendingActionsCommand extends BaseCommand {
 	 * ## OPTIONS
 	 *
 	 * [--status=<status>]
-	 * : Filter by status: pending, accepted, rejected, expired, deleted.
+	 * : Filter by status: pending, applying, accepted, rejected, failed, expired, deleted.
 	 *
 	 * [--kind=<kind>]
 	 * : Filter by action kind.
@@ -137,23 +134,8 @@ class PendingActionsCommand extends BaseCommand {
 	 *     wp datamachine pending-actions list --status=pending --format=json
 	 */
 	public function list( array $args, array $assoc_args ): void {
-		$filters = PendingActionInspectionAbility::normalize_filters( $assoc_args );
-		if ( ! empty( $assoc_args['operator-wide'] ) ) {
-			$filters['operator_wide'] = true;
-		}
-
-		$filters = PendingActionScope::filters( $filters );
-		if ( is_wp_error( $filters ) ) {
-			WP_CLI::error( $filters->get_error_message() );
-		}
-
-		$result = \AgentsAPI\AI\Approvals\agents_list_pending_actions( array( 'filters' => $filters ) );
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
-			return;
-		}
-
-		$rows = PendingActionInspectionAbility::normalize_action_rows( is_array( $result['actions'] ?? null ) ? $result['actions'] : array() );
+		$actions = self::store()->list( self::filters( $assoc_args ) );
+		$rows    = array_map( array( self::class, 'row' ), array_values( $actions ) );
 
 		$fields = array( 'action_id', 'kind', 'summary', 'status', 'agent', 'creator', 'created_at_iso', 'expires_at_iso' );
 		$this->format_items( $rows, $fields, $assoc_args, 'action_id' );
@@ -183,26 +165,17 @@ class PendingActionsCommand extends BaseCommand {
 			WP_CLI::error( 'action_id is required.' );
 		}
 
-		$scope_input = ! empty( $assoc_args['operator-wide'] ) ? array( 'operator_wide' => true ) : array();
-		$result      = \AgentsAPI\AI\Approvals\agents_get_pending_action(
-			array(
-				'action_id'        => $action_id,
-				'include_resolved' => true,
-			)
-		);
-		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( $result->get_error_message() );
+		LegacyPendingActionsMigration::import_one( $action_id );
+		$filters = self::filters( $assoc_args );
+		$action  = self::store()->get( $action_id, true );
+		if ( null === $action || ( isset( $filters['creator'] ) && $action->get_creator() !== $filters['creator'] ) ) {
+			WP_CLI::error( 'Pending action not found.' );
 			return;
 		}
 
-		$action = is_array( $result['action'] ?? null ) ? $result['action'] : null;
-		if ( null === $action || ! PendingActionScope::can_access_payload( PendingActionScope::action_array_to_payload( $action ), $scope_input ) ) {
-			WP_CLI::error( 'Pending action not found.' );
-		}
-
-		$action = PendingActionInspectionAbility::normalize_action_row( $action );
+		$row    = self::row( $action );
 		$format = $assoc_args['format'] ?? 'json';
-		WP_CLI\Utils\format_items( $format, array( $action ), array_keys( $action ) );
+		WP_CLI\Utils\format_items( $format, array( $row ), array_keys( $row ) );
 	}
 
 	/**
@@ -216,12 +189,6 @@ class PendingActionsCommand extends BaseCommand {
 	 * [--kind=<kind>]
 	 * : Filter by action kind before summarizing.
 	 *
-	 * [--context-limit=<limit>]
-	 * : Maximum context buckets to include. Default 25, max 200. Use 0 for all buckets.
-	 *
-	 * [--include-context-details]
-	 * : Include all context buckets in the summary.
-	 *
 	 * [--operator-wide]
 	 * : Explicitly summarize actions across all owners/agents/workspaces.
 	 *
@@ -233,23 +200,66 @@ class PendingActionsCommand extends BaseCommand {
 	 *     wp datamachine pending-actions summary
 	 */
 	public function summary( array $args, array $assoc_args ): void {
-		$filters = PendingActionInspectionAbility::normalize_filters( $assoc_args );
-		if ( ! empty( $assoc_args['operator-wide'] ) ) {
-			$filters['operator_wide'] = true;
-		}
-
-		$filters = PendingActionScope::filters( $filters );
-		if ( is_wp_error( $filters ) ) {
-			WP_CLI::error( $filters->get_error_message() );
-		}
-
-		$summary = \AgentsAPI\AI\Approvals\agents_summary_pending_actions( array( 'filters' => $filters ) );
-		if ( is_wp_error( $summary ) ) {
-			WP_CLI::error( $summary->get_error_message() );
-			return;
-		}
-		$format = $assoc_args['format'] ?? 'json';
+		$summary = self::store()->summary( self::filters( $assoc_args ) );
+		$format  = $assoc_args['format'] ?? 'json';
 
 		WP_CLI\Utils\format_items( $format, array( $summary ), array_keys( $summary ) );
+	}
+
+	/** The registered pending-action store. */
+	private static function store(): WP_Agent_Pending_Action_Store {
+		$store = agents_get_pending_action_store();
+		if ( null === $store ) {
+			WP_CLI::error( 'No pending action store is available.' );
+		}
+
+		return $store;
+	}
+
+	/**
+	 * Store filters for a command. A user selected with --user sees their own
+	 * actions unless --operator-wide is given.
+	 *
+	 * @param array<string,mixed> $assoc_args Command options.
+	 * @return array<string,mixed>
+	 */
+	private static function filters( array $assoc_args ): array {
+		$filters = array_filter(
+			array_intersect_key( $assoc_args, array_flip( array( 'status', 'kind', 'agent', 'creator', 'limit', 'offset' ) ) ),
+			static fn( $value ): bool => '' !== (string) $value
+		);
+		$agent   = PendingActionHelper::agent_principal( (int) ( $assoc_args['agent_id'] ?? 0 ) );
+		$creator = PendingActionHelper::user_principal( (int) ( $assoc_args['user_id'] ?? 0 ) );
+		$filters = $filters + array_filter(
+			array(
+				'agent'   => $agent,
+				'creator' => $creator,
+			)
+		);
+
+		if ( ! empty( $assoc_args['operator-wide'] ) ) {
+			if ( ! PermissionHelper::can_manage() ) {
+				WP_CLI::error( 'Viewing the actions of other users requires manage permissions.' );
+			}
+			return $filters;
+		}
+
+		$person = PendingActionHelper::user_principal( get_current_user_id() );
+		return null === $person ? $filters : array( 'creator' => $person ) + $filters;
+	}
+
+	/**
+	 * Output row for one action.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private static function row( WP_Agent_Pending_Action $action ): array {
+		$row                    = $action->to_array();
+		$row['context']         = PendingActionHelper::context( $action );
+		$row['created_at_iso']  = $action->get_created_at();
+		$row['expires_at_iso']  = $action->get_expires_at();
+		$row['resolved_at_iso'] = $action->get_resolved_at();
+
+		return $row;
 	}
 }

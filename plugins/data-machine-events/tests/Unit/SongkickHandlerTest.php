@@ -78,7 +78,7 @@ class SongkickHandlerTest extends EventUpsertTestCase {
 		$this->assertSame( '43258196', $event['source_item_id'] );
 		$this->assertSame( 'Phoebe Bridgers', $event['title'] );
 		$this->assertSame( 'https://www.songkick.com/concerts/43258196-phoebe-bridgers-at-o2', $event['source_url'] );
-		$this->assertSame( array( 'Phoebe Bridgers', 'Isaac Wood', 'anaiis' ), $event['lineup'] );
+		$this->assertSame( array( 'Phoebe Bridgers', 'Isaac Wood', 'anaiis' ), $event['performers'] );
 		$this->assertSame( 'The O2', $event['venue'] );
 		$this->assertSame( 'Peninsula Sq', $event['venueAddress'] );
 		$this->assertSame( 'GB', $event['venueCountry'] );

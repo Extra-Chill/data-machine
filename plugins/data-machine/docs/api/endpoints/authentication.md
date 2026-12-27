@@ -73,6 +73,11 @@ Some routes are intentionally public at the WordPress REST layer and authenticat
 - `/trigger/{flow_id}` validates per-flow bearer tokens or HMAC signatures before executing the flow.
 - Agent bearer tokens populate `PermissionHelper` agent context for ability execution such as `datamachine/get-agent` with `me: true`.
 
+Agent bearer tokens (`datamachine_…`) are scoped to the request they authenticate:
+
+- **Routes:** tokens authenticate only `datamachine*/v*` and `agents-api/v*` routes, the ability runner for `datamachine/*` and `agents/*` abilities, and read-only ability discovery (`GET /wp-abilities/v1/abilities`, `/categories`). Core routes such as `/wp/v2/users` or application passwords reject them with `401 datamachine_token_route_not_allowed`. Extend with the `datamachine_agent_token_rest_route_allowed` filter.
+- **Capabilities:** for the rest of the request the owner's WordPress capabilities are intersected with the token's capability list (`read` is always kept), and account, credential, and code-management capabilities (application passwords, user editing/promotion, plugin/theme/core management) are refused even for full-ceiling tokens. Adjust with `datamachine_agent_token_denied_capabilities`.
+
 ## Permission Model
 
 ### Data Machine Permissions
@@ -85,6 +90,7 @@ Endpoints check Data Machine permissions through `PermissionHelper`, not a singl
 | `manage_flows` | `datamachine_manage_flows` | Flow, pipeline, jobs, analytics, internal link tools, and workflow operations. |
 | `manage_settings` | `datamachine_manage_settings` | Settings and system operations. |
 | `use_tools` | `datamachine_use_tools` | Tool execution where enforced by the tool layer. |
+| `send_site_email` | `datamachine_send_site_email` | Opt-in [site sender access](email.md#sending-as-the-site) for non-managers with tool access. |
 | `view_logs` | `datamachine_view_logs` | Log access where enforced by the logs layer. |
 | `create_own_agent` | `datamachine_create_own_agent` | Self-service agent creation. |
 

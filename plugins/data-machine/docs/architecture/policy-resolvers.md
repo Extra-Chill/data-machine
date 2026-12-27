@@ -156,9 +156,9 @@ Resolution order:
 
 ## Pending Action Helper
 
-`PendingActionHelper` is the staging helper used when action policy resolves to `preview`. It writes a pending action via `PendingActionStore`, fires `datamachine_pending_action_staged`, and returns an Agents API `approval_required` message.
+`PendingActionHelper` is the staging helper used when action policy resolves to `preview`. It saves a pending action in the Agents API store, fires `datamachine_pending_action_staged`, and returns an Agents API `approval_required` message.
 
-The approval envelope includes `pending_action`, `resolve_with`, `resolve_params`, and user-facing instructions. It also carries top-level `staged` and `action_id` compatibility fields for internal callers.
+The approval envelope includes the action's ID, summary, preview, stored input, and user-facing instructions. It also carries top-level `staged` and `action_id` compatibility fields for internal callers.
 
 Tools should provide self-contained `apply_input`. The accepted/rejected resolution path replays the stored input through the registered pending action handler, so preview staging must not depend on transient local variables.
 

@@ -27,6 +27,7 @@
 namespace DataMachineEvents\Abilities;
 
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\TextNormalization;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -154,7 +155,7 @@ class EntityTitleRepairAbilities {
 			if ( ! $dry_run ) {
 				TextNormalization::with_kses_suspended(
 					static function () use ( $post, $new_title ): void {
-						wp_update_post(
+						EventRevisions::update_post(
 							array(
 								'ID'         => $post->ID,
 								'post_title' => $new_title,

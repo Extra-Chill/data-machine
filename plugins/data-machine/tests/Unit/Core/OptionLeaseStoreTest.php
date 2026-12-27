@@ -91,6 +91,32 @@ final class OptionLeaseStoreTest extends WP_UnitTestCase {
 		$this->assertTrue( false === $notoptions || ! isset( $notoptions[ $this->lease_name ] ) );
 	}
 
+	public function test_release_deletes_the_row_when_the_cache_marks_it_missing(): void {
+		$lease = $this->lease();
+		$this->assertTrue( OptionLeaseStore::acquire( $this->lease_name, $lease, 60 )['acquired'] );
+		wp_cache_set( 'notoptions', array( $this->lease_name => true ), 'options' );
+
+		$this->assertSame( 'held', OptionLeaseStore::snapshot( $this->lease_name, 60 )['status'] );
+		OptionLeaseStore::release( $this->lease_name, $lease['token'] );
+
+		$this->assertSame( array(), OptionLeaseStore::stored( $this->lease_name ) );
+	}
+
+	public function test_release_ignores_a_stale_cached_owner(): void {
+		$lease = $this->lease();
+		$this->assertTrue( OptionLeaseStore::acquire( $this->lease_name, $lease, 60 )['acquired'] );
+		$previous          = $lease;
+		$previous['token'] = 'previous-owner';
+		wp_cache_set( $this->lease_name, maybe_serialize( $previous ), 'options' );
+
+		OptionLeaseStore::release( $this->lease_name, 'previous-owner' );
+		$this->assertSame( $lease, OptionLeaseStore::stored( $this->lease_name ) );
+
+		wp_cache_set( $this->lease_name, maybe_serialize( $previous ), 'options' );
+		OptionLeaseStore::release( $this->lease_name, $lease['token'] );
+		$this->assertSame( array(), OptionLeaseStore::stored( $this->lease_name ) );
+	}
+
 	public function test_contended_missing_lease_acquisition_reads_the_winner_after_cached_miss(): void {
 		global $wpdb;
 

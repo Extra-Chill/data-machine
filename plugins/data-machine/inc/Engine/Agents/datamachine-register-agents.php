@@ -161,16 +161,15 @@ function datamachine_register_default_admin_agent(): void {
 	/* translators: %s: site title. */
 	$label = '' !== $site_name ? sprintf( __( '%s Agent', 'data-machine' ), $site_name ) : '';
 
-	// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
-	wp_register_agent(
-		$slug,
-		array(
-			'label'          => '' !== $label ? $label : __( 'Site Agent', 'data-machine' ),
-			'description'    => __( 'Default site administrator agent.', 'data-machine' ),
-			'owner_resolver' => static fn() => $default_user_id,
-			'default_config' => $default_config,
-		)
+	$definition = array(
+		'label'          => '' !== $label ? $label : __( 'Site Agent', 'data-machine' ),
+		'description'    => __( 'Default site administrator agent.', 'data-machine' ),
+		'owner_resolver' => static fn() => $default_user_id,
+		'default_config' => $default_config,
 	);
+
+	// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
+	wp_register_agent( $slug, PersistedAgentProjector::with_saved_identity( $slug, $definition ) );
 }
 add_action( 'wp_agents_api_init', 'datamachine_register_default_admin_agent', 10 );
 
@@ -183,6 +182,9 @@ function datamachine_register_persisted_agents(): void {
 	PersistedAgentProjector::register_persisted_agents();
 }
 add_action( 'wp_agents_api_init', 'datamachine_register_persisted_agents', 20 );
+
+// After the default priority, so the saved choice wins over other plugins' defaults.
+add_filter( 'wp_agent_is_human_facing', array( PersistedAgentProjector::class, 'filter_human_facing' ), 20, 2 );
 
 /**
  * Materialize runtime-imported Agents API bundles as Data Machine agents.

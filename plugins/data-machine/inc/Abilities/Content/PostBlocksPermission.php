@@ -6,7 +6,8 @@
  * `datamachine/replace-post-blocks` operate on a single post. Operators
  * (PermissionHelper::can_manage()) keep blanket access; everyone else is
  * authorized by WordPress's own `edit_post` meta-capability on the target
- * post, evaluated on the blog that owns the post when `blog_id` is supplied.
+ * post. Both checks run on the blog that owns the post when `blog_id` is
+ * supplied, so a capability held on one site never authorizes another.
  *
  * @package DataMachine\Abilities\Content
  */
@@ -31,16 +32,10 @@ final class PostBlocksPermission {
 	 * @return bool
 	 */
 	public static function check( $input = null ): bool {
-		if ( PermissionHelper::can_manage() ) {
-			return true;
-		}
+		$input = is_array( $input ) ? $input : array();
 
-		$input   = is_array( $input ) ? $input : array();
-		$post_id = absint( $input['post_id'] ?? 0 );
-		if ( $post_id <= 0 ) {
-			return true;
-		}
-
+		// Enter the target blog first so every capability below, including the
+		// operator shortcut, is evaluated against the site that owns the post.
 		$ctx = BlogContext::enter( $input );
 		if ( is_wp_error( $ctx ) ) {
 			// Invalid blog: execute() returns the datamachine_invalid_blog error.
@@ -48,6 +43,15 @@ final class PostBlocksPermission {
 		}
 
 		try {
+			if ( PermissionHelper::can_manage() ) {
+				return true;
+			}
+
+			$post_id = absint( $input['post_id'] ?? 0 );
+			if ( $post_id <= 0 ) {
+				return true;
+			}
+
 			if ( ! get_post( $post_id ) instanceof \WP_Post ) {
 				return true;
 			}
@@ -78,17 +82,13 @@ final class PostBlocksPermission {
 			);
 		}
 
-		if ( PermissionHelper::can_manage() ) {
-			return true;
-		}
-
 		$ctx = BlogContext::enter( $input );
 		if ( is_wp_error( $ctx ) ) {
 			return $ctx;
 		}
 
 		try {
-			if ( PermissionHelper::can_wp_capability( 'edit_post', $post_id ) ) {
+			if ( PermissionHelper::can_manage() || PermissionHelper::can_wp_capability( 'edit_post', $post_id ) ) {
 				return true;
 			}
 		} finally {

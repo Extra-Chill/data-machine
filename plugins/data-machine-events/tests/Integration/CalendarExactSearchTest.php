@@ -7,6 +7,7 @@
 
 namespace DataMachineEvents\Tests\Integration;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use DataMachineEvents\Abilities\CalendarAbilities;
 use DataMachineEvents\Blocks\Calendar\Pagination\PageBoundary;
 use DataMachineEvents\Core\EventDatesTable;
@@ -15,9 +16,12 @@ use DataMachineEvents\Core\Venue_Taxonomy;
 use WP_REST_Request;
 use WP_UnitTestCase;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class CalendarExactSearchTest extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
 		if ( ! EventDatesTable::table_exists() ) {
 			EventDatesTable::create_table();
 		}

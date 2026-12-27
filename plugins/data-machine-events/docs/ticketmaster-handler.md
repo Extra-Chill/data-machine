@@ -5,7 +5,7 @@ The Ticketmaster handler (`inc/Steps/EventImport/Handlers/Ticketmaster/Ticketmas
 ## Configuration & Authentication
 
 - **Auth**: Ticketmaster uses an auth provider (`TicketmasterAuth`) that supplies an `api_key`.
-- **Handler settings** (from `TicketmasterSettings`): `classification_type` (required), `location` (lat,lng string), `radius` (miles), optional `genre`, optional `venue_id`, optional `search`, optional `exclude_keywords`, and optional `max_items`.
+- **Handler settings** (from `TicketmasterSettings`): optional `classification_type` (defaults to all event types), `location` (lat,lng string), `radius` (miles), optional `genre`, optional `venue_id`, optional `search`, optional `exclude_keywords`, and optional `max_items`.
 
 ## Data Mapping
 
@@ -16,6 +16,8 @@ The Ticketmaster handler (`inc/Steps/EventImport/Handlers/Ticketmaster/Ticketmas
 ## Unique Capabilities
 
 Ticketmaster uses its stable upstream event ID plus a revision hash of the mapped event fields. A shared atomic source claim prevents neighboring city flows from selecting the same ID concurrently. Successful child jobs persist the revision in Data Machine's tracked-item ledger; failed jobs release the claim without persisting it. Unchanged revisions are skipped before fan-out, while changed dates, times, venues, titles, prices, and ticket URLs continue to EventUpsert. The generic `datamachine_should_reprocess_item` policy can also make an unchanged revision eligible again.
+
+The revision input is the explicit `TicketmasterSourceIdentity::REVISION_FIELDS` list, not the payload itself. It maps each hashed name to a payload key, and the hashed names and order are frozen. When a payload key is renamed, update only the key it reads from. A new content field must be added to the list to count as a change; that gives every event a new revision, so first add the outgoing shape to `legacyRevisions()`. Rows keep the hash of the release that wrote them. `legacyRevisions()` rebuilds the older shapes (`artist` and `lineup` instead of `performers`, and `source_url` included), and an unchanged event matching any of them is skipped.
 
 ## Pagination
 

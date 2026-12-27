@@ -8,6 +8,7 @@
 namespace DataMachineEvents\Tests\Unit;
 
 use WP_UnitTestCase;
+use DataMachine\Core\Database\BaseRepository;
 use DataMachineEvents\Abilities\EventDateQueryAbilities;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventDatesTable;
@@ -423,7 +424,8 @@ class EventDateQueryAbilitiesTest extends WP_UnitTestCase {
 		$this->assertTrue( $query_args[0]['no_found_rows'] );
 		$this->assertCount( 1, $queries );
 		$this->assertMatchesRegularExpression( '/SELECT\s+COUNT\(\*\)/i', $queries[0] );
-		$this->assertStringContainsString( 'STRAIGHT_JOIN', $queries[0] );
+		$join_type = BaseRepository::is_sqlite() ? 'INNER JOIN' : 'STRAIGHT_JOIN';
+		$this->assertStringContainsString( " {$join_type} " . EventDatesTable::table_name() . ' AS ed ', $queries[0] );
 		$this->assertStringContainsString( "ed.post_status = 'publish'", $queries[0] );
 		$this->assertStringNotContainsString( 'SQL_CALC_FOUND_ROWS', $queries[0] );
 		$this->assertStringNotContainsString( 'FOUND_ROWS()', $queries[0] );

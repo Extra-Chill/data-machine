@@ -202,7 +202,7 @@ created earlier in a failed attempt remain unpublished.
 
 ## CLI Commands
 
-All commands under `wp datamachine-socials instagram`:
+All commands under `wp datamachine-socials instagram`. Use hyphens in multi-word subcommands. The previous underscore names (such as `publish_reel` and `account_insights`) still work as aliases.
 
 ### Publishing
 
@@ -256,6 +256,9 @@ wp datamachine-socials instagram reply-comment <comment_id> "Reply text"
 ```bash
 # Auth status, token expiry, cron schedule
 wp datamachine-socials instagram status
+
+# Account-level insights
+wp datamachine-socials instagram account-insights --days=7 --format=json
 ```
 
 ## Abilities

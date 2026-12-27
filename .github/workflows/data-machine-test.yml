@@ -12,15 +12,21 @@ concurrency:
   group: data-machine-test-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Read-only by default; the job grants only what the reusable workflow requires.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 jobs:
   homeboy-test:
-    uses: Extra-Chill/homeboy-action/.github/workflows/ci.yml@v2
+    # The reusable CI workflow declares these scopes itself; a caller that
+    # grants less fails at startup. Fork PRs still receive a read-only token.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: Extra-Chill/homeboy-action/.github/workflows/ci.yml@f703ee36a8cfbe77cf94ece5cb02a05c04f2ec94 # v2.29.3
     with:
+      action-ref: f703ee36a8cfbe77cf94ece5cb02a05c04f2ec94
       # v2.14.2 keeps raw candidate evidence neutral; this reconciled Test gate
       # alone decides whether the full-suite candidate regresses from main.
       component: plugins/data-machine
@@ -35,4 +41,6 @@ jobs:
       execution-timeout-seconds: '3600'
       test-timeout-seconds: '3300'
       test-shards: '4'
-    secrets: inherit
+    secrets:
+      HOMEBOY_APP_ID: ${{ secrets.HOMEBOY_APP_ID }}
+      HOMEBOY_APP_PRIVATE_KEY: ${{ secrets.HOMEBOY_APP_PRIVATE_KEY }}

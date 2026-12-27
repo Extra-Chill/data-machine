@@ -70,7 +70,7 @@ export const createAgent = ( data ) => executeAbility( 'create-agent', data );
  * Update an agent's mutable fields.
  *
  * @param {number} agentId Agent ID.
- * @param {Object} data    Fields to update: { agent_name?, agent_config? }.
+ * @param {Object} data    Fields to update: { agent_name?, agent_config?, human_facing? }.
  * @return {Promise<Object>} Result with the updated agent in `data`.
  */
 export const updateAgent = async ( agentId, data ) => {

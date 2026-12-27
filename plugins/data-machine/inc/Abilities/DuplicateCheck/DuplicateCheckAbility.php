@@ -637,11 +637,12 @@ class DuplicateCheckAbility {
 	}
 
 	/**
-	 * Permission callback.
+	 * Permission callback: management capability plus access to the referenced flow.
 	 *
+	 * @param mixed $input Ability input.
 	 * @return bool
 	 */
-	public function checkPermission(): bool {
-		return PermissionHelper::can_manage();
+	public function checkPermission( $input = null ): bool {
+		return PermissionHelper::can_manage_workflow_input( $input );
 	}
 }

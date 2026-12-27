@@ -7,6 +7,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachineEvents\Tests\Support\MusicPerformerFilters;
 use DataMachineEvents\Abilities\UpcomingCountAbilities;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Core\EventDatesTable;
@@ -15,18 +16,27 @@ use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Tasks\TaxonomyInventoryWarmer;
 use WP_UnitTestCase;
 
+require_once dirname( __DIR__ ) . '/Support/MusicPerformerFilters.php';
+
 class TaxonomyInventoryWarmerTest extends WP_UnitTestCase {
 
 	private TaxonomyInventoryWarmer $warmer;
 
 	public function setUp(): void {
 		parent::setUp();
+		MusicPerformerFilters::install();
+		add_filter( 'data_machine_events_multi_valued_taxonomies', static fn( array $taxonomies ): array => array_merge( $taxonomies, array( 'example_series' ) ) );
 		TaxonomyInventoryWarmer::flushPending( static fn() => 1 );
 		$this->registerEventObjects();
 		if ( ! EventDatesTable::table_exists() ) {
 			EventDatesTable::create_table();
 		}
 		$this->warmer = new TaxonomyInventoryWarmer();
+	}
+
+	public function tearDown(): void {
+		unregister_taxonomy( 'example_series' );
+		parent::tearDown();
 	}
 
 	public function test_finite_inventory_shapes_cover_defaults_and_location_root_variant(): void {
@@ -38,7 +48,7 @@ class TaxonomyInventoryWarmerTest extends WP_UnitTestCase {
 				array( 'taxonomy' => 'location', 'exclude_roots' => false ),
 				array( 'taxonomy' => 'venue', 'exclude_roots' => false ),
 				array( 'taxonomy' => 'artist', 'exclude_roots' => false ),
-				array( 'taxonomy' => 'festival', 'exclude_roots' => false ),
+				array( 'taxonomy' => 'example_series', 'exclude_roots' => false ),
 			),
 			$shapes
 		);
@@ -48,6 +58,15 @@ class TaxonomyInventoryWarmerTest extends WP_UnitTestCase {
 			$shapes
 		);
 		$this->assertCount( 5, array_unique( $keys ) );
+	}
+
+	public function test_inventory_shapes_omit_performer_taxonomy_without_filter(): void {
+		remove_all_filters( 'data_machine_events_performer_taxonomy' );
+
+		$this->assertSame(
+			array( 'location', 'location', 'venue', 'example_series' ),
+			array_column( UpcomingCountAbilities::inventoryCacheShapes(), 'taxonomy' )
+		);
 	}
 
 	public function test_repeated_invalidations_coalesce_to_latest_generation_for_site(): void {
@@ -245,7 +264,7 @@ class TaxonomyInventoryWarmerTest extends WP_UnitTestCase {
 		if ( ! taxonomy_exists( 'venue' ) ) {
 			Venue_Taxonomy::register();
 		}
-		foreach ( array( 'artist', 'festival' ) as $taxonomy ) {
+		foreach ( array( 'artist', 'example_series' ) as $taxonomy ) {
 			if ( ! taxonomy_exists( $taxonomy ) ) {
 				register_taxonomy( $taxonomy, Event_Post_Type::POST_TYPE, array( 'public' => true ) );
 			} else {
@@ -271,7 +290,7 @@ class TaxonomyInventoryWarmerTest extends WP_UnitTestCase {
 		$location = wp_insert_term( 'Warmer City ' . uniqid(), 'location', array( 'parent' => $location_root['term_id'] ) );
 		$this->assertNotWPError( $location );
 
-		foreach ( array( 'venue', 'artist', 'festival' ) as $taxonomy ) {
+		foreach ( array( 'venue', 'artist', 'example_series' ) as $taxonomy ) {
 			$term = wp_insert_term( 'Warmer ' . $taxonomy . ' ' . uniqid(), $taxonomy );
 			$this->assertNotWPError( $term );
 			wp_set_object_terms( $event_id, array( $term['term_id'] ), $taxonomy );

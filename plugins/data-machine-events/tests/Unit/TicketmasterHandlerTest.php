@@ -196,11 +196,12 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'Vacations', 'TWEN', 'Unclassified Opener' ), Ticketmaster::lineupFromEvent( $tm_event ) );
 
 		$result = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $tm_event );
-		$this->assertSame( 'Vacations', $result['artist'] );
-		$this->assertSame( array( 'Vacations', 'TWEN', 'Unclassified Opener' ), $result['lineup'] );
+		$this->assertSame( array( 'Vacations', 'TWEN', 'Unclassified Opener' ), $result['performers'] );
+		$this->assertArrayNotHasKey( 'artist', $result );
+		$this->assertArrayNotHasKey( 'lineup', $result );
 	}
 
-	public function test_single_act_event_has_no_lineup_so_revision_is_unchanged(): void {
+	public function test_single_act_event_has_one_performer(): void {
 		$tm_event = array(
 			'name'      => 'Vacations',
 			'dates'     => array( 'start' => array( 'localDate' => '2099-03-05' ) ),
@@ -208,11 +209,11 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		);
 
 		$result = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $tm_event );
-		$this->assertSame( 'Vacations', $result['artist'] );
-		$this->assertArrayNotHasKey( 'lineup', $result );
+		$this->assertSame( array( 'Vacations' ), $result['performers'] );
+		$this->assertArrayNotHasKey( 'artist', $result );
 	}
 
-	public function test_engine_data_carries_lineup(): void {
+	public function test_engine_data_carries_legacy_lineup_as_performers(): void {
 		$engine = \DataMachineEvents\Steps\EventImport\EventEngineData::buildEngineData(
 			array(
 				'title'     => 'Vacations',
@@ -221,7 +222,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 			),
 			array()
 		);
-		$this->assertSame( array( 'Vacations', 'TWEN' ), $engine['lineup'] );
+		$this->assertSame( array( 'Vacations', 'TWEN' ), $engine['performers'] );
 	}
 
 	public function test_map_event_does_not_store_box_office_line_as_venue_phone(): void {
@@ -785,7 +786,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 				'startTime',
 				'endTime',
 				'venue',
-				'artist',
+				'performers',
 				'organizer',
 				'price',
 				'ticketUrl',
@@ -800,7 +801,6 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 				'venueCoordinates',
 				'venueTimezone',
 				'eventStatus',
-				'lineup',
 			),
 			array_keys( $content ),
 			'Mapped field changes must be reviewed for source revision compatibility.'
@@ -847,6 +847,220 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$packet = $changed[0]->addTo( array() )[0];
 		$this->assertSame( $events[1]['id'], $packet['metadata']['source_item_id'] );
 		$this->failPacket( $packet, $job_id );
+	}
+
+	/**
+	 * Hashes produced by the released mappers for one fixture event: the current
+	 * and pre-#4514 code, each with and without source_url (#4092).
+	 *
+	 * Do not update these to make a test pass. Production rows hold hashes of
+	 * these shapes, so a mismatch means the change re-imports every event.
+	 *
+	 * @return array<string,array{0:string[],1:string,2:array<string,string>}>
+	 */
+	public static function pinnedRevisions(): array {
+		return array(
+			'no performer, onsale' => array(
+				array(),
+				'onsale',
+				array(
+					'current'                       => '67e7052b2b4b2a2f6a668ecfc8298018bc320b1186ac3af41ef80fb00c5e6fb4',
+					'performers with source_url'    => '17895ddb8f1d3cb63d8d8c86c78023a14dae16fdb37dcd705448bee1b65481de',
+					'artist and lineup'             => '0ac3c942a654b88ec8bd10056be71984515220a08f8f361cc0ab5d9b8c63ad7f',
+					'artist, lineup and source_url' => '290a342d883b9f01a045960b379725ffeda0ae81e2dcbfcda968f6583c433229',
+				),
+			),
+			'no performer, postponed' => array(
+				array(),
+				'postponed',
+				array(
+					'current'                       => '1e9258605b06759664ce29fab9bb34a8737f1f83430cc3fd6bea8c988ef43c2c',
+					'performers with source_url'    => 'd7bb5fd87afba759e9b65864cbd0840b28a99f2a33109821adae0424a82f6a5e',
+					'artist and lineup'             => '81606dfd3ea959feb2c48a134bb2ed5619983f58ac6f8a8872f58bab5b773eea',
+					'artist, lineup and source_url' => '1f0da18eb695f7188c244494be783fb8610a6033b76b88acfa411b40d591b32c',
+				),
+			),
+			'single act, onsale' => array(
+				array( 'Headliner' ),
+				'onsale',
+				array(
+					'current'                       => '24eca15a8dd0ed248470f8d7ece7a2f9f53a7a2bb650dd0df70b6e365bccfb52',
+					'performers with source_url'    => 'ec55ecf1b1b280cafa9e6bd7b06b812080bd61d2cdaa8888af3cfb678161c095',
+					'artist and lineup'             => 'dd10b89ba8d2de7f742d3ff87c2a5e47b36375c13391df561fe0b8b7d9e2ba92',
+					'artist, lineup and source_url' => '3ff416aaab0e9bddad87dcfcddcafde37d48bb5c2fe17cedd86ea4e52223cb86',
+				),
+			),
+			'single act, postponed' => array(
+				array( 'Headliner' ),
+				'postponed',
+				array(
+					'current'                       => 'e5cee2456475b8dbeac0bd8a133bc304d128eb68d9afb50fab94a559750b64c0',
+					'performers with source_url'    => '63dac7232c6b261aeff510337335d1296f41fae4f17c7ebb7ff3ba5b15b99552',
+					'artist and lineup'             => '84ea563f33a91bbcb38f798cf276e16bb36c07b5f66a36d9cf6b421f5f798ae5',
+					'artist, lineup and source_url' => '21cec604bcd29ac76953f91098ee329125e35df27ea39c8232d55ad494781fbb',
+				),
+			),
+			'multi act, onsale' => array(
+				array( 'Headliner', 'Opener' ),
+				'onsale',
+				array(
+					'current'                       => '6acb35c50fa500d55abba4c46e8d7eaa4573f99f1f703b5c093464e2c6e7dcc7',
+					'performers with source_url'    => '4d4fda4011222a9a5eaf7d6c8d8953e6565f24c0ad8ad69837df053492d33420',
+					'artist and lineup'             => '125521f5b553996774ce7eea2bfaa37f31f60c4e41609120f134bd9e94ed2329',
+					'artist, lineup and source_url' => '1ef2d5a9e10cbbdcedb1a0811248dd529954230a4deac0a1166908c09ee350e6',
+				),
+			),
+			'multi act, postponed' => array(
+				array( 'Headliner', 'Opener' ),
+				'postponed',
+				array(
+					'current'                       => '4df8089d5a4823bc57fb9bb4986bf748a48bbe399fd61030409902acf3bcb640',
+					'performers with source_url'    => '65f4493499fef00e8a21efe868bd30ba741526ccf693d31d124bebe9f1fc9023',
+					'artist and lineup'             => '8a55188356f0bcd4d7e2dcec4b2f0e70e95656541db6d11644397885f82cde29',
+					'artist, lineup and source_url' => 'c3d15c89a21706ed7de7cd66bfde02a6c3530ff526c41beefe6d6386edea58a4',
+				),
+			),
+		);
+	}
+
+	/**
+	 * @dataProvider pinnedRevisions
+	 */
+	public function test_pinned_revisions_are_stable( array $acts, string $status, array $hashes ): void {
+		$event = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $this->pinnedEvent( $acts, $status ) );
+
+		$this->assertSame( $hashes['current'], TicketmasterSourceIdentity::revision( $event ) );
+		$this->assertEqualsCanonicalizing( array_values( array_diff_key( $hashes, array( 'current' => '' ) ) ), TicketmasterSourceIdentity::legacyRevisions( $event ) );
+	}
+
+	public function test_pinned_revisions_of_aliased_venue_are_stable(): void {
+		$event = $this->getProtectedMethod( 'map_ticketmaster_event' )->invoke( $this->handler, $this->pinnedEvent( array( 'Headliner', 'Opener' ), 'postponed' ) );
+		// VenueSourceAliases::canonicalize_event() appends these after the mapped fields.
+		$event['venuePhone']        = '555-0100';
+		$event['venueTicketingUrl'] = 'https://venue.example/tickets';
+		$event['venueCapacity']     = '900';
+
+		$this->assertSame( '3c6552bed3672182a067e16bc939cb6264850563a3e0907943b0740ad4ba7732', TicketmasterSourceIdentity::revision( $event ) );
+		$this->assertContains( '319c7adb9032d6ae1df4984640dd3c0fa6a97e58e1fa4ab63c9f1a3186c5730f', TicketmasterSourceIdentity::legacyRevisions( $event ) );
+	}
+
+	/**
+	 * @dataProvider pinnedRevisions
+	 */
+	public function test_every_stored_generation_skips_unchanged_and_admits_changed_events( array $acts, string $status, array $hashes ): void {
+		$job_id  = $this->createJob( 'Ticketmaster stored generations' );
+		$raw     = $this->pinnedEvent( $acts, $status );
+		$changes = array_fill_keys( array( 'date', 'venue', 'price', 'performers' ), $raw );
+
+		$changes['date']['dates']['start']['localDate']       = '2099-08-16';
+		$changes['venue']['_embedded']['venues'][0]['name']   = 'Other Arena';
+		$changes['price']['priceRanges'][0]['max']            = 60;
+		$changes['performers']['_embedded']['attractions'][] = array( 'name' => 'Added Act' );
+
+		foreach ( $hashes as $generation => $hash ) {
+			$this->storeRevision( $raw['id'], $hash );
+			$this->assertCount( 0, $this->fetchPinned( $raw, $job_id ), "Pre-cap check must skip: {$generation}." );
+
+			foreach ( $changes as $field => $changed ) {
+				$packets = $this->fetchPinned( $changed, $job_id );
+				$this->assertCount( 1, $packets, "Changed {$field} must be processed over: {$generation}." );
+				$packet = $packets[0]->addTo( array() )[0];
+				$this->assertNotContains( $packet['metadata']['source_revision'], $hashes );
+				$this->failPacket( $packet, $job_id );
+			}
+		}
+	}
+
+	/**
+	 * @dataProvider pinnedRevisions
+	 */
+	public function test_claim_recheck_accepts_every_stored_generation( array $acts, string $status, array $hashes ): void {
+		$job_id = $this->createJob( 'Ticketmaster claim recheck generations' );
+		$raw    = $this->pinnedEvent( $acts, $status );
+
+		foreach ( $hashes as $generation => $hash ) {
+			$calls  = 0;
+			$filter = function ( bool $skip, array $context ) use ( &$calls, $hash ): bool {
+				++$calls;
+				if ( 1 === $calls ) {
+					// Another city commits the row between the pre-cap check and the claim.
+					$this->storeRevision( $context['item_identifier'], $hash );
+					return false;
+				}
+				return $skip;
+			};
+			add_filter( 'datamachine_should_reprocess_item', $filter, 10, 2 );
+			try {
+				$packets = $this->fetchPinned( $raw, $job_id );
+			} finally {
+				remove_filter( 'datamachine_should_reprocess_item', $filter, 10 );
+			}
+
+			$this->assertCount( 0, $packets, "Recheck under the claim must skip: {$generation}." );
+			$this->assertSame( 2, $calls );
+			$this->assertFalse( ( new ProcessedItems() )->has_active_claim( TicketmasterSourceIdentity::CLAIM_SCOPE, 'ticketmaster', $raw['id'] ) );
+		}
+	}
+
+	private function fetchPinned( array $raw, int $job_id ): array {
+		return ( new TicketmasterHandlerTestDouble( array( 0 => $this->ticketmasterPage( array( $raw ) ) ) ) )
+			->get_fetch_data( 1, $this->handlerConfig( '37.8,-122.2', 'pinned-revisions' ), (string) $job_id );
+	}
+
+	private function storeRevision( string $item_id, string $revision ): void {
+		( new TrackedItems() )->upsert(
+			array(
+				'namespace'       => TicketmasterSourceIdentity::TRACK_NAMESPACE,
+				'item_id'         => $item_id,
+				'item_type'       => 'event',
+				'state'           => TrackedItems::STATE_GENERATED,
+				'source_revision' => $revision,
+			)
+		);
+	}
+
+	/** Raw Discovery API event behind the pinned hashes. Changing it invalidates them. */
+	private function pinnedEvent( array $acts, string $status ): array {
+		return array(
+			'id'          => 'TM-pinned',
+			'name'        => 'Pinned Revision Concert',
+			'url'         => 'https://www.ticketmaster.com/event/TM-pinned',
+			'info'        => 'Doors at 7',
+			'dates'       => array(
+				'status' => array( 'code' => $status ),
+				'start'  => array(
+					'localDate' => '2099-08-15',
+					'localTime' => '20:00:00',
+				),
+			),
+			'promoter'    => array( 'name' => 'Pinned Presents' ),
+			'priceRanges' => array(
+				array(
+					'min'      => 25,
+					'max'      => 40,
+					'currency' => 'USD',
+				),
+			),
+			'_embedded'   => array(
+				'attractions' => array_map( static fn( string $name ): array => array( 'name' => $name ), $acts ),
+				'venues'      => array(
+					array(
+						'id'         => 'KovZpinned',
+						'name'       => 'Pinned Arena',
+						'timezone'   => 'America/Los_Angeles',
+						'address'    => array( 'line1' => '1 Music Way' ),
+						'city'       => array( 'name' => 'Oakland' ),
+						'state'      => array( 'stateCode' => 'CA' ),
+						'postalCode' => '94601',
+						'country'    => array( 'countryCode' => 'US' ),
+						'location'   => array(
+							'latitude'  => '37.8',
+							'longitude' => '-122.2',
+						),
+					),
+				),
+			),
+		);
 	}
 
 	public function test_mutable_future_event_revision_reaches_upsert(): void {
@@ -952,6 +1166,16 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( Ticketmaster::DEFAULT_MAX_ITEMS, TicketmasterSettings::get_defaults()['max_items'] );
 	}
 
+	public function test_default_classification_searches_all_event_types(): void {
+		$config  = TicketmasterSettings::get_defaults();
+		$handler = new Ticketmaster();
+		$method  = new \ReflectionMethod( $handler, 'build_search_params' );
+		$params  = $method->invoke( $handler, $config, 'key', ExecutionContext::direct( 'ticketmaster' ) );
+
+		$this->assertSame( '', $config['classification_type'] );
+		$this->assertArrayNotHasKey( 'segmentName', $params );
+	}
+
 	public function test_attraction_ids_are_normalized(): void {
 		$this->assertSame( 'K8vZ9171FAV,K8vZ9174G2V', Ticketmaster::normalize_attraction_ids( " K8vZ9171FAV,  K8vZ9174G2V\nK8vZ9171FAV, <b>x</b>, " ) );
 		$this->assertSame( '', Ticketmaster::normalize_attraction_ids( '' ) );
@@ -971,6 +1195,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 			'location'            => '32.7765,-79.9311',
 			'attraction_ids'      => 'K8vZ9171FAV, K8vZ9174G2V',
 		), 'key', $context );
+		$this->assertSame( 'Music', $artist['segmentName'] );
 		$this->assertSame( 'K8vZ9171FAV,K8vZ9174G2V', $artist['attractionId'] );
 		$this->assertArrayNotHasKey( 'geoPoint', $artist );
 		$this->assertArrayNotHasKey( 'radius', $artist );
@@ -1270,7 +1495,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 		$this->assertContains( 'CCPER-', $result['title'] );
 		$this->assertContains( 'Standalone Upsell', $result['title'] );
 		$this->assertContains( 'Test Event', $result['title'] );
-		$this->assertContains( 'Upcoming Event', $result['title_prefix_no_artist'] );
+		$this->assertContains( 'Upcoming Event', $result['title_prefix_no_performer'] );
 		$this->assertTrue( $result['honor_test_flag'] );
 	}
 
@@ -1289,7 +1514,7 @@ class TicketmasterHandlerTest extends WP_UnitTestCase {
 
 		$this->assertNotEmpty( $patterns['id'] );
 		$this->assertNotEmpty( $patterns['title'] );
-		$this->assertNotEmpty( $patterns['title_prefix_no_artist'] );
+		$this->assertNotEmpty( $patterns['title_prefix_no_performer'] );
 	}
 
 	public function test_is_junk_payload_drops_ccper_event() {

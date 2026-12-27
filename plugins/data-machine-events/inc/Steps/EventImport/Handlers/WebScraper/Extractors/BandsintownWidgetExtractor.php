@@ -59,8 +59,8 @@ class BandsintownWidgetExtractor extends BaseExtractor {
 				if ( is_string( $artist ) && '' !== trim( $artist ) ) {
 					$app_id = $tags->get_attribute( 'data-app-id' );
 					return array(
-						'artist' => trim( $artist ),
-						'app_id' => is_string( $app_id ) ? trim( $app_id ) : '',
+						'artist_name' => trim( $artist ),
+						'app_id'      => is_string( $app_id ) ? trim( $app_id ) : '',
 					);
 				}
 			}
@@ -100,7 +100,7 @@ class BandsintownWidgetExtractor extends BaseExtractor {
 			$app_id = 'js_' . $host;
 		}
 
-		$url    = 'https://rest.bandsintown.com/V4/artists/' . rawurlencode( $widget['artist'] ) . '/events/?app_id=' . rawurlencode( $app_id );
+		$url    = 'https://rest.bandsintown.com/V4/artists/' . rawurlencode( $widget['artist_name'] ) . '/events/?app_id=' . rawurlencode( $app_id );
 		$result = HttpClient::get(
 			$url,
 			array(
@@ -123,7 +123,7 @@ class BandsintownWidgetExtractor extends BaseExtractor {
 			if ( ! is_array( $record ) || empty( $record['id'] ) ) {
 				continue;
 			}
-			$event = $this->normalizeEvent( $record, $widget['artist'] );
+			$event = $this->normalizeEvent( $record, $widget['artist_name'] );
 			if ( '' !== $event['title'] && '' !== $event['startDate'] ) {
 				$events[] = $event;
 			}
@@ -170,10 +170,7 @@ class BandsintownWidgetExtractor extends BaseExtractor {
 		if ( isset( $venue['latitude'], $venue['longitude'] ) && is_numeric( $venue['latitude'] ) && is_numeric( $venue['longitude'] ) ) {
 			$event['venueCoordinates'] = $venue['latitude'] . ',' . $venue['longitude'];
 		}
-		$event['artists'] = array_map(
-			fn ( string $name ): array => array( 'title' => $this->sanitizeText( $name ) ),
-			$lineup
-		);
+		$event['performers'] = array_values( array_filter( array_map( array( $this, 'sanitizeText' ), $lineup ) ) );
 		return $event;
 	}
 }

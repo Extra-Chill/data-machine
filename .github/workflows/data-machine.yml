@@ -17,22 +17,23 @@ concurrency:
   group: data-machine-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Read-only by default; jobs grant only what they need.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 jobs:
   # This audit is repository policy, so run it directly instead of relying on Homeboy test discovery.
   prefix-policy:
     name: Prefix policy
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: plugins/data-machine
     steps:
-      - uses: actions/checkout@v6
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.3'
       - name: Audit WordPress identifier prefixes
@@ -42,9 +43,18 @@ jobs:
 
   homeboy-quality:
     if: ${{ github.event_name != 'push' }}
-    uses: Extra-Chill/homeboy-action/.github/workflows/ci.yml@v2
+    # The reusable CI workflow declares these scopes itself; a caller that
+    # grants less fails at startup. Fork PRs still receive a read-only token.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: Extra-Chill/homeboy-action/.github/workflows/ci.yml@f703ee36a8cfbe77cf94ece5cb02a05c04f2ec94 # v2.29.3
     with:
+      action-ref: f703ee36a8cfbe77cf94ece5cb02a05c04f2ec94
       component: plugins/data-machine
       commands: review lint
       comment-key: data-machine-lint
-    secrets: inherit
+    secrets:
+      HOMEBOY_APP_ID: ${{ secrets.HOMEBOY_APP_ID }}
+      HOMEBOY_APP_PRIVATE_KEY: ${{ secrets.HOMEBOY_APP_PRIVATE_KEY }}

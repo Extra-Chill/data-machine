@@ -5,6 +5,7 @@ namespace DataMachine\Abilities\Email;
 
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Email\MailboxEndpointPolicy;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 
 defined( 'ABSPATH' ) || exit;
@@ -176,6 +177,11 @@ final class MailboxAbilities {
 				return new \WP_Error( 'email_host_invalid', 'Provide a mailbox server hostname without connection flags.' );
 			}
 		}
+		$endpoints = MailboxEndpointPolicy::validate( $config );
+		if ( is_wp_error( $endpoints ) ) {
+			return $endpoints;
+		}
+		unset( $config[ MailboxEndpointPolicy::RESTRICTED ] );
 		if ( ! empty( $config['smtp_host'] ) ) {
 			$config['smtp_user'] = $config['smtp_user'] ?? $config['imap_user'];
 			if ( empty( $config['smtp_password'] ) || ! is_string( $config['smtp_password'] ) || ! is_string( $config['smtp_user'] ) || preg_match( '/[\r\n\x00]/', $config['smtp_user'] ) ) {

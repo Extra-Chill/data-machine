@@ -104,9 +104,7 @@ class EventQueryAbilities {
 						),
 					),
 					'execute_callback'    => array( $this, 'executeGetVenueEvents' ),
-					'permission_callback' => function () {
-						return current_user_can( 'manage_options' );
-					},
+					'permission_callback' => AbilityPermissions::canRead(),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);

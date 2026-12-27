@@ -13,6 +13,7 @@ namespace DataMachine\Abilities\Job;
 
 use DataMachine\Abilities\ExecutionScope;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Engine\AI\Tools\HostToolPolicy;
 use DataMachine\Core\Agents\AgentIdentityResolver;
 use DataMachine\Core\DirectJobEnqueuer;
 use DataMachine\Core\JobStatus;
@@ -224,7 +225,10 @@ class ExecuteWorkflowAbility {
 		// Mirror RunFlowAbility's engine_data['job'] shape so downstream
 		// step types can restore authoritative job and agent identity from
 		// the engine snapshot during worker execution and deferred resume.
-		$caller_snapshot         = is_array( $engine_data['job'] ?? null ) ? $engine_data['job'] : array();
+		$caller_snapshot = is_array( $engine_data['job'] ?? null ) ? $engine_data['job'] : array();
+		if ( ! $system_context ) {
+			$caller_snapshot = $this->withoutUntrustedToolSettings( $caller_snapshot );
+		}
 		$job_snapshot            = $caller_snapshot;
 		$job_snapshot['user_id'] = $ownership['user_id'];
 		if ( $ownership['agent_id'] > 0 ) {
@@ -339,6 +343,41 @@ class ExecuteWorkflowAbility {
 		}
 
 		return $this->executionResponse( $job_id, $workflow, $request_meta, is_array( $creation ) && ! empty( $creation['already_exists'] ) );
+	}
+
+	/**
+	 * Drop tool declarations and host tool policy from an untrusted caller's job data.
+	 *
+	 * These decide which tools the queued agent receives, so only callers that
+	 * may administer agents, with nothing narrowing them, can set them.
+	 *
+	 * @param array $job_snapshot Caller-provided job snapshot.
+	 * @return array
+	 */
+	private function withoutUntrustedToolSettings( array $job_snapshot ): array {
+		$settings = array_flip( array( 'ability_tools', 'host_tool_policy', 'external_tool_ownership_policy' ) );
+		$supplied = array_intersect_key( $job_snapshot, $settings );
+		if ( array() === $supplied
+			|| ( PermissionHelper::can_administer_agents() && null === PermissionHelper::current_job_authority() ) ) {
+			return $job_snapshot;
+		}
+
+		do_action(
+			'datamachine_log',
+			'warning',
+			'Workflow tool settings ignored: the caller cannot administer agents',
+			array( 'settings' => array_keys( $supplied ) )
+		);
+
+		$job_snapshot = array_diff_key( $job_snapshot, $settings );
+
+		// The host's own policy still applies when the caller's copy is dropped.
+		$host_policy = HostToolPolicy::environmentSnapshot();
+		if ( ! empty( $host_policy ) ) {
+			$job_snapshot['host_tool_policy'] = $host_policy;
+		}
+
+		return $job_snapshot;
 	}
 
 	/**

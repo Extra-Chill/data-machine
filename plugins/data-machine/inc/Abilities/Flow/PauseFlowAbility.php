@@ -17,6 +17,7 @@
 
 namespace DataMachine\Abilities\Flow;
 
+use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
@@ -91,7 +92,12 @@ class PauseFlowAbility {
 			return new \WP_Error( 'invalid_flow_scope', 'Must provide flow_id, pipeline_id, or agent_id.', array( 'status' => 400 ) );
 		}
 
-		$flows = $this->resolveFlows( $flow_id, $pipeline_id, $agent_id );
+		$flows = array_values(
+			array_filter(
+				$this->resolveFlows( $flow_id, $pipeline_id, $agent_id ),
+				static fn( $flow ) => is_array( $flow ) && PermissionHelper::can_access_owned_row( $flow )
+			)
+		);
 
 		if ( empty( $flows ) ) {
 			return new \WP_Error( 'flows_not_found', 'No flows found matching the specified criteria.', array( 'status' => 404 ) );

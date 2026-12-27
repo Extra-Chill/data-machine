@@ -29,7 +29,8 @@ class MediavineReportsAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( 'global-id', $body['variables']['data']['siteId'] );
 		$this->assertSame( '2026-06-01T00:00:00.000Z', $body['variables']['data']['startDate'] );
 		$this->assertSame( '2026-06-30T23:59:59.999Z', $body['variables']['data']['endDate'] );
-		$this->assertSame( 100000, $body['variables']['data']['perPage'] );
+		$this->assertSame( 1000, $body['variables']['data']['perPage'] );
+		$this->assertSame( 1, $body['variables']['data']['page'] );
 	}
 
 	public function test_pages_response_maps_current_fields_to_public_row_contract(): void {

@@ -42,7 +42,8 @@ class VenueStatsAbilities {
 					'category'            => 'datamachine-events-venues',
 					'input_schema'        => array(
 						'type'       => 'object',
-						'properties' => new \stdClass(),
+						'default'    => array(),
+						'properties' => array(),
 					),
 					'output_schema'       => array(
 						'type'       => 'object',

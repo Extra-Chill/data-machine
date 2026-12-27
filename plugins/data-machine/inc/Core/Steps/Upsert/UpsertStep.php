@@ -85,6 +85,18 @@ class UpsertStep extends Step {
 				)
 			);
 
+			// Opt-in multi-call AI steps produce one handler result per record;
+			// record each one instead of only the first.
+			$multi_call_results = ToolResultFinder::findMultiCallHandlerResults( $this->dataPackets, $primary_handler_slug );
+			if ( count( $multi_call_results ) > 1 ) {
+				$updated_packets = $this->dataPackets;
+				foreach ( $multi_call_results as $multi_call_result ) {
+					$updated_packets = $this->create_update_entry_from_tool_result( $multi_call_result, $updated_packets, $primary_handler_slug, $this->flow_step_id );
+				}
+
+				return $updated_packets;
+			}
+
 			return $this->create_update_entry_from_tool_result( $tool_result_entry, $this->dataPackets, $primary_handler_slug, $this->flow_step_id );
 		}
 

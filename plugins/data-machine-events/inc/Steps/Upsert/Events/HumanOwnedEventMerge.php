@@ -3,7 +3,8 @@
  * Human-Owned Event Merge
  *
  * Fill-only content merge for imports that match a human-owned event
- * (see EventOwnership). The existing post content is kept byte-for-byte
+ * (see EventOwnership), or that come from an item listing several events
+ * (see EventIdentity::itemIsSingleEvent()). The existing post content is kept byte-for-byte
  * unless the import can fill an event-details attribute the person left
  * empty, or the event has no description at all. Nothing that already has a
  * value is ever replaced.
@@ -47,9 +48,10 @@ class HumanOwnedEventMerge {
 	 * @param string $existing_content  Current post content.
 	 * @param string $generated_content Content the import would have written.
 	 * @param array  $event_data        Import event data behind $generated_content.
+	 * @param array  $skip_attributes   Attribute names the import must not fill.
 	 * @return array{content: string, changed: bool, filled: string[]}
 	 */
-	public static function merge( string $existing_content, string $generated_content, array $event_data ): array {
+	public static function merge( string $existing_content, string $generated_content, array $event_data, array $skip_attributes = array() ): array {
 		$unchanged = array(
 			'content' => $existing_content,
 			'changed' => false,
@@ -74,7 +76,7 @@ class HumanOwnedEventMerge {
 		$filled = array();
 
 		foreach ( (array) ( $generated['attrs'] ?? array() ) as $key => $value ) {
-			if ( in_array( $key, self::DISPLAY_ATTRIBUTES, true ) || self::isEmpty( $value ) ) {
+			if ( in_array( $key, self::DISPLAY_ATTRIBUTES, true ) || in_array( $key, $skip_attributes, true ) || self::isEmpty( $value ) ) {
 				continue;
 			}
 			if ( isset( self::DEFAULTED_ATTRIBUTES[ $key ] ) && self::isEmpty( $event_data[ self::DEFAULTED_ATTRIBUTES[ $key ] ] ?? null ) ) {

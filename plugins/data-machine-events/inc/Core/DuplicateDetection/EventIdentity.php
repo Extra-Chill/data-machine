@@ -15,7 +15,10 @@
  * 1. Source claim — a stable source identity (`source` + `source_id`, or an
  *    explicit `source_identity`) that already claims an event, including
  *    linked identities recorded by fill-only imports. A claimant that was
- *    merged into another event resolves to the merge winner.
+ *    merged into another event resolves to the merge winner. The engine's
+ *    `item_identifier` is that identity only when the item is one event; a
+ *    container item (a message or article listing several events) gets one
+ *    identity per event it contains (see sourceReference()).
  * 2. Venue — an explicit `venue_term_id` (engine data or the write path's
  *    persisted term) is authoritative and never re-resolved by name.
  *    Otherwise Venue_Taxonomy::resolve_venue_identity() runs with the same
@@ -23,7 +26,10 @@
  *    persistence uses. An ambiguous name on an already-claimed event keeps
  *    that event's venue.
  * 3. Duplicate — EventDuplicateStrategy (via datamachine/check-duplicate)
- *    with that venue term, followed by the recurring-series date guard.
+ *    with that venue term, followed by the recurring-series date guard. A show
+ *    from a container item also matches its headliner's only event at that
+ *    venue and date whatever the start time, unless the item itself lists
+ *    several shows by that act there that day (#4528).
  *
  * The seam is read-only. Venue creation (find_or_create_venue) only happens
  * when the write path injects its persisting resolver via `persist_venue`.
@@ -33,12 +39,17 @@
 
 namespace DataMachineEvents\Core\DuplicateDetection;
 
+use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\EventTermContributions;
+
 use DataMachine\Core\EngineData;
+use DataMachine\Core\WordPress\TaxonomyHandler;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\VenueParameterProvider;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
+use DataMachineEvents\Utilities\EventIdentifierGenerator;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -47,13 +58,44 @@ if ( ! defined( 'ABSPATH' ) ) {
 class EventIdentity {
 
 	/**
+	 * Engine data key a source sets to declare whether its item is one event.
+	 *
+	 * Optional boolean, seeded per item through packet `_engine_data`. Only
+	 * needed when itemIsSingleEvent() cannot tell from the item itself.
+	 */
+	public const ITEM_IS_EVENT_KEY = 'item_is_event';
+
+	/**
+	 * Event field in which a container item's extractor lists the start times
+	 * (HH:MM) of the act's other shows at the same venue and date.
+	 */
+	public const OTHER_SHOW_TIMES_KEY = 'otherShowTimes';
+
+	/**
+	 * Which show of a container item an event stands for. Multi-valued:
+	 * "<item key>|<Y-m-d H:i start as the item listed it>".
+	 */
+	public const ITEM_SHOW_META_KEY = '_datamachine_event_item_show';
+
+	/**
+	 * `merge_mode` of a match that only adds terms to the matched event.
+	 *
+	 * The match carries `append_terms`, a map of taxonomy => term names. The
+	 * upsert adds those terms and the incoming performers and writes nothing
+	 * else, so a difference in date or start time does not void the match.
+	 */
+	public const MERGE_APPEND_TERMS = 'append_terms';
+
+	/**
 	 * Resolve the canonical identity of an incoming event.
 	 *
 	 * Event fields read from `$event` (engine data wins for venue fields, the
 	 * same precedence persistence uses):
 	 * - `title`, `startDate` (caller-normalized identity start), `ticketUrl`
 	 * - `venue`, `venueAddress`, `venueCity`, `venueState`, `venueCountry`, …
-	 * - `source`, `source_id`, `source_identity`, `festival`
+	 * - `source`, `source_id`, `source_identity`
+	 * - the parameter of every multi-valued taxonomy (EventTermContributions)
+	 * - `otherShowTimes` (container items only, see OTHER_SHOW_TIMES_KEY)
 	 *
 	 * Supported `$config` keys:
 	 * - `handler_config` (array) Handler configuration (artist collision guard).
@@ -61,7 +103,8 @@ class EventIdentity {
 	 * - `source_claim` (callable|false) `fn( string $source_identity ): int|\WP_Error`.
 	 *   Defaults to the upsert's source-claim lookup; `false` skips the step.
 	 * - `persist_venue` (callable) Write-path resolver returning
-	 *   `array{term_id:int, action:string, matched_via?:string, festival?:string}`.
+	 *   `array{term_id:int, action:string, matched_via?:string, terms?:array}`.
+	 *   `terms` maps taxonomies to the terms persistence will assign.
 	 *   Only the upsert passes this; it runs after the source claim step.
 	 * - `duplicates` (bool) Run duplicate detection when no claim matched. Default true.
 	 *
@@ -108,8 +151,10 @@ class EventIdentity {
 			$action    = (string) ( $persisted['action'] ?? 'skip' );
 			$term_id   = 'assign' === $action ? absint( $persisted['term_id'] ?? 0 ) : 0;
 			$status    = 'clear' === $action ? 'none' : ( $term_id > 0 ? 'matched' : 'unresolved' );
-			if ( ! empty( $persisted['festival'] ) ) {
-				$event['festival'] = $persisted['festival'];
+			foreach ( (array) ( $persisted['terms'] ?? array() ) as $taxonomy => $terms ) {
+				if ( ! empty( $terms ) ) {
+					$event[ TaxonomyHandler::getParameterName( $taxonomy ) ] = $terms;
+				}
 			}
 			$venue = array(
 				'venue_term_id' => $term_id,
@@ -150,16 +195,17 @@ class EventIdentity {
 				'country'       => VenueParameterProvider::resolveField( 'venueCountry', $event, $engine->all() ),
 				'venue_term_id' => $result['venue_term_id'],
 				'source'        => (string) ( $event['source'] ?? '' ),
-				'festival'      => $engine->get( 'festival' ) ?? $event['festival'] ?? '',
 				'performer'     => $engine->get( 'performer' ) ?? $event['performer'] ?? '',
-				'artist'        => $event['artist'] ?? $engine->get( 'artist' ) ?? '',
-				'headliner'     => $engine->get( 'headliner' ) ?? $event['headliner'] ?? '',
+				'performers'    => array_merge( EventPerformers::fromPayload( $event ), EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ) ),
 				'room'          => $engine->get( 'room' ) ?? $event['room'] ?? $event['_event_room'] ?? '',
-			)
+			) + EventTermContributions::incomingTerms( static fn( string $parameter ) => $engine->get( $parameter ) ?? $event[ $parameter ] ?? null )
 		);
 		if ( is_wp_error( $duplicate ) ) {
 			$result['error'] = $duplicate;
 			return $result;
+		}
+		if ( ! self::itemIsSingleEvent( $engine ) ) {
+			$duplicate = self::matchItemShow( $duplicate, $event, $engine, $result['venue_term_id'] );
 		}
 
 		$result['post_id']  = $duplicate['post_id'];
@@ -308,19 +354,183 @@ class EventIdentity {
 			return $explicit;
 		}
 
-		$source    = trim( (string) ( $event['source'] ?? $engine->get( 'source_type' ) ?? '' ) );
-		$source_id = trim( (string) ( $event['source_id'] ?? $engine->get( 'item_identifier' ) ?? '' ) );
+		$reference = self::sourceReference( $event, $engine );
 
-		return '' !== $source && '' !== $source_id ? hash( 'sha256', $source . "\0" . $source_id ) : '';
+		return '' !== $reference['source'] && '' !== $reference['source_id']
+			? hash( 'sha256', $reference['source'] . "\0" . $reference['source_id'] )
+			: '';
+	}
+
+	/**
+	 * Source name and stable per-event source ID for an incoming event.
+	 *
+	 * An explicit `source_id` is used verbatim. Otherwise the engine's
+	 * `item_identifier` identifies the fetched item: that is the event's ID
+	 * when the item is one event, but only a namespace when the item can list
+	 * several. Container items therefore qualify it with the event's own
+	 * title, start and venue, so events from one item never share a claim
+	 * while a replay of the same item still finds each of them (#4522).
+	 *
+	 * @param array      $event  Event fields.
+	 * @param EngineData $engine Engine data.
+	 * @return array{source:string, source_id:string} Empty strings when unknown.
+	 */
+	public static function sourceReference( array $event, EngineData $engine ): array {
+		$source = trim( (string) ( $event['source'] ?? $engine->get( 'source_type' ) ?? '' ) );
+		if ( isset( $event['source_id'] ) ) {
+			return array(
+				'source'    => $source,
+				'source_id' => trim( (string) $event['source_id'] ),
+			);
+		}
+
+		$source_id = trim( (string) ( $engine->get( 'item_identifier' ) ?? '' ) );
+		if ( '' !== $source_id && ! self::itemIsSingleEvent( $engine ) ) {
+			$title      = trim( (string) ( $event['title'] ?? '' ) );
+			$start_date = trim( (string) ( $event['startDate'] ?? '' ) );
+			$source_id  = '' === $title || '' === $start_date ? '' : $source_id . '#' . EventIdentifierGenerator::generate(
+				$title,
+				$start_date,
+				(string) ( $engine->get( 'venue' ) ?? $event['venue'] ?? '' ),
+				(string) ( $event['startTime'] ?? '' ),
+				(string) ( $engine->get( 'venueTimezone' ) ?? $event['venueTimezone'] ?? '' )
+			);
+		}
+
+		return array(
+			'source'    => $source,
+			'source_id' => $source_id,
+		);
+	}
+
+	/**
+	 * Whether the job's source item represents exactly one event.
+	 *
+	 * True when the source says so (ITEM_IS_EVENT_KEY), when it supplied the
+	 * event's start date itself, when the job is one person's event
+	 * submission, or when the item came from a registered event import
+	 * handler. Anything else is a generic item that may list several events.
+	 *
+	 * @param EngineData $engine Engine data.
+	 * @return bool
+	 */
+	public static function itemIsSingleEvent( EngineData $engine ): bool {
+		$declared = $engine->get( self::ITEM_IS_EVENT_KEY );
+		if ( null !== $declared ) {
+			return (bool) $declared;
+		}
+
+		if ( '' !== trim( (string) ( $engine->get( 'startDate' ) ?? '' ) ) || is_array( $engine->get( 'submission' ) ) ) {
+			return true;
+		}
+
+		// Event import steps can also run generic fetch handlers, so check the
+		// type the handler registered with, not merely that it is listed.
+		$source_type = trim( (string) ( $engine->get( 'source_type' ) ?? '' ) );
+		$handlers    = '' === $source_type ? array() : (array) apply_filters( 'datamachine_handlers', array(), 'event_import' );
+
+		return 'event_import' === ( $handlers[ $source_type ]['type'] ?? '' );
+	}
+
+	/**
+	 * Key of the source item behind a job, or '' when the job has none.
+	 *
+	 * @param EngineData $engine Engine data.
+	 * @return string
+	 */
+	private static function itemKey( EngineData $engine ): string {
+		$source = trim( (string) ( $engine->get( 'source_type' ) ?? '' ) );
+		$item   = trim( (string) ( $engine->get( 'item_identifier' ) ?? '' ) );
+
+		return '' === $source || '' === $item ? '' : hash( 'sha256', $source . "\0" . $item );
+	}
+
+	/**
+	 * Record which of a container item's shows an event stands for.
+	 *
+	 * An event can start at another time than the item says, so its own start
+	 * does not tell a replay of that show from the item's second set.
+	 *
+	 * @param int        $post_id Event post ID.
+	 * @param string     $start   Start as the item listed it.
+	 * @param EngineData $engine  Engine data.
+	 */
+	public static function recordItemShow( int $post_id, string $start, EngineData $engine ): void {
+		$item_key  = self::itemKey( $engine );
+		$timestamp = strtotime( $start );
+		if ( '' === $item_key || self::itemIsSingleEvent( $engine ) || false === $timestamp || ! preg_match( '/\d{2}:\d{2}/', $start ) ) {
+			return;
+		}
+
+		$value = $item_key . '|' . gmdate( 'Y-m-d H:i', $timestamp );
+		if ( ! in_array( $value, get_post_meta( $post_id, self::ITEM_SHOW_META_KEY, false ), true ) ) {
+			add_post_meta( $post_id, self::ITEM_SHOW_META_KEY, $value );
+		}
+	}
+
+	/**
+	 * Settle the duplicate answer for one show of a container item.
+	 *
+	 * Drops an ordinary match that is really another show the item lists, then
+	 * looks for the headliner's event at the same venue and date.
+	 *
+	 * @param array      $duplicate     Result of findDuplicate().
+	 * @param array      $event         Event fields.
+	 * @param EngineData $engine        Engine data.
+	 * @param int        $venue_term_id Resolved venue term, or 0.
+	 * @return array Same shape as findDuplicate().
+	 */
+	private static function matchItemShow( array $duplicate, array $event, EngineData $engine, int $venue_term_id ): array {
+		$item_key = self::itemKey( $engine );
+		$start    = (string) ( $event['startDate'] ?? '' );
+		if ( '' === $item_key || '' === $start || self::MERGE_APPEND_TERMS === ( $duplicate['match']['merge_mode'] ?? '' ) ) {
+			return $duplicate;
+		}
+
+		$other_starts = array();
+		foreach ( (array) ( $event[ self::OTHER_SHOW_TIMES_KEY ] ?? array() ) as $time ) {
+			$other = is_string( $time ) && '' !== trim( $time ) ? strtotime( self::dateOnly( $start ) . ' ' . trim( $time ) ) : false;
+			if ( false !== $other && strtotime( $start ) !== $other ) {
+				$other_starts[] = $other;
+			}
+		}
+
+		if ( $duplicate['post_id'] > 0 && ! EventDuplicateStrategy::isOtherItemShow( $duplicate['post_id'], $start, $other_starts, $item_key ) ) {
+			return $duplicate;
+		}
+
+		$performers = array_merge(
+			EventPerformers::fromPayload( $event ),
+			EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ),
+			array( $engine->get( 'performer' ) ?? $event['performer'] ?? '' )
+		);
+		$headliners = array_filter( $performers, static fn( $name ): bool => is_string( $name ) && '' !== trim( $name ) );
+		$post_id    = $venue_term_id > 0
+			? EventDuplicateStrategy::findItemShow( (string) ( $event['title'] ?? '' ), (string) reset( $headliners ), $start, $venue_term_id, $other_starts, $item_key )
+			: 0;
+
+		return array(
+			'post_id'  => $post_id,
+			'strategy' => $post_id > 0 ? 'item_show_headliner_venue_date' : '',
+			'match'    => $post_id > 0 ? array(
+				'post_id' => $post_id,
+				'title'   => get_the_title( $post_id ),
+				'url'     => get_permalink( $post_id ),
+			) : array(),
+			'reason'   => $post_id > 0 ? sprintf( 'Matched existing event %d by headliner, venue and date.', $post_id ) : '',
+		);
 	}
 
 	/**
 	 * Run event duplicate detection through the canonical contract.
 	 *
-	 * Only the event identity strategy counts; title-only core strategies are
-	 * ignored. A match on a different calendar date, or more than two hours
-	 * apart when both sides carry a time, is a distinct occurrence of a
-	 * recurring series (#1108).
+	 * Only event strategies count: the plugin's own, and one registered by
+	 * another plugin that builds its result with
+	 * EventDuplicateStrategy::duplicateResult() or asks for a terms-only merge.
+	 * Title-only core strategies are ignored. A match on a different calendar
+	 * date, or more than two hours apart when both sides carry a time, is a
+	 * distinct occurrence of a recurring series (#1108), unless it only adds
+	 * terms.
 	 *
 	 * @param array $context check-duplicate context, plus `title`.
 	 * @return array{post_id:int, strategy:string, match:array, reason?:string}|\WP_Error
@@ -359,10 +569,12 @@ class EventIdentity {
 			)
 		);
 
-		if (
-			! is_array( $result )
-			|| 'duplicate' !== ( $result['verdict'] ?? '' )
-			|| 'event_identity_index' !== ( $result['strategy'] ?? '' )
+		if ( ! is_array( $result ) || 'duplicate' !== ( $result['verdict'] ?? '' ) ) {
+			return $clear;
+		}
+		if ( 'event_identity_index' !== ( $result['strategy'] ?? '' )
+			&& EventDuplicateStrategy::RESULT_SOURCE !== ( $result['source'] ?? '' )
+			&& self::MERGE_APPEND_TERMS !== ( $result['match']['merge_mode'] ?? '' )
 		) {
 			return $clear;
 		}
@@ -379,7 +591,7 @@ class EventIdentity {
 			'reason'   => (string) ( $result['reason'] ?? '' ),
 		);
 
-		if ( 'festival_lineup' === ( $match['match']['merge_mode'] ?? '' ) || '' === $startDate ) {
+		if ( self::MERGE_APPEND_TERMS === ( $match['match']['merge_mode'] ?? '' ) || '' === $startDate ) {
 			return $match;
 		}
 

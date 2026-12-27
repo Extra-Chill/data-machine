@@ -225,6 +225,7 @@ Hooks the `datamachine_tasks` filter to register built-in task types:
 | `emit_data_packets` | `EmitDataPacketsTask` |
 | `image_generation` | `ImageGenerationTask` |
 | `alt_text_generation` | `AltTextTask` |
+| `conversation_title_generation` | `ConversationTitleTask` |
 | `internal_linking` | `InternalLinkingTask` |
 | `daily_memory_generation` | `DailyMemoryTask` |
 | `meta_description_generation` | `MetaDescriptionTask` |
@@ -250,10 +251,25 @@ request:
   registered and its wake executes `datamachine/dispatch-system-task`.
 - If the setting resolves to false, the routine is not registered and any
   prior schedule is cancelled.
+- Any declared `enabled_setting` can be saved as a boolean, for example
+  `wp datamachine settings set retention_logs_enabled false`.
+- A routine paused with `wp_pause_routine( 'system-<schedule_id>' )` stays
+  paused across requests until `wp_resume_routine()`.
 - Drift repair runs through `Registry::reconcile()` via
   `wp datamachine flows reconcile-schedules`.
 
 Routine wakes are schedule-scoped because one task can have multiple schedules with different params or cadences.
+
+## Outbound message tasks
+
+`dispatch_message` forwards `connector`, `recipient`, and `message` to the
+`agents/dispatch-message` ability. The connector is an opaque, product-defined
+identifier. The job result records the connector returned by the ability.
+
+With Agents API 0.26.0, use `connector` instead of `channel` in new task
+configs. The per-site `flows.dispatch-message-connector` migration renames the
+key in stored flow steps. Action Scheduler runs it in batches, or operators
+can run `wp datamachine migrate run --id=flows.dispatch-message-connector`.
 
 ## SystemTaskStep
 
@@ -363,6 +379,29 @@ Generates AI-powered alt text for WordPress image attachments using a vision mod
 | Manual run | Yes |
 | Prompts | `generate` |
 
+### ConversationTitleTask
+
+**Type:** `conversation_title_generation`
+**Source:** `inc/Engine/AI/System/Tasks/ConversationTitleTask.php`
+**Undo:** No
+
+Writes a 3–7 word title for a chat conversation, in the conversation's language, from excerpts (up to 1000 characters each) of the first user message and first reply. The title is reduced to one line of plain text of at most 80 characters and saved through the Agents API conversation store.
+
+`ConversationTitleListener` handles `agents_api_conversation_messages_saved` and queues one job when a chat conversation receives an assistant message. No model work happens in that request. If the written reply is not saved yet, the job checks again every minute, up to 10 times, and then uses what is there.
+
+- **Chosen titles are kept.** A title is written only when there is none, or when the current one is just the opening of the first user message. This is checked before the model call and again right before saving.
+- **One job per conversation.** The conversation is recorded in the processed items table when its job is queued, so later messages do not queue another, even if the job failed. After processed items retention (30 days by default) a new reply may queue one more job, which keeps any title already written.
+- **Chat only.** Sessions whose store context is not `chat`, such as pipeline transcripts, are ignored.
+- **Privacy.** Job records and logs hold the session ID, not message text or titles. Provider failures are recorded by error code only, because a provider can quote the prompt in its error text.
+
+| Property | Value |
+|----------|-------|
+| Setting | `conversation_titles_enabled` (default on; turning it off also stops jobs already queued) |
+| Trigger | Auto after the first reply (event) |
+| Manual run | No |
+| Prompts | `generate` |
+| Max length | 80 characters |
+
 ### ImageGenerationTask
 
 **Type:** `image_generation`
@@ -448,6 +487,8 @@ The class must extend `SystemTask` and implement `executeTask()` and `getTaskTyp
 | `inc/Engine/AI/System/Tasks/InternalLinkingTask.php` | AI-powered internal link insertion |
 | `inc/Engine/AI/System/Tasks/MetaDescriptionTask.php` | AI-powered SEO meta description generation |
 | `inc/Engine/AI/System/Tasks/AltTextTask.php` | AI-powered image alt text generation |
+| `inc/Engine/AI/System/Tasks/ConversationTitleTask.php` | AI-written chat conversation titles |
+| `inc/Engine/AI/System/ConversationTitleListener.php` | Queues title jobs when Agents API saves a reply |
 | `inc/Engine/AI/System/Tasks/ImageGenerationTask.php` | Async image generation via Replicate API |
 | `inc/Engine/AI/System/Tasks/AgentCallTask.php` | Send structured agent invocation payloads |
 | `inc/Core/Steps/SystemTask/SystemTaskStep.php` | Pipeline step type bridging system tasks |

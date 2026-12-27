@@ -106,19 +106,19 @@ class EventSchemaProvider {
 		'endDate'         => array(
 			'type'            => 'string',
 			'required'        => false,
-			'description'     => 'End date of THIS single event occurrence (YYYY-MM-DD format). For a genuine multi-day festival or run that continuously spans days, set this to that occurrence\'s final day. For a recurring series, weekly residency, tour with many dates, or a source page listing several shows: NEVER use the series/tour final date here — leave endDate empty and provide the specific date of the show being imported via startDate, or the concrete occurrence dates via occurrenceDates.',
+			'description'     => 'End date of this single event occurrence (YYYY-MM-DD format). For an occurrence that continuously spans several days, use its final day. If the source lists several separate dates for a recurring series, do not use the last date as endDate. Leave endDate empty and use startDate for the occurrence being imported, or occurrenceDates for the specific dates.',
 			'schema_property' => 'endDate',
 		),
 		'startTime'       => array(
 			'type'            => 'string',
 			'required'        => true,
-			'description'     => 'Event start time (HH:MM 24-hour format). REQUIRED. If not provided in structured data, extract from the event title or description (e.g., "6-9pm" → "18:00", "doors at 7" → "19:00", "starts 8pm" → "20:00"). If no start time can be determined from any source, reject this item via the rejection disposition tool instead — do not publish events without a start time.',
+			'description'     => 'Event start time (HH:MM 24-hour format). REQUIRED. If not provided in structured data, extract from the event title or description (e.g., "6-9pm" → "18:00", "starts 8pm" → "20:00"). If no start time can be determined from any source, reject this item via the rejection disposition tool instead — do not publish events without a start time.',
 			'schema_property' => null,
 		),
 		'endTime'         => array(
 			'type'            => 'string',
 			'required'        => false,
-			'description'     => 'Event end time (HH:MM 24-hour format). If not provided in structured data but a time range is mentioned (e.g., "6-9pm"), extract the end time ("21:00"). If only a start time is found, leave this empty. A doors/show time pair is two start times, not a start/end range — the show time is the start and endTime stays empty unless the source gives an explicit end time.',
+			'description'     => 'Event end time (HH:MM 24-hour format). If not provided in structured data but a time range is mentioned (e.g., "6-9pm"), extract the end time ("21:00"). If only a start time is found, leave this empty.',
 			'schema_property' => null,
 		),
 		'occurrenceDates' => array(
@@ -176,13 +176,13 @@ class EventSchemaProvider {
 		'performer'     => array(
 			'type'            => 'string',
 			'required'        => false,
-			'description'     => 'Name of the performing artist, band, comedian, or group',
+			'description'     => 'Name of the person or group performing at the event',
 			'schema_property' => 'performer.name',
 		),
 		'performerType' => array(
 			'type'            => 'string',
 			'required'        => false,
-			'description'     => 'Type of performer: Person for solo artists, PerformingGroup for bands',
+			'description'     => 'Type of performer: use Person for an individual or the applicable group type for a group.',
 			'schema_property' => 'performer.@type',
 			'enum'            => array( 'Person', 'PerformingGroup', 'MusicGroup' ),
 			'default'         => 'PerformingGroup',
@@ -258,7 +258,7 @@ class EventSchemaProvider {
 	}
 
 	public static function getAllFields(): array {
-		return array_merge(
+		$fields = array_merge(
 			self::CORE_FIELDS,
 			self::OFFER_FIELDS,
 			self::PERFORMER_FIELDS,
@@ -266,6 +266,13 @@ class EventSchemaProvider {
 			self::STATUS_FIELDS,
 			self::typeFields()
 		);
+
+		/**
+		 * Filter the event field definitions exposed to AI tools.
+		 *
+		 * @param array<string,array<string,mixed>> $fields Field definitions keyed by parameter name.
+		 */
+		return apply_filters( 'data_machine_events_schema_fields', $fields );
 	}
 
 	/**
@@ -295,7 +302,7 @@ class EventSchemaProvider {
 	 * @return array Canonical fragment with `properties` and optional `required`.
 	 */
 	public static function getCoreToolParameters( array $engine_data = array() ): array {
-		$fragment = self::fieldsToToolParameters( self::CORE_FIELDS );
+		$fragment = self::fieldsToToolParameters( array_intersect_key( self::getAllFields(), self::CORE_FIELDS ) );
 		return static::filterByEngineData( $fragment, $engine_data );
 	}
 
@@ -306,13 +313,7 @@ class EventSchemaProvider {
 	 * @return array Canonical fragment with `properties` and optional `required`.
 	 */
 	public static function getSchemaToolParameters( array $engine_data = array() ): array {
-		$schema_fields = array_merge(
-			self::OFFER_FIELDS,
-			self::PERFORMER_FIELDS,
-			self::ORGANIZER_FIELDS,
-			self::STATUS_FIELDS,
-			self::typeFields()
-		);
+		$schema_fields = array_diff_key( self::getAllFields(), self::CORE_FIELDS );
 		$fragment      = self::fieldsToToolParameters( $schema_fields );
 		return static::filterByEngineData( $fragment, $engine_data );
 	}

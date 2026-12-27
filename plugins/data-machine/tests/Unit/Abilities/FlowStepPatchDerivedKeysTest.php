@@ -242,6 +242,27 @@ class FlowStepPatchDerivedKeysTest extends WP_UnitTestCase {
 		$this->assertSame( 42, $stored['resolved_id'] );
 	}
 
+	public function test_update_flow_step_requires_opt_in_to_switch_handlers(): void {
+		$flow_id = $this->createFlowWithDerivedHandler();
+		$step_id = $this->getEventImportStepId( $flow_id );
+		$flows   = new Flows();
+		$before  = $flows->get_flow_config_json( $flow_id );
+		$ability = wp_get_ability( 'datamachine/update-flow-step' );
+		$input   = array(
+			'flow_step_id'   => $step_id,
+			'handler_slug'   => 'universal_web_scraper',
+			'handler_config' => array( 'name' => 'new configuration' ),
+		);
+
+		foreach ( array( false, true ) as $validate_only ) {
+			$result = $ability->execute( $input + array( 'validate_only' => $validate_only ) );
+			$this->assertWPError( $result );
+			$this->assertSame( 'handler_not_configured', $result->get_error_code() );
+			$this->assertStringContainsString( 'Current handlers: derived_api', $result->get_error_message() );
+			$this->assertSame( $before, $flows->get_flow_config_json( $flow_id ) );
+		}
+	}
+
 	private function createFlowWithDerivedHandler(): int {
 		$result = wp_get_ability( 'datamachine/create-flow' )->execute(
 			array(

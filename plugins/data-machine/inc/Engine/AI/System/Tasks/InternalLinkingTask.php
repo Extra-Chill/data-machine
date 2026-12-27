@@ -66,11 +66,13 @@ class InternalLinkingTask extends SystemTask {
 		$categories = is_array( $categories ) ? $categories : array();
 		$tags       = is_array( $tags ) ? $tags : array();
 
-		if ( empty( $categories ) && empty( $tags ) ) {
+		$related = $this->findRelatedPosts( $post, $categories, $tags, $links_per_post );
+
+		if ( empty( $related ) ) {
 			$this->completeJob( $jobId, array(
 				'skipped' => true,
 				'post_id' => $post_id,
-				'reason'  => 'Post has no categories or tags',
+				'reason'  => 'No related posts found',
 			) );
 			return;
 		}
@@ -90,8 +92,6 @@ class InternalLinkingTask extends SystemTask {
 		}
 
 		$paragraph_blocks = $blocks_result['blocks'];
-
-		$related = $this->findRelatedPosts( $post_id, get_the_title( $post_id ), $categories, $tags, $links_per_post );
 
 		$all_block_html = implode( "\n", array_column( $paragraph_blocks, 'inner_html' ) );
 		$related        = $this->filterAlreadyLinked( $related, $all_block_html );
@@ -427,7 +427,11 @@ class InternalLinkingTask extends SystemTask {
 		return (bool) preg_match( '/<a\s[^>]*href=["\']' . $escaped_url . '["\'][^>]*>/', $html );
 	}
 
-	private function findRelatedPosts( int $post_id, string $source_title, array $categories, array $tags, int $limit ): array {
+	private function discoverRelatedPosts( int $post_id, string $post_type, string $source_title, array $categories, array $tags, int $limit ): array {
+		if ( empty( $categories ) && empty( $tags ) ) {
+			return array();
+		}
+
 		$tax_query = array( 'relation' => 'OR' );
 
 		if ( ! empty( $categories ) ) {
@@ -447,7 +451,7 @@ class InternalLinkingTask extends SystemTask {
 		}
 
 		$query = new \WP_Query( array(
-			'post_type'      => 'post',
+			'post_type'      => $post_type,
 			'post_status'    => 'publish',
 			'posts_per_page' => 51,
 			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- Related-post discovery intentionally matches shared categories/tags.
@@ -516,12 +520,21 @@ class InternalLinkingTask extends SystemTask {
 			);
 		}
 
+		return $related;
+	}
+
+	private function findRelatedPosts( \WP_Post $post, array $categories, array $tags, int $limit ): array {
+		$post_id      = (int) $post->ID;
+		$source_title = get_the_title( $post_id );
+		$related      = $this->discoverRelatedPosts( $post_id, $post->post_type, $source_title, $categories, $tags, $limit );
+
 		/**
 		 * Filter the ranked list of internal-linking candidates for a post.
 		 *
-		 * Core discovers candidates from same-site posts that share categories
-		 * or tags with the source post. This filter lets a platform layer
-		 * inject additional candidates — for example, relevant targets on
+		 * Core discovers candidates of the same post type on the same site
+		 * that share categories or tags with the source post. The filter also
+		 * runs when core discovers no candidates. A platform layer can inject
+		 * additional candidates — for example, relevant targets on
 		 * sibling sites of a multisite network (events, community, news) — so
 		 * traffic can be routed toward forward surfaces rather than deepening a
 		 * single-site silo. Returned candidates are re-sorted by `score` and

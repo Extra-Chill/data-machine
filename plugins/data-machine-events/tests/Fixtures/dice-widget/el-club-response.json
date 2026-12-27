@@ -1,0 +1,172 @@
+{
+ "data": [
+  {
+   "id": "6b205e1dc777c50001713254",
+   "type": "event",
+   "status": "on-sale",
+   "name": "Cyclops - Welcome to Detroit Party",
+   "date": "2027-01-03T02:00:00Z",
+   "date_end": "2027-01-03T06:00:00Z",
+   "timezone": "America/Detroit",
+   "venue": "El Club Detroit",
+   "location": {
+    "state": "Michigan",
+    "zip": "48209",
+    "country": "United States",
+    "city": "Detroit",
+    "region": "Wayne County",
+    "lat": 42.321389,
+    "lng": -83.09353599999997,
+    "street": "4114 Vernor Highway",
+    "place": "America/Detroit",
+    "accuracy": 0
+   },
+   "url": "https://link.dice.fm/Ldd314799ab1",
+   "external_url": null,
+   "currency": "USD",
+   "price": null,
+   "ticket_types": [
+    {
+     "id": 1496195,
+     "name": "General Admission",
+     "price": {
+      "total": 2781,
+      "fees": 781,
+      "face_value": 2000
+     },
+     "sold_out": false
+    }
+   ],
+   "promoters": [
+    {
+     "id": 6062,
+     "name": "EFG Group LLC dba El Club"
+    },
+    {
+     "id": 142737,
+     "name": "El Club Is Fun LLC"
+    }
+   ],
+   "flags": [
+    "qr-code",
+    "cooling-off-period",
+    "going_ahead"
+   ],
+   "description": "Trimmed fixture description."
+  },
+  {
+   "id": "6afb5e95e57d3e000149a64a",
+   "type": "event",
+   "status": "cancelled",
+   "name": "Montana 700 | The Reminiscing Tour",
+   "date": "2027-01-29T00:00:00Z",
+   "date_end": "2027-01-29T04:00:00Z",
+   "timezone": "America/Detroit",
+   "venue": "El Club Detroit",
+   "location": {
+    "state": "Michigan",
+    "zip": "48209",
+    "country": "United States",
+    "city": "Detroit",
+    "region": "Wayne County",
+    "lat": 42.321389,
+    "lng": -83.09353599999997,
+    "street": "4114 Vernor Highway",
+    "place": "America/Detroit",
+    "accuracy": 0
+   },
+   "url": "https://link.dice.fm/Za2b5e873734",
+   "external_url": null,
+   "currency": "USD",
+   "price": null,
+   "ticket_types": [
+    {
+     "id": 1465460,
+     "name": "General Admission",
+     "price": {
+      "total": 2781,
+      "fees": 781,
+      "face_value": 2000
+     },
+     "sold_out": false
+    }
+   ],
+   "promoters": [
+    {
+     "id": 6062,
+     "name": "EFG Group LLC dba El Club"
+    },
+    {
+     "id": 142737,
+     "name": "El Club Is Fun LLC"
+    }
+   ],
+   "flags": [
+    "qr-code",
+    "cooling-off-period",
+    "code-locked",
+    "cancelled"
+   ],
+   "description": "Trimmed fixture description."
+  },
+  {
+   "id": "6ab16989b1ff3b00019d2468",
+   "type": "event",
+   "status": "on-sale",
+   "name": "whiterosemoxie",
+   "date": "2027-01-16T00:00:00Z",
+   "date_end": "2027-01-16T04:00:00Z",
+   "timezone": "America/Detroit",
+   "venue": "El Club Detroit",
+   "location": {
+    "state": "Michigan",
+    "zip": "48209",
+    "country": "United States",
+    "city": "Detroit",
+    "region": "Wayne County",
+    "lat": 42.321389,
+    "lng": -83.09353599999997,
+    "street": "4114 Vernor Highway",
+    "place": "America/Detroit",
+    "accuracy": 0
+   },
+   "url": "https://link.dice.fm/Ebf03f785b97",
+   "external_url": null,
+   "currency": "USD",
+   "price": null,
+   "ticket_types": [
+    {
+     "id": 1405874,
+     "name": "General Admission",
+     "price": {
+      "total": 2781,
+      "fees": 781,
+      "face_value": 2000
+     },
+     "sold_out": false
+    }
+   ],
+   "promoters": [
+    {
+     "id": 6062,
+     "name": "EFG Group LLC dba El Club"
+    },
+    {
+     "id": 142737,
+     "name": "El Club Is Fun LLC"
+    }
+   ],
+   "flags": [
+    "qr-code",
+    "cooling-off-period",
+    "code-locked",
+    "rescheduled"
+   ],
+   "description": "Trimmed fixture description."
+  }
+ ],
+ "links": {
+  "self": "https://events-api.dice.fm/api/v2/events",
+  "next": null
+ }
+}

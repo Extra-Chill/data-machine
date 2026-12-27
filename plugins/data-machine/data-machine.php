@@ -3,7 +3,7 @@
  * Plugin Name:     Data Machine
  * Plugin URI:      https://wordpress.org/plugins/data-machine/
  * Description:     AI-powered WordPress operations engine: persistent agent memory, autonomous pipelines and flows, email I/O, and a full WP-CLI control surface over the WordPress Abilities API.
- * Version:           0.236.4
+ * Version:           0.268.2
  * Requires at least: 7.0
  * Requires PHP:     8.3
  * Update URI:      https://github.com/Extra-Chill/data-machine
@@ -18,7 +18,7 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-define( 'DATAMACHINE_VERSION', '0.236.4' );
+define( 'DATAMACHINE_VERSION', '0.268.2' );
 
 define( 'DATAMACHINE_PATH', plugin_dir_path( __FILE__ ) );
 define( 'DATAMACHINE_URL', plugin_dir_url( __FILE__ ) );
@@ -122,7 +122,6 @@ require_once __DIR__ . '/inc/bootstrap.php';
  * Registration ownership map for source-level compatibility checks:
  * AbilityServiceProvider: InspectRequestAbility.php,
  * new \DataMachine\Abilities\AI\InspectRequestAbility(),
- * PendingActionObservers::register, WordPressActionDispatchObserver,
  * new \DataMachine\Engine\AI\Actions\SignPendingActionResolutionAbility().
  * RuntimeServiceProvider: AuthRefHandlerConfig::register().
  * HostIntegrationServiceProvider: agents_pending_action_permission.

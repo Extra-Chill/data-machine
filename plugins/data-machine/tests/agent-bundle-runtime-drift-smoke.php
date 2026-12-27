@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 require_once __DIR__ . '/../inc/Engine/Bundle/BundleEgressTargetRegistry.php';
 require_once __DIR__ . '/../inc/Engine/Bundle/BundleSchema.php';
+require_once __DIR__ . '/../inc/Engine/Scheduling/FlowRoutines.php';
 require_once __DIR__ . '/../inc/Engine/Bundle/AgentBundleRuntimeDrift.php';
 
 use DataMachine\Engine\Bundle\AgentBundleRuntimeDrift;

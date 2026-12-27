@@ -12,7 +12,7 @@
  * Returned policy is one of:
  *
  *   - 'direct'    Execute immediately (default; no behavioral change).
- *   - 'preview'   Stage the invocation via PendingActionStore and return
+ *   - 'preview'   Stage the invocation via PendingActionHelper and return
  *                 a user-confirmation envelope instead of calling the
  *                 underlying handler.
  *   - 'forbidden' Refuse the invocation with an error.

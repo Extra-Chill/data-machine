@@ -25,6 +25,18 @@ if ( ! function_exists( 'add_filter' ) ) {
 	}
 }
 
+if ( ! function_exists( 'remove_filter' ) ) {
+	function remove_filter( string $hook, callable $callback, int $priority = 10 ): bool {
+		foreach ( $GLOBALS['datamachine_runtime_policy_filters'][ $hook ][ $priority ] ?? array() as $index => $entry ) {
+			if ( $entry[0] === $callback ) {
+				unset( $GLOBALS['datamachine_runtime_policy_filters'][ $hook ][ $priority ][ $index ] );
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 if ( ! function_exists( 'apply_filters' ) ) {
 	function apply_filters( string $hook, $value, ...$args ) {
 		$callbacks = $GLOBALS['datamachine_runtime_policy_filters'][ $hook ] ?? array();

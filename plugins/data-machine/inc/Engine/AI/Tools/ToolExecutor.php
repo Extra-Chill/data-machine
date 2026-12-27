@@ -12,22 +12,39 @@
 namespace DataMachine\Engine\AI\Tools;
 
 use AgentsAPI\AI\Tools\WP_Agent_Action_Policy;
+use AgentsAPI\AI\Tools\WP_Agent_Tool_Declaration;
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Execution_Core;
+use AgentsAPI\AI\Tools\WP_Agent_Tool_Parameters;
 use AgentsAPI\Core\Workspace\WP_Agent_Workspace_Scope;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\EngineData;
+use DataMachine\Core\Steps\AI\HandlerCallLimit;
 use DataMachine\Core\Workspace\WordPressWorkspaceScope;
 use DataMachine\Core\WordPress\PostTracking;
 use DataMachine\Engine\AI\Actions\ActionPolicyResolver;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use DataMachine\Engine\AI\Tools\Execution\ToolExecutionCore;
+use DataMachine\Engine\AI\ToolSchemaNormalizer;
 
 defined( 'ABSPATH' ) || exit;
 
 class ToolExecutor {
 
+	/**
+	 * Run identifiers owned by the host runtime.
+	 *
+	 * When a tool binds one of these from context, the bound value is
+	 * authoritative: a model-supplied argument with the same name never
+	 * replaces it.
+	 */
+	private const HOST_BOUND_PARAMETERS = array( 'job_id', 'flow_step_id', 'flow_id', 'pipeline_id', 'pipeline_step_id', 'step_id' );
+
+	/**
+	 * Runtime-only handler inputs that never come from model arguments.
+	 */
+	private const HOST_ONLY_PARAMETERS = array( 'engine', 'engine_data' );
 
 	/**
 	 * Execute tool with parameter preparation and comprehensive error handling.
@@ -81,6 +98,7 @@ class ToolExecutor {
 			}
 			$tool_parameters['disposition_id'] = $disposition_claim['disposition_id'];
 		}
+		$execution_key = self::packetExecutionKey( $tool_name, $raw_tool_def, $tool_parameters, $payload );
 
 		$core                             = new WP_Agent_Tool_Execution_Core();
 		$execution                        = new ToolExecutionCore();
@@ -89,6 +107,9 @@ class ToolExecutor {
 		$tool_context                   = array_merge( $client_context, $payload );
 		$tool_context['client_context'] = $client_context;
 		$tool_context['caller_context'] = $caller_context;
+		$available_tools                  = self::withAuthoritativeHostBindings( $tool_name, $available_tools );
+		$tool_parameters                  = self::withoutUndeclaredHostParameters( $tool_name, $tool_parameters, $available_tools );
+		$tool_parameters                  = self::withoutUndeclaredArguments( $tool_name, $tool_parameters, $available_tools );
 		$prepared                         = $core->prepareWP_Agent_Tool_Call( $tool_name, $tool_parameters, $available_tools, $tool_context );
 		if ( empty( $prepared['ready'] ) ) {
 			unset( $prepared['ready'] );
@@ -98,7 +119,12 @@ class ToolExecutor {
 		$tool_def            = $prepared['tool_def'];
 		$tool_call           = $prepared['tool_call'];
 		$complete_parameters = is_array( $tool_call['parameters'] ?? null ) ? $tool_call['parameters'] : array();
-		$audit_context       = self::buildToolAuditContext( $tool_name, $complete_parameters, $tool_def, $payload, $agent_id, $client_context );
+		// Bound data packets hold whole source items, so audits only name them.
+		$audit_parameters    = array_map(
+			static fn( $value ) => is_array( $value ) && array() !== $value && ( $payload['data'] ?? null ) === $value ? '[data packets]' : $value,
+			$complete_parameters
+		);
+		$audit_context       = self::buildToolAuditContext( $tool_name, $audit_parameters, $tool_def, $payload, $agent_id, $client_context );
 
 		if ( 'client' === (string) ( $tool_def['executor'] ?? '' ) || ! empty( $tool_def['external_executor'] ) ) {
 			return array(
@@ -202,8 +228,12 @@ class ToolExecutor {
 		}
 
 		// Policy is 'direct' — execute the tool normally.
+		// Packet reservations are keyed per handler tool by default. Opt-in
+		// multi-call AI steps key handler reservations per call so distinct
+		// records for one packet can execute while identical calls stay
+		// idempotent.
 		if ( is_array( $disposition_claim ) ) {
-			$reservation = self::beginPacketExecution( $tool_name, $disposition_claim['disposition_id'], $payload );
+			$reservation = self::beginPacketExecution( $execution_key, $disposition_claim['disposition_id'], $payload );
 			if ( empty( $reservation['acquired'] ) ) {
 				return $reservation['result'];
 			}
@@ -215,19 +245,19 @@ class ToolExecutor {
 			if ( is_array( $disposition_claim ) ) {
 				$tool_result['disposition_id'] = $disposition_claim['disposition_id'];
 				$state = ! empty( $tool_result['success'] ) ? 'succeeded' : 'failed';
-				$reservation_finalized = self::finishPacketExecution( $tool_name, $disposition_claim['disposition_id'], $payload, $reservation_token, $state );
+				$reservation_finalized = self::finishPacketExecution( $execution_key, $disposition_claim['disposition_id'], $payload, $reservation_token, $state );
 				if ( ! $reservation_finalized ) {
-					return self::ambiguousPacketExecutionResult( $tool_name, $disposition_claim['disposition_id'], 'Handler returned, but its durable execution outcome could not be persisted.' );
+					return self::ambiguousPacketExecutionResult( $execution_key, $disposition_claim['disposition_id'], 'Handler returned, but its durable execution outcome could not be persisted.' );
 				}
 			}
 		} catch ( \Throwable $exception ) {
 			if ( is_array( $disposition_claim ) ) {
-				$reservation_finalized = self::finishPacketExecution( $tool_name, $disposition_claim['disposition_id'], $payload, $reservation_token, 'ambiguous' );
+				$reservation_finalized = self::finishPacketExecution( $execution_key, $disposition_claim['disposition_id'], $payload, $reservation_token, 'ambiguous' );
 			}
 			throw $exception;
 		} finally {
 			if ( is_array( $disposition_claim ) && ! $reservation_finalized ) {
-				self::finishPacketExecution( $tool_name, $disposition_claim['disposition_id'], $payload, $reservation_token, 'ambiguous' );
+				self::finishPacketExecution( $execution_key, $disposition_claim['disposition_id'], $payload, $reservation_token, 'ambiguous' );
 			}
 		}
 		$tool_result = self::attachToolAuditContext( $tool_result, array_merge( $audit_context, array( 'result_status' => ! empty( $tool_result['success'] ) ? 'success' : 'error' ) ) );
@@ -252,11 +282,45 @@ class ToolExecutor {
 		return $tool_result;
 	}
 
+	/**
+	 * Reservation key for one packet-bound tool execution.
+	 *
+	 * Defaults to the tool name (one execution per tool and packet). When the
+	 * payload opts into multiple handler calls, handler tools are keyed per call
+	 * (tool name plus canonical parameters).
+	 *
+	 * @param string $tool_name  Tool name.
+	 * @param array  $tool_def   Tool declaration.
+	 * @param array  $parameters Tool parameters.
+	 * @param array  $payload    Tool payload.
+	 * @return string
+	 */
+	public static function packetExecutionKey( string $tool_name, array $tool_def, array $parameters, array $payload ): string {
+		if ( ! isset( $tool_def['handler'] ) || ! HandlerCallLimit::isMultiCall( $payload ) ) {
+			return $tool_name;
+		}
+
+		return HandlerCallLimit::callKey( $tool_name, $parameters );
+	}
+
+	/** Strip a per-call suffix from a reservation key. */
+	private static function baseToolName( string $execution_key ): string {
+		$position = strpos( $execution_key, '#' );
+		return false === $position ? $execution_key : substr( $execution_key, 0, $position );
+	}
+
 	/** Return an idempotent success before repeating one handler/disposition side effect. */
 	public static function existingPacketExecutionResult( string $tool_name, string $disposition_id, array $payload ): ?array {
+		$base_tool_name = self::baseToolName( $tool_name );
 		foreach ( (array) ( $payload['prior_tool_results'] ?? array() ) as $entry ) {
-			if ( ! is_array( $entry ) || $tool_name !== (string) ( $entry['tool_name'] ?? $entry['name'] ?? '' ) ) {
+			if ( ! is_array( $entry ) || $base_tool_name !== (string) ( $entry['tool_name'] ?? $entry['name'] ?? '' ) ) {
 				continue;
+			}
+			if ( $base_tool_name !== $tool_name ) {
+				$entry_parameters = is_array( $entry['parameters'] ?? null ) ? $entry['parameters'] : array();
+				if ( HandlerCallLimit::callKey( $base_tool_name, $entry_parameters ) !== $tool_name ) {
+					continue;
+				}
 			}
 			$result = is_array( $entry['result'] ?? null ) ? $entry['result'] : array();
 			if ( ! empty( $result['success'] ) && empty( $result['staged'] ) && empty( $result['pending'] ) && hash_equals( $disposition_id, (string) ( $result['disposition_id'] ?? '' ) ) ) {
@@ -423,7 +487,7 @@ class ToolExecutor {
 	private static function duplicatePacketExecutionResult( string $tool_name, string $disposition_id ): array {
 		return array(
 			'success'               => true,
-			'tool_name'             => $tool_name,
+			'tool_name'             => self::baseToolName( $tool_name ),
 			'disposition_id'        => $disposition_id,
 			'already_dispositioned' => true,
 			'message'               => 'This handler already completed successfully for the packet identity.',
@@ -433,12 +497,160 @@ class ToolExecutor {
 	private static function ambiguousPacketExecutionResult( string $tool_name, string $disposition_id, string $message ): array {
 		return array(
 			'success'                => false,
-			'tool_name'              => $tool_name,
+			'tool_name'              => self::baseToolName( $tool_name ),
 			'disposition_id'         => $disposition_id,
 			'code'                   => 'packet_execution_outcome_ambiguous',
 			'automatic_replay_blocked' => true,
 			'error'                  => $message,
 		);
+	}
+
+	/**
+	 * Run identifiers treated as host-owned for a tool.
+	 *
+	 * @param string $tool_name Canonical tool name.
+	 * @return string[]
+	 */
+	private static function hostBoundParameters( string $tool_name ): array {
+		if ( ! function_exists( 'apply_filters' ) ) {
+			return self::HOST_BOUND_PARAMETERS;
+		}
+
+		/**
+		 * Filter the run identifiers owned by the host runtime.
+		 *
+		 * Context bindings for these names are authoritative, and model
+		 * arguments with these names are dropped unless the tool schema
+		 * declares them.
+		 *
+		 * @param string[] $parameters Parameter names.
+		 * @param string   $tool_name  Canonical tool name.
+		 */
+		$host_bound = (array) apply_filters( 'datamachine_host_bound_tool_parameters', self::HOST_BOUND_PARAMETERS, $tool_name );
+
+		return array_values( array_filter( $host_bound, 'is_string' ) );
+	}
+
+	/**
+	 * Make context bindings for host-owned run identifiers authoritative.
+	 *
+	 * Legacy `client_context_bindings` are non-authoritative in Agents API:
+	 * model arguments with the same name win. For run identifiers such as
+	 * job_id the bound context value is the only valid source, so each such
+	 * binding is re-declared as an authoritative `parameter_binding` with the
+	 * same source and path. When the context lacks the value the parameter is
+	 * left unset rather than taken from the model.
+	 *
+	 * @param string $tool_name       Tool name as called by the provider.
+	 * @param array  $available_tools Available tool declarations.
+	 * @return array Tool declarations with authoritative host bindings.
+	 */
+	public static function withAuthoritativeHostBindings( string $tool_name, array $available_tools ): array {
+		$canonical = WP_Agent_Tool_Declaration::canonicalNameForProviderToolName( $tool_name, $available_tools );
+		$tool_def  = $available_tools[ $canonical ] ?? null;
+		if ( ! is_array( $tool_def ) ) {
+			return $available_tools;
+		}
+
+		try {
+			$bindings = WP_Agent_Tool_Parameters::normalizeParameterBindings( $tool_def );
+		} catch ( \InvalidArgumentException $error ) {
+			unset( $error );
+			return $available_tools;
+		}
+
+		$host_bound = self::hostBoundParameters( $canonical );
+
+		$parameter_bindings = is_array( $tool_def['parameter_bindings'] ?? null ) ? $tool_def['parameter_bindings'] : array();
+		$changed            = false;
+		foreach ( $bindings as $parameter_name => $binding ) {
+			if ( ! in_array( $parameter_name, $host_bound, true ) || ! empty( $binding['authoritative'] ) ) {
+				continue;
+			}
+
+			$parameter_bindings[ $parameter_name ] = array_merge( $binding, array( 'authoritative' => true ) );
+			$changed                               = true;
+		}
+
+		if ( ! $changed ) {
+			return $available_tools;
+		}
+
+		$tool_def['parameter_bindings'] = $parameter_bindings;
+		$available_tools[ $canonical ]  = $tool_def;
+
+		return $available_tools;
+	}
+
+	/**
+	 * Drop model arguments that name host-owned run inputs the tool does not accept.
+	 *
+	 * Handlers read run identifiers (job_id, flow_step_id, ...) and engine
+	 * snapshots from their parameter array. A tool that declares such a
+	 * parameter in its schema keeps receiving it from the model; for every
+	 * other tool these keys are runtime-only and a model-supplied value is
+	 * discarded before parameters are built. Bound identifiers are restored
+	 * from context by the authoritative binding.
+	 *
+	 * @param string $tool_name       Tool name as called by the provider.
+	 * @param array  $tool_parameters Model-supplied arguments.
+	 * @param array  $available_tools Available tool declarations.
+	 * @return array Arguments without undeclared host-owned keys.
+	 */
+	public static function withoutUndeclaredHostParameters( string $tool_name, array $tool_parameters, array $available_tools ): array {
+		$canonical = WP_Agent_Tool_Declaration::canonicalNameForProviderToolName( $tool_name, $available_tools );
+		$tool_def  = is_array( $available_tools[ $canonical ] ?? null ) ? $available_tools[ $canonical ] : array();
+		$schema    = is_array( $tool_def['parameters'] ?? null ) ? $tool_def['parameters'] : array();
+		$declared  = is_array( $schema['properties'] ?? null ) ? $schema['properties'] : $schema;
+
+		$host_bound = self::hostBoundParameters( $canonical );
+
+		foreach ( array_merge( $host_bound, self::HOST_ONLY_PARAMETERS ) as $key ) {
+			if ( ! array_key_exists( $key, $tool_parameters ) ) {
+				continue;
+			}
+			if ( ! in_array( $key, self::HOST_ONLY_PARAMETERS, true ) && array_key_exists( $key, $declared ) ) {
+				continue;
+			}
+			unset( $tool_parameters[ $key ] );
+		}
+
+		return $tool_parameters;
+	}
+
+	/**
+	 * Drop model arguments the tool does not declare in its parameter schema.
+	 *
+	 * Runs before runtime context is merged, so host-bound parameters are
+	 * unaffected. A tool that accepts open-ended arguments declares
+	 * `additionalProperties`; a tool without any schema keeps all of them.
+	 *
+	 * @param string $tool_name       Tool name as called by the provider.
+	 * @param array  $tool_parameters Model-supplied arguments.
+	 * @param array  $available_tools Available tool declarations.
+	 * @return array Declared arguments.
+	 */
+	public static function withoutUndeclaredArguments( string $tool_name, array $tool_parameters, array $available_tools ): array {
+		$canonical = WP_Agent_Tool_Declaration::canonicalNameForProviderToolName( $tool_name, $available_tools );
+		$tool_def  = is_array( $available_tools[ $canonical ] ?? null ) ? $available_tools[ $canonical ] : array();
+		// The host resolves the packet identity before this point.
+		$host_supplied = ! empty( $tool_def['packet_disposition_bound'] ) ? array( 'disposition_id' ) : array();
+		$declared      = ToolSchemaNormalizer::onlyDeclaredArguments( $tool_parameters, $tool_def, $host_supplied );
+		$dropped       = array_keys( array_diff_key( $tool_parameters, $declared ) );
+
+		if ( $dropped && function_exists( 'do_action' ) ) {
+			do_action(
+				'datamachine_log',
+				'debug',
+				'ToolExecutor: dropped undeclared tool arguments',
+				array(
+					'tool_name' => $canonical,
+					'arguments' => $dropped,
+				)
+			);
+		}
+
+		return $declared;
 	}
 
 	/**

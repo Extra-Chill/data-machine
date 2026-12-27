@@ -68,7 +68,7 @@ class GoogleAnalyticsCommand extends BaseCommand {
 	 * For aggregate_report, requires --start-date.
 	 *
 	 * [--limit=<number>]
-	 * : Row limit (default: 25). aggregate_report max: 100; legacy actions max: 10000.
+	 * : Row limit (default: 25, or the number of days up to 1000 for date_stats). aggregate_report max: 100; legacy actions max: 10000.
 	 *
 	 * [--property-id=<id>]
 	 * : GA4 property ID. Defaults to the configured property; aggregate_report requires a numeric ID.
@@ -354,6 +354,10 @@ class GoogleAnalyticsCommand extends BaseCommand {
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
 			return;
+		}
+
+		if ( ! empty( $result['pagination']['truncated'] ) ) {
+			WP_CLI::warning( 'Google Analytics results were truncated. Increase --limit or narrow the report.' );
 		}
 
 		$coverage_warning = self::coverageWarning( $result );

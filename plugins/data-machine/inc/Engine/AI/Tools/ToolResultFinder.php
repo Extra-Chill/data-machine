@@ -164,6 +164,33 @@ class ToolResultFinder {
 	}
 
 	/**
+	 * Find every per-call handler result emitted by an opt-in multi-call AI step.
+	 *
+	 * AI steps configured with `max_handler_calls` > 1 stamp each successful
+	 * handler call with a `handler_call_key`. Default single-call steps never
+	 * carry that key, so this returns an empty list for them and callers keep
+	 * their single-result behavior.
+	 *
+	 * @param  array  $dataPackets Data packet array from pipeline execution.
+	 * @param  string $handler     Handler slug to match.
+	 * @return array<int,array> Matching handler-complete entries in packet order.
+	 */
+	public static function findMultiCallHandlerResults( array $dataPackets, string $handler ): array {
+		$results = array();
+		foreach ( $dataPackets as $entry ) {
+			if ( ! is_array( $entry ) || 'ai_handler_complete' !== ( $entry['type'] ?? '' ) ) {
+				continue;
+			}
+			$metadata = is_array( $entry['metadata'] ?? null ) ? $entry['metadata'] : array();
+			if ( ( $metadata['handler_tool'] ?? '' ) === $handler && '' !== (string) ( $metadata['handler_call_key'] ?? '' ) ) {
+				$results[] = $entry;
+			}
+		}
+
+		return $results;
+	}
+
+	/**
 	 * Find ALL handler results matching any of the given handler slugs.
 	 *
 	 * @param  array  $dataPackets   Data packets from pipeline

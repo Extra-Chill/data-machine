@@ -135,9 +135,12 @@ The save path calls `updateFlowHandler(flowStepId, handlerSlug, settings)` and s
 {
   "flow_step_id": "3_12",
   "handler_slug": "example_handler",
-  "handler_config": {}
+  "handler_config": {},
+  "allow_handler_switch": false
 }
 ```
+
+Only an explicit handler selection in the picker sets `allow_handler_switch` to `true`.
 
 The flow, pipeline, and step-type context is derived server-side from the flow step ID. The client then re-reads the step through `get-flow-steps` so the caller can patch its cache with the fresh step config and settings display data.
 

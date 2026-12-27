@@ -1,6 +1,6 @@
 <?php
 /**
- * Dependency-free smoke test for Mediavine dimensional contracts.
+ * Dependency-free smoke test for Mediavine report contracts.
  *
  * Run with: php tests/mediavine-dimensional-smoke.php
  *
@@ -9,6 +9,33 @@
 
 namespace DataMachine\Cli {
 	class BaseCommand {
+	}
+}
+
+namespace DataMachine\Core {
+	class HttpClient {
+		public static array $batches = array();
+		public static array $requests = array();
+
+		public static function post( string $url, array $options ): array {
+			$request          = json_decode( $options['body'], true )['variables']['data'];
+			self::$requests[] = $request;
+			$pages            = self::$batches[ $request['page'] ] ?? array();
+
+			return array(
+				'success' => true,
+				'data'    => \wp_json_encode(
+					array(
+						'data' => array(
+							'pagesSummary' => array(
+								'meta'  => array( 'totalCount' => 1001 ),
+								'pages' => $pages,
+							),
+						),
+					)
+				),
+			);
+		}
 	}
 }
 
@@ -35,6 +62,18 @@ namespace {
 		return $value instanceof WP_Error;
 	}
 
+	function get_site_option( $option, $default ) {
+		return array( 'email' => 'fixture@example.com', 'password' => 'fixture', 'site_id' => '42' );
+	}
+
+	function get_transient( $name ) {
+		return 'fixture-token';
+	}
+
+	function sanitize_text_field( $value ) {
+		return trim( $value );
+	}
+
 	function wp_json_encode( $value, int $flags = 0 ) {
 		return json_encode( $value, $flags );
 	}
@@ -43,6 +82,7 @@ namespace {
 	require_once dirname( __DIR__ ) . '/inc/Cli/MediavineCommand.php';
 	require_once dirname( __DIR__ ) . '/inc/Cli/CommandRegistry.php';
 
+	use DataMachine\Core\HttpClient;
 	use DataMachineBusiness\Abilities\Analytics\MediavineReportsAbilities;
 	use DataMachineBusiness\Cli\MediavineCommand;
 	use DataMachineBusiness\Cli\CommandRegistry;
@@ -96,6 +136,24 @@ namespace {
 	foreach ( array( 'password', 'Bearer ', 'accessToken', 'refreshToken', 'userId' ) as $secret_key ) {
 		$assert( ! str_contains( (string) wp_json_encode( $fixtures ), $secret_key ), 'fixtures omit ' . $secret_key );
 	}
+
+	$period              = array( 'start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'period' => '2026-11' );
+	$first_batch         = array_map( static fn( int $i ): array => array( 'path' => '/post-' . $i, 'pageRevenue' => 0 ), range( 1, 1000 ) );
+	HttpClient::$batches = array( 1 => $first_batch, 2 => array( array( 'path' => '/long-tail', 'pageRevenue' => 2.75 ) ) );
+	$pages               = MediavineReportsAbilities::fetch( array( 'action' => 'pages' ) + $period );
+	$assert( array( 1, 2 ) === array_column( HttpClient::$requests, 'page' ), 'pages requests both numbered batches' );
+	$assert( array( 1000, 1000 ) === array_column( HttpClient::$requests, 'perPage' ), 'requests stay within the upstream page cap' );
+	$assert( 1001 === ( $pages['results_count'] ?? null ) && 1001 === $pages['provenance']['period']['row_count'], 'all reported rows are returned' );
+	$assert( 2.75 === ( $pages['results'][1000]['revenue'] ?? null ), 'revenue-bearing tail row survives pagination' );
+
+	HttpClient::$batches = array( 1 => $first_batch, 2 => array( $first_batch[0] ) );
+	$repeated            = MediavineReportsAbilities::fetch( array( 'action' => 'pages' ) + $period );
+	$assert( is_wp_error( $repeated ) && 'mediavine_pages_incomplete' === $repeated->get_error_code(), 'duplicate path cannot satisfy totalCount' );
+
+	HttpClient::$batches = array( 1 => $first_batch );
+	$backfill            = MediavineReportsAbilities::fetch( array( 'action' => 'backfill', 'store' => true, 'periods' => array( $period ) ) );
+	$assert( 0 === ( $backfill['results_count'] ?? null ) && str_contains( $backfill['periods'][0]['error'] ?? '', '1000 of 1001' ), 'short backfill reports a period error with counts and returns no partial rows' );
+	$assert( array() === ( $backfill['ledger']['periods'] ?? null ), 'short backfill never sends a partial period to the ledger' );
 
 	if ( ! empty( $failures ) ) {
 		fwrite( STDERR, "Mediavine dimensional smoke failed:\n - " . implode( "\n - ", $failures ) . "\n" );

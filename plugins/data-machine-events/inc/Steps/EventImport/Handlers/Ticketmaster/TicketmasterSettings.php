@@ -46,9 +46,9 @@ class TicketmasterSettings {
 			'classification_type' => array(
 				'type'        => 'select',
 				'label'       => __( 'Event Type', 'data-machine-events' ),
-				'description' => __( 'Select the type of events to import. Options are fetched dynamically from Ticketmaster API.', 'data-machine-events' ),
+				'description' => __( 'Select the type of events to import, or leave set to All event types. Options are fetched dynamically from the Ticketmaster API.', 'data-machine-events' ),
 				'options'     => array_merge(
-					array( '' => __( 'Select an event type...', 'data-machine-events' ) ),
+					array( '' => __( 'All event types', 'data-machine-events' ) ),
 					Ticketmaster::get_classifications_for_dropdown( $current_config )
 				),
 			),
@@ -67,8 +67,7 @@ class TicketmasterSettings {
 			'genre'               => array(
 				'type'        => 'text',
 				'label'       => __( 'Genre ID (Advanced)', 'data-machine-events' ),
-				'description' => __( 'Optional: Specific Ticketmaster Genre ID for sub-filtering within the selected event type (e.g., KnvZfZ7vAeA for Rock music). Leave empty for all genres within the event type.', 'data-machine-events' ),
-				'placeholder' => __( 'KnvZfZ7vAeA', 'data-machine-events' ),
+				'description' => __( 'Optional: Specific Ticketmaster Genre ID to narrow the search. Leave empty to include all genres.', 'data-machine-events' ),
 			),
 			'venue_id'            => array(
 				'type'        => 'text',
@@ -78,8 +77,8 @@ class TicketmasterSettings {
 			),
 			'attraction_ids'      => array(
 				'type'        => 'text',
-				'label'       => __( 'Artist (Attraction) IDs', 'data-machine-events' ),
-				'description' => __( 'Optional: comma-separated Ticketmaster attraction IDs. When set, the flow imports every upcoming show for these artists nationwide and ignores the location and radius settings.', 'data-machine-events' ),
+				'label'       => __( 'Attraction IDs', 'data-machine-events' ),
+				'description' => __( 'Optional: comma-separated Ticketmaster attraction IDs. When set, the flow searches for upcoming events for these attractions nationwide and ignores the location and radius settings.', 'data-machine-events' ),
 				'placeholder' => __( 'K8vZ9171FAV, K8vZ9174G2V', 'data-machine-events' ),
 				'required'    => false,
 			),
@@ -87,14 +86,14 @@ class TicketmasterSettings {
 				'type'        => 'text',
 				'label'       => __( 'Include Keywords', 'data-machine-events' ),
 				'description' => __( 'Only import events containing any of these keywords (comma-separated). Leave empty to import all.', 'data-machine-events' ),
-				'placeholder' => __( 'concert, live music, band', 'data-machine-events' ),
+				'placeholder' => __( 'workshop, exhibition, tournament', 'data-machine-events' ),
 				'required'    => false,
 			),
 			'exclude_keywords'    => array(
 				'type'        => 'text',
 				'label'       => __( 'Exclude Keywords', 'data-machine-events' ),
 				'description' => __( 'Skip events containing any of these keywords (comma-separated).', 'data-machine-events' ),
-				'placeholder' => __( 'trivia, karaoke, brunch, bingo', 'data-machine-events' ),
+				'placeholder' => __( 'members only, private event', 'data-machine-events' ),
 				'required'    => false,
 			),
 			'max_items'           => array(
@@ -145,7 +144,7 @@ class TicketmasterSettings {
 	 */
 	public static function get_defaults(): array {
 		return array(
-			'classification_type' => 'music',
+			'classification_type' => '',
 			'location'            => '32.7765,-79.9311',
 			'radius'              => '50',
 			'genre'               => '',

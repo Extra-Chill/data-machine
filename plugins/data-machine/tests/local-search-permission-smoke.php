@@ -64,7 +64,7 @@ namespace {
 
 	$source = (string) file_get_contents( dirname( __DIR__ ) . '/inc/Abilities/LocalSearchAbilities.php' );
 	$check( false !== strpos( $source, "PermissionHelper::can( 'search_content' )" ), 'local-search uses the search_content permission' );
-	$check( false === strpos( $source, 'PermissionHelper::can_manage()' ), 'local-search no longer requires can_manage' );
+	$check( 1 !== preg_match( "/'permission_callback'[^\n]*can_manage\(\)/", $source ), 'local-search no longer requires can_manage' );
 	$check( 3 === substr_count( $source, "'publish'" ), 'local-search results stay publish-only' );
 
 	if ( $failures ) {

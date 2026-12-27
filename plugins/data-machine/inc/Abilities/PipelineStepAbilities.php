@@ -281,10 +281,11 @@ class PipelineStepAbilities {
 	/**
 	 * Permission callback for abilities.
 	 *
+	 * @param mixed $input Optional ability input; referenced pipelines and flows must be accessible.
 	 * @return bool True if user has permission.
 	 */
-	public function checkPermission(): bool {
-		return PermissionHelper::can_manage();
+	public function checkPermission( $input = null ): bool {
+		return PermissionHelper::can_manage_workflow_input( $input );
 	}
 
 	/**

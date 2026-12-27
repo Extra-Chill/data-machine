@@ -7,6 +7,8 @@
 
 namespace DataMachine\Core\Steps;
 
+use DataMachine\Core\Steps\AI\HandlerCallLimit;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -153,6 +155,10 @@ class WorkflowConfigFactory {
 						? $step[ $field ]
 						: array_values( $step[ $field ] );
 				}
+			}
+			$max_handler_calls = HandlerCallLimit::resolve( $step );
+			if ( $max_handler_calls > HandlerCallLimit::DEFAULT_LIMIT ) {
+				$pipeline_step[ HandlerCallLimit::FIELD ] = $max_handler_calls;
 			}
 		}
 

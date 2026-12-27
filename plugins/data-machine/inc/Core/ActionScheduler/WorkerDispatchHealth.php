@@ -20,14 +20,26 @@ defined( 'ABSPATH' ) || exit;
 class WorkerDispatchHealth {
 
 	/**
-	 * Heartbeat staleness threshold shared by worker status and its consumers.
+	 * Staleness threshold for live heartbeats and scheduler dispatch evidence.
 	 */
 	public const STALE_THRESHOLD_SECONDS = 900;
+
+	public const LAST_ONCE_COMPLETION_OPTION = 'datamachine_worker_last_once_completion';
+
+	// Allow two ticks of the supervised two-minute timer between completions.
+	private const ONCE_COMPLETION_THRESHOLD_SECONDS = 240;
 
 	/**
 	 * Health conditions meaning due work exists and no live worker claimed it.
 	 */
 	private const UNCLAIMED_CONDITIONS = array( 'due_work_unclaimed', 'scheduler_dispatcher_starved' );
+
+	/**
+	 * Record a completed global queue pass from `worker run --once`.
+	 */
+	public static function recordOnceCompletion(): void {
+		update_option( self::LAST_ONCE_COMPLETION_OPTION, time(), false );
+	}
 
 	/**
 	 * Collect dispatch evidence and its WorkerHealth classification.
@@ -53,10 +65,21 @@ class WorkerDispatchHealth {
 				'queue_trigger_next_gmt'        => null,
 				'queue_trigger_overdue_seconds' => null,
 			);
+		$heartbeat_at         = (int) ( $lock['heartbeat_at'] ?? 0 );
 		$heartbeat_age        = isset( $lock['heartbeat_age_seconds'] ) ? (int) $lock['heartbeat_age_seconds'] : null;
-		$heartbeat_state      = 'held' !== (string) ( $lock['lock_status'] ?? '' )
-			? 'absent'
-			: ( null !== $heartbeat_age && $heartbeat_age <= $threshold ? 'fresh' : 'stale' );
+		$heartbeat_state      = 'absent';
+
+		if ( 'held' === $lock['lock_status'] ) {
+			$heartbeat_state = null !== $heartbeat_age && $heartbeat_age <= $threshold ? 'fresh' : 'stale';
+		} elseif ( '' === $lane ) {
+			$last_completion = (int) get_option( self::LAST_ONCE_COMPLETION_OPTION, 0 );
+			$completion_age  = time() - $last_completion;
+			if ( $last_completion > 0 && $completion_age >= 0 ) {
+				$heartbeat_at    = $last_completion;
+				$heartbeat_age   = $completion_age;
+				$heartbeat_state = $completion_age <= self::ONCE_COMPLETION_THRESHOLD_SECONDS ? 'recent_run' : 'stale';
+			}
+		}
 
 		$dispatch_evidence = array(
 			'scope'                                  => '' === $lane ? 'global' : 'lane',
@@ -67,7 +90,7 @@ class WorkerDispatchHealth {
 			'in_progress_attempt_sample_gmt'         => $attempt_sample,
 			'in_progress_attempt_sample_age_seconds' => $attempt_sample_age,
 			'worker_heartbeat_state'                 => $heartbeat_state,
-			'worker_heartbeat_at_gmt'                => isset( $lock['heartbeat_at'] ) && (int) $lock['heartbeat_at'] > 0 ? gmdate( 'Y-m-d H:i:s', (int) $lock['heartbeat_at'] ) : null,
+			'worker_heartbeat_at_gmt'                => $heartbeat_at > 0 ? gmdate( 'Y-m-d H:i:s', $heartbeat_at ) : null,
 			'worker_heartbeat_age_seconds'           => $heartbeat_age,
 			'in_progress_actions_capped'             => (bool) ( $drain_status['in_progress_actions_capped'] ?? false ),
 			'concurrency_deferred_actions'           => (int) ( $drain_status['concurrency_deferred_actions'] ?? 0 ),
@@ -85,7 +108,7 @@ class WorkerDispatchHealth {
 	/**
 	 * Derive the absent/stale worker heartbeat signal from dispatch evidence.
 	 *
-	 * Pure: returns null for healthy states (fresh heartbeat or no due work).
+	 * Pure: returns null for a fresh heartbeat, recent run, or no due work.
 	 *
 	 * @param array<string,mixed> $dispatch_evidence Evidence from snapshot().
 	 * @param array<string,mixed> $health            WorkerHealth::classify() result.

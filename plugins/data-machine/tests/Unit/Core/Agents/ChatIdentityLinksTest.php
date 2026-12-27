@@ -49,6 +49,27 @@ class ChatIdentityLinksTest extends WP_UnitTestCase {
 		return array_map( 'strval', get_user_meta( $user_id, ChatIdentityLinks::meta_key( $platform ), false ) );
 	}
 
+	public function test_agents_api_filter_returns_only_current_links_for_the_requested_user(): void {
+		$this->assertIsArray( ChatIdentityLinks::link( $this->user_id, self::PLATFORM, 'actor-a' ) );
+
+		$discord_link = array(
+			'connector'        => 'discord',
+			'external_user_id' => 'actor-a',
+		);
+		$existing_link = array(
+			'connector'        => 'slack',
+			'external_user_id' => 'actor-b',
+		);
+
+		$this->assertSame( array( $discord_link ), apply_filters( 'agents_api_identity_links', array(), $this->user_id ) );
+		$this->assertSame( array( $existing_link, $discord_link ), apply_filters( 'agents_api_identity_links', array( $existing_link ), $this->user_id ) );
+		$this->assertSame( array(), apply_filters( 'agents_api_identity_links', array(), $this->other_id ) );
+		$this->assertSame( array( $existing_link ), apply_filters( 'agents_api_identity_links', array( $existing_link ), 0 ) );
+
+		$this->assertTrue( ChatIdentityLinks::unlink( $this->user_id, self::PLATFORM, 'actor-a' ) );
+		$this->assertSame( array(), apply_filters( 'agents_api_identity_links', array(), $this->user_id ) );
+	}
+
 	public function test_two_actors_on_one_platform_both_resolve_to_the_user(): void {
 		$this->assertIsArray( ChatIdentityLinks::link( $this->user_id, self::PLATFORM, 'actor-a' ) );
 		$this->assertIsArray( ChatIdentityLinks::link( $this->user_id, self::PLATFORM, 'actor-b' ) );

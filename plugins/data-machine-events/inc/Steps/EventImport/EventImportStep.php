@@ -10,6 +10,7 @@ namespace DataMachineEvents\Steps\EventImport;
 use DataMachine\Core\Steps\Step;
 use DataMachine\Core\Steps\StepTypeRegistrationTrait;
 use DataMachine\Core\Steps\Fetch\Handlers\FetchHandler;
+use DataMachineEvents\Steps\EventImport\Handlers\Axs\Axs;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -147,6 +148,15 @@ class EventImportStep extends Step {
 			$result = $handler->get_fetch_data( $pipeline_id, $handler_config, (string) $this->job_id );
 
 			if ( is_wp_error( $result ) ) {
+				if ( $handler instanceof Axs && Axs::DEFERRED_ERROR === $result->get_error_code() ) {
+					// The handler already recorded why this was not a successful read.
+					// End the job without fan-out or failure/retry routing.
+					return array(
+						'status'  => 'completed_no_items',
+						'packets' => array(),
+						'reason'  => Axs::DEFERRED_ERROR,
+					);
+				}
 				return $this->handlerFailure( $result, $handler_slug );
 			}
 

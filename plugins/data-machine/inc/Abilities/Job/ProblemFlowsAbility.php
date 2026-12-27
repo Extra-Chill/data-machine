@@ -10,6 +10,7 @@
 
 namespace DataMachine\Abilities\Job;
 
+use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\PluginSettings;
 
 defined( 'ABSPATH' ) || exit;
@@ -90,6 +91,16 @@ class ProblemFlowsAbility {
 		$threshold = (int) $threshold;
 
 		$problem_flows = $this->db_flows->get_problem_flows( $threshold );
+
+		// Privileged operators see every flow; other managers see flows they may access.
+		if ( ! empty( $problem_flows ) && ! PermissionHelper::has_privileged_resource_access( 'manage_flows' ) ) {
+			$problem_flows = array_values(
+				array_filter(
+					$problem_flows,
+					static fn( array $flow ): bool => PermissionHelper::can_access_flow( (int) $flow['flow_id'] )
+				)
+			);
+		}
 
 		if ( empty( $problem_flows ) ) {
 			return array(

@@ -14,6 +14,7 @@
 
 namespace DataMachine\Abilities\Engine;
 
+use DataMachine\Core\Auth\JobAuthority;
 use DataMachine\Abilities\StepTypeAbilities;
 use DataMachine\Core\ChildJobRecoveryPolicy;
 use DataMachine\Core\DataPacketStore;
@@ -298,7 +299,7 @@ class ExecuteStepAbility {
 			if ( $operation_generation > 0 && ! $this->db_jobs->mark_operation_effects_begun( $job_id, $operation_generation, $operation_claim_token ) ) {
 				return $this->staleOperationGeneration( $job_id, $operation_generation, 'lost ownership before owner effects began' );
 			}
-			$step_output = $flow_step->execute( $payload );
+			$step_output = JobAuthority::while_running( $job_id, static fn() => $flow_step->execute( $payload ) );
 			if ( ! $this->recoveryGenerationStillOwned( $job_id, $recovery_generation, $recovery_claim_token ) ) {
 				return $this->staleRecoveryGeneration( $job_id, $recovery_generation, 'was superseded during execution' );
 			}
@@ -1566,6 +1567,14 @@ class ExecuteStepAbility {
 			}
 
 			$dedupe_key = '' !== $disposition_id ? $tool_name . ':' . $disposition_id : $tool_name;
+
+			// Opt-in multi-call AI steps (max_handler_calls > 1) emit one packet
+			// per distinct handler call for the same input packet. Each call has
+			// its own identity, so only exact repeats collapse.
+			$handler_call_key = (string) ( $packet['metadata']['handler_call_key'] ?? '' );
+			if ( '' !== $handler_call_key ) {
+				$dedupe_key .= '|' . $handler_call_key;
+			}
 			if ( isset( $seen_tools[ $dedupe_key ] ) ) {
 				continue;
 			}

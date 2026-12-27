@@ -13,16 +13,36 @@ defined( 'ABSPATH' ) || define( 'ABSPATH', __DIR__ . '/' );
 defined( 'ARRAY_A' ) || define( 'ARRAY_A', 'ARRAY_A' );
 
 require_once __DIR__ . '/../inc/Cli/WorkerHealth.php';
+require_once __DIR__ . '/../inc/Cli/WorkerLock.php';
+require_once __DIR__ . '/../inc/Core/OptionLeaseStore.php';
+require_once __DIR__ . '/../inc/Core/ActionScheduler/GroupRegistrar.php';
 require_once __DIR__ . '/../inc/Core/ActionScheduler/ScopedDrainService.php';
+require_once __DIR__ . '/../inc/Core/ActionScheduler/WorkerDispatchHealth.php';
 
 use DataMachine\Cli\WorkerHealth;
 use DataMachine\Core\ActionScheduler\ScopedDrainService;
+use DataMachine\Core\ActionScheduler\WorkerDispatchHealth;
+
+function get_option( string $option, mixed $default = false ): mixed {
+	return $GLOBALS['worker_dispatch_health_options'][ $option ] ?? $default;
+}
+
+function update_option( string $option, mixed $value, bool $autoload ): void {
+	unset( $autoload );
+	$GLOBALS['worker_dispatch_health_options'][ $option ] = $value;
+}
+
+function wp_next_scheduled( string $hook, array $args ): int {
+	unset( $hook, $args );
+	return time();
+}
 
 final class WorkerDispatchHealthWpdb {
 	public string $prefix = 'wp_';
 	/** @var array<int,mixed> */
 	public array $prepare_args = array();
 	public string $query = '';
+	public int $pending = 8;
 	/** @var string[] */
 	public array $queries = array();
 
@@ -34,8 +54,12 @@ final class WorkerDispatchHealthWpdb {
 	}
 
 	public function get_var( string $query ): int {
+		return str_contains( $query, 'COUNT(*)' ) ? $this->pending : 7;
+	}
+
+	public function get_results( string $query ): array {
 		unset( $query );
-		return 7;
+		return array();
 	}
 
 	/** @return array<string,string|int> */
@@ -158,5 +182,35 @@ $assert( str_contains( $queries, 'AS stale_due_sample_gmt' ) && str_contains( $q
 $assert( ! str_contains( $queries, 'ORDER BY a.scheduled_date_gmt' ), 'stale due evidence does not filesort the current backlog' );
 $assert( 2 === substr_count( $queries, 'LIMIT %d' ), 'claim and deferred evidence are independently capped' );
 $assert( ! str_contains( $queries, "a.status IN ('pending', 'in-progress')" ), 'future pending actions are not scanned with claimed work' );
+
+$assert( 'absent' === WorkerDispatchHealth::currentHeartbeatSignal()['worker_heartbeat_state'], 'due work with no run history still warns' );
+
+$before_completion = time();
+WorkerDispatchHealth::recordOnceCompletion();
+$completion_option = WorkerDispatchHealth::LAST_ONCE_COMPLETION_OPTION;
+$assert( get_option( $completion_option, 0 ) >= $before_completion, 'a completed pass records the current time' );
+update_option( $completion_option, time() - 60, false );
+$snapshot = WorkerDispatchHealth::snapshot();
+$assert( 8 === $snapshot['dispatch_evidence']['due_count'], 'eight actions are due between timer ticks' );
+$assert( 'unlocked' === $snapshot['lock']['lock_status'], 'a recent completion does not fabricate a live lease' );
+$assert( 'recent_run' === $snapshot['dispatch_evidence']['worker_heartbeat_state'], 'the snapshot identifies the completion as a recent run' );
+$assert( 'worker_ran_recently' === $snapshot['health']['condition'], 'a recent run is not mistaken for a live claim' );
+$assert( null === WorkerDispatchHealth::currentHeartbeatSignal(), 'no signal one minute after the last completed run' );
+$assert( 'ok' === WorkerDispatchHealth::healthReport( $snapshot )['status'], 'system health stays quiet between ticks' );
+$assert( 'absent' === WorkerDispatchHealth::snapshot( 'publish' )['dispatch_evidence']['worker_heartbeat_state'], 'global completions are not lane heartbeats' );
+
+update_option( $completion_option, time() - 241, false );
+$assert( 'stale' === WorkerDispatchHealth::currentHeartbeatSignal()['worker_heartbeat_state'], 'outage warns after two missed timer intervals' );
+update_option( $completion_option, time() - 1800, false );
+$signal = WorkerDispatchHealth::currentHeartbeatSignal();
+$assert( 'stale' === $signal['worker_heartbeat_state'] && 8 === $signal['due_count'], 'the same unlocked queue warns after 30 minutes without a run' );
+
+$wpdb->pending = 0;
+$assert( null === WorkerDispatchHealth::currentHeartbeatSignal(), 'a stale run does not warn when no work is due' );
+
+$wpdb->pending = 8;
+update_option( 'datamachine_worker_runtime_lock', array( 'started_at' => time(), 'expires_at' => time() + 600 ), false );
+$snapshot = WorkerDispatchHealth::snapshot();
+$assert( 'worker_claimed_with_heartbeat' === $snapshot['health']['condition'], 'a fresh held lock takes precedence over an old completion' );
 
 echo "OK ({$assertions} assertions)\n";

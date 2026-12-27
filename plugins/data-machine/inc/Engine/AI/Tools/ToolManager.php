@@ -430,6 +430,12 @@ class ToolManager {
 		}
 
 		if ( class_exists( ProcessedItems::class ) && ! empty( ProcessedItems::disposition_claims( $engine_data ) ) ) {
+			// Adding the packet identity must not make a tool that never
+			// declared root properties look like it accepts nothing else.
+			if ( ! isset( $tool_def['parameters']['properties'] ) ) {
+				$tool_def['schema_undeclared'] = true;
+			}
+
 			$parameters  = ToolSchemaNormalizer::normalize( $tool_def['parameters'] ?? array() );
 			$properties  = is_array( $parameters['properties'] ?? null ) ? $parameters['properties'] : array();
 			$claim_count = count( ProcessedItems::disposition_claims( $engine_data ) );

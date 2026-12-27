@@ -35,6 +35,7 @@ namespace DataMachine\Abilities {
 		public static function can_manage(): bool { return self::$user === 1 && self::$agent === 0; }
 		public static function acting_user_id(): int { return self::$user; }
 		public static function get_acting_agent_id(): int { return self::$agent; }
+		public static function is_system_context(): bool { return false; }
 	}
 	class AbilityRegistration {
 		public static function on_abilities_api_init( callable $callback ): void { $callback(); }
@@ -109,11 +110,18 @@ namespace {
 	function is_wp_error( mixed $value ): bool { return $value instanceof WP_Error; }
 	function wp_register_ability( string $name, array $definition ): void { $GLOBALS['registered_abilities'][ $name ] = $definition; }
 	function get_bloginfo( string $key ): string { return 'Fixture site'; }
+	function network_home_url(): string { return 'https://fixture.test'; }
+	function wp_parse_url( string $url, int $component = -1 ): mixed { return parse_url( $url, $component ); }
 	function wp_date( mixed $format ): string { return '2026-10-01'; }
 	function wp_mail( mixed ...$args ): bool { throw new RuntimeException( 'Named SMTP delivery must not fall back to site mail.' ); }
 	class WP_Error { public function __construct( public string $code, public string $message, public array $data = array() ) {} public function get_error_code(): string { return $this->code; } public function get_error_message(): string { return $this->message; } }
 	function check( bool $result, string $name ): void { if ( ! $result ) { throw new RuntimeException( $name ); } echo "PASS: {$name}\n"; }
 	require_once dirname( __DIR__ ) . '/inc/Core/OAuth/BaseAuthProvider.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Http/PublicAddressGuard.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxEndpointPolicy.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/AttachmentPathPolicy.php';
+	// Test hosts resolve to a public address.
+	\DataMachine\Core\Http\PublicAddressGuard::$resolver = static fn() => array( '93.184.216.34' );
 	require_once dirname( __DIR__ ) . '/inc/Core/Steps/Fetch/Handlers/Email/EmailAuth.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/MailboxAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxTransport.php';
@@ -165,7 +173,7 @@ namespace {
 	check( $GLOBALS['closed'] >= 5, 'IMAP connections close on success, duplicates, and attachment errors' );
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Publish/SendEmailAbility.php';
 	$send = ( new ReflectionClass( \DataMachine\Abilities\Publish\SendEmailAbility::class ) )->newInstanceWithoutConstructor();
-	$result = $send->execute( array( 'auth_ref' => 'email_imap:personal', 'to' => 'receipt@example.test', 'subject' => 'Follow-up', 'body' => 'Invoice follow-up', 'from_email' => 'spoof@example.test' ) );
+	$result = $send->execute( array( 'auth_ref' => 'email_imap:personal', 'to' => 'receipt@example.test', 'subject' => 'Follow-up', 'body' => 'Invoice follow-up', 'content_type' => 'text/plain', 'from_email' => 'spoof@example.test' ) );
 	check( ! is_wp_error( $result ) && $result['success'] && array( 'personal@example.test', 'personal-smtp-secret' ) === end( TestSMTP::$auth ), 'existing send ability uses mailbox SMTP rather than site mail' );
 	check( str_contains( end( TestSMTP::$messages ), 'personal@example.test' ) && ! str_contains( end( TestSMTP::$messages ), 'spoof@example.test' ), 'existing send ability pins authenticated sender and rejects supplied spoof identity' );
 	echo "Multi-inbox forwarding smoke passed. No external mail sent.\n";

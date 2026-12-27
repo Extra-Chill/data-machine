@@ -13,7 +13,6 @@ namespace DataMachine\Abilities\Content;
 
 use DataMachine\Core\Content\ContentFormat;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -107,13 +106,8 @@ class ReplacePostBlocksAbility {
 		return self::execute_with_pending_authorization( $input );
 	}
 
-	/** Execute only from the pending-action dispatcher with a one-time receipt. */
-	public static function apply_pending_action( array $input, array $payload, array $receipt ): array|\WP_Error {
-		$authorized = ContentActionHandlers::consume_receipt( 'replace_post_blocks', $input, $payload, $receipt );
-		if ( is_wp_error( $authorized ) ) {
-			return $authorized;
-		}
-
+	/** Apply a staged edit. Only the pending-action handler calls this, after using the approval's receipt. */
+	public static function apply_approved( array $input ): array|\WP_Error {
 		// Re-check edit_post for the acting principal right before writing:
 		// capabilities may have changed since the action was staged.
 		$can_edit = PostBlocksPermission::authorize_apply( $input );
@@ -276,7 +270,7 @@ class ReplacePostBlocksAbility {
 
 		// --- Preview mode: stage pending action, return preview envelope ---
 		if ( $preview ) {
-			$action_id = PendingActionStore::generate_id();
+			$action_id = PendingActionHelper::generate_id();
 
 			// Build per-block diff data for the frontend.
 			$diffs = array();
@@ -299,17 +293,18 @@ class ReplacePostBlocksAbility {
 				)
 			);
 
+			$title = '' !== $post->post_title ? $post->post_title : sprintf( '#%d', $post_id );
 			// Stage on the ORIGIN (calling) blog — see EditPostBlocksAbility for
 			// the full rationale: the per-blog pending-action store must hold
 			// the action where the accept/resolve turn will look for it.
 			$envelope = BlogContext::run_on_origin(
 				$ctx,
-				static function () use ( $action_id, $post_id, $replacements, $blog_id, $diff ) {
+				static function () use ( $action_id, $post_id, $replacements, $blog_id, $diff, $title ) {
 					return PendingActionHelper::stage(
 						array(
 							'action_id'    => $action_id,
 							'kind'         => 'replace_post_blocks',
-							'summary'      => sprintf( 'Preview block replacements on post #%d.', $post_id ),
+							'summary'      => sprintf( 'Edit “%s”', $title ),
 							'apply_input'  => BlogContext::with_blog_id(
 								array(
 									'post_id'      => $post_id,

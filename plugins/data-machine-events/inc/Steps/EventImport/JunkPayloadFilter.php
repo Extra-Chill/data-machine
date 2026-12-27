@@ -15,6 +15,8 @@
 
 namespace DataMachineEvents\Steps\EventImport;
 
+use DataMachineEvents\Core\EventPerformers;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -36,10 +38,10 @@ class JunkPayloadFilter {
 	 * @param array  $evidence {
 	 *     Normalized evidence about a single fetched item.
 	 *
-	 *     @type string $source_id          Upstream record ID.
-	 *     @type string $title              Event title.
-	 *     @type string $artist             Primary attraction / artist name (may be empty).
-	 *     @type bool   $is_explicit_test   Optional. Upstream "test" flag, when the source exposes one.
+	 *     @type string   $source_id        Upstream record ID.
+	 *     @type string   $title            Event title.
+	 *     @type string[] $performers       Ordered performer names (may be empty).
+	 *     @type bool     $is_explicit_test Optional. Upstream "test" flag, when the source exposes one.
 	 * }
 	 * @param string $source_type Source handler slug (e.g. 'ticketmaster').
 	 * @return bool True when the payload is junk and should be dropped.
@@ -68,8 +70,11 @@ class JunkPayloadFilter {
 			return true;
 		}
 
-		$artist = isset( $evidence['artist'] ) ? trim( (string) $evidence['artist'] ) : '';
-		if ( '' === $artist && $this->starts_with_any( $title, (array) ( $patterns['title_prefix_no_artist'] ?? array() ) ) ) {
+		$prefixes = array_merge(
+			(array) ( $patterns['title_prefix_no_performer'] ?? array() ),
+			(array) ( $patterns['title_prefix_no_artist'] ?? array() )
+		);
+		if ( empty( EventPerformers::fromPayload( $evidence ) ) && $this->starts_with_any( $title, $prefixes ) ) {
 			return true;
 		}
 
@@ -85,7 +90,8 @@ class JunkPayloadFilter {
 	 *         'honor_test_flag'        => bool,       // honor an upstream explicit test flag.
 	 *         'id'                     => string[],   // substring match on source_id.
 	 *         'title'                  => string[],   // substring match on title.
-	 *         'title_prefix_no_artist' => string[],   // title prefix match when artist is empty.
+	 *         'title_prefix_no_performer' => string[], // title prefix match when performers are absent.
+	 *         'title_prefix_no_artist'    => string[], // deprecated alias, merged with canonical prefixes.
 	 *     )
 	 *
 	 * Handlers seed their own defaults by hooking
@@ -105,10 +111,11 @@ class JunkPayloadFilter {
 		return (array) apply_filters(
 			'data_machine_events_junk_payload_patterns',
 			array(
-				'honor_test_flag'        => true,
-				'id'                     => array(),
-				'title'                  => array(),
-				'title_prefix_no_artist' => array(),
+				'honor_test_flag'           => true,
+				'id'                        => array(),
+				'title'                     => array(),
+				'title_prefix_no_performer' => array(),
+				'title_prefix_no_artist'    => array(),
 			),
 			$source_type
 		);

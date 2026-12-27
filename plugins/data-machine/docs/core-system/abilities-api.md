@@ -28,6 +28,7 @@ The current core registry has 189 `datamachine/*` abilities across these domains
 | Agent memory | 5 | `inc/Abilities/AgentMemoryAbilities.php` | read/update/search sections, self-memory writes |
 | Agent tokens | 3 | `inc/Abilities/AgentTokenAbilities.php` | create/list/revoke agent bearer tokens |
 | Auth | 7 | `inc/Abilities/AuthAbilities.php` | provider listing, status, connect/disconnect, token set/refresh/revoke |
+| Chat identity | 5 | `inc/Abilities/ChatIdentityAbilities.php` | link/unlink/list chat identities, resolve a chat person, run an ability as an agent ([Chat bridge abilities](chat-bridge-abilities.md)) |
 | Content/block editing | 5 | `inc/Abilities/Content/` | upsert posts, get/edit/replace blocks, insert content |
 | Daily memory | 5 | `inc/Abilities/DailyMemoryAbilities.php` | read/write/list/search/delete daily memory artifacts |
 | Duplicate checks | 2 | `inc/Abilities/DuplicateCheck/` | duplicate detection, title matching |

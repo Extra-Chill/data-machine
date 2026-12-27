@@ -276,6 +276,17 @@ class RunFlowAbility {
 					'pipeline_id' => $pipeline_id,
 				)
 			);
+		} elseif ( ! $this->db_jobs->narrow_execution_authority( (int) $job_id ) ) {
+			return new \WP_Error(
+				'job_authority_persist_failed',
+				'Job execution authority could not be stored.',
+				array(
+					'status'    => 500,
+					'flow_id'   => $flow_id,
+					'job_id'    => (int) $job_id,
+					'retryable' => true,
+				)
+			);
 		}
 
 		$scheduling_config   = $flow['scheduling_config'] ?? array();

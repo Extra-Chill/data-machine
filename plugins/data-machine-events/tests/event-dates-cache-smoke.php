@@ -24,6 +24,10 @@ namespace DataMachineEvents\Core {
 	class DateTimeParser {
 		public static function isValidYmd( string $date ): bool { return (bool) preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ); }
 	}
+	class EventDateOnly {
+		public const META_KEY = '_datamachine_event_date_only';
+		public static function is_date_only( int $post_id ): bool { unset( $post_id ); return false; }
+	}
 }
 
 namespace DataMachineEvents\Steps\MergedBills {

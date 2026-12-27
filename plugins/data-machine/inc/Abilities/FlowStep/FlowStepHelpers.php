@@ -16,6 +16,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Abilities\HandlerAbilities;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
+use DataMachine\Core\Steps\AI\HandlerCallLimit;
 use DataMachine\Core\Steps\FlowStepConfig;
 
 defined( 'ABSPATH' ) || exit;
@@ -35,10 +36,14 @@ trait FlowStepHelpers {
 	/**
 	 * Permission callback for abilities.
 	 *
+	 * Requires a management capability plus access to every flow, pipeline,
+	 * and agent referenced by the input.
+	 *
+	 * @param mixed $input Optional ability input.
 	 * @return bool True if user has permission.
 	 */
-	public function checkPermission(): bool {
-		return PermissionHelper::can_manage();
+	public function checkPermission( $input = null ): bool {
+		return PermissionHelper::can_manage_workflow_input( $input );
 	}
 
 	/**
@@ -328,9 +333,10 @@ trait FlowStepHelpers {
 	 * @param string $handler_slug Handler slug to set (uses existing if empty).
 	 * @param array  $handler_settings Handler configuration settings.
 	 * @param bool   $validate_only Build and return the effective config without persisting.
+	 * @param bool   $allow_handler_switch Whether this operation selects handlers or only patches config.
 	 * @return bool|array Success status, or the effective update during validation.
 	 */
-	protected function updateHandler( string $flow_step_id, string $handler_slug = '', array $handler_settings = array(), bool $validate_only = false ): bool|array {
+	protected function updateHandler( string $flow_step_id, string $handler_slug = '', array $handler_settings = array(), bool $validate_only = false, bool $allow_handler_switch = false ): bool|array {
 		$parts = apply_filters( 'datamachine_split_flow_step_id', null, $flow_step_id );
 		if ( ! $parts ) {
 			return $this->handlerUpdateError( $validate_only, 'Invalid flow_step_id format for handler update', array( 'flow_step_id' => $flow_step_id ) );
@@ -383,12 +389,15 @@ trait FlowStepHelpers {
 			return $this->handlerUpdateError( $validate_only, 'No handler slug or step_type available for flow step update', array( 'flow_step_id' => $flow_step_id ) );
 		}
 
-		// Get existing config for this handler/settings slug.
+		$current_slugs = FlowStepConfig::getHandlerSlugs( $step );
+		if ( $uses_handler && ! $allow_handler_switch && ! in_array( $effective_slug, $current_slugs, true ) ) {
+			return false;
+		}
+
 		$existing_handler_config = FlowStepConfig::getHandlerConfigForSlug( $step, $effective_slug );
 
 		// If switching handlers, strip legacy config fields that don't belong to the new handler.
-		$current_primary = FlowStepConfig::getPrimaryHandlerSlug( $step ) ?? '';
-		if ( $uses_handler && $current_primary !== $effective_slug ) {
+		if ( $uses_handler && $allow_handler_switch && ( $current_slugs[0] ?? '' ) !== $effective_slug ) {
 			$valid_fields = array_keys( $this->handler_abilities->getConfigFields( $effective_slug ) );
 			if ( ! empty( $valid_fields ) ) {
 				$existing_handler_config = array_intersect_key( $existing_handler_config, array_flip( $valid_fields ) );
@@ -407,10 +416,9 @@ trait FlowStepHelpers {
 			$step['flow_step_settings'] = $stored_config;
 			unset( $step['handler_slug'], $step['handler_slugs'], $step['handler_config'], $step['handler_configs'] );
 		} else {
-			$current_slugs = FlowStepConfig::getHandlerSlugs( $step );
 			if ( ! in_array( $effective_slug, $current_slugs, true ) ) {
 				$current_slugs = array( $effective_slug );
-			} elseif ( $current_slugs[0] !== $effective_slug ) {
+			} elseif ( $allow_handler_switch && $current_slugs[0] !== $effective_slug ) {
 				$current_slugs = array_values( array_diff( $current_slugs, array( $effective_slug ) ) );
 				array_unshift( $current_slugs, $effective_slug );
 			}
@@ -766,5 +774,46 @@ trait FlowStepHelpers {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Persist the opt-in AI step handler call limit (`max_handler_calls`).
+	 *
+	 * A value of 1 removes the field so the step returns to the default
+	 * single-handler-call behavior.
+	 *
+	 * @param string $flow_step_id      Flow step ID.
+	 * @param int    $max_handler_calls Normalized limit.
+	 * @return bool
+	 */
+	protected function updateMaxHandlerCalls( string $flow_step_id, int $max_handler_calls ): bool {
+		$parts = apply_filters( 'datamachine_split_flow_step_id', null, $flow_step_id );
+		if ( ! $parts ) {
+			return false;
+		}
+		$flow_id = $parts['flow_id'];
+
+		$flow = $this->db_flows->get_flow( $flow_id );
+		if ( ! $flow ) {
+			return false;
+		}
+
+		$flow_config = $flow['flow_config'] ?? array();
+		if ( ! isset( $flow_config[ $flow_step_id ] ) ) {
+			return false;
+		}
+
+		if ( $max_handler_calls > HandlerCallLimit::DEFAULT_LIMIT ) {
+			$flow_config[ $flow_step_id ][ HandlerCallLimit::FIELD ] = $max_handler_calls;
+		} else {
+			unset( $flow_config[ $flow_step_id ][ HandlerCallLimit::FIELD ] );
+		}
+
+		return (bool) $this->db_flows->update_flow(
+			$flow_id,
+			array(
+				'flow_config' => $flow_config,
+			)
+		);
 	}
 }

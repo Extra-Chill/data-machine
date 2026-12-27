@@ -28,7 +28,7 @@ class EventArtistBillingTest extends EventUpsertTestCase {
 		wp_insert_term( $name . ' & Friends', 'artist' );
 		$assigner = new EventTaxonomyAssigner();
 		foreach ( array( '& Friends', 'and Friends', '& His Band', '& Her Band', '& the Band', '&amp; Friends', 'AND hIs BaNd', '&amp; HER BAND', 'and the band' ) as $suffix ) {
-			$this->assertSame( array( $name ), $assigner->normalizeArtists( array( $name . ' ' . $suffix ) ), $suffix );
+			$this->assertSame( array( $name ), $assigner->normalizePerformers( array( $name . ' ' . $suffix ) ), $suffix );
 		}
 	}
 
@@ -49,7 +49,7 @@ class EventArtistBillingTest extends EventUpsertTestCase {
 		$name = 'Artist ' . uniqid();
 		wp_insert_term( $name, 'artist' );
 		$values = array( $name . ' & Friends Reunion', $name . ' & Other Band', 42 );
-		$this->assertSame( $values, ( new EventTaxonomyAssigner() )->normalizeArtists( $values ) );
+		$this->assertSame( $values, ( new EventTaxonomyAssigner() )->normalizePerformers( $values ) );
 	}
 
 	public function test_performer_resolves_to_existing_parenthetical_artist(): void {

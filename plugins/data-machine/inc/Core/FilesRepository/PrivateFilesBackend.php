@@ -295,6 +295,7 @@ class PrivateFilesBackend {
 				return false;
 			}
 			self::hand_to_web_user( $path );
+			PrivateRootOwnership::claim( $path, true );
 		}
 
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Same as above.

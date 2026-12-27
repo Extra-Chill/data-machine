@@ -282,7 +282,7 @@ class Songkick extends EventImportHandler {
 				continue;
 			}
 
-			$search_text = $event['title'] . ' ' . implode( ' ', (array) ( $event['lineup'] ?? array() ) );
+			$search_text = $event['title'] . ' ' . implode( ' ', $event['performers'] ?? array() );
 			if ( ! $this->applyKeywordSearch( $search_text, (string) ( $config['search'] ?? '' ) ) ) {
 				continue;
 			}

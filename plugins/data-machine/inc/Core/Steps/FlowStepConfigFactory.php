@@ -118,6 +118,7 @@ class FlowStepConfigFactory {
 			'disabled_tools'                      => true,
 			'completion_assertions'               => true,
 			'tool_runtime_rules'                  => true,
+			'max_handler_calls'                   => true,
 			'tool_recorders'                      => true,
 			QueueAbility::SLOT_PROMPT_QUEUE       => true,
 			QueueAbility::SLOT_CONFIG_PATCH_QUEUE => true,

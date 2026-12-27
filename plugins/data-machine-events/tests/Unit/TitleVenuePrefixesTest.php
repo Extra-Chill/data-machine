@@ -65,15 +65,15 @@ class TitleVenuePrefixesTest extends \WP_UnitTestCase {
 		);
 		$event  = TitleVenuePrefixNormalizer::normalize(
 			array(
-				'title'     => 'Side Room: Band',
-				'performer' => 'Side Room',
-				'artist'    => 'Side Room: Band',
+				'title'      => 'Side Room: Band',
+				'performer'  => 'Side Room',
+				'performers' => array( 'Side Room: Band', 'Side Room', 'Opener' ),
 			),
 			$config
 		);
 		$this->assertSame( 'Band', $event['title'] );
 		$this->assertSame( '', $event['performer'] );
-		$this->assertSame( 'Band', $event['artist'] );
+		$this->assertSame( array( 'Band', 'Opener' ), $event['performers'] );
 		$this->assertSame( 'Fixture Concert Hall', $config['venue_name'] );
 		$this->assertArrayNotHasKey( 'venue', $config );
 	}

@@ -167,8 +167,11 @@ class EmailCommand extends BaseCommand {
 	 * --subject=<subject>
 	 * : Email subject. Supports {month}, {year}, {site_name}, {date} placeholders.
 	 *
-	 * --body=<body>
-	 * : Email body content (HTML or plain text).
+	 * [--body=<body>]
+	 * : Email body content (HTML or plain text). Required unless a registered template id is supplied.
+	 *
+	 * [--template=<id>]
+	 * : Registered template id, or `none` to skip the site default and send the supplied body.
 	 *
 	 * [--cc=<emails>]
 	 * : Comma-separated CC addresses.
@@ -192,7 +195,9 @@ class EmailCommand extends BaseCommand {
 	 * ---
 	 *
 	 * [--attachments=<paths>]
-	 * : Comma-separated file paths to attach.
+	 * : Comma-separated file paths to attach. Files named here may come from
+	 * any directory for this immediate send; queued and staged sends only read
+	 * the uploads and Data Machine files directories.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -206,7 +211,8 @@ class EmailCommand extends BaseCommand {
 			'auth_ref'     => $this->mailboxRef( $assoc_args, false ),
 			'to'           => $assoc_args['to'],
 			'subject'      => $assoc_args['subject'],
-			'body'         => $assoc_args['body'],
+			'body'         => $assoc_args['body'] ?? '',
+			'template'     => $assoc_args['template'] ?? '',
 			'cc'           => $assoc_args['cc'] ?? '',
 			'bcc'          => $assoc_args['bcc'] ?? '',
 			'from_name'    => $assoc_args['from-name'] ?? '',
@@ -224,7 +230,24 @@ class EmailCommand extends BaseCommand {
 			$input['attachments'] = array_map( 'trim', explode( ',', $assoc_args['attachments'] ) );
 		}
 
-		$result = $this->runAbility( 'send-email', $input );
+		// The operator named these files on the command line: allow their
+		// directories for this call only.
+		$operator_dirs = array();
+		foreach ( $input['attachments'] as $attachment ) {
+			$real = realpath( $attachment );
+			if ( false !== $real && is_file( $real ) ) {
+				$operator_dirs[] = dirname( $real );
+			}
+		}
+		$allow_operator_dirs = static function ( $directories ) use ( $operator_dirs ) {
+			return array_merge( (array) $directories, $operator_dirs );
+		};
+		add_filter( 'datamachine_email_attachment_allowed_directories', $allow_operator_dirs );
+		try {
+			$result = $this->runAbility( 'send-email', $input );
+		} finally {
+			remove_filter( 'datamachine_email_attachment_allowed_directories', $allow_operator_dirs );
+		}
 
 		if ( is_wp_error( $result ) ) {
 			WP_CLI::error( $result->get_error_message() );
@@ -257,10 +280,10 @@ class EmailCommand extends BaseCommand {
 	 * : Email subject. Supports {month}, {year}, {site_name}, {date} placeholders.
 	 *
 	 * [--body=<body>]
-	 * : Email body content (HTML or plain text). Optional when --template is supplied.
+	 * : Email body content (HTML or plain text). Required unless a registered template id is supplied.
 	 *
 	 * [--template=<id>]
-	 * : Template id resolved via the datamachine_email_templates filter at worker run time.
+	 * : Registered template id resolved at worker run time, or `none` to skip the site default.
 	 *
 	 * [--template-context=<json>]
 	 * : JSON-encoded context object passed to the template callable.

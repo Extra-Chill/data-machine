@@ -30,7 +30,7 @@ class DiceFm extends EventImportHandler {
 	use HandlerRegistrationTrait;
 
 	/** Events requested per Dice partner API page. */
-	const PAGE_SIZE = 100;
+	const PAGE_SIZE = DicePartnerApi::PAGE_SIZE;
 
 	/**
 	 * Hard ceiling on pages fetched in one run.
@@ -234,10 +234,6 @@ class DiceFm extends EventImportHandler {
 	/**
 	 * Fetch every upcoming event for a city from the Dice.fm partner API.
 	 *
-	 * Follows `links.next` by incrementing `page[number]` until the API stops
-	 * returning a next link, the page cap is reached, or (when a horizon is
-	 * configured) the date-sorted results move past the horizon.
-	 *
 	 * @param string           $api_key      Partner API key.
 	 * @param string           $city         City filter.
 	 * @param string           $partner_id   Optional partner ID.
@@ -246,142 +242,20 @@ class DiceFm extends EventImportHandler {
 	 * @return array Raw Dice event arrays.
 	 */
 	private function fetch_dice_fm_events( $api_key, $city, $partner_id, ExecutionContext $context, int $horizon_days = 0 ): array {
-		$base_url = 'https://partners-endpoint.dice.fm/api/v2/events';
-
-		$headers = array(
-			'Accept'    => 'application/json',
-			'x-api-key' => $api_key,
+		$api = new DicePartnerApi(
+			(string) $api_key,
+			trim( (string) $partner_id ),
+			array( $context, 'log' ),
+			'DiceFm',
+			ucfirst( $this->handler_type )
 		);
 
-		if ( ! empty( $partner_id ) ) {
-			$headers['X-Partner-Id'] = trim( $partner_id );
-		}
-
-		$horizon_ts = $horizon_days > 0 ? time() + ( $horizon_days * DAY_IN_SECONDS ) : 0;
-		$events     = array();
-		$page       = 1;
-		$fetched    = 0;
-		$has_next   = false;
-
-		do {
-			$params = array(
-				'page[size]'       => self::PAGE_SIZE,
-				'page[number]'     => $page,
-				'types'            => 'linkout,event',
-				'filter[cities][]' => $city,
-			);
-
-			$data = $this->request_dice_page( add_query_arg( $params, $base_url ), $headers, $context, $page );
-			if ( null === $data ) {
-				// Keep whatever earlier pages returned; later runs pick up the rest.
-				break;
-			}
-
-			++$fetched;
-			$page_events = $data['data'];
-			$has_next    = ! empty( $data['links']['next'] ) && ! empty( $page_events );
-
-			$past_horizon = false;
-			foreach ( $page_events as $event ) {
-				if ( $horizon_ts > 0 && ! empty( $event['date'] ) ) {
-					$event_ts = strtotime( (string) $event['date'] );
-					if ( false !== $event_ts && $event_ts > $horizon_ts ) {
-						$past_horizon = true;
-						continue;
-					}
-				}
-				$events[] = $event;
-			}
-
-			if ( $past_horizon && $has_next ) {
-				// Dice sorts by date, so every later page is past the horizon too.
-				$context->log(
-					'info',
-					'DiceFm: Pagination stopped at configured horizon',
-					array(
-						'city'         => $city,
-						'pages'        => $page,
-						'horizon_days' => $horizon_days,
-					)
-				);
-				break;
-			}
-
-			if ( $has_next && $page >= self::MAX_PAGES ) {
-				$context->log(
-					'warning',
-					'DiceFm: Query exceeds pagination cap; events will be truncated',
-					array(
-						'city'          => $city,
-						'pages_fetched' => $page,
-						'max_pages'     => self::MAX_PAGES,
-						'events'        => count( $events ),
-					)
-				);
-				break;
-			}
-
-			++$page;
-		} while ( $has_next );
-
-		$context->log(
-			'info',
-			'DiceFm: Pagination complete',
-			array(
-				'city'   => $city,
-				'pages'  => $fetched,
-				'events' => count( $events ),
-			)
-		);
-
-		return $events;
-	}
-
-	/**
-	 * Request and decode one Dice partner API page.
-	 *
-	 * @return array|null Decoded body with a `data` list, or null on failure.
-	 */
-	private function request_dice_page( string $url, array $headers, ExecutionContext $context, int $page ): ?array {
-		$result = $this->httpGet(
-			$url,
-			array(
-				'headers' => $headers,
-				'timeout' => 30,
-			)
-		);
-
-		if ( ! $result['success'] ) {
-			$context->log(
-				'error',
-				'DiceFm: API request failed',
-				array(
-					'error' => $result['error'] ?? 'Unknown error',
-					'page'  => $page,
-				)
-			);
-			return null;
-		}
-
-		$response_code = $result['status_code'];
-		if ( 200 !== $response_code ) {
-			$context->log( 'error', 'DiceFm: API returned status ' . $response_code, array( 'page' => $page ) );
-			return null;
-		}
-
-		$data = json_decode( $result['data'], true );
-
-		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			$context->log( 'error', 'DiceFm: Invalid JSON response from API', array( 'page' => $page ) );
-			return null;
-		}
-
-		if ( ! isset( $data['data'] ) || ! is_array( $data['data'] ) ) {
-			$context->log( 'error', 'DiceFm: No events data in response', array( 'page' => $page ) );
-			return null;
-		}
-
-		return $data;
+		return $api->fetchEvents(
+			array( 'cities' => array( (string) $city ) ),
+			self::MAX_PAGES,
+			$horizon_days,
+			array( 'city' => $city )
+		)['events'];
 	}
 
 	/**
@@ -391,124 +265,6 @@ class DiceFm extends EventImportHandler {
 	 * @return array Standardized event data
 	 */
 	private function convert_dice_fm_event( $event ) {
-		$venue_data = $this->extract_venue_data( $event );
-		$timezone   = $event['timezone'] ?? '';
-		$price      = $this->extractPrice( $event );
-
-		$start_parsed = $this->parseDateTimeUtc( $event['date'] ?? '', $timezone );
-		$end_parsed   = $this->parseDateTimeUtc( $event['date_end'] ?? '', $timezone );
-
-		return array(
-			'source_item_id'   => trim( (string) ( $event['id'] ?? $event['_id'] ?? '' ) ),
-			'title'            => sanitize_text_field( $event['name'] ?? '' ),
-			'startDate'        => $start_parsed['date'],
-			'endDate'          => $end_parsed['date'],
-			'startTime'        => $start_parsed['time'],
-			'endTime'          => $end_parsed['time'],
-			'venue'            => sanitize_text_field( $venue_data['venue_name'] ),
-			'artist'           => '',
-			'price'            => $price,
-			'ticketUrl'        => esc_url_raw( $event['url'] ?? '' ),
-			'source_url'       => esc_url_raw( $event['url'] ?? '' ),
-			'description'      => wp_kses_post( $event['description'] ?? '' ),
-			'venueAddress'     => sanitize_text_field( $venue_data['venue_address'] ),
-			'venueCity'        => sanitize_text_field( $venue_data['venue_city'] ),
-			'venueState'       => sanitize_text_field( $venue_data['venue_state'] ),
-			'venueZip'         => sanitize_text_field( $venue_data['venue_zip'] ),
-			'venueCountry'     => sanitize_text_field( $venue_data['venue_country'] ),
-			'venueCoordinates' => sanitize_text_field( $venue_data['venue_coordinates'] ),
-			'venueTimezone'    => sanitize_text_field( $timezone ),
-		);
-	}
-
-	/**
-	 * Extract and format Dice.fm event pricing.
-	 *
-	 * Supports both top-level cent amount (`price`) and per-ticket pricing
-	 * (`ticket_types[].price`).
-	 *
-	 * @param array $event Raw Dice.fm event data.
-	 * @return string Formatted price string for event-details block.
-	 */
-	private function extractPrice( array $event ): string {
-		$currency = strtoupper( trim( (string) ( $event['currency'] ?? 'USD' ) ) );
-
-		if ( isset( $event['price'] ) && is_numeric( $event['price'] ) ) {
-			$top_level_price = (float) $event['price'] / 100;
-			return $this->formatStructuredPrice( $top_level_price, $top_level_price, $currency );
-		}
-
-		$ticket_types = $event['ticket_types'] ?? array();
-		if ( ! is_array( $ticket_types ) || empty( $ticket_types ) ) {
-			return '';
-		}
-
-		$face_values  = array();
-		$total_values = array();
-
-		foreach ( $ticket_types as $ticket_type ) {
-			if ( ! is_array( $ticket_type ) || empty( $ticket_type['price'] ) || ! is_array( $ticket_type['price'] ) ) {
-				continue;
-			}
-
-			$price_data = $ticket_type['price'];
-
-			if ( isset( $price_data['face_value'] ) && is_numeric( $price_data['face_value'] ) ) {
-				$face_values[] = (float) $price_data['face_value'] / 100;
-			}
-
-			if ( isset( $price_data['total'] ) && is_numeric( $price_data['total'] ) ) {
-				$total_values[] = (float) $price_data['total'] / 100;
-			}
-		}
-
-		if ( ! empty( $face_values ) ) {
-			return $this->formatStructuredPrice( min( $face_values ), max( $face_values ), $currency );
-		}
-
-		if ( ! empty( $total_values ) ) {
-			return $this->formatStructuredPrice( min( $total_values ), max( $total_values ), $currency );
-		}
-
-		return '';
-	}
-
-	/**
-	 * Extract venue data from Dice.fm event
-	 *
-	 * @param array $event Raw event data
-	 * @return array Venue data with all location fields
-	 */
-	private function extract_venue_data( $event ) {
-		$venue_data = array(
-			'venue_name'        => '',
-			'venue_address'     => '',
-			'venue_city'        => '',
-			'venue_state'       => '',
-			'venue_zip'         => '',
-			'venue_country'     => '',
-			'venue_coordinates' => '',
-		);
-
-		if ( ! empty( $event['venue'] ) ) {
-			$venue_data['venue_name'] = $event['venue'];
-		} elseif ( ! empty( $event['venues'] ) && is_array( $event['venues'] ) && ! empty( $event['venues'][0]['name'] ) ) {
-			$venue_data['venue_name'] = $event['venues'][0]['name'];
-		}
-
-		$location = $event['location'] ?? array();
-		if ( ! empty( $location ) ) {
-			$venue_data['venue_address'] = $location['street'] ?? '';
-			$venue_data['venue_city']    = $location['city'] ?? '';
-			$venue_data['venue_state']   = $location['state'] ?? '';
-			$venue_data['venue_zip']     = $location['zip'] ?? '';
-			$venue_data['venue_country'] = $location['country'] ?? '';
-
-			if ( ! empty( $location['lat'] ) && ! empty( $location['lng'] ) ) {
-				$venue_data['venue_coordinates'] = $location['lat'] . ',' . $location['lng'];
-			}
-		}
-
-		return $venue_data;
+		return DicePartnerApi::convertEvent( $event );
 	}
 }

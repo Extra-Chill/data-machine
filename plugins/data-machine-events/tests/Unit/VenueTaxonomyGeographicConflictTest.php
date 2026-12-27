@@ -1278,4 +1278,145 @@ class VenueTaxonomyGeographicConflictTest extends WP_UnitTestCase {
 			Venue_Taxonomy::street_identity_key( '8504 South Congress Avenue' )
 		);
 	}
+
+	// ---------------------------------------------------------------------
+	// #4421: city with embedded state, coordinate and address identity
+	// ---------------------------------------------------------------------
+
+	/**
+	 * Existing PAUHAUS fixture mirroring production term 140499.
+	 *
+	 * @return array{0: string, 1: int}
+	 */
+	private function create_pauhaus(): array {
+		$name    = 'PAUHAUS ' . uniqid();
+		$term_id = $this->create_venue_with_meta(
+			$name,
+			array(
+				'address'     => '5239 Melrose Avenue',
+				'city'        => 'Los Angeles',
+				'state'       => 'California',
+				'zip'         => '90038',
+				'coordinates' => '34.0835860,-118.3148541',
+			)
+		);
+
+		return array( $name, $term_id );
+	}
+
+	public function test_city_with_state_suffix_is_not_a_geographic_conflict(): void {
+		list( , $term_id ) = $this->create_pauhaus();
+		$conflict          = new \ReflectionMethod( Venue_Taxonomy::class, 'has_geographic_conflict' );
+
+		$this->assertFalse( $conflict->invoke( null, $term_id, array( 'city' => 'Los Angeles, CA' ) ) );
+		$this->assertFalse( $conflict->invoke( null, $term_id, array( 'city' => 'Los Angeles, CA', 'state' => 'CA' ) ) );
+		$this->assertFalse( $conflict->invoke( null, $term_id, array( 'city' => 'Los Angeles, California' ) ) );
+		$this->assertTrue( $conflict->invoke( null, $term_id, array( 'city' => 'Los Angeles, NV' ) ), 'A different embedded state is still a conflict.' );
+		$this->assertTrue( $conflict->invoke( null, $term_id, array( 'city' => 'San Diego, CA' ) ), 'A different city is still a conflict.' );
+	}
+
+	public function test_pauhaus_submission_with_state_suffix_resolves_to_existing_term(): void {
+		list( $name, $term_id ) = $this->create_pauhaus();
+		$submitted_name         = ucfirst( strtolower( $name ) );
+
+		$before = (int) wp_count_terms( array( 'taxonomy' => 'venue', 'hide_empty' => false ) );
+		$result = Venue_Taxonomy::find_or_create_venue( $submitted_name, array( 'city' => 'Los Angeles, CA' ) );
+
+		$this->assertFalse( $result['was_created'] );
+		$this->assertSame( $term_id, (int) $result['term_id'] );
+		$this->assertSame( $before, (int) wp_count_terms( array( 'taxonomy' => 'venue', 'hide_empty' => false ) ) );
+		$this->assertSame( 'Los Angeles', get_term_meta( $term_id, '_venue_city', true ) );
+	}
+
+	public function test_pauhaus_full_submission_resolves_to_existing_term(): void {
+		list( $name, $term_id ) = $this->create_pauhaus();
+
+		$result = Venue_Taxonomy::find_or_create_venue(
+			strtolower( $name ),
+			array(
+				'address'     => '5239 Melrose Ave',
+				'city'        => 'Los Angeles, CA',
+				'state'       => 'CA',
+				'zip'         => '90038',
+				'coordinates' => '34.0835860,-118.3148541',
+			)
+		);
+
+		$this->assertFalse( $result['was_created'] );
+		$this->assertSame( $term_id, (int) $result['term_id'] );
+	}
+
+	public function test_identical_coordinates_override_differing_city_label(): void {
+		list( $name, $term_id ) = $this->create_pauhaus();
+
+		$identity = Venue_Taxonomy::resolve_venue_identity(
+			$name,
+			array(
+				'city'        => 'Hollywood',
+				'coordinates' => '34.0835860,-118.3148541',
+			)
+		);
+		$this->assertSame( 'matched', $identity['match_status'] );
+		$this->assertSame( $term_id, $identity['term_id'] );
+
+		$distant = Venue_Taxonomy::resolve_venue_identity(
+			$name,
+			array(
+				'city'        => 'Hollywood',
+				'coordinates' => '34.1000,-118.3400',
+			)
+		);
+		$this->assertSame( 'conflict', $distant['match_status'], 'Distant coordinates keep the city conflict.' );
+
+		$other_state = Venue_Taxonomy::resolve_venue_identity(
+			$name,
+			array(
+				'city'        => 'Hollywood',
+				'state'       => 'FL',
+				'coordinates' => '34.0835860,-118.3148541',
+			)
+		);
+		$this->assertSame( 'conflict', $other_state['match_status'], 'A contradicting state still wins over coordinates.' );
+	}
+
+	public function test_same_street_with_suffix_variant_and_zip_overrides_city_label(): void {
+		list( $name, $term_id ) = $this->create_pauhaus();
+
+		$this->assertSame(
+			Venue_Taxonomy::street_identity_key( '5239 Melrose Avenue' ),
+			Venue_Taxonomy::street_identity_key( '5239 Melrose Ave' )
+		);
+
+		$identity = Venue_Taxonomy::resolve_venue_identity(
+			$name,
+			array(
+				'address' => '5239 Melrose Ave',
+				'city'    => 'Hollywood',
+				'zip'     => '90038',
+			)
+		);
+		$this->assertSame( 'matched', $identity['match_status'] );
+		$this->assertSame( $term_id, $identity['term_id'] );
+	}
+
+	public function test_new_venue_stores_split_city_and_state(): void {
+		$result = Venue_Taxonomy::find_or_create_venue( 'Split City Venue ' . uniqid(), array( 'city' => 'Los Angeles, CA' ) );
+
+		$this->assertTrue( $result['was_created'] );
+		$this->assertSame( 'Los Angeles', get_term_meta( (int) $result['term_id'], '_venue_city', true ) );
+		$this->assertSame( 'CA', get_term_meta( (int) $result['term_id'], '_venue_state', true ) );
+
+		Venue_Taxonomy::update_venue_meta( (int) $result['term_id'], array( 'city' => 'Pasadena, California', 'state' => 'California' ) );
+		$this->assertSame( 'Pasadena', get_term_meta( (int) $result['term_id'], '_venue_city', true ) );
+	}
+
+	public function test_split_city_state_only_splits_us_state_suffixes(): void {
+		$this->assertSame( array( 'city' => 'Los Angeles', 'state' => 'CA' ), Venue_Taxonomy::split_city_state( 'Los Angeles, CA' ) );
+		$this->assertSame( array( 'city' => 'Los Angeles', 'state' => 'California' ), Venue_Taxonomy::split_city_state( 'Los Angeles, CA', 'California' ) );
+		$this->assertSame( array( 'city' => 'Los Angeles', 'state' => 'California' ), Venue_Taxonomy::split_city_state( 'Los Angeles, California' ) );
+		$this->assertSame( array( 'city' => 'Los Angeles, CA', 'state' => 'NV' ), Venue_Taxonomy::split_city_state( 'Los Angeles, CA', 'NV' ) );
+		$this->assertSame( array( 'city' => 'London, ON', 'state' => '' ), Venue_Taxonomy::split_city_state( 'London, ON' ) );
+		$this->assertSame( array( 'city' => 'Paris, IN', 'state' => '' ), Venue_Taxonomy::split_city_state( 'Paris, IN', '', 'FR' ) );
+		$this->assertSame( array( 'city' => 'Los Angeles', 'state' => '' ), Venue_Taxonomy::split_city_state( 'Los Angeles' ) );
+	}
 }

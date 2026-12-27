@@ -69,7 +69,7 @@ class PrivateFilesMigration extends Migration {
 	public const TIME_BUDGET = 20.0;
 
 	/** Protection files dropped (not moved) when draining an old private root. */
-	private const PROTECTION_FILES = array( 'index.php', '.htaccess' );
+	private const PROTECTION_FILES = array( 'index.php', '.htaccess', PrivateRootOwnership::MARKER_FILE );
 
 	/** Suffix of the temporary copy written before an atomic rename into place. */
 	private const TEMP_SUFFIX = '.dm-migrating';

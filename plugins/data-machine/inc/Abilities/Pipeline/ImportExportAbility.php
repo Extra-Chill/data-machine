@@ -10,6 +10,8 @@
 
 namespace DataMachine\Abilities\Pipeline;
 
+use DataMachine\Abilities\PermissionHelper;
+
 use DataMachine\Engine\Actions\ImportExport;
 
 defined( 'ABSPATH' ) || exit;
@@ -155,7 +157,10 @@ class ImportExportAbility {
 
 		if ( empty( $pipeline_ids ) ) {
 			$all_pipelines = $this->db_pipelines->get_all_pipelines();
-			$pipeline_ids  = array_column( $all_pipelines, 'pipeline_id' );
+			if ( ! PermissionHelper::has_privileged_resource_access( 'manage_flows' ) ) {
+				$all_pipelines = array_filter( $all_pipelines, static fn( $pipeline ) => is_array( $pipeline ) && PermissionHelper::can_access_owned_row( $pipeline ) );
+			}
+			$pipeline_ids = array_column( $all_pipelines, 'pipeline_id' );
 		}
 
 		if ( empty( $pipeline_ids ) ) {

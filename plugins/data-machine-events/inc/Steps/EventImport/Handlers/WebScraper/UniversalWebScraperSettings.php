@@ -29,14 +29,14 @@ class UniversalWebScraperSettings {
 	 */
 	public static function get_fields( array $current_config = array() ): array {
 		$handler_fields = array(
-			'source_url'       => array(
+			'source_url'           => array(
 				'type'        => 'url',
 				'label'       => __( 'Scraper Source URL', 'data-machine-events' ),
 				'description' => __( 'The specific webpage the AI should analyze to extract events.', 'data-machine-events' ),
 				'placeholder' => 'https://venue.com/events',
 				'required'    => true,
 			),
-			'search'           => array(
+			'search'               => array(
 				'type'        => 'text',
 				'label'       => __( 'Include Keywords', 'data-machine-events' ),
 				'description' => __( 'Only import events containing any of these keywords (comma-separated). Leave empty to import all.', 'data-machine-events' ),
@@ -49,7 +49,7 @@ class UniversalWebScraperSettings {
 				'description' => __( 'One marker per line. Use Prefix => venue term ID or name to switch venues, or omit the mapping to strip only. Use Marker => room:Room Name to keep the venue and set a room. Room markers also match after a trailing dash.', 'data-machine-events' ),
 				'required'    => false,
 			),
-			'exclude_keywords' => array(
+			'exclude_keywords'     => array(
 				'type'        => 'text',
 				'label'       => __( 'Exclude Keywords', 'data-machine-events' ),
 				'description' => __( 'Skip events containing any of these keywords (comma-separated).', 'data-machine-events' ),
@@ -72,9 +72,9 @@ class UniversalWebScraperSettings {
 	public static function sanitize( array $raw_settings ): array {
 		$handler_settings = array(
 			'title_venue_prefixes' => sanitize_textarea_field( $raw_settings['title_venue_prefixes'] ?? '' ),
-			'source_url'       => esc_url_raw( $raw_settings['source_url'] ?? '' ),
-			'search'           => sanitize_text_field( $raw_settings['search'] ?? '' ),
-			'exclude_keywords' => sanitize_text_field( $raw_settings['exclude_keywords'] ?? '' ),
+			'source_url'           => esc_url_raw( $raw_settings['source_url'] ?? '' ),
+			'search'               => sanitize_text_field( $raw_settings['search'] ?? '' ),
+			'exclude_keywords'     => sanitize_text_field( $raw_settings['exclude_keywords'] ?? '' ),
 		);
 
 		$venue_settings = self::sanitize_venue_fields( $raw_settings );
@@ -102,9 +102,9 @@ class UniversalWebScraperSettings {
 	public static function get_defaults(): array {
 		$handler_defaults = array(
 			'title_venue_prefixes' => '',
-			'source_url'       => '',
-			'search'           => '',
-			'exclude_keywords' => '',
+			'source_url'           => '',
+			'search'               => '',
+			'exclude_keywords'     => '',
 		);
 
 		$venue_defaults = self::get_venue_field_defaults();

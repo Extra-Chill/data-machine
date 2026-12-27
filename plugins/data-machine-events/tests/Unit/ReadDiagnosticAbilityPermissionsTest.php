@@ -30,6 +30,7 @@ class ReadDiagnosticAbilityPermissionsTest extends WP_UnitTestCase {
 			'test-ticketmaster'  => array( 'data-machine-events/test-ticketmaster', array( 'classification_type' => 'music' ) ),
 			'test-dice-fm'       => array( 'data-machine-events/test-dice-fm', array( 'city' => 'Test City' ) ),
 			'venue-stats'        => array( 'data-machine-events/venue-stats', array() ),
+			'get-venue-events'   => array( 'data-machine-events/get-venue-events', array( 'venue' => 'test-venue' ) ),
 		);
 	}
 

@@ -11,6 +11,7 @@
 namespace DataMachineEvents\Tests\Unit;
 
 require_once __DIR__ . '/EventUpsertTestCase.php';
+require_once dirname( __DIR__ ) . '/Support/RevisionStorage.php';
 
 use DataMachine\Core\EngineData;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
@@ -22,6 +23,8 @@ use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 
 class EventUpsertTest extends EventUpsertTestCase {
+
+	use \DataMachineEvents\Tests\Support\RevisionStorage;
 
 	public function test_room_persists_on_reimport_without_a_content_change(): void {
 		$event   = array(
@@ -796,6 +799,7 @@ class EventUpsertTest extends EventUpsertTestCase {
 	}
 
 	public function test_workflow_source_id_replays_update_one_canonical_event(): void {
+		$this->useRevisionStorage();
 		$source_id = 'ticketmaster-' . uniqid();
 		$first     = $this->invoke_upsert(
 			array(
@@ -807,7 +811,11 @@ class EventUpsertTest extends EventUpsertTestCase {
 				'item_identifier' => $source_id,
 			)
 		);
-		$second    = $this->invoke_upsert(
+		$this->assertTrue( $first['success'] ?? false, wp_json_encode( $first ) );
+		$post_id = (int) $first['data']['post_id'];
+		$this->assertIsInt( _wp_put_post_revision( $post_id ) );
+		$revision_ids = array_keys( wp_get_post_revisions( $post_id ) );
+		$second       = $this->invoke_upsert(
 			array(
 				'title'           => 'Stable Source Revised ' . uniqid(),
 				'venue'           => 'Stable Source Revised Venue ' . uniqid(),
@@ -818,10 +826,21 @@ class EventUpsertTest extends EventUpsertTestCase {
 			)
 		);
 
-		$this->assertTrue( $first['success'] ?? false, wp_json_encode( $first ) );
 		$this->assertTrue( $second['success'] ?? false, wp_json_encode( $second ) );
 		$this->assertSame( $first['data']['post_id'], $second['data']['post_id'] );
 		$this->assertSame( 'updated', $second['data']['action'] );
+		$this->assertSame( $revision_ids, array_keys( wp_get_post_revisions( $post_id ) ) );
+
+		// The scoped filter must be gone when the event is next edited normally.
+		$edited = wp_update_post(
+			array(
+				'ID'         => $post_id,
+				'post_title' => 'Editor correction',
+			),
+			true
+		);
+		$this->assertSame( $post_id, $edited );
+		$this->assertNotEmpty( array_diff( array_keys( wp_get_post_revisions( $post_id ) ), $revision_ids ) );
 		$this->assertSame(
 			hash( 'sha256', 'ticketmaster' . "\0" . $source_id ),
 			get_post_meta( $first['data']['post_id'], EventUpsert::SOURCE_IDENTITY_META_KEY, true )

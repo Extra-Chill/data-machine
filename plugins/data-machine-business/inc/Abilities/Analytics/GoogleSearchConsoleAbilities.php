@@ -120,7 +120,7 @@ class GoogleSearchConsoleAbilities {
 							),
 							'limit'             => array(
 								'type'        => 'integer',
-								'description' => 'Row limit (default: 25, max: 25000).',
+								'description' => 'Row limit (default: 25, or the number of days up to 1000 for date_stats; max: 25000).',
 							),
 							'url_filter'        => array(
 								'type'        => 'string',
@@ -160,6 +160,7 @@ class GoogleSearchConsoleAbilities {
 							'results_count' => array( 'type' => 'integer' ),
 							'results'       => array( 'type' => 'array' ),
 							'metadata'      => array( 'type' => 'object' ),
+							'pagination'    => array( 'type' => 'object' ),
 							'error'         => array( 'type' => 'string' ),
 						),
 					),
@@ -229,14 +230,24 @@ class GoogleSearchConsoleAbilities {
 
 		$start_date = ! empty( $input['start_date'] ) ? sanitize_text_field( $input['start_date'] ) : gmdate( 'Y-m-d', strtotime( '-28 days' ) );
 		$end_date   = ! empty( $input['end_date'] ) ? sanitize_text_field( $input['end_date'] ) : gmdate( 'Y-m-d', strtotime( '-3 days' ) );
-		$limit      = ! empty( $input['limit'] ) ? min( (int) $input['limit'], self::MAX_LIMIT ) : self::DEFAULT_LIMIT;
+
 		$dimensions = self::ACTION_DIMENSIONS[ $action ];
+		$is_daily   = array( 'date' ) === $dimensions;
+		$days       = $is_daily ? DailyReportWindow::countDays( $start_date, $end_date ) : null;
+		$cap        = DailyReportWindow::DEFAULT_MAX_ROWS;
+		$default    = $is_daily ? min( $days ?? $cap, $cap ) : self::DEFAULT_LIMIT;
+		$limit      = ! empty( $input['limit'] ) ? max( 1, min( (int) $input['limit'], self::MAX_LIMIT ) ) : $default;
+
+		// GSC doesn't provide a total row count and omits dates without data.
+		// Fetch one extra row when possible to detect truncation without counting missing dates.
+		$can_truncate = $is_daily && ( null === $days || $limit < $days );
+		$fetch_limit  = $can_truncate ? min( $limit + 1, self::MAX_LIMIT ) : $limit;
 
 		if ( empty( $site_url ) ) {
 			return new \WP_Error( 'gsc_site_url_required', 'No site URL configured or provided.', array( 'status' => 400 ) );
 		}
 
-		$request_body = self::buildSearchAnalyticsRequest( $input, $start_date, $end_date, $dimensions, $limit );
+		$request_body = self::buildSearchAnalyticsRequest( $input, $start_date, $end_date, $dimensions, $fetch_limit );
 
 		if ( is_wp_error( $request_body ) ) {
 			return new \WP_Error( $request_body->get_error_code(), $request_body->get_error_message(), array( 'status' => 400 ) );
@@ -280,8 +291,17 @@ class GoogleSearchConsoleAbilities {
 		}
 
 		$rows = $data['rows'] ?? array();
+		if ( $is_daily ) {
+			usort( $rows, static fn( array $left, array $right ) => strcmp( $left['keys'][0], $right['keys'][0] ) );
+		}
 
-		return array(
+		// At the API maximum, a full response may be truncated; no lookahead fits.
+		$truncated = $can_truncate && count( $rows ) >= $fetch_limit;
+		if ( $can_truncate ) {
+			$rows = array_slice( $rows, 0, $limit );
+		}
+
+		$response = array(
 			'success'       => true,
 			'action'        => $action,
 			'results_count' => count( $rows ),
@@ -292,6 +312,16 @@ class GoogleSearchConsoleAbilities {
 				'filters'     => $request_body['dimensionFilterGroups'][0]['filters'] ?? array(),
 			),
 		);
+
+		if ( $is_daily ) {
+			$response['pagination'] = array(
+				'limit'         => $limit,
+				'returned_rows' => count( $rows ),
+				'truncated'     => $truncated,
+			);
+		}
+
+		return $response;
 	}
 
 	/**

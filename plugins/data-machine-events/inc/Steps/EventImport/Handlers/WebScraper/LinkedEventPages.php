@@ -11,6 +11,8 @@ use DataMachineEvents\Core\Fetch\ProbeLimits;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Enrichers\DetailPageFetcher;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\JsonLdExtractor;
 
+use function DataMachineEvents\Core\is_bot_blocked_host;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -52,7 +54,7 @@ class LinkedEventPages {
 			if ( count( $this->visited ) >= $this->max_fetches || ProbeLimits::deadlinePassed() ) {
 				break;
 			}
-			if ( isset( $this->visited[ $url ] ) ) {
+			if ( isset( $this->visited[ $url ] ) || is_bot_blocked_host( $url ) ) {
 				continue;
 			}
 			$this->visited[ $url ] = true;

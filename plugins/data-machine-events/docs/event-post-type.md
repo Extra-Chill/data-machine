@@ -19,6 +19,20 @@ The `Event_Post_Type` class handles the complete registration and management of 
 - REST API enabled with custom controller
 - Publicly queryable with custom rewrite slug `/events`
 
+### Revisions and one-time cleanup
+
+Normal editor saves still keep up to two event revisions. Imports and automated event maintenance skip revision creation without deleting existing history.
+
+After deploying the revision suppression, back up the database and preview the one-time cleanup on the events site:
+
+```sh
+wp data-machine-events cleanup-event-revisions --dry-run
+```
+
+The preview prints the batch arguments, including a `--through-id` cutoff. This migration removes **all** event revisions in that ID range, including older editor revisions and autosaves; WordPress does not reliably record whether a legacy revision came from an import. Revisions created after the cutoff, revisions of other post types, and the events themselves are preserved.
+
+To apply, pass `--apply` with the original batch arguments printed by the preview. Run one batch at a time, using each printed `--after-id` for the next call and keeping the **same** `--through-id` until the snapshot ends. If interrupted, repeat the last batch with its original arguments. The default is 1,000 revisions per call, with a maximum of 2,000. On multisite, use `--url` to select the events site. The cleanup does not run automatically on activation or during web requests.
+
 ### Admin Interface Enhancements
 
 - **Custom Date Column**: Displays event date and time in admin post list

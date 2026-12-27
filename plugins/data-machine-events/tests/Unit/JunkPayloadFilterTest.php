@@ -127,7 +127,7 @@ class JunkPayloadFilterTest extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_upcoming_event_prefix_drops_when_no_artist() {
+	public function test_upcoming_event_prefix_drops_when_no_performers() {
 		$this->assertTrue(
 			$this->filter->is_junk(
 				array(
@@ -140,13 +140,13 @@ class JunkPayloadFilterTest extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_upcoming_event_prefix_keeps_when_artist_present() {
+	public function test_upcoming_event_prefix_keeps_when_performer_present() {
 		$this->assertFalse(
 			$this->filter->is_junk(
 				array(
 					'source_id' => 'Z5x98mWhatever',
-					'title'     => 'Upcoming Event Featuring Phish',
-					'artist'    => 'Phish',
+					'title'      => 'Upcoming Event Featuring Phish',
+					'performers' => array( 'Phish' ),
 				),
 				'ticketmaster'
 			)
@@ -164,6 +164,23 @@ class JunkPayloadFilterTest extends WP_UnitTestCase {
 				'ticketmaster'
 			)
 		);
+	}
+
+	public function test_legacy_prefix_pattern_still_applies(): void {
+		$hook     = 'data_machine_events_junk_payload_patterns';
+		$callback = static function ( array $patterns ): array {
+			$patterns['title_prefix_no_artist'] = array( 'Legacy placeholder' );
+			return $patterns;
+		};
+		add_filter( $hook, $callback );
+		try {
+			$event = array( 'title' => 'Legacy placeholder at the theater' );
+			$this->assertTrue( $this->filter->is_junk( $event, 'ticketmaster' ) );
+			$event['performers'] = array( 'Named Performer' );
+			$this->assertFalse( $this->filter->is_junk( $event, 'ticketmaster' ) );
+		} finally {
+			remove_filter( $hook, $callback );
+		}
 	}
 
 	public function test_patterns_are_filterable() {

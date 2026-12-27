@@ -172,6 +172,8 @@ final class DelegatedOperationService {
 			'operation_state'     => 'preparing',
 			'operation_step_id'   => $execution['first_step_id'],
 			'engine_data'         => $engine_data,
+			// The registered action and its frozen execution owner define this job's authority.
+			'inherit_authority'   => false,
 		);
 		if ( $execution['agent_id'] > 0 ) {
 			$create_args['agent_id'] = $execution['agent_id'];

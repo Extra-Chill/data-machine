@@ -24,6 +24,7 @@ use DataMachine\Cli\JsonInput;
 use DataMachine\Cli\Commands\DrainCommand;
 use DataMachine\Core\Database\Flows\FlowConfigEscaping;
 use DataMachine\Core\PluginSettings;
+use DataMachine\Core\Steps\AI\HandlerCallLimit;
 use DataMachine\Core\Steps\FlowStepConfig;
 use DataMachine\Engine\Debug\SyncRunner;
 
@@ -1143,11 +1144,19 @@ class FlowsCommand extends BaseCommand {
 	 *   prompt_queue. For the pipeline-wide system prompt use
 	 *   `pipeline update --set-system-prompt`.
 	 *
+	 * [--max-handler-calls=<n>]
+	 * : AI steps only. Maximum successful handler-tool calls per input packet
+	 *   (1-100). Default 1 ends the AI conversation after the first handler
+	 *   call; higher values let one input packet produce several records, each
+	 *   handled by the downstream publish/upsert step. Set 1 to restore the
+	 *   default.
+	 *
 	 * [--handler-config=<json>]
-	 * : Config to deep-merge into a step. Key handler-backed (fetch/publish)
-	 *   steps by handler slug, e.g. {"reddit":{"subreddit":"music"}}. Nest
-	 *   handler-free (system_task/dispatch) settings under `params`; the flat
-	 *   shape shown by `flows get` is auto-wrapped into `params`.
+	 * : Config to deep-merge into a step. For handler-backed steps, use a
+	 *   currently configured handler slug, e.g. {"reddit":{"subreddit":"music"}}.
+	 *   This option does not change handler selection. For handler-free steps,
+	 *   nest settings under `params`; the flat shape shown by `flows get` is
+	 *   auto-wrapped into `params`.
 	 *
 	 * [--step=<flow_step_id>]
 	 * : Target step. Auto-resolved when the flow has exactly one matching step.
@@ -1162,6 +1171,7 @@ class FlowsCommand extends BaseCommand {
 	 *     wp datamachine flows update 42 --agent=events-bot
 	 *     wp datamachine flows update 42 --step=<flow_step_id> \
 	 *       --handler-config='{"params":{"message":"New message body"}}'
+	 *     wp datamachine flows update 42 --max-handler-calls=20
 	 */
 	public function update( array $args, array $assoc_args ): void {
 		$flow_id = (int) $args[0];
@@ -1189,6 +1199,16 @@ class FlowsCommand extends BaseCommand {
 			: null;
 		$step         = $assoc_args['step'] ?? null;
 
+		$max_handler_calls = null;
+		if ( isset( $assoc_args['max-handler-calls'] ) ) {
+			try {
+				$max_handler_calls = HandlerCallLimit::normalize( (string) $assoc_args['max-handler-calls'] );
+			} catch ( \InvalidArgumentException $e ) {
+				WP_CLI::error( $e->getMessage() );
+				return;
+			}
+		}
+
 		// Track whether --handler-config was *passed* separately from whether it
 		// decoded to a usable object. A provided-but-malformed flag must report
 		// the real reason (bad JSON / wrong shape) instead of falling through to
@@ -1213,8 +1233,8 @@ class FlowsCommand extends BaseCommand {
 			$scheduling = 'one_time';
 		}
 
-		if ( null === $name && null === $scheduling && null === $user_message && ! $has_handler_config && ! $has_agent ) {
-			WP_CLI::error( 'Must provide --name, --scheduling, --set-user-message, --scheduled-at, --handler-config, or --agent to update' );
+		if ( null === $name && null === $scheduling && null === $user_message && ! $has_handler_config && ! $has_agent && null === $max_handler_calls ) {
+			WP_CLI::error( 'Must provide --name, --scheduling, --set-user-message, --scheduled-at, --handler-config, --max-handler-calls, or --agent to update' );
 			return;
 		}
 
@@ -1247,7 +1267,7 @@ class FlowsCommand extends BaseCommand {
 		}
 
 		// Validate step resolution BEFORE any writes (atomic: fail fast, change nothing).
-		// AI prompt updates target AI steps; handler config updates target handler-backed steps.
+		// AI prompt updates target AI steps; handler config updates also allow handler-free settings.
 		$message_step = $step;
 		$handler_step = $step;
 
@@ -1260,8 +1280,18 @@ class FlowsCommand extends BaseCommand {
 			$message_step = $resolved['step_id'];
 		}
 
+		$limit_step = $step;
+		if ( null !== $max_handler_calls && null === $limit_step ) {
+			$resolved = $this->resolveAiStep( $flow_id );
+			if ( ! empty( $resolved['error'] ) ) {
+				WP_CLI::error( $resolved['error'] );
+				return;
+			}
+			$limit_step = $resolved['step_id'];
+		}
+
 		if ( $has_handler_config && null === $handler_step ) {
-			$resolved = $this->resolveHandlerStep( $flow_id );
+			$resolved = $this->resolveHandlerStep( $flow_id, include_step_settings: true );
 			if ( ! empty( $resolved['error'] ) ) {
 				WP_CLI::error( $resolved['error'] );
 				return;
@@ -1310,28 +1340,7 @@ class FlowsCommand extends BaseCommand {
 			}
 		}
 
-		// Phase 2: Step-level updates (user_message, handler config).
-		if ( null !== $user_message ) {
-			if ( $dry_run ) {
-				WP_CLI::log( sprintf( '[dry-run] would update user_message for step %s (%d chars); no changes written', $message_step, mb_strlen( $user_message ) ) );
-			} else {
-				$step_result = AbilityRunner::execute(
-					'datamachine/update-flow-step',
-					array(
-						'flow_step_id' => $message_step,
-						'user_message' => $user_message,
-					)
-				);
-
-				if ( is_wp_error( $step_result ) ) {
-					WP_CLI::error( $step_result->get_error_message() );
-					return;
-				}
-
-				WP_CLI::success( 'User message updated for step: ' . $message_step );
-			}
-		}
-
+		// Phase 2: Reject handler config errors before any user_message write to flow_config.
 		if ( $has_handler_config ) {
 			$step_config      = $this->loadFlowStepConfig( $flow_id, (string) $handler_step );
 			$handler_slug     = null;
@@ -1364,8 +1373,8 @@ class FlowsCommand extends BaseCommand {
 				'handler_config' => $unwrapped_config,
 			);
 
-			if ( $handler_slug ) {
-				$step_input['handler_slug'] = $handler_slug;
+			if ( null !== $handler_slug ) {
+				$step_input['handler_slug'] = (string) $handler_slug;
 			}
 
 			$updated_keys = implode( ', ', array_keys( $unwrapped_config ) );
@@ -1374,6 +1383,7 @@ class FlowsCommand extends BaseCommand {
 				$step_input['validate_only'] = true;
 			}
 
+			// This is a config patch, so never opt into changing handler selection.
 			$step_result = AbilityRunner::execute( 'datamachine/update-flow-step', $step_input );
 
 			if ( is_wp_error( $step_result ) ) {
@@ -1394,6 +1404,48 @@ class FlowsCommand extends BaseCommand {
 				);
 			} else {
 				WP_CLI::success( sprintf( 'Handler config updated for step %s: %s', $handler_step, $updated_keys ) );
+			}
+		}
+
+		if ( null !== $user_message ) {
+			if ( $dry_run ) {
+				WP_CLI::log( sprintf( '[dry-run] would update user_message for step %s (%d chars); no changes written', $message_step, mb_strlen( $user_message ) ) );
+			} else {
+				$step_result = AbilityRunner::execute(
+					'datamachine/update-flow-step',
+					array(
+						'flow_step_id' => $message_step,
+						'user_message' => $user_message,
+					)
+				);
+
+				if ( is_wp_error( $step_result ) ) {
+					WP_CLI::error( $step_result->get_error_message() );
+					return;
+				}
+
+				WP_CLI::success( 'User message updated for step: ' . $message_step );
+			}
+		}
+
+		if ( null !== $max_handler_calls ) {
+			if ( $dry_run ) {
+				WP_CLI::log( sprintf( '[dry-run] would set max_handler_calls=%d for step %s; no changes written', $max_handler_calls, $limit_step ) );
+			} else {
+				$step_result = AbilityRunner::execute(
+					'datamachine/update-flow-step',
+					array(
+						'flow_step_id'      => $limit_step,
+						'max_handler_calls' => $max_handler_calls,
+					)
+				);
+
+				if ( is_wp_error( $step_result ) ) {
+					WP_CLI::error( $step_result->get_error_message() );
+					return;
+				}
+
+				WP_CLI::success( sprintf( 'max_handler_calls set to %d for step: %s', $max_handler_calls, $limit_step ) );
 			}
 		}
 	}
@@ -2016,10 +2068,11 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Resolve the handler step for a flow when --step is not provided.
 	 *
-	 * @param int $flow_id Flow ID.
+	 * @param int  $flow_id               Flow ID.
+	 * @param bool $include_step_settings Whether to also match handler-free settings steps.
 	 * @return array{step_id: string|null, error: string|null}
 	 */
-	private function resolveHandlerStep( int $flow_id ): array {
+	private function resolveHandlerStep( int $flow_id, bool $include_step_settings = false ): array {
 		global $wpdb;
 
 		$flow = $wpdb->get_row(
@@ -2038,6 +2091,17 @@ class FlowsCommand extends BaseCommand {
 		}
 
 		$flow_config = json_decode( $flow['flow_config'], true );
+		return self::resolveHandlerStepFromConfig( is_array( $flow_config ) ? $flow_config : array(), $include_step_settings );
+	}
+
+	/**
+	 * Pick the sole eligible step from a decoded flow configuration.
+	 *
+	 * @param array $flow_config           Decoded flow configuration.
+	 * @param bool  $include_step_settings Whether to also match handler-free settings steps.
+	 * @return array{step_id: string|null, error: string|null}
+	 */
+	private static function resolveHandlerStepFromConfig( array $flow_config, bool $include_step_settings ): array {
 		if ( empty( $flow_config ) ) {
 			return array(
 				'step_id' => null,
@@ -2045,32 +2109,43 @@ class FlowsCommand extends BaseCommand {
 			);
 		}
 
-		$handler_steps = array();
+		$candidates = array();
 		foreach ( $flow_config as $step_id => $step_data ) {
-			if ( ! empty( FlowStepConfig::getConfiguredHandlerSlugs( $step_data ) ) ) {
-				$handler_steps[] = $step_id;
+			$step_type = is_array( $step_data ) ? ( $step_data['step_type'] ?? '' ) : '';
+			if ( ! is_string( $step_type ) || '' === $step_type || 'ai' === $step_type ) {
+				continue;
+			}
+
+			// The effective slug is the handler slug or the handler-free settings slug.
+			$matches = $include_step_settings
+				? '' !== FlowStepConfig::getEffectiveSlug( $step_data )
+				: ! empty( FlowStepConfig::getConfiguredHandlerSlugs( $step_data ) );
+			if ( $matches ) {
+				$candidates[] = (string) $step_id;
 			}
 		}
 
-		if ( empty( $handler_steps ) ) {
+		if ( empty( $candidates ) ) {
 			return array(
 				'step_id' => null,
-				'error'   => 'Flow has no handler steps',
+				'error'   => $include_step_settings ? 'Flow has no steps that accept --handler-config' : 'Flow has no handler steps',
 			);
 		}
 
-		if ( count( $handler_steps ) > 1 ) {
+		if ( count( $candidates ) > 1 ) {
 			return array(
 				'step_id' => null,
 				'error'   => sprintf(
-					'Flow has multiple handler steps. Use --step=<id> to specify. Available: %s',
-					implode( ', ', $handler_steps )
+					$include_step_settings
+						? 'Flow has multiple steps that accept --handler-config. Use --step=<id> to specify. Available: %s'
+						: 'Flow has multiple handler steps. Use --step=<id> to specify. Available: %s',
+					implode( ', ', $candidates )
 				),
 			);
 		}
 
 		return array(
-			'step_id' => $handler_steps[0],
+			'step_id' => $candidates[0],
 			'error'   => null,
 		);
 	}

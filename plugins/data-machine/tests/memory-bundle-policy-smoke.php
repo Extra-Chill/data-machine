@@ -15,10 +15,6 @@ if ( ! defined( 'HOUR_IN_SECONDS' ) ) {
 	define( 'HOUR_IN_SECONDS', 3600 );
 }
 
-if ( ! defined( 'DATAMACHINE_PENDING_ACTION_TRANSIENT_FALLBACK' ) ) {
-	define( 'DATAMACHINE_PENDING_ACTION_TRANSIENT_FALLBACK', true );
-}
-
 // The host-smoke backend runs under WordPress Playground (PHP WASM), which does
 // not define the STDERR stream constant. Define it so the assert helper can
 // report failures instead of crashing on an undefined constant.
@@ -274,9 +270,6 @@ use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store_Capabilities;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Write_Result;
 use DataMachine\Core\FilesRepository\AgentMemory;
-use DataMachine\Engine\AI\Actions\PendingActionAuthorizationReceipt;
-use DataMachine\Engine\AI\Actions\PendingActionStore;
-use DataMachine\Engine\AI\Actions\ResolvePendingActionAbility;
 use DataMachine\Engine\AI\Memory\MemorySectionArtifact;
 use DataMachine\Engine\AI\Memory\MemorySectionPendingAction;
 use DataMachine\Engine\AI\Memory\SelfMemoryWritePolicy;
@@ -340,13 +333,6 @@ function memory_policy_assert( bool $condition, string $message ): void {
 	echo "ok {$assertions} - {$message}\n";
 }
 
-function memory_policy_sign_receipt( array $claims ): array {
-	$encoded = rtrim( strtr( base64_encode( wp_json_encode( $claims ) ), '+/', '-_' ), '=' );
-	$secret = (string) get_option( PendingActionAuthorizationReceipt::OPTION_SECRET, '' );
-	$signature = rtrim( strtr( base64_encode( hash_hmac( 'sha256', $encoded, $secret, true ) ), '+/', '-_' ), '=' );
-	return array( 'token' => $encoded . '.' . $signature, 'claims' => $claims );
-}
-
 $store = new MemoryPolicyFakeStore();
 $memory_store_resolutions = 0;
 add_filter(
@@ -359,9 +345,6 @@ add_filter(
 	10,
 	2
 );
-MemorySectionPendingAction::register();
-add_filter( 'wp_agent_pending_action_store', static fn() => PendingActionStore::adapter() );
-add_filter( 'wp_agent_pending_action_resolver', static fn() => ResolvePendingActionAbility::adapter() );
 PermissionHelper::set_agent_context( 42, 7 );
 
 $memory_seed = new AgentMemory( 7, 42, 'MEMORY.md' );
@@ -434,118 +417,19 @@ $durable_fact = SelfMemoryWritePolicy::execute(
 );
 memory_policy_assert( false === $durable_fact['success'] && 'durable_fact_denied' === $durable_fact['error_code'], 'durable fact writes are rejected' );
 
-echo "\n[3] Approval-gated section overwrites are staged with redacted PendingAction preview\n";
-
-// The host-smoke backend provides a real $wpdb but does not run the plugin's
-// deferred migrations, so the durable pending-actions table is absent while
-// has_database() still reports true. Create the table when a real database is
-// present; pure-PHP runs (no real $wpdb) keep using the transient fallback.
-global $wpdb;
-if ( is_object( $wpdb ) && method_exists( $wpdb, 'get_charset_collate' ) && file_exists( ABSPATH . 'wp-admin/includes/upgrade.php' ) ) {
-	PendingActionStore::create_table();
-}
-
-// On the real-WP host-smoke backend the runner is unauthenticated, so resolution
-// authorization fails. Act as an administrator (the pure-PHP stubs simulate this
-// with current_user_can => true) so staging and resolution share an authorized
-// operator identity.
-if ( function_exists( 'wp_set_current_user' ) && function_exists( 'get_users' ) ) {
-	$smoke_admins = get_users( array( 'role' => 'administrator', 'number' => 1, 'fields' => 'ID' ) );
-	if ( ! empty( $smoke_admins ) ) {
-		wp_set_current_user( (int) $smoke_admins[0] );
-	}
-}
-
-$staged = SelfMemoryWritePolicy::execute(
+echo "\n[3] An approved section overwrite writes the raw content\n";
+$approved = MemorySectionPendingAction::apply(
 	array(
-		'section'      => 'Source quirks',
-		'section_type' => 'source_quirk',
-		'content'      => 'token=super-secret-value should not appear in preview.',
-		'mode'         => 'set',
-		'reason'       => 'Bundle seed needs local approval before overwrite.',
-		'requires_approval' => true,
+		'agent_id' => 42,
+		'user_id'  => 7,
+		'file'     => 'MEMORY.md',
+		'section'  => 'Source quirks',
+		'content'  => 'token=super-secret-value',
+		'mode'     => 'set',
 	)
 );
-memory_policy_assert( true === $staged['staged'], 'approval-gated overwrite is staged instead of applied' );
-memory_policy_assert( ! str_contains( $store->files[ $scope_key ], 'super-secret-value' ), 'staged overwrite does not mutate memory immediately' );
-$staged_preview = $staged['payload']['preview'] ?? array();
-memory_policy_assert( str_contains( $staged_preview['diff'] ?? '', '[redacted]' ), 'preview diff redacts secret-like values' );
-memory_policy_assert( ! str_contains( $staged_preview['diff'] ?? '', 'super-secret-value' ), 'preview diff does not expose secret-like value' );
-
-$payload = PendingActionStore::get( $staged['action_id'] );
-memory_policy_assert( is_array( $payload ) && MemorySectionPendingAction::KIND === $payload['kind'], 'pending action stores memory section kind' );
-
-echo "\n[4] Memory apply authorizes before constructing AgentMemory or touching its store\n";
-$security_staged = SelfMemoryWritePolicy::execute(
-	array(
-		'section'      => 'Source quirks',
-		'section_type' => 'source_quirk',
-		'content'      => 'Receipt-protected memory content.',
-		'mode'         => 'set',
-		'requires_approval' => true,
-	)
-);
-$security_claim = PendingActionStore::claim_for_resolution( $security_staged['action_id'], 'memory-security-smoke' );
-$security_input = $security_claim['apply_input'];
-$security_receipt = PendingActionAuthorizationReceipt::issue( $security_claim, 'memory-security-smoke' );
-$before_security_content = $store->files[ $scope_key ];
-$before_security_resolutions = $memory_store_resolutions;
-
-$memory_absent = MemorySectionPendingAction::apply( $security_input, $security_claim, array() );
-memory_policy_assert( is_wp_error( $memory_absent ), 'memory apply rejects an absent receipt' );
-memory_policy_assert( $before_security_content === $store->files[ $scope_key ] && $before_security_resolutions === $memory_store_resolutions, 'absent memory receipt has zero file, directory, or store-construction side effects' );
-
-$memory_mismatch_input = $security_input;
-$memory_mismatch_input['content'] = 'Mismatched memory content.';
-$memory_mismatch = MemorySectionPendingAction::apply( $memory_mismatch_input, $security_claim, $security_receipt );
-memory_policy_assert( is_wp_error( $memory_mismatch ), 'memory apply rejects mismatched input' );
-memory_policy_assert( $before_security_content === $store->files[ $scope_key ] && $before_security_resolutions === $memory_store_resolutions, 'mismatched memory receipt has zero file, directory, or store-construction side effects' );
-
-$expired_memory_claims = $security_receipt['claims'];
-$expired_memory_claims['expires_at'] = time() - 1;
-$memory_expired = MemorySectionPendingAction::apply( $security_input, $security_claim, memory_policy_sign_receipt( $expired_memory_claims ) );
-memory_policy_assert( is_wp_error( $memory_expired ), 'memory apply rejects an expired receipt' );
-memory_policy_assert( $before_security_content === $store->files[ $scope_key ] && $before_security_resolutions === $memory_store_resolutions, 'expired memory receipt has zero file, directory, or store-construction side effects' );
-
-$memory_success = MemorySectionPendingAction::apply( $security_input, $security_claim, $security_receipt );
-memory_policy_assert( true === ( $memory_success['success'] ?? false ), 'memory apply succeeds exactly once with a valid receipt' );
-$after_memory_success = $store->files[ $scope_key ];
-$after_memory_resolutions = $memory_store_resolutions;
-$memory_replay = MemorySectionPendingAction::apply( $security_input, $security_claim, $security_receipt );
-memory_policy_assert( is_wp_error( $memory_replay ), 'memory apply rejects a replayed receipt' );
-memory_policy_assert( $after_memory_success === $store->files[ $scope_key ] && $after_memory_resolutions === $memory_store_resolutions, 'memory replay has zero duplicate file, directory, or store-construction side effects' );
-PendingActionStore::complete_claim( $security_staged['action_id'], (string) $security_claim['receipt_nonce'], 'accepted', $memory_success, null, 'memory-security-smoke' );
-
-echo "\n[5] PendingAction accept applies only the approved section; reject leaves memory untouched\n";
-$accepted = ResolvePendingActionAbility::execute(
-	array(
-		'action_id' => $staged['action_id'],
-		'decision'  => 'accepted',
-	)
-);
-memory_policy_assert( true === $accepted['success'], 'accepted memory PendingAction resolves successfully' );
-memory_policy_assert( str_contains( $store->files[ $scope_key ], 'super-secret-value' ), 'accepted memory PendingAction applies raw content to the target section' );
-memory_policy_assert( null === PendingActionStore::get( $staged['action_id'] ), 'accepted PendingAction is deleted after resolution' );
-
-$before_reject = $store->files[ $scope_key ];
-$rejectable    = SelfMemoryWritePolicy::execute(
-	array(
-		'section'      => 'Source quirks',
-		'section_type' => 'source_quirk',
-		'content'      => 'Rejected content.',
-		'mode'         => 'set',
-		'requires_approval' => true,
-	)
-);
-$rejected = ResolvePendingActionAbility::execute(
-	array(
-		'action_id' => $rejectable['action_id'],
-		'decision'  => 'rejected',
-	)
-);
-memory_policy_assert( true === $rejected['success'], 'rejected memory PendingAction resolves successfully' );
-memory_policy_assert( sha1( $before_reject ) === sha1( $store->files[ $scope_key ] ), 'rejected memory PendingAction leaves memory untouched' );
-memory_policy_assert( ! str_contains( $store->files[ $scope_key ], 'Rejected content.' ), 'rejected memory PendingAction does not apply proposed content' );
+memory_policy_assert( ! is_wp_error( $approved ) && true === ( $approved['success'] ?? false ), 'approved memory section is applied' );
+memory_policy_assert( str_contains( $store->files[ $scope_key ], 'super-secret-value' ), 'approved content reaches the target section' );
 
 PermissionHelper::clear_agent_context();
 

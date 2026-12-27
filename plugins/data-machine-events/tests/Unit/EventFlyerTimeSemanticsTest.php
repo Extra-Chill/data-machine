@@ -99,13 +99,34 @@ class EventFlyerTimeSemanticsTest extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'doors', EventSchemaProvider::getAllFields() );
 	}
 
-	public function test_save_tool_schema_bar_doors_show_pair_from_end_time(): void {
-		// The save-event tool is where the wrong endTime was persisted, so
-		// its parameter description must carry the same rule.
+	public function test_event_schema_has_event_neutral_default_descriptions(): void {
 		$fields = EventSchemaProvider::getAllFields();
+		foreach ( array( 'endDate', 'startTime', 'endTime', 'performer', 'performerType' ) as $key ) {
+			$this->assertDoesNotMatchRegularExpression( '/\b(tour|festival|doors|bands?|artists?)\b/i', $fields[ $key ]['description'] );
+		}
+		$this->assertStringContainsString( 'extract the end time', $fields['endTime']['description'] );
+	}
 
-		$this->assertStringContainsString( 'A doors/show time pair is two start times, not a start/end range', $fields['endTime']['description'] );
-		$this->assertStringContainsString( 'the show time is the start', $fields['endTime']['description'] );
+	public function test_event_schema_filter_reaches_all_ai_parameter_fragments(): void {
+		$end_time = 'Use the show time as the start, not the end.';
+		$type     = 'Use MusicGroup when appropriate.';
+		$filter   = static function ( array $fields ) use ( $end_time, $type ): array {
+			$fields['endTime']['description']       = $end_time;
+			$fields['performerType']['description'] = $type;
+			return $fields;
+		};
+
+		add_filter( 'data_machine_events_schema_fields', $filter );
+		try {
+			$this->assertSame( $end_time, EventSchemaProvider::getAllFields()['endTime']['description'] );
+			$this->assertSame( $end_time, EventSchemaProvider::getCoreToolParameters()['properties']['endTime']['description'] );
+			$this->assertSame( $type, EventSchemaProvider::getSchemaToolParameters()['properties']['performerType']['description'] );
+			$all = EventSchemaProvider::getAllToolParameters()['properties'];
+			$this->assertSame( $end_time, $all['endTime']['description'] );
+			$this->assertSame( $type, $all['performerType']['description'] );
+		} finally {
+			remove_filter( 'data_machine_events_schema_fields', $filter );
+		}
 	}
 
 	public function test_flyer_packet_carries_the_extraction_rules_to_the_ai_step(): void {

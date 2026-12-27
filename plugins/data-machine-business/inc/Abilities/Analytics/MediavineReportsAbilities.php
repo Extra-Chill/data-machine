@@ -70,7 +70,7 @@ class MediavineReportsAbilities {
 	 *
 	 * @var int
 	 */
-	const PAGES_PER_PAGE = 100000;
+	const PAGES_PER_PAGE = 1000;
 
 	/**
 	 * Whether the upstream page-report schema exposes row-level host attribution.
@@ -751,7 +751,7 @@ class MediavineReportsAbilities {
 	}
 
 	/**
-	 * Fetch the current pagesSummary GraphQL report and normalize its payload.
+	 * Fetch all pages of the pagesSummary GraphQL report and normalize its payload.
 	 *
 	 * GraphQL fields are normalized to slug,views,revenue,rpm,cpm,viewability,
 	 * fillRate,impressionsPerPageview — exactly the established public row shape.
@@ -767,6 +767,50 @@ class MediavineReportsAbilities {
 	 * @return array|\WP_Error Parsed payload {rows, meta} or error.
 	 */
 	private static function fetchPagesRows( string $access_token, string $site_id, string $start_date, string $end_date, string $period ) {
+		$rows = array();
+		$meta = null;
+		$seen = array();
+		for ( $page = 1; ; ++$page ) {
+			$parsed = self::fetchPagesBatch( $access_token, $site_id, $start_date, $end_date, $period, $page );
+			if ( is_wp_error( $parsed ) ) {
+				if ( null === $meta ) {
+					return $parsed;
+				}
+				return new \WP_Error( 'mediavine_pages_incomplete', sprintf( 'Mediavine pages report stopped on page %d after %d of %d rows: %s', $page, count( $rows ), $meta['totalCount'], $parsed->get_error_message() ) );
+			}
+
+			$meta   ??= $parsed['meta'];
+			$expected = $meta['totalCount'];
+			if ( $meta !== $parsed['meta'] ) {
+				return new \WP_Error( 'mediavine_pages_incomplete', sprintf( 'Mediavine pages report metadata changed on page %d after %d of %d rows; completeness cannot be verified.', $page, count( $rows ), $expected ) );
+			}
+
+			if ( array() === $parsed['rows'] && count( $rows ) < $expected ) {
+				return new \WP_Error( 'mediavine_pages_incomplete', sprintf( 'Mediavine pages report returned an empty page %d after %d of %d rows.', $page, count( $rows ), $expected ) );
+			}
+
+			foreach ( $parsed['rows'] as $row ) {
+				if ( isset( $seen[ $row['slug'] ] ) ) {
+					return new \WP_Error( 'mediavine_pages_incomplete', sprintf( 'Mediavine pages report repeated a path on page %d after %d of %d rows.', $page, count( $rows ), $expected ) );
+				}
+				$seen[ $row['slug'] ] = true;
+				$rows[]               = $row;
+			}
+
+			if ( count( $rows ) > $expected ) {
+				return new \WP_Error( 'mediavine_pages_incomplete', sprintf( 'Mediavine pages report returned %d rows, exceeding totalCount %d.', count( $rows ), $expected ) );
+			}
+			if ( count( $rows ) === $expected ) {
+				return array(
+					'rows' => $rows,
+					'meta' => $meta,
+				);
+			}
+		}
+	}
+
+	/** Fetch one numbered page of the report. */
+	private static function fetchPagesBatch( string $access_token, string $site_id, string $start_date, string $end_date, string $period, int $page ): array|\WP_Error {
 		$result = HttpClient::post(
 			self::API_BASE . '/graphql',
 			array(
@@ -775,7 +819,7 @@ class MediavineReportsAbilities {
 					'Authorization' => 'Bearer ' . $access_token,
 					'Content-Type'  => 'application/json',
 				),
-				'body'    => wp_json_encode( self::buildPagesRequestBody( $site_id, $start_date, $end_date ) ),
+				'body'    => wp_json_encode( self::buildPagesRequestBody( $site_id, $start_date, $end_date, $page ) ),
 				'context' => 'Mediavine pagesSummary',
 			)
 		);
@@ -794,13 +838,27 @@ class MediavineReportsAbilities {
 			return new \WP_Error( 'mediavine_pages_schema', 'Mediavine pages report schema or authorization error: ' . $error );
 		}
 
-		return self::parsePagesPayload( $data, $period );
+		$parsed = self::parsePagesPayload( $data, $period );
+		if ( is_wp_error( $parsed ) ) {
+			return $parsed;
+		}
+
+		$payload = $data['data']['pagesSummary'];
+		$total   = filter_var( $payload['meta']['totalCount'] ?? null, FILTER_VALIDATE_INT );
+		if ( false === $total || $total < 0 ) {
+			return new \WP_Error( 'mediavine_pages_incomplete', 'Mediavine pages report is missing a valid totalCount; completeness cannot be verified.' );
+		}
+		if ( count( $parsed['rows'] ) !== count( $payload['pages'] ) ) {
+			return new \WP_Error( 'mediavine_pages_incomplete', 'Mediavine pages report contains rows without a usable page path.' );
+		}
+
+		return $parsed;
 	}
 
 	/**
 	 * Build the current pagesSummary request contract.
 	 */
-	public static function buildPagesRequestBody( string $site_id, string $start_date, string $end_date ): array {
+	public static function buildPagesRequestBody( string $site_id, string $start_date, string $end_date, int $page = 1 ): array {
 		return array(
 			'query'         => 'query PagesSummaryQuery($data: GetPagesSummaryInput!){ pagesSummary(data:$data){ meta{ totalCount reportStart reportEnd } pages{ path pageviews pageRevenue rpm cpm viewability fillrate impressionsPerPageView } } }',
 			'operationName' => 'PagesSummaryQuery',
@@ -809,7 +867,7 @@ class MediavineReportsAbilities {
 					'siteId'    => $site_id,
 					'startDate' => self::toIso( $start_date, false ),
 					'endDate'   => self::toIso( $end_date, true ),
-					'page'      => 1,
+					'page'      => $page,
 					'perPage'   => self::PAGES_PER_PAGE,
 					'sort'      => 'pageRevenue',
 					'direction' => 'desc',

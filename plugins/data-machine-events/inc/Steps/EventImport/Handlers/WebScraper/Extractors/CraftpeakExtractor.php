@@ -212,6 +212,7 @@ class CraftpeakExtractor extends BaseExtractor {
 			'ticketUrl'     => '',
 			'source_url'    => $raw['event_url'] ?? '',
 		);
+		$event = $this->withVenueProvenance( $event, $page_venue );
 
 		// Parse date from URL if available (most reliable - includes year)
 		if ( ! empty( $raw['url_year'] ) && ! empty( $raw['url_month'] ) && ! empty( $raw['url_day'] ) ) {

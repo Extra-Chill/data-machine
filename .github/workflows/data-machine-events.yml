@@ -21,31 +21,27 @@ concurrency:
   group: data-machine-events-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# These jobs run pull request code (composer install, tests), so they get a
+# read-only token and no GitHub App token. Results go to the job summary and
+# the check status.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 jobs:
   homeboy:
     name: Homeboy (${{ matrix.command }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     strategy:
       fail-fast: false
       matrix:
         command: [review lint, review test]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
-
-      - name: Generate app token
-        id: app-token
-        uses: actions/create-github-app-token@v3
-        continue-on-error: true
-        with:
-          app-id: ${{ secrets.HOMEBOY_APP_ID }}
-          private-key: ${{ secrets.HOMEBOY_APP_PRIVATE_KEY }}
 
       - name: Prepare in-tree Data Machine core
         run: composer install --working-dir=plugins/data-machine --no-dev --no-interaction --no-progress --prefer-dist --classmap-authoritative
@@ -55,11 +51,11 @@ jobs:
           HOMEBOY_SETTINGS_JSON: '{"database_type":"mdi-native","wp_codebox_multisite":true,"wp_codebox_phpunit_bootstrap_mode":"managed","wp_codebox_prepare_steps":[{"command":"npm","args":["ci"]},{"command":"npm","args":["run","build"]}]}'
           HOMEBOY_WORDPRESS_DEPENDENCY_PATHS: ${{ github.workspace }}/plugins/data-machine
           HOMEBOY_WORDPRESS_MULTISITE: '1'
-        uses: Extra-Chill/homeboy-action@v2
+        uses: Extra-Chill/homeboy-action@f703ee36a8cfbe77cf94ece5cb02a05c04f2ec94 # v2.29.3
         with:
           component: plugins/data-machine-events
           comment-key: data-machine-events
           commands: ${{ matrix.command }}
           scope: ${{ matrix.command == 'review test' && 'full' || 'auto' }}
-          app-token: ${{ steps.app-token.outputs.token || '' }}
+          pr-comment: 'off'
           autofix: 'false'

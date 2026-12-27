@@ -52,7 +52,7 @@ class EventOwnership {
 	 *
 	 * Multi-valued. Source-identity matching reads this alongside the primary
 	 * `_datamachine_event_source_identity` claim so re-imports keep resolving
-	 * to the same human-owned post, but it never stamps the importer's
+	 * to the same post, but it never stamps the importer's
 	 * primary source fields onto that post.
 	 */
 	public const LINKED_SOURCE_IDENTITY_META_KEY = '_datamachine_event_linked_source_identity';

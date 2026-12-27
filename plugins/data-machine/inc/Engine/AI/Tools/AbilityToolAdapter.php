@@ -8,6 +8,7 @@
 namespace DataMachine\Engine\AI\Tools;
 
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Declaration;
+use AgentsAPI\AI\Tools\WP_Agent_Tool_Parameters;
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Result;
 use DataMachine\Engine\AI\ToolSchemaNormalizer;
 
@@ -37,6 +38,7 @@ final class AbilityToolAdapter {
 		'label',
 		'mandatory',
 		'modes',
+		'parameter_defaults',
 		'parameters',
 		'requires_config',
 		'requires_opt_in',
@@ -214,18 +216,40 @@ final class AbilityToolAdapter {
 	/**
 	 * Build ability input from tool parameters.
 	 *
+	 * An ability may accept more inputs than its tool projection exposes. Only
+	 * declared parameters and those the projection binds from runtime context
+	 * or defaults reach the ability.
+	 *
 	 * @param array $parameters      Tool parameters.
 	 * @param array $tool_definition Tool definition.
 	 * @return array<string,mixed>
 	 */
 	private static function buildAbilityInput( array $parameters, array $tool_definition ): array {
-		$input = $parameters;
+		$input = ToolSchemaNormalizer::onlyDeclaredArguments( $parameters, $tool_definition, self::boundParameterNames( $tool_definition ) );
 
 		if ( ! empty( $tool_definition['ability_map'] ) && ! empty( $tool_definition['strip_action_parameter'] ) ) {
 			unset( $input['action'] );
 		}
 
 		return $input;
+	}
+
+	/**
+	 * Names of parameters the host fills from bindings or defaults.
+	 *
+	 * @param array $tool_definition Tool definition.
+	 * @return string[]
+	 */
+	private static function boundParameterNames( array $tool_definition ): array {
+		try {
+			return array_merge(
+				array_keys( WP_Agent_Tool_Parameters::normalizeParameterBindings( $tool_definition ) ),
+				array_keys( WP_Agent_Tool_Parameters::normalizeParameterDefaults( $tool_definition ) )
+			);
+		} catch ( \InvalidArgumentException $error ) {
+			unset( $error );
+			return array();
+		}
 	}
 
 	/**

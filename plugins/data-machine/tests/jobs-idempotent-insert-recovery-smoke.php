@@ -131,6 +131,7 @@ namespace {
 		}
 	}
 
+	require_once __DIR__ . '/smoke-bootstrap.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Database/BaseRepository.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Database/Jobs/Jobs.php';
 

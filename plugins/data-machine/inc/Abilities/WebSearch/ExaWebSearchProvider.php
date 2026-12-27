@@ -98,16 +98,24 @@ class ExaWebSearchProvider implements WebSearchProvider {
 			: HttpClient::post( self::ENDPOINT, $request );
 
 		$data   = json_decode( (string) ( $result['data'] ?? '' ), true );
-		$status = (int) ( $result['status_code'] ?? 200 );
-		if ( empty( $result['success'] ) || $status < 200 || $status >= 300 ) {
+		$status = isset( $result['status_code'] ) ? (int) $result['status_code'] : null;
+		if ( empty( $result['success'] ) || ( null !== $status && ( $status < 200 || $status >= 300 ) ) ) {
 			$message = ( is_array( $data ) ? ( $data['error'] ?? $data['message'] ?? null ) : null ) ?? $result['error'] ?? 'unknown error';
 			if ( is_array( $message ) ) {
 				$message = $message['message'] ?? wp_json_encode( $message );
 			}
-			return new \WP_Error( 'web_search_failed', 'Exa Search request failed: ' . (string) $message, array( 'status' => 502 ) );
+			$tag  = is_array( $data ) ? ( $data['tag'] ?? null ) : null;
+			$code = match ( true ) {
+				429 === $status => 'web_search_rate_limited',
+				402 === $status, in_array( $tag, array( 'NO_MORE_CREDITS', 'API_KEY_BUDGET_EXCEEDED', 'TEAM_BUDGET_EXCEEDED' ), true ) => 'web_search_quota_exceeded',
+				default => 'web_search_failed',
+			};
+			$transient = null === $status || 408 === $status || ( $status >= 500 && $status < 600 );
+			$retryable = 'web_search_rate_limited' === $code || ( 'web_search_failed' === $code && $transient );
+			return self::upstream_error( $code, 'Exa Search request failed: ' . (string) $message, $status, $retryable );
 		}
 		if ( ! is_array( $data ) || ! isset( $data['results'] ) || ! is_array( $data['results'] ) ) {
-			return new \WP_Error( 'web_search_failed', 'Exa Search returned an unreadable response.', array( 'status' => 502 ) );
+			return self::upstream_error( 'web_search_failed', 'Exa Search returned an unreadable response.', $status, false );
 		}
 
 		$rows = array();
@@ -128,6 +136,19 @@ class ExaWebSearchProvider implements WebSearchProvider {
 		}
 
 		return $rows;
+	}
+
+	private static function upstream_error( string $code, string $message, ?int $status, bool $retryable ): \WP_Error {
+		return new \WP_Error(
+			$code,
+			$message,
+			array(
+				'status'          => 502,
+				'upstream_status' => $status,
+				'provider'        => self::ID,
+				'retryable'       => $retryable,
+			)
+		);
 	}
 
 	/**

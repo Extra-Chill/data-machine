@@ -56,18 +56,18 @@ const editorReady = () =>
 
 async function getAction( actionId ) {
 	const response = await wp.apiFetch( {
-		path: '/wp-abilities/v1/abilities/datamachine/get-pending-action/run',
+		path: '/wp-abilities/v1/abilities/agents/get-pending-action/run',
 		method: 'POST',
 		data: { input: { action_id: actionId } },
 	} );
-	return response?.success ? response.action : null;
+	return response?.action ?? null;
 }
 
 /**
  * The diff block for a staged single-block edit, or an error message. A diff block shows one
  * find-and-replace inside one block and resolves the whole action, so larger changes are refused.
  *
- * @param {Object}   action Pending action from datamachine/get-pending-action.
+ * @param {Object}   action Pending action from agents/get-pending-action.
  * @param {Object[]} blocks The editor's top-level blocks.
  * @return {Object} `{ target, block }` or `{ error }`.
  */
@@ -120,7 +120,9 @@ async function showDiff( args ) {
 	}
 	const postId = wp.data.select( 'core/editor' ).getCurrentPostId();
 	const actionPostId = Number(
-		action.context?.post_id ?? action.apply_input?.post_id ?? 0
+		action.metadata?.datamachine?.context?.post_id ??
+			action.apply_input?.post_id ??
+			0
 	);
 	if ( actionPostId && actionPostId !== postId ) {
 		throw new Error(

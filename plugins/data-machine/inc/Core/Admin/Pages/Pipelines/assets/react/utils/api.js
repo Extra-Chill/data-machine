@@ -397,20 +397,23 @@ export const runFlow = async ( flowId ) => {
  * The refreshed step config (including settings display data) is fetched so
  * callers can patch their caches.
  *
- * @param {string} flowStepId  - Flow step ID
- * @param {string} handlerSlug - Handler slug
- * @param {Object} settings    - Handler settings
+ * @param {string}  flowStepId         - Flow step ID
+ * @param {string}  handlerSlug        - Handler slug
+ * @param {Object}  settings           - Handler settings
+ * @param {boolean} allowHandlerSwitch - Whether this is an explicit handler selection
  * @return {Promise<Object>} Updated flow step data
  */
 export const updateFlowHandler = async (
 	flowStepId,
 	handlerSlug,
-	settings = {}
+	settings = {},
+	allowHandlerSwitch = false
 ) => {
 	const result = await executeAbility( 'update-flow-step', {
 		flow_step_id: flowStepId,
 		handler_slug: handlerSlug,
 		handler_config: settings,
+		allow_handler_switch: allowHandlerSwitch,
 	} );
 
 	if ( ! result.success ) {

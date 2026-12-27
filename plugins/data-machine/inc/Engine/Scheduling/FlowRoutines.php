@@ -171,6 +171,21 @@ final class FlowRoutines {
 	}
 
 	/**
+	 * Express a schedule as the one string a portable flow document carries.
+	 *
+	 * Cron schedules travel as their expression, which sync() accepts as an
+	 * interval. Every other schedule travels as its interval key.
+	 *
+	 * @param array<string, mixed> $config Scheduling configuration.
+	 */
+	public static function portable_schedule( array $config ): string {
+		$interval   = (string) ( $config['interval'] ?? 'manual' );
+		$expression = (string) ( $config['cron_expression'] ?? '' );
+
+		return 'cron' === $interval && '' !== $expression ? $expression : $interval;
+	}
+
+	/**
 	 * The single scheduling entry point for flows.
 	 *
 	 * Persists the desired scheduling config on the flow row, then applies it:

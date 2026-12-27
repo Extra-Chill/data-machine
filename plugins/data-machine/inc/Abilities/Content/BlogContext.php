@@ -16,8 +16,7 @@
  * target differs from the current blog.
  *
  * The dimension is deliberately scoped to the content abilities and their
- * pending-action handlers — the generic PendingActionStore, PendingActionHelper,
- * and ResolvePendingActionAbility need no change. `blog_id` rides inside the
+ * pending-action handlers — staging, storing and deciding actions need no change. `blog_id` rides inside the
  * ability input (and, for staged edits, inside `apply_input`, which already
  * round-trips through the store), so the same `switch_to_blog()` that runs the
  * preview also runs the apply when the user accepts.

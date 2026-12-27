@@ -76,17 +76,27 @@ class InjectableMemoryFilesStoreTest extends WP_UnitTestCase {
 			'provider' => 'example',
 			'model'    => 'example-model',
 		);
-		$agents->update_agent( $explicit, array( 'agent_config' => array( 'mode_models' => array( 'agent' => $model ) ) ) );
+		$icon     = 'https://example.com/avatar.png';
+		$agents->update_agent( $explicit, array( 'agent_config' => array( 'mode_models' => array( 'agent' => $model ), 'icon_url' => $icon ) ) );
 		AgentAbilities::setActiveAgent( array( 'agent' => 'active-agent' ) );
 
 		$cases = array(
-			array( array(), array( $active, 'active-agent', 'Active Agent' ) ),
-			array( array( 'agent_id' => $explicit ), array( $explicit, 'explicit-agent', 'Explicit Agent' ) ),
+			array( array(), array( $active, 'active-agent', 'Active Agent', '' ) ),
+			array( array( 'agent_id' => $explicit ), array( $explicit, 'explicit-agent', 'Explicit Agent', $icon ) ),
+			array( array( 'agent_slug' => 'explicit-agent' ), array( $explicit, 'explicit-agent', 'Explicit Agent', $icon ) ),
 		);
 		foreach ( $cases as list( $input, $expected ) ) {
 			$result = InjectableMemoryFilesAbility::listInjectableFiles( $input );
-			$this->assertSame( array_combine( array( 'agent_id', 'agent_slug', 'agent_name' ), $expected ), array_diff_key( $result['agent'], array( 'model' => true ) ) );
+			$this->assertSame( array_combine( array( 'agent_id', 'agent_slug', 'agent_name', 'icon_url' ), $expected ), array_diff_key( $result['agent'], array( 'model' => true ) ) );
 		}
 		$this->assertSame( $model, InjectableMemoryFilesAbility::listInjectableFiles( array( 'agent_id' => $explicit ) )['agent']['model'] );
+
+		$errors = array(
+			'agent_not_found' => array( 'agent_slug' => 'missing' ),
+			'agent_mismatch'  => array( 'agent_slug' => 'explicit-agent', 'agent_id' => $active ),
+		);
+		foreach ( $errors as $code => $input ) {
+			$this->assertSame( $code, InjectableMemoryFilesAbility::listInjectableFiles( $input )->get_error_code() );
+		}
 	}
 }

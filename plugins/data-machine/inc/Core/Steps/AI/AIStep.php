@@ -60,9 +60,9 @@ class AIStep extends Step {
 
 	/**
 	 * Ceiling (seconds) for the exponential backoff applied between AI
-	 * concurrency defers. A lease release wakes the earliest deferred step
+	 * concurrency defers. A lease release wakes the longest-waiting step
 	 * immediately (#3499), so this cap only bounds recovery when a wake-up
-	 * is missed.
+	 * is missed. Long queues stretch the delay beyond it (#4582).
 	 *
 	 * Filterable via `datamachine_ai_concurrency_max_defer_delay`.
 	 */
@@ -218,7 +218,13 @@ class AIStep extends Step {
 		$model_name    = $mode_model['model'];
 		$mode_label    = implode( ',', $execution_modes );
 
-		$lease_result = PipelineAIConcurrencyLimiter::acquire(
+		// A freed slot belongs to the step woken for it, not to whichever step
+		// happens to run first. Woken steps themselves are never held back.
+		$lease_result = PipelineAIConcurrencyLimiter::holdForWoken(
+			$provider_name,
+			$this->engine->get( AIConcurrencyBackpressure::OWNERSHIP_KEY ),
+			$this->flow_step_id
+		) ?? PipelineAIConcurrencyLimiter::acquire(
 			$provider_name,
 			array(
 				'job_id'           => $this->job_id,
@@ -404,6 +410,12 @@ class AIStep extends Step {
 				$payload['tool_recorders'] = $tool_recorders;
 			}
 
+			// Opt-in: allow several handler calls (one record each) per input packet.
+			$max_handler_calls = HandlerCallLimit::resolve( $this->flow_step_config, $pipeline_step_config );
+			if ( $max_handler_calls > HandlerCallLimit::DEFAULT_LIMIT ) {
+				$payload[ HandlerCallLimit::FIELD ] = $max_handler_calls;
+			}
+
 			// Tool categories can be specified at the pipeline step level or pipeline level.
 			// This allows pipelines to declare which ability categories are relevant,
 			// reducing tool bloat by excluding irrelevant tools from the AI context.
@@ -482,9 +494,12 @@ class AIStep extends Step {
 			// correct identity, post_author resolves to the agent owner, and
 			// per-agent capability ceilings are enforced in pipelines the same way
 			// they are in REST.
+			//
+			// A job queued by a scoped credential keeps that scope here.
+			$authority        = ( new Jobs() )->get_execution_authority( (int) $this->job_id );
 			$previous_user_id = get_current_user_id();
 			wp_set_current_user( $owner_id );
-			PermissionHelper::set_system_agent_context( $agent_id, $owner_id );
+			PermissionHelper::set_system_agent_context( $agent_id, $owner_id, $authority );
 
 			try {
 				// Execute conversation loop via agents-api substrate.
@@ -659,9 +674,9 @@ class AIStep extends Step {
 		} finally {
 			if ( $ai_concurrency_lease instanceof PipelineAIConcurrencyLease ) {
 				$ai_concurrency_lease->release();
-				// A slot just freed: pull the earliest backoff-waiting
-				// continuation forward so idle slots stop starving deferred
-				// jobs (#3499). Best-effort; never breaks the release.
+				// A slot just freed: wake the longest-waiting continuation so
+				// slots are handed out in order (#3499, #4570). Best-effort;
+				// never breaks the release.
 				AIConcurrencyBackpressure::wakeEarliestDeferred();
 			}
 		}
@@ -725,13 +740,17 @@ class AIStep extends Step {
 			return;
 		}
 
-		// Exponential backoff between defers, capped so a missed wake-up still
-		// recovers on its own instead of waiting out a stale schedule.
+		// Fallback for a missed wake-up: capped exponential backoff, stretched
+		// with the queue so retries do not crowd out real work.
 		$base_delay      = max( 1, (int) ( $lease_result['delay'] ?? 10 ) );
 		$max_defer_delay = max( 1, (int) self::AI_CONCURRENCY_MAX_DEFER_DELAY );
-		$delay_seconds   = AIConcurrencyBackpressure::delaySeconds( $base_delay, $prior_attempts, $max_defer_delay );
-		$timestamp       = $now + $delay_seconds;
-		$action_args     = array(
+		$backoff_seconds = AIConcurrencyBackpressure::delaySeconds( $base_delay, $prior_attempts, $max_defer_delay );
+		$waiting_steps   = AIConcurrencyBackpressure::waitingCount();
+		// Spread retries across the window: steps deferred together would otherwise
+		// all return together, leaving no fallback until then.
+		$delay_seconds = wp_rand( $backoff_seconds, AIConcurrencyBackpressure::fallbackDelaySeconds( $backoff_seconds, $waiting_steps ) );
+		$timestamp     = $now + $delay_seconds;
+		$action_args   = array(
 			'job_id'                => $this->job_id,
 			'flow_step_id'          => $this->flow_step_id,
 			'operation_generation'  => 0,
@@ -817,6 +836,8 @@ class AIStep extends Step {
 				'max_defer_age_seconds'   => $max_defer_age,
 				'limit'                   => (int) ( $lease_result['limit'] ?? 0 ),
 				'active'                  => (int) ( $lease_result['active'] ?? 0 ),
+				'held_for_woken'          => (int) ( $lease_result['held_for_woken'] ?? 0 ),
+				'waiting_steps'           => $waiting_steps,
 				'rescheduled_for_seconds' => $delay_seconds,
 				'action_id'               => $action_id,
 			)
@@ -1352,9 +1373,41 @@ class AIStep extends Step {
 		}
 
 		$input_source_type = $inputDataPackets[0]['metadata']['source_type'] ?? 'unknown';
+		$max_handler_calls = HandlerCallLimit::fromPayload( $payload );
+		$multi_call        = $max_handler_calls > HandlerCallLimit::DEFAULT_LIMIT;
+		$handler_calls     = array();
+		$seen_call_keys    = array();
+
+		// Assign per-call identities in execution order. Calls past the cap and
+		// exact repeats are not emitted as additional handler results.
+		if ( $multi_call ) {
+			foreach ( $tool_execution_results as $index => $tool_execution_result ) {
+				$candidate_name   = (string) ( $tool_execution_result['tool_name'] ?? '' );
+				$candidate_result = is_array( $tool_execution_result['result'] ?? null ) ? $tool_execution_result['result'] : array();
+				if ( '' === $candidate_name || empty( $tool_execution_result['is_handler_tool'] ) || empty( $candidate_result['success'] ) ) {
+					continue;
+				}
+				$candidate_parameters = is_array( $tool_execution_result['parameters'] ?? null ) ? $tool_execution_result['parameters'] : array();
+				$call_key             = HandlerCallLimit::callKey( $candidate_name, $candidate_parameters );
+				if ( isset( $seen_call_keys[ $call_key ] ) || count( $seen_call_keys ) >= $max_handler_calls ) {
+					$handler_calls[ $index ] = false;
+					continue;
+				}
+				$seen_call_keys[ $call_key ] = true;
+				$handler_calls[ $index ]     = array(
+					HandlerCallLimit::CALL_KEY_METADATA   => $call_key,
+					HandlerCallLimit::CALL_INDEX_METADATA => count( $seen_call_keys ),
+					HandlerCallLimit::FIELD               => $max_handler_calls,
+				);
+			}
+		}
 
 		// DataPacket::addTo() prepends, so reverse iteration preserves execution order.
-		foreach ( array_reverse( $tool_execution_results ) as $tool_execution_result ) {
+		foreach ( array_reverse( $tool_execution_results, true ) as $result_index => $tool_execution_result ) {
+			if ( $multi_call && false === ( $handler_calls[ $result_index ] ?? null ) ) {
+				continue;
+			}
+
 			$tool_name         = $tool_execution_result['tool_name'] ?? '';
 			$tool_result       = $tool_execution_result['result'] ?? array();
 			$tool_parameters   = $tool_execution_result['parameters'] ?? array();
@@ -1418,7 +1471,8 @@ class AIStep extends Step {
 							'step_execution_success' => true,
 							'packet_disposition'     => $packet_disposition,
 						),
-						$packet_claim_metadata
+						$packet_claim_metadata,
+						is_array( $handler_calls[ $result_index ] ?? null ) ? $handler_calls[ $result_index ] : array()
 					),
 					'ai_handler_complete'
 				);

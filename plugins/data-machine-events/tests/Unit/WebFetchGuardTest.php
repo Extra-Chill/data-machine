@@ -18,6 +18,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachine\Core\HttpClient;
 use WP_UnitTestCase;
 
 use function DataMachineEvents\Core\block_ticketing_web_fetch;
@@ -106,6 +107,62 @@ class WebFetchGuardTest extends WP_UnitTestCase {
 		);
 		$this->assertInstanceOf( \WP_Error::class, $result );
 		$this->assertSame( 'web_fetch_blocked_ticketing_domain', $result->get_error_code() );
+	}
+
+	public function test_http_client_logs_policy_refusal_once_but_keeps_transport_errors(): void {
+		$logs   = array();
+		$record = static function ( $level, $message, $context ) use ( &$logs ) {
+			if ( in_array( $context['url'] ?? '', array( 'https://www.axs.com/events/1', 'https://www.axs.com/api/events/1' ), true ) ) {
+				$logs[] = array( $level, $message );
+			}
+		};
+		$fallback = static function ( $preempt ) {
+			return false === $preempt ? new \WP_Error( 'http_request_failed', 'Connection timed out' ) : $preempt;
+		};
+		add_action( 'datamachine_log', $record, 10, 3 );
+		add_filter( 'pre_http_request', $fallback, 99 );
+		try {
+			$options = array( 'context' => 'Web Fetch policy test', 'browser_mode' => true );
+			$blocked = HttpClient::get( 'https://www.axs.com/events/1', $options );
+			$this->assertFalse( $blocked['success'] );
+			$this->assertStringContainsString( 'Do not retry', $blocked['error'] );
+			$this->assertStringNotContainsString( 'Failed to connect', $blocked['error'] );
+			$this->assertSame( array( array( 'info', 'HTTP Request: Blocked by policy before dispatch' ) ), $logs );
+
+			// A real connection failure on the same host (without the browser fingerprint)
+			// must not be downgraded just because of its hostname.
+			$options['browser_mode'] = false;
+			$failed = HttpClient::get( 'https://www.axs.com/api/events/1', $options );
+			$this->assertFalse( $failed['success'] );
+			$this->assertStringContainsString( 'Connection timed out', $failed['error'] );
+			$this->assertCount( 2, $logs );
+			$this->assertSame( array( 'error', 'HTTP Request: Connection failed' ), $logs[1] );
+		} finally {
+			remove_filter( 'pre_http_request', $fallback, 99 );
+			remove_action( 'datamachine_log', $record, 10 );
+		}
+	}
+
+	public function test_resolved_web_fetch_tool_exposes_effective_blocklist(): void {
+		$replace_hosts = static fn() => array( 'CustomBlocked.example' );
+		add_filter( 'data_machine_events_web_fetch_blocked_hosts', $replace_hosts );
+		try {
+			$tools = apply_filters(
+				'datamachine_resolved_tools',
+				array(
+					'web_fetch'  => array( 'description' => 'Fetch a web page.' ),
+					'web_search' => array( 'description' => 'Search the web.' ),
+				),
+				'pipeline',
+				array()
+			);
+			$this->assertStringContainsString( 'customblocked.example', $tools['web_fetch']['description'] );
+			$this->assertStringContainsString( 'structured data', $tools['web_fetch']['description'] );
+			$this->assertStringNotContainsString( 'axs.com', $tools['web_fetch']['description'] );
+			$this->assertSame( 'Search the web.', $tools['web_search']['description'] );
+		} finally {
+			remove_filter( 'data_machine_events_web_fetch_blocked_hosts', $replace_hosts );
+		}
 	}
 
 	public function test_blocks_ticketweb_web_fetch(): void {

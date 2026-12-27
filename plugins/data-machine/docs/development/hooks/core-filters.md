@@ -341,79 +341,35 @@ All AI request building uses `RequestBuilder::build()` for consistent request st
 
 ## Preview & Approval Filters
 
-Data Machine ships **one** preview/approve primitive: `PendingActionStore`
-plus `ResolvePendingActionAbility`. Any tool that wants the user to see a
-change before it takes effect stages its invocation via
-`PendingActionHelper::stage()` and registers an apply callback on
-`datamachine_pending_action_handlers`. The core content abilities
-(`edit_post_blocks`, `replace_post_blocks`, `insert_content`), the socials
-publishers, and anything else opting into `action_policy=preview` all route
-through the same lane.
+A tool that wants a person to see a change before it takes effect stages it with
+`PendingActionHelper::stage()` and registers a handler for its kind. Agents API
+stores and decides every kind through the `agents/resolve-pending-action`
+ability, `wp datamachine pending-actions accept|reject`, or a signed link.
 
-> **Which preview primitive should I use?** There is only one. Call
-> `PendingActionHelper::stage()` to stage a pending invocation and register
-> your apply callback on `datamachine_pending_action_handlers`. The
-> `ResolvePendingActionAbility` (canonical ability slug
-> `agents/resolve-pending-action`, REST via
-> `POST /wp-abilities/v1/abilities/agents/resolve-pending-action/run`, CLI
-> `wp datamachine pending-actions accept|reject`) finalizes every kind.
+### `wp_agent_pending_action_handlers`
 
-### `datamachine_pending_action_handlers`
-
-**Purpose**: Filter the `kind => handler configuration` map. The filter receives
-`$handlers` (array) and must return the modified map.
-
-For callable handlers, each entry has this contract:
+**Purpose**: The Agents API map of action kind to `WP_Agent_Pending_Action_Handler`.
 
 ```php
-$handlers['my_kind'] = array(
-    'can_resolve' => function ( array $payload, string $decision, int $user_id, array $context ) {
-        // Optional: return exactly true to allow, or false/WP_Error to deny.
-        return user_can( $user_id, 'manage_options' );
-    },
-    'apply' => function ( array $apply_input, array $payload, array $receipt ) {
-        return MyMutator::apply_pending_action( $apply_input, $payload, $receipt );
-    },
-);
+add_filter( 'wp_agent_pending_action_handlers', function ( array $handlers ): array {
+    $handlers['my_kind'] = new \DataMachine\Engine\AI\Actions\PendingActionHandler(
+        array( MyMutator::class, 'apply' ),
+        static fn(): bool => current_user_can( 'manage_options' )
+    );
+    return $handlers;
+} );
 ```
 
-- Optional `can_resolve( $payload, $decision, $user_id, $context )` receives the
-  stored payload, `accepted` or `rejected`, the actor's WordPress user ID (zero
-  for a signed-link bearer), and resolver context. It must return exactly `true`;
-  `WP_Error` or any other return value denies resolution. The resolver sets
-  `$context['resolver']` from the actor and sets `resolution_transport` to
-  `signed_url` or `cli` only when authenticated provenance establishes that
-  transport. Other caller context is not provenance. For a registered callable handler,
-  the permission callback runs for either decision, after scope and grant checks.
-  Omitting it adds no kind-specific permission check; it does **not** bypass
-  those earlier checks.
-- `apply` is required for acceptance and receives **all three arguments**:
-  `($apply_input, $payload, $receipt)`. Callables must declare at least three
-  parameters (or be variadic). Rejection does not invoke `apply`. A returned
-  successful value is included in the resolver response under `result` (non-array
-  values are wrapped as `array( 'value' => $result )`). `WP_Error` reports its
-  message under `error`; an array with `success => false` is included under
-  `result` with an `error`. Both failure forms complete the claim as `failed`.
-- Mutating handlers **must call `PendingActionAuthorizationReceipt::consume()`
-  before mutation**, returning its `WP_Error` on failure. `validate()` alone
-  does not consume the receipt and permits replay while the claim remains live.
+`PendingActionHandler` uses the approval's receipt before it calls `apply( $input, $action )`.
+See [Pending Actions: handlers](../../core-system/pending-actions.md#handlers).
 
-Source: `plugins/data-machine/inc/Engine/AI/Actions/ResolvePendingActionAbility.php`
-(`getKindHandlers()`, `resolve_with_datamachine_handlers()`, `isApplyHandler()`,
-`applyHandler()`),
-`plugins/data-machine/inc/Engine/AI/Actions/PendingActionAuthorizationReceipt.php`
-(`validate()`, `consume()`), and
-`plugins/data-machine/inc/Engine/AI/Actions/SignPendingActionResolutionAbility.php`
-(`resolve_token()`). WP-CLI resolution uses a principal for the user selected
-with `--user`.
+### `agents_pending_action_can_resolve`
 
-See [Pending Actions: staging and authorization](../../core-system/pending-actions.md#staging-and-authorization)
-for `PendingActionHelper::stage()` arguments and return shape, receipt binding
-(defaults: operation = kind, target = apply_input, subject = agent ?? creator,
-workspace from payload), operator versus agent resolver grants, and a complete
-mutating handler example. Keep the full staging/mutation recipe there rather
-than implementing a single-argument replay callback. Agents API handler objects use their interface methods instead
-of these callable signatures; see [Available Agents API Contracts](../../core-system/pending-actions.md#available-agents-api-contracts).
+**Purpose**: The Agents API filter that decides who may decide an action. Receives
+`$allowed`, `$action`, `$decision`, `$actor`, `$payload` and `$context`.
+Data Machine uses it for signed links and resolver grants. `$payload` and
+`$context` come from the caller; never allow a decision because of them. See
+[Pending Actions: who may decide](../../core-system/pending-actions.md#who-may-decide).
 
 ## Content Format Filters
 
@@ -457,16 +413,8 @@ the final content in the post type's canonical format.
 user resolution. Use this to notify users, log audit trails, or mirror the
 payload into a visible queue.
 
-### `datamachine_pending_action_resolved`
-
-**Purpose**: Fires after a staged action is accepted or rejected. Receives the
-canonical Agents API contract: `WP_Agent_Pending_Action $action`,
-`WP_Agent_Approval_Decision $decision`, and `string $resolver`.
-
-### `datamachine_pending_action_expired`
-
-**Purpose**: Fires after `PendingActionStore` marks a pending action expired.
-Receives `WP_Agent_Pending_Action $action`.
+Decided and expired actions are announced by Agents API; see
+[Core Actions](core-actions.md#approval-actions).
 
 ### `datamachine_tool_action_policy`
 

@@ -24,8 +24,36 @@ class AIConcurrencyBackpressure {
 	 */
 	public const RESUME_GROUP = 'data-machine-ai-resume';
 
-	private const OWNERSHIP_KEY     = 'ai_concurrency_resume_ownership';
+	/** Engine-data key holding the live resume generation's ownership state. */
+	public const OWNERSHIP_KEY = 'ai_concurrency_resume_ownership';
+
+	/**
+	 * Action Scheduler priority of a woken continuation (lower runs first).
+	 *
+	 * Only woken actions get it: at most one is created per released slot, so
+	 * they jump the overdue backlog without starving other work. It also marks
+	 * the row as woken for the selection and slot-hold queries.
+	 */
+	public const WOKEN_PRIORITY = 5;
+
+	/**
+	 * How long (seconds) after its due time a pending woken action may still
+	 * hold a free slot. Bounds the idle capacity a lost or slow wake can cost.
+	 */
+	public const WOKEN_HOLD_SECONDS = 120;
+
+	/**
+	 * Fallback retry delay (seconds) added per waiting step, which keeps the
+	 * site-wide retry rate near one per this many seconds at any queue length.
+	 */
+	public const FALLBACK_SECONDS_PER_WAITER = 2;
+
+	/** Ceiling (seconds) for the queue-scaled fallback retry delay. */
+	public const MAX_FALLBACK_DELAY_SECONDS = 3600;
+
 	private const SCHEDULE_ATTEMPTS = 3;
+	private const WAKE_ATTEMPTS     = 3;
+	private const WAKE_CANDIDATES   = 5;
 
 	/**
 	 * Resolve the next durable contention state.
@@ -65,6 +93,19 @@ class AIConcurrencyBackpressure {
 		return min(
 			max( 1, $max_delay ),
 			max( 1, $base_delay ) * ( 2 ** min( max( 0, $prior_attempts ), 16 ) )
+		);
+	}
+
+	/**
+	 * Stretch the contention backoff to the length of the waiting queue.
+	 *
+	 * @param int      $backoff_seconds Capped exponential backoff.
+	 * @param int|null $waiting_steps   Waiting steps, or null when unknown.
+	 */
+	public static function fallbackDelaySeconds( int $backoff_seconds, ?int $waiting_steps ): int {
+		return min(
+			self::MAX_FALLBACK_DELAY_SECONDS,
+			max( $backoff_seconds, (int) $waiting_steps * self::FALLBACK_SECONDS_PER_WAITER )
 		);
 	}
 
@@ -264,6 +305,11 @@ class AIConcurrencyBackpressure {
 					return null;
 				}
 
+				// A release can wake this action before its ID is recorded here.
+				if ( ! empty( $state['woken'] ) && (int) ( $state['action_id'] ?? 0 ) > 0 ) {
+					return $engine;
+				}
+
 				$state['action_id']            = $action_id;
 				$engine[ self::OWNERSHIP_KEY ] = $state;
 				return $engine;
@@ -274,49 +320,174 @@ class AIConcurrencyBackpressure {
 		return ! empty( $result['success'] );
 	}
 
-	/** Repoint the recorded Action Scheduler ID after a wake-up reschedule. */
+	/** Repoint the recorded Action Scheduler ID after a wake-up reschedule and mark the generation woken. */
 	public static function repointScheduledAction( int $job_id, string $flow_step_id, int $generation, int $previous_action_id, int $next_action_id ): bool {
 		if ( $previous_action_id <= 0 || $next_action_id <= 0 || $previous_action_id === $next_action_id ) {
 			return false;
 		}
 
-		$result = EngineData::mutate(
+		$result = self::repointOwnership( $job_id, $flow_step_id, $generation, $previous_action_id, $next_action_id );
+		return ! empty( $result['success'] );
+	}
+
+	/**
+	 * Move ownership of an exact generation to its woken replacement action.
+	 *
+	 * An unrecorded action ID (0) is accepted: the deferring step schedules its
+	 * action before recording it, and a release can wake it in between.
+	 *
+	 * @return array<string,mixed> EngineData mutation result.
+	 */
+	private static function repointOwnership( int $job_id, string $flow_step_id, int $generation, int $previous_action_id, int $next_action_id ): array {
+		return EngineData::mutate(
 			$job_id,
 			static function ( array $engine ) use ( $flow_step_id, $generation, $previous_action_id, $next_action_id ): ?array {
 				$state = is_array( $engine[ self::OWNERSHIP_KEY ] ?? null ) ? $engine[ self::OWNERSHIP_KEY ] : array();
 				if ( (string) ( $state['flow_step_id'] ?? '' ) !== $flow_step_id
 					|| (int) ( $state['generation'] ?? 0 ) !== $generation
-					|| (int) ( $state['action_id'] ?? 0 ) !== $previous_action_id
+					|| ! in_array( (int) ( $state['action_id'] ?? 0 ), array( 0, $previous_action_id ), true )
 					|| 'scheduled' !== (string) ( $state['status'] ?? '' )
 				) {
 					return null;
 				}
 
 				$state['action_id']            = $next_action_id;
+				$state['woken']                = true;
 				$engine[ self::OWNERSHIP_KEY ] = $state;
 				return $engine;
 			},
 			'ai_resume_action_repointed'
 		);
-
-		return ! empty( $result['success'] );
 	}
 
 	/**
-	 * Pull the earliest future-scheduled deferred continuation forward to now.
+	 * Whether ownership state belongs to a running generation that was woken.
 	 *
-	 * Called on the release side of an AI concurrency lease: a slot just freed
-	 * while waiters are still sleeping on exponential backoff. Best-effort —
+	 * @param mixed  $state        Ownership state from engine data.
+	 * @param string $flow_step_id Current flow step ID.
+	 */
+	public static function isWokenGeneration( $state, string $flow_step_id ): bool {
+		return is_array( $state )
+			&& ! empty( $state['woken'] )
+			&& 'running' === (string) ( $state['status'] ?? '' )
+			&& (string) ( $state['flow_step_id'] ?? '' ) === $flow_step_id;
+	}
+
+	/**
+	 * Count woken continuations still waiting to run, ignoring expired holds.
+	 */
+	public static function pendingWokenCount( int $now ): int {
+		if ( ! self::isSchedulerReady() ) {
+			return 0;
+		}
+
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Slot holds need the live queue; bounded by the hook/status/date index.
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE hook = %s AND status = %s AND scheduled_date_gmt BETWEEN %s AND %s AND priority = %d',
+				$wpdb->prefix . 'actionscheduler_actions',
+				self::RESUME_HOOK,
+				'pending',
+				gmdate( 'Y-m-d H:i:s', $now - self::WOKEN_HOLD_SECONDS ),
+				gmdate( 'Y-m-d H:i:s', $now ),
+				self::WOKEN_PRIORITY
+			)
+		);
+	}
+
+	/**
+	 * Count every pending continuation, or null when the count is unavailable.
+	 */
+	public static function waitingCount(): ?int {
+		if ( ! self::isSchedulerReady() ) {
+			return null;
+		}
+
+		global $wpdb;
+		try {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Retry spacing needs the live queue; one count on the hook/status index.
+			$count = $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT COUNT(*) FROM %i WHERE hook = %s AND status = %s',
+					$wpdb->prefix . 'actionscheduler_actions',
+					self::RESUME_HOOK,
+					'pending'
+				)
+			);
+		} catch ( \Throwable ) {
+			return null;
+		}
+
+		return null === $count ? null : (int) $count;
+	}
+
+	/**
+	 * Find the unclaimed, not yet woken continuation that has waited longest.
+	 *
+	 * Job ID is the measure of age: every defer schedules a fresh action, so
+	 * neither the action ID nor its date survives a retry. The ID is read from
+	 * the leading `{"job_id":N` of the args JSON, which Action Scheduler moves
+	 * to extended_args when it is too long to index. The newest action wins
+	 * within a job because older generations are fenced off.
+	 *
+	 * @return array{action_id:int,args:array<string,mixed>}|null
+	 */
+	private static function longestWaiting(): ?array {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- One bounded read; the Action Scheduler API cannot order by job or exclude claimed rows.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT action_id, COALESCE( NULLIF( extended_args, '' ), args ) AS action_args
+				FROM %i
+				WHERE hook = %s AND status = %s AND claim_id = 0 AND priority <> %d
+				AND CAST( SUBSTR( COALESCE( NULLIF( extended_args, '' ), args ), 11 ) AS UNSIGNED ) > 0
+				ORDER BY CAST( SUBSTR( COALESCE( NULLIF( extended_args, '' ), args ), 11 ) AS UNSIGNED ) ASC, action_id DESC
+				LIMIT %d",
+				$wpdb->prefix . 'actionscheduler_actions',
+				self::RESUME_HOOK,
+				'pending',
+				self::WOKEN_PRIORITY,
+				self::WAKE_CANDIDATES
+			),
+			ARRAY_A
+		);
+
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$args = json_decode( (string) ( $row['action_args'] ?? '' ), true );
+			if ( is_array( $args )
+				&& (int) ( $args['job_id'] ?? 0 ) > 0
+				&& '' !== (string) ( $args['flow_step_id'] ?? '' )
+				&& (int) ( $args['ai_resume_generation'] ?? 0 ) > 0
+			) {
+				return array(
+					'action_id' => (int) $row['action_id'],
+					'args'      => $args,
+				);
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Wake the longest-waiting deferred continuation, overdue or not.
+	 *
+	 * Called on the release side of an AI concurrency lease. Best-effort —
 	 * every failure mode resolves to a report array, never an exception, so a
 	 * failed wake-up cannot break the releasing job.
 	 *
 	 * The wake replaces the waiter's pending action (schedule first, then
 	 * cancel the predecessor, then repoint ownership) instead of mutating the
-	 * existing action's scheduled date, because the Action Scheduler store has
-	 * no scheduled-date update API. Uniqueness stays consistent: the
-	 * replacement reuses the exact same args in the stable continuation group, ownership
-	 * is fenced by the previous action ID, and even a transient two-live-actions
-	 * window is execution-fenced by beginGeneration().
+	 * existing action, because the Action Scheduler store has no update API.
+	 * The replacement is due now with WOKEN_PRIORITY, so the next claim takes
+	 * it ahead of the overdue backlog. It reuses the exact same args in the
+	 * stable continuation group, ownership is fenced by the previous action
+	 * ID, and even a transient two-live-actions window is execution-fenced by
+	 * beginGeneration().
+	 *
+	 * Two simultaneous releases can pick the same waiter. The one that loses
+	 * the ownership repoint cancels its own replacement and picks again.
 	 *
 	 * @return array{woke:bool,previous_action_id:int,action_id:int,job_id:int,flow_step_id:string,generation:int,reason:string}
 	 */
@@ -332,78 +503,83 @@ class AIConcurrencyBackpressure {
 			'reason'             => '',
 		);
 
-		if ( ! self::isSchedulerReady() ) {
-			$result['reason'] = 'scheduler_unavailable';
-			return $result;
-		}
-
 		try {
-			$actions = as_get_scheduled_actions(
-				array(
-					'hook'         => self::RESUME_HOOK,
-					'status'       => 'pending',
-					'date'         => new \DateTime( '@' . $now ),
-					'date_compare' => '>',
-					'orderby'      => 'date',
-					'order'        => 'ASC',
-					'per_page'     => 1,
-				),
-				'OBJECT'
-			);
-			$action  = reset( $actions );
-			if ( ! is_object( $action ) || ! method_exists( $action, 'get_id' ) || ! method_exists( $action, 'get_args' ) ) {
-				$result['reason'] = 'no_deferred_waiter';
+			if ( ! self::isSchedulerReady() ) {
+				$result['reason'] = 'scheduler_unavailable';
 				return $result;
 			}
 
-			$args         = (array) $action->get_args();
-			$job_id       = max( 0, (int) ( $args['job_id'] ?? 0 ) );
-			$flow_step_id = (string) ( $args['flow_step_id'] ?? '' );
-			$generation   = max( 0, (int) ( $args['ai_resume_generation'] ?? 0 ) );
-			if ( $job_id <= 0 || '' === $flow_step_id || $generation <= 0 ) {
-				$result['reason'] = 'unrecognized_waiter_args';
+			for ( $attempt = 1; $attempt <= self::WAKE_ATTEMPTS; ++$attempt ) {
+				$waiter = self::longestWaiting();
+				if ( null === $waiter ) {
+					$result['reason'] = 'no_deferred_waiter';
+					return $result;
+				}
+
+				$args               = $waiter['args'];
+				$previous_action_id = $waiter['action_id'];
+				$job_id             = (int) $args['job_id'];
+				$flow_step_id       = (string) $args['flow_step_id'];
+				$generation         = (int) $args['ai_resume_generation'];
+
+				$result['previous_action_id'] = $previous_action_id;
+				$result['job_id']             = $job_id;
+				$result['flow_step_id']       = $flow_step_id;
+				$result['generation']         = $generation;
+
+				// Schedule the replacement first (unique=false: the still-pending
+				// predecessor would block a unique schedule), then cancel the
+				// predecessor so the waiter never loses its continuation.
+				$next_action_id = (int) as_schedule_single_action(
+					$now,
+					self::RESUME_HOOK,
+					$args,
+					self::continuationGroup(),
+					false,
+					self::WOKEN_PRIORITY
+				);
+				if ( $next_action_id <= 0 ) {
+					$result['reason'] = 'reschedule_failed';
+					return $result;
+				}
+
+				$store = \ActionScheduler_Store::instance();
+				$store->cancel_action( (string) $previous_action_id );
+				$repoint = self::repointOwnership( $job_id, $flow_step_id, $generation, $previous_action_id, $next_action_id );
+
+				if ( empty( $repoint['success'] ) ) {
+					$owner           = is_array( $repoint['snapshot'][ self::OWNERSHIP_KEY ] ?? null ) ? $repoint['snapshot'][ self::OWNERSHIP_KEY ] : array();
+					$owner_action_id = (int) ( $owner['action_id'] ?? 0 );
+					if ( 'scheduled' === (string) ( $owner['status'] ?? '' )
+						&& (string) ( $owner['flow_step_id'] ?? '' ) === $flow_step_id
+						&& (int) ( $owner['generation'] ?? 0 ) === $generation
+						&& ! in_array( $owner_action_id, array( 0, $previous_action_id, $next_action_id ), true )
+					) {
+						$store->cancel_action( (string) $next_action_id );
+						$result['reason'] = 'lost_wake_race';
+						continue;
+					}
+				}
+
+				$result['woke']      = true;
+				$result['action_id'] = $next_action_id;
+				$result['reason']    = '';
+
+				do_action(
+					'datamachine_log',
+					'info',
+					'AI concurrency lease release woke the longest-waiting deferred AI step',
+					array(
+						'job_id'             => $job_id,
+						'flow_step_id'       => $flow_step_id,
+						'resume_generation'  => $generation,
+						'previous_action_id' => $previous_action_id,
+						'action_id'          => $next_action_id,
+					)
+				);
+
 				return $result;
 			}
-
-			$previous_action_id           = (int) $action->get_id();
-			$result['previous_action_id'] = $previous_action_id;
-			$result['job_id']             = $job_id;
-			$result['flow_step_id']       = $flow_step_id;
-			$result['generation']         = $generation;
-
-			// Schedule the replacement first (unique=false: the still-pending
-			// predecessor would block a unique schedule), then cancel the
-			// predecessor so the waiter never loses its continuation.
-			$next_action_id = (int) as_schedule_single_action(
-				$now,
-				self::RESUME_HOOK,
-				$args,
-				self::continuationGroup(),
-				false
-			);
-			if ( $next_action_id <= 0 ) {
-				$result['reason'] = 'reschedule_failed';
-				return $result;
-			}
-
-			\ActionScheduler_Store::instance()->cancel_action( (string) $previous_action_id );
-			self::repointScheduledAction( $job_id, $flow_step_id, $generation, $previous_action_id, $next_action_id );
-
-			$result['woke']      = true;
-			$result['action_id'] = $next_action_id;
-
-			do_action(
-				'datamachine_log',
-				'info',
-				'AI concurrency lease release woke the earliest deferred AI step',
-				array(
-					'job_id'             => $job_id,
-					'flow_step_id'       => $flow_step_id,
-					'resume_generation'  => $generation,
-					'previous_action_id' => $previous_action_id,
-					'action_id'          => $next_action_id,
-				)
-			);
 
 			return $result;
 		} catch ( \Throwable $wake_error ) {

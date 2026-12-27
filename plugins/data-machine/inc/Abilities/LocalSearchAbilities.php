@@ -101,6 +101,10 @@ class LocalSearchAbilities {
 		$post_types = $this->normalizePostTypes( $input['post_types'] ?? array( 'post', 'page' ) );
 		$title_only = ! empty( $input['title_only'] );
 
+		if ( empty( $post_types ) ) {
+			return $this->buildResult( array(), $raw_query, $post_types, 'none' );
+		}
+
 		if ( $title_only ) {
 			$results = $this->searchByTitle( $query, $post_types, self::MAX_RESULTS );
 			return $this->buildResult( $results, $raw_query, $post_types, 'title_only' );
@@ -133,11 +137,36 @@ class LocalSearchAbilities {
 		return $query;
 	}
 
+	/**
+	 * Restrict requested post types to registered types the caller may search.
+	 *
+	 * Managers may search any registered post type. Other callers are limited
+	 * to publicly viewable types that are not excluded from search.
+	 *
+	 * @param mixed $post_types Requested post types.
+	 * @return string[]
+	 */
 	private function normalizePostTypes( $post_types ): array {
 		if ( ! is_array( $post_types ) ) {
 			$post_types = array( 'post', 'page' );
 		}
-		return array_map( 'sanitize_text_field', $post_types );
+
+		$post_types = array_unique( array_map( 'sanitize_key', array_filter( $post_types, 'is_string' ) ) );
+		$is_manager = PermissionHelper::can_manage();
+
+		return array_values(
+			array_filter(
+				$post_types,
+				static function ( string $post_type ) use ( $is_manager ): bool {
+					$object = get_post_type_object( $post_type );
+					if ( ! $object ) {
+						return false;
+					}
+
+					return $is_manager || ( is_post_type_viewable( $object ) && empty( $object->exclude_from_search ) );
+				}
+			)
+		);
 	}
 
 	private function hasMultipleTerms( string $query ): bool {
@@ -259,6 +288,10 @@ class LocalSearchAbilities {
 		while ( $wp_query->have_posts() ) {
 			$wp_query->the_post();
 			$post = get_post();
+
+			if ( ! $post instanceof \WP_Post || ! PermissionHelper::can_read_post( $post ) ) {
+				continue;
+			}
 
 			$excerpt = get_the_excerpt( $post->ID );
 			if ( empty( $excerpt ) ) {

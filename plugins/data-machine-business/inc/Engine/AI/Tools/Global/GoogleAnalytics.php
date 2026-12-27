@@ -100,7 +100,7 @@ class GoogleAnalytics extends BaseTool {
 				'type'        => 'integer',
 				'minimum'     => 1,
 				'maximum'     => GoogleAnalyticsAbilities::MAX_LIMIT,
-				'description' => 'Row limit (default: 25, max: 10000).',
+				'description' => 'Row limit (default: 25, or the number of days up to 1000 for date_stats; max: 10000).',
 			),
 			'page_filter' => array(
 				'type'        => 'string',

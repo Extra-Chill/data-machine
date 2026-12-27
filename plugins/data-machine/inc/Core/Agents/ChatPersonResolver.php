@@ -98,21 +98,14 @@ class ChatPersonResolver {
 			return $is_turn ? self::denied( 0, self::REASON_NO_ACTOR ) : $this->resolve_agent_context( $agent_slug );
 		}
 
-		$user_id = ChatIdentityLinks::resolve_user_id( $platform, $actor_id );
-		if ( $user_id <= 0 ) {
-			return self::denied( 0, 'actor_not_linked' );
+		$access = $this->resolve_access( $agent_slug, $platform, $actor_id );
+		if ( null === $access['identity'] ) {
+			return self::denied( $access['user_id'], $access['reason'] );
 		}
 
-		try {
-			$identity = ( new AgentIdentityResolver() )->resolve_agent_identity( $agent_slug );
-		} catch ( \InvalidArgumentException $e ) {
-			return self::denied( $user_id, 'agent_not_found' );
-		}
-
-		$role = $this->resolve_role( $identity, $user_id );
-		if ( null === $role ) {
-			return self::denied( $user_id, 'access_denied' );
-		}
+		$identity = $access['identity'];
+		$user_id  = $access['user_id'];
+		$role     = $access['role'];
 
 		$sections = $this->build_sections( $identity, $user_id, $is_turn );
 
@@ -135,6 +128,54 @@ class ChatPersonResolver {
 			'sections' => $sections,
 			'reason'   => '',
 		);
+	}
+
+	/**
+	 * Resolve who a chat actor is and which role they hold on an agent,
+	 * without reading any memory.
+	 *
+	 * @param string $agent_slug Agent slug.
+	 * @param string $platform   Chat platform name (data, not interpreted).
+	 * @param string $actor_id   External actor ID on that platform.
+	 * @return array{identity: ?AgentIdentity, user_id: int, role: string, reason: string} `identity` is null when access is denied.
+	 */
+	public function resolve_access( string $agent_slug, string $platform, string $actor_id ): array {
+		$result = array(
+			'identity' => null,
+			'user_id'  => 0,
+			'role'     => '',
+			'reason'   => '',
+		);
+
+		if ( '' === trim( $actor_id ) ) {
+			$result['reason'] = self::REASON_NO_ACTOR;
+			return $result;
+		}
+
+		$result['user_id'] = ChatIdentityLinks::resolve_user_id( $platform, $actor_id );
+		if ( $result['user_id'] <= 0 ) {
+			$result['user_id'] = 0;
+			$result['reason']  = 'actor_not_linked';
+			return $result;
+		}
+
+		try {
+			$identity = ( new AgentIdentityResolver() )->resolve_agent_identity( $agent_slug );
+		} catch ( \InvalidArgumentException $e ) {
+			$result['reason'] = 'agent_not_found';
+			return $result;
+		}
+
+		$role = $this->resolve_role( $identity, $result['user_id'] );
+		if ( null === $role ) {
+			$result['reason'] = 'access_denied';
+			return $result;
+		}
+
+		$result['identity'] = $identity;
+		$result['role']     = $role;
+
+		return $result;
 	}
 
 	/**
@@ -223,7 +264,7 @@ class ChatPersonResolver {
 				$candidates[ (string) $filename ] = array(
 					'layer'           => $layer,
 					'priority'        => (int) ( $meta['priority'] ?? 50 ),
-					'convention_path' => is_string( $meta['convention_path'] ?? null ) ? $meta['convention_path'] : '',
+					'convention_path' => null !== MemoryFileRegistry::convention_filepath( $meta ) && is_string( $meta['convention_path'] ?? null ) ? $meta['convention_path'] : '',
 				);
 			}
 		}

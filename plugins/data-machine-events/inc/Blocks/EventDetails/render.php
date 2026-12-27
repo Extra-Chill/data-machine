@@ -472,8 +472,9 @@ if ( apply_filters( 'data_machine_events_output_event_schema', true, (int) $post
 		array(
 			'venue_term_id' => ( ! is_wp_error( $venue_terms ) && ! empty( $venue_terms[0]->term_id ) ) ? (int) $venue_terms[0]->term_id : 0,
 			'venue_data'    => is_array( $venue_data ) ? $venue_data : array(),
+			'start_date'    => (string) $start_date,
 		)
-	); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Every dynamic piece is escaped inside ProseSections before assembly.
+	); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- ProseSections and its extensions provide escaped HTML.
 	?>
 
 </div>
