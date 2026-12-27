@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.271.0] - 2026-12-27
+
+### Added
+- export an agent with its memory to move it to another site
+
 ## [0.270.0] - 2026-12-27
 
 ### Added
