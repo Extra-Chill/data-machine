@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "aeec4e3324d774f04553b2e9ceb96ccd",
+    "content-hash": "427d84cc795b537a5aceb46bfefb9078",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -820,16 +820,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.67.0",
+            "version": "v0.68.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "fab8e67187d79fae09de3834b97035b187e9c652"
+                "reference": "561c6baa4ddbd2692b752d36545fddc2a26d3184"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/fab8e67187d79fae09de3834b97035b187e9c652",
-                "reference": "fab8e67187d79fae09de3834b97035b187e9c652",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/561c6baa4ddbd2692b752d36545fddc2a26d3184",
+                "reference": "561c6baa4ddbd2692b752d36545fddc2a26d3184",
                 "shasum": ""
             },
             "require": {
@@ -840,7 +840,8 @@
             },
             "require-dev": {
                 "phpstan/phpstan": "^2.0",
-                "szepeviktor/phpstan-wordpress": "^2.0"
+                "szepeviktor/phpstan-wordpress": "^2.0",
+                "woocommerce/action-scheduler": "^4.0"
             },
             "suggest": {
                 "woocommerce/action-scheduler": "Required to actually run cron-triggered workflows. The substrate detects Action Scheduler at runtime and no-ops cleanly when absent; install this package (or any plugin that ships it, like WooCommerce) to enable scheduled workflow runs."
@@ -1009,6 +1010,7 @@
                     "php tests/workflow-lifecycle-smoke.php",
                     "php tests/agents-workflow-ability-smoke.php",
                     "php tests/routine-smoke.php",
+                    "php tests/routine-cron-smoke.php",
                     "php tests/routines-durability-smoke.php",
                     "php tests/routine-ability-target-smoke.php",
                     "php tests/routines-backend-contract-smoke.php",
@@ -1030,7 +1032,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-27T03:42:05+00:00"
+            "time": "2026-12-27T15:04:03+00:00"
         }
     ],
     "packages-dev": [],
