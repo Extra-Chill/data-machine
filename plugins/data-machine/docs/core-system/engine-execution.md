@@ -45,6 +45,7 @@ $payload = array(
 | `publish` | `Core\Steps\Publish\PublishStep` | Completes one or more destination handler operations. |
 | `upsert` | `Core\Steps\Upsert\UpsertStep` | Completes identity-aware create/update handler operations. |
 | `webhook_gate` | `Core\Steps\WebhookGate\WebhookGateStep` | Persists a waiting state until a verified webhook resumes the job. |
+| `agent_message` | `Core\Steps\AgentMessage\AgentMessageStep` | Messages an agent through `agents/chat`, naming it as the addressee. The job waits until the chat run ends, takes its outcome, and hands the reply to the next step. Everything earlier steps found goes below the message, so five fetched items make one message instead of five jobs. Settings: `message` (required), `agent` (defaults to the flow's agent), and `session_id` (a new chat on each run when empty). |
 | `system_task` | `Core\Steps\SystemTask\SystemTaskStep` | Executes a registered system task inline. |
 
 Step classes register metadata through `StepTypeRegistrationTrait` and the `datamachine_step_types` extension filter. Consumers retrieve the resolved registry through `StepTypeAbilities`; they should not reproduce the filter call and caching rules.

@@ -175,6 +175,17 @@ class ExecuteStepFanOutFilterTest extends WP_UnitTestCase {
 		$this->assertSame( 'publish_post', $route['packets'][0]['metadata']['handler_tool'] );
 	}
 
+	public function test_everything_fetched_goes_into_one_agent_message(): void {
+		$packets = array( $this->make_packet( 'fetch', array() ), $this->make_packet( 'fetch', array() ) );
+		$route   = ExecuteStepAbility::resolveTransitionRoute(
+			array( 'step_type' => 'fetch' ),
+			array( 'step_type' => 'agent_message' ),
+			$packets
+		);
+
+		$this->assertSame( array( 'mode' => 'inline', 'packets' => $packets ), $route );
+	}
+
 	/**
 	 * Multiple AI non-handler packets before publish/upsert should fail the
 	 * current transition explicitly instead of creating child jobs that cannot
