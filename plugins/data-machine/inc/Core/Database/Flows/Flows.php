@@ -6,6 +6,7 @@ use DataMachine\Abilities\Flow\QueueAbility;
 use DataMachine\Core\Database\BaseRepository;
 use DataMachine\Core\Database\RegistryInputCache;
 use DataMachine\Core\Flows\WebhookCredentials;
+use DataMachine\Engine\Scheduling\FlowRoutines;
 
 /**
  * Flows Database Class
@@ -1210,15 +1211,9 @@ class Flows extends BaseRepository {
 		$interval           = $scheduling_config['interval'];
 
 		// Cron expression scheduling: check if the next run after last_run is in the past.
-		if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) && class_exists( 'CronExpression' ) ) {
-			try {
-				$cron     = \CronExpression::factory( $scheduling_config['cron_expression'] );
-				$last_run = new \DateTime( $last_run_at, new \DateTimeZone( 'UTC' ) );
-				$next_run = $cron->getNextRunDate( $last_run );
-				return $current_timestamp >= $next_run->getTimestamp();
-			} catch ( \Exception $e ) {
-				return false;
-			}
+		if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) ) {
+			$next_run = FlowRoutines::next_cron_run( (string) $scheduling_config['cron_expression'], $last_run_timestamp );
+			return null !== $next_run && $current_timestamp >= $next_run;
 		}
 
 		$intervals     = apply_filters( 'datamachine_scheduler_intervals', array() );

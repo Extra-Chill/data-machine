@@ -19,6 +19,7 @@ use DataMachine\Core\Agents\AgentIdentityResolver;
 use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Core\JobStatus;
 use DataMachine\Engine\ExecutionPlan;
+use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -697,9 +698,9 @@ class RunFlowAbility {
 		try {
 			$suppressed_time = new \DateTime( $suppressed_at, new \DateTimeZone( 'UTC' ) );
 
-			if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) && class_exists( 'CronExpression' ) ) {
-				$cron = \CronExpression::factory( (string) $scheduling_config['cron_expression'] );
-				return $cron->getNextRunDate( $suppressed_time )->format( 'Y-m-d H:i:s' );
+			if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) ) {
+				$next_run = FlowRoutines::next_cron_run( (string) $scheduling_config['cron_expression'], $suppressed_time->getTimestamp() );
+				return null === $next_run ? null : gmdate( 'Y-m-d H:i:s', $next_run );
 			}
 
 			$intervals     = apply_filters( 'datamachine_scheduler_intervals', array() );

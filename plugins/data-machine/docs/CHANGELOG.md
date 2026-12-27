@@ -2,6 +2,16 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.269.1] - 2026-12-27
+
+### Fixed
+- run cron flows on the site's clock with Agents API 0.68.0
+
+## [0.269.0] - 2026-12-27
+
+### Added
+- let a host supply the default model when nothing is configured
+
 ## [0.268.2] - 2026-12-27
 
 ### Fixed
