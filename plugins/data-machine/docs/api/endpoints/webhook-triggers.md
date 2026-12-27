@@ -325,9 +325,15 @@ is pluggable.
 - **Constant-time comparison** via `hash_equals` in both auth modes.
 - **Generic 401 on failure** — the endpoint does not distinguish auth failure
   modes to the caller.
-- **Secret storage** — secrets live in the flow's `scheduling_config` JSON.
-  Treat flow configs as secret-bearing until a dedicated credentials table
-  lands.
+- **Secret storage** — webhook credentials use Data Machine's encrypted credential
+  format in the flow's `scheduling_config`, keyed by the WordPress auth salt.
+  Job snapshots, flow exports, bundles, and duplicates omit these credentials.
+  Changing the auth salt requires reconfiguring affected webhooks.
+- **Existing installations** — background maintenance removes legacy job copies
+  and encrypts plaintext flow credentials in batches. To advance it manually,
+  repeat `wp datamachine migrate run --id=webhooks.protect-credentials` until
+  complete, using `--url` for each site on multisite. Rotate any credentials
+  previously exposed through job output or backups; the migration cannot revoke them.
 - **Replay protection** requires `timestamp_source` and
   `tolerance_seconds > 0`. Nonce storage (reject duplicate event ids) is a
   future follow-up.

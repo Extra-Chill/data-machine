@@ -127,6 +127,7 @@ namespace {
 
 	echo "=== wake-briefing-credential-integrity-smoke ===\n";
 
+	require_once $root . '/inc/Core/Auth/CredentialCipher.php';
 	require_once $root . '/inc/Core/OAuth/BaseAuthProvider.php';
 	require_once $root . '/inc/Engine/AI/System/Tasks/SystemTask.php';
 	require_once $root . '/inc/Engine/AI/System/Tasks/WakeBriefingTask.php';

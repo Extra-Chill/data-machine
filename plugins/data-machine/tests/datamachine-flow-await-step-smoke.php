@@ -241,6 +241,7 @@ namespace {
 	require_once __DIR__ . '/../inc/Core/RunMetrics.php';
 	require_once __DIR__ . '/../vendor/wordpress/agents-api/src/Runtime/class-wp-agent-run-result-envelope.php';
 	require_once __DIR__ . '/../inc/Core/RunResultEnvelope.php';
+	require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 	require_once __DIR__ . '/../inc/Core/EngineData.php';
 	require_once __DIR__ . '/../inc/Core/ActionScheduler/GroupRegistrar.php';
 	require_once __DIR__ . '/../inc/Core/Workflows/DataMachineWorkflowRuntime.php';

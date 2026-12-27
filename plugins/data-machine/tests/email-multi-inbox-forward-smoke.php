@@ -116,6 +116,7 @@ namespace {
 	function wp_mail( mixed ...$args ): bool { throw new RuntimeException( 'Named SMTP delivery must not fall back to site mail.' ); }
 	class WP_Error { public function __construct( public string $code, public string $message, public array $data = array() ) {} public function get_error_code(): string { return $this->code; } public function get_error_message(): string { return $this->message; } }
 	function check( bool $result, string $name ): void { if ( ! $result ) { throw new RuntimeException( $name ); } echo "PASS: {$name}\n"; }
+	require_once dirname( __DIR__ ) . '/inc/Core/Auth/CredentialCipher.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/OAuth/BaseAuthProvider.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Http/PublicAddressGuard.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxEndpointPolicy.php';

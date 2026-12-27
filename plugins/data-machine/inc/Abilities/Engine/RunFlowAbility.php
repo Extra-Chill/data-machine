@@ -16,6 +16,7 @@ namespace DataMachine\Abilities\Engine;
 
 use DataMachine\Abilities\Flow\QueueAbility;
 use DataMachine\Core\Agents\AgentIdentityResolver;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Core\JobStatus;
 use DataMachine\Engine\ExecutionPlan;
 
@@ -316,7 +317,7 @@ class RunFlowAbility {
 			'flow'            => array(
 				'name'        => $flow['flow_name'] ?? '',
 				'description' => $flow['flow_description'] ?? '',
-				'scheduling'  => $scheduling_config,
+				'scheduling'  => WebhookCredentials::strip( $scheduling_config ),
 			),
 			'pipeline'        => array(
 				'name'        => $pipeline['pipeline_name'] ?? '',

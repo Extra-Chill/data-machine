@@ -49,6 +49,7 @@ class WP_Error {
 }
 
 require_once dirname( __DIR__ ) . '/inc/Core/Database/Migrations/Migration.php';
+require_once dirname( __DIR__ ) . '/inc/Core/Auth/CredentialCipher.php';
 require_once dirname( __DIR__ ) . '/inc/Core/OAuth/BaseAuthProvider.php';
 require_once dirname( __DIR__ ) . '/inc/Core/OAuth/AuthLegacyEnvelopeMigration.php';
 

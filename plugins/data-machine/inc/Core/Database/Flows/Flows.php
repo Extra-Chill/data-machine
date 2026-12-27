@@ -5,6 +5,7 @@ namespace DataMachine\Core\Database\Flows;
 use DataMachine\Abilities\Flow\QueueAbility;
 use DataMachine\Core\Database\BaseRepository;
 use DataMachine\Core\Database\RegistryInputCache;
+use DataMachine\Core\Flows\WebhookCredentials;
 
 /**
  * Flows Database Class
@@ -74,8 +75,15 @@ class Flows extends BaseRepository {
 			}
 		}
 
+		$scheduling = WebhookCredentials::encrypt( $flow_data['scheduling_config'] );
+		if ( null === $scheduling ) {
+			return false;
+		}
 		$flow_config       = wp_json_encode( $flow_data['flow_config'] );
-		$scheduling_config = wp_json_encode( $flow_data['scheduling_config'] );
+		$scheduling_config = wp_json_encode( $scheduling );
+		if ( false === $scheduling_config ) {
+			return false;
+		}
 
 		$user_id  = isset( $flow_data['user_id'] ) ? absint( $flow_data['user_id'] ) : 0;
 		$agent_id = isset( $flow_data['agent_id'] ) ? absint( $flow_data['agent_id'] ) : null;
@@ -829,8 +837,15 @@ class Flows extends BaseRepository {
 		}
 
 		if ( isset( $flow_data['scheduling_config'] ) ) {
-			$update_data['scheduling_config'] = wp_json_encode( $flow_data['scheduling_config'] );
-			$update_formats[]                 = '%s';
+			$scheduling = WebhookCredentials::encrypt( $flow_data['scheduling_config'] );
+			if ( null === $scheduling ) {
+				return false;
+			}
+			$update_data['scheduling_config'] = wp_json_encode( $scheduling );
+			if ( false === $update_data['scheduling_config'] ) {
+				return false;
+			}
+			$update_formats[] = '%s';
 		}
 
 		if ( isset( $flow_data['portable_slug'] ) ) {
@@ -947,10 +962,18 @@ class Flows extends BaseRepository {
 	 * Update flow scheduling configuration
 	 */
 	public function update_flow_scheduling( int $flow_id, array $scheduling_config ): bool {
+		$scheduling_config = WebhookCredentials::encrypt( $scheduling_config );
+		if ( null === $scheduling_config ) {
+			return false;
+		}
+		$encoded = wp_json_encode( $scheduling_config );
+		if ( false === $encoded ) {
+			return false;
+		}
 
 		$result = $this->wpdb->update(
 			$this->table_name,
-			array( 'scheduling_config' => wp_json_encode( $scheduling_config ) ),
+			array( 'scheduling_config' => $encoded ),
 			array( 'flow_id' => $flow_id ),
 			array( '%s' ),
 			array( '%d' )
@@ -964,7 +987,7 @@ class Flows extends BaseRepository {
 				array(
 					'flow_id'           => $flow_id,
 					'wpdb_error'        => $this->wpdb->last_error,
-					'scheduling_config' => $scheduling_config,
+					'scheduling_config' => WebhookCredentials::strip( $scheduling_config ),
 				)
 			);
 			return false;
@@ -1003,6 +1026,10 @@ class Flows extends BaseRepository {
 				unset( $current[ $key ] );
 			}
 
+			$current = WebhookCredentials::encrypt( $current );
+			if ( null === $current ) {
+				return false;
+			}
 			$replacement = wp_json_encode( $current );
 			if ( false === $replacement ) {
 				return false;
@@ -1058,8 +1085,7 @@ class Flows extends BaseRepository {
 				'error',
 				'Failed to decode flow scheduling configuration',
 				array(
-					'flow_id'    => $flow_id,
-					'raw_config' => $scheduling_config_json,
+					'flow_id' => $flow_id,
 				)
 			);
 			return null;

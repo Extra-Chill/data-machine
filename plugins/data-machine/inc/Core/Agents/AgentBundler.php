@@ -19,6 +19,7 @@ use DataMachine\Core\Database\RegistryInputCache;
 use DataMachine\Core\Database\Pipelines\Pipelines;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\FilesRepository\DailyMemory;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use WP_Agent_Package;
 use WP_Agent_Package_Artifact_Hasher;
@@ -210,7 +211,7 @@ class AgentBundler {
 					: PortableSlug::normalize( (string) $flow['flow_name'], 'flow' );
 				$portable_slug     = PortableSlug::dedupe( $portable_slug, $used_flow_slugs );
 				$used_flow_slugs[] = $portable_slug;
-				$scheduling        = $this->sanitize_scheduling_config( is_array( $flow['scheduling_config'] ?? null ) ? $flow['scheduling_config'] : array() );
+				$scheduling        = WebhookCredentials::strip( $this->sanitize_scheduling_config( is_array( $flow['scheduling_config'] ?? null ) ? $flow['scheduling_config'] : array() ) );
 				$flow_documents[]  = new AgentBundleFlowFile(
 					$portable_slug,
 					(string) $flow['flow_name'],
@@ -969,7 +970,7 @@ class AgentBundler {
 				$artifact_key  = 'flow:' . $portable_slug;
 
 				$flow_run_artifacts = \DataMachine\Engine\Bundle\BundleSchema::normalize_run_artifact_egress_policy( $flow_data['run_artifacts'] ?? $bundle_run_artifacts );
-				$scheduling         = $this->bundle_create_scheduling_config( is_array( $flow_data['scheduling_config'] ?? null ) ? $flow_data['scheduling_config'] : array() );
+				$scheduling         = $this->bundle_create_scheduling_config( WebhookCredentials::strip( is_array( $flow_data['scheduling_config'] ?? null ) ? $flow_data['scheduling_config'] : array() ) );
 				if ( ! empty( $flow_run_artifacts ) ) {
 					$scheduling['run_artifacts'] = $flow_run_artifacts;
 				}
@@ -1040,8 +1041,8 @@ class AgentBundler {
 						$scheduling_to_ensure               = $update_scheduling;
 					}
 					if ( $reconcile_runtime ) {
-						$update_data['scheduling_config'] = $scheduling;
-						$scheduling_to_ensure             = $scheduling;
+						$scheduling_to_ensure             = AuthRefHandlerConfig::preserve_local_secrets( $scheduling, $scheduling_to_ensure );
+						$update_data['scheduling_config'] = $scheduling_to_ensure;
 					}
 					if ( ! $this->flows_repo->update_flow( $new_flow_id, $update_data ) ) {
 						throw new \RuntimeException( sprintf( 'Failed to update flow "%s".', $portable_slug ) );

@@ -117,6 +117,7 @@ if ( ! function_exists( 'delete_transient' ) ) {
 }
 
 require_once dirname( __DIR__ ) . '/inc/Core/OAuth/OAuthRedirects.php';
+require_once dirname( __DIR__ ) . '/inc/Core/Auth/CredentialCipher.php';
 require_once dirname( __DIR__ ) . '/inc/Core/OAuth/BaseAuthProvider.php';
 
 class Per_User_Smoke_Provider extends DataMachine\Core\OAuth\BaseAuthProvider {

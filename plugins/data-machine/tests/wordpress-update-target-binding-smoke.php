@@ -65,6 +65,7 @@ namespace DataMachine\Tests\WordPressUpdateTargetSmoke {
 	use DataMachine\Core\Steps\Upsert\Handlers\WordPress\WordPress;
 
 	require_once dirname( __DIR__ ) . '/inc/Core/SourceDate.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Flows/WebhookCredentials.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/EngineData.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Steps/Upsert/Handlers/WordPress/WordPress.php';
 
