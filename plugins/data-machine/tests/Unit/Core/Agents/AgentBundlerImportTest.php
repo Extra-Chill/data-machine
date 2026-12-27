@@ -670,6 +670,38 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $search['data']['match_count'] ?? 0 );
 	}
 
+	public function test_move_export_carries_memory_and_no_credentials(): void {
+		$store                     = new DailyMemoryImportFakeStore();
+		$this->memory_store_filter = static fn() => $store;
+		add_filter( 'wp_agent_memory_store', $this->memory_store_filter, 10, 0 );
+
+		$bundle                                    = $this->fixture_bundle( 'moving-bot' );
+		$bundle['agent']['agent_config']           = array(
+			'default_model' => 'gpt-6-luna',
+			'api_key'       => 'config-secret',
+		);
+		$bundle['files']['daily/2026/12/27.md']    = 'Shipped the export.';
+		$step                                      = array_key_first( $bundle['flows'][0]['flow_config'] );
+		$bundle['flows'][0]['flow_config'][ $step ] = array_merge(
+			$bundle['flows'][0]['flow_config'][ $step ],
+			array(
+				'handler_slugs'   => array( 'email' ),
+				'handler_configs' => array( 'email' => array( 'access_token' => 'handler-secret' ) ),
+			)
+		);
+		$this->assertTrue( (bool) $this->bundler->import( $bundle, null, $this->owner_id )['success'] );
+
+		foreach ( array( 'share' => false, 'move' => true, 'backup' => true ) as $profile => $remembers ) {
+			$export = $this->bundler->export_directory_object( 'moving-bot', array( 'profile' => $profile ) );
+			$moved  = AgentBundleArrayAdapter::to_array_bundle( $export['directory'] );
+			$this->assertSame( $remembers ? 'Shipped the export.' : null, $moved['files']['daily/2026/12/27.md'] ?? null, $profile );
+			if ( 'move' === $profile ) {
+				$this->assertSame( 'gpt-6-luna', $moved['agent']['agent_config']['default_model'] ?? null );
+				$this->assertStringNotContainsString( '-secret', (string) wp_json_encode( $moved ) );
+			}
+		}
+	}
+
 	public function test_upgrade_materializes_authored_soul_without_clobbering_learned_memory(): void {
 		$store                     = new DailyMemoryImportFakeStore();
 		$this->memory_store_filter = static fn( $default, array $context ) => $store;

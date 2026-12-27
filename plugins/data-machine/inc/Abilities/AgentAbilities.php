@@ -134,8 +134,8 @@ class AgentAbilities {
 							),
 							'profile'      => array(
 								'type'        => 'string',
-								'enum'        => array( 'share', 'backup', 'fork' ),
-								'description' => 'Export profile. Defaults to share.',
+								'enum'        => array( 'share', 'move', 'backup', 'fork' ),
+								'description' => 'What the bundle carries. share: identity, config, pipelines and flows. move: share plus memory, daily memory and the owner\'s USER.md, without saved credentials. backup: move plus saved credentials. fork: share without handler settings. Defaults to share.',
 							),
 							'destination'  => array(
 								'type'        => 'string',
@@ -3046,10 +3046,10 @@ class AgentAbilities {
 		}
 
 		$profile = (string) ( $input['profile'] ?? 'share' );
-		if ( ! in_array( $profile, array( 'share', 'backup', 'fork' ), true ) ) {
+		if ( ! in_array( $profile, array( 'share', 'move', 'backup', 'fork' ), true ) ) {
 			return new \WP_Error(
 				'invalid_agent_export_profile',
-				'profile must be share, backup, or fork.',
+				'profile must be share, move, backup, or fork.',
 				array(
 					'status'   => 400,
 					'agent_id' => $agent_id,

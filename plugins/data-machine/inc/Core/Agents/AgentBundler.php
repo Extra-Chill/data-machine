@@ -165,7 +165,13 @@ class AgentBundler {
 			$memory_files[ 'agent/' . ltrim( (string) $path, '/' ) ] = $contents;
 		}
 
-		$owner_id      = (int) $agent['owner_id'];
+		$owner_id = (int) $agent['owner_id'];
+		if ( ! empty( $export_manifest['daily_memory'] ) ) {
+			foreach ( $this->collect_daily_memory_files( $owner_id, $agent_id ) as $path => $contents ) {
+				$memory_files[ 'agent/' . $path ] = $contents;
+			}
+		}
+
 		$user_template = $this->collect_user_template( $owner_id );
 		if ( ! empty( $export_manifest['user'] ) && '' !== $user_template ) {
 			$memory_files['USER.md'] = $user_template;
@@ -465,6 +471,10 @@ class AgentBundler {
 				}
 			}
 
+			if ( 'refs' === $handler_auth && is_array( $document_step['flow_step_settings'] ?? null ) ) {
+				$document_step['flow_step_settings'] = AuthRefHandlerConfig::strip_secrets_for_export( $document_step['flow_step_settings'] );
+			}
+
 			$steps[] = $document_step;
 		}
 		return $steps;
@@ -512,6 +522,13 @@ class AgentBundler {
 				'memory'       => false,
 				'user'         => false,
 				'daily_memory' => false,
+				'handler_auth' => 'refs',
+			),
+			// The same bot on another site: all it remembers, and no credentials.
+			'move'   => array(
+				'memory'       => true,
+				'user'         => true,
+				'daily_memory' => true,
 				'handler_auth' => 'refs',
 			),
 			'backup' => array(
@@ -2236,6 +2253,28 @@ class AgentBundler {
 				$files[ $filename ] = $this->read_text_file( $path );
 			}
 		}
+		return $files;
+	}
+
+	/**
+	 * Collect the agent's daily memory, at the paths write_agent_files() restores from.
+	 *
+	 * @return array<string,string> daily/YYYY/MM/DD.md => content.
+	 */
+	private function collect_daily_memory_files( int $owner_id, int $agent_id ): array {
+		$daily = new DailyMemory( $owner_id, $agent_id );
+		$files = array();
+		foreach ( $daily->list_all()['months'] as $month_key => $days ) {
+			list( $year, $month ) = explode( '/', (string) $month_key );
+			foreach ( $days as $day ) {
+				$entry = $daily->read( $year, $month, $day );
+				if ( ! isset( $entry['content'] ) ) {
+					throw new \RuntimeException( sprintf( 'Daily memory for %s-%s-%s could not be read.', esc_html( $year ), esc_html( $month ), esc_html( $day ) ) );
+				}
+				$files[ "daily/{$year}/{$month}/{$day}.md" ] = $entry['content'];
+			}
+		}
+		ksort( $files, SORT_STRING );
 		return $files;
 	}
 

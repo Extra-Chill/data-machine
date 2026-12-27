@@ -730,11 +730,14 @@ class AgentsCommand extends AgentBundleCommand {
 	 * : Agent ID or slug to export.
 	 *
 	 * [--profile=<profile>]
-	 * : Export profile.
+	 * : What the bundle carries. `share` leaves memory out. `move` adds all of
+	 *   the agent's memory and leaves out saved credentials. `backup` includes both.
+	 *   `fork` leaves out memory and handler settings.
 	 * ---
 	 * default: share
 	 * options:
 	 *   - share
+	 *   - move
 	 *   - backup
 	 *   - fork
 	 * ---
@@ -763,6 +766,9 @@ class AgentsCommand extends AgentBundleCommand {
 	 *
 	 *     # Export as ZIP
 	 *     wp datamachine agents export mattic-agent --format=zip --destination=/tmp/mattic-agent.zip
+	 *
+	 *     # Export with its memory, to import on another site
+	 *     wp datamachine agents export mattic-agent --profile=move --format=zip --destination=/tmp/mattic-agent.zip
 	 *
 	 *     # Export backup profile as directory
 	 *     wp datamachine agents export mattic-agent --profile=backup --destination=/tmp/mattic-bundle
