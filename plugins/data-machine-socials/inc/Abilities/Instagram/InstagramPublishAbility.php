@@ -20,7 +20,6 @@ use DataMachineSocials\Abilities\AbstractSocialAbility;
 use DataMachineSocials\PublishAuthorization;
 use DataMachineSocials\Auth\CredentialResolver;
 use DataMachineSocials\Handlers\Instagram\InstagramAuth;
-use DataMachineSocials\KeywordDm\KeywordDmSettings;
 use DataMachineSocials\KeywordDm\MediaKeywordDmConfig;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -184,25 +183,14 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 							),
 							'keyword_dm'         => array(
 								'type'        => 'object',
-								'description' => 'Opt this media into comment-keyword DMs in the same call. Persisted keyed by the returned media_id. keywords and template are required unless the matching site default has been set (no built-in default). destination_url falls back to the post_id permalink, then source_url. Not supported for stories.',
+								'description' => 'Opt this media into comment-keyword DMs with flat settings or an ordered rules list. Destinations fall back to the post permalink, then source_url. Not supported for stories.',
 								'properties'  => array(
-									'enabled'           => array(
+									'rules'   => MediaKeywordDmConfig::rules_schema(),
+									'enabled' => array(
 										'type'    => 'boolean',
 										'default' => true,
 									),
-									'keywords'          => array(
-										'type'  => array( 'string', 'array' ),
-										'items' => array( 'type' => 'string' ),
-									),
-									'template'          => array( 'type' => 'string' ),
-									'destination_url'   => array(
-										'type'   => 'string',
-										'format' => 'uri',
-									),
-									'title'             => array( 'type' => 'string' ),
-									'public_reply'      => array( 'type' => 'boolean' ),
-									'public_reply_text' => array( 'type' => 'string' ),
-								),
+								) + MediaKeywordDmConfig::flat_schema(),
 							),
 							'user_tags'          => array(
 								'type'        => 'array',
@@ -425,39 +413,13 @@ class InstagramPublishAbility extends AbstractSocialAbility {
 			return new \WP_Error( 'invalid_keyword_dm', 'keyword_dm post_id not found', array( 'status' => 400 ) );
 		}
 
-		$destination = trim( (string) ( $options['destination_url'] ?? '' ) );
-		if ( '' === $destination && $post_id ) {
-			$permalink   = get_permalink( $post_id );
-			$destination = is_string( $permalink ) ? $permalink : '';
-		}
-		if ( '' === $destination ) {
-			$destination = trim( (string) ( $input['source_url'] ?? '' ) );
-		}
-		if ( '' === $destination || ! wp_http_validate_url( $destination ) ) {
-			return new \WP_Error( 'invalid_keyword_dm', 'keyword_dm needs a valid destination_url (or a post_id / source_url to fall back to)', array( 'status' => 400 ) );
-		}
-
 		$patch = array(
-			'enabled'         => true,
-			'destination_url' => $destination,
-			'source'          => 'publish',
-		);
-		if ( $post_id ) {
-			$patch['post_id'] = $post_id;
-		}
-		foreach ( array( 'keywords', 'template', 'title', 'public_reply', 'public_reply_text' ) as $key ) {
-			if ( isset( $options[ $key ] ) && '' !== $options[ $key ] && array() !== $options[ $key ] ) {
-				$patch[ $key ] = $options[ $key ];
-			}
-		}
+			'enabled' => true,
+			'source'  => 'publish',
+			'post_id' => $post_id ? $post_id : null,
+		) + array_intersect_key( $options, array_flip( array_merge( array( 'rules' ), MediaKeywordDmConfig::RULE_FIELDS ) ) );
 
-		// Keywords and template must come from the call or a site default; there is no built-in value.
-		$missing = KeywordDmSettings::missing_requirements( $patch['keywords'] ?? null, $patch['template'] ?? null );
-		if ( ! empty( $missing ) ) {
-			return KeywordDmSettings::missing_requirements_error( $missing );
-		}
-
-		return $patch;
+		return MediaKeywordDmConfig::prepare( $patch, array(), (string) ( $input['source_url'] ?? '' ) );
 	}
 
 	/**

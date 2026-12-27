@@ -119,7 +119,8 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 
 	public function execute( array $input ): array|\WP_Error {
 		$comment_id = sanitize_text_field( (string) ( $input['comment_id'] ?? '' ) );
-		$message    = trim( sanitize_textarea_field( (string) ( $input['message'] ?? '' ) ) );
+		// Keep percent-encoded URL segments intact; sanitize_textarea_field strips them.
+		$message = wp_strip_all_tags( wp_check_invalid_utf8( (string) ( $input['message'] ?? '' ) ) );
 
 		if ( '' === $comment_id ) {
 			return new \WP_Error( 'missing_param', 'comment_id is required', array( 'status' => 400 ) );
@@ -127,8 +128,8 @@ class InstagramPrivateReplyAbility extends AbstractSocialAbility {
 		if ( '' === $message ) {
 			return new \WP_Error( 'missing_param', 'message is required', array( 'status' => 400 ) );
 		}
-		if ( mb_strlen( $message ) > self::MAX_MESSAGE_LENGTH ) {
-			$message = mb_substr( $message, 0, self::MAX_MESSAGE_LENGTH );
+		if ( strlen( $message ) > self::MAX_MESSAGE_LENGTH ) {
+			return new \WP_Error( 'message_too_long', 'Private reply text must be 1,000 UTF-8 bytes or less.', array( 'status' => 400 ) );
 		}
 
 		$auth = $this->resolveProvider( 'instagram', 'Instagram', false, InstagramAuth::class );

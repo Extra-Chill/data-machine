@@ -77,6 +77,7 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => $target + array(
+							'rules'             => MediaKeywordDmConfig::rules_schema(),
 							'destination_url'   => array(
 								'type'        => 'string',
 								'format'      => 'uri',
@@ -170,10 +171,6 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 			return $target;
 		}
 
-		$destination = trim( (string) ( $input['destination_url'] ?? '' ) );
-		if ( '' !== $destination && ! wp_http_validate_url( $destination ) ) {
-			return new \WP_Error( 'invalid_param', 'destination_url must be a valid http(s) URL', array( 'status' => 400 ) );
-		}
 		$post_id = absint( $input['post_id'] ?? 0 );
 		if ( $post_id && ! get_post( $post_id ) ) {
 			return new \WP_Error( 'invalid_post', 'Post not found', array( 'status' => 404 ) );
@@ -183,18 +180,21 @@ class InstagramKeywordDmMediaAbility extends AbstractSocialAbility {
 			'enabled' => true,
 			'source'  => (string) ( MediaKeywordDmConfig::get( $target['media_id'] )['source'] ?? 'manual' ),
 		);
-		if ( '' !== $destination ) {
-			$patch['destination_url'] = $destination;
-		}
 		if ( $post_id ) {
 			$patch['post_id'] = $post_id;
 		}
 		if ( '' !== $target['permalink'] ) {
 			$patch['permalink'] = $target['permalink'];
 		}
-		foreach ( array( 'keywords', 'template', 'title', 'public_reply', 'public_reply_text' ) as $key ) {
-			if ( array_key_exists( $key, $input ) && null !== $input[ $key ] && '' !== $input[ $key ] ) {
-				$patch[ $key ] = $input[ $key ];
+		$current_has_rules = isset( MediaKeywordDmConfig::get( $target['media_id'] )['rules'] );
+		if ( array_key_exists( 'rules', $input ) || $current_has_rules ) {
+			// Preserve even empty flat fields here so the shared validator can reject mixing.
+			$patch += array_intersect_key( $input, array_flip( array_merge( array( 'rules' ), MediaKeywordDmConfig::RULE_FIELDS ) ) );
+		} else {
+			foreach ( MediaKeywordDmConfig::RULE_FIELDS as $key ) {
+				if ( isset( $input[ $key ] ) && '' !== $input[ $key ] ) {
+					$patch[ $key ] = $input[ $key ];
+				}
 			}
 		}
 

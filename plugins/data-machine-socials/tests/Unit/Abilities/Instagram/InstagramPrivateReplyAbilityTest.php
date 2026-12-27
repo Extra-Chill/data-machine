@@ -102,6 +102,20 @@ class InstagramPrivateReplyAbilityTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $calls );
 	}
 
+	public function test_rejects_multibyte_message_over_byte_limit_without_sending(): void {
+		$this->authenticate();
+		add_filter( 'pre_http_request', function () {
+			$this->fail( 'An oversized message must not reach Graph.' );
+		} );
+		$result = $this->ability->execute( array(
+			'comment_id'        => 'comment_1',
+			'message'           => str_repeat( '🥶', 250 ) . ' https://example.com/event',
+			'comment_timestamp' => time() - HOUR_IN_SECONDS,
+		) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'message_too_long', $result->get_error_code() );
+	}
+
 	public function test_window_boundary(): void {
 		$now = 1_700_000_000;
 		$this->assertTrue( InstagramPrivateReplyAbility::isWithinWindow( $now - ( 7 * DAY_IN_SECONDS ), $now ) );
