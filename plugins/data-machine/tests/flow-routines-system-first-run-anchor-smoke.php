@@ -238,6 +238,10 @@ namespace {
 	class ActionScheduler_Schedule {
 		public function __construct( private int $timestamp = 0, private int $interval = 0, private string $cron = '' ) {}
 
+		public function get_date(): DateTime {
+			return new DateTime( '@' . $this->timestamp );
+		}
+
 		public function is_recurring(): bool {
 			return $this->interval > 0 || '' !== $this->cron;
 		}
