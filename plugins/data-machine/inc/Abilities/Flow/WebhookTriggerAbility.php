@@ -12,6 +12,8 @@
 
 namespace DataMachine\Abilities\Flow;
 
+use DataMachine\Core\Flows\WebhookCredentials;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -434,12 +436,16 @@ class WebhookTriggerAbility {
 			&& ! $has_challenge_change
 		) {
 			if ( 'bearer' === $requested_mode && ! empty( $scheduling_config['webhook_token'] ) ) {
+				$token = self::read_bearer_token( $scheduling_config );
+				if ( is_wp_error( $token ) ) {
+					return $token;
+				}
 				return array(
 					'success'     => true,
 					'flow_id'     => $flow_id,
 					'webhook_url' => self::get_webhook_url( $flow_id ),
 					'auth_mode'   => 'bearer',
-					'token'       => $scheduling_config['webhook_token'],
+					'token'       => $token,
 					'challenge'   => self::summarize_challenge( $scheduling_config ),
 					'message'     => 'Webhook trigger already enabled.',
 				);
@@ -484,7 +490,11 @@ class WebhookTriggerAbility {
 				$scheduling_config['webhook_secrets']
 			);
 
-			$response['token']   = $scheduling_config['webhook_token'];
+			$token = self::read_bearer_token( $scheduling_config );
+			if ( is_wp_error( $token ) ) {
+				return $token;
+			}
+			$response['token']   = $token;
 			$response['message'] = sprintf( 'Webhook trigger enabled for flow %d (bearer).', $flow_id );
 		} else {
 			// HMAC mode — must resolve a template, either from preset or explicit input.
@@ -575,6 +585,12 @@ class WebhookTriggerAbility {
 		);
 
 		return $response;
+	}
+
+	/** Reveal the token only in the provisioning response, never in status. */
+	private static function read_bearer_token( array $config ): string|\WP_Error {
+		return WebhookCredentials::decrypt( $config['webhook_token'] )
+			?? new \WP_Error( 'webhook_token_unreadable', 'Stored bearer token could not be read. Regenerate it to restore access.', array( 'status' => 500 ) );
 	}
 
 	/**
@@ -920,7 +936,7 @@ class WebhookTriggerAbility {
 				// Surface the template so a flow owner can see exactly what's configured,
 				// but never the secrets. The template isn't sensitive; secrets are.
 				if ( ! empty( $scheduling_config['webhook_auth'] ) ) {
-					$result['template'] = $scheduling_config['webhook_auth'];
+					$result['template'] = WebhookCredentials::strip( $scheduling_config )['webhook_auth'];
 				}
 				$result['secret_ids'] = self::summarize_secrets( $scheduling_config['webhook_secrets'] ?? array() );
 			}
@@ -1186,7 +1202,7 @@ class WebhookTriggerAbility {
 		return array(
 			'configured' => $params,
 			'token_set'  => is_scalar( $token ) && '' !== (string) $token,
-			'enabled'    => null !== \DataMachine\Api\WebhookAuthResolver::resolve_challenge( $scheduling_config ),
+			'enabled'    => null !== \DataMachine\Api\WebhookAuthResolver::resolve_challenge( $scheduling_config, true ),
 		);
 	}
 

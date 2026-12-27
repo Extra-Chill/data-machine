@@ -83,6 +83,7 @@ require_once __DIR__ . '/../inc/Core/Steps/AI/HandlerCallLimit.php';
 require_once __DIR__ . '/../inc/Engine/PortableFlowStepFields.php';
 require_once __DIR__ . '/../inc/Engine/Bundle/AuthRefHandlerConfig.php';
 require_once __DIR__ . '/../inc/Engine/Scheduling/FlowRoutines.php';
+	require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 require_once __DIR__ . '/../inc/Engine/Actions/ImportExport.php';
 
 use DataMachine\Engine\Actions\ImportExport;

@@ -108,6 +108,7 @@ namespace {
 	require_once __DIR__ . '/../inc/Core/JobArtifactSurfaces.php';
 	require_once __DIR__ . '/../inc/Core/StepResult.php';
 	require_once __DIR__ . '/../inc/Core/RunResultEnvelope.php';
+	require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 	require_once __DIR__ . '/../inc/Core/EngineData.php';
 	require_once __DIR__ . '/../inc/Core/RunMetrics.php';
 

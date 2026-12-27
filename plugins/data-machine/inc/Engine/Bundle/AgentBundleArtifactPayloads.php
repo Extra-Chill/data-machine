@@ -7,6 +7,8 @@
 
 namespace DataMachine\Engine\Bundle;
 
+use DataMachine\Core\Flows\WebhookCredentials;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -174,7 +176,7 @@ final class AgentBundleArtifactPayloads {
 		unset( $scheduling['last_run'], $scheduling['next_run'], $scheduling['run_count'], $scheduling['run_artifacts'] );
 		if ( ! empty( $scheduling ) ) {
 			ksort( $scheduling, SORT_STRING );
-			$overlays['scheduling_config'] = $scheduling;
+			$overlays['scheduling_config'] = WebhookCredentials::strip( $scheduling );
 		}
 
 		ksort( $overlays, SORT_STRING );

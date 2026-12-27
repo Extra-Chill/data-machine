@@ -108,6 +108,7 @@ namespace {
 	}
 
 	require_once dirname( __DIR__ ) . '/inc/Core/Database/BaseRepository.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Flows/WebhookCredentials.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Database/Flows/Flows.php';
 	$wpdb = new wpdb();
 	// Clear the queue to verify a flow change independently schedules regeneration.

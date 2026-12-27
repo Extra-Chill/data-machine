@@ -18,7 +18,14 @@ namespace DataMachine\Tests\Unit\Api;
 
 use DataMachine\Abilities\Flow\WebhookTriggerAbility;
 use DataMachine\Api\WebhookTrigger;
+use DataMachine\Core\Auth\CredentialCipher;
 use DataMachine\Core\Database\Flows\Flows;
+use DataMachine\Core\Database\Jobs\Jobs;
+use DataMachine\Core\EngineData;
+use DataMachine\Core\Steps\SystemTask\SystemTaskStep;
+use DataMachine\Core\Steps\WorkflowConfigFactory;
+use DataMachine\Engine\AI\System\Tasks\SystemTask;
+use DataMachine\Engine\Tasks\TaskRegistry;
 use WP_REST_Request;
 use WP_UnitTestCase;
 
@@ -29,6 +36,7 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		datamachine_test_prepare_site();
 
 		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $user_id );
@@ -528,7 +536,8 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 		$this->enable_challenge_flow( 'verify-me' );
 		$config = $this->get_scheduling_config();
 		$this->assertSame( 'challenge.mode', $config['webhook_auth']['challenge']['mode_param'] );
-		$this->assertSame( 'verify-me', $config['webhook_challenge_token'] );
+		$this->assertStringStartsWith( CredentialCipher::ENCRYPTION_PREFIX, $config['webhook_challenge_token'] );
+		$this->assertStringNotContainsString( 'verify-me', wp_json_encode( $config ) );
 
 		$resolved = \DataMachine\Api\WebhookAuthResolver::resolve( $config );
 		$this->assertSame( 'verify-me', $resolved['challenge']['verify_token'] );
@@ -562,7 +571,7 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 		) );
 		$this->assertTrue( $set['success'] );
 		$config = $this->get_scheduling_config();
-		$this->assertSame( 'later', $config['webhook_challenge_token'] );
+		$this->assertStringStartsWith( CredentialCipher::ENCRYPTION_PREFIX, $config['webhook_challenge_token'] );
 		$this->assertSame( $secrets_before, $config['webhook_secrets'] );
 
 		$cleared = $this->ability->executeEnable( array(
@@ -735,6 +744,149 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 		}
 		$request->set_body( $body );
 		return $request;
+	}
+
+	public function test_encrypted_and_legacy_credentials_verify_and_corrupted_values_fail_closed(): void {
+		$this->enable_challenge_flow( 'fake-verify-token' );
+		$set = $this->ability->executeSetSecret( array(
+			'flow_id' => $this->flow_id,
+			'secret'  => 'fake-old-app-secret',
+		) );
+		$this->assertTrue( $set['success'] );
+		$this->assertStringNotContainsString( 'fake-old-app-secret', wp_json_encode( $this->get_scheduling_config() ) );
+		$rotate = $this->ability->executeRotateSecret( array(
+			'flow_id' => $this->flow_id,
+			'secret'  => 'fake-new-app-secret',
+		) );
+		$this->assertTrue( $rotate['success'] );
+		$config = $this->get_scheduling_config();
+		foreach ( $config['webhook_secrets'] as $entry ) {
+			$this->assertStringStartsWith( CredentialCipher::ENCRYPTION_PREFIX, $entry['value'] );
+		}
+		$this->assertStringNotContainsString( 'fake-new-app-secret', wp_json_encode( $config ) );
+
+		$body      = '{"event":"fixture"}';
+		$request   = $this->make_request( $body, array( 'x-signature' => 'sha256=' . hash_hmac( 'sha256', $body, 'fake-new-app-secret' ) ) );
+		$challenge = $this->make_challenge_request( array(
+			'challenge_mode'         => 'subscribe',
+			'challenge_verify_token' => 'fake-verify-token',
+			'challenge_value'        => 'fake-challenge',
+		) );
+		$this->assert_not_unauthorized( WebhookTrigger::handle_trigger( $request ) );
+		$this->assertInstanceOf( \WP_REST_Response::class, WebhookTrigger::handle_challenge( $challenge ) );
+
+		$config['webhook_secrets']         = array(
+			array(
+				'id'    => 'current',
+				'value' => 'fake-new-app-secret',
+			),
+		);
+		$config['webhook_challenge_token'] = 'fake-verify-token';
+		$this->write_raw_schedule( $config );
+		$this->assert_not_unauthorized( WebhookTrigger::handle_trigger( $request ) );
+		$this->assertInstanceOf( \WP_REST_Response::class, WebhookTrigger::handle_challenge( $challenge ) );
+
+		$broken                                = CredentialCipher::ENCRYPTION_PREFIX . 'fake-corrupt-envelope';
+		$config['webhook_secrets'][0]['value'] = $broken;
+		$config['webhook_challenge_token']     = $broken;
+		$this->write_raw_schedule( $config );
+		$this->assert_is_unauthorized( WebhookTrigger::handle_trigger( $request ) );
+		$this->assert_status( 403, WebhookTrigger::handle_challenge( $challenge ) );
+
+		$token  = str_repeat( 'a', 64 );
+		$bearer = $this->make_request( $body, array( 'authorization' => 'Bearer ' . $token ) );
+		$config = array(
+			'webhook_enabled' => true,
+			'webhook_token'   => $token,
+		);
+		$this->write_raw_schedule( $config );
+		$this->assert_not_unauthorized( WebhookTrigger::handle_trigger( $bearer ) );
+		$config['webhook_token'] = $broken;
+		$this->write_raw_schedule( $config );
+		$this->assert_is_unauthorized( WebhookTrigger::handle_trigger( $bearer ) );
+	}
+
+	public function test_webhook_runs_and_system_task_children_omit_credentials(): void {
+		global $wpdb;
+
+		$task     = new class() extends SystemTask {
+			public function getTaskType(): string {
+				return 'webhook_snapshot_fixture';
+			}
+
+			public function requiresAgentContext(): bool {
+				return false;
+			}
+
+			public function needsPipelineContext(): bool {
+				return true;
+			}
+
+			public function executeTask( int $jobId, array $params ): void {
+				$this->completeJob( $jobId, array() );
+			}
+		};
+		$register = static function ( array $tasks ) use ( $task ): array {
+			$tasks[ $task->getTaskType() ] = get_class( $task );
+			return $tasks;
+		};
+		add_filter( 'datamachine_tasks', $register );
+		TaskRegistry::reset();
+		try {
+			$configs = WorkflowConfigFactory::buildEphemeralConfigs( $task->getWorkflow( array() ) );
+			$this->assertTrue( ( new Flows() )->update_flow( $this->flow_id, array( 'flow_config' => $configs['flow_config'] ) ) );
+			$this->register_example_preset();
+			$jobs = new Jobs();
+			foreach ( array( 'hmac', 'bearer' ) as $mode ) {
+				$body  = '{"event":"fixture"}';
+				$input = array( 'flow_id' => $this->flow_id );
+				if ( 'hmac' === $mode ) {
+					$input['preset']          = 'example';
+					$input['secret']          = 'fake-hmac-secret';
+					$input['challenge_token'] = 'fake-verify-token';
+				} else {
+					$input['auth_mode'] = 'bearer';
+				}
+				$enable = $this->ability->executeEnable( $input );
+				$this->assertTrue( $enable['success'] );
+				$secret  = $enable['secret'] ?? $enable['token'];
+				$headers = 'hmac' === $mode
+					? array( 'x-hub-signature-256' => 'sha256=' . hash_hmac( 'sha256', $body, $secret ) )
+					: array( 'authorization' => 'Bearer ' . $secret );
+				$this->assertStringNotContainsString( $secret, wp_json_encode( $this->get_scheduling_config() ) );
+
+				$response = WebhookTrigger::handle_trigger( $this->make_request( $body, $headers ) );
+				$this->assertInstanceOf( \WP_REST_Response::class, $response );
+				$parent = (int) $response->get_data()['job_id'];
+				( new SystemTaskStep() )->execute( array(
+					'job_id'       => $parent,
+					'flow_step_id' => (string) array_key_first( $configs['flow_config'] ),
+					'data'         => array(),
+					'engine'       => EngineData::forJob( $parent ),
+				) );
+				$children = $jobs->get_children( $parent );
+				$this->assertCount( 1, $children );
+				$this->assertSame( $mode, $children[0]['engine_data']['engine_data']['flow']['scheduling']['webhook_auth_mode'] );
+				foreach ( array( $parent, (int) $children[0]['job_id'] ) as $id ) {
+					$raw = $wpdb->get_var( $wpdb->prepare( 'SELECT engine_data FROM %i WHERE job_id = %d', $jobs->get_table_name(), $id ) );
+					$this->assertStringNotContainsString( $secret, $raw );
+					$this->assertStringNotContainsString( 'fake-verify-token', $raw );
+					$this->assertStringNotContainsString( CredentialCipher::ENCRYPTION_PREFIX, $raw );
+					foreach ( array( 'webhook_token', 'webhook_secrets', 'webhook_challenge_token' ) as $field ) {
+						$this->assertStringNotContainsString( '"' . $field . '"', $raw );
+					}
+				}
+			}
+		} finally {
+			remove_filter( 'datamachine_tasks', $register );
+			TaskRegistry::reset();
+		}
+	}
+
+	private function write_raw_schedule( array $config ): void {
+		global $wpdb;
+		$updated = $wpdb->update( ( new Flows() )->get_table_name(), array( 'scheduling_config' => wp_json_encode( $config ) ), array( 'flow_id' => $this->flow_id ) );
+		$this->assertSame( 1, $updated );
 	}
 
 	private function get_scheduling_config(): array {

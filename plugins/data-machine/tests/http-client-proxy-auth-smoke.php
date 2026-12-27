@@ -134,6 +134,7 @@ if ( ! class_exists( 'WP_Error' ) ) {
 
 require_once __DIR__ . '/../inc/Engine/Bundle/BundleValidationException.php';
 require_once __DIR__ . '/../inc/Engine/Bundle/AuthRef.php';
+require_once __DIR__ . '/../inc/Core/Auth/CredentialCipher.php';
 require_once __DIR__ . '/../inc/Core/OAuth/BaseAuthProvider.php';
 require_once __DIR__ . '/../inc/Core/OAuth/HttpBasicAuthProvider.php';
 require_once __DIR__ . '/../inc/Core/HttpClient.php';

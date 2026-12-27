@@ -215,6 +215,7 @@ namespace DataMachine\Core\Database\ProcessedItems {
 
 namespace {
 	require_once __DIR__ . '/../inc/Core/JobStatus.php';
+	require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 	require_once __DIR__ . '/../inc/Core/EngineData.php';
 	require_once __DIR__ . '/../inc/Core/Steps/Fetch/Tools/FetchItemDispositionTool.php';
 

@@ -26,6 +26,7 @@ namespace {
 
 	$root = dirname( __DIR__ );
 	require_once $root . '/inc/Core/Database/BaseRepository.php';
+	require_once $root . '/inc/Core/Flows/WebhookCredentials.php';
 	require_once $root . '/inc/Core/Database/Jobs/Jobs.php';
 	require_once $root . '/inc/Core/EngineStateLedger.php';
 	require_once $root . '/inc/Core/JobStatus.php';

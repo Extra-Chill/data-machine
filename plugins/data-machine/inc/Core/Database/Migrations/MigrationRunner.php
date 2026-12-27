@@ -70,6 +70,7 @@ class MigrationRunner {
 	 */
 	public static function registered(): array {
 		$migrations = array(
+			new WebhookCredentialsMigration(),
 			new AuthLegacyEnvelopeMigration(),
 			new PrivateFilesConflictDedupeMigration(),
 			new PrivateFilesBackendDrainMigration(),

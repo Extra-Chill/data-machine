@@ -136,6 +136,7 @@ namespace {
 	require_once __DIR__ . '/../inc/Core/DataPacketStore.php';
 	require_once __DIR__ . '/../inc/Core/JobStatus.php';
 	require_once __DIR__ . '/../inc/Core/RunLifecycleStore.php';
+	require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 	require_once __DIR__ . '/../inc/Core/Database/Jobs/Jobs.php';
 
 	$assertions = 0;
