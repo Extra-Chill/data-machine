@@ -466,7 +466,10 @@ class InstagramCommand {
 	 * : (enable, disable) Media to configure. (process) Media ID the comment is on. (poll) Scan only this media item.
 	 *
 	 * [--permalink=<url>]
-	 * : (enable, disable) Instagram post URL, resolved to a media ID over the account's recent media.
+	 * : (enable, disable) Instagram post permalink or live story URL.
+	 *
+	 * [--story]
+	 * : (enable) Treat --media-id as a story ID and verify it against the account's live stories. Not needed with a story URL.
 	 *
 	 * [--rules=<json>]
 	 * : (enable) Ordered JSON rule list, replacing all existing rules. Do not combine with flat rule flags.
@@ -562,6 +565,9 @@ class InstagramCommand {
 					return;
 				}
 				if ( 'enable' === $action ) {
+					if ( ! empty( $assoc_args['story'] ) ) {
+						$input['is_story'] = true;
+					}
 					if ( isset( $assoc_args['rules'] ) ) {
 						$input['rules'] = self::decode_keyword_dm_rules( (string) $assoc_args['rules'] );
 					}
@@ -1170,6 +1176,23 @@ class InstagramCommand {
 	}
 
 	/**
+	 * List the connected Instagram account's live stories as JSON.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--after=<cursor>]
+	 * : Pagination cursor from the preceding page.
+	 */
+	public function stories( $args, $assoc_args ): void {
+		$result = $this->get_ability()->execute( array(
+			'action' => 'stories',
+			'after'  => (string) ( $assoc_args['after'] ?? '' ),
+		) );
+		$result = $this->require_success( $result );
+		WP_CLI::print_value( $result['data'], array( 'format' => 'json' ) );
+	}
+
+	/**
 	 * Publish a Story to Instagram.
 	 *
 	 * Publishes an ephemeral Instagram Story from an image or video URL.
@@ -1182,6 +1205,18 @@ class InstagramCommand {
 	 *
 	 * [--video=<url>]
 	 * : Public URL of a video for the Story. Use either --image or --video.
+	 *
+	 * [--keyword-dm=<keyword>]
+	 * : Opt into story-reply keyword DMs with these comma-separated keywords. Pass it bare to use site defaults.
+	 *
+	 * [--keyword-dm-url=<url>]
+	 * : Destination link to send.
+	 *
+	 * [--keyword-dm-template=<template>]
+	 * : DM template with {url} and optional {title}.
+	 *
+	 * [--keyword-dm-rules=<json>]
+	 * : Ordered JSON rules list, instead of the flat --keyword-dm flags.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -1209,10 +1244,14 @@ class InstagramCommand {
 
 		$publish_ability = $this->get_publish_ability();
 
-		$input = array(
+		$input      = array(
 			'content'    => 'Story', // Content is required by the ability but not used for Stories.
 			'media_kind' => 'story',
 		);
+		$keyword_dm = self::keyword_dm_publish_options( $assoc_args );
+		if ( null !== $keyword_dm ) {
+			$input['keyword_dm'] = $keyword_dm;
+		}
 
 		if ( ! empty( $video_url ) ) {
 			$input['video_url'] = $video_url;
@@ -1230,6 +1269,9 @@ class InstagramCommand {
 		WP_CLI::success( 'Story published to Instagram!' );
 		WP_CLI::log( 'Media ID:  ' . ( $result['media_id'] ?? '' ) );
 		WP_CLI::log( 'Permalink: ' . ( $result['permalink'] ?? '(Stories may not have permalinks)' ) );
+		if ( isset( $result['keyword_dm'] ) ) {
+			WP_CLI::log( 'Keyword DM: ' . ( ! empty( $result['keyword_dm']['enabled'] ) ? 'enabled' : 'not enabled (' . ( $result['keyword_dm']['error'] ?? 'unknown' ) . ')' ) );
+		}
 	}
 
 	/**

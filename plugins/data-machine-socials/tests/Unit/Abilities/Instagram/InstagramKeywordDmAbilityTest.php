@@ -136,6 +136,140 @@ class InstagramKeywordDmAbilityTest extends WP_UnitTestCase {
 		) ) );
 	}
 
+	private function storyPayload( string $text = 'LINK', string $suffix = '1', string $media = 'story_1' ): array {
+		return array(
+			'object' => 'instagram',
+			'entry'  => array( array( 'messaging' => array( array(
+				'sender'  => array( 'id' => 'story_fan' ),
+				'message' => array(
+					'mid'      => str_repeat( 'long-message-id-', 10 ) . $suffix,
+					'text'     => $text,
+					'reply_to' => array( 'story' => array( 'id' => $media, 'url' => 'https://example.com/cdn' ) ),
+				),
+			) ) ) ),
+		);
+	}
+
+	private function configureStory( array $patch = array() ): void {
+		$this->assertIsArray( MediaKeywordDmConfig::save( 'story_1', $patch + array(
+			'enabled'  => true,
+			'is_story' => true,
+		) + ( isset( $patch['rules'] ) ? array() : array(
+			'destination_url'   => 'https://example.com/a%20b?x=%2F&y=2',
+			'public_reply'      => true,
+			'public_reply_text' => 'Not for stories',
+		) ) ) );
+	}
+
+	public function test_story_match_preserves_link_and_dedupes_new_and_redelivered_replies(): void {
+		$this->configureStory();
+		$payload = $this->storyPayload();
+		$result  = InstagramKeywordDmTask::processPayload( $payload );
+		$this->assertSame( 1, $result['sent'] );
+		$this->assertSame( 'duplicate', InstagramKeywordDmTask::processPayload( $payload )['results'][0]['reason'] );
+		$this->assertSame( 'duplicate', InstagramKeywordDmTask::processPayload( $this->storyPayload( 'LINK', '2' ) )['results'][0]['reason'] );
+		$sends = $this->urlsMatching( '/messages' );
+		$this->assertCount( 1, $sends );
+		$this->assertSame( array( 'id' => 'story_fan' ), $sends[0]['body']['recipient'] );
+		$this->assertSame( 'RESPONSE', $sends[0]['body']['messaging_type'] );
+		$this->assertSame( 'Here you go: https://example.com/a%20b?x=%2F&y=2', $sends[0]['body']['message']['text'] );
+		$this->assertCount( 0, $this->urlsMatching( '/replies' ) );
+		$this->assertStringNotContainsString( 'story_fan', wp_json_encode( $result ) );
+		$row = KeywordDmStore::find( 'instagram', 'story_1', 'id:story_fan' );
+		$this->assertSame( 64, strlen( $row['comment_id'] ) );
+		$this->assertTrue( KeywordDmStore::hasComment( 'instagram', $row['comment_id'] ) );
+	}
+
+	public function test_story_ignores_nonmatches_unconfigured_stories_and_non_story_messages(): void {
+		$this->configureStory();
+		$this->assertSame( 'no_keyword', InstagramKeywordDmTask::processPayload( $this->storyPayload( 'no thanks' ) )['results'][0]['reason'] );
+		$this->assertSame( 'unmapped_media', InstagramKeywordDmTask::processPayload( $this->storyPayload( 'LINK', '1', 'media_1' ) )['results'][0]['reason'] );
+		$payload = $this->storyPayload( 'LINK private text' );
+		$event   = $payload['entry'][0]['messaging'][0];
+		$echo    = $event;
+		$echo['message']['is_echo'] = true;
+		$no_text = $event;
+		unset( $no_text['message']['text'] );
+		$inline = $event;
+		$inline['message']['reply_to'] = array( 'mid' => 'other' );
+		$dm = $event;
+		unset( $dm['message']['reply_to'] );
+		$payload['entry'][0]['messaging'] = array( $echo, $no_text, $inline, $dm );
+		$logs = array();
+		$log  = static function ( $level, $message, $data ) use ( &$logs ) {
+			$logs[] = array( $message, $data );
+		};
+		add_action( 'datamachine_log', $log, 10, 3 );
+		$result = InstagramKeywordDmTask::processPayload( $payload );
+		remove_action( 'datamachine_log', $log, 10 );
+		$this->assertSame( 0, $result['story_replies'] );
+		$this->assertSame( array(), $result['results'] );
+		$this->assertSame( array(), $logs );
+		$this->assertCount( 0, $this->urlsMatching( '/messages' ) );
+	}
+
+	private function storyRules(): array {
+		return array(
+			array( 'id' => 'event', 'keywords' => 'LINK', 'destination_url' => 'https://example.com/event' ),
+			array( 'id' => 'tip', 'keywords' => 'TIP', 'destination_url' => 'https://example.com/tip' ),
+		);
+	}
+
+	public function test_story_rules_send_only_new_links(): void {
+		$this->configureStory( array( 'rules' => $this->storyRules() ) );
+		$this->assertSame( array( 'event' ), InstagramKeywordDmTask::processPayload( $this->storyPayload() )['results'][0]['sent_rules'] );
+		$this->assertSame( array( 'tip' ), InstagramKeywordDmTask::processPayload( $this->storyPayload( 'LINK TIP', '2' ) )['results'][0]['sent_rules'] );
+		$this->assertSame( 'Here you go: https://example.com/tip', $this->urlsMatching( '/messages' )[1]['body']['message']['text'] );
+	}
+
+	public function test_story_combines_matching_rules_and_retries_a_failed_send(): void {
+		$this->configureStory( array( 'rules' => $this->storyRules() ) );
+		$payload = $this->storyPayload( 'LINK TIP' );
+		$this->fail_send = true;
+		$failed = InstagramKeywordDmTask::processPayload( $payload );
+		$this->assertCount( 1, $failed['errors'] );
+		$this->assertNull( KeywordDmStore::find( 'instagram', 'story_1', 'id:story_fan', 'event' ) );
+		$this->assertNull( KeywordDmStore::find( 'instagram', 'story_1', 'id:story_fan', 'tip' ) );
+		$this->fail_send = false;
+		$this->assertSame( array( 'event', 'tip' ), InstagramKeywordDmTask::processPayload( $payload )['results'][0]['sent_rules'] );
+		$this->assertSame( 0, InstagramKeywordDmTask::processPayload( $payload )['sent'] );
+		$sends = $this->urlsMatching( '/messages' );
+		$this->assertCount( 2, $sends );
+		$this->assertSame( "Here you go: https://example.com/event\n\nHere you go: https://example.com/tip", $sends[1]['body']['message']['text'] );
+	}
+
+	public function test_story_byte_budget_does_not_truncate_or_consume_overflow_rule(): void {
+		$rules = $this->storyRules();
+		$rules[0]['template'] = str_repeat( '💜', 242 ) . ' {url}';
+		$this->configureStory( array( 'rules' => $rules ) );
+		$this->assertSame( array( 'event' ), InstagramKeywordDmTask::processPayload( $this->storyPayload( 'LINK TIP' ) )['results'][0]['sent_rules'] );
+		$this->assertSame( str_replace( '{url}', $rules[0]['destination_url'], $rules[0]['template'] ), $this->urlsMatching( '/messages' )[0]['body']['message']['text'] );
+		$this->assertSame( array( 'tip' ), InstagramKeywordDmTask::processPayload( $this->storyPayload( 'TIP', '2' ) )['results'][0]['sent_rules'] );
+	}
+
+	public function test_mixed_delivery_uses_comment_and_story_transports(): void {
+		$this->configureStory();
+		$payload = $this->storyPayload();
+		$payload['entry'][0]['time'] = time();
+		$payload['entry'][0]['changes'] = array( array(
+			'field' => 'comments',
+			'value' => array( 'id' => 'mixed_comment', 'text' => 'LINK', 'from' => array( 'id' => 'fan' ), 'media' => array( 'id' => 'media_1' ) ),
+		) );
+		$result = InstagramKeywordDmTask::processPayload( $payload );
+		$this->assertSame( 1, $result['comments'] );
+		$this->assertSame( 1, $result['story_replies'] );
+		$this->assertSame( 2, $result['sent'] );
+		$this->assertSame( array( 'comment_id' => 'mixed_comment' ), $this->urlsMatching( '/messages' )[0]['body']['recipient'] );
+		$this->assertSame( array( 'id' => 'story_fan' ), $this->urlsMatching( '/messages' )[1]['body']['recipient'] );
+	}
+
+	public function test_poll_skips_story_configs_in_default_and_explicit_scans(): void {
+		$this->configureStory();
+		$this->assertSame( 0, $this->ability->poll( array( 'media_id' => 'story_1' ) )['data']['media_scanned'] );
+		$this->assertSame( 0, $this->ability->poll()['data']['media_scanned'] );
+		$this->assertCount( 0, $this->urlsMatching( '/story_1/comments' ) );
+	}
+
 	public function test_commenter_can_get_each_rule_once_in_separate_comments(): void {
 		$this->configure_rules();
 		$event = $this->ability->execute( $this->comment( array( 'text' => 'CBTM' ) ) );

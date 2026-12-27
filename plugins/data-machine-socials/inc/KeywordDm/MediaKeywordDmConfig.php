@@ -42,7 +42,7 @@ final class MediaKeywordDmConfig {
 	/** Fields shared by flat configs and individual rules. */
 	public const RULE_FIELDS = array( 'destination_url', 'keywords', 'template', 'public_reply', 'public_reply_text', 'title' );
 
-	private const MEDIA_FIELDS = array( 'enabled', 'post_id', 'permalink', 'source' );
+	private const MEDIA_FIELDS = array( 'enabled', 'post_id', 'permalink', 'source', 'is_story' );
 
 	/** Schema for the ordered rule list on all public surfaces. */
 	public static function rules_schema(): array {
@@ -351,6 +351,7 @@ final class MediaKeywordDmConfig {
 	private static function sanitize_field( string $key, $value ) {
 		switch ( $key ) {
 			case 'enabled':
+			case 'is_story':
 			case 'public_reply':
 				return filter_var( $value, FILTER_VALIDATE_BOOLEAN );
 			case 'keywords':
