@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.273.0] - 2026-12-27
+
+### Added
+- return an exported agent bundle inline
+
 ## [0.272.0] - 2026-12-27
 
 ### Added
