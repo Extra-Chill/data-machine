@@ -1,11 +1,17 @@
 /**
  * Quiz Schema Block - Gutenberg Editor Interface
  *
- * @package DataMachineQuiz
+ * @package
  * @since 1.0.0
  */
 
+/**
+ * Internal dependencies
+ */
 import './style.scss';
+/**
+ * WordPress dependencies
+ */
 import { registerBlockType } from '@wordpress/blocks';
 import { InspectorControls, useBlockProps } from '@wordpress/block-editor';
 import {
@@ -16,13 +22,16 @@ import {
 	SelectControl,
 	ToggleControl,
 	RangeControl,
-	__experimentalNumberControl as NumberControl,
 } from '@wordpress/components';
-import { useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 /**
  * Question Editor Component
+ * @param {Object}   props          Editor props.
+ * @param {Object}   props.question Question data.
+ * @param {number}   props.index    Zero-based question index.
+ * @param {Function} props.onChange Receives the updated question.
+ * @param {Function} props.onRemove Removes the question.
  */
 const QuestionEditor = ( { question, index, onChange, onRemove } ) => {
 	const updateField = ( field, value ) => {
@@ -92,9 +101,9 @@ const QuestionEditor = ( { question, index, onChange, onRemove } ) => {
 			/>
 
 			<div style={ { marginBottom: '12px' } }>
-				<label style={ { fontWeight: '600', marginBottom: '8px', display: 'block' } }>
+				<strong style={ { marginBottom: '8px', display: 'block' } }>
 					{ __( 'Options', 'data-machine-quiz' ) }
-				</label>
+				</strong>
 				{ ( question.options || [] ).map( ( opt, optIdx ) => (
 					<div
 						key={ optIdx }
@@ -166,7 +175,7 @@ registerBlockType( 'data-machine-quiz/quiz-schema', {
 	category: 'common',
 	description: __( 'Interactive quiz with Schema.org structured data', 'data-machine-quiz' ),
 
-	edit: ( { attributes, setAttributes } ) => {
+	edit: function QuizEdit( { attributes, setAttributes } ) {
 		const {
 			quizTitle,
 			description,
@@ -301,7 +310,7 @@ registerBlockType( 'data-machine-quiz/quiz-schema', {
 					>
 						<TextControl
 							label={ __(
-								'Excellent (90-100%)',
+								'Excellent (90–100%)',
 								'data-machine-quiz'
 							) }
 							value={ resultDescriptions.excellent || '' }
@@ -316,7 +325,7 @@ registerBlockType( 'data-machine-quiz/quiz-schema', {
 						/>
 						<TextControl
 							label={ __(
-								'Good (70-89%)',
+								'Good (70–89%)',
 								'data-machine-quiz'
 							) }
 							value={ resultDescriptions.good || '' }
@@ -331,7 +340,7 @@ registerBlockType( 'data-machine-quiz/quiz-schema', {
 						/>
 						<TextControl
 							label={ __(
-								'Average (50-69%)',
+								'Average (50–69%)',
 								'data-machine-quiz'
 							) }
 							value={ resultDescriptions.average || '' }
@@ -346,7 +355,7 @@ registerBlockType( 'data-machine-quiz/quiz-schema', {
 						/>
 						<TextControl
 							label={ __(
-								'Needs Work (0-49%)',
+								'Needs Work (0–49%)',
 								'data-machine-quiz'
 							) }
 							value={ resultDescriptions.needsWork || '' }

@@ -45,7 +45,7 @@
 .recipe-duration-input {
     margin-bottom: 15px;
     
-    label {
+    .recipe-field-label {
         display: block;
         font-weight: 600;
         margin-bottom: 5px;
@@ -59,7 +59,7 @@
 .recipe-array-input {
     margin-bottom: 20px;
     
-    label {
+    .recipe-field-label {
         display: block;
         font-weight: 600;
         margin-bottom: 10px;
@@ -79,7 +79,7 @@
 .recipe-tag-input {
     margin-bottom: 15px;
     
-    label {
+    .recipe-field-label {
         display: block;
         font-weight: 600;
         margin-bottom: 5px;

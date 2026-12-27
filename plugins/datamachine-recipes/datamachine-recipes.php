@@ -19,7 +19,7 @@
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
-    exit;
+	exit;
 }
 define( 'DATAMACHINE_RECIPES_VERSION', '1.1.7' );
 define( 'DATAMACHINE_RECIPES_PLUGIN_FILE', __FILE__ );
@@ -27,7 +27,7 @@ define( 'DATAMACHINE_RECIPES_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DATAMACHINE_RECIPES_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
 if ( file_exists( DATAMACHINE_RECIPES_PLUGIN_DIR . 'vendor/autoload.php' ) ) {
-    require_once DATAMACHINE_RECIPES_PLUGIN_DIR . 'vendor/autoload.php';
+	require_once DATAMACHINE_RECIPES_PLUGIN_DIR . 'vendor/autoload.php';
 }
 
 /**
@@ -39,17 +39,17 @@ if ( file_exists( DATAMACHINE_RECIPES_PLUGIN_DIR . 'vendor/autoload.php' ) ) {
  * @since 1.0.0
  */
 function datamachine_recipes_init() {
-    load_plugin_textdomain( 'datamachine-recipes', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
-    
-    // Register Recipe Schema Block
-    if ( class_exists( 'DataMachineRecipes\Blocks\RecipeSchemaBlock' ) ) {
-        DataMachineRecipes\Blocks\RecipeSchemaBlock::register();
-    }
+	load_plugin_textdomain( 'datamachine-recipes', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
 
-    // Register handlers
-    if ( class_exists( 'DataMachineRecipes\Handlers\WordPressRecipePublish\WordPressRecipePublish' ) ) {
-        DataMachineRecipes\Handlers\WordPressRecipePublish\WordPressRecipePublish::register();
-    }
+	// Register Recipe Schema Block
+	if ( class_exists( 'DataMachineRecipes\Blocks\RecipeSchemaBlock' ) ) {
+		DataMachineRecipes\Blocks\RecipeSchemaBlock::register();
+	}
+
+	// Register handlers
+	if ( class_exists( 'DataMachineRecipes\Handlers\WordPressRecipePublish\WordPressRecipePublish' ) ) {
+		DataMachineRecipes\Handlers\WordPressRecipePublish\WordPressRecipePublish::register();
+	}
 }
 
 /**
@@ -61,7 +61,7 @@ function datamachine_recipes_init() {
  * @since 1.0.0
  */
 function datamachine_recipes_activate() {
-    flush_rewrite_rules();
+	flush_rewrite_rules();
 }
 
 /**
@@ -73,7 +73,7 @@ function datamachine_recipes_activate() {
  * @since 1.0.0
  */
 function datamachine_recipes_deactivate() {
-    flush_rewrite_rules();
+	flush_rewrite_rules();
 }
 
 register_activation_hook( __FILE__, 'datamachine_recipes_activate' );
@@ -82,13 +82,13 @@ register_deactivation_hook( __FILE__, 'datamachine_recipes_deactivate' );
 // Defer dependency check to plugins_loaded (all plugins are loaded by then).
 // This prevents load-order issues if this plugin ever loads before data-machine.
 add_action( 'plugins_loaded', function () {
-    if ( ! class_exists( 'DataMachine\\Core\\Steps\\Publish\\Handlers\\PublishHandler' ) ) {
-        add_action( 'admin_notices', function () {
-            if ( current_user_can( 'activate_plugins' ) ) {
-                echo '<div class="notice notice-error"><p>' . esc_html__( 'Data Machine core plugin is not active. Data Machine Recipes requires the Data Machine core plugin to function. Please install/activate "data-machine".', 'datamachine-recipes' ) . '</p></div>';
-            }
-        } );
-        return;
-    }
-    add_action( 'init', 'datamachine_recipes_init' );
+	if ( ! class_exists( 'DataMachine\\Core\\Steps\\Publish\\Handlers\\PublishHandler' ) ) {
+		add_action( 'admin_notices', function () {
+			if ( current_user_can( 'activate_plugins' ) ) {
+				echo '<div class="notice notice-error"><p>' . esc_html__( 'Data Machine core plugin is not active. Data Machine Recipes requires the Data Machine core plugin to function. Please install/activate "data-machine".', 'datamachine-recipes' ) . '</p></div>';
+			}
+		} );
+		return;
+	}
+	add_action( 'init', 'datamachine_recipes_init' );
 } );

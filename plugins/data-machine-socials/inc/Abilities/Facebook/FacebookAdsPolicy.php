@@ -210,15 +210,15 @@ final class FacebookAdsPolicy {
 	/**
 	 * Normalize requested placements.
 	 *
-	 * @param mixed    $requested Array or comma list; empty -> $default.
-	 * @param string[] $default   Default placements.
+	 * @param mixed    $requested Array or comma list; empty uses the fallback.
+	 * @param string[] $fallback  Default placements.
 	 * @return string[]|\WP_Error
 	 */
-	public static function platforms( $requested, array $default ) {
+	public static function platforms( $requested, array $fallback ) {
 		$list = is_array( $requested ) ? $requested : explode( ',', (string) $requested );
 		$list = array_values( array_unique( array_filter( array_map( static fn( $p ) => strtolower( trim( (string) $p ) ), $list ) ) ) );
 		if ( empty( $list ) ) {
-			return $default;
+			return $fallback;
 		}
 		$unknown = array_diff( $list, self::PLATFORMS );
 		if ( $unknown ) {
