@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.271.1] - 2026-12-27
+
+### Fixed
+- keep paused flows paused in agent bundles
+
 ## [0.271.0] - 2026-12-27
 
 ### Added
