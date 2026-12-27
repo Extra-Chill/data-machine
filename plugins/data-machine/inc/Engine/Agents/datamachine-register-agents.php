@@ -143,7 +143,7 @@ function datamachine_register_default_admin_agent(): void {
 
 	$default_config = array();
 	if ( class_exists( '\\DataMachine\\Core\\PluginSettings' ) ) {
-		$resolved = \DataMachine\Core\PluginSettings::getModelForMode( 'agent' );
+		$resolved = \DataMachine\Core\PluginSettings::getConfiguredModelForMode( 'agent' );
 		$provider = isset( $resolved['provider'] ) ? (string) $resolved['provider'] : ''; // @phpstan-ignore isset.offset
 		$model    = isset( $resolved['model'] ) ? (string) $resolved['model'] : ''; // @phpstan-ignore isset.offset
 
