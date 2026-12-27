@@ -468,6 +468,9 @@ class InstagramCommand {
 	 * [--permalink=<url>]
 	 * : (enable, disable) Instagram post URL, resolved to a media ID over the account's recent media.
 	 *
+	 * [--rules=<json>]
+	 * : (enable) Ordered JSON rule list, replacing all existing rules. Do not combine with flat rule flags.
+	 *
 	 * [--url=<destination>]
 	 * : (enable) Link sent in the DM. Required unless --post-id is given or the media already has one.
 	 *
@@ -559,6 +562,9 @@ class InstagramCommand {
 					return;
 				}
 				if ( 'enable' === $action ) {
+					if ( isset( $assoc_args['rules'] ) ) {
+						$input['rules'] = self::decode_keyword_dm_rules( (string) $assoc_args['rules'] );
+					}
 					$map = array(
 						'url'               => 'destination_url',
 						'keyword'           => 'keywords',
@@ -567,7 +573,7 @@ class InstagramCommand {
 						'public-reply-text' => 'public_reply_text',
 					);
 					foreach ( $map as $flag => $key ) {
-						if ( isset( $assoc_args[ $flag ] ) && '' !== (string) $assoc_args[ $flag ] ) {
+						if ( isset( $assoc_args[ $flag ] ) ) {
 							$input[ $key ] = (string) $assoc_args[ $flag ];
 						}
 					}
@@ -666,9 +672,15 @@ class InstagramCommand {
 	 * Build `keyword_dm` publish options from --keyword-dm* flags.
 	 *
 	 * @param array $assoc_args CLI flags.
-	 * @return array|null Null when --keyword-dm was not passed.
+	 * @return array|null Null when neither opt-in flag was passed.
 	 */
 	private static function keyword_dm_publish_options( array $assoc_args ): ?array {
+		if ( isset( $assoc_args['keyword-dm-rules'] ) ) {
+			if ( array_intersect_key( $assoc_args, array_flip( array( 'keyword-dm', 'keyword-dm-url', 'keyword-dm-template' ) ) ) ) {
+				WP_CLI::error( '--keyword-dm-rules cannot be combined with the flat --keyword-dm flags.' );
+			}
+			return array( 'rules' => self::decode_keyword_dm_rules( (string) $assoc_args['keyword-dm-rules'] ) );
+		}
 		if ( ! isset( $assoc_args['keyword-dm'] ) ) {
 			return null;
 		}
@@ -685,6 +697,15 @@ class InstagramCommand {
 		}
 
 		return $options;
+	}
+
+	/** Decode the list container without treating a JSON object as an array. */
+	private static function decode_keyword_dm_rules( string $json ): array {
+		$rules = json_decode( $json );
+		if ( ! is_array( $rules ) || ! $rules ) {
+			WP_CLI::error( 'Keyword DM rules must be a non-empty JSON array.' );
+		}
+		return json_decode( $json, true );
 	}
 
 	/**
@@ -949,6 +970,9 @@ class InstagramCommand {
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.
 	 *
+	 * [--keyword-dm-rules=<json>]
+	 * : Opt in using an ordered JSON rule list. Do not combine with flat keyword DM flags.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     # Post with caption only
@@ -1067,6 +1091,9 @@ class InstagramCommand {
 	 *
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.
+	 *
+	 * [--keyword-dm-rules=<json>]
+	 * : Opt in using an ordered JSON rule list. Do not combine with flat keyword DM flags.
 	 *
 	 * ## EXAMPLES
 	 *

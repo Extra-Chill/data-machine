@@ -34,7 +34,7 @@ final class DestinationResolver {
 	 *
 	 * @param string $media_id Platform media ID.
 	 * @param string $platform Platform slug.
-	 * @return array{post_id: int, url: string, title: string, settings: array, source: string}|null Null when the media has no keyword-DM mapping.
+	 * @return array{post_id: int, url: string, title: string, settings: array, source: string, rules?: list<array{id: string, url: string, title: string, settings: array}>}|null
 	 */
 	public static function resolve( string $media_id, string $platform = 'instagram' ): ?array {
 		if ( 'instagram' === $platform ) {
@@ -87,21 +87,28 @@ final class DestinationResolver {
 	 * Build a destination from a media-keyed config.
 	 *
 	 * @param array $config Stored media config.
-	 * @return array{post_id: int, url: string, title: string, settings: array, source: string}
+	 * @return array{post_id: int, url: string, title: string, settings: array, source: string, rules?: list<array{id: string, url: string, title: string, settings: array}>}
 	 */
 	private static function from_media_config( array $config ): array {
 		$post_id  = absint( $config['post_id'] ?? 0 );
 		$settings = MediaKeywordDmConfig::effective_settings( $config );
-		$url      = (string) ( $config['destination_url'] ?? '' );
-		if ( '' === $url && $post_id ) {
-			$permalink = get_permalink( $post_id );
-			$url       = is_string( $permalink ) ? $permalink : '';
-		}
-		$title = (string) ( $config['title'] ?? '' );
+		$fallback = MediaKeywordDmConfig::post_destination( $post_id );
+		$url      = ! empty( $config['destination_url'] ) ? $config['destination_url'] : $fallback;
+		$title    = (string) ( $config['title'] ?? '' );
 		if ( '' === $title && $post_id ) {
 			$title = (string) get_the_title( $post_id );
 		}
-		if ( '' === $url ) {
+		if ( isset( $config['rules'] ) ) {
+			$rules = array();
+			foreach ( $config['rules'] as $rule ) {
+				$rules[] = array(
+					'id'       => $rule['id'],
+					'url'      => ! empty( $rule['destination_url'] ) ? $rule['destination_url'] : $fallback,
+					'title'    => '' !== ( $rule['title'] ?? '' ) ? $rule['title'] : $title,
+					'settings' => MediaKeywordDmConfig::effective_settings( $rule ),
+				);
+			}
+		} elseif ( '' === $url ) {
 			$settings['enabled'] = false;
 		}
 
@@ -111,7 +118,7 @@ final class DestinationResolver {
 			'title'    => $title,
 			'settings' => $settings,
 			'source'   => 'media_config',
-		);
+		) + ( isset( $rules ) ? array( 'rules' => $rules ) : array() );
 	}
 
 	/**
