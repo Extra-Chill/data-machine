@@ -1,0 +1,99 @@
+<?php
+/**
+ * A flow that messages an agent takes the outcome of the agent's chat run.
+ *
+ * @package DataMachine\Tests\Unit\Core\Steps\AgentMessage
+ */
+
+namespace DataMachine\Tests\Unit\Core\Steps\AgentMessage;
+
+use AgentsAPI\AI\WP_Agent_Chat_Run_Control;
+use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Member_Store;
+use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Pause_Store;
+use DataMachine\Core\Database\Jobs\Jobs;
+use WP_UnitTestCase;
+
+class AgentMessageStepTest extends WP_UnitTestCase {
+
+	/** @var list<array<string,mixed>> Turns the runtime was given. */
+	private array $turns = array();
+
+	private int $user_id;
+
+	public function set_up(): void {
+		parent::set_up();
+		// Agents API commits its own transactions, which would end the test's, so run as a site does.
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		self::commit_transaction();
+		$GLOBALS['wpdb']->query( 'SET autocommit = 1' );
+		datamachine_test_prepare_site();
+		( new WP_Agent_Conversation_Member_Store() )->maybe_install_schema();
+		( new WP_Agent_Conversation_Pause_Store() )->maybe_install_schema();
+		$this->user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $this->user_id );
+	}
+
+	public function tear_down(): void {
+		datamachine_test_prepare_site();
+		self::delete_user( $this->user_id );
+		parent::tear_down();
+	}
+
+	/** @dataProvider outcomes */
+	public function test_job_takes_the_outcome_of_the_chat_run( string $ends, bool $later, string $status, int $turns ): void {
+		add_filter(
+			'wp_agent_chat_handler',
+			fn() => function ( array $turn ) use ( $later ): array {
+				$this->turns[] = $turn;
+				$result        = array( 'session_id' => $turn['session_id'] );
+				return $result + ( $later ? array( 'reply' => '', 'status' => 'pending', 'completed' => false ) : array( 'reply' => 'Two invoices are late.', 'completed' => true ) );
+			},
+			PHP_INT_MAX
+		);
+		wp_get_ability( 'datamachine/create-agent' )->execute( array( 'agent_slug' => 'ledger', 'agent_name' => 'Ledger' ) );
+		$session = $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
+		$step    = static fn( string $message ): array => array(
+			'step_type'          => 'agent_message',
+			'flow_step_settings' => array( 'agent' => 'ledger', 'message' => $message, 'session_id' => $session ),
+		);
+		$flow    = $this->run_ability( 'datamachine/create-pipeline', array(
+			'pipeline_name' => 'Overdue invoices',
+			'workflow'      => array( 'steps' => array( $step( 'Check the invoices.' ), $step( 'Summarize this.' ) ) ),
+			'flow_config'   => array( 'flow_name' => 'Overdue invoices', 'scheduling_config' => array( 'interval' => 'manual' ) ),
+		) );
+		$job     = $this->run_ability( 'datamachine/run-flow', array( 'flow_id' => $flow['flow_id'] ) )['job_id'];
+		$drain   = static fn() => wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
+		$drain();
+
+		for ( $ended = 0; $later && $ended < count( $this->turns ); $ended++ ) {
+			$this->assertSame( 'waiting', ( new Jobs() )->get_job( $job )['status'] );
+			$turn  = $this->turns[ $ended ];
+			$claim = array( $turn['run_id'], $turn['_agents_run_claim_token'] );
+			WP_Agent_Chat_Run_Control::append_run_messages( ...$claim, messages: array( array( 'role' => 'assistant', 'content' => 'Two invoices are late.' ) ) );
+			WP_Agent_Chat_Run_Control::set_run_status( ...$claim, status: $ends );
+			$drain();
+		}
+
+		$this->assertSame( $status, ( new Jobs() )->get_job( $job )['status'] );
+		$this->assertCount( $turns, $this->turns );
+		$this->assertSame( 'Check the invoices.', $this->turns[0]['message'] );
+		if ( 2 === $turns ) {
+			$this->assertStringContainsString( 'Two invoices are late.', $this->turns[1]['message'] );
+		}
+	}
+
+	public static function outcomes(): array {
+		return array(
+			'reply within the request' => array( 'completed', false, 'completed', 2 ),
+			'reply later'              => array( 'completed', true, 'completed', 2 ),
+			'failed later'             => array( 'failed', true, 'failed', 1 ),
+			'cancelled later'          => array( 'cancelled', true, 'cancelled', 1 ),
+		);
+	}
+
+	private function run_ability( string $name, array $input ): array {
+		$result = wp_get_ability( $name )->execute( $input );
+		$this->assertNotWPError( $result );
+		return $result;
+	}
+}

@@ -54,6 +54,7 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Core\Steps\Upsert\UpsertStep();
 		new \DataMachine\Core\Steps\AI\AIStep();
 		new \DataMachine\Core\Steps\WebhookGate\WebhookGateStep();
+		new \DataMachine\Core\Steps\AgentMessage\AgentMessageStep();
 		new \DataMachine\Core\Steps\SystemTask\SystemTaskStep();
 
 		new \DataMachine\Core\Steps\Publish\Handlers\WordPress\WordPress();
