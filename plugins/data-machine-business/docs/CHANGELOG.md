@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.40.1] - 2026-12-27
+
+### Fixed
+- let read-only analytics users run the Google Analytics ability
+
 ## [0.40.0] - 2026-12-23
 
 ### Changed
