@@ -1434,6 +1434,6 @@ class VenueTaxonomyGeographicConflictTest extends WP_UnitTestCase {
 
 		$this->assertTrue( $result['was_created'] );
 		$this->assertSame( 'Athens', get_term_meta( $term_id, '_venue_city', true ) );
-		$this->assertSame( 'Greece', get_term_meta( $term_id, '_venue_country', true ) );
+		$this->assertSame( 'GR', get_term_meta( $term_id, '_venue_country', true ) );
 	}
 }
