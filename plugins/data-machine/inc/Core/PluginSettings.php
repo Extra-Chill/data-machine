@@ -316,8 +316,8 @@ class PluginSettings {
 		 * @param array{ provider: string, model: string } $default Empty strings for no default.
 		 * @param string                                   $mode    Execution mode.
 		 */
-		$default = apply_filters( 'datamachine_default_model', $configured, $mode );
-		if ( ! is_array( $default ) || empty( $default['provider'] ) || empty( $default['model'] ) ) {
+		$default = (array) apply_filters( 'datamachine_default_model', $configured, $mode );
+		if ( empty( $default['provider'] ) || empty( $default['model'] ) ) {
 			return $configured;
 		}
 
@@ -481,7 +481,11 @@ class PluginSettings {
 			}
 		}
 
-		return self::withHostDefault( $fallback, '' !== $fallback_mode ? $fallback_mode : sanitize_key( (string) ( end( $modes ) ?: '' ) ) );
+		if ( '' === $fallback_mode && ! empty( $modes ) ) {
+			$fallback_mode = sanitize_key( (string) end( $modes ) );
+		}
+
+		return self::withHostDefault( $fallback, $fallback_mode );
 	}
 
 	/**
