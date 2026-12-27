@@ -113,12 +113,12 @@ class WebhookCredentialsMigrationTest extends WP_UnitTestCase {
 		) as $id => $expected_json ) {
 			$stored = $wpdb->get_var( $wpdb->prepare( 'SELECT engine_data FROM %i WHERE job_id = %d', $table, $id ) );
 			$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected_json ), $stored );
-			$this->assertStringContainsString( '"settings":{}', $stored );
+			$this->assertMatchesRegularExpression( '/"settings":\s*\{\}/', $stored );
 		}
 		$this->assertFalse( wp_cache_get( $child, 'datamachine_engine_data' ) );
 		$stored = $wpdb->get_var( $wpdb->prepare( 'SELECT scheduling_config FROM %i WHERE flow_id = %d', $flow_table, $flow_id ) );
 		$this->assertStringNotContainsString( 'fake-legacy-', $stored );
-		$this->assertStringContainsString( '"settings":{}', $stored );
+		$this->assertMatchesRegularExpression( '/"settings":\s*\{\}/', $stored );
 		$decoded = json_decode( $stored, true );
 		$this->assertSame( 'fake-legacy-bearer', WebhookCredentials::decrypt( $decoded['webhook_token'] ) );
 		$this->assertSame( 'fake-legacy-verify', WebhookCredentials::decrypt( $decoded['webhook_challenge_token'] ) );
