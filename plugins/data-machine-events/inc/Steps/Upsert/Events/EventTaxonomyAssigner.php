@@ -17,6 +17,7 @@ namespace DataMachineEvents\Steps\Upsert\Events;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\Selection\SelectionMode;
 use DataMachine\Core\WordPress\TaxonomyHandler;
+use DataMachine\Core\WordPress\TermAliases;
 use DataMachineEvents\Steps\Upsert\Events\Venue;
 use DataMachineEvents\Steps\Upsert\Events\Promoter;
 use DataMachineEvents\Core\VenueParameterProvider;
@@ -45,11 +46,11 @@ class EventTaxonomyAssigner {
 	 *
 	 * Explicit term IDs are preserved, including in merged lineups.
 	 *
-	 * A string is treated as a billing and split with splitPerformers().
-	 * Array elements are already individual performers and are not split.
+	 * A string is treated as a billing and checked for a whole-name alias before
+	 * splitting. Array elements are already individual performers and are not split.
 	 *
-	 * Each name passes through `data_machine_events_normalize_performer_name`
-	 * (verticals add aliasing there). A name with no exact term that matches
+	 * Recorded aliases win before `data_machine_events_normalize_performer_name`
+	 * or variant matching can change the name. A name with no exact term that matches
 	 * an existing performer term by case, entities, or parenthetical alias
 	 * ("Prince Quail" vs "Claire Solomon (Prince Quail)") resolves to that
 	 * term's ID, so no duplicate is created (see ArtistTermMatcher).
@@ -67,6 +68,11 @@ class EventTaxonomyAssigner {
 					return $performer;
 				}
 
+				$alias = self::findPerformerAlias( (string) $performer, $taxonomy );
+				if ( $alias ) {
+					return (int) $alias->term_id;
+				}
+
 				$name = sanitize_text_field( TextNormalization::decode_entities( (string) $performer ) );
 				$name = sanitize_text_field( EventPerformers::normalizeName( $name, $taxonomy ) );
 
@@ -78,16 +84,22 @@ class EventTaxonomyAssigner {
 	}
 
 	/**
-	 * Split a billing string into individual performer names.
+	 * Resolve a whole-billing alias, otherwise split into performer names.
 	 *
-	 * Delegates to EventPerformers::split(): `,` and `|` by default, plus any
+	 * Delegates unaliased bills to EventPerformers::split(): `,` and `|` by default, plus any
 	 * vertical separators added via `data_machine_events_split_performers`.
 	 *
 	 * @param string $billing Billing string, e.g. "A | B, C".
-	 * @return string[] Performer names.
+	 * @return array<int, string|int> Performer names or the recorded target ID.
 	 */
 	public function splitPerformers( string $billing ): array {
-		return EventPerformers::split( $billing );
+		$alias = self::findPerformerAlias( $billing, EventPerformers::taxonomy() );
+		return $alias ? array( (int) $alias->term_id ) : EventPerformers::split( $billing );
+	}
+
+	private static function findPerformerAlias( string $name, string $taxonomy ): ?\WP_Term {
+		// Older core versions do not provide curated aliases.
+		return '' !== $taxonomy && class_exists( TermAliases::class ) ? TermAliases::find( $name, $taxonomy ) : null;
 	}
 
 	/**
@@ -96,7 +108,7 @@ class EventTaxonomyAssigner {
 	 * The payload performers are assigned whatever the flow's performer
 	 * selection is, including unset or `skip`: a billed performer is always a
 	 * performer of the event. A pre-selected term (ID, name, or slug) is added
-	 * on top. Terms are resolved by ID, name, then slug before any is created.
+	 * on top. Core resolves IDs and aliases before literal names and slugs.
 	 * Without performers or pre-selection the existing terms are left untouched.
 	 * Nothing is assigned when no performer taxonomy resolves.
 	 *

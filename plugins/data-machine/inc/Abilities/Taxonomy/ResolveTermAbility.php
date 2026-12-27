@@ -13,6 +13,7 @@ namespace DataMachine\Abilities\Taxonomy;
 use DataMachine\Abilities\PermissionHelper;
 
 use DataMachine\Core\WordPress\TaxonomyHandler;
+use DataMachine\Core\WordPress\TermAliases;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -32,14 +33,17 @@ class ResolveTermAbility {
 				'datamachine/resolve-term',
 				array(
 					'label'               => __( 'Resolve Term', 'data-machine' ),
-					'description'         => __( 'Find or create a taxonomy term by ID, name, or slug. Single source of truth for term resolution.', 'data-machine' ),
+					'description'         => __( 'Find or create a taxonomy term by ID, recorded alias, name, or slug. Single source of truth for term resolution.', 'data-machine' ),
 					'category'            => 'datamachine-taxonomy',
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
 							'identifier' => array(
-								'type'        => 'string',
-								'description' => __( 'Term identifier - can be numeric ID, name, or slug', 'data-machine' ),
+								'anyOf'       => array(
+									array( 'type' => 'integer' ),
+									array( 'type' => 'string' ),
+								),
+								'description' => __( 'Term ID, name, recorded alias, or slug', 'data-machine' ),
 							),
 							'taxonomy'   => array(
 								'type'        => 'string',
@@ -73,7 +77,7 @@ class ResolveTermAbility {
 									),
 									'alias_of'    => array(
 										'type'        => 'string',
-										'description' => __( 'Slug of an existing term that the new term should alias.', 'data-machine' ),
+										'description' => __( 'WordPress term_group input on creation (an existing slug); does not record a resolution alias.', 'data-machine' ),
 									),
 								),
 							),
@@ -83,13 +87,14 @@ class ResolveTermAbility {
 					'output_schema'       => array(
 						'type'       => 'object',
 						'properties' => array(
-							'success'  => array( 'type' => 'boolean' ),
-							'term_id'  => array( 'type' => 'integer' ),
-							'name'     => array( 'type' => 'string' ),
-							'slug'     => array( 'type' => 'string' ),
-							'taxonomy' => array( 'type' => 'string' ),
-							'created'  => array( 'type' => 'boolean' ),
-							'error'    => array( 'type' => 'string' ),
+							'success'    => array( 'type' => 'boolean' ),
+							'term_id'    => array( 'type' => 'integer' ),
+							'name'       => array( 'type' => 'string' ),
+							'slug'       => array( 'type' => 'string' ),
+							'taxonomy'   => array( 'type' => 'string' ),
+							'created'    => array( 'type' => 'boolean' ),
+							'alias_used' => array( 'type' => 'boolean' ),
+							'error'      => array( 'type' => 'string' ),
 						),
 					),
 					'execute_callback'    => array( $this, 'execute' ),
@@ -107,14 +112,19 @@ class ResolveTermAbility {
 	 *
 	 * Resolution order:
 	 * 1. If numeric, try get_term() by ID
-	 * 2. Try get_term_by('name')
-	 * 3. Try get_term_by('slug')
-	 * 4. If create=true and not found, create via wp_insert_term()
+	 * 2. Try a recorded alias, unless resolving literally.
+	 * 3. Try exact name, then slug, then optional fuzzy name.
+	 * 4. If create=true and not found, create via wp_insert_term().
 	 *
 	 * @param array $input Input with identifier, taxonomy, create flag, optional args.
 	 * @return array|\WP_Error Success with term data or failure.
 	 */
 	public function execute( array $input ): array|\WP_Error {
+		return $this->resolve_input( $input, true );
+	}
+
+	private function resolve_input( array $input, bool $follow_aliases ): array|\WP_Error {
+		$id_only    = is_int( $input['identifier'] ?? null );
 		$identifier = trim( (string) ( $input['identifier'] ?? '' ) );
 		$taxonomy   = trim( (string) ( $input['taxonomy'] ?? '' ) );
 		$create     = (bool) ( $input['create'] ?? false );
@@ -146,7 +156,18 @@ class ResolveTermAbility {
 			}
 		}
 
-		// 2. Try by name (exact match).
+		if ( $id_only ) {
+			return $this->error_response( 'term_not_found', "Term '{$identifier}' not found in taxonomy '{$taxonomy}'", 404 );
+		}
+
+		if ( $follow_aliases ) {
+			$term = TermAliases::find( $identifier, $taxonomy );
+			if ( $term ) {
+				return $this->success_response( $term, false, true );
+			}
+		}
+
+		// Try by name (exact match).
 		$term = get_term_by( 'name', $identifier, $taxonomy );
 		if ( $term ) {
 			return $this->success_response( $term, false );
@@ -326,14 +347,15 @@ class ResolveTermAbility {
 	 * @param bool     $created Whether term was created.
 	 * @return array
 	 */
-	private function success_response( \WP_Term $term, bool $created ): array {
+	private function success_response( \WP_Term $term, bool $created, bool $alias_used = false ): array {
 		return array(
-			'success'  => true,
-			'term_id'  => $term->term_id,
-			'name'     => $term->name,
-			'slug'     => $term->slug,
-			'taxonomy' => $term->taxonomy,
-			'created'  => $created,
+			'success'    => true,
+			'term_id'    => $term->term_id,
+			'name'       => $term->name,
+			'slug'       => $term->slug,
+			'taxonomy'   => $term->taxonomy,
+			'created'    => $created,
+			'alias_used' => $alias_used,
 		);
 	}
 
@@ -363,26 +385,26 @@ class ResolveTermAbility {
 	 *
 	 * This is the method all internal code should call.
 	 *
-	 * @param string $identifier Term identifier (ID, name, or slug).
+	 * @param int|string $identifier Term identifier (ID, name, or slug).
 	 * @param string $taxonomy   Taxonomy name.
 	 * @param bool   $create     Create if not found.
 	 * @param array  $args       Optional wp_insert_term() args, forwarded only on the create path.
 	 *                           Whitelisted keys: description, parent, slug, alias_of.
 	 * @param bool   $fuzzy      Also match by normalized name before creating. Default false.
+	 * @param bool   $follow_aliases Whether to follow recorded aliases. Mutations must opt out.
 	 * @return array|\WP_Error Result with success, term data, or error.
 	 */
-	public static function resolve( string $identifier, string $taxonomy, bool $create = false, array $args = array(), bool $fuzzy = false ): array|\WP_Error {
+	public static function resolve( int|string $identifier, string $taxonomy, bool $create = false, array $args = array(), bool $fuzzy = false, bool $follow_aliases = true ): array|\WP_Error {
 		$instance = new self( false );
-		$result   = $instance->execute(
+		return $instance->resolve_input(
 			array(
 				'identifier' => $identifier,
 				'taxonomy'   => $taxonomy,
 				'create'     => $create,
 				'args'       => $args,
 				'fuzzy'      => $fuzzy,
-			)
+			),
+			$follow_aliases
 		);
-
-		return $result;
 	}
 }

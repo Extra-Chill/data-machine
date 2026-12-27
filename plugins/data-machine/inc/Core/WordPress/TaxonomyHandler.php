@@ -493,7 +493,7 @@ class TaxonomyHandler {
 				continue;
 			}
 
-			$result = $this->findOrCreateTerm( $term_identifier, $taxonomy_name, ! is_int( $term ) );
+			$result = $this->findOrCreateTerm( is_int( $term ) ? $term : $term_identifier, $taxonomy_name, ! is_int( $term ) );
 			if ( is_wp_error( $result ) ) {
 				$errors[] = array(
 					'code'    => $result->get_error_code(),
@@ -507,7 +507,7 @@ class TaxonomyHandler {
 		}
 
 		return array(
-			'term_ids' => $term_ids,
+			'term_ids' => array_values( array_unique( $term_ids ) ),
 			'errors'   => $errors,
 		);
 	}
@@ -517,17 +517,17 @@ class TaxonomyHandler {
 	 *
 	 * Searches for existing terms by:
 	 * 1. Term ID (if numeric)
-	 * 2. Term name (exact match)
-	 * 3. Term slug (exact match)
+	 * 2. Recorded alias
+	 * 3. Term name or slug (exact match)
 	 *
 	 * Only creates a new term if no existing term is found and creation is allowed.
 	 *
-	 * @param string $term_identifier Term name, slug, or ID
+	 * @param int|string $term_identifier Term name, slug, or ID.
 	 * @param string $taxonomy_name   Taxonomy name
 	 * @param bool   $create          Whether to create a missing term
 	 * @return int|\WP_Error Term ID on success, error on failure
 	 */
-	private function findOrCreateTerm( string $term_identifier, string $taxonomy_name, bool $create ): int|\WP_Error {
+	private function findOrCreateTerm( int|string $term_identifier, string $taxonomy_name, bool $create ): int|\WP_Error {
 		// Use centralized resolve-term ability for all term resolution.
 		$result = ResolveTermAbility::resolve( $term_identifier, $taxonomy_name, $create );
 

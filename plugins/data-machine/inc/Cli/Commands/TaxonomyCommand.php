@@ -12,6 +12,7 @@ namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
 use DataMachine\Abilities\Taxonomy\CreateTaxonomyTermAbility;
+use DataMachine\Abilities\Taxonomy\TermAliasAbility;
 use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 
@@ -357,7 +358,95 @@ class TaxonomyCommand extends BaseCommand {
 	}
 
 	/**
-	 * Resolve a term by name, slug, or ID.
+	 * Add a recorded name for an existing term.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <term_id>
+	 * : Target term ID.
+	 *
+	 * <alias>
+	 * : Name to record.
+	 *
+	 * --taxonomy=<taxonomy>
+	 * : Taxonomy slug.
+	 *
+	 * @subcommand add-alias
+	 */
+	public function add_alias( array $args, array $assoc_args ): void {
+		$result = $this->run_alias_ability( TermAliasAbility::ADD, $args, $assoc_args );
+		WP_CLI::success( sprintf( 'Recorded alias "%s".', $result['alias'] ) );
+	}
+
+	/**
+	 * List the recorded names for an existing term.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <term_id>
+	 * : Target term ID.
+	 *
+	 * --taxonomy=<taxonomy>
+	 * : Taxonomy slug.
+	 *
+	 * [--format=<format>]
+	 * : Output format (table or json).
+	 *
+	 * @subcommand list-aliases
+	 */
+	public function list_aliases( array $args, array $assoc_args ): void {
+		$result = $this->run_alias_ability( TermAliasAbility::LIST_ALIASES, $args, $assoc_args );
+		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
+			WP_CLI::line( (string) wp_json_encode( $result['aliases'] ) );
+			return;
+		}
+		$items = array_map( static fn( $alias ) => array( 'alias' => $alias ), $result['aliases'] );
+		\WP_CLI\Utils\format_items( 'table', $items, array( 'alias' ) );
+	}
+
+	/**
+	 * Remove a recorded name from an existing term.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <term_id>
+	 * : Target term ID.
+	 *
+	 * <alias>
+	 * : Name to remove.
+	 *
+	 * --taxonomy=<taxonomy>
+	 * : Taxonomy slug.
+	 *
+	 * @subcommand remove-alias
+	 */
+	public function remove_alias( array $args, array $assoc_args ): void {
+		$result = $this->run_alias_ability( TermAliasAbility::REMOVE, $args, $assoc_args );
+		WP_CLI::success( $result['removed'] ? 'Alias removed.' : 'Alias was not recorded for this term.' );
+	}
+
+	private function run_alias_ability( string $ability, array $args, array $assoc_args ): array {
+		$term_id = filter_var( $args[0] ?? '', FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+		if ( false === $term_id ) {
+			WP_CLI::error( 'A positive term ID is required.' );
+		}
+		$input = array(
+			'taxonomy' => $assoc_args['taxonomy'],
+			'term_id'  => $term_id,
+		);
+		if ( isset( $args[1] ) ) {
+			$input['alias'] = $args[1];
+		}
+
+		$result = AbilityRunner::execute( $ability, $input );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+		}
+		return $result;
+	}
+
+	/**
+	 * Resolve a term by ID, recorded alias, name, or slug.
 	 *
 	 * ## OPTIONS
 	 *
@@ -425,5 +514,8 @@ class TaxonomyCommand extends BaseCommand {
 		WP_CLI::log( sprintf( 'Name:     %s', $result['name'] ) );
 		WP_CLI::log( sprintf( 'Slug:     %s', $result['slug'] ) );
 		WP_CLI::log( sprintf( 'Taxonomy: %s', $result['taxonomy'] ) );
+		if ( ! empty( $result['alias_used'] ) ) {
+			WP_CLI::log( 'Matched a recorded alias.' );
+		}
 	}
 }
