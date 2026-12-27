@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.268.1] - 2026-12-27
+
+### Fixed
+- link approval requests to their conversation
+
 ## [0.268.0] - 2026-12-26
 
 ### Added
