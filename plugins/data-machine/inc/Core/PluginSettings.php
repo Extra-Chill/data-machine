@@ -330,10 +330,12 @@ class PluginSettings {
 	/**
 	 * Get the provider and model chosen in site or network settings for a mode.
 	 *
+	 * Use this when saving the result, so a host default is not stored as a choice.
+	 *
 	 * @param string $mode Execution mode.
 	 * @return array{ provider: string, model: string }
 	 */
-	private static function getConfiguredModelForMode( string $mode ): array {
+	public static function getConfiguredModelForMode( string $mode ): array {
 		// Step 1: Check per-site mode-specific override.
 		$site_mode_models = self::get( 'mode_models', array() );
 		$site_mode_config = $site_mode_models[ $mode ] ?? array();

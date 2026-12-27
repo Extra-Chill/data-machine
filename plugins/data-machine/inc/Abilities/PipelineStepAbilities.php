@@ -404,7 +404,7 @@ class PipelineStepAbilities {
 
 		if ( 'ai' === $step_type ) {
 			if ( empty( $new_step['provider'] ) || empty( $new_step['model'] ) ) {
-				$pipeline_defaults = PluginSettings::getModelForMode( 'pipeline' );
+				$pipeline_defaults = PluginSettings::getConfiguredModelForMode( 'pipeline' );
 				if ( empty( $new_step['provider'] ) ) {
 					$new_step['provider'] = $pipeline_defaults['provider'];
 				}
