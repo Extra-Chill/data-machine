@@ -19,6 +19,7 @@ use WP_UnitTestCase;
 
 use function AgentsAPI\AI\Approvals\agents_get_pending_action_store;
 use function AgentsAPI\AI\Approvals\agents_resolve_pending_action;
+use function DataMachine\Engine\AI\datamachine_build_loop_tool_executor;
 
 class PendingActionHandlersTest extends WP_UnitTestCase {
 
@@ -60,6 +61,23 @@ class PendingActionHandlersTest extends WP_UnitTestCase {
 		$this->assertSame( 'done', $handler->handle_pending_action( $this->action( $input ), $accept, array(), $context ) );
 		$this->assertWPError( $handler->handle_pending_action( $this->action( $input ), $accept, array(), $context ) );
 		$this->assertSame( array( $input ), $applied );
+	}
+
+	public function test_action_staged_by_a_tool_belongs_to_the_running_conversation(): void {
+		$tool     = array(
+			'name'          => 'test_tool',
+			'description'   => 'Test.',
+			'parameters'    => array( 'a' => array( 'type' => 'integer' ) ),
+			'action_policy' => 'preview',
+			'action_kind'   => 'test_kind',
+		);
+		$executor = datamachine_build_loop_tool_executor( array( 'test_tool' => $tool ), array( 'client_context' => array( 'session_id' => 'from-client' ) ), 'chat' );
+		$staged   = $executor->executeWP_Agent_Tool_Call( array( 'tool_name' => 'test_tool', 'parameters' => array( 'a' => 1 ) ), $tool, array( 'session_id' => 'conversation-1' ) );
+		$outside  = PendingActionHelper::stage( array( 'kind' => 'test_kind', 'summary' => 'Try.', 'apply_input' => array( 'a' => 1 ) ) );
+		$store    = agents_get_pending_action_store();
+
+		$this->assertSame( 'conversation-1', $store->get( $staged['action_id'] )->get_session_id() );
+		$this->assertNull( $store->get( $outside['action_id'] )->get_session_id() );
 	}
 
 	public function test_failed_apply_is_announced_as_failed(): void {
