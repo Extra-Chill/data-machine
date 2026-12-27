@@ -127,8 +127,8 @@ class Flows extends BaseRepository {
 				'error',
 				'Failed to create flow',
 				array(
-					'wpdb_error' => $this->wpdb->last_error,
-					'flow_data'  => $flow_data,
+					'wpdb_error'  => $this->wpdb->last_error,
+					'flow_fields' => array_keys( $flow_data ),
 				)
 			);
 			return false;
@@ -838,7 +838,7 @@ class Flows extends BaseRepository {
 		}
 
 		if ( isset( $flow_data['scheduling_config'] ) ) {
-			$scheduling = WebhookCredentials::encrypt( $flow_data['scheduling_config'] );
+			$scheduling = $this->prepare_scheduling_update( $flow_id, $flow_data['scheduling_config'] );
 			if ( null === $scheduling ) {
 				return false;
 			}
@@ -963,7 +963,7 @@ class Flows extends BaseRepository {
 	 * Update flow scheduling configuration
 	 */
 	public function update_flow_scheduling( int $flow_id, array $scheduling_config ): bool {
-		$scheduling_config = WebhookCredentials::encrypt( $scheduling_config );
+		$scheduling_config = $this->prepare_scheduling_update( $flow_id, $scheduling_config );
 		if ( null === $scheduling_config ) {
 			return false;
 		}
@@ -1000,6 +1000,18 @@ class Flows extends BaseRepository {
 		}
 
 		return true;
+	}
+
+	/** Resolve round-tripped reads against stored credentials before encoding. */
+	private function prepare_scheduling_update( int $flow_id, array $config ): ?array {
+		if ( WebhookCredentials::is_read_config( $config ) ) {
+			$stored = $this->get_flow_scheduling( $flow_id );
+			if ( null === $stored ) {
+				return null;
+			}
+			$config = WebhookCredentials::restore_for_update( $config, $stored );
+		}
+		return WebhookCredentials::encrypt( $config );
 	}
 
 	/**

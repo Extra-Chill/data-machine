@@ -370,6 +370,7 @@ namespace {
 	require_once $agents_api_routines . 'class-wp-agent-routine-action-scheduler-bridge.php';
 	require_once $agents_api_routines . 'register-routine-bridge-sync.php';
 	require_once __DIR__ . '/../inc/Core/ActionScheduler/GroupRegistrar.php';
+	require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 	require_once __DIR__ . '/../inc/Engine/Scheduling/FlowRoutines.php';
 
 	use AgentsAPI\AI\Routines\WP_Agent_Routine;

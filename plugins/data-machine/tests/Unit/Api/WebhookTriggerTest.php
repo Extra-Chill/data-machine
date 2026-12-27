@@ -68,6 +68,33 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( $result['token'] );
 	}
 
+	public function test_bearer_token_is_only_returned_on_creation_and_regeneration(): void {
+		$input   = array( 'flow_id' => $this->flow_id );
+		$created = $this->ability->executeEnable( $input );
+		$this->assertTrue( $created['token_set'] );
+		$this->assertNotEmpty( $created['token'] );
+
+		$stored = $this->get_scheduling_config();
+		$again  = $this->ability->executeEnable( $input );
+		$this->assertTrue( $again['token_set'] );
+		$this->assertArrayNotHasKey( 'token', $again );
+		$this->assertStringContainsString( 'webhook-trigger-regenerate', $again['message'] );
+
+		// Also exercise writing an enable update while reusing a stored token.
+		$stored['webhook_enabled'] = false;
+		$this->write_raw_schedule( $stored );
+		$reenabled = $this->ability->executeEnable( $input );
+		$this->assertTrue( $reenabled['token_set'] );
+		$this->assertArrayNotHasKey( 'token', $reenabled );
+		$this->assertSame( $stored['webhook_token'], $this->get_scheduling_config()['webhook_token'] );
+
+		$rotated = $this->ability->executeRegenerate( $input );
+		$this->assertTrue( $rotated['success'] );
+		$this->assertNotSame( $created['token'], $rotated['token'] );
+		$this->assert_is_unauthorized( WebhookTrigger::handle_trigger( $this->make_request( '', array( 'authorization' => 'Bearer ' . $created['token'] ) ) ) );
+		$this->assert_not_unauthorized( WebhookTrigger::handle_trigger( $this->make_request( '', array( 'authorization' => 'Bearer ' . $rotated['token'] ) ) ) );
+	}
+
 	public function test_enable_hmac_requires_preset_or_template(): void {
 		$result = $this->ability->executeEnable( array(
 			'flow_id'   => $this->flow_id,
@@ -772,6 +799,8 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 			'challenge_verify_token' => 'fake-verify-token',
 			'challenge_value'        => 'fake-challenge',
 		) );
+		$this->round_trip_flow_read();
+		$this->assertSame( $config, $this->get_scheduling_config() );
 		$this->assert_not_unauthorized( WebhookTrigger::handle_trigger( $request ) );
 		$this->assertInstanceOf( \WP_REST_Response::class, WebhookTrigger::handle_challenge( $challenge ) );
 
@@ -783,6 +812,8 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 		);
 		$config['webhook_challenge_token'] = 'fake-verify-token';
 		$this->write_raw_schedule( $config );
+		$this->round_trip_flow_read();
+		$this->assertSame( $config, $this->get_scheduling_config() );
 		$this->assert_not_unauthorized( WebhookTrigger::handle_trigger( $request ) );
 		$this->assertInstanceOf( \WP_REST_Response::class, WebhookTrigger::handle_challenge( $challenge ) );
 
@@ -798,12 +829,26 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 		$config = array(
 			'webhook_enabled' => true,
 			'webhook_token'   => $token,
+			'interval'        => 'manual',
 		);
 		$this->write_raw_schedule( $config );
+		$this->round_trip_flow_read();
+		$this->assertSame( $config, $this->get_scheduling_config() );
 		$this->assert_not_unauthorized( WebhookTrigger::handle_trigger( $bearer ) );
 		$config['webhook_token'] = $broken;
 		$this->write_raw_schedule( $config );
 		$this->assert_is_unauthorized( WebhookTrigger::handle_trigger( $bearer ) );
+	}
+
+	private function round_trip_flow_read(): void {
+		$read   = wp_get_ability( 'datamachine/get-flows' )->execute( array( 'flow_id' => $this->flow_id ) );
+		$result = wp_get_ability( 'datamachine/update-flow' )->execute(
+			array(
+				'flow_id'           => $this->flow_id,
+				'scheduling_config' => $read['flows'][0]['scheduling_config'],
+			)
+		);
+		$this->assertTrue( $result['success'] );
 	}
 
 	public function test_webhook_runs_and_system_task_children_omit_credentials(): void {

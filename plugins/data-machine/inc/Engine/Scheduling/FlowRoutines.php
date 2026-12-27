@@ -36,6 +36,7 @@ use AgentsAPI\AI\Routines\WP_Agent_Routine_Cron;
 use AgentsAPI\AI\Routines\WP_Agent_Routine_Registry;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
 use DataMachine\Core\Database\Flows\Flows;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Engine\Tasks\RecurringScheduleRegistry;
 
 defined( 'ABSPATH' ) || exit;
@@ -216,7 +217,8 @@ final class FlowRoutines {
 			$current = array();
 		}
 
-		$interval = isset( $scheduling_config['interval'] ) && is_string( $scheduling_config['interval'] )
+		$scheduling_config = WebhookCredentials::restore_for_update( $scheduling_config, $current );
+		$interval          = isset( $scheduling_config['interval'] ) && is_string( $scheduling_config['interval'] )
 			? ( function_exists( 'datamachine_resolve_interval_alias' )
 				? datamachine_resolve_interval_alias( $scheduling_config['interval'] )
 				: $scheduling_config['interval'] )

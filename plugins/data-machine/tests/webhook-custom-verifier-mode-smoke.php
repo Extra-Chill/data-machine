@@ -194,6 +194,20 @@ namespace {
 	$legacy                                = WebhookAuthResolver::resolve( $config );
 	assert_webhook_custom_mode( 'legacy plaintext still works', WebhookVerifier::verify( $body, array( 'x-sig' => $signature ), array(), array(), 'https://example.test', $legacy['verifier'] )->ok );
 
+	Flows::$flows[103] = array( 'flow_id' => 103, 'scheduling_config' => array() );
+	$input             = array( 'flow_id' => 103 );
+	$created           = $ability->executeEnable( $input );
+	$again             = $ability->executeEnable( $input );
+	Flows::$flows[103]['scheduling_config']['webhook_enabled'] = false;
+	$reenabled = $ability->executeEnable( $input );
+	$rotated   = $ability->executeRegenerate( $input );
+	$resolved  = WebhookAuthResolver::resolve( Flows::$flows[103]['scheduling_config'] );
+
+	assert_webhook_custom_mode( 'initial enable returns a bearer token', ! empty( $created['token'] ) );
+	assert_webhook_custom_mode( 'repeated enable reports presence without the stored token', true === ( $again['token_set'] ?? false ) && ! array_key_exists( 'token', $again ) );
+	assert_webhook_custom_mode( 're-enable reports presence without the stored token', true === ( $reenabled['token_set'] ?? false ) && ! array_key_exists( 'token', $reenabled ) );
+	assert_webhook_custom_mode( 'regeneration returns a new token matching the verifier input', ! empty( $rotated['token'] ) && $created['token'] !== $rotated['token'] && $rotated['token'] === $resolved['token'] );
+
 	echo "\n--------------------------------\n";
 	$total = $passes + count( $failures );
 	echo "{$passes} / {$total} passed\n";
