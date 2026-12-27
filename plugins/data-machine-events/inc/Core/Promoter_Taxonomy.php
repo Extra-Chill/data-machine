@@ -139,7 +139,8 @@ class Promoter_Taxonomy {
 		$term_id     = (int) $resolved['term_id'];
 		$was_created = ! empty( $resolved['created'] );
 
-		if ( ! empty( $promoter_data ) ) {
+		// An alias identifies the promoter, but does not authorize editing the target's profile.
+		if ( empty( $resolved['alias_used'] ) && ! empty( $promoter_data ) ) {
 			$strategy = $was_created ? VenueProfileMutations::STRATEGY_OVERWRITE : VenueProfileMutations::STRATEGY_FILL_EMPTY;
 
 			// Description was already applied by resolve-term on the create

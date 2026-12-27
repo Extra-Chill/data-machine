@@ -123,9 +123,21 @@ public function register(): void {
 }
 ```
 
+## Term aliases
+
+`datamachine/resolve-term` tries an ID first, then a recorded alias, then the literal name or slug, optional fuzzy matching, and optional creation. Successful results include `alias_used`. An alias match returns the existing target with `created: false`, even if a duplicate term still carries the alias as its name or slug. Integer inputs are IDs only; a numeric string that resolves as an ID also takes precedence. `args.alias_of` is WordPress's separate `term_group` feature, not a recorded alias.
+
+| Ability | Input | Result on success |
+| --- | --- | --- |
+| `datamachine/add-term-alias` | `taxonomy`, `term_id`, `alias` | `success`, `alias` (the recorded spelling) |
+| `datamachine/list-term-aliases` | `taxonomy`, `term_id` | `success`, `aliases` (array of recorded names) |
+| `datamachine/remove-term-alias` | `taxonomy`, `term_id`, `alias` | `success`, `removed` (`false` if not recorded on this term) |
+
+Aliases are curated, scoped to one taxonomy, and compared exactly after decoding HTML entities, collapsing whitespace, and ignoring case. Adding the same name to the same term is safe to repeat; adding the term's own name or claiming another term's alias is rejected. Aliases do not redirect archive URLs or retag posts. Update and delete always address literal IDs, names, or slugs and never follow aliases. See [WP-CLI taxonomy commands](wp-cli.md#datamachine-taxonomy) for the CLI equivalents.
+
 ## Testing
 
-Ability coverage lives in focused smoke tests under `tests/` rather than a separate `tests/Unit/Abilities/` tree. The ability-related smoke tests cover registration, schema contracts, permission contexts, tool integration, source inventory, queue behavior, taxonomy cleanup, auth scoping, and wp-ai-client runtime boundaries. Run them through the repository's configured test command or directly through the PHP smoke harness:
+Term alias integration tests use real WordPress terms in `tests/Unit/Abilities/TermAliasTest.php`. Additional ability coverage lives in focused smoke tests under `tests/`. The ability-related smoke tests cover registration, schema contracts, permission contexts, tool integration, source inventory, queue behavior, taxonomy cleanup, auth scoping, and wp-ai-client runtime boundaries. Run them through the repository's configured test command or directly through the PHP smoke harness:
 
 ```bash
 php tests/lightweight-ability-manifest-smoke.php

@@ -70,6 +70,8 @@ Main entry point for event upsert operations.
 - `'updated'`: Existing event updated
 - `'no_change'`: Event exists with identical data
 
+**Recorded performer aliases:** Upsert checks the configured performer taxonomy's [Data Machine term aliases](../../data-machine/docs/core-system/abilities-api.md#term-aliases) before splitting a legacy billing string and before normalizing individual names. An alias affects taxonomy assignment only. The display billing is unchanged, and if more than one billed name resolves to the same term, that term keeps its first position in the lineup.
+
 ### `findExistingEvent(string $title, string $venue, string $startDate): ?int`
 
 Locates existing events by identity criteria.

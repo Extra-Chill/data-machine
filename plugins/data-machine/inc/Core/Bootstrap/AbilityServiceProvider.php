@@ -110,6 +110,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\Media\ImageTemplateAbilities();
 		new \DataMachine\Abilities\AgentCall\AgentCallAbility();
 		new \DataMachine\Abilities\Taxonomy\ResolveTermAbility();
+		\DataMachine\Abilities\Taxonomy\TermAliasAbility::register();
 		new \DataMachine\Abilities\Taxonomy\MergeTermMetaAbility();
 		new \DataMachine\Abilities\Taxonomy\GetTaxonomyTermsAbility();
 		new \DataMachine\Abilities\Taxonomy\CreateTaxonomyTermAbility();
