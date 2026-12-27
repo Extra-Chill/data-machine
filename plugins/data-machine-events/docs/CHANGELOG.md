@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.119.0] - 2026-12-27
+
+### Added
+- support curated term aliases
+
 ## [0.118.0] - 2026-12-27
 
 ### Added
