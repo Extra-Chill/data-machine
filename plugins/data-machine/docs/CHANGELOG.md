@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.274.1] - 2026-12-27
+
+### Fixed
+- redact webhook credentials from flow responses
+- skip saved pipeline lookups for ephemeral steps
+
 ## [0.274.0] - 2026-12-27
 
 ### Added
