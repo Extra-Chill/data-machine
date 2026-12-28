@@ -22,6 +22,7 @@
 
 namespace DataMachine\Engine\AI\Tools;
 
+use DataMachine\Engine\AI\Tools\Sources\AbilityToolSource;
 use DataMachine\Engine\AI\Tools\Policy\DataMachineAgentToolPolicyProvider;
 use DataMachine\Engine\AI\Tools\Policy\DataMachineMandatoryToolPolicy;
 use DataMachine\Engine\AI\Tools\Policy\DataMachineToolAccessPolicy;
@@ -118,10 +119,13 @@ class ToolPolicyResolver {
 		$is_interactive = ! empty( $args['interactive'] );
 
 		$agent_policy = $agent_id > 0 ? $this->getAgentToolPolicy( $agent_id ) : null;
-		$args         = $this->withAgentPolicyAllowOnly( $args, $agent_policy );
+		$args['modes'] = $modes;
+		if ( null !== $agent_policy ) {
+			list( $agent_policy, $args ) = $this->withAgentPolicyAbilities( $agent_policy, $args );
+		}
+		$args = $this->withAgentPolicyAllowOnly( $args, $agent_policy );
 
 		// 1. Gather tools from Data Machine-owned sources.
-		$args['modes'] = $modes;
 		$source_trace  = $this->tool_source_registry->gatherTrace( $modes, $args );
 		$tools         = $this->filterRuntimeToolsByPolicyOptIn( $source_trace['tools'], $args, $agent_policy );
 		$gathered_tools = $tools;
@@ -455,6 +459,80 @@ class ToolPolicyResolver {
 		}
 
 		return $tools;
+	}
+
+	/**
+	 * Turn the abilities an agent's policy names into the tools that run them.
+	 *
+	 * A policy may name an ability (`plugin/ability`) where it names tools. That means the tools
+	 * already registered for it, which keep their own modes, parameters and approval rules. An
+	 * allowed ability nobody registered a tool for becomes a tool of this agent only.
+	 *
+	 * @param array $agent_policy Persisted agent tool policy.
+	 * @param array $args         Resolution args, with normalized modes.
+	 * @return array{0: array, 1: array} The policy with tool names only, and the args.
+	 */
+	private function withAgentPolicyAbilities( array $agent_policy, array $args ): array {
+		$names     = $this->policy_filter->string_list( $agent_policy['tools'] );
+		$abilities = array_filter( $names, static fn( string $name ): bool => str_contains( $name, '/' ) );
+		if ( empty( $abilities ) ) {
+			return array( $agent_policy, $args );
+		}
+
+		$is_allow   = \WP_Agent_Tool_Policy::MODE_ALLOW === $agent_policy['mode'];
+		$registered = array_filter(
+			array_merge(
+				$this->tool_manager->get_raw_tools(),
+				(array) apply_filters( 'datamachine_ability_tool_projections', AbilityToolSource::declarationsFromContext( $args ), $args )
+			),
+			'is_array'
+		);
+
+		$tool_names = array_diff( $names, $abilities );
+		foreach ( $abilities as $ability ) {
+			$existing = array_keys(
+				array_filter(
+					$registered,
+					static function ( array $tool ) use ( $ability, $is_allow ): bool {
+						$runs = array_unique(
+							array_merge(
+								array_filter( array( $tool['ability'] ?? '', $tool['execution_ability'] ?? '' ) ),
+								array_values( (array) ( $tool['ability_map'] ?? array() ) ),
+								array_values( (array) ( $tool['abilities'] ?? array() ) )
+							)
+						);
+
+						// Allowing one ability doesn't allow a tool that also runs others. Denying it does remove that tool.
+						return in_array( $ability, $runs, true ) && ( ! $is_allow || 1 === count( $runs ) );
+					}
+				)
+			);
+			if ( empty( $existing ) && $is_allow ) {
+				$existing = array( self::abilityToolName( $ability ) );
+
+				$args['ability_tools'][ $existing[0] ] = array(
+					'ability' => $ability,
+					'modes'   => $args['modes'],
+				);
+			}
+			array_push( $tool_names, ...$existing );
+		}
+		$agent_policy['tools'] = array_values( array_unique( $tool_names ) );
+
+		return array( $agent_policy, $args );
+	}
+
+	/**
+	 * The model-facing name of an ability: WordPress's own, within the 64 characters providers accept.
+	 *
+	 * @param string $ability Ability name.
+	 * @return string Tool name.
+	 */
+	private static function abilityToolName( string $ability ): string {
+		// @phpstan-ignore class.notFound (WordPress 7.0 core class missing from the stubs)
+		$name = \WP_AI_Client_Ability_Function_Resolver::ability_name_to_function_name( $ability );
+
+		return strlen( $name ) <= 64 ? $name : substr( $name, 0, 55 ) . '_' . substr( md5( $ability ), 0, 8 );
 	}
 
 	/**

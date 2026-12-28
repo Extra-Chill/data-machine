@@ -913,4 +913,66 @@ class ToolPolicyResolverTest extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'tool_b', $result );
 		$this->assertArrayHasKey( 'tool_c', $result );
 	}
+
+	public function test_agent_policy_can_name_abilities(): void {
+		$registry = \WP_Abilities_Registry::get_instance();
+		$ability  = static fn( bool $permitted ): array => array(
+			'label'               => 'Test',
+			'description'         => 'Test ability.',
+			'category'            => 'datamachine-agent',
+			'execute_callback'    => static fn(): array => array( 'ran' => true ),
+			'permission_callback' => static fn(): bool => $permitted,
+		);
+		$registry->register( 'datamachine-test/open', $ability( true ) );
+		$registry->register( 'datamachine-test/closed', $ability( false ) );
+		$registry->register( 'datamachine-test/registered', $ability( true ) );
+		$project = static fn( array $tools ): array => $tools + array(
+			'test_registered' => array(
+				'ability'       => 'datamachine-test/registered',
+				'modes'         => array( 'system' ),
+				'action_policy' => 'preview',
+			),
+			'test_combined'   => array(
+				'ability'     => 'datamachine-test/open',
+				'ability_map' => array(
+					'open'   => 'datamachine-test/open',
+					'closed' => 'datamachine-test/closed',
+				),
+				'modes'       => array( 'system' ),
+			),
+		);
+		add_filter( 'datamachine_ability_tool_projections', $project );
+
+		try {
+			$resolve = fn( ?array $policy ): array => $this->resolver->resolve(
+				array(
+					'mode'     => ToolPolicyResolver::MODE_SYSTEM,
+					'agent_id' => $this->createAgentWithPolicy( $policy ),
+				)
+			);
+			$names   = array( 'datamachine-test/open', 'datamachine-test/closed', 'datamachine-test/registered', 'datamachine-test/missing' );
+			$tools   = $resolve( array( 'mode' => 'allow', 'tools' => $names ) );
+
+			$this->assertEqualsCanonicalizing( array( 'wpab__datamachine-test__open', 'wpab__datamachine-test__closed', 'test_registered' ), array_keys( $tools ) );
+			// The tool registered for an ability keeps its approval rule.
+			$this->assertSame( 'preview', $tools['test_registered']['action_policy'] );
+
+			$run = static fn( string $name ): array => \DataMachine\Engine\AI\Tools\ToolExecutor::executeTool( $name, array(), $tools, array(), ToolPolicyResolver::MODE_SYSTEM );
+			$this->assertTrue( $run( 'wpab__datamachine-test__open' )['success'] );
+			$this->assertFalse( $run( 'wpab__datamachine-test__closed' )['success'] );
+
+			$unlimited = array_keys( $resolve( null ) );
+			$this->assertContains( 'test_registered', $unlimited );
+			$this->assertNotContains( 'wpab__datamachine-test__open', $unlimited );
+			$this->assertSame(
+				array( 'test_combined' ),
+				array_values( array_diff( $unlimited, array_keys( $resolve( array( 'mode' => 'deny', 'tools' => array( 'datamachine-test/closed' ) ) ) ) ) )
+			);
+		} finally {
+			remove_filter( 'datamachine_ability_tool_projections', $project );
+			foreach ( array( 'open', 'closed', 'registered' ) as $name ) {
+				$registry->unregister( 'datamachine-test/' . $name );
+			}
+		}
+	}
 }
