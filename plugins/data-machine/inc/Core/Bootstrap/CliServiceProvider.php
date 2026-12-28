@@ -54,6 +54,7 @@ final class CliServiceProvider {
 			'datamachine agents active'     => \DataMachine\Cli\Commands\Agents\ActiveCommand::class,
 			'datamachine agents access'     => \DataMachine\Cli\Commands\Agents\AccessCommand::class,
 			'datamachine agents token'      => \DataMachine\Cli\Commands\Agents\TokenCommand::class,
+			'datamachine agents skills'     => \DataMachine\Cli\Commands\Agents\SkillsCommand::class,
 			'datamachine pending-actions'   => \DataMachine\Cli\Commands\PendingActionsCommand::class,
 			'datamachine memory'            => \DataMachine\Cli\Commands\MemoryCommand::class,
 			'datamachine memory daily'      => \DataMachine\Cli\Commands\Memory\DailyCommand::class,
