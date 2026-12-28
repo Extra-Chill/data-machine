@@ -63,8 +63,8 @@ add_action( 'datamachine_sections', 'datamachine_register_core_sections' );
  * Register the WordPress hooks that should trigger composable file
  * regeneration when SITE.md / NETWORK.md content can change.
  *
- * Plugin (de)activation is wired by ComposableFileInvalidation directly
- * because it changes the SectionRegistry itself; everything below changes
+ * Plugin updates and (de)activation are wired by ComposableFileInvalidation
+ * directly because they change the SectionRegistry itself; everything below changes
  * the data each section reads.
  *
  * @since x.y.z
@@ -74,7 +74,6 @@ add_action( 'datamachine_sections', 'datamachine_register_core_sections' );
  */
 function datamachine_register_core_invalidation_hooks( array $hooks ): array {
 	// SITE.md invalidation — site identity, structure, menus.
-	$hooks[] = 'upgrader_process_complete';
 	$hooks[] = 'switch_theme';
 	$hooks[] = 'update_option_blogname';
 	$hooks[] = 'update_option_blogdescription';
