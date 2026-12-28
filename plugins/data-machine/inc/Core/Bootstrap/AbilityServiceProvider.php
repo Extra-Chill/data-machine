@@ -121,6 +121,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\ChatIdentityAbilities();
 		new \DataMachine\Abilities\AgentMemoryAbilities();
 		new \DataMachine\Abilities\InjectableMemoryFilesAbility();
+		new \DataMachine\Abilities\AgentToolAbilities();
 		new \DataMachine\Abilities\DailyMemoryAbilities();
 		new \DataMachine\Abilities\InternalLinkingAbilities();
 		new \DataMachine\Abilities\Content\GetPostBlocksAbility();
