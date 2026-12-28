@@ -83,6 +83,44 @@ class AgentMessageStepTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_message_carries_what_an_earlier_step_found(): void {
+		add_filter(
+			'wp_agent_chat_handler',
+			fn() => function ( array $turn ): array {
+				$this->turns[] = $turn;
+				return array( 'session_id' => $turn['session_id'], 'reply' => 'Read it.', 'completed' => true );
+			},
+			PHP_INT_MAX
+		);
+		add_filter(
+			'pre_http_request',
+			static fn( $response, $args, $url ) => 'https://example.com/feed/' === $url ? array(
+				'headers'  => array(),
+				'response' => array( 'code' => 200, 'message' => 'OK' ),
+				'cookies'  => array(),
+				'body'     => '<rss version="2.0"><channel><item><title>Late fees</title><link>https://example.com/late-fees/</link><guid>1</guid><description>They go up in May.</description></item></channel></rss>',
+			) : $response,
+			10,
+			3
+		);
+		wp_get_ability( 'datamachine/create-agent' )->execute( array( 'agent_slug' => 'ledger', 'agent_name' => 'Ledger' ) );
+		$flow = $this->run_ability( 'datamachine/create-pipeline', array(
+			'pipeline_name' => 'News',
+			'workflow'      => array( 'steps' => array(
+				array( 'step_type' => 'fetch', 'handler_slugs' => array( 'rss' ), 'handler_configs' => array( 'rss' => array( 'feed_url' => 'https://example.com/feed/' ) ) ),
+				array( 'step_type' => 'agent_message', 'flow_step_settings' => array( 'agent' => 'ledger', 'message' => 'What matters here?' ) ),
+			) ),
+			'flow_config'   => array( 'flow_name' => 'News', 'scheduling_config' => array( 'interval' => 'manual' ) ),
+		) );
+		$job  = $this->run_ability( 'datamachine/run-flow', array( 'flow_id' => $flow['flow_id'] ) )['job_id'];
+		wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
+
+		$this->assertSame(
+			array( "What matters here?\n\nLate fees\nhttps://example.com/late-fees/\nThey go up in May." ),
+			array_column( $this->turns, 'message' )
+		);
+	}
+
 	public static function outcomes(): array {
 		return array(
 			'reply within the request' => array( 'completed', false, 'completed', 2 ),
