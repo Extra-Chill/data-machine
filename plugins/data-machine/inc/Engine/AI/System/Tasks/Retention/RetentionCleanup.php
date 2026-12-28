@@ -63,6 +63,9 @@ class RetentionCleanup {
 	/** One hour after successful completion, expressed in days for retention reporting. */
 	private const ENGINE_DATA_TERMINAL_MAX_AGE_DAYS = 1 / 24;
 
+	/** Maximum age in days since creation for the engine_data sweep. */
+	private const ENGINE_DATA_CREATED_LOOKBACK_DAYS = 2;
+
 	/** Runtime-only fields; keep the projected values, request snapshot and operator metadata. */
 	private const ENGINE_DATA_RUNTIME_KEYS = array(
 		EngineStateLedger::SNAPSHOT_KEY,
@@ -126,7 +129,11 @@ class RetentionCleanup {
 	 *
 	 * Measured against `completed_at`. The hourly sweep keeps the job row
 	 * and fields read by job details, diagnostics and request inspection.
-	 * Failed and cancelled jobs keep the full snapshot until row retention.
+	 * Only jobs created within the two-day lookback are eligible. Older
+	 * successful jobs, including those missed during an outage, keep their
+	 * remaining working state until completed-job row retention (30 days by
+	 * default). Failed and cancelled jobs keep the full snapshot until their
+	 * own row retention applies.
 	 *
 	 * @return float Window in days.
 	 */
@@ -760,10 +767,11 @@ class RetentionCleanup {
 	}
 
 	/**
-	 * Shared selection and write guard for successful jobs with runtime data.
+	 * Shared dry-run, selection and write guard for recent successful jobs.
 	 *
-	 * A NULL accounting state is a legacy row; a modern row must finish
-	 * terminal accounting before any working state can be removed.
+	 * The GMT creation bound limits JSON checks to recent rows. A NULL
+	 * accounting state is a legacy row; a modern row must finish terminal
+	 * accounting before any working state can be removed.
 	 *
 	 * @return array{0:string,1:array} SQL predicate and its prepare arguments.
 	 */
@@ -774,8 +782,8 @@ class RetentionCleanup {
 			: "JSON_CONTAINS_PATH(engine_data, 'one', {$placeholders})";
 
 		return array(
-			"status IN (%s, %s, %s) AND completed_at < %s AND (terminal_accounting_state IS NULL OR terminal_accounting_state = %d) AND CASE WHEN JSON_VALID(engine_data) THEN ({$has_runtime}) ELSE 0 END",
-			array_merge( JobStatus::SUCCESS_STATUSES, array( $cutoff, Jobs::TERMINAL_ACCOUNTING_COMPLETE ), $paths ),
+			"status IN (%s, %s, %s) AND created_at >= %s AND completed_at < %s AND (terminal_accounting_state IS NULL OR terminal_accounting_state = %d) AND CASE WHEN JSON_VALID(engine_data) THEN ({$has_runtime}) ELSE 0 END",
+			array_merge( JobStatus::SUCCESS_STATUSES, array( self::engineDataCreatedCutoff(), $cutoff, Jobs::TERMINAL_ACCOUNTING_COMPLETE ), $paths ),
 		);
 	}
 
@@ -783,11 +791,15 @@ class RetentionCleanup {
 		return gmdate( 'Y-m-d H:i:s', time() - (int) round( self::engineDataTerminalMaxAgeDays() * DAY_IN_SECONDS ) );
 	}
 
+	private static function engineDataCreatedCutoff(): string {
+		return gmdate( 'Y-m-d H:i:s', time() - self::ENGINE_DATA_CREATED_LOOKBACK_DAYS * DAY_IN_SECONDS );
+	}
+
 	private static function engineDataRuntimePaths(): array {
 		return array_map( static fn( string $key ): string => '$.' . $key, self::ENGINE_DATA_RUNTIME_KEYS );
 	}
 
-	/** Count successful jobs whose engine_data still contains removable working state. */
+	/** Count recent successful jobs eligible to shed working state. */
 	public static function countEngineDataTerminalJobs(): int {
 		global $wpdb;
 
@@ -833,11 +845,13 @@ class RetentionCleanup {
 	}
 
 	/**
-	 * Shed runtime-only engine_data from successful jobs older than the short window.
+	 * Shed runtime-only engine_data from recently created jobs past the completion window.
 	 *
 	 * Remove only known working-state keys, keeping artifact references,
 	 * metrics, workflow configuration, direct-step input and other readable
-	 * context. Whole-row deletion still handles the longer window.
+	 * context. Successful jobs outside the two-day creation window keep any
+	 * remaining working state until completed-job row retention (30 days by
+	 * default), which also removes rows the sweep missed during an outage.
 	 *
 	 * The UPDATE is batched by id (bounded LIMIT per pass, shared iteration +
 	 * wall-clock caps) to limit lock duration and bound each pass, following
@@ -862,11 +876,16 @@ class RetentionCleanup {
 		$iterations     = 0;
 		$hit_limit      = false;
 		$updated        = 0;
-		$after_id       = 0;
+
+		// MariaDB reads the ordered batch SELECT through the primary key, so start
+		// at the first recent job instead of walking every retained row (#4661).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$first_id = $wpdb->get_var( $wpdb->prepare( 'SELECT MIN(job_id) FROM %i WHERE created_at >= %s', array( $table, self::engineDataCreatedCutoff() ) ) );
+		$after_id = (int) $first_id - 1;
 
 		list( $where, $args ) = self::engineDataEligibility( self::engineDataCutoff(), $paths );
 
-		while ( true ) {
+		while ( null !== $first_id ) {
 			if ( $iterations >= $max_iterations || microtime( true ) >= $deadline ) {
 				$hit_limit = true;
 				break;
