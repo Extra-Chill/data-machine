@@ -52,25 +52,13 @@ class WordPressAPI extends FetchHandler {
 	 * Delegates to FetchWordPressApiAbility for core operations.
 	 * Engine data (source_url, image_file_path) stored via datamachine_engine_data filter.
 	 */
-	protected function executeFetch( array $config, ExecutionContext $context ): array {
+	protected function executeFetch( array $config, ExecutionContext $context ): array|\WP_Error {
 		$endpoint_url = trim( $config['endpoint_url'] ?? '' );
-		if ( empty( $endpoint_url ) ) {
-			$context->log( 'error', 'WordPressAPI: Endpoint URL is required.' );
-			return array();
-		}
-
-		if ( ! filter_var( $endpoint_url, FILTER_VALIDATE_URL ) ) {
-			$context->log( 'error', 'WordPressAPI: Invalid endpoint URL format.', array( 'endpoint_url' => $endpoint_url ) );
-			return array();
-		}
 
 		// Get filtering settings
 		$timeframe_limit  = $config['timeframe_limit'] ?? 'all_time';
 		$search           = trim( $config['search'] ?? '' );
 		$exclude_keywords = trim( $config['exclude_keywords'] ?? '' );
-
-		// Get processed items for deduplication
-		$processed_items = $this->getProcessedItems( $context );
 
 		// Prepare input for ability
 		$ability_input = array(
@@ -78,7 +66,6 @@ class WordPressAPI extends FetchHandler {
 			'timeframe_limit'  => $timeframe_limit,
 			'search'           => $search,
 			'exclude_keywords' => $exclude_keywords,
-			'processed_items'  => $processed_items,
 			'download_images'  => true,
 		);
 
@@ -88,7 +75,7 @@ class WordPressAPI extends FetchHandler {
 
 		if ( is_wp_error( $result ) ) {
 			$context->log( 'error', 'WordPressAPI fetch failed: ' . $result->get_error_message() );
-			return array();
+			return $result;
 		}
 
 		// Log all ability logs
@@ -141,29 +128,6 @@ class WordPressAPI extends FetchHandler {
 		}
 
 		return array( 'items' => $processed_items );
-	}
-
-	/**
-	 * Get processed items for deduplication.
-	 *
-	 * @param ExecutionContext $context Execution context.
-	 * @return array Array of processed item IDs.
-	 */
-	private function getProcessedItems( ExecutionContext $context ): array {
-		// In direct mode, no deduplication needed
-		if ( $context->isDirect() ) {
-			return array();
-		}
-
-		// Get from ProcessedItemsAbilities via the database
-		$flow_step_id = $context->getFlowStepId();
-		if ( empty( $flow_step_id ) ) {
-			return array();
-		}
-
-		// Query processed items for this flow step
-		$processed_items_table = new \DataMachine\Core\Database\ProcessedItems\ProcessedItems();
-		return $processed_items_table->get_processed_item_ids( $flow_step_id );
 	}
 
 	/**
