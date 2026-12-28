@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.286.0] - 2026-12-28
+
+### Added
+- add agent-owned skills and opt-in shared skills
+
 ## [0.285.0] - 2026-12-28
 
 ### Added
