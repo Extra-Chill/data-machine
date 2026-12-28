@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.120.0] - 2026-12-28
+
+### Added
+- merge duplicate terms with an explicit apply step
+
 ## [0.119.1] - 2026-12-27
 
 ### Fixed
