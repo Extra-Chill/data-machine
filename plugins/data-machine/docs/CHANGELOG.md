@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.281.1] - 2026-12-28
+
+### Fixed
+- limit the hourly engine_data sweep to recent jobs
+
 ## [0.281.0] - 2026-12-28
 
 ### Added
