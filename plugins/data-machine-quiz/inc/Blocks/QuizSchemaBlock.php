@@ -47,12 +47,15 @@ class QuizSchemaBlock {
 			'passingScore'       => 70,
 			'showExplanations'   => true,
 			'resultDescriptions' => array(
-				'excellent'  => 'You really know your stuff!',
-				'good'       => 'Great job!',
-				'average'    => 'Not bad!',
-				'needsWork'  => 'Keep learning!',
+				'excellent' => 'You really know your stuff!',
+				'good'      => 'Great job!',
+				'average'   => 'Not bad!',
+				'needsWork' => 'Keep learning!',
 			),
-			'author'             => array( 'name' => '', 'url' => '' ),
+			'author'             => array(
+				'name' => '',
+				'url'  => '',
+			),
 			'datePublished'      => '',
 		);
 
@@ -93,7 +96,10 @@ class QuizSchemaBlock {
 		<div
 			class="wp-block-data-machine-quiz-quiz-schema"
 			data-wp-interactive="data-machine-quiz"
-			<?php echo wp_interactivity_data_wp_context( $context ); ?>
+			<?php
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- WordPress returns the complete, escaped data-wp-context attribute.
+			echo wp_interactivity_data_wp_context( $context );
+			?>
 		>
 			<div class="dmq-quiz-container">
 				<div class="dmq-quiz-header">
@@ -182,7 +188,7 @@ class QuizSchemaBlock {
 		</div>
 		<?php
 
-		return ob_get_clean();
+		return (string) ob_get_clean();
 	}
 
 	/**
@@ -219,8 +225,8 @@ class QuizSchemaBlock {
 					'name'  => $q['question'] ?? '',
 				);
 
-				$options        = $q['options'] ?? array();
-				$correct_index  = $q['correctAnswer'] ?? 0;
+				$options       = $q['options'] ?? array();
+				$correct_index = $q['correctAnswer'] ?? 0;
 
 				if ( isset( $options[ $correct_index ] ) ) {
 					$question_schema['acceptedAnswer'] = array(

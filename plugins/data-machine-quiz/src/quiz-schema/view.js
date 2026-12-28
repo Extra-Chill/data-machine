@@ -3,13 +3,17 @@
  *
  * Uses WordPress Interactivity API for lightweight, interactive quiz experience.
  *
- * @package DataMachineQuiz
+ * @package
  * @since 1.0.0
  */
 
+/**
+ * WordPress dependencies
+ */
+// eslint-disable-next-line import/named -- WordPress supplies the runtime script module; the npm build-time package predates getContext.
 import { store, getContext } from '@wordpress/interactivity';
 
-const { state, actions } = store( 'data-machine-quiz', {
+const { state } = store( 'data-machine-quiz', {
 	state: {
 		get currentQuestionDisplay() {
 			const ctx = getContext();
@@ -33,29 +37,42 @@ const { state, actions } = store( 'data-machine-quiz', {
 			const ctx = getContext();
 			const pct = Math.round( ( ctx.score / ctx.totalQuestions ) * 100 );
 			const rd = ctx.resultDescriptions;
-			if ( pct >= 90 ) return rd.excellent;
-			if ( pct >= 70 ) return rd.good;
-			if ( pct >= 50 ) return rd.average;
+			if ( pct >= 90 ) {
+				return rd.excellent;
+			}
+			if ( pct >= 70 ) {
+				return rd.good;
+			}
+			if ( pct >= 50 ) {
+				return rd.average;
+			}
 			return rd.needsWork;
 		},
 	},
 	actions: {
 		selectAnswer( event ) {
-			const ctx = getContext();
 			const btn = event.target.closest( '[data-question]' );
-			if ( ! btn ) return;
+			if ( ! btn ) {
+				return;
+			}
+			const ctx = getContext();
 			const qi = parseInt( btn.dataset.question );
-			const oi = parseInt( btn.dataset.option );
-			if ( ctx.revealed[ qi ] ) return;
+			if ( ctx.revealed[ qi ] ) {
+				return;
+			}
 			ctx.answers = [ ...ctx.answers ];
-			ctx.answers[ qi ] = oi;
+			ctx.answers[ qi ] = parseInt( btn.dataset.option );
 		},
 		checkAnswer( event ) {
-			const ctx = getContext();
 			const btn = event.target.closest( '[data-question]' );
-			if ( ! btn ) return;
+			if ( ! btn ) {
+				return;
+			}
+			const ctx = getContext();
 			const qi = parseInt( btn.dataset.question );
-			if ( ctx.answers[ qi ] === -1 ) return;
+			if ( ctx.answers[ qi ] === -1 ) {
+				return;
+			}
 			ctx.revealed = [ ...ctx.revealed ];
 			ctx.revealed[ qi ] = true;
 		},

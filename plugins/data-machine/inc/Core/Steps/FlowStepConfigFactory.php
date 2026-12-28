@@ -29,7 +29,7 @@ class FlowStepConfigFactory {
 			array_merge(
 				array(
 					'flow_step_id'     => "ephemeral_step_{$index}",
-					'pipeline_step_id' => "ephemeral_pipeline_{$index}",
+					'pipeline_step_id' => EphemeralPipelineStepId::fromIndex( $index ),
 					'step_type'        => $step_type,
 					'execution_order'  => $index,
 					'enabled_tools'    => ( 'ai' === $step_type && ! empty( $step['enabled_tools'] ) && is_array( $step['enabled_tools'] ) )

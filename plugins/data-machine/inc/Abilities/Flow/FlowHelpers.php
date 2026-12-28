@@ -16,6 +16,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Abilities\FlowStep\UpdateFlowStepAbility;
 use DataMachine\Abilities\HandlerAbilities;
 use DataMachine\Core\Admin\FlowFormatter;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\Pipelines\Pipelines;
@@ -222,7 +223,7 @@ trait FlowHelpers {
 		$flow_id    = (int) $flow['flow_id'];
 		$latest_job = null !== $latest_jobs ? ( $latest_jobs[ $flow_id ] ?? null ) : null;
 
-		$scheduling_config = $flow['scheduling_config'] ?? array();
+		$scheduling_config = WebhookCredentials::for_flow_read( $flow )['scheduling_config'];
 		$last_run_at       = $latest_job['created_at'] ?? null;
 		$is_enabled        = \DataMachine\Core\Database\Flows\Flows::is_flow_enabled( $scheduling_config );
 

@@ -625,8 +625,8 @@ class ToolManager {
 	// ============================================
 
 	/**
-	 * Get step-disabled tools for specific context.
-	 * Use-case agnostic - works for pipeline steps or any context ID.
+	 * Get the disabled tools stored for a saved pipeline step.
+	 * Runtime pipeline tool policy uses the run snapshot via PipelineToolPolicyArgs.
 	 *
 	 * @param string|null $context_id Context identifier (pipeline_step_id or null)
 	 * @return array Disabled tool IDs for context

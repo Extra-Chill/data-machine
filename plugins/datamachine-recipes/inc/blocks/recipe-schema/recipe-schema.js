@@ -1,6 +1,6 @@
 /**
  * Recipe Schema Block - Editor Interface
- * 
+ *
  * React-based Gutenberg block editor interface for Schema.org Recipe data
  * with comprehensive field groups and validation
  */
@@ -13,59 +13,52 @@ const {
     TextareaControl, 
     Button, 
     SelectControl, 
-    ToggleControl,
     Notice,
-    __experimentalNumberControl: NumberControl
 } = wp.components;
-const { useState, useEffect } = wp.element;
-const { __ } = wp.i18n;
+const { useState } = wp.element;
+const { __, _n, sprintf } = wp.i18n;
 
 /**
- * Duration Input Component
- * Helper component for ISO 8601 duration fields
+ * Edit an ISO 8601 recipe duration using separate hour and minute fields.
+ *
+ * @param {Object}   props          Component props.
+ * @param {string}   props.label    Field group label.
+ * @param {string}   props.value    Current duration (e.g. "PT30M").
+ * @param {Function} props.onChange Receives the new duration after an edit.
  */
 const DurationInput = ({ label, value, onChange }) => {
-    const [hours, setHours] = useState(0);
-    const [minutes, setMinutes] = useState(0);
-    
-    // Parse existing ISO 8601 duration on component mount
-    useEffect(() => {
-        if (value && value.startsWith('PT')) {
-            const duration = value.substring(2);
-            const hourMatch = duration.match(/(\d+)H/);
-            const minuteMatch = duration.match(/(\d+)M/);
-            
-            if (hourMatch) setHours(parseInt(hourMatch[1]));
-            if (minuteMatch) setMinutes(parseInt(minuteMatch[1]));
+    const duration = value?.startsWith('PT') ? value.slice(2) : '';
+    const hours = Number(duration.match(/(\d+)H/)?.[1] ?? 0);
+    const minutes = Number(duration.match(/(\d+)M/)?.[1] ?? 0);
+
+    const updateDuration = (nextHours, nextMinutes) => {
+        if (nextHours === hours && nextMinutes === minutes) {
+            return;
         }
-    }, []);
-    
-    // Update parent when hours/minutes change
-    useEffect(() => {
-        let newValue = 'PT';
-        if (hours > 0) newValue += hours + 'H';
-        if (minutes > 0) newValue += minutes + 'M';
-        if (newValue === 'PT') newValue = '';
-        
-        onChange(newValue);
-    }, [hours, minutes]);
-    
+
+        const hourPart = nextHours > 0 ? `${nextHours}H` : '';
+        const minutePart = nextMinutes > 0 ? `${nextMinutes}M` : '';
+        onChange(hourPart || minutePart ? `PT${hourPart}${minutePart}` : '');
+    };
+
     return (
-        <div className="recipe-duration-input">
-            <label>{label}</label>
+        <div className="recipe-duration-input" role="group" aria-label={label}>
+            <span className="recipe-field-label">{label}</span>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                <NumberControl
+                <TextControl
+                    type="number"
                     label={__('Hours', 'datamachine-recipes')}
                     value={hours}
                     min={0}
-                    onChange={(newHours) => setHours(parseInt(newHours) || 0)}
+                    onChange={(input) => updateDuration(Math.max(0, parseInt(input, 10) || 0), minutes)}
                 />
-                <NumberControl
+                <TextControl
+                    type="number"
                     label={__('Minutes', 'datamachine-recipes')}
                     value={minutes}
                     min={0}
                     max={59}
-                    onChange={(newMinutes) => setMinutes(parseInt(newMinutes) || 0)}
+                    onChange={(input) => updateDuration(hours, Math.min(59, Math.max(0, parseInt(input, 10) || 0)))}
                 />
             </div>
         </div>
@@ -73,8 +66,13 @@ const DurationInput = ({ label, value, onChange }) => {
 };
 
 /**
- * Array Input Component
- * Helper component for managing arrays of strings (ingredients, instructions, etc.)
+ * Edit a list of items.
+ *
+ * @param {Object}   props             Component props.
+ * @param {string}   props.label       Field group label.
+ * @param {string[]} props.items       Current items.
+ * @param {Function} props.onChange    Receives the updated items.
+ * @param {string}   props.placeholder Placeholder for new items.
  */
 const ArrayInput = ({ label, items, onChange, placeholder }) => {
     const addItem = () => {
@@ -93,8 +91,8 @@ const ArrayInput = ({ label, items, onChange, placeholder }) => {
     };
     
     return (
-        <div className="recipe-array-input">
-            <label>{label}</label>
+        <div className="recipe-array-input" role="group" aria-label={label}>
+            <span className="recipe-field-label">{label}</span>
             {items.map((item, index) => (
                 <div key={index} style={{ display: 'flex', gap: '10px', marginBottom: '10px' }}>
                     <TextareaControl
@@ -120,8 +118,12 @@ const ArrayInput = ({ label, items, onChange, placeholder }) => {
 };
 
 /**
- * Tag Input Component
- * Helper component for managing arrays of tags/keywords
+ * Edit a list of tags.
+ *
+ * @param {Object}   props          Component props.
+ * @param {string}   props.label    Field group label.
+ * @param {string[]} props.tags     Current tags.
+ * @param {Function} props.onChange Receives the updated tags.
  */
 const TagInput = ({ label, tags, onChange }) => {
     const [inputValue, setInputValue] = useState('');
@@ -145,8 +147,8 @@ const TagInput = ({ label, tags, onChange }) => {
     };
     
     return (
-        <div className="recipe-tag-input">
-            <label>{label}</label>
+        <div className="recipe-tag-input" role="group" aria-label={label}>
+            <span className="recipe-field-label">{label}</span>
             <div style={{ marginBottom: '10px' }}>
                 {tags.map((tag, index) => (
                     <span key={index} className="recipe-tag" style={{ 
@@ -207,11 +209,8 @@ registerBlockType('datamachine-recipes/recipe-schema', {
             suitableForDiet,
             keywords,
             cookingMethod,
-            video,
-            author,
             estimatedCost,
-            tool,
-            supply
+            tool
         } = attributes;
         
         // Cuisine options
@@ -229,12 +228,6 @@ registerBlockType('datamachine-recipes/recipe-schema', {
             { label: __('Other', 'datamachine-recipes'), value: 'Other' }
         ];
         
-        // Diet options
-        const dietOptions = [
-            'DiabeticDiet', 'GlutenFreeDiet', 'HalaalDiet', 'HinduDiet', 'KosherDiet', 
-            'LowCalorieDiet', 'LowFatDiet', 'LowLactoseDiet', 'LowSaltDiet', 'VeganDiet', 
-            'VegetarianDiet'
-        ];
         
         return (
             <>
@@ -465,7 +458,11 @@ registerBlockType('datamachine-recipes/recipe-schema', {
                                 {recipeIngredient.length > 3 && (
                                     <li>
                                         <em>
-                                            {__('+ ' + (recipeIngredient.length - 3) + ' more ingredients', 'datamachine-recipes')}
+                                            {sprintf(
+                                                /* translators: %d: Number of additional ingredients. */
+                                                _n('+ %d more ingredient', '+ %d more ingredients', recipeIngredient.length - 3, 'datamachine-recipes'),
+                                                recipeIngredient.length - 3
+                                            )}
                                         </em>
                                     </li>
                                 )}
@@ -483,7 +480,11 @@ registerBlockType('datamachine-recipes/recipe-schema', {
                                 {recipeInstructions.length > 2 && (
                                     <li>
                                         <em>
-                                            {__('+ ' + (recipeInstructions.length - 2) + ' more steps', 'datamachine-recipes')}
+                                            {sprintf(
+                                                /* translators: %d: Number of additional steps. */
+                                                _n('+ %d more step', '+ %d more steps', recipeInstructions.length - 2, 'datamachine-recipes'),
+                                                recipeInstructions.length - 2
+                                            )}
                                         </em>
                                     </li>
                                 )}

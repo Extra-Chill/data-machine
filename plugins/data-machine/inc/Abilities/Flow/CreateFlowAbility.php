@@ -12,6 +12,7 @@ namespace DataMachine\Abilities\Flow;
 
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Core\Database\TransactionScope;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
@@ -364,7 +365,7 @@ class CreateFlowAbility {
 			'flow_id'      => $flow_id,
 			'flow_name'    => $flow_name,
 			'pipeline_id'  => $pipeline_id,
-			'flow_data'    => $flow,
+			'flow_data'    => WebhookCredentials::for_flow_read( $flow ),
 			'synced_steps' => $synced_steps,
 		);
 
