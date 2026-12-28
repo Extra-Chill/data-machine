@@ -240,6 +240,8 @@ class MessageStep extends Step {
 		}
 
 		$options = $this->getHandlerConfig()['options'] ?? array();
+		// The settings form saves them as JSON text.
+		$options = is_string( $options ) ? json_decode( $options, true ) : $options;
 		$session = $this->fill( $this->getSetting( 'session_id' ) );
 		$input   = array(
 			'connector' => $this->getSetting( 'connector' ),

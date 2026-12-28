@@ -18,6 +18,9 @@ class MessageStepTest extends WP_UnitTestCase {
 	/** @var list<array<string,mixed>> Turns the runtime was given. */
 	private array $turns = array();
 
+	/** @var list<array<string,mixed>> Messages that went out through a connector. */
+	private array $dispatched = array();
+
 	private int $user_id;
 
 	public function set_up(): void {
@@ -89,15 +92,15 @@ class MessageStepTest extends WP_UnitTestCase {
 			'wp_agent_chat_handler',
 			fn() => function ( array $turn ): array {
 				$this->turns[] = $turn;
-				return array( 'session_id' => $turn['session_id'] ?? 'new-chat', 'reply' => 'Read it.', 'completed' => true );
+				$session = $turn['session_id'] ?? $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
+				return array( 'session_id' => $session, 'reply' => 'Read it.', 'completed' => true );
 			},
 			PHP_INT_MAX
 		);
-		$dispatched = array();
 		add_filter(
 			'wp_agent_dispatch_message_handler',
-			static fn() => static function ( array $input ) use ( &$dispatched ): array {
-				$dispatched[] = array_intersect_key( $input, array_flip( array( 'connector', 'recipient', 'message', 'attachments' ) ) );
+			fn() => function ( array $input ): array {
+				$this->dispatched[] = array_intersect_key( $input, array_flip( array( 'connector', 'recipient', 'message', 'attachments' ) ) );
 				return array( 'sent' => true, 'connector' => $input['connector'], 'recipient' => $input['recipient'] );
 			},
 			PHP_INT_MAX
@@ -129,7 +132,7 @@ class MessageStepTest extends WP_UnitTestCase {
 		$ended_job = ( new Jobs() )->get_job( $job );
 		$this->assertSame( 'completed', $ended_job['status'], (string) wp_json_encode( $ended_job ) );
 		$this->assertSame( $chat, array_column( $this->turns, 'message' ) );
-		$this->assertSame( $sent, $dispatched );
+		$this->assertSame( $sent, $this->dispatched );
 	}
 
 	public static function messages(): array {
@@ -140,7 +143,7 @@ class MessageStepTest extends WP_UnitTestCase {
 			'to an agent, placed'    => array( array( 'agent' => 'ledger', 'message' => 'Explain {{title}}.' ), array( 'Explain Late fees.' ), array() ),
 			'to a connector'         => array( $out + array( 'message' => 'News:' ), array(), array( $out + array( 'message' => "News:\n\n" . $found ) ) ),
 			'to a connector, placed' => array(
-				$out + array( 'message' => '<@42> {{title}}: {{metadata.source_url}}{{metadata.missing}}', 'options' => array( 'attachments' => array( array( 'url' => 'https://example.com/a.png' ) ) ) ),
+				$out + array( 'message' => '<@42> {{title}}: {{metadata.source_url}}{{metadata.missing}}', 'options' => '{"attachments":[{"url":"https://example.com/a.png"}]}' ),
 				array(),
 				array( $out + array( 'message' => '<@42> Late fees: https://example.com/1/', 'attachments' => array( array( 'url' => 'https://example.com/a.png' ) ) ) ),
 			),
