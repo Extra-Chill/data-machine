@@ -53,7 +53,7 @@ This transforms Data Machine from a content automation tool into a **self-schedu
 - **Flows** instantiate pipelines with schedule metadata, flow-level overrides, and runtime configuration values stored per flow.
 - **Ephemeral Workflows** (@since v0.8.0) are temporary, on-the-fly workflows triggered via the REST API. They skip database persistence for the workflow definition itself, using sentinel values (`flow_id='direct'`, `pipeline_id='direct'`) and dynamic configuration stored within the job's engine snapshot.
 - **Jobs** track individual flow executions, persist engine parameters, and power the fully React-based Jobs dashboard for real-time monitoring. Jobs support parent-child relationships for batch execution via `parent_job_id`.
-- **Steps** execute sequentially using the seven core types: `fetch`, `ai`, `publish`, `upsert`, `webhook_gate`, `agent_message`, and `system_task`. Extensions may register additional types.
+- **Steps** execute sequentially using the seven core types: `fetch`, `ai`, `publish`, `upsert`, `webhook_gate`, `message`, and `system_task`. Extensions may register additional types.
 
 ## Multi-Agent Architecture
 

@@ -1236,7 +1236,7 @@ class FlowsCommand extends BaseCommand {
 			if ( ! is_array( $handler_config ) ) {
 				WP_CLI::error(
 					'Invalid JSON in --handler-config. Must be a JSON object, e.g. '
-					. "--handler-config='{\"params\":{\"message\":\"...\"}}' for a system_task/dispatch step, "
+					. "--handler-config='{\"message\":\"...\"}' for a message step, '{\"params\":{...}}' for a system_task step, "
 					. "or --handler-config='{\"<handler_slug>\":{\"<field>\":\"<value>\"}}' for a fetch/publish handler."
 				);
 				return;
@@ -1362,7 +1362,7 @@ class FlowsCommand extends BaseCommand {
 			$unwrapped_config = $handler_config;
 
 			if ( null !== $step_config && ! FlowStepConfig::usesHandler( $step_config ) ) {
-				// Handler-free step (e.g. system_task / dispatch). Its valid
+				// Handler-free step (e.g. system_task / message). Its valid
 				// settings fields are a fixed set (task_type, params), so we do
 				// NOT treat a single wrapping key as a handler slug — that
 				// heuristic is for fetch/publish handlers and would corrupt a
@@ -1491,7 +1491,7 @@ class FlowsCommand extends BaseCommand {
 	/**
 	 * Normalize a handler-free step's --handler-config payload.
 	 *
-	 * Handler-free steps (system_task / dispatch) store their settings under a
+	 * Handler-free steps (system_task / message) store their settings under a
 	 * fixed field set — for system_task that's `task_type` and `params`. The
 	 * `flows get` output shows the live values flat under `params`, so callers
 	 * intuitively pass the same flat keys back. This wraps any top-level key
@@ -1595,7 +1595,7 @@ class FlowsCommand extends BaseCommand {
 			// --set-user-message only targets AI steps. When the flow has none,
 			// point the user at the path that DOES update a non-AI step's
 			// message instead of the bare "Flow has no AI steps" dead end
-			// (#2673). For a single system_task/dispatch step we name the exact
+			// (#2673). For a single message step we name the exact
 			// command; otherwise we describe the general --handler-config form.
 			return array(
 				'step_id' => null,
@@ -1623,7 +1623,7 @@ class FlowsCommand extends BaseCommand {
 	 * Build a helpful error for --set-user-message when a flow has no AI step.
 	 *
 	 * --set-user-message only writes to an AI step's prompt_queue. Non-AI steps
-	 * (system_task / dispatch / handler-backed) carry their "message" inside
+	 * (system_task / message / handler-backed) carry their "message" inside
 	 * their own config, so the correct path is --handler-config. This produces a
 	 * pointer to that path — naming the exact command for a single system_task
 	 * step — instead of the bare "Flow has no AI steps" dead end (#2673).
@@ -1653,9 +1653,10 @@ class FlowsCommand extends BaseCommand {
 
 			return sprintf(
 				'--set-user-message only updates AI steps. This step is a %s step; update its message with '
-				. "--handler-config '{\"params\":{\"message\":\"...\"}}' --step=%s "
-				. '(partial params are deep-merged, so sibling keys like channel/recipient are preserved).',
+				. "--handler-config '%s' --step=%s "
+				. '(a partial config is deep-merged, so the other settings are preserved).',
 				$descriptor,
+				'message' === $step_type ? '{"message":"..."}' : '{"params":{"message":"..."}}',
 				$step_id
 			);
 		}

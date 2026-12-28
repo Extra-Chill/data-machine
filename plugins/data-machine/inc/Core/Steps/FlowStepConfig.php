@@ -37,7 +37,7 @@ class FlowStepConfig {
 			'uses_handler'  => false,
 			'multi_handler' => false,
 		),
-		'agent_message' => array(
+		'message'       => array(
 			'uses_handler'  => false,
 			'multi_handler' => false,
 		),

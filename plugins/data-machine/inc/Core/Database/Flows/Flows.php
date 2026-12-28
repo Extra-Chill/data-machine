@@ -226,45 +226,6 @@ class Flows extends BaseRepository {
 	}
 
 	/**
-	 * Page through raw flow configs containing a JSON string token.
-	 *
-	 * This is a prefilter only; callers must check the decoded structure.
-	 *
-	 * @param string $token    String value or key to look for.
-	 * @param int    $after_id Only return flows after this ID.
-	 * @param int    $limit    Maximum number of rows to read.
-	 * @return list<array{flow_id:int|string,flow_config:string}>|null Rows, or null on database error.
-	 */
-	public function get_flow_config_candidates( string $token, int $after_id, int $limit ): ?array {
-		$wpdb = $this->wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Migration reads must see current data.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT flow_id, flow_config FROM %i WHERE flow_id > %d AND INSTR(flow_config, %s) > 0 ORDER BY flow_id ASC LIMIT %d',
-				$this->table_name,
-				$after_id,
-				wp_json_encode( $token ),
-				$limit
-			),
-			ARRAY_A
-		);
-
-		if ( ! is_array( $rows ) || '' !== $wpdb->last_error ) {
-			return null;
-		}
-
-		$candidates = array();
-		foreach ( $rows as $row ) {
-			$candidates[] = array(
-				'flow_id'     => (int) ( $row['flow_id'] ?? 0 ),
-				'flow_config' => (string) ( $row['flow_config'] ?? '' ),
-			);
-		}
-
-		return $candidates;
-	}
-
-	/**
 	 * Atomically replace flow_config only if it still matches the expected JSON.
 	 *
 	 * Used by queue consumers to avoid two workers consuming the same head item

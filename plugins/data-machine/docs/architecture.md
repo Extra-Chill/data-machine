@@ -55,7 +55,7 @@ The engine normally processes one primary item per child job. A fetch step may p
 | `publish` | Send content to one or more destinations | Yes |
 | `upsert` | Create or update identity-aware content | Yes |
 | `webhook_gate` | Park a job until an inbound webhook resumes it | No |
-| `agent_message` | Message an agent in a chat and wait for its reply | No |
+| `message` | Message an agent and wait for its reply, or send a message out through a connector | No |
 | `system_task` | Run a registered system task inline | No |
 
 Step constructors register definitions through `StepTypeRegistrationTrait`; `StepTypeAbilities` is the current read and validation surface. Core handlers are loaded explicitly by `RuntimeServiceProvider::register_handlers()`. Extensions can add step types, handlers, tools, directives, authentication providers, and other documented registrations. Outbound agent calls use the `datamachine/agent-call` ability or `AgentCallTask`; inbound starts use flow webhook triggers.

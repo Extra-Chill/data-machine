@@ -25,7 +25,6 @@ use DataMachine\Engine\AI\System\Tasks\Corpus\CorpusIndexTask;
 use DataMachine\Engine\AI\System\Tasks\Corpus\CorpusRefreshTask;
 use DataMachine\Engine\AI\System\Tasks\Corpus\CorpusRetrieveEvalTask;
 use DataMachine\Engine\AI\System\Tasks\DailyMemoryTask;
-use DataMachine\Engine\AI\System\Tasks\DispatchMessageTask;
 use DataMachine\Engine\AI\System\Tasks\EmitDataPacketsTask;
 use DataMachine\Engine\AI\System\Tasks\ImageGenerationTask;
 use DataMachine\Engine\AI\System\Tasks\InternalLinkingTask;
@@ -98,7 +97,6 @@ class SystemAgentServiceProvider {
 		$tasks['corpus_refresh']                         = CorpusRefreshTask::class;
 		$tasks['corpus_embed_chunks']                    = CorpusEmbedChunksTask::class;
 		$tasks['corpus_retrieve_eval']                   = CorpusRetrieveEvalTask::class;
-		$tasks['dispatch_message']                       = DispatchMessageTask::class;
 		$tasks['emit_data_packets']                      = EmitDataPacketsTask::class;
 		$tasks['source_inventory']                       = SourceInventoryTask::class;
 		$tasks['image_generation']                       = ImageGenerationTask::class;
