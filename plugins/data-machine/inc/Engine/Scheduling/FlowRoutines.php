@@ -812,7 +812,7 @@ final class FlowRoutines {
 			if ( '' !== $timezone ) {
 				$args['timezone'] = $timezone;
 			}
-			$args['stagger']    = false;
+			$args['stagger'] = false;
 			return $args;
 		}
 
