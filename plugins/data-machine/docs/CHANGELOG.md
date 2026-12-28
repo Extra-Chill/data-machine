@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.282.0] - 2026-12-28
+
+### Added
+- let a flow's cron schedule have its own timezone
+
 ## [0.281.3] - 2026-12-28
 
 ### Fixed

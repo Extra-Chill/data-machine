@@ -92,6 +92,10 @@ namespace {
 			$this->name = $name;
 		}
 
+		public function get_input_schema(): array {
+			return array();
+		}
+
 		public function check_permissions( $input = null ) {
 			++$this->permission_count;
 			return call_user_func( $this->permission_callback, $input );

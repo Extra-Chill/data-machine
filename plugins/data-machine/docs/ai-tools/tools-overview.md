@@ -73,6 +73,7 @@ Ability-native projections are the preferred model-tool path:
 
 - Register the underlying WordPress ability with `wp_register_ability()`.
 - Expose it to model runs with `datamachine_register_ability_tool()` or the `datamachine_ability_tool_projections` filter.
+- To give one agent an ability no tool is registered for, name the ability in its `tool_policy`. See [Policy Resolvers](../architecture/policy-resolvers.md#abilities-in-an-agents-policy).
 - Put model-facing overrides such as `description`, `modes`, `parameters`, `requires_config`, and action-policy metadata on the projection declaration.
 
 Class/method tool declarations are still explicit exceptions:
