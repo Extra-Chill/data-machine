@@ -6,7 +6,6 @@
  * @since   0.71.0
  */
 
-use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Engine\Agents\AgentMaterializer;
 use DataMachine\Engine\Agents\PersistedAgentProjector;
 
@@ -112,66 +111,6 @@ function datamachine_registered_agent_memory_seed( string $content, string $file
 	return false !== $bundled && '' !== $bundled ? $bundled : $content;
 }
 add_filter( 'datamachine_scaffold_content', 'datamachine_registered_agent_memory_seed', 5, 3 );
-
-/**
- * DM core dogfood — register the default site administrator agent.
- *
- * Declares the site's default admin-owned agent through the same hook plugins
- * use. Named function (not a closure) so plugins can remove or replace it.
- *
- * @since 0.71.0
- */
-function datamachine_register_default_admin_agent(): void {
-	if ( ! class_exists( DirectoryManager::class ) ) {
-		return;
-	}
-
-	$default_user_id = (int) DirectoryManager::get_default_agent_user_id();
-	if ( $default_user_id <= 0 ) {
-		return;
-	}
-
-	$user = get_user_by( 'id', $default_user_id );
-	if ( ! $user ) {
-		return;
-	}
-
-	$slug = sanitize_title( (string) $user->user_login );
-	if ( '' === $slug ) {
-		return;
-	}
-
-	$default_config = array();
-	if ( class_exists( '\\DataMachine\\Core\\PluginSettings' ) ) {
-		$resolved = \DataMachine\Core\PluginSettings::getConfiguredModelForMode( 'agent' );
-		$provider = isset( $resolved['provider'] ) ? (string) $resolved['provider'] : ''; // @phpstan-ignore isset.offset
-		$model    = isset( $resolved['model'] ) ? (string) $resolved['model'] : ''; // @phpstan-ignore isset.offset
-
-		if ( '' !== $provider ) {
-			$default_config['default_provider'] = $provider;
-		}
-		if ( '' !== $model ) {
-			$default_config['default_model'] = $model;
-		}
-	}
-
-	// The agent is named after the site, not the person who owns it: its SOUL.md tells it
-	// "You are {name}", so a person's name would have it introduce itself as that person.
-	$site_name = trim( wp_strip_all_tags( (string) get_bloginfo( 'name' ) ) );
-	/* translators: %s: site title. */
-	$label = '' !== $site_name ? sprintf( __( '%s Agent', 'data-machine' ), $site_name ) : '';
-
-	$definition = array(
-		'label'          => '' !== $label ? $label : __( 'Site Agent', 'data-machine' ),
-		'description'    => __( 'Default site administrator agent.', 'data-machine' ),
-		'owner_resolver' => static fn() => $default_user_id,
-		'default_config' => $default_config,
-	);
-
-	// @phpstan-ignore-next-line Bundled Agents API functions are absent from the WordPress stubs.
-	wp_register_agent( $slug, PersistedAgentProjector::with_saved_identity( $slug, $definition ) );
-}
-add_action( 'wp_agents_api_init', 'datamachine_register_default_admin_agent', 10 );
 
 /**
  * Project durable Data Machine agents into the Agents API runtime registry.
