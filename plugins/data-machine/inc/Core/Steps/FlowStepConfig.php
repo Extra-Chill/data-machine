@@ -25,31 +25,31 @@ class FlowStepConfig {
 	 * @var array<string, array{uses_handler: bool, multi_handler: bool}>
 	 */
 	private const CORE_STEP_CAPABILITIES = array(
-		'ai'            => array(
+		'ai'           => array(
 			'uses_handler'  => false,
 			'multi_handler' => false,
 		),
-		'system_task'   => array(
+		'system_task'  => array(
 			'uses_handler'  => false,
 			'multi_handler' => false,
 		),
-		'webhook_gate'  => array(
+		'webhook_gate' => array(
 			'uses_handler'  => false,
 			'multi_handler' => false,
 		),
-		'message'       => array(
+		'message'      => array(
 			'uses_handler'  => false,
 			'multi_handler' => false,
 		),
-		'fetch'         => array(
+		'fetch'        => array(
 			'uses_handler'  => true,
 			'multi_handler' => false,
 		),
-		'publish'       => array(
+		'publish'      => array(
 			'uses_handler'  => true,
 			'multi_handler' => true,
 		),
-		'upsert'        => array(
+		'upsert'       => array(
 			'uses_handler'  => true,
 			'multi_handler' => true,
 		),

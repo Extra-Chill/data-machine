@@ -73,6 +73,7 @@ final class MessageStepMigration extends Migration {
 					);
 				}
 
+				$has_more = count( $rows ) === self::PAGE_SIZE;
 				foreach ( $rows as $row ) {
 					$after_id = (int) $row['id'];
 					// Decode objects as objects to preserve empty maps and numeric keys in other steps.
@@ -98,7 +99,7 @@ final class MessageStepMigration extends Migration {
 					}
 					++$remaining;
 				}
-			} while ( count( $rows ) === self::PAGE_SIZE );
+			} while ( $has_more );
 		}
 
 		return array(
