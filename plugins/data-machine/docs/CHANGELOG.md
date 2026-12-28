@@ -2,6 +2,13 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.283.0] - 2026-12-28
+
+### Added
+- let bots answer right in a channel, through Agents API 0.82
+- let an outside runtime list and run an agent's tools as that agent
+- let an agent's tool policy name any ability
+
 ## [0.282.0] - 2026-12-28
 
 ### Added
