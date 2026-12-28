@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.284.0] - 2026-12-28
+
+### Changed
+- send every message with one step
+
 ## [0.283.0] - 2026-12-28
 
 ### Added
