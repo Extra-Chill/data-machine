@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.280.0] - 2026-12-28
+
+### Added
+- let a bot change how it answers when asked, through Agents API 0.81
+
 ## [0.279.0] - 2026-12-28
 
 ### Added
