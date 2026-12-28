@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.285.0] - 2026-12-28
+
+### Added
+- merge duplicate terms with an explicit apply step
+
+### Fixed
+- fail the job when an email flow can't use its mailbox
+
 ## [0.284.0] - 2026-12-28
 
 ### Changed
