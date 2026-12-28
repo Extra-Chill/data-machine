@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.281.2] - 2026-12-28
+
+### Fixed
+- let flows read WordPress sites, media and files again
+
 ## [0.281.1] - 2026-12-28
 
 ### Fixed
