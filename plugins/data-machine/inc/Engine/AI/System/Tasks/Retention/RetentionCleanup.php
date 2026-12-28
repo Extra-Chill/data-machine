@@ -1219,11 +1219,12 @@ class RetentionCleanup {
 			// (hook, last_attempt_gmt) index. Each arm below reads at most
 			// max_rows + 1 entries through its shipped hook/status/date index;
 			// the outer OFFSET therefore sorts at most 3 * (max_rows + 1) rows.
+			// Each arm is a derived table because SQLite rejects parenthesised ones.
 			$probe_limit = $max_rows + 1;
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$cutoff = $wpdb->get_var(
 				$wpdb->prepare(
-					'(SELECT scheduled_date_gmt FROM %i FORCE INDEX (hook_status_scheduled_date_gmt) WHERE hook = %s AND status = %s ORDER BY scheduled_date_gmt DESC LIMIT %d) UNION ALL (SELECT scheduled_date_gmt FROM %i FORCE INDEX (hook_status_scheduled_date_gmt) WHERE hook = %s AND status = %s ORDER BY scheduled_date_gmt DESC LIMIT %d) UNION ALL (SELECT scheduled_date_gmt FROM %i FORCE INDEX (hook_status_scheduled_date_gmt) WHERE hook = %s AND status = %s ORDER BY scheduled_date_gmt DESC LIMIT %d) ORDER BY scheduled_date_gmt DESC LIMIT 1 OFFSET %d',
+					'SELECT scheduled_date_gmt FROM (SELECT scheduled_date_gmt FROM %i FORCE INDEX (hook_status_scheduled_date_gmt) WHERE hook = %s AND status = %s ORDER BY scheduled_date_gmt DESC LIMIT %d) AS completed UNION ALL SELECT scheduled_date_gmt FROM (SELECT scheduled_date_gmt FROM %i FORCE INDEX (hook_status_scheduled_date_gmt) WHERE hook = %s AND status = %s ORDER BY scheduled_date_gmt DESC LIMIT %d) AS failed UNION ALL SELECT scheduled_date_gmt FROM (SELECT scheduled_date_gmt FROM %i FORCE INDEX (hook_status_scheduled_date_gmt) WHERE hook = %s AND status = %s ORDER BY scheduled_date_gmt DESC LIMIT %d) AS canceled ORDER BY scheduled_date_gmt DESC LIMIT 1 OFFSET %d',
 					$actions_table,
 					$hook,
 					'complete',
