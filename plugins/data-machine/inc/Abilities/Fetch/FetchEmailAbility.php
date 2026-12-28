@@ -10,8 +10,8 @@
  * - Detail mode (uid=N): fetch a single message with full body
  * - Full mode (default): fetch messages with bodies (pipeline use)
  *
- * Uses PHP's native imap_* functions for broad provider compatibility
- * (Gmail, Outlook, Fastmail, self-hosted, etc.).
+ * Works with any IMAP provider (Gmail, Outlook, Fastmail, self-hosted, etc.)
+ * and needs no PHP IMAP extension.
  *
  * @package DataMachine\Abilities\Fetch
  */
@@ -19,7 +19,7 @@
 namespace DataMachine\Abilities\Fetch;
 
 use DataMachine\Abilities\Email\EmailMailboxPermission;
-use DataMachine\Core\Email\MailboxEndpointPolicy;
+use DataMachine\Core\Email\ImapMailbox;
 use DataMachine\Core\Email\SourceReplyContext;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FilesystemHelper;
@@ -188,16 +188,6 @@ class FetchEmailAbility {
 	}
 
 	public function executeWithContext( array $input, array $context ): array|\WP_Error {
-		$logs = array();
-
-		if ( ! function_exists( 'imap_open' ) ) {
-			$logs[] = array(
-				'level'   => 'error',
-				'message' => 'Email Fetch: PHP IMAP extension is not installed',
-			);
-			return new \WP_Error( 'email_imap_unavailable', 'PHP IMAP extension is required but not installed. Install php-imap and restart your web server.', array( 'status' => 400 ) );
-		}
-
 		$config     = $this->normalizeConfig( $input );
 		$operations = $this->mailboxOperations( $config );
 		$auth       = $this->getAuthProvider();
@@ -213,33 +203,32 @@ class FetchEmailAbility {
 		$config                              = array_merge( $config, $resolved['credentials'] );
 		$config['capture_publication_reply'] = ! empty( $context );
 
-		$endpoint = MailboxEndpointPolicy::check( $resolved['credentials'], 'imap' );
-		if ( is_wp_error( $endpoint ) ) {
-			return $endpoint;
-		}
-
-		$mailbox = $this->buildMailboxString(
-			$config['imap_host'],
-			$config['imap_port'],
-			$config['imap_encryption'],
-			$config['folder']
+		return ImapMailbox::with(
+			$resolved['credentials'],
+			(string) $config['folder'],
+			fn( ImapMailbox $mailbox ): array|\WP_Error => $this->fetchFrom( $mailbox, $config )
 		);
+	}
 
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		$connection = @imap_open( $mailbox, $config['imap_user'], $config['imap_password'] );
-
-		if ( false === $connection ) {
-			$imap_error = (string) imap_last_error();
-			return new \WP_Error( 'email_imap_connection_failed', MailboxEndpointPolicy::connection_error( $resolved['credentials'], 'IMAP connection failed: ', $imap_error ), array( 'status' => 400 ) );
-		}
+	/**
+	 * Fetch the requested messages from an open mailbox.
+	 *
+	 * @param ImapMailbox $mailbox Open mailbox.
+	 * @param array       $config  Normalized config with credentials.
+	 * @return array|\WP_Error
+	 */
+	private function fetchFrom( ImapMailbox $mailbox, array $config ): array|\WP_Error {
+		$logs = array();
 
 		// Single message fetch by UID (detail mode).
 		if ( ! empty( $config['uid'] ) ) {
-			$item = $this->fetchMessage( $connection, (int) $config['uid'], $config );
-			imap_close( $connection );
-
+			$uid  = (int) $config['uid'];
+			$item = $this->fetchMessage( $mailbox, $uid, $config );
 			if ( null === $item ) {
-				return new \WP_Error( 'email_message_not_found', 'Message UID ' . $config['uid'] . ' not found', array( 'status' => 400 ) );
+				return new \WP_Error( 'email_message_not_found', 'Message UID ' . $uid . ' not found', array( 'status' => 400 ) );
+			}
+			if ( $config['mark_as_read'] ) {
+				$mailbox->flag( array( $uid ), '\\Seen' );
 			}
 
 			return array(
@@ -255,38 +244,16 @@ class FetchEmailAbility {
 			);
 		}
 
-		// Search for messages. c-client has no OR support, so callers pass
-		// one criteria string per alternative and the UIDs are merged here.
-		$message_ids = $this->searchUids( $connection, $config['search_criteria'] );
-
-		if ( empty( $message_ids ) ) {
-			imap_close( $connection );
-			return array(
-				'success' => true,
-				'data'    => array(
-					'items'         => array(),
-					'count'         => 0,
-					'total_matches' => 0,
-					'offset'        => 0,
-					'has_more'      => false,
-				),
-				'logs'    => $logs,
-			);
-		}
-
 		$offset    = max( 0, (int) $config['offset'] );
 		$max       = (int) $config['max_messages'];
-		$selection = $this->selectUids( $connection, $message_ids, $config, $offset, $max, $logs );
-
-		$message_ids   = $selection['uids'];
-		$total_matches = $selection['total_matches'];
-		$has_more      = $selection['has_more'];
+		$uids      = $this->searchUids( $mailbox, $config['search_criteria'] );
+		$selection = $this->selectUids( $mailbox, $uids, $config, $offset, $max, $logs );
 
 		$items = array();
-		foreach ( $message_ids as $uid ) {
+		foreach ( $selection['uids'] as $uid ) {
 			$item = $config['headers_only']
-				? $this->fetchHeaders( $connection, (int) $uid )
-				: $this->fetchMessage( $connection, (int) $uid, $config );
+				? $this->fetchHeaders( $mailbox, $uid )
+				: $this->fetchMessage( $mailbox, $uid, $config );
 			if ( null !== $item ) {
 				$items[] = $item;
 			}
@@ -294,57 +261,52 @@ class FetchEmailAbility {
 
 		// Mark as read if requested.
 		if ( $config['mark_as_read'] && ! empty( $items ) ) {
-			foreach ( $message_ids as $uid ) {
-				imap_setflag_full( $connection, (string) $uid, '\\Seen', ST_UID );
-			}
+			$mailbox->flag( $selection['uids'], '\\Seen' );
 			$logs[] = array(
 				'level'   => 'info',
 				'message' => sprintf( 'Email Fetch: Marked %d messages as read', count( $items ) ),
 			);
 		}
 
-		imap_close( $connection );
-
-		$logs[] = array(
-			'level'   => 'info',
-			'message' => sprintf(
-				'Email Fetch: Retrieved %d of %d messages (offset %d)',
-				count( $items ),
-				$total_matches,
-				$offset
-			),
-		);
+		if ( ! empty( $uids ) ) {
+			$logs[] = array(
+				'level'   => 'info',
+				'message' => sprintf(
+					'Email Fetch: Retrieved %d of %d messages (offset %d)',
+					count( $items ),
+					$selection['total_matches'],
+					$offset
+				),
+			);
+		}
 
 		return array(
 			'success' => true,
 			'data'    => array(
 				'items'         => $items,
 				'count'         => count( $items ),
-				'total_matches' => $total_matches,
-				'offset'        => $offset,
-				'has_more'      => $has_more,
+				'total_matches' => $selection['total_matches'],
+				'offset'        => empty( $uids ) ? 0 : $offset,
+				'has_more'      => $selection['has_more'],
 			),
 			'logs'    => $logs,
 		);
 	}
 
 	/**
-	 * Run one IMAP search per criteria string and merge the UIDs newest first.
+	 * Run one search per criteria string and merge the UIDs newest first.
 	 *
-	 * @param \IMAP\Connection        $connection IMAP connection.
-	 * @param string|string[] $criteria   One criteria string or a list of OR'd alternatives.
+	 * @param ImapMailbox     $mailbox  Open mailbox.
+	 * @param string|string[] $criteria One criteria string or a list of OR'd alternatives.
 	 * @return int[] Unique UIDs, newest first.
 	 */
-	private function searchUids( $connection, string|array $criteria ): array {
+	private function searchUids( ImapMailbox $mailbox, string|array $criteria ): array {
 		$uids = array();
 		foreach ( (array) $criteria as $single ) {
-			$found = imap_search( $connection, (string) $single, SE_UID );
-			if ( is_array( $found ) ) {
-				$uids = array_merge( $uids, $found );
-			}
+			$uids = array_merge( $uids, $mailbox->search( (string) $single ) );
 		}
 
-		$uids = array_values( array_unique( array_map( 'intval', $uids ) ) );
+		$uids = array_values( array_unique( $uids ) );
 		// UIDs increase with arrival order within a folder.
 		rsort( $uids, SORT_NUMERIC );
 
@@ -359,7 +321,7 @@ class FetchEmailAbility {
 	 * can, reads the body text (peek, no attachments) only when it must, and
 	 * stops once the requested page is filled or the scan limit is reached.
 	 *
-	 * @param \IMAP\Connection $connection IMAP connection.
+	 * @param ImapMailbox $mailbox Open mailbox.
 	 * @param int[]    $uids       Candidate UIDs, newest first.
 	 * @param array    $config     Normalized config.
 	 * @param int      $offset     Page offset.
@@ -367,7 +329,7 @@ class FetchEmailAbility {
 	 * @param array    $logs       Log entries, appended by reference.
 	 * @return array{uids: int[], total_matches: int, has_more: bool}
 	 */
-	private function selectUids( $connection, array $uids, array $config, int $offset, int $max, array &$logs ): array {
+	private function selectUids( ImapMailbox $mailbox, array $uids, array $config, int $offset, int $max, array &$logs ): array {
 		$include = trim( (string) ( $config['search'] ?? '' ) );
 		$exclude = trim( (string) ( $config['exclude_keywords'] ?? '' ) );
 
@@ -391,7 +353,7 @@ class FetchEmailAbility {
 			}
 			++$scanned;
 
-			if ( $this->messageMatchesKeywords( $connection, $uid, $include, $exclude ) ) {
+			if ( $this->messageMatchesKeywords( $mailbox, $uid, $include, $exclude ) ) {
 				$matched[] = $uid;
 			}
 		}
@@ -417,14 +379,14 @@ class FetchEmailAbility {
 	 *
 	 * Subject first; the body text is only read when the subject cannot decide.
 	 *
-	 * @param \IMAP\Connection $connection IMAP connection.
+	 * @param ImapMailbox $mailbox Open mailbox.
 	 * @param int      $uid        Message UID.
 	 * @param string   $include_keywords Comma-separated include keywords (OR).
 	 * @param string   $exclude    Comma-separated exclude keywords.
 	 * @return bool
 	 */
-	private function messageMatchesKeywords( $connection, int $uid, string $include_keywords, string $exclude ): bool {
-		$headers = $this->fetchHeaders( $connection, $uid );
+	private function messageMatchesKeywords( ImapMailbox $mailbox, int $uid, string $include_keywords, string $exclude ): bool {
+		$headers = $this->fetchHeaders( $mailbox, $uid );
 		if ( null === $headers ) {
 			return false;
 		}
@@ -439,7 +401,7 @@ class FetchEmailAbility {
 			return true;
 		}
 
-		$text = $subject . ' ' . $this->fetchBody( $connection, $uid, true );
+		$text = $subject . ' ' . $this->fetchBody( $mailbox, $uid, $mailbox->parts( $uid ) );
 
 		return $this->applyKeywordSearch( $text, $include_keywords ) && ! $this->applyKeywordExclusion( $text, $exclude );
 	}
@@ -447,186 +409,104 @@ class FetchEmailAbility {
 	/**
 	 * Fetch headers only for a message (fast list mode).
 	 *
-	 * No body parsing, no structure fetching, no attachment scanning.
-	 * Just From, Subject, Date, UID, and basic flags.
+	 * No body, structure or attachments.
 	 *
-	 * @param \IMAP\Connection $connection IMAP connection.
-	 * @param int              $uid        Message UID.
-	 * @return array|null Header data or null on failure.
+	 * @param ImapMailbox $mailbox Open mailbox.
+	 * @param int         $uid     Message UID.
+	 * @return array|null Header data or null when the message is gone.
 	 */
-	private function fetchHeaders( $connection, int $uid ): ?array {
-		$msgno = imap_msgno( $connection, $uid );
-		if ( 0 === $msgno ) {
+	private function fetchHeaders( ImapMailbox $mailbox, int $uid ): ?array {
+		$summary = $mailbox->summary( $uid );
+		if ( null === $summary ) {
 			return null;
 		}
-
-		$header_info = imap_headerinfo( $connection, $msgno );
-		if ( false === $header_info ) {
-			return null;
-		}
-
-		$subject    = isset( $header_info->subject ) ? imap_utf8( $header_info->subject ) : '';
-		$from       = $header_info->from[0] ?? null;
-		$from_email = $from ? ( $from->mailbox . '@' . $from->host ) : '';
-		$from_name  = isset( $from->personal ) ? imap_utf8( $from->personal ) : '';
-		$reply_to   = $this->replyToAddress( $header_info );
-		$date       = isset( $header_info->date ) ? gmdate( 'Y-m-d\TH:i:s\Z', strtotime( $header_info->date ) ) : '';
-		$message_id = $header_info->message_id ?? '';
-
-		// Read flags.
-		$seen    = ( isset( $header_info->Unseen ) && 'U' === $header_info->Unseen ) ? false : true;
-		$flagged = ( isset( $header_info->Flagged ) && 'F' === $header_info->Flagged );
-
-		// Get to address.
-		$to_address = '';
-		if ( ! empty( $header_info->to ) ) {
-			$to         = $header_info->to[0];
-			$to_address = $to->mailbox . '@' . $to->host;
-		}
-
-		// Get size from overview (fast, no body fetch).
-		$overview = imap_fetch_overview( $connection, (string) $uid, FT_UID );
-		$size     = ( ! empty( $overview ) ) ? ( $overview[0]->size ?? 0 ) : 0;
 
 		return array(
-			'title'    => $subject,
+			'title'    => $summary['subject'],
 			'content'  => '',
-			'metadata' => array(
-				'uid'               => $uid,
-				'message_id'        => $message_id,
-				'item_identifier'   => $message_id,
-				'from'              => $from_email,
-				'from_name'         => $from_name,
-				'reply_to'          => $reply_to,
-				'to'                => $to_address,
-				'date'              => $date,
-				'original_date_gmt' => $date,
-				'seen'              => $seen,
-				'flagged'           => $flagged,
-				'size'              => $size,
-				'in_reply_to'       => $header_info->in_reply_to ?? '',
-			),
+			'metadata' => $this->messageMetadata( $uid, $summary ) + array( 'size' => $summary['size'] ),
 		);
 	}
 
 	/**
-	 * First valid Reply-To address from parsed headers, or an empty string.
+	 * Metadata shared by the list and detail views.
 	 *
-	 * Bulk mailers commonly send From a shared mailer address while Reply-To
-	 * names the real person, so replies should prefer this address.
-	 *
-	 * @param object $header_info Result of imap_headerinfo().
-	 * @return string
+	 * @param int   $uid     Message UID.
+	 * @param array $summary Result of ImapMailbox::summary().
+	 * @return array
 	 */
-	private function replyToAddress( object $header_info ): string {
-		$reply_to = $header_info->reply_to[0] ?? null;
-		if ( ! is_object( $reply_to ) || empty( $reply_to->mailbox ) || empty( $reply_to->host ) ) {
-			return '';
-		}
-
-		$address = $reply_to->mailbox . '@' . $reply_to->host;
-		return is_email( $address ) ? $address : '';
+	private function messageMetadata( int $uid, array $summary ): array {
+		return array(
+			'uid'               => $uid,
+			'message_id'        => $summary['message_id'],
+			'item_identifier'   => $summary['message_id'],
+			'from'              => $summary['from'],
+			'from_name'         => $summary['from_name'],
+			// Bulk mailers commonly send From a shared mailer address while
+			// Reply-To names the real person, so replies should prefer it.
+			'reply_to'          => is_email( $summary['reply_to'] ) ? $summary['reply_to'] : '',
+			'to'                => $summary['to'],
+			'date'              => $summary['date'],
+			'original_date_gmt' => $summary['date'],
+			'seen'              => $summary['seen'],
+			'flagged'           => $summary['flagged'],
+			'in_reply_to'       => $summary['in_reply_to'],
+		);
 	}
 
 	/**
 	 * Fetch a single message with full body by UID.
 	 *
-	 * @param \IMAP\Connection $connection IMAP connection.
-	 * @param int              $uid        Message UID.
-	 * @param array            $config     Fetch configuration.
-	 * @return array|null Message data or null on failure.
+	 * @param ImapMailbox $mailbox Open mailbox.
+	 * @param int         $uid     Message UID.
+	 * @param array       $config  Fetch configuration.
+	 * @return array|null Message data or null when the message is gone.
 	 */
-	private function fetchMessage( $connection, int $uid, array $config ): ?array {
-		$msgno = imap_msgno( $connection, $uid );
-		if ( 0 === $msgno ) {
+	private function fetchMessage( ImapMailbox $mailbox, int $uid, array $config ): ?array {
+		$summary = $mailbox->summary( $uid );
+		if ( null === $summary ) {
 			return null;
 		}
 
-		$header_info = imap_headerinfo( $connection, $msgno );
-		if ( false === $header_info ) {
-			return null;
-		}
-
-		$subject    = isset( $header_info->subject ) ? imap_utf8( $header_info->subject ) : '';
-		$from       = $header_info->from[0] ?? null;
-		$from_email = $from ? ( $from->mailbox . '@' . $from->host ) : '';
-		$from_name  = isset( $from->personal ) ? imap_utf8( $from->personal ) : '';
-		$reply_to   = $this->replyToAddress( $header_info );
-		$date       = isset( $header_info->date ) ? gmdate( 'Y-m-d\TH:i:s\Z', strtotime( $header_info->date ) ) : '';
-		$message_id = $header_info->message_id ?? '';
-		$in_reply   = $header_info->in_reply_to ?? '';
-		$references = $header_info->references ?? '';
-
-		$seen    = ( isset( $header_info->Unseen ) && 'U' === $header_info->Unseen ) ? false : true;
-		$flagged = ( isset( $header_info->Flagged ) && 'F' === $header_info->Flagged );
-
-		$to_address = '';
-		if ( ! empty( $header_info->to ) ) {
-			$to         = $header_info->to[0];
-			$to_address = $to->mailbox . '@' . $to->host;
-		}
-
-		// Fetch body.
-		$body = $this->fetchBody( $connection, $uid, ! $config['mark_as_read'] );
-
-		// Check for attachments.
-		$structure        = imap_fetchstructure( $connection, $uid, FT_UID );
-		$attachment_count = 0;
+		$parts            = $mailbox->parts( $uid );
+		$attachments      = $this->findAttachments( $parts );
 		$downloaded_files = array();
 		$skipped_count    = 0;
 
-		if ( $structure ) {
-			$attachments      = $this->findAttachments( $structure );
-			$attachment_count = count( $attachments );
-
-			if ( $config['download_attachments'] && ! empty( $attachments ) ) {
-				foreach ( $attachments as $attachment ) {
-					$file_info = $this->downloadAttachment( $connection, $uid, $attachment, ! $config['mark_as_read'] );
-					if ( null === $file_info ) {
-						++$skipped_count;
-						do_action(
-							'datamachine_log',
-							'warning',
-							'Email attachment download failed',
-							array(
-								'uid'         => $uid,
-								'filename'    => $attachment['filename'] ?? '(unknown)',
-								'part_number' => $attachment['part_number'] ?? '',
-							)
-						);
-						continue;
-					}
-					$downloaded_files[] = $file_info;
+		if ( $config['download_attachments'] ) {
+			foreach ( $attachments as $attachment ) {
+				$file_info = $this->downloadAttachment( $mailbox, $uid, $attachment );
+				if ( null === $file_info ) {
+					++$skipped_count;
+					do_action(
+						'datamachine_log',
+						'warning',
+						'Email attachment download failed',
+						array(
+							'uid'         => $uid,
+							'filename'    => $attachment->getName(),
+							'part_number' => $attachment->getMimeId(),
+						)
+					);
+					continue;
 				}
+				$downloaded_files[] = $file_info;
 			}
 		}
 
-		$metadata = array(
-			'uid'               => $uid,
-			'message_id'        => $message_id,
-			'item_identifier'   => $message_id,
-			'from'              => $from_email,
-			'from_name'         => $from_name,
-			'reply_to'          => $reply_to,
-			'to'                => $to_address,
-			'date'              => $date,
-			'original_date_gmt' => $date,
-			'seen'              => $seen,
-			'flagged'           => $flagged,
-			'has_attachments'   => $attachment_count > 0,
-			'attachment_count'  => $attachment_count,
-			'in_reply_to'       => $in_reply,
-			'references'        => $references,
+		$metadata = $this->messageMetadata( $uid, $summary ) + array(
+			'has_attachments'  => ! empty( $attachments ),
+			'attachment_count' => count( $attachments ),
+			'references'       => $summary['references'],
 		);
 
 		// Only retain the loop-prevention decision, not the raw headers.
-		if ( ! empty( $config['capture_publication_reply'] ) && is_email( $from_email ) ) {
-			$raw_headers                        = imap_fetchheader( $connection, $uid, FT_UID );
+		if ( ! empty( $config['capture_publication_reply'] ) && is_email( $summary['from'] ) ) {
 			$metadata['publication_reply_skip'] = SourceReplyContext::skipReason(
-				$from_email,
+				$summary['from'],
 				$config['imap_user'],
-				$raw_headers,
-				$reply_to
+				$mailbox->raw_headers( $uid ),
+				$metadata['reply_to']
 			);
 		}
 
@@ -642,8 +522,8 @@ class FetchEmailAbility {
 		}
 
 		$item = array(
-			'title'    => $subject,
-			'content'  => $body,
+			'title'    => $summary['subject'],
+			'content'  => $this->fetchBody( $mailbox, $uid, $parts ),
 			'metadata' => $metadata,
 		);
 
@@ -655,161 +535,54 @@ class FetchEmailAbility {
 	}
 
 	/**
-	 * Fetch message body, preferring plain text.
+	 * Fetch message body in UTF-8, preferring plain text.
 	 *
-	 * @param \IMAP\Connection $connection IMAP connection.
-	 * @param int              $uid        Message UID.
+	 * @param ImapMailbox        $mailbox Open mailbox.
+	 * @param int                $uid     Message UID.
+	 * @param \Horde_Mime_Part[] $parts   Parts of the message.
 	 * @return string Message body text.
 	 */
-	private function fetchBody( $connection, int $uid, bool $peek ): string {
-		$fetch_flags = FT_UID | ( $peek ? FT_PEEK : 0 );
-		$structure   = imap_fetchstructure( $connection, $uid, FT_UID );
-		if ( ! $structure ) {
-			return '';
-		}
-
-		// Simple single-part message.
-		if ( empty( $structure->parts ) ) {
-			$body = imap_fetchbody( $connection, $uid, '1', $fetch_flags );
-			return $this->decodeBody( (string) $body, $structure->encoding ?? 0 );
-		}
-
-		// Multipart — find text/plain first, then text/html.
-		$plain_body = '';
-		$html_body  = '';
-
-		foreach ( $structure->parts as $part_index => $part ) {
-			$part_number = (string) ( $part_index + 1 );
-
-			if ( 0 === ( $part->type ?? -1 ) ) {
-				$subtype = strtolower( $part->subtype ?? '' );
-				$body    = imap_fetchbody( $connection, $uid, $part_number, $fetch_flags );
-				$decoded = $this->decodeBody( (string) $body, $part->encoding ?? 0 );
-
-				if ( 'plain' === $subtype && empty( $plain_body ) ) {
-					$plain_body = $decoded;
-				} elseif ( 'html' === $subtype && empty( $html_body ) ) {
-					$html_body = $decoded;
+	private function fetchBody( ImapMailbox $mailbox, int $uid, array $parts ): string {
+		foreach ( array( 'text/plain', 'text/html' ) as $type ) {
+			foreach ( $parts as $part ) {
+				if ( $type !== $part->getType() || 'attachment' === $part->getDisposition() ) {
+					continue;
+				}
+				$text = $mailbox->download( $uid, $part );
+				$text = ImapMailbox::utf8( $text, $part->getCharset() ) ?? mb_scrub( $text, 'UTF-8' );
+				if ( '' !== trim( $text ) ) {
+					// Keep words apart where the HTML only separated them with a new block.
+					return 'text/html' === $type
+						? wp_strip_all_tags( (string) preg_replace( '#<(?:br|/p|/div|/h[1-6]|/li|/tr|/td)\b[^>]*>#i', "$0\n", $text ) )
+						: $text;
 				}
 			}
-
-			// Check multipart/alternative nested parts.
-			if ( ! empty( $part->parts ) ) {
-				foreach ( $part->parts as $sub_index => $sub_part ) {
-					$sub_number = $part_number . '.' . ( $sub_index + 1 );
-
-					if ( 0 === ( $sub_part->type ?? -1 ) ) {
-						$subtype = strtolower( $sub_part->subtype ?? '' );
-						$body    = imap_fetchbody( $connection, $uid, $sub_number, $fetch_flags );
-						$decoded = $this->decodeBody( (string) $body, $sub_part->encoding ?? 0 );
-
-						if ( 'plain' === $subtype && empty( $plain_body ) ) {
-							$plain_body = $decoded;
-						} elseif ( 'html' === $subtype && empty( $html_body ) ) {
-							$html_body = $decoded;
-						}
-					}
-				}
-			}
-		}
-
-		if ( ! empty( $plain_body ) ) {
-			return $plain_body;
-		}
-
-		if ( ! empty( $html_body ) ) {
-			return wp_strip_all_tags( $html_body );
 		}
 
 		return '';
 	}
 
 	/**
-	 * Decode email body based on encoding type.
+	 * Named attachments at the top level of a message.
+	 *
+	 * Files nested deeper are mostly images shown inside the HTML body.
+	 *
+	 * @param \Horde_Mime_Part[] $parts Parts of the message.
+	 * @return \Horde_Mime_Part[]
 	 */
-	private function decodeBody( string|false $body, int $encoding ): string {
-		if ( false === $body ) {
-			return '';
-		}
-
-		switch ( $encoding ) {
-			case 3: // BASE64.
-				// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decodes MIME transfer encoding, not executable payloads.
-				$decoded_body = base64_decode( $body, true );
-				return false !== $decoded_body ? $decoded_body : $body;
-			case 4: // QUOTED-PRINTABLE.
-				return quoted_printable_decode( $body );
-			case 1: // 8BIT.
-			case 2: // BINARY.
-			default:
-				return $body;
-		}
-	}
-
-	/**
-	 * Find attachment parts in message structure.
-	 */
-	private function findAttachments( object $structure ): array {
-		$attachments = array();
-
-		if ( empty( $structure->parts ) ) {
-			return $attachments;
-		}
-
-		foreach ( $structure->parts as $part_index => $part ) {
-			$part_number = (string) ( $part_index + 1 );
-
-			$is_attachment = false;
-			$filename      = '';
-
-			if ( ! empty( $part->disposition ) && 'attachment' === strtolower( $part->disposition ) ) {
-				$is_attachment = true;
-			}
-
-			if ( ! empty( $part->dparameters ) ) {
-				foreach ( $part->dparameters as $param ) {
-					if ( 'filename' === strtolower( $param->attribute ) ) {
-						$filename      = $param->value;
-						$is_attachment = true;
-					}
-				}
-			}
-
-			if ( empty( $filename ) && ! empty( $part->parameters ) ) {
-				foreach ( $part->parameters as $param ) {
-					if ( 'name' === strtolower( $param->attribute ) ) {
-						$filename      = $param->value;
-						$is_attachment = true;
-					}
-				}
-			}
-
-			if ( $is_attachment && ! empty( $filename ) ) {
-				$attachments[] = array(
-					'part_number' => $part_number,
-					'filename'    => imap_utf8( $filename ),
-					'encoding'    => $part->encoding ?? 0,
-					'mime_type'   => $this->getMimeType( $part ),
-					'size'        => $part->bytes ?? 0,
-				);
-			}
-		}
-
-		return $attachments;
+	private function findAttachments( array $parts ): array {
+		return array_values( array_filter(
+			$parts,
+			static fn( \Horde_Mime_Part $part ): bool => ! empty( $part->getName() ) && ! str_contains( (string) $part->getMimeId(), '.' )
+		) );
 	}
 
 	/**
 	 * Download an attachment to temp storage.
 	 */
-	private function downloadAttachment( $connection, int $uid, array $attachment_info, bool $peek ): ?array {
-		$flags = FT_UID | ( $peek ? FT_PEEK : 0 );
-		$body  = imap_fetchbody( $connection, $uid, $attachment_info['part_number'], $flags );
-		if ( empty( $body ) ) {
-			return null;
-		}
-
-		$decoded = $this->decodeBody( (string) $body, $attachment_info['encoding'] );
-		if ( empty( $decoded ) ) {
+	private function downloadAttachment( ImapMailbox $mailbox, int $uid, \Horde_Mime_Part $attachment ): ?array {
+		$contents = $mailbox->download( $uid, $attachment );
+		if ( '' === $contents ) {
 			return null;
 		}
 
@@ -819,55 +592,19 @@ class FetchEmailAbility {
 			wp_mkdir_p( $target_dir );
 		}
 
-		$safe_filename = sanitize_file_name( $attachment_info['filename'] );
+		$safe_filename = sanitize_file_name( (string) $attachment->getName() );
 		$file_path     = $target_dir . '/' . wp_unique_filename( $target_dir, $safe_filename );
 
-		if ( ! FilesystemHelper::put_private_contents( $file_path, $decoded ) ) {
+		if ( ! FilesystemHelper::put_private_contents( $file_path, $contents ) ) {
 			return null;
 		}
-		$written = strlen( $decoded );
 
 		return array(
 			'file_path' => $file_path,
 			'filename'  => basename( $file_path ),
-			'mime_type' => $attachment_info['mime_type'],
-			'file_size' => $written,
+			'mime_type' => $attachment->getType(),
+			'file_size' => strlen( $contents ),
 		);
-	}
-
-	/**
-	 * Get MIME type from IMAP part object.
-	 */
-	private function getMimeType( object $part ): string {
-		$types = array(
-			0 => 'text',
-			1 => 'multipart',
-			2 => 'message',
-			3 => 'application',
-			4 => 'audio',
-			5 => 'image',
-			6 => 'video',
-			7 => 'model',
-			8 => 'other',
-		);
-
-		$type    = $types[ $part->type ?? 3 ] ?? 'application';
-		$subtype = strtolower( $part->subtype ?? 'octet-stream' );
-
-		return "{$type}/{$subtype}";
-	}
-
-	/**
-	 * Build IMAP mailbox connection string.
-	 */
-	private function buildMailboxString( string $host, int $port, string $encryption, string $folder ): string {
-		$flags = match ( $encryption ) {
-			'ssl'   => '/imap/ssl/validate-cert',
-			'tls'   => '/imap/tls/validate-cert',
-			default => '/imap/notls',
-		};
-
-		return sprintf( '{%s:%d%s}%s', $host, $port, $flags, $folder );
 	}
 
 	/**

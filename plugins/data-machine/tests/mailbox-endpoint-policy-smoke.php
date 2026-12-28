@@ -108,13 +108,19 @@ namespace {
 	$check( false !== strpos( $read( 'Core/Steps/Fetch/Handlers/Email/EmailAuth.php' ), 'MailboxEndpointPolicy::RESTRICTED => true' ), 'named mailboxes are marked restricted on resolution' );
 	$check( false !== strpos( $read( 'Abilities/Email/MailboxAbilities.php' ), 'MailboxEndpointPolicy::validate( $config )' ), 'mailbox connect validates endpoints' );
 	$check( false !== strpos( $read( 'Core/Email/MailboxTransport.php' ), "MailboxEndpointPolicy::check( \$credentials, 'smtp' )" ), 'SMTP transport checks the endpoint' );
-	$check( false !== strpos( $read( 'Abilities/Email/ForwardEmailAbility.php' ), "MailboxEndpointPolicy::check( \$config, 'imap' )" ), 'forward checks the IMAP endpoint' );
-	$check( false !== strpos( $read( 'Abilities/Fetch/FetchEmailAbility.php' ), "MailboxEndpointPolicy::check( \$resolved['credentials'], 'imap' )" ), 'fetch-email checks the IMAP endpoint' );
-	$email = $read( 'Abilities/Email/EmailAbilities.php' );
-	$check( 2 === substr_count( $email, "MailboxEndpointPolicy::check( \$credentials, 'imap' )" ), 'email abilities check the IMAP endpoint before both connections' );
-	foreach ( array( 'Abilities/Fetch/FetchEmailAbility.php', 'Abilities/Email/EmailAbilities.php' ) as $file ) {
-		$check( ! preg_match( "/'[^']*failed: ' \. \\\$?\w*imap_last_error|failed: ' \. imap_last_error\(\)/", $read( $file ) ), "{$file} never returns raw connection errors directly" );
-	}
+
+	/* Every IMAP connection goes through ImapMailbox, whose errors reach the caller. */
+	require_once __DIR__ . '/fixtures/in-memory-imap.php';
+	$server  = InMemoryImap::install();
+	$open    = static fn( array $credentials ) => \DataMachine\Core\Email\ImapMailbox::with( $credentials, 'INBOX', static fn() => 'opened' );
+	$private = array( P::RESTRICTED => true, 'imap_host' => '127.0.0.1', 'imap_port' => 993 );
+	$check( is_wp_error( $open( $private ) ) && array() === $server->settings, 'a restricted mailbox on a private server is refused before connecting' );
+	$check( 'opened' === $open( array( 'imap_host' => 'imap.mail.example' ) ), 'an allowed mailbox opens' );
+	$check( 'ssl' === $server->settings['secure'] && true === $server->settings['context']['ssl']['verify_peer'] && true === $server->settings['context']['ssl']['verify_peer_name'], 'IMAP certificates are verified by default' );
+
+	\DataMachine\Core\Email\ImapMailbox::$client_factory = static fn() => throw new Horde_Imap_Client_Exception( 'Connection refused by 10.0.0.5' );
+	$check( P::CONNECTION_FAILED === $open( array( P::RESTRICTED => true, 'imap_host' => 'imap.mail.example', 'imap_port' => 993 ) )->get_error_message(), 'a restricted mailbox never sees the raw connection error' );
+	$check( 'IMAP connection failed: Connection refused by 10.0.0.5' === $open( array( 'imap_host' => 'imap.mail.example' ) )->get_error_message(), 'a site mailbox sees why the connection failed' );
 
 	if ( $failures ) {
 		fwrite( STDERR, "{$failures} failure(s).\n" );

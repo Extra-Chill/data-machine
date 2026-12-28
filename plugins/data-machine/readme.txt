@@ -46,7 +46,7 @@ Additional integrations are available through extensions. Social networks and Re
 4. Open **Data Machine > Agent** to create or select an agent and configure its memory.
 5. Open **Data Machine > Pipelines** to build a pipeline, create a flow, configure its handlers, and optionally schedule it.
 
-Data Machine requires WordPress 7.0 or later and PHP 8.3 or later. Agents API and Action Scheduler are bundled with the plugin. Some optional features require the PHP IMAP extension, ZipArchive support, or writable WordPress upload directories.
+Data Machine requires WordPress 7.0 or later and PHP 8.3 or later. Agents API and Action Scheduler are bundled with the plugin. Some optional features require ZipArchive support or writable WordPress upload directories.
 
 == Frequently Asked Questions ==
 
