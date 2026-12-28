@@ -42,6 +42,13 @@ class MessageStepTest extends WP_UnitTestCase {
 		parent::tear_down();
 	}
 
+	private function create_ledger(): void {
+		wp_get_ability( 'datamachine/create-agent' )->execute( array( 'agent_slug' => 'ledger', 'agent_name' => 'Ledger' ) );
+		// Agents are registered when a request starts, so begin a new one.
+		\WP_Agents_Registry::reset_for_tests();
+		\WP_Agents_Registry::init();
+	}
+
 	/** @dataProvider outcomes */
 	public function test_job_takes_the_outcome_of_the_chat_run( string $ends, bool $later, string $status, int $turns ): void {
 		add_filter(
@@ -53,7 +60,7 @@ class MessageStepTest extends WP_UnitTestCase {
 			},
 			PHP_INT_MAX
 		);
-		wp_get_ability( 'datamachine/create-agent' )->execute( array( 'agent_slug' => 'ledger', 'agent_name' => 'Ledger' ) );
+		$this->create_ledger();
 		$session = $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
 		$step    = static fn( string $message ): array => array(
 			'step_type'          => 'message',
@@ -117,7 +124,7 @@ class MessageStepTest extends WP_UnitTestCase {
 			10,
 			3
 		);
-		wp_get_ability( 'datamachine/create-agent' )->execute( array( 'agent_slug' => 'ledger', 'agent_name' => 'Ledger' ) );
+		$this->create_ledger();
 		$flow = $this->run_ability( 'datamachine/create-pipeline', array(
 			'pipeline_name' => 'News',
 			'workflow'      => array( 'steps' => array(
