@@ -74,7 +74,8 @@ class AgentMessageStepTest extends WP_UnitTestCase {
 			$drain();
 		}
 
-		$this->assertSame( $status, ( new Jobs() )->get_job( $job )['status'] );
+		$ended_job = ( new Jobs() )->get_job( $job );
+		$this->assertSame( $status, $ended_job['status'], (string) wp_json_encode( $ended_job ) );
 		$this->assertCount( $turns, $this->turns );
 		$this->assertSame( 'Check the invoices.', $this->turns[0]['message'] );
 		if ( 2 === $turns ) {
