@@ -114,7 +114,7 @@ final class RecurringAgentTasksSection {
 	private static function schedule_label( string $interval, array $schedule, array $intervals ): string {
 		if ( 'cron' === $interval || FlowRoutines::looks_like_cron_expression( $interval ) ) {
 			$expression  = 'cron' === $interval ? self::first_line( $schedule['cron_expression'] ?? '' ) : $interval;
-			$description = FlowRoutines::describe_cron_expression( $expression );
+			$description = FlowRoutines::describe_cron_expression( $expression, self::first_line( $schedule['timezone'] ?? '' ) );
 			return $description === $expression || str_starts_with( $description, 'Next:' ) ? 'Cron: ' . $expression : $description;
 		}
 

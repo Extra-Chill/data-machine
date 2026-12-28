@@ -1224,7 +1224,7 @@ class Flows extends BaseRepository {
 
 		// Cron expression scheduling: check if the next run after last_run is in the past.
 		if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) ) {
-			$next_run = FlowRoutines::next_cron_run( (string) $scheduling_config['cron_expression'], $last_run_timestamp );
+			$next_run = FlowRoutines::next_cron_run( (string) $scheduling_config['cron_expression'], $last_run_timestamp, (string) ( $scheduling_config['timezone'] ?? '' ) );
 			return null !== $next_run && $current_timestamp >= $next_run;
 		}
 

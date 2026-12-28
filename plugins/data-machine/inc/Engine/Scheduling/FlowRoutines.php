@@ -714,15 +714,16 @@ final class FlowRoutines {
 	}
 
 	/**
-	 * Next run of a cron expression, on the site's clock as its routine runs.
+	 * Next run of a cron expression, on the clock its routine runs on.
 	 *
 	 * @param string $expression Cron expression.
 	 * @param int    $after      Unix timestamp.
-	 * @return int|null Unix timestamp, or null when the expression can't be read or never matches.
+	 * @param string $timezone   Timezone the expression is read in; the site's when empty.
+	 * @return int|null Unix timestamp, or null when the expression or timezone can't be read or never matches.
 	 */
-	public static function next_cron_run( string $expression, int $after ): ?int {
+	public static function next_cron_run( string $expression, int $after, string $timezone = '' ): ?int {
 		return WP_Agent_Routine_Cron::is_valid( $expression )
-			? WP_Agent_Routine_Cron::next( $expression, wp_timezone_string(), $after )
+			? WP_Agent_Routine_Cron::next( $expression, '' !== $timezone ? $timezone : wp_timezone_string(), $after )
 			: null;
 	}
 
@@ -730,17 +731,19 @@ final class FlowRoutines {
 	 * Whether a cron expression can be read and has a next run.
 	 *
 	 * @param string $expression Cron expression.
+	 * @param string $timezone   Timezone the expression is read in; the site's when empty.
 	 */
-	public static function is_valid_cron_expression( string $expression ): bool {
-		return null !== self::next_cron_run( $expression, time() );
+	public static function is_valid_cron_expression( string $expression, string $timezone = '' ): bool {
+		return null !== self::next_cron_run( $expression, time(), $timezone );
 	}
 
 	/**
 	 * Human-readable description of a cron expression.
 	 *
 	 * @param string $expression Cron expression.
+	 * @param string $timezone   Timezone the expression is read in; the site's when empty.
 	 */
-	public static function describe_cron_expression( string $expression ): string {
+	public static function describe_cron_expression( string $expression, string $timezone = '' ): string {
 		$shortcuts = array(
 			'@yearly'   => 'Once a year (Jan 1, midnight)',
 			'@annually' => 'Once a year (Jan 1, midnight)',
@@ -754,7 +757,7 @@ final class FlowRoutines {
 			return $shortcuts[ $expression ];
 		}
 
-		$next_run = self::next_cron_run( $expression, time() );
+		$next_run = self::next_cron_run( $expression, time(), $timezone );
 		return null === $next_run ? $expression : sprintf( 'Next: %s', wp_date( 'Y-m-d H:i:s T', $next_run ) );
 	}
 
@@ -800,11 +803,15 @@ final class FlowRoutines {
 
 		if ( 'cron' === $interval || self::looks_like_cron_expression( $interval ) ) {
 			$expression = 'cron' === $interval ? (string) ( $scheduling['cron_expression'] ?? '' ) : $interval;
-			if ( '' === $expression || ! self::is_valid_cron_expression( $expression ) ) {
+			$timezone   = (string) ( $scheduling['timezone'] ?? '' );
+			if ( '' === $expression || ! self::is_valid_cron_expression( $expression, $timezone ) ) {
 				return null;
 			}
 
 			$args['expression'] = $expression;
+			if ( '' !== $timezone ) {
+				$args['timezone'] = $timezone;
+			}
 			$args['stagger']    = false;
 			return $args;
 		}

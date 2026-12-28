@@ -104,6 +104,15 @@ function datamachine_resolve_interval_alias( string $interval ): string {
  * @return array{valid: bool, resolved: string, error?: string, available?: list<int|string>}
  */
 function datamachine_validate_interval( string $interval, array $config = array() ): array {
+	$timezone = $config['timezone'] ?? '';
+	if ( '' !== $timezone && ( ! is_string( $timezone ) || false === @timezone_open( $timezone ) ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Warns about an unknown timezone, which is the error returned here.
+		return array(
+			'valid'    => false,
+			'resolved' => $interval,
+			'error'    => 'timezone must be a timezone name such as Europe/Paris, or an offset such as +02:00',
+		);
+	}
+
 	// Special scheduling types are always valid.
 	if ( in_array( $interval, array( 'manual', 'one_time', 'cron' ), true ) ) {
 		$validation = array(
