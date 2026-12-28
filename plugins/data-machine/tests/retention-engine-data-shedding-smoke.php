@@ -1,6 +1,6 @@
 <?php
 /**
- * Smoke coverage for successful-job engine_data shedding (#2622, #4500).
+ * Smoke coverage for successful-job engine_data shedding (#2622, #4500, #4661).
  *
  * Run with: php tests/retention-engine-data-shedding-smoke.php
  * Uses an in-memory SQLite database and shims MySQL's JSON_CONTAINS_PATH
@@ -88,7 +88,7 @@ namespace {
 
 		public function __construct() {
 			$this->pdo = new \PDO( 'sqlite::memory:' );
-			$this->pdo->exec( 'CREATE TABLE wp_datamachine_jobs (job_id INTEGER PRIMARY KEY, status TEXT, completed_at TEXT, terminal_accounting_state INTEGER, engine_data TEXT, handler_slug TEXT)' );
+			$this->pdo->exec( 'CREATE TABLE wp_datamachine_jobs (job_id INTEGER PRIMARY KEY, status TEXT, created_at TEXT NOT NULL, completed_at TEXT, terminal_accounting_state INTEGER, engine_data TEXT, handler_slug TEXT)' );
 			$this->pdo->sqliteCreateFunction( 'JSON_CONTAINS_PATH', static function ( string $json, string $mode, string ...$paths ): int {
 				if ( 'one' !== $mode ) {
 					throw new \LogicException( 'Expected one matching JSON path' );
@@ -165,29 +165,34 @@ namespace {
 		JSON_UNESCAPED_UNICODE
 	);
 
-	$insert = $wpdb->pdo->prepare( 'INSERT INTO wp_datamachine_jobs (status, completed_at, terminal_accounting_state, engine_data, handler_slug) VALUES (?, ?, ?, ?, ?)' );
+	// Leave a minute of slack on either side of the lookback to avoid timing races.
+	$recent  = gmdate( 'Y-m-d H:i:s', $now - 7200 );
+	$inside  = gmdate( 'Y-m-d H:i:s', $now - 2 * DAY_IN_SECONDS + 60 );
+	$outside = gmdate( 'Y-m-d H:i:s', $now - 2 * DAY_IN_SECONDS - 60 );
+	$insert  = $wpdb->pdo->prepare( 'INSERT INTO wp_datamachine_jobs (status, completed_at, terminal_accounting_state, engine_data, created_at, handler_slug) VALUES (?, ?, ?, ?, ?, ?)' );
 	for ( $i = 0; $i < 2001; ++$i ) {
 		$job_status = array( 'completed', 'completed_no_items', 'agent_skipped' )[ $i % 3 ];
-		$insert->execute( array( $job_status, $old, 0 === $i % 2 ? Jobs::TERMINAL_ACCOUNTING_COMPLETE : null, $original, 'rss' ) );
+		$insert->execute( array( $job_status, $old, 0 === $i % 2 ? Jobs::TERMINAL_ACCOUNTING_COMPLETE : null, $original, 2000 === $i ? $inside : $recent, 'rss' ) );
 	}
 
 	$protected = array(
-		'fresh success'        => array( 'completed', $fresh, null, $original ),
-		'failed job'           => array( 'failed', $old, null, $original ),
-		'legacy failed job'    => array( 'failed - timeout', $old, null, $original ),
-		'cancelled job'        => array( 'cancelled', $old, null, $original ),
-		'live job'             => array( 'processing', null, null, $original ),
-		'success without date' => array( 'completed', null, null, $original ),
-		'pending accounting'   => array( 'completed', $old, 0, $original ),
-		'already compact'      => array( 'completed', $old, null, $compact ),
-		'malformed JSON'       => array( 'completed', $old, null, '{' ),
+		'fresh success'         => array( 'completed', $fresh, null, $original, $recent ),
+		'failed job'            => array( 'failed', $old, null, $original, $recent ),
+		'legacy failed job'     => array( 'failed - timeout', $old, null, $original, $recent ),
+		'cancelled job'         => array( 'cancelled', $old, null, $original, $recent ),
+		'live job'              => array( 'processing', null, null, $original, $recent ),
+		'success without date'  => array( 'completed', null, null, $original, $recent ),
+		'pending accounting'    => array( 'completed', $old, 0, $original, $recent ),
+		'already compact'       => array( 'completed', $old, null, $compact, $recent ),
+		'malformed JSON'        => array( 'completed', $old, null, '{', $recent ),
+		'just outside lookback' => array( 'agent_skipped', $old, Jobs::TERMINAL_ACCOUNTING_COMPLETE, $original, $outside ),
 	);
 	foreach ( $protected as $row ) {
 		$insert->execute( array_merge( $row, array( 'rss' ) ) );
 	}
 
-	assert_eds( 'dry run counts only old successful jobs with removable runtime keys', 2001 === RetentionCleanup::countEngineDataTerminalJobs() );
-	assert_eds( 'dry run estimates bytes removed, not total blob size', 2001 * ( strlen( $original ) - strlen( $compact ) ) === RetentionCleanup::countEngineDataReclaimableBytes() );
+	assert_eds( 'dry-run count includes the job just inside the lookback but not the one just outside', 2001 === RetentionCleanup::countEngineDataTerminalJobs() );
+	assert_eds( 'dry-run bytes count only runtime data and exclude the job just outside the lookback', 2001 * ( strlen( $original ) - strlen( $compact ) ) === RetentionCleanup::countEngineDataReclaimableBytes() );
 	assert_eds( 'dry run does not update rows', array() === $wpdb->batch_sizes );
 
 	$result = RetentionCleanup::cleanupEngineData();
@@ -196,6 +201,7 @@ namespace {
 	assert_eds( 'job reopened after selection kept its blob', $original === $wpdb->get_var( 'SELECT engine_data FROM wp_datamachine_jobs WHERE job_id = 1' ) );
 	$compacted = $wpdb->get_col( 'SELECT engine_data FROM wp_datamachine_jobs WHERE job_id BETWEEN 2 AND 2001' );
 	assert_eds( 'all three success statuses shed only their working state', array( $compact ) === array_values( array_unique( $compacted ) ) );
+	assert_eds( 'job just inside the lookback shed its working state', $compact === $wpdb->get_var( 'SELECT engine_data FROM wp_datamachine_jobs WHERE job_id = 2001' ) );
 	assert_eds( 'cleanup keeps job rows and promoted handler slug', 2001 + count( $protected ) === (int) $wpdb->get_var( "SELECT COUNT(*) FROM wp_datamachine_jobs WHERE handler_slug = 'rss'" ) );
 
 	$job_id = 2002;
@@ -209,7 +215,7 @@ namespace {
 
 	// Exercise the native SQLite eligibility expression, including a JSON null key.
 	define( 'DB_ENGINE', 'sqlite' );
-	$insert->execute( array( 'completed', $old, null, '{"batch_state":null}', 'rss' ) );
+	$insert->execute( array( 'completed', $old, null, '{"batch_state":null}', $recent, 'rss' ) );
 	assert_eds( 'SQLite selects and sheds runtime keys without JSON_CONTAINS_PATH', 1 === RetentionCleanup::countEngineDataTerminalJobs() && 1 === RetentionCleanup::cleanupEngineData()['updated'] && 0 === RetentionCleanup::countEngineDataTerminalJobs() );
 
 	if ( $failed > 0 ) {
