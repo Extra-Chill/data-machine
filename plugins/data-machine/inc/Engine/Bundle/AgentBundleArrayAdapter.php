@@ -139,7 +139,7 @@ final class AgentBundleArrayAdapter {
 					'enabled'   => 'manual' !== $flow['schedule'] && false !== ( $flow['enabled'] ?? true ),
 					'interval'  => $flow['schedule'],
 					'max_items' => $flow['max_items'],
-				),
+				) + ( isset( $flow['timezone'] ) ? array( 'timezone' => $flow['timezone'] ) : array() ),
 				'memory_file_contents' => self::strip_memory_prefix( $memory_files, 'flows/' . $slug . '/' ),
 			);
 			$flow_run_artifacts = BundleSchema::normalize_run_artifact_egress_policy( $flow['run_artifacts'] ?? array() );
@@ -389,7 +389,8 @@ final class AgentBundleArrayAdapter {
 				is_array( $scheduling['max_items'] ?? null ) ? $scheduling['max_items'] : array(),
 				self::flow_steps_from_config( $flow['flow_config'] ?? array(), $pipeline_step_types_by_id ),
 				BundleSchema::normalize_run_artifact_egress_policy( $flow['run_artifacts'] ?? $scheduling['run_artifacts'] ?? array() ),
-				false !== ( $scheduling['enabled'] ?? true )
+				false !== ( $scheduling['enabled'] ?? true ),
+				(string) ( $scheduling['timezone'] ?? '' )
 			);
 		}
 		return $files;

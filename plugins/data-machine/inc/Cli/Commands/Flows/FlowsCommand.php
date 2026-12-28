@@ -493,7 +493,7 @@ class FlowsCommand extends BaseCommand {
 		WP_CLI::log( sprintf( 'Name:         %s', $flow['flow_name'] ) );
 		WP_CLI::log( sprintf( 'Pipeline ID:  %s', $flow['pipeline_id'] ?? 'N/A' ) );
 		if ( 'cron' === $interval && ! empty( $scheduling['cron_expression'] ) ) {
-			$cron_desc = \DataMachine\Engine\Scheduling\FlowRoutines::describe_cron_expression( $scheduling['cron_expression'] );
+			$cron_desc = \DataMachine\Engine\Scheduling\FlowRoutines::describe_cron_expression( $scheduling['cron_expression'], (string) ( $scheduling['timezone'] ?? '' ) );
 			WP_CLI::log( sprintf( 'Scheduling:   cron (%s) — %s', $scheduling['cron_expression'], $cron_desc ) );
 		} else {
 			WP_CLI::log( sprintf( 'Scheduling:   %s', $interval ) );

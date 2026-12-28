@@ -699,7 +699,7 @@ class RunFlowAbility {
 			$suppressed_time = new \DateTime( $suppressed_at, new \DateTimeZone( 'UTC' ) );
 
 			if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) ) {
-				$next_run = FlowRoutines::next_cron_run( (string) $scheduling_config['cron_expression'], $suppressed_time->getTimestamp() );
+				$next_run = FlowRoutines::next_cron_run( (string) $scheduling_config['cron_expression'], $suppressed_time->getTimestamp(), (string) ( $scheduling_config['timezone'] ?? '' ) );
 				return null === $next_run ? null : gmdate( 'Y-m-d H:i:s', $next_run );
 			}
 

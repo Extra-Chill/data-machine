@@ -237,7 +237,8 @@ class AgentBundler {
 						)
 					),
 					\DataMachine\Engine\Bundle\BundleSchema::normalize_run_artifact_egress_policy( $scheduling['run_artifacts'] ?? array() ),
-					false !== ( $scheduling['enabled'] ?? true )
+					false !== ( $scheduling['enabled'] ?? true ),
+					(string) ( $scheduling['timezone'] ?? '' )
 				);
 
 				if ( ! empty( $export_manifest['memory'] ) ) {

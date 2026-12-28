@@ -50,6 +50,10 @@ class UpdateFlowAbility {
 								'description' => __( 'New scheduling configuration', 'data-machine' ),
 								'properties'  => array(
 									'interval' => array( 'type' => 'string' ),
+									'timezone' => array(
+										'type'        => 'string',
+										'description' => __( 'Timezone a cron expression is read in. Defaults to the site timezone.', 'data-machine' ),
+									),
 								),
 							),
 							'agent_id'          => array(

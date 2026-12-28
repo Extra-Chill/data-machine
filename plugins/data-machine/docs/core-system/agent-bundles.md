@@ -205,6 +205,8 @@ Schedule and queue policy is intentionally conservative:
 
 A paused flow has `"enabled": false` next to its `schedule` in `flows/<flow-slug>.json`. It keeps its schedule and arrives paused when the bundle is installed. Without the field, a scheduled flow runs.
 
+A cron schedule with its own timezone has `"timezone"` next to its `schedule`, such as `"Europe/Paris"`. Without the field, it runs on the timezone of the site the bundle is installed on.
+
 Portable flow-step policy fields are explicit in `flows/<flow-slug>.json`:
 
 - `enabled_tools`: flow-scoped AI allow-list consumed by `ToolPolicyResolver`.
