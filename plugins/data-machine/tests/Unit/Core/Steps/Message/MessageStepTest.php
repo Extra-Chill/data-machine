@@ -89,7 +89,7 @@ class MessageStepTest extends WP_UnitTestCase {
 			'wp_agent_chat_handler',
 			fn() => function ( array $turn ): array {
 				$this->turns[] = $turn;
-				return array( 'session_id' => $turn['session_id'], 'reply' => 'Read it.', 'completed' => true );
+				return array( 'session_id' => $turn['session_id'] ?? 'new-chat', 'reply' => 'Read it.', 'completed' => true );
 			},
 			PHP_INT_MAX
 		);

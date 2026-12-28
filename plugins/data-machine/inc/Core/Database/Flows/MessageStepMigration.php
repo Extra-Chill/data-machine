@@ -137,6 +137,7 @@ final class MessageStepMigration extends Migration {
 			),
 			ARRAY_A
 		);
+		/** @var list<array{id:string,pipeline_id:string,config:string}>|null $rows */
 		return is_array( $rows ) && '' === $wpdb->last_error ? $rows : null;
 	}
 
