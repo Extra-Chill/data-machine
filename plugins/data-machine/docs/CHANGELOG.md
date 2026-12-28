@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.281.3] - 2026-12-28
+
+### Fixed
+- stop registering an agent for the default admin user
+
 ## [0.281.2] - 2026-12-28
 
 ### Fixed
