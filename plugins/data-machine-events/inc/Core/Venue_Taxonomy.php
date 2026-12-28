@@ -346,8 +346,20 @@ class Venue_Taxonomy {
 
 	public static function register() {
 		self::register_venue_taxonomy();
+		add_filter( 'datamachine_term_merge_blockers', array( self::class, 'block_generic_merge' ), 10, 2 );
 
 		self::init_admin_hooks();
+	}
+
+	/** Venues require the events-specific merge workflow. */
+	public static function block_generic_merge( array $blockers, \WP_Term $source ): array {
+		if ( 'venue' === $source->taxonomy ) {
+			$blockers[] = array(
+				'code'    => 'venue_merge_required',
+				'message' => __( 'Use wp data-machine-events merge-venue-as-room to merge venues.', 'data-machine-events' ),
+			);
+		}
+		return $blockers;
 	}
 
 	private static function register_venue_taxonomy() {

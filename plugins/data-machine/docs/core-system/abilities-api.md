@@ -135,6 +135,16 @@ public function register(): void {
 
 Aliases are curated, scoped to one taxonomy, and compared exactly after decoding HTML entities, collapsing whitespace, and ignoring case. Adding the same name to the same term is safe to repeat; adding the term's own name or claiming another term's alias is rejected. Aliases do not redirect archive URLs or retag posts. Update and delete always address literal IDs, names, or slugs and never follow aliases. See [WP-CLI taxonomy commands](wp-cli.md#datamachine-taxonomy) for the CLI equivalents.
 
+## Merge duplicate terms
+
+`datamachine/merge-terms` takes `taxonomy`, `source_term_ids` (a nonempty array of positive integers), `target_term_id` (a positive integer), and optional `apply` (boolean, default `false`). It requires Data Machine management permission. IDs are literal and never resolve through aliases.
+
+The preview returns the target and a report for each source, including its name, slug, archive URL, relationship counts and up to 25 object IDs in each sample, meta keys to fill or in conflict, aliases to move, and blockers. Preview plans describe the current target; on apply, sources are processed in the given order and the first source to fill an empty field wins. Existing nonempty meta and descriptions are kept. On sort-enabled taxonomies the target takes the earlier position of the source and target, with other terms left in order.
+
+Sources with children, default terms, and terms referenced by ID in saved flow or pipeline taxonomy settings are blocked. Configs are not rewritten. Plugins can add `code`/`message` blockers through `datamachine_term_merge_blockers( $blockers, $source, $target )`. On deletion, `datamachine_term_merged( $source, $target, $source_url )` fires once with the original source and URL. The action is an integration point; core does not install redirects.
+
+Apply reports progress per source and continues to the next source after a refusal or failure. A missing source is a no-op on rerun. If the source was deleted but its final name alias could not be saved, the report says so; resolve the alias error and use `datamachine/add-term-alias` to record it separately.
+
 ## Testing
 
 Term alias integration tests use real WordPress terms in `tests/Unit/Abilities/TermAliasTest.php`. Additional ability coverage lives in focused smoke tests under `tests/`. The ability-related smoke tests cover registration, schema contracts, permission contexts, tool integration, source inventory, queue behavior, taxonomy cleanup, auth scoping, and wp-ai-client runtime boundaries. Run them through the repository's configured test command or directly through the PHP smoke harness:
