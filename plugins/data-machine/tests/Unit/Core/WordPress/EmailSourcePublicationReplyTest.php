@@ -46,7 +46,7 @@ class EmailSourcePublicationReplyTest extends WP_UnitTestCase {
 
 	public function resolve_mailbox_for_principal( string $ref, string $operation, array $principal ): array {
 		$this->resolution[] = array( $ref, $operation, $principal );
-		// Keep the best-effort IMAP Sent copy offline even with ext-imap installed.
+		// Keep the best-effort IMAP Sent copy offline.
 		return array( 'credentials' => array( 'imap_user' => 'inbox@example.test', MailboxEndpointPolicy::RESTRICTED => true ) );
 	}
 

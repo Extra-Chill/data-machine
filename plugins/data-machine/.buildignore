@@ -31,6 +31,10 @@ vendor/phpunit/
 vendor/yoast/
 vendor/php-stubs/
 
+# Tests and translations of the mail library
+vendor/bytestream/*/test/
+vendor/bytestream/*/locale/
+
 # IDE files
 .vscode/
 .idea/

@@ -185,9 +185,16 @@ class FetchStep extends Step {
 					'packet_count' => 0,
 					'reason'       => 'auth_ref_resolution_failed',
 					'error'        => $resolved_handler_settings->get_error_message(),
+					'error_code'   => (string) $resolved_handler_settings->get_error_code(),
 				)
 			);
-			return $this->dataPackets;
+			return array(
+				'status'     => 'failed',
+				'packets'    => $this->dataPackets,
+				'reason'     => 'auth_ref_resolution_failed',
+				'error'      => $resolved_handler_settings->get_error_message(),
+				'error_code' => (string) $resolved_handler_settings->get_error_code(),
+			);
 		}
 
 		$handler_settings = $resolved_handler_settings;

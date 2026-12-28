@@ -6,7 +6,8 @@
 		"php": ">=8.3",
 		"wordpress/agents-api": "^0.82.0",
 		"woocommerce/action-scheduler": "^4.2",
-		"automattic/blocks-engine-php-transformer": "^0.60.49"
+		"automattic/blocks-engine-php-transformer": "^0.60.49",
+		"bytestream/horde-imap-client": "^2.34"
 	},
 	"autoload": {
 		"psr-4": {

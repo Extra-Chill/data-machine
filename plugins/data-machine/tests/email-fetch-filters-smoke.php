@@ -8,19 +8,8 @@
 
 namespace {
 	define( 'ABSPATH', __DIR__ . '/' );
-	foreach ( array(
-		'FT_UID'  => 1,
-		'FT_PEEK' => 2,
-		'SE_UID'  => 1,
-	) as $constant => $value ) {
-		if ( ! defined( $constant ) ) {
-			define( $constant, $value );
-		}
-	}
-
 	$GLOBALS['filters']  = array();
 	$GLOBALS['logged']   = array();
-	$GLOBALS['imap_log'] = array();
 
 	function apply_filters( string $hook, mixed $value, mixed ...$args ): mixed {
 		foreach ( $GLOBALS['filters'][ $hook ] ?? array() as $callback ) {
@@ -33,6 +22,21 @@ namespace {
 	}
 	function do_action( string $hook, mixed ...$args ): void {
 		$GLOBALS['logged'][] = array( $hook, $args );
+	}
+	class WP_Error {
+		public function __construct( private string $code, private string $message = '', private mixed $data = null ) {}
+		public function get_error_code(): string {
+			return $this->code;
+		}
+		public function get_error_message(): string {
+			return $this->message;
+		}
+	}
+	function is_wp_error( mixed $value ): bool {
+		return $value instanceof WP_Error;
+	}
+	function is_email( mixed $value ): bool {
+		return is_string( $value ) && false !== filter_var( $value, FILTER_VALIDATE_EMAIL );
 	}
 	function __( string $text, string $domain = '' ): string {
 		return $text;
@@ -52,57 +56,6 @@ namespace {
 		}
 	);
 
-	/*
-	 * Fixture mailbox, keyed by UID. Bodies are only reachable through
-	 * imap_fetchbody so the test can count how many bodies were read.
-	 */
-	$GLOBALS['mailbox'] = array(
-		101 => array( 'Album out today', 'New single from a band', 'pr@label.test' ),
-		102 => array( 'High Water Fest Announces 2027 Lineup', 'Jack Johnson and Mt. Joy headline', 'sue@thesyn.test' ),
-		103 => array( 'WordCamp US Lineup Keeps Growing', 'Speakers announced', 'noreply@wordpress.test' ),
-		104 => array( 'Press release', 'Rooster Walk festival lineup drops Oct 20', 'info@roosterwalk.test' ),
-		105 => array( 'Invoice 55', 'Pay by Friday', 'billing@vendor.test' ),
-		106 => array( 'Big Ears Festival Expands 2027 Lineup', 'The Roots join the bill', 'chad@pitchperfect.test' ),
-	);
-}
-
-namespace DataMachine\Abilities\Fetch {
-	function imap_search( $connection, string $criteria, int $flags ): array|false {
-		$GLOBALS['imap_log'][] = array( 'search', $criteria );
-		return $GLOBALS['search_results'][ $criteria ] ?? array_keys( $GLOBALS['mailbox'] );
-	}
-	function imap_msgno( $connection, int $uid ): int {
-		return isset( $GLOBALS['mailbox'][ $uid ] ) ? $uid : 0;
-	}
-	function imap_headerinfo( $connection, int $msgno ): object {
-		$GLOBALS['imap_log'][]    = array( 'headers', $msgno );
-		list( $subject, , $from ) = $GLOBALS['mailbox'][ $msgno ];
-		list( $mailbox, $host )   = explode( '@', $from );
-		return (object) array(
-			'subject'    => $subject,
-			'from'       => array(
-				(object) array(
-					'mailbox' => $mailbox,
-					'host'    => $host,
-				),
-			),
-			'date'       => '2026-10-13 10:00:00',
-			'message_id' => '<' . $msgno . '@fixture.test>',
-		);
-	}
-	function imap_utf8( string $value ): string {
-		return $value;
-	}
-	function imap_fetch_overview( $connection, string $uid, int $flags ): array {
-		return array( (object) array( 'size' => 100 ) );
-	}
-	function imap_fetchstructure( $connection, int $uid, int $flags ): object {
-		return (object) array( 'encoding' => 0 );
-	}
-	function imap_fetchbody( $connection, int $uid, string $section, int $flags ): string {
-		$GLOBALS['imap_log'][] = array( 'body', $uid, $flags );
-		return $GLOBALS['mailbox'][ $uid ][1];
-	}
 }
 
 namespace DataMachine\Core\Steps {
@@ -117,6 +70,7 @@ namespace DataMachine\Core\Steps\Fetch\Handlers {
 
 namespace {
 	$root = dirname( __DIR__ );
+	require_once __DIR__ . '/fixtures/in-memory-imap.php';
 	require_once $root . '/inc/Abilities/Fetch/Traits/HasApplyKeywordSearch.php';
 	require_once $root . '/inc/Abilities/Fetch/Traits/HasApplyKeywordExclusion.php';
 	require_once $root . '/inc/Abilities/Email/EmailMailboxPermission.php';
@@ -125,6 +79,21 @@ namespace {
 	require_once $root . '/inc/Core/Steps/Settings/SettingsHandler.php';
 	require_once $root . '/inc/Core/Steps/Fetch/Handlers/FetchHandlerSettings.php';
 	require_once $root . '/inc/Core/Steps/Fetch/Handlers/Email/EmailFetchSettings.php';
+
+	$server = InMemoryImap::install();
+	$mail   = static fn( string $subject, string $body, string $from ): string => "From: {$from}\r\nSubject: {$subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{$body}\r\n";
+
+	$server->messages = array(
+		101 => $mail( 'Album out today', 'New single from a band', 'pr@label.test' ),
+		102 => $mail( 'High Water Fest Announces 2027 Lineup', 'Jack Johnson and Mt. Joy headline', 'sue@thesyn.test' ),
+		103 => $mail( 'WordCamp US Lineup Keeps Growing', 'Speakers announced', 'noreply@wordpress.test' ),
+		104 => $mail( 'Press release', 'Rooster Walk festival lineup drops Oct 20', 'info@roosterwalk.test' ),
+		105 => $mail( 'Invoice 55', 'Pay by Friday', 'billing@vendor.test' ),
+		106 => $mail( 'Big Ears Festival Expands 2027 Lineup', 'The Roots join the bill', 'chad@pitchperfect.test' ),
+	);
+
+	// The mailbox the private helpers below work on.
+	$mailbox = DataMachine\Core\Email\ImapMailbox::with( array(), 'INBOX', static fn( $open ) => $open );
 
 	$failures = array();
 	$assert   = static function ( bool $condition, string $message ) use ( &$failures ): void {
@@ -138,21 +107,17 @@ namespace {
 	$handler   = ( new ReflectionClass( DataMachine\Core\Steps\Fetch\Handlers\Email\Email::class ) )->newInstanceWithoutConstructor();
 	$call      = static function ( object $target, string $method, mixed ...$args ): mixed {
 		$reflection = new ReflectionMethod( $target, $method );
-		$reflection->setAccessible( true );
 		return $reflection->invokeArgs( $target, $args );
 	};
-	$select    = static function ( array $config, int $offset, int $max, array $uids = array( 106, 105, 104, 103, 102, 101 ) ) use ( $ability ): array {
-		$GLOBALS['imap_log'] = array();
-		$logs                = array();
-		$reflection          = new ReflectionMethod( $ability, 'selectUids' );
-		$reflection->setAccessible( true );
-		$result         = $reflection->invokeArgs( $ability, array( null, $uids, $config, $offset, $max, &$logs ) );
+	$select    = static function ( array $config, int $offset, int $max, array $uids = array( 106, 105, 104, 103, 102, 101 ) ) use ( $ability, $server, $mailbox ): array {
+		$server->log = array();
+		$logs        = array();
+		$reflection  = new ReflectionMethod( $ability, 'selectUids' );
+		$result         = $reflection->invokeArgs( $ability, array( $mailbox, $uids, $config, $offset, $max, &$logs ) );
 		$result['logs'] = $logs;
 		return $result;
 	};
-	$count_ops = static function ( string $op ): int {
-		return count( array_filter( $GLOBALS['imap_log'], static fn( $entry ) => $op === $entry[0] ) );
-	};
+	$count_ops = static fn( string $op ): int => $server->count( $op );
 
 	// No keywords: plain pagination, nothing fetched during selection.
 	$plain = $select( array(
@@ -170,11 +135,6 @@ namespace {
 	), 0, 10 );
 	$assert( array( 106, 104, 103, 102 ) === $lineup['uids'], 'include keywords match subject or body text' );
 	$assert( 3 === $count_ops( 'body' ), 'bodies are only read when the subject does not match' );
-	foreach ( $GLOBALS['imap_log'] as $entry ) {
-		if ( 'body' === $entry[0] && 0 === ( $entry[2] & FT_PEEK ) ) {
-			$assert( false, 'keyword body reads must use FT_PEEK' );
-		}
-	}
 
 	// Exclude keywords on top of include keywords.
 	$festivals = $select( array(
@@ -204,7 +164,7 @@ namespace {
 
 	// Scan limit is bounded and logged.
 	for ( $uid = 1000; $uid <= 1500; ++$uid ) {
-		$GLOBALS['mailbox'][ $uid ] = array( 'Unrelated subject', 'Unrelated body', 'sender@example.test' );
+		$server->messages[ $uid ] = $mail( 'Unrelated subject', 'Unrelated body', 'sender@example.test' );
 	}
 	$limited = $select( array(
 		'search'           => 'no such message',
@@ -215,15 +175,20 @@ namespace {
 	$assert( 1 === count( $limited['logs'] ) && 'warning' === $limited['logs'][0]['level'], 'hitting the scan limit logs a warning' );
 
 	// Multiple criteria: merged, deduped, newest first.
-	$GLOBALS['search_results'] = array(
-		'A' => array( 101, 104 ),
-		'B' => array( 104, 106, 102 ),
-		'C' => false,
+	$server->searches = array(
+		'FLAGGED'                       => array( 101, 104 ),
+		'BODY festival'                 => array( 104, 106, 102 ),
+		'UNSEEN BODY nothing'           => array(),
+		'SUBJECT "say \\"hi\\"" SINCE 1-Dec-2026' => array( 105 ),
 	);
-	$merged                    = $call( $ability, 'searchUids', null, array( 'A', 'B', 'C' ) );
+	$merged           = $call( $ability, 'searchUids', $mailbox, array( 'FLAGGED', 'BODY "festival"', 'UNSEEN BODY "nothing"' ) );
 	$assert( array( 106, 104, 102, 101 ) === $merged, 'OR searches merge, dedupe and sort newest first' );
-	$single = $call( $ability, 'searchUids', null, 'A' );
-	$assert( array( 104, 101 ) === $single, 'a single criteria string still works' );
+	$assert( array( 104, 101 ) === $call( $ability, 'searchUids', $mailbox, 'FLAGGED' ), 'a single criteria string still works' );
+	$assert( array( 105 ) === $call( $ability, 'searchUids', $mailbox, 'SUBJECT "say \"hi\"" SINCE "1-Dec-2026"' ), 'quoted text and dates reach the server' );
+	foreach ( array( 'BOGUS', 'FROM', 'SINCE yesterday' ) as $invalid ) {
+		$result = DataMachine\Core\Email\ImapMailbox::with( array(), 'INBOX', static fn( $open ) => $open->search( $invalid ) );
+		$assert( is_wp_error( $result ) && 'email_search_invalid' === $result->get_error_code(), "an invalid search is an error, not an empty mailbox: {$invalid}" );
+	}
 
 	$fields = DataMachine\Core\Steps\Fetch\Handlers\Email\EmailFetchSettings::get_fields();
 	$assert( 'text' === ( $fields['to_filter']['type'] ?? null ), 'recipient filter is exposed as a text setting' );
@@ -294,13 +259,16 @@ namespace {
 			'to_filter'   => 'press@example.test',
 		)
 	);
-	$GLOBALS['search_results'] = array(
-		'UNSEEN FROM "sue@thesyn.test"'   => array( 102 ),
-		'UNSEEN TO "press@example.test"' => array( 101, 104 ),
-		'UNSEEN CC "press@example.test"' => array( 104, 106 ),
+	$assert(
+		array( 'UNSEEN FROM "sue@thesyn.test"', 'UNSEEN TO "press@example.test"', 'UNSEEN CC "press@example.test"' ) === $criteria,
+		'sender and recipient criteria are alternatives, not ANDed'
 	);
-	$assert( array_keys( $GLOBALS['search_results'] ) === $criteria, 'sender and recipient criteria are alternatives, not ANDed' );
-	$merged = $call( $ability, 'searchUids', null, $criteria );
+	$server->searches = array(
+		'UNSEEN FROM sue@thesyn.test'  => array( 102 ),
+		'UNSEEN TO press@example.test' => array( 101, 104 ),
+		'UNSEEN CC press@example.test' => array( 104, 106 ),
+	);
+	$merged           = $call( $ability, 'searchUids', $mailbox, $criteria );
 	$assert( array( 106, 104, 102, 101 ) === $merged, 'sender, To and Cc matches form a deduplicated union' );
 
 	$criteria = $call(

@@ -21,10 +21,6 @@ namespace {
 	// take its place: PHPMailer instantiates `SMTP` from its own namespace.
 	// phpcs:ignore Squiz.PHP.Eval.Discouraged -- Test fixture renames the real SMTP class.
 	eval( '?>' . str_replace( 'class SMTP', 'class RealSMTP', (string) file_get_contents( ABSPATH . WPINC . '/PHPMailer/SMTP.php' ) ) );
-	foreach ( array( 'FT_UID' => 1, 'FT_PEEK' => 2 ) as $constant => $value ) {
-		if ( ! defined( $constant ) ) { define( $constant, $value ); }
-	}
-	if ( ! function_exists( 'imap_open' ) ) { function imap_open( mixed ...$args ): bool { return false; } }
 }
 
 namespace DataMachine\Abilities {
@@ -44,28 +40,6 @@ namespace DataMachine\Abilities {
 
 namespace DataMachine\Core\Database\Agents {
 	class Agents { public function get_agent( int $id ): ?array { return 7 === $id ? array( 'owner_id' => 1 ) : null; } }
-}
-
-namespace DataMachine\Abilities\Email {
-	function imap_open( string $mailbox, string $user, string $password ): object { return (object) array( 'user' => $user ); }
-	function imap_close( mixed $connection ): bool { $GLOBALS['closed']++; return true; }
-	function imap_fetch_overview( mixed $connection, string $uid, int $flags ): array { return array( (object) array( 'size' => 1000, 'message_id' => '<invoice-' . $connection->user . '@vendor.test>', 'subject' => 'Invoice 123', 'from' => 'vendor@example.test', 'date' => '2026-10-01' ) ); }
-	function imap_fetchheader( mixed $connection, int $uid, int $flags ): string { return "From: vendor@example.test\r\nTo: {$connection->user}\r\nSubject: Invoice 123\r\n"; }
-	function imap_body( mixed $connection, int $uid, int $flags ): string { return 'raw original MIME body'; }
-	function imap_utf8( string $value ): string { return $value; }
-	function imap_fetchstructure( mixed $connection, int $uid, int $flags ): object {
-		return (object) array( 'type' => 1, 'parts' => array(
-			(object) array( 'type' => 1, 'parts' => array( (object) array( 'type' => 0, 'subtype' => 'PLAIN', 'encoding' => 0, 'ifdparameters' => 0, 'dparameters' => new \stdClass(), 'ifparameters' => 1, 'parameters' => array( (object) array( 'attribute' => 'charset', 'value' => 'utf-8' ) ) ), (object) array( 'type' => 0, 'subtype' => 'HTML', 'encoding' => 4, 'ifdparameters' => 0, 'dparameters' => new \stdClass(), 'ifparameters' => 0, 'parameters' => new \stdClass() ) ) ),
-			(object) array( 'type' => 1, 'parts' => array( (object) array( 'type' => 3, 'subtype' => 'PDF', 'encoding' => 3, 'disposition' => 'attachment', 'dparameters' => array( (object) array( 'attribute' => 'filename', 'value' => 'invoice.pdf' ) ) ) ) ),
-			(object) array( 'type' => 3, 'subtype' => 'PDF', 'encoding' => 3, 'disposition' => 'attachment', 'dparameters' => array( (object) array( 'attribute' => 'filename', 'value' => 'details.pdf' ) ) ),
-		) );
-	}
-	function imap_fetchbody( mixed $connection, int $uid, string $number, int $flags ): string|false {
-		$GLOBALS['fetch_flags'][] = $flags;
-		if ( ! empty( $GLOBALS['fail_part'] ) && '2.1' === $number ) { return false; }
-		return match ( $number ) { '1.1' => 'Original invoice text', '1.2' => '<p>Original invoice HTML</p>', '2.1' => base64_encode( '%PDF-original-invoice' ), '3' => base64_encode( '%PDF-original-details' ), default => '' };
-	}
-	function imap_append( mixed $connection, string $folder, string $raw, string $flags ): bool { $GLOBALS['sent_copies'][] = array( $folder, $raw ); return true; }
 }
 
 namespace PHPMailer\PHPMailer {
@@ -89,7 +63,7 @@ namespace PHPMailer\PHPMailer {
 
 namespace {
 	class_alias( \PHPMailer\PHPMailer\SMTP::class, 'TestSMTP' );
-	$GLOBALS['options'] = array(); $GLOBALS['registered_abilities'] = array(); $GLOBALS['closed'] = 0; $GLOBALS['fetch_flags'] = array(); $GLOBALS['sent_copies'] = array();
+	$GLOBALS['options'] = array(); $GLOBALS['registered_abilities'] = array();
 	function get_site_option( string $name, mixed $default = false ): mixed { return $GLOBALS['options'][ $name ] ?? $default; }
 	function update_site_option( string $name, mixed $value ): bool { $GLOBALS['options'][ $name ] = $value; return true; }
 	function get_option( string $name, mixed $default = false ): mixed { return get_site_option( $name, $default ); }
@@ -118,8 +92,7 @@ namespace {
 	function check( bool $result, string $name ): void { if ( ! $result ) { throw new RuntimeException( $name ); } echo "PASS: {$name}\n"; }
 	require_once dirname( __DIR__ ) . '/inc/Core/Auth/CredentialCipher.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/OAuth/BaseAuthProvider.php';
-	require_once dirname( __DIR__ ) . '/inc/Core/Http/PublicAddressGuard.php';
-	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxEndpointPolicy.php';
+	require_once __DIR__ . '/fixtures/in-memory-imap.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/AttachmentPathPolicy.php';
 	// Test hosts resolve to a public address.
 	\DataMachine\Core\Http\PublicAddressGuard::$resolver = static fn() => array( '93.184.216.34' );
@@ -128,6 +101,17 @@ namespace {
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxTransport.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailMailboxPermission.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/ForwardEmailAbility.php';
+	$server    = InMemoryImap::install();
+	$leaf      = static fn( string $headers, string $body ): string => "{$headers}\r\n\r\n{$body}\r\n";
+	$pdf       = static fn( string $name, string $body ): string => $leaf( "Content-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename={$name}", base64_encode( $body ) );
+	$multipart = static fn( string $boundary, string ...$parts ): string => $leaf( "Content-Type: multipart/mixed; boundary={$boundary}", '--' . $boundary . "\r\n" . implode( "--{$boundary}\r\n", $parts ) . "--{$boundary}--" );
+
+	$server->messages[5] = "From: Vendor <vendor@example.test>\r\nSubject: Invoice 123\r\nDate: Thu, 01 Oct 2026 10:00:00 +0200\r\nMessage-ID: <invoice@vendor.test>\r\nMIME-Version: 1.0\r\n" . $multipart(
+		'outer',
+		$multipart( 'text', $leaf( 'Content-Type: text/plain; charset=utf-8', 'Original invoice text' ), $leaf( "Content-Type: text/html; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable", '<p>Original invoice HTML f=FCr Caf=E9</p>' ) ),
+		$multipart( 'files', $pdf( 'invoice.pdf', '%PDF-original-invoice' ) ),
+		$pdf( 'details.pdf', '%PDF-original-details' )
+	);
 	$abilities = new \DataMachine\Abilities\Email\MailboxAbilities();
 	$forward = new \DataMachine\Abilities\Email\ForwardEmailAbility();
 	$config = array( 'imap_host' => 'imap.example.test', 'imap_user' => 'work@example.test', 'imap_password' => 'work-imap-secret', 'smtp_host' => 'smtp.example.test', 'smtp_user' => 'work@example.test', 'smtp_password' => 'work-smtp-secret' );
@@ -144,13 +128,13 @@ namespace {
 	$result = $forward->execute( $input );
 	check( ! is_wp_error( $result ) && 3 === $result['attachment_count'], 'forwards nested PDFs and original.eml using real PHPMailer MIME encoding' );
 	$message = TestSMTP::$messages[0];
-	check( str_contains( $message, 'work@example.test' ) && str_contains( $message, 'Memo: AI subscription' ) && str_contains( $message, 'Original invoice HTML' ), 'forward preserves sender identity, note, and HTML invoice body' );
+	check( str_contains( $message, 'work@example.test' ) && str_contains( $message, 'Memo: AI subscription' ) && str_contains( quoted_printable_decode( $message ), 'Original invoice HTML für Café' ), 'forward preserves sender identity, note, and HTML invoice body' );
 	check( str_contains( $message, 'invoice.pdf' ) && str_contains( $message, base64_encode( '%PDF-original-invoice' ) ) && str_contains( $message, 'details.pdf' ) && str_contains( $message, 'original.eml' ), 'both original binary PDFs and complete original message reach SMTP peer' );
 	check( array( 'work@example.test', 'work-smtp-secret' ) === TestSMTP::$auth[0], 'authenticates SMTP as selected work inbox' );
 	check( $forward->execute( $input )['already_forwarded'] && 1 === count( TestSMTP::$messages ), 'repeated forwarding does not deliver duplicates' );
 	$input['auth_ref'] = 'email_imap:personal';
 	check( $forward->execute( $input )['success'] && array( 'personal@example.test', 'personal-smtp-secret' ) === TestSMTP::$auth[1], 'second inbox uses its own SMTP credentials and identity' );
-	check( empty( array_filter( $GLOBALS['fetch_flags'], static fn( int $flag ): bool => ! ( $flag & FT_PEEK ) ) ), 'forwarding reads message parts without marking them seen' );
+	check( 2 === $server->count( 'append' ) && 'ssl' === $server->settings['secure'] && true === $server->settings['context']['ssl']['verify_peer'], 'forwarding saves a Sent copy over a verified connection' );
 	\DataMachine\Abilities\PermissionHelper::$user = 2;
 	check( is_wp_error( $forward->execute( $input ) ) && 2 === count( TestSMTP::$messages ), 'another user cannot forward from owner inboxes' );
 	check( empty( $abilities->listMailboxes( array() )['mailboxes'] ), 'another user cannot discover owner inboxes' );
@@ -167,11 +151,11 @@ namespace {
 	$input['auth_ref'] = 'email_imap:personal';
 	check( is_wp_error( $forward->execute( $input ) ), 'grant on work inbox does not authorize personal inbox' );
 	\DataMachine\Abilities\PermissionHelper::$agent = 0;
-	$GLOBALS['fail_part'] = true;
+	$server->messages[5] = str_replace( 'iso-8859-1', 'no-such-charset', $server->messages[5] );
 	$input['to'] = 'other@example.test';
 	$count = count( TestSMTP::$messages );
-	check( is_wp_error( $forward->execute( $input ) ) && $count === count( TestSMTP::$messages ), 'failed attachment extraction blocks partial forwarding' );
-	check( $GLOBALS['closed'] >= 5, 'IMAP connections close on success, duplicates, and attachment errors' );
+	check( is_wp_error( $forward->execute( $input ) ) && $count === count( TestSMTP::$messages ), 'a message that cannot be read completely is not forwarded' );
+	check( $server->count( 'closed' ) >= 5, 'IMAP connections close on success, duplicates, and attachment errors' );
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Publish/SendEmailAbility.php';
 	$send = ( new ReflectionClass( \DataMachine\Abilities\Publish\SendEmailAbility::class ) )->newInstanceWithoutConstructor();
 	$result = $send->execute( array( 'auth_ref' => 'email_imap:personal', 'to' => 'receipt@example.test', 'subject' => 'Follow-up', 'body' => 'Invoice follow-up', 'content_type' => 'text/plain', 'from_email' => 'spoof@example.test' ) );

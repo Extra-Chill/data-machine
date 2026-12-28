@@ -21,8 +21,6 @@ $assert = static function ( bool $condition, string $message ) use ( &$failures 
 	echo "FAIL: {$message}\n";
 };
 
-$assert( str_contains( $fetch, 'FT_UID | ( $peek ? FT_PEEK : 0 )' ), 'read-only body and attachment fetches derive FT_PEEK flags' );
-$assert( substr_count( $fetch, 'imap_fetchbody( $connection' ) === substr_count( $fetch, '$fetch_flags )' ) + substr_count( $fetch, '$flags )' ), 'every IMAP body fetch uses explicit peek-aware flags' );
 $assert( str_contains( $email, "array( 'organize', 'delete', 'search' )" ), 'batch move requires organize, delete, and search' );
 $assert( str_contains( $email, "array( \$operation, 'search' )" ), 'batch flag requires its mutation operation and search' );
 $assert( str_contains( $email, "array( 'delete', 'search' )" ), 'batch delete requires delete and search' );

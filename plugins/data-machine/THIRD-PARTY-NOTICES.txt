@@ -9,6 +9,7 @@ Data Machine bundles production PHP dependencies and compiled browser assets so 
 | Automattic Blocks Engine PHP Transformer | GPL-3.0 | https://github.com/Automattic/blocks-engine-php-transformer |
 | WordPress Agents API | GPL-2.0-or-later | https://github.com/Automattic/agents-api |
 | WooCommerce Action Scheduler | GPL-3.0-or-later | https://actionscheduler.org/ |
+| Horde IMAP Client and its Horde libraries (`bytestream/horde-*`) | LGPL-2.1 and BSD-2-Clause | https://github.com/bytestream/Imap_Client |
 | league/commonmark | BSD-3-Clause | https://github.com/thephpleague/commonmark |
 | league/config | BSD-3-Clause | https://github.com/thephpleague/config |
 | league/html-to-markdown | MIT | https://github.com/thephpleague/html-to-markdown |

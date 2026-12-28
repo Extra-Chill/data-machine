@@ -56,7 +56,6 @@ namespace {
 		'core named dependency checks exist',
 		DependencyChecker::CHECK_ACTION_SCHEDULER === 'action_scheduler'
 			&& DependencyChecker::CHECK_FILESYSTEM_WRITES === 'filesystem_writes'
-			&& DependencyChecker::CHECK_IMAP === 'imap'
 			&& DependencyChecker::CHECK_ZIP_ARCHIVE === 'zip_archive'
 	);
 
@@ -156,7 +155,6 @@ namespace {
 		array(
 			DependencyChecker::CHECK_ACTION_SCHEDULER,
 			DependencyChecker::CHECK_FILESYSTEM_WRITES,
-			DependencyChecker::CHECK_IMAP,
 			DependencyChecker::CHECK_ZIP_ARCHIVE,
 		) === array_keys( $capability_report )
 			&& array_reduce(

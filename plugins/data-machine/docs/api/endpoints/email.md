@@ -108,7 +108,7 @@ For each inbox, create a private JSON file outside Git:
 }
 ```
 
-Use your provider's server settings. SMTP is optional for read-only inboxes and required for authenticated forwarding. Both passwords are encrypted at rest. Native PHP IMAP, OpenSSL, and WordPress's PHPMailer are runtime prerequisites. Connections are explicitly TLS/SSL; no certificate validation is disabled.
+Use your provider's server settings. SMTP is optional for read-only inboxes and required for authenticated forwarding. Both passwords are encrypted at rest. OpenSSL and WordPress's PHPMailer are runtime prerequisites; the PHP IMAP extension is not needed. Connections are explicitly TLS/SSL; no certificate validation is disabled.
 
 ```sh
 wp --user=USER_ID datamachine email mailbox-connect work --input-file=/private/work.json

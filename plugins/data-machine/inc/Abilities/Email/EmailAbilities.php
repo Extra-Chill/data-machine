@@ -14,7 +14,7 @@
 namespace DataMachine\Abilities\Email;
 
 use DataMachine\Abilities\AbilityRegistration;
-use DataMachine\Core\Email\MailboxEndpointPolicy;
+use DataMachine\Core\Email\ImapMailbox;
 use DataMachine\Core\Email\MailboxTransport;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 
@@ -23,6 +23,8 @@ defined( 'ABSPATH' ) || exit;
 class EmailAbilities {
 
 	use EmailAbilitiesPermissions;
+
+	private const FLAGS = array( '\\Seen', '\\Flagged', '\\Answered', '\\Deleted', '\\Draft' );
 
 	private static bool $registered = false;
 	private ?array $activeMailbox   = null;
@@ -479,148 +481,71 @@ class EmailAbilities {
 	 * Delete an email from the IMAP server.
 	 */
 	public function executeDelete( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, 'delete' );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
 		$uid = (int) $input['uid'];
-		imap_delete( $connection, (string) $uid, FT_UID );
-		imap_expunge( $connection );
-		imap_close( $connection );
-
-		return array(
-			'success' => true,
-			'message' => sprintf( 'Message UID %d deleted', $uid ),
-		);
+		return $this->inMailbox( $input, 'delete', static function ( ImapMailbox $mailbox ) use ( $uid ): array {
+			$mailbox->delete( array( $uid ) );
+			return array(
+				'success' => true,
+				'message' => sprintf( 'Message UID %d deleted', $uid ),
+			);
+		} );
 	}
 
 	/**
 	 * Move an email to a different folder.
 	 */
 	public function executeMove( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'organize', 'delete' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
 		$uid         = (int) $input['uid'];
 		$destination = $input['destination'];
-
-		$moved = imap_mail_move( $connection, (string) $uid, $destination, CP_UID );
-		if ( ! $moved ) {
-			$error = (string) imap_last_error();
-			imap_close( $connection );
-			$message = MailboxEndpointPolicy::is_restricted( $this->activeMailbox['credentials'] ?? array() ) ? 'Move failed. Check the destination folder.' : 'Move failed: ' . $error;
-			return new \WP_Error( 'email_move_failed', $message, array( 'status' => 400 ) );
-		}
-
-		imap_expunge( $connection );
-		imap_close( $connection );
-
-		return array(
-			'success' => true,
-			'message' => sprintf( 'Message UID %d moved to %s', $uid, $destination ),
-		);
+		return $this->inMailbox( $input, array( 'organize', 'delete' ), static function ( ImapMailbox $mailbox ) use ( $uid, $destination ): array {
+			$mailbox->move( array( $uid ), $destination );
+			return array(
+				'success' => true,
+				'message' => sprintf( 'Message UID %d moved to %s', $uid, $destination ),
+			);
+		} );
 	}
 
 	/**
 	 * Set or clear a flag on an email.
 	 */
 	public function executeFlag( array $input ): array|\WP_Error {
-		$operation  = 'deleted' === strtolower( (string) ( $input['flag'] ?? '' ) ) ? 'delete' : 'organize';
-		$connection = $this->connect( $input, $operation );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
-		$uid  = (int) $input['uid'];
-		$flag = '\\' . ucfirst( strtolower( $input['flag'] ) );
-
-		$valid_flags = array( '\\Seen', '\\Flagged', '\\Answered', '\\Deleted', '\\Draft' );
-		if ( ! in_array( $flag, $valid_flags, true ) ) {
-			imap_close( $connection );
-			return new \WP_Error( 'invalid_email_flag', 'Invalid flag. Valid flags: Seen, Flagged, Answered, Deleted, Draft', array( 'status' => 400 ) );
-		}
-
+		$uid    = (int) $input['uid'];
+		$flag   = self::flagName( $input );
 		$action = $input['action'] ?? 'set';
-		if ( 'clear' === $action ) {
-			$result = imap_clearflag_full( $connection, (string) $uid, $flag, ST_UID );
-		} else {
-			$result = imap_setflag_full( $connection, (string) $uid, $flag, ST_UID );
-		}
+		return $this->inMailbox( $input, '\\Deleted' === $flag ? 'delete' : 'organize', static function ( ImapMailbox $mailbox ) use ( $uid, $flag, $action ): array|\WP_Error {
+			if ( ! in_array( $flag, self::FLAGS, true ) ) {
+				return new \WP_Error( 'invalid_email_flag', 'Invalid flag. Valid flags: Seen, Flagged, Answered, Deleted, Draft', array( 'status' => 400 ) );
+			}
+			$mailbox->flag( array( $uid ), $flag, 'clear' !== $action );
+			return array(
+				'success' => true,
+				'message' => sprintf( 'Flag %s %s on UID %d', $flag, 'clear' === $action ? 'cleared' : 'set', $uid ),
+			);
+		} );
+	}
 
-		imap_close( $connection );
-
-		if ( ! $result ) {
-			return new \WP_Error( 'email_flag_failed', 'Failed to ' . $action . ' flag ' . $flag, array( 'status' => 400 ) );
-		}
-
-		return array(
-			'success' => true,
-			'message' => sprintf( 'Flag %s %s on UID %d', $flag, 'clear' === $action ? 'cleared' : 'set', $uid ),
-		);
+	private static function flagName( array $input ): string {
+		return '\\' . ucfirst( strtolower( (string) ( $input['flag'] ?? '' ) ) );
 	}
 
 	/**
 	 * Test the IMAP connection with stored credentials.
 	 */
 	public function executeTestConnection( array $input ): array|\WP_Error {
-		if ( ! function_exists( 'imap_open' ) ) {
-			return new \WP_Error( 'email_imap_unavailable', 'PHP IMAP extension is not installed', array( 'status' => 400 ) );
-		}
-
-		$resolved = $this->resolveMailbox( $input, 'read' );
-		if ( is_wp_error( $resolved ) ) {
-			return $resolved;
-		}
-		$credentials = $resolved['credentials'];
-		$endpoint    = MailboxEndpointPolicy::check( $credentials, 'imap' );
-		if ( is_wp_error( $endpoint ) ) {
-			return $endpoint;
-		}
-
-		$mailbox = $this->buildMailboxString(
-			$credentials['imap_host'],
-			(int) ( $credentials['imap_port'] ?? 993 ),
-			$credentials['imap_encryption'] ?? 'ssl',
-			'INBOX'
-		);
-
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		$connection = @imap_open( $mailbox, $credentials['imap_user'], $credentials['imap_password'] );
-
-		if ( false === $connection ) {
-			return new \WP_Error( 'email_imap_connection_failed', MailboxEndpointPolicy::connection_error( $credentials, 'Connection failed: ', (string) imap_last_error() ), array( 'status' => 400 ) );
-		}
-
-		$check = imap_check( $connection );
-		$info  = array(
-			'mailbox'   => $resolved['ref'],
-			'messages'  => $check->Nmsgs ?? 0,
-			'recent'    => $check->Recent ?? 0,
-			'connected' => true,
-		);
-
-		// List available folders.
-		$folders     = imap_list( $connection, $this->buildMailboxString( $credentials['imap_host'], (int) ( $credentials['imap_port'] ?? 993 ), $credentials['imap_encryption'] ?? 'ssl', '' ), '*' );
-		$folder_list = array();
-		if ( is_array( $folders ) ) {
-			$prefix = $this->buildMailboxString( $credentials['imap_host'], (int) ( $credentials['imap_port'] ?? 993 ), $credentials['imap_encryption'] ?? 'ssl', '' );
-			foreach ( $folders as $folder ) {
-				$decoded_folder = imap_utf7_decode( $folder );
-				$folder_list[]  = str_replace( $prefix, '', false === $decoded_folder ? $folder : $decoded_folder );
-			}
-		}
-		$info['folders'] = $folder_list;
-
-		imap_close( $connection );
-
-		return array(
-			'success'      => true,
-			'message'      => sprintf( 'Connected to %s — %d messages in INBOX', $resolved['ref'], $info['messages'] ),
-			'mailbox_info' => $info,
-		);
+		$input['folder'] = 'INBOX';
+		return $this->inMailbox( $input, 'read', function ( ImapMailbox $mailbox ): array {
+			$ref  = $this->activeMailbox['ref'];
+			$info = array( 'mailbox' => $ref ) + $mailbox->counts() + array(
+				'connected' => true,
+				'folders'   => $mailbox->folders(),
+			);
+			return array(
+				'success'      => true,
+				'message'      => sprintf( 'Connected to %s — %d messages in INBOX', $ref, $info['messages'] ),
+				'mailbox_info' => $info,
+			);
+		} );
 	}
 
 	/**
@@ -632,22 +557,19 @@ class EmailAbilities {
 	 * 3. mailto: → send email via wp_mail()
 	 */
 	public function executeUnsubscribe( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'unsubscribe', 'read' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
+		$raw_headers = $this->inMailbox(
+			$input,
+			array( 'unsubscribe', 'read' ),
+			static fn( ImapMailbox $mailbox ): string => $mailbox->raw_headers( (int) $input['uid'] )
+		);
+		if ( is_wp_error( $raw_headers ) ) {
+			return $raw_headers;
 		}
-
-		$uid = (int) $input['uid'];
-
-		// Fetch raw headers.
-		$raw_headers = imap_fetchheader( $connection, $uid, FT_UID );
-		if ( empty( $raw_headers ) ) {
-			imap_close( $connection );
+		if ( '' === $raw_headers ) {
 			return new \WP_Error( 'email_headers_fetch_failed', 'Could not fetch message headers', array( 'status' => 400 ) );
 		}
 
 		$parsed = $this->parseUnsubscribeHeaders( $raw_headers );
-		imap_close( $connection );
 
 		if ( empty( $parsed['urls'] ) && empty( $parsed['mailto'] ) ) {
 			return new \WP_Error( 'email_unsubscribe_header_not_found', 'No List-Unsubscribe header found in this message', array( 'status' => 400 ) );
@@ -692,17 +614,30 @@ class EmailAbilities {
 	 * it only unsubscribes once using the most recent message's headers.
 	 */
 	public function executeBatchUnsubscribe( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'unsubscribe', 'read', 'search' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
+		$max        = (int) ( $input['max'] ?? 20 );
+		$to_process = $this->inMailbox( $input, array( 'unsubscribe', 'read', 'search' ), function ( ImapMailbox $mailbox ) use ( $input, $max ): array {
+			// One unsubscribe per sender, from the newest message: it has the newest link.
+			$senders = array();
+			foreach ( array_reverse( $mailbox->search( $input['search'] ) ) as $uid ) {
+				if ( count( $senders ) >= $max ) {
+					break;
+				}
+				$sender = $mailbox->summary( $uid )['from'] ?? '';
+				if ( '' === $sender || isset( $senders[ $sender ] ) ) {
+					continue;
+				}
+				$senders[ $sender ] = array(
+					'uid'    => $uid,
+					'sender' => $sender,
+					'parsed' => $this->parseUnsubscribeHeaders( $mailbox->raw_headers( $uid ) ),
+				);
+			}
+			return array_values( $senders );
+		} );
+		if ( is_wp_error( $to_process ) ) {
+			return $to_process;
 		}
-
-		$search = $input['search'];
-		$max    = (int) ( $input['max'] ?? 20 );
-
-		$uids = imap_search( $connection, $search, SE_UID );
-		if ( false === $uids || empty( $uids ) ) {
-			imap_close( $connection );
+		if ( empty( $to_process ) ) {
 			return array(
 				'success'      => true,
 				'message'      => 'No messages matching search criteria',
@@ -713,51 +648,7 @@ class EmailAbilities {
 			);
 		}
 
-		// Most recent first — we want the newest unsubscribe link per sender.
-		$uids = array_reverse( $uids );
-
-		// Deduplicate by sender — one unsubscribe per unique From address.
-		$seen_senders = array();
-		$to_process   = array();
-
-		foreach ( $uids as $uid ) {
-			if ( count( $to_process ) >= $max ) {
-				break;
-			}
-
-			$msgno = imap_msgno( $connection, $uid );
-			if ( 0 === $msgno ) {
-				continue;
-			}
-
-			$header = imap_headerinfo( $connection, $msgno );
-			if ( false === $header || empty( $header->from ) ) {
-				continue;
-			}
-
-			$from   = $header->from[0];
-			$sender = $from->mailbox . '@' . $from->host;
-
-			if ( isset( $seen_senders[ $sender ] ) ) {
-				continue;
-			}
-
-			$seen_senders[ $sender ] = true;
-
-			// Fetch unsubscribe headers.
-			$raw    = imap_fetchheader( $connection, $uid, FT_UID );
-			$parsed = $this->parseUnsubscribeHeaders( false === $raw ? '' : $raw );
-
-			$to_process[] = array(
-				'uid'    => $uid,
-				'sender' => $sender,
-				'parsed' => $parsed,
-			);
-		}
-
-		imap_close( $connection );
-
-		// Now execute unsubscribes (connection closed — these are HTTP/mailto).
+		// Now execute unsubscribes (the mailbox is closed — these are HTTP/mailto).
 		$results      = array();
 		$unsubscribed = 0;
 		$failed       = 0;
@@ -864,7 +755,7 @@ class EmailAbilities {
 
 		// Decode MIME-encoded headers.
 		if ( ! empty( $unsub_header ) ) {
-			$unsub_header = imap_utf8( $unsub_header );
+			$unsub_header = \Horde_Mime::decode( $unsub_header );
 		}
 
 		// Extract URLs and mailto from angle brackets.
@@ -990,194 +881,119 @@ class EmailAbilities {
 	 * Batch move: search → move all matches to destination.
 	 */
 	public function executeBatchMove( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'organize', 'delete', 'search' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
+		$max = (int) ( $input['max'] ?? 500 );
+		return $this->inMailbox( $input, array( 'organize', 'delete', 'search' ), static function ( ImapMailbox $mailbox ) use ( $input, $max ): array {
+			$found = $mailbox->search( $input['search'] );
+			$uids  = array_slice( $found, 0, $max );
+			$total = count( $found );
+			if ( empty( $uids ) ) {
+				return array(
+					'success'       => true,
+					'message'       => 'No messages matching search criteria',
+					'moved_count'   => 0,
+					'total_matches' => $total,
+				);
+			}
 
-		$search      = $input['search'];
-		$destination = $input['destination'];
-		$max         = (int) ( $input['max'] ?? 500 );
+			$mailbox->move( $uids, $input['destination'] );
+			$message = sprintf( 'Moved %d messages to %s', count( $uids ), $input['destination'] );
+			if ( $total > $max ) {
+				$message .= sprintf( ' (%d more remain — run again to continue)', $total - $max );
+			}
 
-		$uids = imap_search( $connection, $search, SE_UID );
-		if ( false === $uids || empty( $uids ) ) {
-			imap_close( $connection );
 			return array(
 				'success'       => true,
-				'message'       => 'No messages matching search criteria',
-				'moved_count'   => 0,
-				'total_matches' => 0,
+				'message'       => $message,
+				'moved_count'   => count( $uids ),
+				'total_matches' => $total,
 			);
-		}
-
-		$total   = count( $uids );
-		$to_move = array_slice( $uids, 0, $max );
-		$moved   = 0;
-
-		// Use comma-separated UID range for batch operation (much faster than per-message).
-		$uid_set = implode( ',', $to_move );
-		$result  = imap_mail_move( $connection, $uid_set, $destination, CP_UID );
-
-		if ( $result ) {
-			$moved = count( $to_move );
-			imap_expunge( $connection );
-		}
-
-		imap_close( $connection );
-
-		$message = sprintf( 'Moved %d messages to %s', $moved, $destination );
-		if ( $total > $max ) {
-			$message .= sprintf( ' (%d more remain — run again to continue)', $total - $max );
-		}
-
-		return array(
-			'success'       => true,
-			'message'       => $message,
-			'moved_count'   => $moved,
-			'total_matches' => $total,
-		);
+		} );
 	}
 
 	/**
 	 * Batch flag: search → set/clear flag on all matches.
 	 */
 	public function executeBatchFlag( array $input ): array|\WP_Error {
-		$operation  = 'deleted' === strtolower( (string) ( $input['flag'] ?? '' ) ) ? 'delete' : 'organize';
-		$connection = $this->connect( $input, array( $operation, 'search' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
+		$flag      = self::flagName( $input );
+		$action    = $input['action'] ?? 'set';
+		$operation = '\\Deleted' === $flag ? 'delete' : 'organize';
+		$max       = (int) ( $input['max'] ?? 500 );
+		return $this->inMailbox( $input, array( $operation, 'search' ), static function ( ImapMailbox $mailbox ) use ( $input, $max, $flag, $action ): array|\WP_Error {
+			if ( ! in_array( $flag, self::FLAGS, true ) ) {
+				return new \WP_Error( 'invalid_email_flag', 'Invalid flag. Valid: Seen, Flagged, Answered, Deleted, Draft', array( 'status' => 400 ) );
+			}
+			$found = $mailbox->search( $input['search'] );
+			$uids  = array_slice( $found, 0, $max );
+			$total = count( $found );
+			if ( empty( $uids ) ) {
+				return array(
+					'success'       => true,
+					'message'       => 'No messages matching search criteria',
+					'flagged_count' => 0,
+					'total_matches' => $total,
+				);
+			}
 
-		$search = $input['search'];
-		$flag   = '\\' . ucfirst( strtolower( $input['flag'] ) );
-		$action = $input['action'] ?? 'set';
-		$max    = (int) ( $input['max'] ?? 500 );
+			$mailbox->flag( $uids, $flag, 'clear' !== $action );
+			$message = sprintf( '%s %s on %d messages', 'clear' === $action ? 'Cleared' : 'Set', $flag, count( $uids ) );
+			if ( $total > $max ) {
+				$message .= sprintf( ' (%d more remain)', $total - $max );
+			}
 
-		$valid_flags = array( '\\Seen', '\\Flagged', '\\Answered', '\\Deleted', '\\Draft' );
-		if ( ! in_array( $flag, $valid_flags, true ) ) {
-			imap_close( $connection );
-			return new \WP_Error( 'invalid_email_flag', 'Invalid flag. Valid: Seen, Flagged, Answered, Deleted, Draft', array( 'status' => 400 ) );
-		}
-
-		$uids = imap_search( $connection, $search, SE_UID );
-		if ( false === $uids || empty( $uids ) ) {
-			imap_close( $connection );
 			return array(
 				'success'       => true,
-				'message'       => 'No messages matching search criteria',
-				'flagged_count' => 0,
-				'total_matches' => 0,
+				'message'       => $message,
+				'flagged_count' => count( $uids ),
+				'total_matches' => $total,
 			);
-		}
-
-		$total   = count( $uids );
-		$to_flag = array_slice( $uids, 0, $max );
-		$uid_set = implode( ',', $to_flag );
-
-		if ( 'clear' === $action ) {
-			imap_clearflag_full( $connection, $uid_set, $flag, ST_UID );
-		} else {
-			imap_setflag_full( $connection, $uid_set, $flag, ST_UID );
-		}
-
-		imap_close( $connection );
-
-		$verb    = 'clear' === $action ? 'cleared' : 'set';
-		$message = sprintf( '%s %s on %d messages', ucfirst( $verb ), $flag, count( $to_flag ) );
-		if ( $total > $max ) {
-			$message .= sprintf( ' (%d more remain)', $total - $max );
-		}
-
-		return array(
-			'success'       => true,
-			'message'       => $message,
-			'flagged_count' => count( $to_flag ),
-			'total_matches' => $total,
-		);
+		} );
 	}
 
 	/**
 	 * Batch delete: search → delete all matches.
 	 */
 	public function executeBatchDelete( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'delete', 'search' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
+		$max = (int) ( $input['max'] ?? 100 );
+		return $this->inMailbox( $input, array( 'delete', 'search' ), static function ( ImapMailbox $mailbox ) use ( $input, $max ): array {
+			$found = $mailbox->search( $input['search'] );
+			$uids  = array_slice( $found, 0, $max );
+			$total = count( $found );
+			if ( empty( $uids ) ) {
+				return array(
+					'success'       => true,
+					'message'       => 'No messages matching search criteria',
+					'deleted_count' => 0,
+					'total_matches' => $total,
+				);
+			}
 
-		$search = $input['search'];
-		$max    = (int) ( $input['max'] ?? 100 );
+			$mailbox->delete( $uids );
+			$message = sprintf( 'Deleted %d messages', count( $uids ) );
+			if ( $total > $max ) {
+				$message .= sprintf( ' (%d more remain — run again to continue)', $total - $max );
+			}
 
-		$uids = imap_search( $connection, $search, SE_UID );
-		if ( false === $uids || empty( $uids ) ) {
-			imap_close( $connection );
 			return array(
 				'success'       => true,
-				'message'       => 'No messages matching search criteria',
-				'deleted_count' => 0,
-				'total_matches' => 0,
+				'message'       => $message,
+				'deleted_count' => count( $uids ),
+				'total_matches' => $total,
 			);
-		}
-
-		$total     = count( $uids );
-		$to_delete = array_slice( $uids, 0, $max );
-		$uid_set   = implode( ',', $to_delete );
-
-		imap_delete( $connection, $uid_set, FT_UID );
-		imap_expunge( $connection );
-		imap_close( $connection );
-
-		$message = sprintf( 'Deleted %d messages', count( $to_delete ) );
-		if ( $total > $max ) {
-			$message .= sprintf( ' (%d more remain — run again to continue)', $total - $max );
-		}
-
-		return array(
-			'success'       => true,
-			'message'       => $message,
-			'deleted_count' => count( $to_delete ),
-			'total_matches' => $total,
-		);
+		} );
 	}
 
 	/**
-	 * Open an IMAP connection using stored credentials.
+	 * Run work on the folder named in the input, as far as the caller is allowed to.
 	 *
-	 * @param array  $input Input containing auth_ref and folder.
+	 * @param array        $input     Input containing auth_ref and folder.
 	 * @param string|array $operation Required mailbox operation(s).
+	 * @param callable     $work      Receives the open mailbox.
 	 * @param array|null   $principal Trusted source principal for publication replies.
-	 * @return \IMAP\Connection|\WP_Error IMAP connection or error.
+	 * @return mixed|\WP_Error
 	 */
-	private function connect( array $input, string|array $operation, ?array $principal = null ) {
-		if ( ! function_exists( 'imap_open' ) ) {
-			return new \WP_Error( 'email_imap_unavailable', 'PHP IMAP extension is not installed', array( 'status' => 400 ) );
-		}
-
+	private function inMailbox( array $input, string|array $operation, callable $work, ?array $principal = null ): mixed {
 		$mailbox = $this->resolveMailbox( $input, $operation, $principal );
-		if ( is_wp_error( $mailbox ) ) {
-			return $mailbox;
-		}
-		$credentials = $mailbox['credentials'];
-		$endpoint    = MailboxEndpointPolicy::check( $credentials, 'imap' );
-		if ( is_wp_error( $endpoint ) ) {
-			return $endpoint;
-		}
-
-		$mailbox = $this->buildMailboxString(
-			$credentials['imap_host'],
-			(int) ( $credentials['imap_port'] ?? 993 ),
-			$credentials['imap_encryption'] ?? 'ssl',
-			$input['folder'] ?? 'INBOX'
-		);
-
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		$connection = @imap_open( $mailbox, $credentials['imap_user'], $credentials['imap_password'] );
-
-		if ( false === $connection ) {
-			return new \WP_Error( 'email_imap_connection_failed', MailboxEndpointPolicy::connection_error( $credentials, 'IMAP connection failed: ', (string) imap_last_error() ), array( 'status' => 400 ) );
-		}
-
-		return $connection;
+		return is_wp_error( $mailbox ) ? $mailbox : ImapMailbox::with( $mailbox['credentials'], $input['folder'] ?? 'INBOX', $work );
 	}
 
 	/**
@@ -1243,19 +1059,6 @@ class EmailAbilities {
 	}
 
 	/**
-	 * Build IMAP mailbox connection string.
-	 */
-	private function buildMailboxString( string $host, int $port, string $encryption, string $folder ): string {
-		$flags = match ( $encryption ) {
-			'ssl'   => '/imap/ssl/validate-cert',
-			'tls'   => '/imap/tls/validate-cert',
-			default => '/imap/notls',
-		};
-
-		return sprintf( '{%s:%d%s}%s', $host, $port, $flags, $folder );
-	}
-
-	/**
 	 * Save a sent message to the IMAP Sent folder.
 	 *
 	 * After wp_mail() sends via SMTP, the message only exists on the recipient's
@@ -1270,38 +1073,7 @@ class EmailAbilities {
 	 * @param array|null $principal Trusted source principal for publication replies.
 	 */
 	private function saveToSentFolder( array $to, string $subject, string $body, array $headers, array $input, ?array $principal = null ): void {
-		// Determine the Sent folder name. Gmail uses "[Gmail]/Sent Mail".
-		$sent_folder = '[Gmail]/Sent Mail';
-
-		$input['folder'] = $sent_folder;
-		$connection      = $this->connect( $input, 'reply', $principal );
-		if ( is_wp_error( $connection ) ) {
-			// Non-Gmail server or folder not found — try common alternatives.
-			foreach ( array( 'Sent', 'Sent Items', 'INBOX.Sent' ) as $fallback ) {
-				$input['folder'] = $fallback;
-				$connection      = $this->connect( $input, 'reply', $principal );
-				if ( ! is_wp_error( $connection ) ) {
-					$sent_folder = $fallback;
-					break;
-				}
-			}
-
-			// If still no connection, silently skip — sending succeeded, saving is best-effort.
-			if ( is_wp_error( $connection ) ) {
-				return;
-			}
-		}
-
-		$credentials = $this->activeMailbox['credentials'] ?? null;
-		if ( is_array( $credentials ) ) {
-			$from = $credentials['imap_user'];
-		} else {
-			// Derive a sane fallback From address from the WordPress site itself
-			// rather than hardcoding any specific domain.
-			$host = wp_parse_url( home_url(), PHP_URL_HOST );
-			$from = $host ? 'wordpress@' . $host : get_bloginfo( 'admin_email' );
-		}
-
+		$from   = $this->activeMailbox['credentials']['imap_user'];
 		$to_str = implode( ', ', $to );
 		$date   = gmdate( 'r' );
 
@@ -1322,14 +1094,13 @@ class EmailAbilities {
 		$message .= "\r\n";
 		$message .= $body;
 
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		@imap_append( $connection, $this->buildMailboxString(
-			$credentials['imap_host'],
-			(int) ( $credentials['imap_port'] ?? 993 ),
-			$credentials['imap_encryption'] ?? 'ssl',
-			$sent_folder
-		), $message, '\\Seen' );
-
-		imap_close( $connection );
+		// Sending succeeded; keeping a copy is best effort. Gmail names the folder differently.
+		$input['folder'] = 'INBOX';
+		$this->inMailbox(
+			$input,
+			'reply',
+			static fn( ImapMailbox $mailbox ): bool => $mailbox->append( array( '[Gmail]/Sent Mail', 'Sent', 'Sent Items', 'INBOX.Sent' ), $message ),
+			$principal
+		);
 	}
 }

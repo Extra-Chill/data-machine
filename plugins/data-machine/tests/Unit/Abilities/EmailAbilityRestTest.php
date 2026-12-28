@@ -56,16 +56,12 @@ class EmailAbilityRestTest extends WP_UnitTestCase {
 	public function test_rest_visible_email_test_connection_resolves_to_ability(): void {
 		$this->act_as_admin();
 
-		// No mailbox is configured in the test environment, so the ability
-		// fails fast with an email_* WP_Error (HTTP 400). The assertions
-		// prove the REST route resolves to the ability and the admin passes
-		// its permission gate — anything 401/403/404 here would mean the
-		// route or the permission wiring is broken, not the mailbox.
+		// No mailbox is configured in the test environment. Reaching that error
+		// proves the REST route resolves to the ability and the admin passes
+		// its permission gate.
 		$response = $this->run_ability( 'email-test-connection', array() );
 
-		$this->assertSame( 400, $response->get_status() );
-		$data = $response->get_data();
-		$this->assertStringStartsWith( 'email_', (string) ( $data['code'] ?? '' ) );
+		$this->assertSame( 'auth_ref_unresolved', $response->get_data()['code'] ?? '' );
 	}
 
 	public function test_rest_visible_email_ability_denies_user_without_capability(): void {
