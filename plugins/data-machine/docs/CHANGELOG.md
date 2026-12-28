@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.278.1] - 2026-12-28
+
+### Fixed
+- enforce the Action Scheduler row ceiling on SQLite
+
 ## [0.278.0] - 2026-12-28
 
 ### Added
