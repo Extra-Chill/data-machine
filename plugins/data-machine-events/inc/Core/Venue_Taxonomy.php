@@ -356,7 +356,7 @@ class Venue_Taxonomy {
 		if ( 'venue' === $source->taxonomy ) {
 			$blockers[] = array(
 				'code'    => 'venue_merge_required',
-				'message' => __( 'Use wp data-machine-events merge-venue-as-room to merge venues.', 'data-machine-events' ),
+				'message' => __( 'Use wp data-machine-events check merge-duplicate-venues for duplicate venues, or merge-venue-as-room for rooms.', 'data-machine-events' ),
 			);
 		}
 		return $blockers;

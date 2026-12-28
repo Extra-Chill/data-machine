@@ -692,7 +692,7 @@ wp datamachine taxonomy remove-alias TERM_ID 'ALIAS_NAME' --taxonomy=category
 
 Aliases take precedence over literal names and slugs, but not IDs. `resolve` reports when a recorded alias was used; `--create` does not create another term on an alias match. Aliases affect resolution, not existing assignments or URLs.
 
-To merge duplicates, first preview with `wp datamachine taxonomy merge SOURCE_ID... --into=TARGET_ID --taxonomy=TAXONOMY [--format=json]`. Review the affected objects, conflicts and blockers, then repeat with `--apply` to move relationships and delete eligible sources. The command exits nonzero if any source was blocked or failed; check the per-source results before retrying. Old URLs are not redirected by core. For venues, use `wp data-machine-events merge-venue-as-room` instead. See the [merge ability](abilities-api.md#merge-duplicate-terms) for details.
+To merge duplicates, first preview with `wp datamachine taxonomy merge SOURCE_ID... --into=TARGET_ID --taxonomy=TAXONOMY [--format=json]`. Review the affected objects, conflicts and blockers, then repeat with `--apply` to move relationships and delete eligible sources. The command exits nonzero if any source was blocked or failed; check the per-source results before retrying. Old URLs are not redirected by core. For venues, use `wp data-machine-events check merge-duplicate-venues` (or `merge-venue-as-room` for rooms) instead. See the [merge ability](abilities-api.md#merge-duplicate-terms) for details.
 
 ### datamachine step-types
 

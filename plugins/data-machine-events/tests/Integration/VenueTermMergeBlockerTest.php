@@ -23,7 +23,7 @@ class VenueTermMergeBlockerTest extends WP_UnitTestCase {
 			$this->assertSame( 'blocked', $result['sources'][0]['status'] );
 			$messages = array_column( $result['sources'][0]['blockers'], 'message', 'code' );
 			$this->assertArrayHasKey( 'venue_merge_required', $messages );
-			$this->assertStringContainsString( 'wp data-machine-events merge-venue-as-room', $messages['venue_merge_required'] );
+			$this->assertStringContainsString( 'wp data-machine-events check merge-duplicate-venues', $messages['venue_merge_required'] );
 		}
 		$this->assertInstanceOf( \WP_Term::class, get_term( $source['term_id'] ) );
 	}
