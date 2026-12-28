@@ -1,11 +1,11 @@
 <?php
 /**
- * A flow that messages an agent takes the outcome of the agent's chat run.
+ * A message step reaches an agent and takes the outcome of its chat run, or goes out through a connector.
  *
- * @package DataMachine\Tests\Unit\Core\Steps\AgentMessage
+ * @package DataMachine\Tests\Unit\Core\Steps\Message
  */
 
-namespace DataMachine\Tests\Unit\Core\Steps\AgentMessage;
+namespace DataMachine\Tests\Unit\Core\Steps\Message;
 
 use AgentsAPI\AI\WP_Agent_Chat_Run_Control;
 use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Member_Store;
@@ -13,10 +13,13 @@ use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Pause_Store;
 use DataMachine\Core\Database\Jobs\Jobs;
 use WP_UnitTestCase;
 
-class AgentMessageStepTest extends WP_UnitTestCase {
+class MessageStepTest extends WP_UnitTestCase {
 
 	/** @var list<array<string,mixed>> Turns the runtime was given. */
 	private array $turns = array();
+
+	/** @var list<array<string,mixed>> Messages that went out through a connector. */
+	private array $dispatched = array();
 
 	private int $user_id;
 
@@ -53,7 +56,7 @@ class AgentMessageStepTest extends WP_UnitTestCase {
 		wp_get_ability( 'datamachine/create-agent' )->execute( array( 'agent_slug' => 'ledger', 'agent_name' => 'Ledger' ) );
 		$session = $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
 		$step    = static fn( string $message ): array => array(
-			'step_type'          => 'agent_message',
+			'step_type'          => 'message',
 			'flow_step_settings' => array( 'agent' => 'ledger', 'message' => $message, 'session_id' => $session ),
 		);
 		$flow    = $this->run_ability( 'datamachine/create-pipeline', array(
@@ -83,22 +86,33 @@ class AgentMessageStepTest extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_message_carries_what_an_earlier_step_found(): void {
+	/** @dataProvider messages */
+	public function test_message_carries_what_an_earlier_step_found( array $settings, array $chat, array $sent ): void {
 		add_filter(
 			'wp_agent_chat_handler',
 			fn() => function ( array $turn ): array {
 				$this->turns[] = $turn;
-				return array( 'session_id' => $turn['session_id'], 'reply' => 'Read it.', 'completed' => true );
+				$session = $turn['session_id'] ?? $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
+				return array( 'session_id' => $session, 'reply' => 'Read it.', 'completed' => true );
 			},
 			PHP_INT_MAX
 		);
+		add_filter(
+			'wp_agent_dispatch_message_handler',
+			fn() => function ( array $input ): array {
+				$this->dispatched[] = array_intersect_key( $input, array_flip( array( 'connector', 'recipient', 'message', 'attachments' ) ) );
+				return array( 'sent' => true, 'connector' => $input['connector'], 'recipient' => $input['recipient'] );
+			},
+			PHP_INT_MAX
+		);
+		$item = static fn( string $title, int $id, string $text ): string => "<item><title>{$title}</title><link>https://example.com/{$id}/</link><guid>{$id}</guid><description>{$text}</description></item>";
 		add_filter(
 			'pre_http_request',
 			static fn( $response, $args, $url ) => 'https://example.com/feed/' === $url ? array(
 				'headers'  => array(),
 				'response' => array( 'code' => 200, 'message' => 'OK' ),
 				'cookies'  => array(),
-				'body'     => '<rss version="2.0"><channel><item><title>Late fees</title><link>https://example.com/late-fees/</link><guid>1</guid><description>They go up in May.</description></item></channel></rss>',
+				'body'     => '<rss version="2.0"><channel>' . $item( 'Late fees', 1, 'They go up in May.' ) . '</channel></rss>',
 			) : $response,
 			10,
 			3
@@ -108,16 +122,31 @@ class AgentMessageStepTest extends WP_UnitTestCase {
 			'pipeline_name' => 'News',
 			'workflow'      => array( 'steps' => array(
 				array( 'step_type' => 'fetch', 'handler_slugs' => array( 'rss' ), 'handler_configs' => array( 'rss' => array( 'feed_url' => 'https://example.com/feed/' ) ) ),
-				array( 'step_type' => 'agent_message', 'flow_step_settings' => array( 'agent' => 'ledger', 'message' => 'What matters here?' ) ),
+				array( 'step_type' => 'message', 'flow_step_settings' => $settings ),
 			) ),
 			'flow_config'   => array( 'flow_name' => 'News', 'scheduling_config' => array( 'interval' => 'manual' ) ),
 		) );
 		$job  = $this->run_ability( 'datamachine/run-flow', array( 'flow_id' => $flow['flow_id'] ) )['job_id'];
 		wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
 
-		$this->assertSame(
-			array( "What matters here?\n\nLate fees\nhttps://example.com/late-fees/\nThey go up in May." ),
-			array_column( $this->turns, 'message' )
+		$ended_job = ( new Jobs() )->get_job( $job );
+		$this->assertSame( 'completed', $ended_job['status'], (string) wp_json_encode( $ended_job ) );
+		$this->assertSame( $chat, array_column( $this->turns, 'message' ) );
+		$this->assertSame( $sent, $this->dispatched );
+	}
+
+	public static function messages(): array {
+		$found = "Late fees\nhttps://example.com/1/\nThey go up in May.";
+		$out   = array( 'connector' => 'example', 'recipient' => 'room-42' );
+		return array(
+			'to an agent'            => array( array( 'agent' => 'ledger', 'message' => 'What matters here?' ), array( "What matters here?\n\n" . $found ), array() ),
+			'to an agent, placed'    => array( array( 'agent' => 'ledger', 'message' => 'Explain {{title}}.' ), array( 'Explain Late fees.' ), array() ),
+			'to a connector'         => array( $out + array( 'message' => 'News:' ), array(), array( $out + array( 'message' => "News:\n\n" . $found ) ) ),
+			'to a connector, placed' => array(
+				$out + array( 'message' => '<@42> {{title}}: {{metadata.source_url}}{{metadata.missing}}', 'options' => '{"attachments":[{"url":"https://example.com/a.png"}]}' ),
+				array(),
+				array( $out + array( 'message' => '<@42> Late fees: https://example.com/1/', 'attachments' => array( array( 'url' => 'https://example.com/a.png' ) ) ) ),
+			),
 		);
 	}
 
