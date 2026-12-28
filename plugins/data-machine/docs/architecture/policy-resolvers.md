@@ -58,6 +58,20 @@ Resolution concepts:
 
 Adjacent handler tools are different from optional/static tools. They come from the previous and next pipeline steps and represent the workflow's required flow plumbing. They are gathered by `AdjacentHandlerToolSource` before generic policy filtering and are protected by Data Machine's mandatory-tool policy where appropriate. A required adjacent publish/upsert handler with no callable AI tool fails before the model call; request inspection reports the same missing-handler state.
 
+### Abilities In An Agent's Policy
+
+`tool_policy.tools` may name an ability where it names tools:
+
+```php
+'tool_policy' => array( 'mode' => 'allow', 'tools' => array( 'web_fetch', 'my-plugin/get-order' ) ),
+```
+
+- When tools are registered for that ability alone, the name means those tools, with their own modes, parameters and approval rules.
+- Otherwise an allowed ability becomes a tool of that agent only, in every mode, named as WordPress names it: `wpab__my-plugin__get-order`. The ability's own permission check still applies to each call.
+- A denied ability removes every tool registered to run it, even one that also runs others.
+
+An agent without a policy doesn't get more tools from this.
+
 ### Opt-In Tools
 
 Some tools are too powerful for default exposure but are still valid in their real modes. They declare those real modes plus `requires_opt_in`.

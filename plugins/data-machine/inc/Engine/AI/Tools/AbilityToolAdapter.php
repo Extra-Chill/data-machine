@@ -151,7 +151,11 @@ final class AbilityToolAdapter {
 			return self::missingAbilityResult( $tool_name, $ability_slug );
 		}
 
-		$input  = self::buildAbilityInput( $parameters, $tool_definition );
+		$input = self::buildAbilityInput( $parameters, $tool_definition );
+		if ( array() === $input && empty( $ability->get_input_schema() ) ) {
+			// WordPress refuses even an empty input for an ability that declares none.
+			$input = null;
+		}
 		$result = $ability->execute( $input );
 		if ( is_wp_error( $result ) ) {
 			return WP_Agent_Tool_Result::error(
