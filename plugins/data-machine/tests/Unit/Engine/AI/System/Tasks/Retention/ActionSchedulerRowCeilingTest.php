@@ -21,6 +21,9 @@ class ActionSchedulerRowCeilingTest extends WP_UnitTestCase {
 		$now   = time();
 		$kept  = RetentionCleanup::actionSchedulerHookMaxRows()[ $hook ] + 1;
 
+		// Other tests can leave some queued.
+		$wpdb->delete( $table, array( 'hook' => $hook ) );
+
 		// All too recent to be deleted by age. The three oldest are beyond the ceiling.
 		$statuses = array( 'complete', 'failed', 'canceled' );
 		foreach ( array_chunk( range( 0, $kept + 2 ), 1000 ) as $ages ) {
