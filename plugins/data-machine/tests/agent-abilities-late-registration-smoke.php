@@ -126,6 +126,7 @@ namespace DataMachine\Engine\Bundle {
 
 namespace DataMachine\Abilities {
 	require_once dirname( __DIR__ ) . '/inc/Abilities/AbilityRegistration.php';
+	require_once dirname( __DIR__ ) . '/inc/Abilities/AgentSkillAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/AgentAbilities.php';
 }
 

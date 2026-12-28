@@ -115,6 +115,8 @@ Consumer plugins coordinate corpus and Markdown/frontmatter profile semantics ou
   references, and child edge list. Data Machine validates unique slugs, containment,
   resolved edges, no self-edge/cycle, and deterministic ordering before install.
 
+An agent's saved skills use the same `skills/` files and SHA-256 entries as bundled skills. They travel with the agent on export and import without a schema change. New skills use `skills/<name>/SKILL.md`; a skill may include companion files in its folder. Flat Markdown skill files in existing bundles remain readable. Shared skill bodies are not bundled: `skill_policy` carries only the explicit list of selected names, including names not registered on the destination site. See [Agent Skills](./multi-agent-architecture.md#agent-skills).
+
 The graph is persisted in the existing `agent_config.subagents` field, avoiding a
 schema migration. Runtime adapters read it through the access-controlled
 `datamachine/project-agent-graph` ability or `wp datamachine agents graph <slug>`.

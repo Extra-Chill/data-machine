@@ -14,6 +14,7 @@ namespace DataMachine\Abilities;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\Agents\AgentIdentityResolver;
+use DataMachine\Core\Agents\AgentSkills;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\FilesRepository\DirectoryManager;
@@ -112,6 +113,8 @@ class AgentAbilities {
 		}
 
 		$register_callback = function () {
+			AgentSkillAbilities::register( self::registerAbility( ... ) );
+
 			self::registerAbility(
 				'datamachine/export-agent',
 				array(
@@ -731,7 +734,7 @@ class AgentAbilities {
 				'datamachine/update-agent',
 				array(
 					'label'               => 'Update Agent',
-					'description'         => 'Update an agent\'s mutable fields (name, config)',
+					'description'         => 'Update an agent’s name, configuration or shared skill selection. Returns the updated agent.',
 					'category'            => 'datamachine-agent',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -755,6 +758,21 @@ class AgentAbilities {
 							'agent_config' => array(
 								'type'        => 'object',
 								'description' => 'New agent configuration (replaces existing config).',
+							),
+							'skill_policy' => array(
+								'type'                 => 'object',
+								'description'          => 'Shared skill selection: mode explicit and a list of allowed skill slugs. An empty object or allowed list clears it.',
+								'additionalProperties' => false,
+								'properties'           => array(
+									'mode'    => array(
+										'type' => 'string',
+										'enum' => array( 'explicit' ),
+									),
+									'allowed' => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+								),
 							),
 							'human_facing' => array(
 								'type'        => 'boolean',
@@ -2868,10 +2886,33 @@ class AgentAbilities {
 			$update['agent_config'] = array_merge( is_array( $config ) ? $config : array(), array( 'human_facing' => (bool) $input['human_facing'] ) );
 		}
 
+		if ( isset( $update['agent_config'] ) || array_key_exists( 'skill_policy', $input ) ) {
+			$config   = $update['agent_config'] ?? $agent['agent_config'];
+			$stored   = (array) ( $agent['agent_config']['datamachine_subagent'] ?? array() );
+			$metadata = (array) ( $config['datamachine_subagent'] ?? array() );
+			if ( array_key_exists( 'skill_policy', $input ) || ( array_key_exists( 'agent_config', $input ) && array_key_exists( 'skill_policy', $metadata ) ) ) {
+				if ( ! self::canAdministerTargetAgent( $input ) ) {
+					return new \WP_Error( 'agent_skill_policy_denied', 'Agent administration is required to change the shared skill selection.', array( 'status' => 403 ) );
+				}
+				$policy = AgentSkills::normalize_policy( array_key_exists( 'skill_policy', $input ) ? $input['skill_policy'] : $metadata['skill_policy'] );
+				if ( is_wp_error( $policy ) ) {
+					return $policy;
+				}
+				$stored['skill_policy'] = $policy;
+			}
+			// Only the skill service and bundle installer own the file index.
+			unset( $metadata['skills'], $metadata['skill_policy'], $config['skill_policy'] );
+			$metadata = array_intersect_key( $stored, array_flip( array( 'skills', 'skill_policy' ) ) ) + $metadata;
+			if ( $metadata || isset( $config['datamachine_subagent'] ) ) {
+				$config['datamachine_subagent'] = $metadata;
+			}
+			$update['agent_config'] = $config;
+		}
+
 		if ( empty( $update ) ) {
 			return new \WP_Error(
 				'invalid_agent_update',
-				'No fields to update. Provide agent_name, agent_config or human_facing.',
+				'No fields to update. Provide agent_name, agent_config, human_facing or skill_policy.',
 				array(
 					'status'   => 400,
 					'agent_id' => $agent_id,

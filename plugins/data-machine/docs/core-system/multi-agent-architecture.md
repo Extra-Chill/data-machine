@@ -132,6 +132,16 @@ When resolving an agent directory:
 
 This ensures backward compatibility with single-agent installations (`user_id=0`) while supporting full multi-agent scoping.
 
+## Agent Skills
+
+An agent's own skills are stored in its private identity directory as `skills/<name>/SKILL.md`, with optional companion files. `SKILL.md` holds `name` and `description` front matter followed by Markdown instructions. Saved and bundled skills are the same files. Flat bundled Markdown files use their front-matter name or the file name without `.md`.
+
+Hosts can register shared skills with the `datamachine_shared_skills` filter. The map is keyed by skill slug; each entry has a `description` and a zero-argument `read` callable returning Markdown instructions. Data Machine registers none. Each agent selects names through `skill_policy: { "mode": "explicit", "allowed": [...] }`; an absent or empty selection enables no shared skills. Own skills take precedence over shared skills of the same name. Selected but unregistered names remain in the policy and appear as unavailable.
+
+Chat declares one read-only tool, `datamachine/get-agent-skill`, with the names and descriptions of available skills. The tool reads only from the agent running the turn and is subject to its tool policy. Agents with no available skills receive no skill tool and no prompt changes.
+
+Use the [agent abilities](../api/endpoints/agents.md#ability-reference) or `wp datamachine agents skills list|get|save|delete|select`. The `save` command takes an agent, skill name, local instructions file, and `--description`; `select` replaces the shared skill selection with the names provided.
+
 ## Database Scoping
 
 Resources in Data Machine carry `agent_id` (or `user_id`) to scope them to a specific agent:
