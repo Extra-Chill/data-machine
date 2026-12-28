@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.280.1] - 2026-12-28
+
+### Fixed
+- rebuild composed files after an update instead of during it
+
 ## [0.280.0] - 2026-12-28
 
 ### Added
