@@ -112,6 +112,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\Taxonomy\ResolveTermAbility();
 		\DataMachine\Abilities\Taxonomy\TermAliasAbility::register();
 		new \DataMachine\Abilities\Taxonomy\MergeTermMetaAbility();
+		new \DataMachine\Abilities\Taxonomy\MergeTermsAbility();
 		new \DataMachine\Abilities\Taxonomy\GetTaxonomyTermsAbility();
 		new \DataMachine\Abilities\Taxonomy\CreateTaxonomyTermAbility();
 		new \DataMachine\Abilities\Taxonomy\UpdateTaxonomyTermAbility();

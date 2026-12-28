@@ -50,6 +50,15 @@ final class TermAliases {
 
 	/** Record a name, or return the existing spelling on an idempotent add. */
 	public static function add( string $taxonomy, int $term_id, string $name ): string|\WP_Error {
+		return self::store( $taxonomy, $term_id, $name );
+	}
+
+	/** Copy a source-owned alias before deletion without removing the original. */
+	public static function copyForMerge( \WP_Term $source, \WP_Term $target, string $name ): string|\WP_Error {
+		return self::store( $target->taxonomy, (int) $target->term_id, $name, $source );
+	}
+
+	private static function store( string $taxonomy, int $term_id, string $name, ?\WP_Term $source = null ): string|\WP_Error {
 		$term = self::target( $taxonomy, $term_id );
 		if ( is_wp_error( $term ) ) {
 			return $term;
@@ -65,13 +74,16 @@ final class TermAliases {
 			return $owners;
 		}
 
-		$meta_key = self::meta_key( $taxonomy, $key );
+		$meta_key      = self::meta_key( $taxonomy, $key );
+		$already_saved = false;
 		foreach ( $owners as $owner ) {
-			if ( $term_id !== (int) $owner->term_id ) {
+			if ( $term_id === (int) $owner->term_id ) {
+				$already_saved = true;
+			} elseif ( null === $source || $taxonomy !== $source->taxonomy || (int) $source->term_id !== (int) $owner->term_id ) {
 				return self::error( 'term_alias_conflict', sprintf( 'This name already aliases term %d.', $owner->term_id ), 409 );
 			}
 		}
-		if ( $owners ) {
+		if ( $already_saved ) {
 			return (string) get_term_meta( $term_id, $meta_key, true );
 		}
 
@@ -104,7 +116,13 @@ final class TermAliases {
 		return true;
 	}
 
-	private static function normalize( string $name ): string {
+	/** Whether a key belongs to the alias store rather than ordinary term meta. */
+	public static function isAliasKey( string $key ): bool {
+		return str_starts_with( $key, self::META_PREFIX );
+	}
+
+	/** Normalize names consistently for alias comparisons. */
+	public static function normalize( string $name ): string {
 		$name = html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		$name = trim( (string) preg_replace( '/\s+/u', ' ', $name ) );
 		return mb_strtolower( $name, 'UTF-8' );
@@ -124,7 +142,7 @@ final class TermAliases {
 			array(
 				'taxonomy'      => $taxonomy,
 				'hide_empty'    => false,
-				'number'        => 2,
+				'number'        => 3, // Target, merge source, and any conflicting third owner.
 				'meta_key'      => self::meta_key( $taxonomy, $key ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Bounded lookup by indexed key.
 				'cache_results' => false, // Term meta changes do not invalidate cached term queries.
 			)

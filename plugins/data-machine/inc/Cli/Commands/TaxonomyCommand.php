@@ -12,6 +12,7 @@ namespace DataMachine\Cli\Commands;
 
 use WP_CLI;
 use DataMachine\Abilities\Taxonomy\CreateTaxonomyTermAbility;
+use DataMachine\Abilities\Taxonomy\MergeTermsAbility;
 use DataMachine\Abilities\Taxonomy\TermAliasAbility;
 use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
@@ -355,6 +356,75 @@ class TaxonomyCommand extends BaseCommand {
 		}
 
 		WP_CLI::success( sprintf( 'Deleted term %d.', $term_id ) );
+	}
+
+	/**
+	 * Preview or merge duplicate taxonomy terms by ID.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <source_id>...
+	 * : Source term IDs.
+	 *
+	 * --into=<target_id>
+	 * : Surviving term ID.
+	 *
+	 * --taxonomy=<taxonomy>
+	 * : Taxonomy slug.
+	 *
+	 * [--apply]
+	 * : Apply the merge. Without this flag no changes are made.
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 * ---
+	 */
+	public function merge( array $args, array $assoc_args ): void {
+		$parse_id = static fn( string $value ): int|false => filter_var( $value, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+		$sources  = array_map( $parse_id, $args );
+		$target   = $parse_id( $assoc_args['into'] );
+		if ( false === $target || in_array( false, $sources, true ) ) {
+			WP_CLI::error( 'Source and target must be positive term IDs.' );
+			return;
+		}
+		$result = AbilityRunner::execute(
+			MergeTermsAbility::ABILITY_NAME,
+			array(
+				'taxonomy'        => $assoc_args['taxonomy'],
+				'source_term_ids' => $sources,
+				'target_term_id'  => $target,
+				'apply'           => true === ( $assoc_args['apply'] ?? false ),
+			)
+		);
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+
+		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
+			WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+		} else {
+			WP_CLI::log( sprintf( '%s into #%d (%s)', $result['apply'] ? 'Merge' : 'Dry run', $result['target']['term_id'], $result['target']['slug'] ) );
+			$rows = array();
+			foreach ( $result['sources'] as $source ) {
+				foreach ( $source as $field => $value ) {
+					$rows[] = array(
+						'source' => $source['term_id'],
+						'field'  => $field,
+						'value'  => is_string( $value ) ? $value : wp_json_encode( $value, JSON_UNESCAPED_SLASHES ),
+					);
+				}
+			}
+			$this->format_items( $rows, array( 'source', 'field', 'value' ), $assoc_args );
+		}
+		if ( ! $result['success'] ) {
+			WP_CLI::halt( 1 );
+		}
 	}
 
 	/**
