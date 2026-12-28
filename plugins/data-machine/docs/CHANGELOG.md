@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.279.0] - 2026-12-28
+
+### Added
+- list a person's mentions through Agents API 0.80
+
 ## [0.278.1] - 2026-12-28
 
 ### Fixed
