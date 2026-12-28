@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.287.0] - 2026-12-28
+
+### Added
+- show reply previews and participants in channel threads
+
 ## [0.286.0] - 2026-12-28
 
 ### Added
