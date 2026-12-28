@@ -31,7 +31,7 @@ class PinterestAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 
 	const AUTH_URL  = 'https://www.pinterest.com/oauth/';
 	const TOKEN_URL = 'https://api.pinterest.com/v5/oauth/token';
-	const SCOPES    = 'boards:read,pins:read,pins:write,user_accounts:read';
+	const SCOPES    = 'boards:read,boards:write,pins:read,pins:write,user_accounts:read';
 
 	/**
 	 * Constructor.
@@ -210,6 +210,11 @@ class PinterestAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 			return new \WP_Error( 'pinterest_refresh_missing_config', 'Pinterest: Missing app credentials for token refresh' );
 		}
 
+		// A refresh cannot widen the original grant, so request the scopes this
+		// account was granted. Pinterest returns them space separated.
+		$granted = preg_split( '/[\s,]+/', (string) ( $account['scope'] ?? '' ), -1, PREG_SPLIT_NO_EMPTY );
+		$scope   = $granted ? implode( ',', $granted ) : self::SCOPES;
+
 		$result = HttpClient::post(
 			self::TOKEN_URL,
 			array(
@@ -221,7 +226,7 @@ class PinterestAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 				'body'    => array(
 					'grant_type'    => 'refresh_token',
 					'refresh_token' => $account['refresh_token'],
-					'scope'         => self::SCOPES,
+					'scope'         => $scope,
 				),
 				'context' => 'Pinterest OAuth Token Refresh',
 			)

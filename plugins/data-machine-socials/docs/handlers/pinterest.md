@@ -19,7 +19,7 @@ Creates pins on Pinterest via API v5 with OAuth 2.0 authentication, board select
 **Provider**: `PinterestAuth` extends `BaseOAuth2Provider` with:
 - Authorization URL: `https://www.pinterest.com/oauth/`
 - Token URL: `https://api.pinterest.com/v5/oauth/token`
-- Scopes: `boards:read,pins:read,pins:write,user_accounts:read`
+- Scopes: `boards:read,boards:write,pins:read,pins:write,user_accounts:read` (creating a pin needs `boards:write`; accounts connected without it must reconnect)
 - Basic Auth required for token exchange and refresh
 
 **Token Lifecycle**:
