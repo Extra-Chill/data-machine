@@ -2,6 +2,15 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.281.0] - 2026-12-28
+
+### Added
+- mark items as already processed by a flow step
+- include links to found items in agent messages
+
+### Fixed
+- fail the run when its RSS feed can't be read
+
 ## [0.280.1] - 2026-12-28
 
 ### Fixed
