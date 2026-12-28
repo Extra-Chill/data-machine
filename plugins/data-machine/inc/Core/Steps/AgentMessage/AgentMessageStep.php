@@ -211,7 +211,9 @@ class AgentMessageStep extends Step {
 			$data    = is_array( $packet['data'] ?? null ) ? $packet['data'] : array();
 			$body    = $data['body'] ?? '';
 			$body    = is_string( $body ) ? $body : (string) wp_json_encode( $body );
-			$message = rtrim( $message . "\n\n" . trim( (string) ( $data['title'] ?? '' ) . "\n" . $body ) );
+			$url     = $packet['metadata']['source_url'] ?? '';
+			$lines   = array_filter( array( (string) ( $data['title'] ?? '' ), is_string( $url ) ? $url : '', $body ), static fn( string $line ): bool => '' !== $line );
+			$message = rtrim( $message . "\n\n" . implode( "\n", $lines ) );
 		}
 		return $message;
 	}
