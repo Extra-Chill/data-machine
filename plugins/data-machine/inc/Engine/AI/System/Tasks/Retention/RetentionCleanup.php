@@ -63,7 +63,7 @@ class RetentionCleanup {
 	/** One hour after successful completion, expressed in days for retention reporting. */
 	private const ENGINE_DATA_TERMINAL_MAX_AGE_DAYS = 1 / 24;
 
-	/** Maximum age in days since creation for the indexed engine_data sweep. */
+	/** Maximum age in days since creation for the engine_data sweep. */
 	private const ENGINE_DATA_CREATED_LOOKBACK_DAYS = 2;
 
 	/** Runtime-only fields; keep the projected values, request snapshot and operator metadata. */
@@ -769,28 +769,30 @@ class RetentionCleanup {
 	/**
 	 * Shared dry-run, selection and write guard for recent successful jobs.
 	 *
-	 * The GMT creation bound lets MySQL/MariaDB use the idx_status_created
-	 * range before inspecting JSON. A NULL accounting state is a legacy row;
-	 * a modern row must finish terminal accounting before any working state
-	 * can be removed.
+	 * The GMT creation bound limits JSON checks to recent rows. A NULL
+	 * accounting state is a legacy row; a modern row must finish terminal
+	 * accounting before any working state can be removed.
 	 *
 	 * @return array{0:string,1:array} SQL predicate and its prepare arguments.
 	 */
 	private static function engineDataEligibility( string $cutoff, array $paths ): array {
-		$created_cutoff = gmdate( 'Y-m-d H:i:s', time() - self::ENGINE_DATA_CREATED_LOOKBACK_DAYS * DAY_IN_SECONDS );
-		$placeholders   = implode( ', ', array_fill( 0, count( $paths ), '%s' ) );
-		$has_runtime    = BaseRepository::is_sqlite()
+		$placeholders = implode( ', ', array_fill( 0, count( $paths ), '%s' ) );
+		$has_runtime  = BaseRepository::is_sqlite()
 			? implode( ' OR ', array_fill( 0, count( $paths ), 'JSON_TYPE(engine_data, %s) IS NOT NULL' ) )
 			: "JSON_CONTAINS_PATH(engine_data, 'one', {$placeholders})";
 
 		return array(
 			"status IN (%s, %s, %s) AND created_at >= %s AND completed_at < %s AND (terminal_accounting_state IS NULL OR terminal_accounting_state = %d) AND CASE WHEN JSON_VALID(engine_data) THEN ({$has_runtime}) ELSE 0 END",
-			array_merge( JobStatus::SUCCESS_STATUSES, array( $created_cutoff, $cutoff, Jobs::TERMINAL_ACCOUNTING_COMPLETE ), $paths ),
+			array_merge( JobStatus::SUCCESS_STATUSES, array( self::engineDataCreatedCutoff(), $cutoff, Jobs::TERMINAL_ACCOUNTING_COMPLETE ), $paths ),
 		);
 	}
 
 	private static function engineDataCutoff(): string {
 		return gmdate( 'Y-m-d H:i:s', time() - (int) round( self::engineDataTerminalMaxAgeDays() * DAY_IN_SECONDS ) );
+	}
+
+	private static function engineDataCreatedCutoff(): string {
+		return gmdate( 'Y-m-d H:i:s', time() - self::ENGINE_DATA_CREATED_LOOKBACK_DAYS * DAY_IN_SECONDS );
 	}
 
 	private static function engineDataRuntimePaths(): array {
@@ -874,11 +876,16 @@ class RetentionCleanup {
 		$iterations     = 0;
 		$hit_limit      = false;
 		$updated        = 0;
-		$after_id       = 0;
+
+		// MariaDB reads the ordered batch SELECT through the primary key, so start
+		// at the first recent job instead of walking every retained row (#4661).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$first_id = $wpdb->get_var( $wpdb->prepare( 'SELECT MIN(job_id) FROM %i WHERE created_at >= %s', array( $table, self::engineDataCreatedCutoff() ) ) );
+		$after_id = (int) $first_id - 1;
 
 		list( $where, $args ) = self::engineDataEligibility( self::engineDataCutoff(), $paths );
 
-		while ( true ) {
+		while ( null !== $first_id ) {
 			if ( $iterations >= $max_iterations || microtime( true ) >= $deadline ) {
 				$hit_limit = true;
 				break;

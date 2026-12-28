@@ -84,6 +84,7 @@ namespace {
 		public string $prefix = 'wp_';
 		public \PDO $pdo;
 		public array $batch_sizes     = array();
+		public array $selects         = array();
 		public bool $reopen_on_update = true;
 
 		public function __construct() {
@@ -126,6 +127,7 @@ namespace {
 		}
 
 		public function get_col( string $query ): array {
+			$this->selects[] = $query;
 			return $this->pdo->query( $query )->fetchAll( \PDO::FETCH_COLUMN );
 		}
 
@@ -212,6 +214,16 @@ namespace {
 
 	$wpdb->batch_sizes = array();
 	assert_eds( 'a second pass finds nothing left to shed', 0 === RetentionCleanup::cleanupEngineData()['updated'] && array() === $wpdb->batch_sizes );
+
+	// The primary-key scan must begin at the first job inside the lookback.
+	$age_jobs = $wpdb->pdo->prepare( 'UPDATE wp_datamachine_jobs SET created_at = ? WHERE job_id <= ?' );
+	$age_jobs->execute( array( $outside, 2001 ) );
+	$wpdb->selects = array();
+	RetentionCleanup::cleanupEngineData();
+	assert_eds( 'sweep starts at the first recent job, not the first retained one', 1 === count( $wpdb->selects ) && str_contains( $wpdb->selects[0], 'job_id > 2001 ' ) );
+	$age_jobs->execute( array( $outside, PHP_INT_MAX ) );
+	$wpdb->selects = array();
+	assert_eds( 'sweep skips the scan when no job is recent', 0 === RetentionCleanup::cleanupEngineData()['updated'] && array() === $wpdb->selects );
 
 	// Exercise the native SQLite eligibility expression, including a JSON null key.
 	define( 'DB_ENGINE', 'sqlite' );
