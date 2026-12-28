@@ -9,6 +9,7 @@ namespace DataMachine\Tests\Unit\Engine\AI\System;
 
 use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Events;
 use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Store;
+use AgentsAPI\Core\Database\Chat\WP_Agent_Table_Conversation_Store;
 use AgentsAPI\Core\Workspace\WP_Agent_Workspace_Scope;
 use DataMachine\Abilities\Engine\DrainJobAbility;
 use DataMachine\Core\Database\Agents\Agents;
@@ -48,6 +49,11 @@ final class ConversationTitleTest extends WP_UnitTestCase {
 		( new Agents() )->create_if_missing( 'title-writer', 'Title Writer', $this->owner_id );
 
 		add_filter( 'agents_api_enable_default_conversation_store', array( $this, 'useTableStore' ) );
+		// No agent is registered at boot, so the store's tables are not installed yet. Its
+		// installer checks for them with SHOW TABLES, which does not list temporary tables.
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		( new WP_Agent_Table_Conversation_Store() )->maybe_install_schema();
+		add_filter( 'query', array( $this, '_create_temporary_tables' ) );
 		add_action( 'datamachine_log', array( $this, 'recordLog' ), 1, 3 );
 	}
 
