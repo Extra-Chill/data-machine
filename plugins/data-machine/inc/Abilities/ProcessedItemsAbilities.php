@@ -596,10 +596,12 @@ class ProcessedItemsAbilities {
 	 * @return array|\WP_Error Result with the number of items marked.
 	 */
 	public function executeMarkItemsProcessed( array $input ): array|\WP_Error {
-		$identifiers = array_unique( $input['item_identifiers'] );
+		$flow_step_id = sanitize_text_field( $input['flow_step_id'] );
+		$source_type  = sanitize_text_field( $input['source_type'] );
+		$identifiers  = array_unique( $input['item_identifiers'] );
 		foreach ( $identifiers as $identifier ) {
 			// No job processed them.
-			if ( ! $this->db_processed_items->add_processed_item( $input['flow_step_id'], $input['source_type'], $identifier, 0 ) ) {
+			if ( ! $this->db_processed_items->add_processed_item( $flow_step_id, $source_type, $identifier, 0 ) ) {
 				return new \WP_Error( 'mark_processed_failed', 'Failed to mark an item as processed.', array( 'status' => 500 ) );
 			}
 		}
