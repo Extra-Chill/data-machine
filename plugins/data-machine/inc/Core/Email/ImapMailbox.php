@@ -68,6 +68,7 @@ final class ImapMailbox {
 			return $endpoint;
 		}
 
+		self::use_untranslated_messages();
 		$client = null;
 		try {
 			$client  = self::client( $credentials );
@@ -90,6 +91,23 @@ final class ImapMailbox {
 			return new \WP_Error( 'email_imap_request_failed', $message, array( 'status' => 400 ) );
 		} finally {
 			self::close( $client );
+		}
+	}
+
+	/**
+	 * Keep the library's messages in English: translating them needs PHP's gettext extension, which some hosts lack.
+	 */
+	private static function use_untranslated_messages(): void {
+		$messages = new class() implements \Horde_Translation_Handler {
+			public function t( $message ) {
+				return $message;
+			}
+			public function ngettext( $singular, $plural, $number ) {
+				return 1 === (int) $number ? $singular : $plural;
+			}
+		};
+		foreach ( array( 'Horde_Exception', 'Horde_Idna', 'Horde_Imap_Client', 'Horde_ListHeaders', 'Horde_Mail', 'Horde_Mime' ) as $library ) {
+			\Horde_Translation::setHandler( $library, $messages );
 		}
 	}
 

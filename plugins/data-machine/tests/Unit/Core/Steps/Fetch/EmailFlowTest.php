@@ -39,11 +39,11 @@ class EmailFlowTest extends WP_UnitTestCase {
 	}
 
 	/** @dataProvider mailboxes */
-	public function test_job_tells_an_unreadable_mailbox_from_an_empty_one( string $auth_ref, bool $reachable, array $messages, string $status, string $reason ): void {
-		if ( $reachable ) {
+	public function test_job_tells_an_unreadable_mailbox_from_an_empty_one( string $auth_ref, string $error, array $messages, string $status, string $reason ): void {
+		if ( '' === $error ) {
 			\InMemoryImap::install()->messages = $messages;
 		} else {
-			ImapMailbox::$client_factory = static fn() => throw new \Horde_Imap_Client_Exception( 'Connection refused' );
+			ImapMailbox::$client_factory = static fn() => throw new \Horde_Imap_Client_Exception( $error );
 		}
 		$flow = $this->run_ability( 'datamachine/create-pipeline', array(
 			'pipeline_name' => 'Mail',
@@ -63,10 +63,11 @@ class EmailFlowTest extends WP_UnitTestCase {
 	public static function mailboxes(): array {
 		$mail = array( 7 => "From: Jo <jo@example.test>\r\nSubject: Invoice 55\r\nMessage-ID: <55@example.test>\r\n\r\nDue Friday.\r\n" );
 		return array(
-			'new mail'                 => array( 'email_imap:default', true, $mail, 'completed', 'completed' ),
-			'nothing new'              => array( 'email_imap:default', true, array(), 'completed_no_items', 'completed_no_items' ),
-			'server cannot be reached' => array( 'email_imap:default', false, array(), 'failed', 'Connection refused' ),
-			'mailbox not allowed'      => array( 'email_imap:someone-else', true, $mail, 'failed', 'auth_ref_resolution_failed' ),
+			'new mail'                    => array( 'email_imap:default', '', $mail, 'completed', 'completed' ),
+			'nothing new'                 => array( 'email_imap:default', '', array(), 'completed_no_items', 'completed_no_items' ),
+			'server down, tried again'    => array( 'email_imap:default', 'Connection refused', array(), 'pending', 'next_retry_at' ),
+			'wrong password'              => array( 'email_imap:default', 'Authentication failed.', array(), 'failed', 'IMAP connection failed: Authentication failed.' ),
+			'mailbox not available'       => array( 'email_imap:someone-else', '', $mail, 'failed', 'auth_ref_resolution_failed' ),
 		);
 	}
 
