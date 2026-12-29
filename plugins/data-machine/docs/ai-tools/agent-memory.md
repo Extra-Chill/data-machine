@@ -1,6 +1,6 @@
 # Agent Memory
 
-`agent_memory` reads and updates agent markdown files such as `MEMORY.md`, `SOUL.md`, and `USER.md`.
+`agent_memory` reads agent markdown files such as `MEMORY.md`, `SOUL.md`, and `USER.md`, and updates the agent's own.
 
 | Field | Value |
 | --- | --- |
@@ -13,6 +13,6 @@
 
 - `list_sections`: list `##` sections in the target file.
 - `get`: read a full file or a section.
-- `update`: write a section with `set` or `append` mode.
+- `update`: write a section with `set` or `append` mode. An agent can change only its own files, such as `MEMORY.md` and `SOUL.md`. Shared files (`RULES.md`) and files about a person (`USER.md`) are read-only to it.
 
 Use this for durable, cross-session knowledge. For session logs and time-bound events, use `agent_daily_memory`.

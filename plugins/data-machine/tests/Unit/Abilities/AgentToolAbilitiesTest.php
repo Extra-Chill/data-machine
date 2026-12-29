@@ -79,6 +79,14 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 		$this->assertNull( PermissionHelper::get_acting_agent_id() );
 	}
 
+	public function test_an_agent_changes_only_its_own_memory_files(): void {
+		( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => array( 'tool_policy' => array( 'mode' => 'allow', 'tools' => array( 'agent_memory' ) ) ) ) );
+		foreach ( array( 'MEMORY.md' => true, 'SOUL.md' => true, 'RULES.md' => false, 'USER.md' => false ) as $file => $saved ) {
+			$result = AgentToolAbilities::runTool( array( 'agent_slug' => 'reviewer', 'tool' => 'agent_memory', 'parameters' => array( 'action' => 'update', 'file' => $file, 'section' => 'Notes', 'content' => 'Closed on Mondays.' ) ) );
+			$this->assertSame( $saved, $result['success'], $file );
+		}
+	}
+
 	public function test_what_it_refuses(): void {
 		$cases = array(
 			'tool_not_available' => array( 'agent_slug' => 'reviewer', 'tool' => 'not_for_the_reviewer' ),
