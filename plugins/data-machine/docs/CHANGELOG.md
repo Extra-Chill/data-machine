@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.291.0] - 2026-12-29
+
+### Added
+- update Agents API so an agent is called back once
+
 ## [0.290.0] - 2026-12-29
 
 ### Added
