@@ -19,8 +19,8 @@ use AgentsAPI\AI\WP_Agent_Chat_Run_Control;
 use AgentsAPI\AI\WP_Agent_Run_Outcome;
 use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Sessions;
 use DataMachine\Abilities\PermissionHelper;
-use DataMachine\Core\Agents\AgentIdentityResolver;
 use DataMachine\Core\Auth\JobAuthority;
+use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\DataPacket;
 use DataMachine\Core\JobStatus;
@@ -129,12 +129,7 @@ class MessageStep extends Step {
 
 	/** The person who set the flow up, or else the owner of its agent. */
 	private function getOwner(): int {
-		$job   = $this->engine->getJobContext();
-		$owner = (int) ( $job['user_id'] ?? 0 );
-		if ( $owner <= 0 && ! empty( $job['agent_id'] ) ) {
-			$owner = ( new AgentIdentityResolver() )->resolve_agent_identity( (int) $job['agent_id'] )->owner_id;
-		}
-		return $owner;
+		return Flows::get_owner_id( $this->engine->getJobContext() );
 	}
 
 	/** Send the message as the flow's owner. */

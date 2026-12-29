@@ -372,7 +372,7 @@ final class FlowRoutines {
 			return new \WP_Error( 'flow_not_found', "Flow {$flow_id} not found", array( 'status' => 404 ) );
 		}
 
-		unset( $scheduling['enabled'] );
+		unset( $scheduling['enabled'], $scheduling['paused_reason'] );
 
 		return self::sync( $flow_id, $scheduling, true );
 	}

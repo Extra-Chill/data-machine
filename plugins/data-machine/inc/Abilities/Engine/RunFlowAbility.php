@@ -167,6 +167,35 @@ class RunFlowAbility {
 			);
 		}
 
+		// Someone who left the site no longer lends the flow their permissions.
+		if ( $respect_paused && \DataMachine\Core\Database\Flows\Flows::has_owner_left( $flow ) ) {
+			$paused = FlowRoutines::sync(
+				$flow_id,
+				array(
+					'enabled'       => false,
+					'paused_reason' => 'owner_left',
+				) + $scheduling_config,
+				true
+			);
+			do_action(
+				'datamachine_log',
+				is_wp_error( $paused ) ? 'error' : 'warning',
+				'Flow paused - its owner is no longer on this site. Resuming it makes whoever does so its owner.',
+				array(
+					'flow_id' => $flow_id,
+					'error'   => is_wp_error( $paused ) ? $paused->get_error_message() : null,
+				)
+			);
+			return new \WP_Error(
+				'flow_owner_left',
+				sprintf( 'Flow %d is paused: its owner is no longer on this site.', $flow_id ),
+				array(
+					'status'  => 409,
+					'flow_id' => $flow_id,
+				)
+			);
+		}
+
 		$pipeline_id = (int) $flow['pipeline_id'];
 		$flow_config = datamachine_normalize_engine_config( $flow['flow_config'] ?? array() );
 

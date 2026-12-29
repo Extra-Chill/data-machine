@@ -32,7 +32,7 @@ The ability runner returns the ability's output directly (no `{success, data}` w
 | `datamachine/update-flow` | Update flow title (`flow_name`) and/or `scheduling_config`. |
 | `datamachine/delete-flow` | Delete a flow. |
 | `datamachine/duplicate-flow` | Duplicate a flow (`source_flow_id`). |
-| `datamachine/pause-flow` / `datamachine/resume-flow` | Pause/resume a flow (`flow_id`), or in bulk by `pipeline_id` or `agent_id`. |
+| `datamachine/pause-flow` / `datamachine/resume-flow` | Pause/resume a flow (`flow_id`), or in bulk by `pipeline_id` or `agent_id`. A scheduled flow whose owner left the site pauses itself with `scheduling_config.paused_reason` set to `owner_left`; whoever resumes it becomes its owner. |
 | `datamachine/get-flow-memory-files` | Get the agent memory filenames attached to a flow. |
 | `datamachine/update-flow-memory-files` | Replace the agent memory filenames attached to a flow (`memory_files`). |
 | `datamachine/get-problem-flows` | List flows flagged for consecutive failures or no-item runs. |
