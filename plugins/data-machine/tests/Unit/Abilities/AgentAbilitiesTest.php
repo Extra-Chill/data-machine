@@ -374,6 +374,26 @@ class AgentAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( 'gpt-4o', $result['agent']['agent_config']['default_model'] );
 	}
 
+	public function test_updateAgent_changes_only_the_tool_limits(): void {
+		$kept = array( 'model' => 'x', 'datamachine_subagent' => array( 'tool_policy' => array( 'mode' => 'deny', 'tools' => array( 'old' ) ) ) );
+		AgentAbilities::createAgent( array( 'agent_slug' => 'limited', 'owner_id' => $this->admin_id, 'config' => $kept ) );
+		$set  = static fn( $policy ) => AgentAbilities::updateAgent( array( 'agent' => 'limited', 'tool_policy' => $policy ) );
+		$read = array( 'mode' => 'allow', 'tools' => array( 'read' ), 'categories' => array( 'readonly' ) );
+
+		$config = $set( $read )['agent']['agent_config'];
+		$this->assertSame( array( 'x', $read, $read ), array( $config['model'], $config['tool_policy'], $config['datamachine_subagent']['tool_policy'] ) );
+
+		// A limit that can't be read would leave the agent without any.
+		foreach ( array( 'read', array( 'tools' => array( 'read' ) ), array( 'mode' => 'allow', 'tools' => 'read' ) ) as $invalid ) {
+			$this->assertSame( 'invalid_agent_tool_policy', $set( $invalid )->get_error_code() );
+		}
+		$this->assertSame( $read, AgentAbilities::getAgent( array( 'agent' => 'limited' ) )['agent']['agent_config']['tool_policy'] );
+
+		$config = $set( array() )['agent']['agent_config'];
+		$this->assertSame( 'x', $config['model'] );
+		$this->assertArrayNotHasKey( 'tool_policy', $config );
+	}
+
 	public function test_updateAgent_multiple_fields(): void {
 		$created = AgentAbilities::createAgent(
 			array(

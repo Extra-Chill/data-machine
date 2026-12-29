@@ -19,6 +19,7 @@ use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FilesystemHelper;
+use DataMachine\Engine\Agents\AgentSubagentGraph;
 use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleAbilityService;
 use DataMachine\Engine\Bundle\AgentBundleArrayAdapter;
@@ -734,7 +735,7 @@ class AgentAbilities {
 				'datamachine/update-agent',
 				array(
 					'label'               => 'Update Agent',
-					'description'         => 'Update an agent’s name, configuration or shared skill selection. Returns the updated agent.',
+					'description'         => 'Update an agent’s name, configuration, tool limits or shared skill selection. Returns the updated agent.',
 					'category'            => 'datamachine-agent',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -769,6 +770,25 @@ class AgentAbilities {
 										'enum' => array( 'explicit' ),
 									),
 									'allowed' => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+								),
+							),
+							'tool_policy'  => array(
+								'type'                 => 'object',
+								'description'          => 'Tools the agent may use: allow only, or deny, the named tools and categories. An empty object removes the limits. The rest of its configuration is kept.',
+								'additionalProperties' => false,
+								'properties'           => array(
+									'mode'       => array(
+										'type' => 'string',
+										'enum' => array( 'allow', 'deny' ),
+									),
+									'tools'      => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+									'categories' => array(
 										'type'  => 'array',
 										'items' => array( 'type' => 'string' ),
 									),
@@ -2909,10 +2929,28 @@ class AgentAbilities {
 			$update['agent_config'] = $config;
 		}
 
+		if ( array_key_exists( 'tool_policy', $input ) ) {
+			try {
+				$policy = AgentSubagentGraph::normalize_tool_policy( $input['tool_policy'] );
+			} catch ( BundleValidationException $error ) {
+				return new \WP_Error( 'invalid_agent_tool_policy', $error->getMessage(), array( 'status' => 400 ) );
+			}
+			$config = $update['agent_config'] ?? $agent['agent_config'] ?? array();
+			unset( $config['tool_policy'], $config['datamachine_subagent']['tool_policy'] );
+			if ( $policy ) {
+				$config['tool_policy'] = $policy;
+				// Exports read this copy.
+				if ( isset( $config['datamachine_subagent'] ) ) {
+					$config['datamachine_subagent']['tool_policy'] = $policy;
+				}
+			}
+			$update['agent_config'] = $config;
+		}
+
 		if ( empty( $update ) ) {
 			return new \WP_Error(
 				'invalid_agent_update',
-				'No fields to update. Provide agent_name, agent_config, human_facing or skill_policy.',
+				'No fields to update. Provide agent_name, agent_config, human_facing, tool_policy or skill_policy.',
 				array(
 					'status'   => 400,
 					'agent_id' => $agent_id,
