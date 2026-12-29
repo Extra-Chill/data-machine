@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.289.0] - 2026-12-29
+
+### Added
+- let several agents work in one conversation at the same time
+
 ## [0.288.0] - 2026-12-29
 
 ### Added
