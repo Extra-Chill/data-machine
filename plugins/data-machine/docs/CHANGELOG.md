@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.291.1] - 2026-12-29
+
+### Fixed
+- call an agent back when the agents it called on just answer
+
 ## [0.291.0] - 2026-12-29
 
 ### Added
