@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.290.0] - 2026-12-29
+
+### Added
+- say which tools an agent may use, through Agents API 0.85
+
 ## [0.289.2] - 2026-12-29
 
 ### Fixed
