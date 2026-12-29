@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.292.1] - 2026-12-29
+
+### Fixed
+- reuse performer terms that differ only by connector, apostrophe or dash
+
 ## [0.292.0] - 2026-12-29
 
 ### Added
