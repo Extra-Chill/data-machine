@@ -3,6 +3,7 @@
 namespace DataMachine\Core\Database\Flows;
 
 use DataMachine\Abilities\Flow\QueueAbility;
+use DataMachine\Core\Agents\AgentIdentityResolver;
 use DataMachine\Core\Database\BaseRepository;
 use DataMachine\Core\Database\RegistryInputCache;
 use DataMachine\Core\Flows\WebhookCredentials;
@@ -847,6 +848,11 @@ class Flows extends BaseRepository {
 			}
 		}
 
+		if ( isset( $flow_data['user_id'] ) ) {
+			$update_data['user_id'] = absint( $flow_data['user_id'] );
+			$update_formats[]       = '%d';
+		}
+
 		if ( array_key_exists( 'agent_id', $flow_data ) ) {
 			$agent_id                = $flow_data['agent_id'];
 			$update_data['agent_id'] = null === $agent_id ? null : absint( $agent_id );
@@ -1109,6 +1115,40 @@ class Flows extends BaseRepository {
 	 */
 	public static function is_flow_enabled( array $scheduling_config ): bool {
 		return ! isset( $scheduling_config['enabled'] ) || false !== $scheduling_config['enabled'];
+	}
+
+	/**
+	 * The person a flow or its job runs as: whoever set it up, or else the owner of its agent.
+	 *
+	 * @param array<string,mixed> $row Flow or job row.
+	 * @return int User ID, or 0 when nobody owns it.
+	 * @throws \InvalidArgumentException When the agent no longer exists.
+	 */
+	public static function get_owner_id( array $row ): int {
+		$owner = (int) ( $row['user_id'] ?? 0 );
+		if ( $owner <= 0 && ! empty( $row['agent_id'] ) ) {
+			$owner = ( new AgentIdentityResolver() )->resolve_agent_identity( (int) $row['agent_id'] )->owner_id;
+		}
+		return max( 0, $owner );
+	}
+
+	/**
+	 * Whether the person a flow runs as is no longer on this site.
+	 *
+	 * @param array<string,mixed> $flow Flow row.
+	 */
+	public static function has_owner_left( array $flow ): bool {
+		try {
+			$owner = self::get_owner_id( $flow );
+		} catch ( \InvalidArgumentException $e ) {
+			return false;
+		}
+		return $owner > 0 && ! self::is_on_site( $owner );
+	}
+
+	/** Whether a person belongs to this site. Network admins belong to every site. */
+	public static function is_on_site( int $user_id ): bool {
+		return $user_id > 0 && ( is_user_member_of_blog( $user_id ) || ( is_multisite() && is_super_admin( $user_id ) ) );
 	}
 
 	/**
