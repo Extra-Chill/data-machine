@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.298.0] - 2026-12-29
+
+### Added
+- let agents propose an automation in the conversation they answer
+
 ## [0.297.0] - 2026-12-29
 
 ### Added
