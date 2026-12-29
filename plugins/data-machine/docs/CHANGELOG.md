@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.288.0] - 2026-12-29
+
+### Added
+- show who is working in a conversation, through Agents API 0.84
+
 ## [0.287.0] - 2026-12-28
 
 ### Added
