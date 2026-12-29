@@ -80,6 +80,8 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	public function test_an_agent_changes_only_its_own_memory_files(): void {
+		// Memory takes an administrator's agent.
+		get_user_by( 'id', $this->owner_id )->set_role( 'administrator' );
 		( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => array( 'tool_policy' => array( 'mode' => 'allow', 'tools' => array( 'agent_memory' ) ) ) ) );
 		foreach ( array( 'MEMORY.md' => true, 'SOUL.md' => true, 'RULES.md' => false, 'USER.md' => false ) as $file => $saved ) {
 			$result = AgentToolAbilities::runTool( array( 'agent_slug' => 'reviewer', 'tool' => 'agent_memory', 'parameters' => array( 'action' => 'update', 'file' => $file, 'section' => 'Notes', 'content' => 'Closed on Mondays.' ) ) );
