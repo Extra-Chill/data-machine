@@ -38,7 +38,7 @@ class EventArtistOrderTest extends EventUpsertTestCase {
 		$event = array(
 			'title'     => 'Lineup Order Show',
 			'venue'     => 'Order Test Hall',
-			'startDate' => '2027-09-10',
+			'startDate' => self::future_year() . '-09-10',
 			'startTime' => '19:00',
 			'artist'    => $artists,
 		);
@@ -141,6 +141,77 @@ class EventArtistOrderTest extends EventUpsertTestCase {
 		$this->assertSame( array( 'Top Billing', 'A & B' ), array_map( 'html_entity_decode', $this->ordered_names( $post_id ) ) );
 		$this->assertNull( term_exists( 'Wrong Normalized Name', 'artist' ) );
 		$this->assertSame( array( 1, 2 ), $this->term_orders( $post_id ) );
+	}
+
+	/** @dataProvider redundant_billing_cases */
+	public function test_redundant_joined_billing_is_never_created( string $display, string $joined, array $acts ): void {
+		$event              = $this->event( array() );
+		$event['performer'] = $display;
+		$event['lineup']    = $acts;
+		if ( $joined !== $display ) {
+			$event['artist'] = $joined;
+		}
+
+		$result = $this->invoke_upsert( $event );
+
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$post_id = (int) $result['data']['post_id'];
+		$this->assertSame( $acts, array_map( 'html_entity_decode', $this->ordered_names( $post_id ) ) );
+		$this->assertNull( term_exists( $joined, 'artist' ) );
+		$blocks = array_column( parse_blocks( get_post( $post_id )->post_content ), 'attrs', 'blockName' );
+		$this->assertSame( $display, $blocks['data-machine-events/event-details']['performer'] );
+	}
+
+	public static function redundant_billing_cases(): array {
+		return array(
+			'Saxsquatch' => array( 'Saxsquatch with MOLLYWATER', 'Saxsquatch with MOLLYWATER', array( 'Saxsquatch', 'MOLLYWATER' ) ),
+			'Divided Sky' => array( 'Divided Sky & SongsByWeen', 'Divided Sky; SongsByWeen', array( 'Divided Sky', 'SongsByWeen' ) ),
+			'Pepper' => array( 'Pepper & Tunnel Vision', 'Pepper & Tunnel Vision', array( 'Pepper', 'Tunnel Vision' ) ),
+			'Twiddle' => array( 'Twiddle and Sqwerv', 'Twiddle and Sqwerv', array( 'Twiddle', 'Sqwerv' ) ),
+			'three acts with separators inside names' => array( 'Shared Bill', 'HALL &amp; OATES; AC/DC w/ O’Jay–Z', array( 'AC/DC', "O'Jay-Z", 'Hall and Oates' ) ),
+		);
+	}
+
+	public function test_structured_bill_keeps_single_acts_without_separately_billed_parts(): void {
+		foreach ( array( 'Earth', 'Wind', 'Fire', 'Gillian Welch', 'David Rawlings' ) as $unbilled ) {
+			$this->assertNotWPError( wp_insert_term( $unbilled, 'artist' ) );
+		}
+		$acts                = array( 'Earth, Wind & Fire', 'Gillian Welch & David Rawlings', 'Earth' );
+		$event               = $this->event( array() );
+		$event['performers'] = array_merge( array( 'Earth, Wind & Fire / Earth' ), $acts );
+
+		$result = $this->invoke_upsert( $event );
+
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$this->assertSame( $acts, array_map( 'html_entity_decode', $this->ordered_names( (int) $result['data']['post_id'] ) ) );
+		$this->assertNull( term_exists( 'Earth, Wind & Fire / Earth', 'artist' ) );
+	}
+
+	public function test_existing_spelling_variant_does_not_keep_a_joined_name_on_the_bill(): void {
+		$existing = wp_insert_term( 'Jay-Z & Opening Act', 'artist', array( 'slug' => 'legacy-double-bill' ) );
+		$this->assertNotWPError( $existing );
+		$event               = $this->event( array() );
+		$event['performers'] = array( 'Jay–Z and Opening Act', 'Opening Act', 'Jay-Z' );
+
+		$result = $this->invoke_upsert( $event );
+
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$this->assertSame( array( 'Opening Act', 'Jay-Z' ), $this->ordered_names( (int) $result['data']['post_id'] ) );
+		$this->assertNotNull( term_exists( (int) $existing['term_id'], 'artist' ) );
+	}
+
+	public function test_bill_preserves_aliased_and_explicit_joined_performers(): void {
+		$alias_target = wp_insert_term( 'Special Duo', 'artist' );
+		$explicit     = wp_insert_term( 'Act One with Act Two', 'artist' );
+		$this->assertNotWPError( $alias_target );
+		$this->assertNotWPError( $explicit );
+		$this->assertNotWPError( TermAliases::add( 'artist', (int) $alias_target['term_id'], 'Act One feat. Act Two' ) );
+		$event = $this->event( array( 'Act One feat. Act Two', (int) $explicit['term_id'], 'Act One', 'Act Two' ) );
+
+		$result = $this->invoke_upsert( $event );
+
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$this->assertSame( array( 'Special Duo', 'Act One with Act Two', 'Act One', 'Act Two' ), $this->ordered_names( (int) $result['data']['post_id'] ) );
 	}
 
 	public function test_update_keeps_existing_order_and_appends_new_artists(): void {

@@ -25,6 +25,7 @@ use DataMachineEvents\Core\Promoter_Taxonomy;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Core\ArtistTermMatcher;
 use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\JoinedPerformerBilling;
 use DataMachineEvents\Core\VenueSourceAliases;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
 use DataMachineEvents\Core\TextNormalization;
@@ -97,11 +98,20 @@ class EventTaxonomyAssigner {
 	 * vertical separators added via `data_machine_events_split_performers`.
 	 *
 	 * @param string $billing Billing string, e.g. "A | B, C".
+	 * @param array  $other_performers Names and IDs already supplied for this event.
 	 * @return array<int, string|int> Performer names or the recorded target ID.
 	 */
-	public function splitPerformers( string $billing ): array {
-		$alias = self::findPerformerAlias( $billing, EventPerformers::taxonomy() );
-		return $alias ? array( (int) $alias->term_id ) : EventPerformers::split( $billing );
+	public function splitPerformers( string $billing, array $other_performers = array() ): array {
+		$taxonomy = EventPerformers::taxonomy();
+		$alias    = self::findPerformerAlias( $billing, $taxonomy );
+		if ( $alias ) {
+			return array( (int) $alias->term_id );
+		}
+		// Test the whole string before splitting can produce stray fragments.
+		if ( JoinedPerformerBilling::isRedundant( $billing, JoinedPerformerBilling::nameKeys( $other_performers, $taxonomy ) ) ) {
+			return array();
+		}
+		return EventPerformers::split( $billing );
 	}
 
 	/** Older core versions do not match spelling variants. */
@@ -223,22 +233,29 @@ class EventTaxonomyAssigner {
 	}
 
 	/**
-	 * Merge a source-provided lineup into normalized performers.
+	 * Merge and normalize a primary bill and source lineup in first-seen order.
 	 *
-	 * Order is preserved (existing performers first), duplicates are dropped
-	 * case-insensitively, and term IDs pass through untouched.
+	 * Check joined names before variant lookup can turn them into term IDs.
 	 *
-	 * @param array $performers Normalized performer identifiers.
-	 * @param mixed $lineup     Source lineup (array of names); anything else is ignored.
+	 * @param array|string $performers Primary names/IDs or a legacy billing string.
+	 * @param mixed        $lineup     Source lineup (array of names); anything else is ignored.
 	 * @return array Merged performer identifiers.
 	 */
-	public function mergeLineup( array $performers, $lineup ): array {
-		if ( ! is_array( $lineup ) || empty( $lineup ) ) {
-			return $performers;
+	public function mergeLineup( array|string $performers, $lineup ): array {
+		$lineup   = is_array( $lineup ) ? $lineup : array();
+		$taxonomy = EventPerformers::taxonomy();
+		if ( is_string( $performers ) ) {
+			$performers = $this->splitPerformers( $performers, $lineup );
 		}
 
+		$bill   = array_merge( $performers, $lineup );
+		$keys   = JoinedPerformerBilling::nameKeys( $bill, $taxonomy );
+		$bill   = array_filter(
+			$bill,
+			static fn( $name ) => is_numeric( $name ) || ! JoinedPerformerBilling::isRedundant( (string) $name, $keys ) || self::findPerformerAlias( (string) $name, $taxonomy )
+		);
 		$merged = array();
-		foreach ( array_merge( $performers, $this->normalizePerformers( array_values( $lineup ) ) ) as $performer ) {
+		foreach ( $this->normalizePerformers( $bill ) as $performer ) {
 			if ( is_int( $performer ) ) {
 				$merged[ 'id:' . $performer ] = $performer;
 				continue;

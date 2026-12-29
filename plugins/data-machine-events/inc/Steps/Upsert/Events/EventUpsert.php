@@ -283,7 +283,9 @@ class EventUpsert extends UpsertHandler {
 		// primary selection and append the source's additional names.
 		if ( $stored['canonical'] ) {
 			$primary     = $stored['primary'];
-			$input_names = is_array( $input['primary'] ) ? $input['primary'] : $this->taxonomy_assigner->splitPerformers( $input['primary'] );
+			$input_names = is_array( $input['primary'] )
+				? $input['primary']
+				: $this->taxonomy_assigner->splitPerformers( $input['primary'], array_merge( (array) $primary, $additional ) );
 			$additional  = array_merge( $input_names, $additional );
 		} elseif ( $input['canonical'] ) {
 			$primary = $input['primary'];
@@ -293,8 +295,7 @@ class EventUpsert extends UpsertHandler {
 				: ( $input['primary'] ?: $performer ?: $stored['primary'] );
 		}
 
-		$performers = array_values( array_filter( $this->taxonomy_assigner->normalizePerformers( $primary ) ) );
-		return $this->taxonomy_assigner->mergeLineup( $performers, $additional );
+		return $this->taxonomy_assigner->mergeLineup( $primary, $additional );
 	}
 
 	/**
