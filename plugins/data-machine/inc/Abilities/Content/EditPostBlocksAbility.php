@@ -120,10 +120,14 @@ class EditPostBlocksAbility {
 			return $can_edit;
 		}
 
-		return self::execute_with_pending_authorization( $input );
+		return self::execute_with_pending_authorization( $input, true );
 	}
 
-	private static function execute_with_pending_authorization( array $input ): array|\WP_Error {
+	/**
+	 * @param array $input    Ability input.
+	 * @param bool  $approved Whether this applies a staged edit. Only apply_approved() sets this.
+	 */
+	private static function execute_with_pending_authorization( array $input, bool $approved = false ): array|\WP_Error {
 		// Resolve the target blog. On multisite the post may live on another
 		// site than the one this request landed on; switch to it so the post
 		// read and the eventual apply target the right post. blog_id rides
@@ -140,7 +144,7 @@ class EditPostBlocksAbility {
 		}
 
 		try {
-			return self::execute_in_context( $input, $ctx );
+			return self::execute_in_context( $input, $ctx, $approved );
 		} finally {
 			BlogContext::leave( $ctx );
 		}
@@ -149,11 +153,12 @@ class EditPostBlocksAbility {
 	/**
 	 * Execute the edit within the (already-resolved) blog context.
 	 *
-	 * @param array           $input Ability input.
-	 * @param array|\WP_Error $ctx   Blog context token from BlogContext::enter().
+	 * @param array           $input    Ability input.
+	 * @param array|\WP_Error $ctx      Blog context token from BlogContext::enter().
+	 * @param bool            $approved Whether this applies a staged edit.
 	 * @return array
 	 */
-	private static function execute_in_context( array $input, $ctx ): array|\WP_Error {
+	private static function execute_in_context( array $input, $ctx, bool $approved ): array|\WP_Error {
 		$post_id = absint( $input['post_id'] ?? 0 );
 		$blog_id = absint( $input['blog_id'] ?? 0 );
 		$edits   = $input['edits'] ?? array();
@@ -177,9 +182,17 @@ class EditPostBlocksAbility {
 			return self::content_format_error( $block_content, $post_id );
 		}
 
-		$blocks       = parse_blocks( $block_content );
-		$total_blocks = count( $blocks );
-		$changes      = array();
+		$blocks          = parse_blocks( $block_content );
+		$original_blocks = $blocks;
+		$total_blocks    = count( $blocks );
+		$changes         = array();
+
+		if ( $approved ) {
+			$changed = StagedBlocks::verify( $blocks, $edits, (array) ( $input['original_blocks'] ?? array() ) );
+			if ( null !== $changed ) {
+				return $changed;
+			}
+		}
 
 		foreach ( $edits as $edit ) {
 			$block_index = $edit['block_index'] ?? null;
@@ -260,6 +273,10 @@ class EditPostBlocksAbility {
 		if ( $preview ) {
 			$action_id = PendingActionHelper::generate_id();
 
+			// Stage only the operations that worked, so approval applies all or nothing.
+			$edits     = array_values( array_intersect_key( array_values( $edits ), $successful ) );
+			$originals = StagedBlocks::originals( $original_blocks, $edits );
+
 			// Build per-edit diff data for the frontend.
 			$diffs = array();
 			foreach ( $edits as $edit ) {
@@ -292,7 +309,7 @@ class EditPostBlocksAbility {
 			// blog via the stamped blog_id in apply_input.
 			$envelope = BlogContext::run_on_origin(
 				$ctx,
-				static function () use ( $action_id, $post_id, $edits, $blog_id, $diff, $title ) {
+				static function () use ( $action_id, $post_id, $edits, $originals, $blog_id, $diff, $title ) {
 					return PendingActionHelper::stage(
 						array(
 							'action_id'    => $action_id,
@@ -300,8 +317,9 @@ class EditPostBlocksAbility {
 							'summary'      => sprintf( 'Edit “%s”', $title ),
 							'apply_input'  => BlogContext::with_blog_id(
 								array(
-									'post_id' => $post_id,
-									'edits'   => $edits,
+									'post_id'         => $post_id,
+									'edits'           => $edits,
+									'original_blocks' => $originals,
 								),
 								$blog_id
 							),
