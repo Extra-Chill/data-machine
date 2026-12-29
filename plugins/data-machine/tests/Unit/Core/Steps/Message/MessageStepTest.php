@@ -7,10 +7,14 @@
 
 namespace DataMachine\Tests\Unit\Core\Steps\Message;
 
+use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
 use AgentsAPI\AI\WP_Agent_Chat_Run_Control;
+use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Member_Store;
 use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Pause_Store;
+use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Jobs\Jobs;
+use DataMachine\Engine\Scheduling\FlowRoutines;
 use WP_UnitTestCase;
 
 class MessageStepTest extends WP_UnitTestCase {
@@ -32,6 +36,7 @@ class MessageStepTest extends WP_UnitTestCase {
 		datamachine_test_prepare_site();
 		( new WP_Agent_Conversation_Member_Store() )->maybe_install_schema();
 		( new WP_Agent_Conversation_Pause_Store() )->maybe_install_schema();
+		\AgentsAPI\AI\Approvals\agents_get_pending_action_store()->maybe_install_schema();
 		$this->user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $this->user_id );
 	}
@@ -140,6 +145,50 @@ class MessageStepTest extends WP_UnitTestCase {
 		$this->assertSame( 'completed', $ended_job['status'], (string) wp_json_encode( $ended_job ) );
 		$this->assertSame( $chat, array_column( $this->turns, 'message' ) );
 		$this->assertSame( $sent, $this->dispatched );
+	}
+
+	public function test_agent_proposes_an_automation_and_answers_in_the_same_chat_once_approved(): void {
+		add_filter(
+			'wp_agent_chat_handler',
+			fn() => function ( array $turn ): array {
+				$this->turns[] = $turn;
+				return array( 'session_id' => $turn['session_id'], 'reply' => 'All paid.', 'completed' => true );
+			},
+			PHP_INT_MAX
+		);
+		add_filter( 'agents_api_execution_principal', static fn() => WP_Agent_Execution_Principal::user_session( get_current_user_id(), WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID ) );
+		$this->create_ledger();
+		$session = $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
+		$propose = fn( array $change = array() ): array => $this->run_ability( 'datamachine/run-agent-tool', array(
+			'agent_slug' => 'ledger',
+			'tool'       => 'schedule_message',
+			'parameters' => $change + array( 'name' => "Ann's check", 'message' => 'Who is "late"? C:\\new @ledger', 'schedule' => '0 9 * * 1' ),
+		) );
+		$flows   = fn(): array => $this->run_ability( 'datamachine/get-flows', array( 'step_type' => 'message' ) )['flows'];
+
+		$this->assertStringContainsString( 'Nothing was scheduled.', $propose()['error'] );
+		add_filter( 'agents_api_current_session_id', static fn(): string => $session );
+		$this->assertFalse( $propose( array( 'schedule' => 'every Monday' ) )['success'] );
+		$approve = array( 'action_id' => $propose()['result']['payload']['action_id'], 'decision' => 'accepted' );
+		$this->assertSame( array(), $flows() );
+
+		// Someone who manages the site but isn't in the conversation can't have it run there as them.
+		$outsider = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $outsider );
+		$refused = wp_get_ability( 'agents/resolve-pending-action' )->execute( $approve );
+		self::delete_user( $outsider );
+		wp_set_current_user( $this->user_id );
+		$this->assertWPError( $refused );
+
+		$flow_id = $this->run_ability( 'agents/resolve-pending-action', $approve )['result']['flow_id'];
+		$flow    = $flows()[0];
+		$this->assertSame( array( $flow_id, "Ann's check", $this->user_id ), array( (int) $flow['flow_id'], $flow['flow_name'], (int) ( new Flows() )->get_flow( $flow_id )['user_id'] ) );
+		$this->assertSame( 'Monday 09:00', wp_date( 'l H:i', strtotime( FlowRoutines::next_run( $flow_id ) . ' UTC' ) ) );
+
+		$job = $this->run_ability( 'datamachine/run-flow', array( 'flow_id' => $flow_id ) )['job_id'];
+		wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
+		$this->assertSame( 'completed', ( new Jobs() )->get_job( $job )['status'] );
+		$this->assertSame( array( $session, 'Who is "late"? C:\\new @ledger' ), array( $this->turns[0]['session_id'], $this->turns[0]['message'] ) );
 	}
 
 	public static function messages(): array {

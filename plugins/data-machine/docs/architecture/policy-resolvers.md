@@ -76,6 +76,8 @@ An agent without a policy doesn't get more tools from this.
 
 Tools in the `runtime` mode are offered only by `datamachine/list-agent-tools`, not to flows. `send_message` and `list_send_targets` are two: they post in another channel or thread as the agent, and find where it can. They work only while the runtime holds one of the agent's chat turns on this site, which its integration tells Agents API through `agents_api_current_chat_claim`. The agent never sees or chooses the run.
 
+`schedule_message` lets an agent propose an automation in the conversation it is answering: a message sent to it there on a schedule. It becomes a pending action. Someone in that conversation who may manage flows approves it, and then it's a flow with one message step that runs as that person.
+
 ### The Site's Other Abilities
 
 A site can have hundreds of abilities without a tool. `datamachine/list-agent-tools` with `site_abilities` lists those the agent may use as `deferred`, for a runtime that has its model search them. `datamachine/run-agent-tool` runs the same ones.
