@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.297.0] - 2026-12-29
+
+### Added
+- let bots read files sent in conversations, through Agents API 0.92.0
+
 ## [0.296.0] - 2026-12-29
 
 ### Added
