@@ -35,6 +35,7 @@ use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\EventRevisions;
 use DataMachineEvents\Core\EventOwnership;
+use DataMachineEvents\Core\EventImportDraft;
 use DataMachineEvents\Core\EventSourceTitle;
 use DataMachineEvents\Core\DuplicateDetection\EventMergeHelper;
 use DataMachineEvents\Core\VenueParameterProvider;
@@ -304,7 +305,7 @@ class EventUpsert extends UpsertHandler {
 	 * @return bool True if the title is a junk-marker leak.
 	 */
 	protected function isJunkTitle( string $title ): bool {
-		return $this->validator->isJunkTitle( $title );
+		return EventUpsertValidator::isJunkTitle( $title );
 	}
 
 	/**
@@ -606,10 +607,12 @@ class EventUpsert extends UpsertHandler {
 		$post_status = WordPressSettingsResolver::getPostStatus( $handler_config );
 		if ( $existing_post_id > 0 ) {
 			$existing_status = get_post_status( $existing_post_id );
-			// Import settings must not demote an already visible or scheduled event.
-			// Drafts may still be promoted; ordinary trash uses the configured status.
-			if ( $fill_only || in_array( $existing_status, array( 'publish', 'future', 'private' ), true ) ) {
-				// A person's draft or pending event is never published by an import.
+			// Do not let a changed packet bypass the pre-AI draft policy.
+			$promote_draft = 'draft' === $existing_status && 'publish' === $post_status && ! $fill_only
+				&& ! $this->isJunkTitle( $post_title )
+				&& ! in_array( $event_data['eventStatus'] ?? '', array( 'EventCancelled', 'EventPostponed' ), true )
+				&& EventImportDraft::canPublish( $existing_post_id, $engine, $handler_config );
+			if ( ! $promote_draft && ( $fill_only || in_array( $existing_status, array( 'publish', 'future', 'private', 'pending', 'draft' ), true ) ) ) {
 				$post_status = $existing_status;
 			}
 		}
@@ -947,6 +950,10 @@ class EventUpsert extends UpsertHandler {
 				);
 				$lifecycle_result['warnings'] = $warnings;
 				return $lifecycle_result;
+			}
+
+			if ( 'created' === $action && 'draft' === $post_status ) {
+				EventImportDraft::recordCreated( $post_id, $engine );
 			}
 
 			// 9. Sync engine data for pipeline continuation (create path only).

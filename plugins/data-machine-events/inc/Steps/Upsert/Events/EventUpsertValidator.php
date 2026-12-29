@@ -330,7 +330,7 @@ class EventUpsertValidator {
 	 * @param string $title Event title.
 	 * @return bool True if the title is a junk-marker leak.
 	 */
-	public function isJunkTitle( string $title ): bool {
+	public static function isJunkTitle( string $title ): bool {
 		// Control characters / null bytes are never legitimate in a title.
 		if ( preg_match( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $title ) ) {
 			return true;

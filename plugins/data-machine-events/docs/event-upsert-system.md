@@ -388,6 +388,25 @@ Add `--set=import` to hand an event back to the importer, `--set=human` to
 protect it, or `--set=auto` to clear the explicit state. The ability is
 `data-machine-events/event-ownership`.
 
+### When imports can republish drafts
+
+New drafts from a flow with an occurrence-specific source identity carry an
+import-draft marker tied to that flow and source. For future horizon cleanups,
+use `wp data-machine-events defer-event <event-id>` on a published import
+instead of setting its status to draft directly. Do not use this command for
+editorial removals. A save outside the importer clears the marker.
+
+The marker lets the original flow bypass processed-item history without
+clearing history or bypassing active claims. A publish-configured flow can
+republish the same post when it sees the upcoming occurrence again at the same
+venue and start time, without another matching post. An unchanged packet can
+publish before AI; changed packets still go through the normal upsert checks.
+
+The July 2026 cleanup is not represented by a marker in the repository's
+storage model. Import ownership alone does not tell whether an old draft came
+from that cleanup or from an editorial decision. Unmarked drafts are left
+hidden; there is no automatic backfill.
+
 ## Taxonomy Handlers
 
 ### Venue Taxonomy Handler

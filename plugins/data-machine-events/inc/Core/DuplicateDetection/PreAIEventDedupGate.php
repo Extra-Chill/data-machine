@@ -19,6 +19,7 @@ namespace DataMachineEvents\Core\DuplicateDetection;
 
 use DataMachine\Core\EngineData;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventImportDraft;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventSourceTitle;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
@@ -55,9 +56,8 @@ class PreAIEventDedupGate {
 			return $result;
 		}
 
-		// Ticketmaster suppresses unchanged source revisions before fan-out.
-		// Changed revisions must reach upsert so mutable future event data is not
-		// frozen by the post identity index.
+		// Ticketmaster suppresses unchanged revisions before fan-out. Its
+		// admitted packets still use upsert, which checks draft provenance too.
 		if ( 'ticketmaster' === $engine->get( 'source_type' ) ) {
 			return null;
 		}
@@ -98,7 +98,8 @@ class PreAIEventDedupGate {
 			$event['source_id'] = $source_item;
 		}
 
-		$identity = EventIdentity::resolve( $event, $engine, array( 'handler_config' => self::upsertHandlerConfig( $engine ) ) );
+		$config   = EventImportDraft::upsertConfig( $engine );
+		$identity = EventIdentity::resolve( $event, $engine, array( 'handler_config' => $config ) );
 		if ( $identity['error'] instanceof \WP_Error ) {
 			if ( 'datamachine_duplicate_contract_unavailable' === $identity['error']->get_error_code() ) {
 				throw new \RuntimeException( esc_html( $identity['error']->get_error_message() ) );
@@ -132,6 +133,15 @@ class PreAIEventDedupGate {
 			);
 
 			return null;
+		}
+
+		if ( 'source_identity' === $strategy && EventImportDraft::canPublish( $existing_post_id, $engine, $config ) ) {
+			EventImportDraft::publish( $existing_post_id );
+			return array(
+				'skip'   => true,
+				'reason' => sprintf( 'published import draft (post %d)', $existing_post_id ),
+				'status' => \DataMachine\Core\JobStatus::COMPLETED_NO_ITEMS,
+			);
 		}
 
 		// The upsert will not run, so remember the title here. Without this, an
@@ -249,24 +259,6 @@ class PreAIEventDedupGate {
 		return '' !== $source_identity
 			&& (string) get_post_meta( $post_id, EventUpsert::SOURCE_IDENTITY_META_KEY, true ) === $source_identity
 			&& ! EventOwnership::isHumanOwned( $post_id );
-	}
-
-	/**
-	 * Handler configuration of the pipeline's upsert_event step.
-	 *
-	 * @param EngineData $engine Engine data.
-	 * @return array Upsert handler config, or an empty array.
-	 */
-	private static function upsertHandlerConfig( EngineData $engine ): array {
-		$flow_config = $engine->get( 'flow_config' );
-		foreach ( is_array( $flow_config ) ? $flow_config : array() as $step_config ) {
-			$config = is_array( $step_config ) ? ( $step_config['handler_configs']['upsert_event'] ?? null ) : null;
-			if ( is_array( $config ) ) {
-				return $config;
-			}
-		}
-
-		return array();
 	}
 
 	/**

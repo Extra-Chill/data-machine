@@ -68,6 +68,7 @@ class CommandRegistry {
 			'data-machine-events cleanup-event-revisions' => CleanupEventRevisionsCommand::class,
 			'data-machine-events update-event'            => UpdateEventCommand::class,
 			'data-machine-events event-ownership'         => EventOwnershipCommand::class,
+			'data-machine-events defer-event'             => DeferEventCommand::class,
 			'data-machine-events batch-time-fix'          => BatchTimeFixCommand::class,
 			'data-machine-events fix-encoding'            => EncodingFixCommand::class,
 			'data-machine-events resync-ticket-urls'      => TicketUrlResyncCommand::class,

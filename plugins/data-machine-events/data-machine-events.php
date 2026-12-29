@@ -210,6 +210,7 @@ class DATAMACHINE_Events {
 		$this->register_post_types();
 		// Record human edits so imports only fill empty fields (#3910).
 		\DataMachineEvents\Core\EventOwnership::register();
+		\DataMachineEvents\Core\EventImportDraft::register();
 		// Recompute ticket dedup keys once after the #4264 key change (batched on Action Scheduler).
 		\DataMachineEvents\Core\TicketUrlKeyMigration::register();
 		add_action( 'init', array( $this, 'register_taxonomies' ), 20 );
