@@ -209,8 +209,18 @@ class AgentAbilitiesTest extends WP_UnitTestCase {
 			)
 		);
 
+		// Agents API removes the agent from its conversations on this hook.
+		$told = array();
+		add_action(
+			'wp_agent_deleted',
+			static function ( string $slug ) use ( &$told ): void {
+				$told[] = $slug;
+			}
+		);
+
 		$result = AgentAbilities::deleteAgent( array( 'agent_slug' => 'delete-me-bot' ) );
 
+		$this->assertSame( array( 'delete-me-bot' ), $told );
 		$this->assertTrue( $result['success'] );
 		$this->assertSame( $created['agent_id'], $result['agent_id'] );
 
