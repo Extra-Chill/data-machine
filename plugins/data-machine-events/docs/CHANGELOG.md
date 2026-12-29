@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.120.3] - 2026-12-29
+
+### Fixed
+- skip redundant joined artist terms on import
+
 ## [0.120.2] - 2026-12-29
 
 ### Fixed
