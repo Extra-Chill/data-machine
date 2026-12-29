@@ -20,6 +20,9 @@ defined( 'ABSPATH' ) || exit;
 
 class AgentToolAbilities {
 
+	/** The mode of tools only a runtime outside WordPress gets, since they need the chat turn it is running. */
+	public const MODE_RUNTIME = 'runtime';
+
 	private static bool $registered = false;
 
 	public function __construct() {
@@ -227,7 +230,7 @@ class AgentToolAbilities {
 
 	/**
 	 * What the agent's policy leaves of the site's tools. The runtime isn't one of Data Machine's
-	 * modes, so it's offered the tools of each.
+	 * modes, so it's offered the tools of each, and those meant only for such a runtime.
 	 *
 	 * @param array $agent Agent row.
 	 * @return array<string,array<string,mixed>> Tool declarations by name.
@@ -235,7 +238,7 @@ class AgentToolAbilities {
 	private static function toolsOf( array $agent ): array {
 		$tools = ( new ToolPolicyResolver() )->resolve(
 			array(
-				'modes'    => array_keys( ToolPolicyResolver::getModes() ),
+				'modes'    => array( ...array_keys( ToolPolicyResolver::getModes() ), self::MODE_RUNTIME ),
 				'agent_id' => (int) $agent['agent_id'],
 			)
 		);
