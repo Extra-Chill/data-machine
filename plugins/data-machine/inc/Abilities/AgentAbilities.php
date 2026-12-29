@@ -3524,6 +3524,9 @@ class AgentAbilities {
 		 */
 		do_action( 'datamachine_agent_deleted', $agent_id, $slug );
 
+		// Agents API then removes the agent from its channels and conversations.
+		do_action( 'wp_agent_deleted', $slug ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Agents API's hook.
+
 		return array(
 			'success'       => true,
 			'agent_id'      => $agent_id,
