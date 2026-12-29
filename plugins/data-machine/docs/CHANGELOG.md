@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.300.0] - 2026-12-29
+
+### Added
+- change an agent's tool limits by themselves
+
 ## [0.299.0] - 2026-12-29
 
 ### Changed
