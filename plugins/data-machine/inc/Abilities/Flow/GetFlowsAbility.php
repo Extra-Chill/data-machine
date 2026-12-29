@@ -60,6 +60,10 @@ class GetFlowsAbility {
 								'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'null' ) ),
 								'description' => __( 'Filter flows using this handler slug (any step that uses this handler)', 'data-machine' ),
 							),
+							'step_type'    => array(
+								'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'null' ) ),
+								'description' => __( 'Filter flows by the type of a step they have, such as message', 'data-machine' ),
+							),
 							'per_page'     => array(
 								'type'        => 'integer',
 								'default'     => self::DEFAULT_PER_PAGE,
@@ -114,6 +118,7 @@ class GetFlowsAbility {
 			$user_id      = isset( $input['user_id'] ) ? (int) $input['user_id'] : null;
 			$agent_id     = isset( $input['agent_id'] ) ? (int) $input['agent_id'] : null;
 			$handler_slug = $input['handler_slug'] ?? null;
+			$step_type    = $input['step_type'] ?? null;
 			$per_page     = (int) ( $input['per_page'] ?? self::DEFAULT_PER_PAGE );
 			$offset       = (int) ( $input['offset'] ?? 0 );
 			$output_mode  = $input['output_mode'] ?? 'full';
@@ -159,26 +164,27 @@ class GetFlowsAbility {
 				'user_id'      => $user_id,
 				'agent_id'     => $agent_id,
 				'handler_slug' => $handler_slug,
+				'step_type'    => $step_type,
 			);
 
 			$flows = array();
 			$total = 0;
 
 			// Use lightweight summary queries for modes that don't need flow_config.
-			// Handler filtering still needs flow_config to inspect step handlers.
-			$use_summary_query = in_array( $output_mode, array( 'list', 'summary', 'ids' ), true ) && ! $handler_slug;
+			// Handler and step type filtering still need flow_config.
+			$use_summary_query = in_array( $output_mode, array( 'list', 'summary', 'ids' ), true ) && ! $handler_slug && null === $step_type;
 
 			if ( $pipeline_id ) {
 				$flows = $use_summary_query
 					? $this->db_flows->get_flows_for_pipeline_summary( $pipeline_id, $effective_per_page, $offset )
-					: $this->db_flows->get_flows_for_pipeline_paginated( $pipeline_id, $effective_per_page, $offset );
-				$total = $this->db_flows->count_flows_for_pipeline( $pipeline_id );
+					: $this->db_flows->get_flows_for_pipeline_paginated( $pipeline_id, $effective_per_page, $offset, $step_type );
+				$total = $this->db_flows->count_flows_for_pipeline( $pipeline_id, $step_type );
 			} elseif ( $use_summary_query ) {
 				$flows = $this->db_flows->get_all_flows_summary( $effective_per_page, $offset, $user_id, $agent_id );
 				$total = $this->countAllFlows( $user_id, $agent_id );
 			} else {
-				$flows = $this->getAllFlowsPaginated( $effective_per_page, $offset, $user_id, $agent_id );
-				$total = $this->countAllFlows( $user_id, $agent_id );
+				$flows = $this->getAllFlowsPaginated( $effective_per_page, $offset, $user_id, $agent_id, $step_type );
+				$total = $this->countAllFlows( $user_id, $agent_id, $step_type );
 			}
 
 			if ( ! PermissionHelper::has_privileged_resource_access( 'manage_flows' ) ) {
