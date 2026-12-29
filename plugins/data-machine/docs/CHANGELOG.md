@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.292.0] - 2026-12-29
+
+### Added
+- list the site's other abilities an agent may use
+
 ## [0.291.1] - 2026-12-29
 
 ### Fixed
