@@ -228,6 +228,22 @@ class EventTermContributionsTest extends EventUpsertTestCase {
 		$this->assertFalse( taxonomy_exists( 'not_registered' ) );
 	}
 
+	/** Terms added to a matched event reuse artists spelled another way (#4690). */
+	public function test_appended_performers_reuse_other_spellings(): void {
+		$series = $this->make_series();
+		wp_set_object_terms( $series, array( 'Salt & Stone' ), 'artist' );
+		$this->register_strategy(
+			array(
+				'merge_mode'   => EventIdentity::MERGE_APPEND_TERMS,
+				'append_terms' => array( 'artist' => array( 'Salt and Stone', 'Oak + Ash', 'Oak and Ash' ) ),
+			)
+		);
+		$result = $this->import_series_night();
+
+		$this->assertTrue( $result['success'] ?? false, wp_json_encode( $result ) );
+		$this->assertSame( array( 'Salt & Stone', 'New Performer', 'Oak + Ash' ), array_map( 'html_entity_decode', $this->names( $series, 'artist', array( 'orderby' => 'term_order' ) ) ) );
+	}
+
 	/** A malformed term map adds nothing and still writes no event fields. */
 	public function test_malformed_append_terms_are_ignored(): void {
 		$series = $this->make_series();

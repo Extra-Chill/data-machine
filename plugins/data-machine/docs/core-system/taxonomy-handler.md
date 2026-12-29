@@ -74,13 +74,14 @@ public static function getTermName(int $term_id, string $taxonomy): ?string
 Assign taxonomy terms with dynamic creation.
 
 ```php
-public function assignTaxonomy(int $post_id, string $taxonomy_name, $taxonomy_value): array
+public function assignTaxonomy(int $post_id, string $taxonomy_name, $taxonomy_value, bool $match_spelling = false): array
 ```
 
 **Parameters**:
 - `$post_id`: WordPress post ID
 - `$taxonomy_name`: Taxonomy name (category, post_tag, etc.)
 - `$taxonomy_value`: Term name, slug or ID, or an array of them. An integer is always a term ID and never creates a term.
+- `$match_spelling`: Reuse the only term whose name differs just by `&`/`+`/`and` between words, or by apostrophe or dash style. `resolveSpelling()` runs the same lookup without assigning.
 
 **Features**:
 - Runs the `datamachine_taxonomy_assign_value` filter once; an empty return skips the taxonomy

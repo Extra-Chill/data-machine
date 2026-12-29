@@ -463,7 +463,10 @@ class EventUpsert extends UpsertHandler {
 				ARRAY_FILTER_USE_KEY
 			);
 			if ( '' !== $performer_taxonomy ) {
-				$performers   = array_merge( $performers, $append_terms[ $performer_taxonomy ] ?? array() );
+				$performers = $this->taxonomy_assigner->resolvePerformerTerms( array_merge( $performers, $append_terms[ $performer_taxonomy ] ?? array() ) );
+				if ( is_wp_error( $performers ) ) {
+					return $this->lifecycleErrorResponse( $performers, $title );
+				}
 				$append_terms = array( $performer_taxonomy => $performers ) + $append_terms;
 			}
 			foreach ( $append_terms as $taxonomy => $names ) {

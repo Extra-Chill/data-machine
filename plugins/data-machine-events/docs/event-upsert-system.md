@@ -72,6 +72,8 @@ Main entry point for event upsert operations.
 
 **Recorded performer aliases:** Upsert checks the configured performer taxonomy's [Data Machine term aliases](../../data-machine/docs/core-system/abilities-api.md#term-aliases) before splitting a legacy billing string and before normalizing individual names. An alias affects taxonomy assignment only. The display billing is unchanged, and if more than one billed name resolves to the same term, that term keeps its first position in the lineup.
 
+**Performer spelling variants:** After aliases, exact names and slugs, upsert reuses an existing performer term when the names differ only by `&`, `+` or `and` between words, or by apostrophe or dash style, and exactly one term matches. Names that differ by a leading "The", initials or dots still get separate terms.
+
 ### `findExistingEvent(string $title, string $venue, string $startDate): ?int`
 
 Locates existing events by identity criteria.
