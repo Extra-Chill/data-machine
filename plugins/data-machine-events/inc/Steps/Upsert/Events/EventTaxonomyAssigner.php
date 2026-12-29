@@ -77,7 +77,7 @@ class EventTaxonomyAssigner {
 				$name = sanitize_text_field( EventPerformers::normalizeName( $name, $taxonomy ) );
 
 				$variant_id = ArtistTermMatcher::findVariantTermId( $name );
-				return $variant_id > 0 ? $variant_id : $name;
+				return $variant_id > 0 ? $variant_id : ArtistTermMatcher::stripCredit( $name );
 			},
 			$performers
 		);
