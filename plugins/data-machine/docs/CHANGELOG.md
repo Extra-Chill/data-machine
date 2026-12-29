@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.293.1] - 2026-12-29
+
+### Fixed
+- remove deleted agents from conversations, through Agents API 0.86.1
+
 ## [0.293.0] - 2026-12-29
 
 ### Added
