@@ -105,6 +105,24 @@ class FlowAbilitiesTest extends WP_UnitTestCase {
 		$this->assertEquals($this->test_pipeline_id, $result['filters_applied']['pipeline_id']);
 	}
 
+	public function test_get_flows_by_step_type(): void {
+		$add = static fn( string $name, string $step_type, array $settings ) => wp_get_ability( 'datamachine/create-pipeline' )->execute( [
+			'pipeline_name' => $name,
+			'workflow'      => [ 'steps' => [ [ 'step_type' => $step_type, 'flow_step_settings' => $settings ] ] ],
+			'flow_config'   => [ 'flow_name' => $name, 'scheduling_config' => [ 'interval' => 'manual' ] ],
+		] );
+		$message = $add( 'Morning summary', 'message', [ 'message' => 'Say hello', 'agent' => 'mia', 'session_id' => 'chat' ] );
+		$other   = $add( 'Mentions it', 'ai', [ 'user_message' => '"step_type":"message"' ] );
+
+		$get = static fn( array $input ) => wp_get_ability( 'datamachine/get-flows' )->execute( $input + [ 'step_type' => 'message' ] );
+		foreach ( [ [], [ 'output_mode' => 'list' ], [ 'pipeline_id' => $message['pipeline_id'] ] ] as $input ) {
+			$found = $get( $input );
+			$this->assertSame( [ (int) $message['flow_id'] ], array_column( $found['flows'], 'flow_id' ) );
+			$this->assertSame( 1, $found['total'] );
+		}
+		$this->assertSame( 0, $get( [ 'pipeline_id' => $other['pipeline_id'] ] )['total'] );
+	}
+
 	public function test_get_flows_by_handler_slug(): void {
 		$step_ability = wp_get_ability( 'datamachine/add-pipeline-step' );
 		$flow_ability = wp_get_ability( 'datamachine/create-flow' );

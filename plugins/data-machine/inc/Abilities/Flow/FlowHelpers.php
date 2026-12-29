@@ -273,10 +273,11 @@ trait FlowHelpers {
 	 * @param int      $offset   Pagination offset.
 	 * @param int|null $user_id  Optional user ID filter.
 	 * @param int|null $agent_id Optional agent ID filter (takes priority over user_id).
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return array Paginated flows.
 	 */
-	protected function getAllFlowsPaginated( int $per_page, int $offset, ?int $user_id = null, ?int $agent_id = null ): array {
-		return $this->db_flows->get_all_flows_paginated( $per_page, $offset, $user_id, $agent_id );
+	protected function getAllFlowsPaginated( int $per_page, int $offset, ?int $user_id = null, ?int $agent_id = null, ?string $step_type = null ): array {
+		return $this->db_flows->get_all_flows_paginated( $per_page, $offset, $user_id, $agent_id, $step_type );
 	}
 
 	/**
@@ -286,10 +287,11 @@ trait FlowHelpers {
 	 *
 	 * @param int|null $user_id  Optional user ID filter.
 	 * @param int|null $agent_id Optional agent ID filter (takes priority over user_id).
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return int Total flow count.
 	 */
-	protected function countAllFlows( ?int $user_id = null, ?int $agent_id = null ): int {
-		return $this->db_flows->count_all_flows( $user_id, $agent_id );
+	protected function countAllFlows( ?int $user_id = null, ?int $agent_id = null, ?string $step_type = null ): int {
+		return $this->db_flows->count_all_flows( $user_id, $agent_id, $step_type );
 	}
 
 	/**

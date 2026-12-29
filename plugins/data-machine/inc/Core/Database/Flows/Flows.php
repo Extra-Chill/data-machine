@@ -436,21 +436,36 @@ class Flows extends BaseRepository {
 	}
 
 	/**
+	 * LIKE pattern for the stored config of flows that have a step of this type, or of any flow.
+	 *
+	 * Quotes inside stored values are escaped, so text that mentions a step type doesn't match.
+	 *
+	 * @param string|null $step_type Step type.
+	 */
+	private function step_type_pattern( ?string $step_type ): string {
+		return null === $step_type
+			? '%'
+			: '%' . $this->wpdb->esc_like( '"step_type":' . wp_json_encode( $step_type ) ) . '%';
+	}
+
+	/**
 	 * Get paginated flows for a pipeline
 	 *
 	 * @param int $pipeline_id Pipeline ID
 	 * @param int $per_page    Number of flows per page
 	 * @param int $offset      Offset for pagination
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return array Flows array
 	 */
-	public function get_flows_for_pipeline_paginated( int $pipeline_id, int $per_page = 20, int $offset = 0 ): array {
+	public function get_flows_for_pipeline_paginated( int $pipeline_id, int $per_page = 20, int $offset = 0, ?string $step_type = null ): array {
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL -- Table name from $wpdb->prefix, not user input.
 		$flows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				'SELECT * FROM %i WHERE pipeline_id = %d ORDER BY flow_id ASC LIMIT %d OFFSET %d',
+				'SELECT * FROM %i WHERE pipeline_id = %d AND flow_config LIKE %s ORDER BY flow_id ASC LIMIT %d OFFSET %d',
 				$this->table_name,
 				$pipeline_id,
+				$this->step_type_pattern( $step_type ),
 				$per_page,
 				$offset
 			),
@@ -511,16 +526,18 @@ class Flows extends BaseRepository {
 	 * Count total flows for a pipeline
 	 *
 	 * @param int $pipeline_id Pipeline ID
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return int Total count
 	 */
-	public function count_flows_for_pipeline( int $pipeline_id ): int {
+	public function count_flows_for_pipeline( int $pipeline_id, ?string $step_type = null ): int {
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL -- Table name from $wpdb->prefix, not user input.
 		$count = $this->wpdb->get_var(
 			$this->wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE pipeline_id = %d',
+				'SELECT COUNT(*) FROM %i WHERE pipeline_id = %d AND flow_config LIKE %s',
 				$this->table_name,
-				$pipeline_id
+				$pipeline_id,
+				$this->step_type_pattern( $step_type )
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL
@@ -586,9 +603,10 @@ class Flows extends BaseRepository {
 	 * @param int      $offset    Offset for pagination.
 	 * @param int|null $user_id   Optional user ID filter.
 	 * @param int|null $agent_id  Optional agent ID filter (takes priority over user_id).
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return array Paginated flows.
 	 */
-	public function get_all_flows_paginated( int $per_page = 20, int $offset = 0, ?int $user_id = null, ?int $agent_id = null ): array {
+	public function get_all_flows_paginated( int $per_page = 20, int $offset = 0, ?int $user_id = null, ?int $agent_id = null, ?string $step_type = null ): array {
 		$where        = '';
 		$where_values = array();
 
@@ -598,6 +616,11 @@ class Flows extends BaseRepository {
 		} elseif ( null !== $user_id ) {
 			$where          = ' WHERE user_id = %d';
 			$where_values[] = $user_id;
+		}
+
+		if ( null !== $step_type ) {
+			$where         .= ( '' === $where ? ' WHERE' : ' AND' ) . ' flow_config LIKE %s';
+			$where_values[] = $this->step_type_pattern( $step_type );
 		}
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.NotPrepared
@@ -629,9 +652,10 @@ class Flows extends BaseRepository {
 	 *
 	 * @param int|null $user_id  Optional user ID filter.
 	 * @param int|null $agent_id Optional agent ID filter (takes priority over user_id).
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return int Total flow count.
 	 */
-	public function count_all_flows( ?int $user_id = null, ?int $agent_id = null ): int {
+	public function count_all_flows( ?int $user_id = null, ?int $agent_id = null, ?string $step_type = null ): int {
 		$where        = '';
 		$where_values = array();
 
@@ -641,6 +665,11 @@ class Flows extends BaseRepository {
 		} elseif ( null !== $user_id ) {
 			$where          = ' WHERE user_id = %d';
 			$where_values[] = $user_id;
+		}
+
+		if ( null !== $step_type ) {
+			$where         .= ( '' === $where ? ' WHERE' : ' AND' ) . ' flow_config LIKE %s';
+			$where_values[] = $this->step_type_pattern( $step_type );
 		}
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.NotPrepared
