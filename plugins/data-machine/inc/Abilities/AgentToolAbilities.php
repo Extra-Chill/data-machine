@@ -41,12 +41,19 @@ class AgentToolAbilities {
 			'datamachine/list-agent-tools',
 			array(
 				'label'               => 'List Agent Tools',
-				'description'         => 'List the tools an agent\'s saved tool policy gives it on this site, with the parameters each takes. For a runtime outside WordPress that runs the agent. Tools of a flow\'s own steps are not included.',
+				'description'         => 'List the tools an agent\'s saved tool policy gives it on this site, with the parameters each takes. For a runtime outside WordPress that runs the agent. Tools of a flow\'s own steps are not included. With site_abilities, also lists the other abilities of the site\'s plugins its policy allows, marked deferred. A site can have hundreds.',
 				'category'            => 'datamachine-agent',
 				'input_schema'        => array(
 					'type'       => 'object',
 					'required'   => array( 'agent_slug' ),
-					'properties' => array( 'agent_slug' => $agent_slug ),
+					'properties' => array(
+						'agent_slug'     => $agent_slug,
+						'site_abilities' => array(
+							'type'        => 'boolean',
+							'description' => 'Whether to include the abilities of the site\'s plugins that the policy allows without naming them.',
+							'default'     => false,
+						),
+					),
 				),
 				'output_schema'       => array(
 					'type'       => 'object',
@@ -63,6 +70,7 @@ class AgentToolAbilities {
 									'parameters'  => array( 'type' => 'object' ),
 									'ability'     => array( 'type' => 'string' ),
 									'readonly'    => array( 'type' => 'boolean' ),
+									'deferred'    => array( 'type' => 'boolean' ),
 								),
 							),
 						),
@@ -122,8 +130,10 @@ class AgentToolAbilities {
 			return $agent;
 		}
 
+		$own   = self::toolsOf( $agent );
+		$more  = empty( $input['site_abilities'] ) ? array() : ( new ToolPolicyResolver() )->siteAbilities( (int) $agent['agent_id'], $own );
 		$tools = array();
-		foreach ( self::toolsOf( $agent ) as $name => $tool ) {
+		foreach ( $own + $more as $name => $tool ) {
 			$ability     = wp_has_ability( (string) ( $tool['ability'] ?? '' ) ) ? wp_get_ability( $tool['ability'] ) : null;
 			$annotations = ( $tool['annotations'] ?? array() ) + (array) ( $ability?->get_meta()['annotations'] ?? array() );
 			$tools[]     = array(
@@ -133,6 +143,7 @@ class AgentToolAbilities {
 				'parameters'  => ToolSchemaNormalizer::normalize( $tool['parameters'] ?? array() ),
 				'ability'     => (string) ( $tool['ability'] ?? '' ),
 				'readonly'    => true === ( $annotations['readonly'] ?? null ),
+				'deferred'    => isset( $more[ $name ] ),
 			);
 		}
 
@@ -154,6 +165,9 @@ class AgentToolAbilities {
 
 		$name  = (string) ( $input['tool'] ?? '' );
 		$tools = self::toolsOf( $agent );
+		if ( ! isset( $tools[ $name ] ) ) {
+			$tools += ( new ToolPolicyResolver() )->siteAbilities( (int) $agent['agent_id'], $tools );
+		}
 		if ( ! isset( $tools[ $name ] ) ) {
 			return new \WP_Error(
 				'tool_not_available',

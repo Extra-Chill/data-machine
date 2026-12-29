@@ -79,6 +79,57 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 		$this->assertNull( PermissionHelper::get_acting_agent_id() );
 	}
 
+	public function test_what_else_the_sites_plugins_offer_an_agent_follows_its_policy(): void {
+		$registry = WP_Abilities_Registry::get_instance();
+		foreach ( array( 'shop/list-orders' => true, 'shop/refund-order' => false ) as $name => $readonly ) {
+			$registry->register(
+				$name,
+				array(
+					'label'               => $name,
+					'description'         => $name,
+					'category'            => 'datamachine-agent',
+					'execute_callback'    => static fn(): array => array( 'ran' => $name ),
+					'permission_callback' => '__return_true',
+					'meta'                => array( 'annotations' => array( 'readonly' => $readonly ) ),
+				)
+			);
+		}
+		$list   = 'wpab__shop__list-orders';
+		$refund = 'wpab__shop__refund-order';
+		$cases  = array(
+			'no policy'     => array( null, array( $list, $refund ) ),
+			'readonly'      => array( array( 'mode' => 'allow', 'categories' => array( 'readonly' ) ), array( $list ) ),
+			'names only'    => array( array( 'mode' => 'allow', 'tools' => array( 'agent_memory' ) ), array() ),
+			'denied by name' => array( array( 'mode' => 'deny', 'tools' => array( 'shop/refund-order' ) ), array( $list ) ),
+			'denied by tool' => array( array( 'mode' => 'deny', 'tools' => array( 'refund' ) ), array( $list ) ),
+			'denied reading' => array( array( 'mode' => 'deny', 'categories' => array( 'readonly' ) ), array( $refund ) ),
+		);
+		$input   = array( 'agent_slug' => 'reviewer' );
+		$project = static fn( array $tools ): array => $tools + array( 'refund' => array( 'ability' => 'shop/refund-order', 'modes' => array( 'pipeline' ) ) );
+		try {
+			foreach ( $cases as $case => list( $policy, $expected ) ) {
+				remove_filter( 'datamachine_ability_tool_projections', $project );
+				if ( 'denied by tool' === $case ) {
+					add_filter( 'datamachine_ability_tool_projections', $project );
+				}
+				( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => array_filter( array( 'tool_policy' => $policy ) ) ) );
+				$tools = AgentToolAbilities::listTools( $input + array( 'site_abilities' => true ) )['tools'];
+				$shop  = array_filter( $tools, static fn( array $tool ): bool => $tool['deferred'] && str_starts_with( $tool['ability'], 'shop/' ) );
+				$this->assertSame( $expected, array_column( $shop, 'name' ), $case );
+				$this->assertEmpty( preg_grep( '#^(agents|datamachine)/#', array_column( array_filter( $tools, static fn( array $tool ): bool => $tool['deferred'] ), 'ability' ) ), $case );
+				$this->assertNotContains( $list, array_column( AgentToolAbilities::listTools( $input )['tools'], 'name' ), $case );
+				foreach ( array( $list, $refund ) as $tool ) {
+					$result = AgentToolAbilities::runTool( $input + array( 'tool' => $tool ) );
+					$this->assertSame( in_array( $tool, $expected, true ), ! is_wp_error( $result ) && $result['success'], "$case: $tool" );
+				}
+			}
+		} finally {
+			remove_filter( 'datamachine_ability_tool_projections', $project );
+			$registry->unregister( 'shop/list-orders' );
+			$registry->unregister( 'shop/refund-order' );
+		}
+	}
+
 	public function test_an_agent_changes_only_its_own_memory_files(): void {
 		// Memory takes an administrator's agent.
 		get_user_by( 'id', $this->owner_id )->set_role( 'administrator' );
