@@ -309,9 +309,14 @@ class EventDuplicateStrategy {
 		return $matched_id ? self::duplicateResult( $matched_id, 'exact_start_venue_performer' ) : null;
 	}
 
-	/** Normalize words without removing articles or trimming artist mentions from titles. */
+	/**
+	 * Normalize words without removing articles or trimming artist mentions from titles.
+	 *
+	 * "&", "+" and "and" are one spelling, as they are for performer terms.
+	 */
 	private static function normalizePerformerText( string $text ): string {
 		$text = mb_strtolower( remove_accents( html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
+		$text = (string) preg_replace( '/\s[&+](?=\s)/u', ' and', $text );
 		return trim( (string) preg_replace( '/[^\p{L}\p{N}]+/u', ' ', $text ) );
 	}
 

@@ -351,6 +351,20 @@ class TaxonomyHandler {
 	}
 
 	/**
+	 * Resolve a term by ID, alias, name, slug or spelling variant, without assigning it.
+	 *
+	 * Gives other plugins the same lookup as assignTaxonomy() with `$match_spelling` on.
+	 *
+	 * @param string $name          Term name, slug or numeric ID.
+	 * @param string $taxonomy_name Taxonomy name.
+	 * @param bool   $create        Whether to create a missing term.
+	 * @return array|\WP_Error resolve-term result with `term_id`, `created` and `spelling_used`, or an error.
+	 */
+	public static function resolveSpelling( string $name, string $taxonomy_name, bool $create = false ): array|\WP_Error {
+		return ResolveTermAbility::resolve( $name, $taxonomy_name, $create, match_spelling: true );
+	}
+
+	/**
 	 * Assign taxonomy terms with dynamic term creation using wp_insert_term().
 	 *
 	 * Creates non-existing terms automatically before assignment. Fires the
@@ -392,9 +406,11 @@ class TaxonomyHandler {
 	 * @param mixed  $taxonomy_value Term name, slug or ID, or an array of them.
 	 *                               An integer is always a term ID and is never
 	 *                               used as the name of a new term.
+	 * @param bool   $match_spelling Reuse a term whose name differs only by "&"/"+"/"and" or by
+	 *                               apostrophe or dash style. See ResolveTermAbility.
 	 * @return array Assignment result with `success`, `term_ids`, and `errors` when any occurred.
 	 */
-	public function assignTaxonomy( int $post_id, string $taxonomy_name, $taxonomy_value ): array {
+	public function assignTaxonomy( int $post_id, string $taxonomy_name, $taxonomy_value, bool $match_spelling = false ): array {
 		if ( ! $this->validateTaxonomyExists( $taxonomy_name ) ) {
 			return $this->createErrorResult( "Taxonomy '{$taxonomy_name}' does not exist", 'invalid_taxonomy' );
 		}
@@ -432,7 +448,7 @@ class TaxonomyHandler {
 		$terms = is_array( $taxonomy_value ) ? $taxonomy_value : array( $taxonomy_value );
 		$terms = array_values( array_filter( $terms, static fn( $term ) => ! self::isReservedMode( $term ) ) );
 
-		$processed = $this->processTerms( $terms, $taxonomy_name );
+		$processed = $this->processTerms( $terms, $taxonomy_name, $match_spelling );
 		$term_ids  = $processed['term_ids'];
 		$errors    = $processed['errors'];
 
@@ -481,9 +497,10 @@ class TaxonomyHandler {
 	 *
 	 * @param array  $terms         Term names, slugs, or IDs.
 	 * @param string $taxonomy_name Taxonomy name.
+	 * @param bool   $match_spelling Whether to reuse spelling variants.
 	 * @return array{term_ids: array, errors: array}
 	 */
-	private function processTerms( array $terms, string $taxonomy_name ): array {
+	private function processTerms( array $terms, string $taxonomy_name, bool $match_spelling ): array {
 		$term_ids = array();
 		$errors   = array();
 
@@ -493,7 +510,7 @@ class TaxonomyHandler {
 				continue;
 			}
 
-			$result = $this->findOrCreateTerm( is_int( $term ) ? $term : $term_identifier, $taxonomy_name, ! is_int( $term ) );
+			$result = $this->findOrCreateTerm( is_int( $term ) ? $term : $term_identifier, $taxonomy_name, ! is_int( $term ), $match_spelling );
 			if ( is_wp_error( $result ) ) {
 				$errors[] = array(
 					'code'    => $result->get_error_code(),
@@ -519,17 +536,19 @@ class TaxonomyHandler {
 	 * 1. Term ID (if numeric)
 	 * 2. Recorded alias
 	 * 3. Term name or slug (exact match)
+	 * 4. Spelling variant, when requested
 	 *
 	 * Only creates a new term if no existing term is found and creation is allowed.
 	 *
 	 * @param int|string $term_identifier Term name, slug, or ID.
 	 * @param string $taxonomy_name   Taxonomy name
 	 * @param bool   $create          Whether to create a missing term
+	 * @param bool   $match_spelling  Whether to reuse spelling variants
 	 * @return int|\WP_Error Term ID on success, error on failure
 	 */
-	private function findOrCreateTerm( int|string $term_identifier, string $taxonomy_name, bool $create ): int|\WP_Error {
+	private function findOrCreateTerm( int|string $term_identifier, string $taxonomy_name, bool $create, bool $match_spelling ): int|\WP_Error {
 		// Use centralized resolve-term ability for all term resolution.
-		$result = ResolveTermAbility::resolve( $term_identifier, $taxonomy_name, $create );
+		$result = ResolveTermAbility::resolve( $term_identifier, $taxonomy_name, $create, match_spelling: $match_spelling );
 
 		if ( ! is_wp_error( $result ) ) {
 			return (int) $result['term_id'];

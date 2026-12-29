@@ -136,6 +136,25 @@ class EventDuplicateStrategyTest extends WP_UnitTestCase {
 		$this->cleanup( $term_id, $post_id );
 	}
 
+	/** Identity reads "&", "+" and "and" as one spelling, like performer terms (#4690). */
+	public function test_performer_connector_spelling_matches_existing_event(): void {
+		[ $term_id, $post_id ] = $this->seedVenueWithEvent( 'Extra Chill Presents - An evening with Salt & Stone (Babe Club)', '2026-12-02 20:00:00' );
+
+		$result = EventDuplicateStrategy::check(
+			array(
+				'title'   => 'Extra Chill Wednesdays ft. Salt and Stone from Babe Club',
+				'context' => array(
+					'venue_term_id' => $term_id,
+					'startDate'     => '2026-12-02 20:00',
+					'performer'     => 'Salt + Stone',
+				),
+			)
+		);
+		$this->assertSame( $post_id, $result['match']['post_id'] ?? 0 );
+		$this->assertStringContainsString( 'exact_start_venue_performer', $result['reason'] );
+		$this->cleanup( $term_id, $post_id );
+	}
+
 	public function test_performer_rename_matches_candidate_artist_term(): void {
 		$register_artist = ! taxonomy_exists( 'artist' );
 		if ( $register_artist ) {

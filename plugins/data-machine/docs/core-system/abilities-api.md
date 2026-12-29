@@ -125,7 +125,7 @@ public function register(): void {
 
 ## Term aliases
 
-`datamachine/resolve-term` tries an ID first, then a recorded alias, then the literal name or slug, optional fuzzy matching, and optional creation. Successful results include `alias_used`. An alias match returns the existing target with `created: false`, even if a duplicate term still carries the alias as its name or slug. Integer inputs are IDs only; a numeric string that resolves as an ID also takes precedence. `args.alias_of` is WordPress's separate `term_group` feature, not a recorded alias.
+`datamachine/resolve-term` tries an ID first, then a recorded alias, then the literal name or slug, an optional spelling match, optional fuzzy matching, and optional creation. `match_spelling` (default `false`) reuses the only existing term whose name differs just by `&`, `+` or `and` between words, or by apostrophe or dash style; a leading "The", initials and dots still count as different names. Successful results include `alias_used` and `spelling_used`. An alias match returns the existing target with `created: false`, even if a duplicate term still carries the alias as its name or slug. Integer inputs are IDs only; a numeric string that resolves as an ID also takes precedence. `args.alias_of` is WordPress's separate `term_group` feature, not a recorded alias.
 
 | Ability | Input | Result on success |
 | --- | --- | --- |

@@ -53,7 +53,8 @@ class EventTaxonomyAssigner {
 	 * or variant matching can change the name. A name with no exact term that matches
 	 * an existing performer term by case, entities, or parenthetical alias
 	 * ("Prince Quail" vs "Claire Solomon (Prince Quail)") resolves to that
-	 * term's ID, so no duplicate is created (see ArtistTermMatcher).
+	 * term's ID, so no duplicate is created (see ArtistTermMatcher). So does a name
+	 * that differs only by "&"/"+"/"and" or by apostrophe or dash style.
 	 *
 	 * @param string|array $performers Performer names or term IDs.
 	 * @return array Normalized performer identifiers.
@@ -77,7 +78,13 @@ class EventTaxonomyAssigner {
 				$name = sanitize_text_field( EventPerformers::normalizeName( $name, $taxonomy ) );
 
 				$variant_id = ArtistTermMatcher::findVariantTermId( $name );
-				return $variant_id > 0 ? $variant_id : ArtistTermMatcher::stripCredit( $name );
+				if ( $variant_id > 0 ) {
+					return $variant_id;
+				}
+
+				$name     = ArtistTermMatcher::stripCredit( $name );
+				$resolved = '' !== $taxonomy && self::canResolveSpelling() ? TaxonomyHandler::resolveSpelling( $name, $taxonomy ) : array();
+				return ! is_wp_error( $resolved ) && ! empty( $resolved['spelling_used'] ) ? (int) $resolved['term_id'] : $name;
 			},
 			$performers
 		);
@@ -95,6 +102,41 @@ class EventTaxonomyAssigner {
 	public function splitPerformers( string $billing ): array {
 		$alias = self::findPerformerAlias( $billing, EventPerformers::taxonomy() );
 		return $alias ? array( (int) $alias->term_id ) : EventPerformers::split( $billing );
+	}
+
+	/** Older core versions do not match spelling variants. */
+	private static function canResolveSpelling(): bool {
+		// @phpstan-ignore function.alreadyNarrowedType (Monorepo analysis sees current core, but events can run with older core.)
+		return method_exists( TaxonomyHandler::class, 'resolveSpelling' );
+	}
+
+	/**
+	 * Resolve or create performer terms one by one, so two spellings of a new name share a term.
+	 *
+	 * Term IDs pass through. So do numeric names ("311"), which would resolve as IDs.
+	 *
+	 * @param array $performers Performer names or term IDs.
+	 * @return array|\WP_Error Identifiers for wp_set_object_terms(), or the first error.
+	 */
+	public function resolvePerformerTerms( array $performers ): array|\WP_Error {
+		if ( ! self::canResolveSpelling() ) {
+			return $performers;
+		}
+
+		$taxonomy = EventPerformers::taxonomy();
+		$terms    = array();
+		foreach ( $performers as $performer ) {
+			if ( is_numeric( $performer ) || '' === trim( (string) $performer ) ) {
+				$terms[] = $performer;
+				continue;
+			}
+			$resolved = TaxonomyHandler::resolveSpelling( (string) $performer, $taxonomy, true );
+			if ( is_wp_error( $resolved ) ) {
+				return $resolved;
+			}
+			$terms[] = (int) $resolved['term_id'];
+		}
+		return $terms;
 	}
 
 	private static function findPerformerAlias( string $name, string $taxonomy ): ?\WP_Term {
@@ -128,7 +170,7 @@ class EventTaxonomyAssigner {
 		$performers = array_values( array_filter( $performers, static fn( $performer ) => is_int( $performer ) || '' !== trim( (string) $performer ) ) );
 		$result     = null;
 		if ( ! empty( $performers ) ) {
-			$result = $taxonomy_handler->assignTaxonomy( $post_id, $taxonomy, $performers );
+			$result = $taxonomy_handler->assignTaxonomy( $post_id, $taxonomy, $performers, true );
 		}
 
 		if ( ! SelectionMode::isPreSelected( $selection ) ) {
