@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.289.1] - 2026-12-29
+
+### Fixed
+- refuse approved block edits when the block has changed
+
 ## [0.289.0] - 2026-12-29
 
 ### Added
