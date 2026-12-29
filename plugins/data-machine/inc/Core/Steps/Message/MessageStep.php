@@ -192,12 +192,11 @@ class MessageStep extends Step {
 		if ( is_wp_error( $result ) ) {
 			return $this->failure( (string) $result->get_error_code(), $result->get_error_message() );
 		}
+		if ( ! empty( $result['queued'] ) ) {
+			return $this->failure( 'chat_busy', "Agent {$agent} is busy in this chat. It answers there when it is done, too late for this job." );
+		}
 		if ( array() === ( $result['responders'] ?? null ) ) {
 			return $this->failure( 'agent_did_not_answer', "Agent {$agent} did not take the message." );
-		}
-
-		if ( ! empty( $result['queued'] ) ) {
-			return $this->failure( 'chat_busy', 'The chat is busy with another message.' );
 		}
 
 		$session = (string) ( $result['session_id'] ?? '' );
