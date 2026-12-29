@@ -31,6 +31,19 @@ class ScopeResolverTest extends WP_UnitTestCase {
 		parent::tear_down();
 	}
 
+	public function test_today_uses_the_named_site_timezone_even_with_a_stale_offset(): void {
+		update_option( 'timezone_string', 'Pacific/Kiritimati' );
+		$stale_offset = static fn() => -10;
+		add_filter( 'pre_option_gmt_offset', $stale_offset );
+
+		try {
+			$expected = current_datetime()->modify( '-5 hours' )->format( 'Y-m-d' );
+			$this->assertSame( $expected, ScopeResolver::resolve( 'today' )['date_start'] );
+		} finally {
+			remove_filter( 'pre_option_gmt_offset', $stale_offset );
+		}
+	}
+
 	// ---------------------------------------------------------------------
 	// preset_scopes(): default / subset / order / sanitization
 	// ---------------------------------------------------------------------
