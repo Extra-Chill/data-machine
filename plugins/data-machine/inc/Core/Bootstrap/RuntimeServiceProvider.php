@@ -81,6 +81,7 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Tools\Global\WebFetch();
 		new \DataMachine\Engine\AI\Tools\Global\WebSearch();
 		new \DataMachine\Engine\AI\Tools\Global\ConsultAgent();
+		new \DataMachine\Engine\AI\Tools\Global\SendMessage();
 
 		\DataMachine\Api\WebhookTrigger::register();
 		\DataMachine\Api\FlowFiles::register();
