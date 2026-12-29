@@ -94,10 +94,10 @@ class EventTaxonomyAssigner {
 	/**
 	 * Resolve a whole-billing alias, otherwise split into performer names.
 	 *
-	 * Delegates unaliased bills to EventPerformers::split(): `,` and `|` by default, plus any
+	 * Delegates unaliased bills to EventPerformers::split(): `,`, `|`, and `;` by default, plus any
 	 * vertical separators added via `data_machine_events_split_performers`.
 	 *
-	 * @param string $billing Billing string, e.g. "A | B, C".
+	 * @param string $billing Billing string, e.g. "A | B; C".
 	 * @param array  $other_performers Names and IDs already supplied for this event.
 	 * @return array<int, string|int> Performer names or the recorded target ID.
 	 */

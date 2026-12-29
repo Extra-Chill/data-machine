@@ -13,8 +13,6 @@
 
 namespace DataMachineEvents\Tests\Support;
 
-use DataMachineEvents\Core\TextNormalization;
-
 final class MusicPerformerFilters {
 
 	/**
@@ -34,7 +32,7 @@ final class MusicPerformerFilters {
 	}
 
 	/**
-	 * Split on music lineup separators: `,`, `|`, ` / `, ` w/ `, `feat.` /
+	 * Split on music lineup separators: `,`, `|`, `;`, ` / `, ` w/ `, `feat.` /
 	 * `ft.` / `featuring`, and ` + ` (except `+ The ...`). `&` and `and`
 	 * never split.
 	 *
@@ -43,9 +41,8 @@ final class MusicPerformerFilters {
 	 * @return string[]
 	 */
 	public static function split( array $names, string $raw ): array {
-		$raw   = TextNormalization::decode_entities( $raw );
 		$parts = preg_split(
-			'~(\((?!(?:feat\.?|ft\.|featuring)\s)(?:[^()]++|(?1))*\))(*SKIP)(*F)|\s*[,|]\s*|\s+/\s+|\s+w/\s*|(?:\s*\(|\s+)(?:feat\.?|ft\.|featuring)\s+|\s+\+\s+(?!the\b)~iu',
+			'~(\((?!(?:feat\.?|ft\.|featuring)\s)(?:[^()]++|(?1))*\))(*SKIP)(*F)|\s*[,|;]\s*|\s+/\s+|\s+w/\s*|(?:\s*\(|\s+)(?:feat\.?|ft\.|featuring)\s+|\s+\+\s+(?!the\b)~iu',
 			$raw
 		);
 		if ( false === $parts ) {
