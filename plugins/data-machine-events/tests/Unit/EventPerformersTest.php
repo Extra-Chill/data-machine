@@ -111,6 +111,13 @@ class EventPerformersTest extends EventUpsertTestCase {
 		$this->assertSame( array(), EventPerformers::split( ' , | ' ) );
 	}
 
+	public function test_split_keeps_commas_inside_parentheses(): void {
+		$this->assertSame(
+			array( 'David Snow (guitar, vocals)', 'Gary Wicks (upright bass)', 'Opening Act' ),
+			EventPerformers::split( 'David Snow (guitar, vocals), Gary Wicks (upright bass) | Opening Act' )
+		);
+	}
+
 	public function test_split_filter_receives_defaults_and_raw(): void {
 		$seen = array();
 		add_filter(
@@ -155,6 +162,26 @@ class EventPerformersTest extends EventUpsertTestCase {
 		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
 		$this->assertSame( array(), wp_get_post_terms( (int) $result['data']['post_id'], 'artist', array( 'fields' => 'ids' ) ) );
 		$this->assertEmpty( term_exists( $name, 'artist' ) );
+	}
+
+	public function test_upsert_creates_plain_terms_and_preserves_display_credits(): void {
+		MusicPerformerFilters::install();
+		$this->assertNotWPError( wp_insert_term( 'Bass', 'artist' ) );
+		$billing = 'David Snow (guitar, vocals), Gary Wicks (bass)';
+		$result  = $this->invoke_upsert(
+			array(
+				'title'     => 'Credited Performers ' . uniqid(),
+				'venue'     => 'Performer Credits Venue ' . uniqid(),
+				'startDate' => '2027-09-21',
+				'startTime' => '19:00',
+				'performer' => $billing,
+			)
+		);
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$post_id = (int) $result['data']['post_id'];
+		$this->assertEqualsCanonicalizing( array( 'David Snow', 'Gary Wicks' ), wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) ) );
+		$blocks = array_column( parse_blocks( get_post( $post_id )->post_content ), 'attrs', 'blockName' );
+		$this->assertSame( $billing, $blocks['data-machine-events/event-details']['performer'] );
 	}
 
 	public function test_upsert_with_filter_assigns_split_artists(): void {

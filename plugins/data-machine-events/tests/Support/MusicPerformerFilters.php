@@ -45,7 +45,7 @@ final class MusicPerformerFilters {
 	public static function split( array $names, string $raw ): array {
 		$raw   = TextNormalization::decode_entities( $raw );
 		$parts = preg_split(
-			'~\s*[,|]\s*|\s+/\s+|\s+w/\s*|(?:\s+|\s*\()(?:feat\.?|ft\.|featuring)\s+|\s+\+\s+(?!the\b)~iu',
+			'~(\((?!(?:feat\.?|ft\.|featuring)\s)(?:[^()]++|(?1))*\))(*SKIP)(*F)|\s*[,|]\s*|\s+/\s+|\s+w/\s*|(?:\s*\(|\s+)(?:feat\.?|ft\.|featuring)\s+|\s+\+\s+(?!the\b)~iu',
 			$raw
 		);
 		if ( false === $parts ) {
