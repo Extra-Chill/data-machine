@@ -144,12 +144,12 @@ class RunFlowAbility {
 			);
 		}
 
-		// Check if flow is paused only for scheduler-triggered executions.
-		// Direct ability/manual runs are allowed even when recurring schedules
-		// are paused.
+		// A paused flow still runs when a person starts it, but not from its
+		// schedule or a webhook.
 		$scheduling_config = $flow['scheduling_config'] ?? array();
 		$respect_paused    = true === ( $input['respect_paused'] ?? false );
-		if ( $respect_paused && ! \DataMachine\Core\Database\Flows\Flows::is_flow_enabled( $scheduling_config ) ) {
+		$unattended        = $respect_paused || isset( $input['initial_data']['webhook_trigger'] );
+		if ( $unattended && ! \DataMachine\Core\Database\Flows\Flows::is_flow_enabled( $scheduling_config ) ) {
 			do_action(
 				'datamachine_log',
 				'info',
@@ -168,7 +168,7 @@ class RunFlowAbility {
 		}
 
 		// Someone who left the site no longer lends the flow their permissions.
-		if ( $respect_paused && \DataMachine\Core\Database\Flows\Flows::has_owner_left( $flow ) ) {
+		if ( $unattended && \DataMachine\Core\Database\Flows\Flows::has_owner_left( $flow ) ) {
 			$paused = FlowRoutines::sync(
 				$flow_id,
 				array(

@@ -464,6 +464,11 @@ class WebhookTriggerAbility {
 		$scheduling_config['webhook_auth_mode']  = $requested_mode;
 		$scheduling_config['webhook_created_at'] = $scheduling_config['webhook_created_at'] ?? gmdate( 'Y-m-d\TH:i:s\Z' );
 
+		// Imported flows without a schedule start out paused.
+		if ( 'manual' === ( $scheduling_config['interval'] ?? 'manual' ) ) {
+			unset( $scheduling_config['enabled'], $scheduling_config['paused_reason'] );
+		}
+
 		if ( '' !== $challenge_token ) {
 			$scheduling_config['webhook_challenge_token'] = $challenge_token;
 		} elseif ( $clear_challenge ) {

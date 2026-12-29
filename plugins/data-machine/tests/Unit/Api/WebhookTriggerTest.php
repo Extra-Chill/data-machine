@@ -268,6 +268,27 @@ class WebhookTriggerTest extends WP_UnitTestCase {
 		$this->assert_not_unauthorized( $res );
 	}
 
+	public function test_webhook_does_not_run_a_paused_flow_or_one_whose_owner_left(): void {
+		$flows = new Flows();
+		$owner = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$flows->update_flow( $this->flow_id, array( 'user_id' => $owner, 'agent_id' => null, 'scheduling_config' => array( 'interval' => 'manual', 'enabled' => false ) ) );
+		// Imported this way, it takes calls once its webhook is on.
+		$token = $this->ability->executeEnable( array( 'flow_id' => $this->flow_id ) )['token'];
+		$call  = fn() => WebhookTrigger::handle_trigger( $this->make_request( '', array( 'authorization' => 'Bearer ' . $token ) ) )->get_error_code();
+		$set   = fn( string $change ) => wp_get_ability( "datamachine/{$change}-flow" )->execute( array( 'flow_id' => $this->flow_id ) );
+
+		$this->assertSame( 'no_first_step', $call() );
+		$set( 'pause' );
+		$this->assertSame( 'flow_paused', $call() );
+		$set( 'resume' );
+		$this->assertSame( 'no_first_step', $call() );
+
+		is_multisite() ? remove_user_from_blog( $owner, get_current_blog_id() ) : self::delete_user( $owner );
+		$this->assertSame( 'flow_owner_left', $call() );
+		$set( 'resume' );
+		$this->assertSame( 'no_first_step', $call() );
+	}
+
 	public function test_bearer_wrong_token_returns_401(): void {
 		$this->ability->executeEnable( array( 'flow_id' => $this->flow_id ) );
 		$res = WebhookTrigger::handle_trigger( $this->make_request( '', array( 'authorization' => 'Bearer ' . str_repeat( 'a', 64 ) ) ) );
