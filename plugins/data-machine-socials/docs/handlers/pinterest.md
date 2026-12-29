@@ -129,6 +129,18 @@ $tool_def = [
 - Bearer token from `PinterestAuth::get_valid_access_token()`
 - Image and video pins use different `media_source` structures
 
+## Analytics
+
+The `datamachine/pinterest-analytics` ability reads metrics for a date range (default: last 30 days).
+
+| Action | Returns |
+|--------|---------|
+| `user` (default) | Account totals |
+| `pin` | One pin, by `pin_id` |
+| `top_pins` | Up to 50 pins ranked by `sort_by` (default `OUTBOUND_CLICK`), with `limit` |
+
+Default metrics are `IMPRESSION`, `SAVE`, `PIN_CLICK` and `OUTBOUND_CLICK`. `PIN_CLICK` mostly counts people opening the pin on Pinterest; `OUTBOUND_CLICK` counts visits to the linked page. An unsupported metric returns an error naming it. Rates in `summary` are percentages of impressions. Pinterest has no board analytics endpoint.
+
 ## Error Handling
 
 - **Authentication Errors**: Missing or expired token, incomplete OAuth config
