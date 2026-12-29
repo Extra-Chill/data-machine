@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.293.0] - 2026-12-29
+
+### Added
+- list the flows that have a step of a given type
+
 ## [0.292.2] - 2026-12-29
 
 ### Fixed
