@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.289.2] - 2026-12-29
+
+### Fixed
+- let an agent change only its own memory files
+
 ## [0.289.1] - 2026-12-29
 
 ### Fixed
