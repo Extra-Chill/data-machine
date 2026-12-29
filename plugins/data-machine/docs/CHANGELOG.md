@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.299.0] - 2026-12-29
+
+### Changed
+- Internal improvements
+
 ## [0.298.0] - 2026-12-29
 
 ### Added
