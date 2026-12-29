@@ -2,6 +2,21 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.294.0] - 2026-12-29
+
+### Added
+- let agents run outside WordPress send work to other channels and threads
+
+## [0.293.1] - 2026-12-29
+
+### Fixed
+- remove deleted agents from conversations, through Agents API 0.86.1
+
+## [0.293.0] - 2026-12-29
+
+### Added
+- list the flows that have a step of a given type
+
 ## [0.292.2] - 2026-12-29
 
 ### Fixed

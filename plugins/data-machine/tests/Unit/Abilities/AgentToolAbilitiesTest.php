@@ -79,6 +79,19 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 		$this->assertNull( PermissionHelper::get_acting_agent_id() );
 	}
 
+	public function test_only_a_runtime_that_holds_a_turn_can_send_to_other_conversations(): void {
+		( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => array() ) );
+		$tools = array_column( AgentToolAbilities::listTools( array( 'agent_slug' => 'reviewer' ) )['tools'], null, 'name' );
+
+		$this->assertArrayHasKey( 'list_send_targets', $tools );
+		$this->assertArrayHasKey( 'message', (array) $tools['send_message']['parameters']['properties'] );
+		$this->assertArrayNotHasKey( 'run_id', (array) $tools['send_message']['parameters']['properties'] );
+
+		$result = AgentToolAbilities::runTool( array( 'agent_slug' => 'reviewer', 'tool' => 'send_message', 'parameters' => array( 'message' => 'hi', 'channel_id' => 1, 'idempotency_key' => 'one' ) ) );
+		$this->assertFalse( $result['success'] );
+		$this->assertStringContainsString( 'Nothing was sent.', $result['error'] );
+	}
+
 	public function test_what_else_the_sites_plugins_offer_an_agent_follows_its_policy(): void {
 		$registry = WP_Abilities_Registry::get_instance();
 		foreach ( array( 'shop/list-orders' => true, 'shop/refund-order' => false ) as $name => $readonly ) {
