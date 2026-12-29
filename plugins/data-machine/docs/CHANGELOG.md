@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.296.0] - 2026-12-29
+
+### Added
+- accept files in conversations, through Agents API 0.90.0
+
 ## [0.295.0] - 2026-12-29
 
 ### Added
