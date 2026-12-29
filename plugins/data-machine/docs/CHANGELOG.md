@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.294.0] - 2026-12-29
+
+### Added
+- let agents run outside WordPress send work to other channels and threads
+
 ## [0.293.1] - 2026-12-29
 
 ### Fixed
