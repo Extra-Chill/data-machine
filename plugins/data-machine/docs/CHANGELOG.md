@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.292.2] - 2026-12-29
+
+### Fixed
+- tell Agents API when an agent is deleted
+
 ## [0.292.1] - 2026-12-29
 
 ### Fixed
