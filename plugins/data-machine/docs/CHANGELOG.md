@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.295.0] - 2026-12-29
+
+### Added
+- pause a flow when its owner leaves the site
+
 ## [0.294.0] - 2026-12-29
 
 ### Added
