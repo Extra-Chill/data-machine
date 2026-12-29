@@ -72,6 +72,18 @@ Adjacent handler tools are different from optional/static tools. They come from 
 
 An agent without a policy doesn't get more tools from this.
 
+### The Site's Other Abilities
+
+A site can have hundreds of abilities without a tool. `datamachine/list-agent-tools` with `site_abilities` lists those the agent may use as `deferred`, for a runtime that has its model search them. `datamachine/run-agent-tool` runs the same ones.
+
+| Policy | Abilities |
+|---|---|
+| None | All |
+| `deny` | All but those it denies by name or category |
+| `allow` | Those in its `categories`. The `readonly` category means every ability marked `readonly` |
+
+`agents/` and `datamachine/` abilities are never listed: agents have tools for those. Unless an `allow` policy covers it, neither is an ability with a tool the agent doesn't have.
+
 ### Opt-In Tools
 
 Some tools are too powerful for default exposure but are still valid in their real modes. They declare those real modes plus `requires_opt_in`.

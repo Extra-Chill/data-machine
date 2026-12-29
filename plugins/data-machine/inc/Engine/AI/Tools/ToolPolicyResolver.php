@@ -31,6 +31,12 @@ defined( 'ABSPATH' ) || exit;
 
 class ToolPolicyResolver {
 
+	/** In a policy's categories: every ability of the site marked as only reading, for `siteAbilities()`. */
+	public const READONLY_CATEGORY = 'readonly';
+
+	/** Namespaces of what runs the agents themselves, which `siteAbilities()` leaves out. */
+	private const PLUMBING = array( 'agents', 'datamachine' );
+
 	/**
 	 * Agent mode presets define which tool pools are available.
 	 */
@@ -480,13 +486,7 @@ class ToolPolicyResolver {
 		}
 
 		$is_allow   = \WP_Agent_Tool_Policy::MODE_ALLOW === $agent_policy['mode'];
-		$registered = array_filter(
-			array_merge(
-				$this->tool_manager->get_raw_tools(),
-				(array) apply_filters( 'datamachine_ability_tool_projections', AbilityToolSource::declarationsFromContext( $args ), $args )
-			),
-			'is_array'
-		);
+		$registered = $this->registeredTools( $args );
 
 		$tool_names = array_diff( $names, $abilities );
 		foreach ( $abilities as $ability ) {
@@ -494,13 +494,7 @@ class ToolPolicyResolver {
 				array_filter(
 					$registered,
 					static function ( array $tool ) use ( $ability, $is_allow ): bool {
-						$runs = array_unique(
-							array_merge(
-								array_filter( array( $tool['ability'] ?? '', $tool['execution_ability'] ?? '' ) ),
-								array_values( (array) ( $tool['ability_map'] ?? array() ) ),
-								array_values( (array) ( $tool['abilities'] ?? array() ) )
-							)
-						);
+						$runs = self::abilitiesRunBy( $tool );
 
 						// Allowing one ability doesn't allow a tool that also runs others. Denying it does remove that tool.
 						return in_array( $ability, $runs, true ) && ( ! $is_allow || 1 === count( $runs ) );
@@ -520,6 +514,76 @@ class ToolPolicyResolver {
 		$agent_policy['tools'] = array_values( array_unique( $tool_names ) );
 
 		return array( $agent_policy, $args );
+	}
+
+	/**
+	 * Every tool registered on the site, whoever may use it.
+	 *
+	 * @param array $args Resolution args.
+	 * @return array<string,array<string,mixed>> Tool declarations by name.
+	 */
+	private function registeredTools( array $args ): array {
+		return array_filter(
+			array_merge(
+				$this->tool_manager->get_raw_tools(),
+				(array) apply_filters( 'datamachine_ability_tool_projections', AbilityToolSource::declarationsFromContext( $args ), $args )
+			),
+			'is_array'
+		);
+	}
+
+	/**
+	 * The abilities a tool runs.
+	 *
+	 * @param array $tool Tool declaration.
+	 * @return string[] Ability names.
+	 */
+	private static function abilitiesRunBy( array $tool ): array {
+		return array_unique(
+			array_merge(
+				array_filter( array( $tool['ability'] ?? '', $tool['execution_ability'] ?? '' ) ),
+				array_values( (array) ( $tool['ability_map'] ?? array() ) ),
+				array_values( (array) ( $tool['abilities'] ?? array() ) )
+			)
+		);
+	}
+
+	/**
+	 * The abilities of the site's plugins an agent may use beyond its tools.
+	 *
+	 * Without a policy or with a `deny` one, that is every ability the policy doesn't deny. An ability
+	 * that has a tool the agent isn't given stays out, so the tool's own rules can't be gone around.
+	 * With an `allow` policy, it is those the policy's categories match.
+	 *
+	 * @param int                               $agent_id Agent ID.
+	 * @param array<string,array<string,mixed>> $own      The agent's tools.
+	 * @return array<string,array<string,mixed>> Tool declarations by name.
+	 */
+	public function siteAbilities( int $agent_id, array $own ): array {
+		$policy     = $this->getAgentToolPolicy( $agent_id );
+		$allows     = \WP_Agent_Tool_Policy::MODE_ALLOW === ( $policy['mode'] ?? '' );
+		$categories = $this->policy_filter->string_list( $policy['categories'] ?? array() );
+		$denied     = $allows ? array() : $this->policy_filter->string_list( $policy['tools'] ?? array() );
+		if ( $allows && empty( $categories ) ) {
+			return array();
+		}
+
+		$has_tool = array_merge( array(), ...array_values( array_map( array( self::class, 'abilitiesRunBy' ), $allows ? $own : $own + $this->registeredTools( array() ) ) ) );
+		$registry = \WP_Abilities_Registry::get_instance();
+		$tools    = array();
+		foreach ( wp_get_abilities() as $ability ) {
+			$slug    = $ability->get_name();
+			$name    = self::abilityToolName( $slug );
+			$matches = in_array( $ability->get_category(), $categories, true )
+				|| ( in_array( self::READONLY_CATEGORY, $categories, true ) && true === ( $ability->get_meta()['annotations']['readonly'] ?? null ) )
+				|| array_intersect( array( $slug, $name ), $denied );
+			if ( $matches !== $allows || in_array( $slug, $has_tool, true ) || in_array( strtok( $slug, '/' ), self::PLUMBING, true ) ) {
+				continue;
+			}
+			$tools[ $name ] = AbilityToolAdapter::declaration( $name, array( 'ability' => $slug ), $registry );
+		}
+
+		return array_filter( $tools );
 	}
 
 	/**
