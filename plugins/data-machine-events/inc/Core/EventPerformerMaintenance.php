@@ -87,9 +87,10 @@ final class EventPerformerMaintenance {
 
 	/** Null means keep the term; an empty array means remove a rejected placeholder. */
 	private function replacement( WP_Term $term ): ?array {
-		$name     = sanitize_text_field( TextNormalization::decode_entities( $term->name ) );
+		$name = TextNormalization::decode_entities( $term->name );
+		// Sanitizing can reintroduce entity semicolons (e.g. <3 becomes &lt;3).
 		$acts     = self::splitBilling( $name );
-		$rejected = '' === trim( EventPerformers::normalizeName( $name, $this->taxonomy ) );
+		$rejected = '' === trim( EventPerformers::normalizeName( sanitize_text_field( $name ), $this->taxonomy ) );
 		if ( ( ! $acts && ! $rejected ) || $this->hasAlias( $term ) ) {
 			return null;
 		}
@@ -127,6 +128,7 @@ final class EventPerformerMaintenance {
 			}
 			$action = $acts ? 'billing_split' : 'placeholder_removed';
 			if ( 'report' === $mode ) {
+				$acts = array_map( 'sanitize_text_field', $acts );
 				$this->record( $mode, $action, $term, array(
 					'event_id'    => $event_id,
 					'acts'        => $acts,
