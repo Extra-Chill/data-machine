@@ -2,6 +2,21 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.319.0] - 2026-12-30
+
+### Added
+- find automations across a network from WP-CLI
+
+## [0.318.0] - 2026-12-30
+
+### Added
+- let an agent propose a single run at a later time
+
+## [0.317.0] - 2026-12-30
+
+### Added
+- list and change a network's automations from one site
+
 ## [0.316.0] - 2026-12-30
 
 ### Added
