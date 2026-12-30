@@ -260,10 +260,10 @@ class MessageStepTest extends WP_UnitTestCase {
 			'destination' => array( 'type' => 'wordpress_publish', 'settings' => $destination ),
 		) );
 
-		$options = $tool( 'list_automation_options', array() );
+		$options = $tool( 'list_automation_options', array() )['result'];
 		$this->assertContains( 'rss', array_column( $options['sources'], 'type' ) );
 		$this->assertContains( 'wordpress_publish', array_column( $options['destinations'], 'type' ) );
-		$this->assertTrue( $tool( 'list_automation_options', array( 'type' => 'rss' ) )['settings']->feed_url['required'] );
+		$this->assertTrue( $tool( 'list_automation_options', array( 'type' => 'rss' ) )['result']['settings']->feed_url['required'] );
 
 		$feed = array( 'feed_url' => 'https://example.com/feed/' );
 		foreach ( array(
@@ -273,8 +273,8 @@ class MessageStepTest extends WP_UnitTestCase {
 		) as $said => $given ) {
 			$this->assertStringContainsString( $said, $propose( ...$given )['error'] );
 		}
-		$this->assertStringContainsString( 'goes out without anyone reviewing it first', $propose( $feed, array( 'post_status' => 'publish' ) )['payload']['summary'] );
-		$request = $propose( $feed, array() )['payload'];
+		$this->assertStringContainsString( 'goes out without anyone reviewing it first', $propose( $feed, array( 'post_status' => 'publish' ) )['result']['payload']['summary'] );
+		$request = $propose( $feed, array() )['result']['payload'];
 		$this->assertStringContainsString( 'https://example.com/feed/', $request['summary'] );
 		$this->assertStringContainsString( 'saved as drafts', $request['summary'] );
 		$flow_id = (int) $this->run_ability( 'agents/resolve-pending-action', array( 'action_id' => $request['action_id'], 'decision' => 'accepted' ) )['result']['flow_id'];

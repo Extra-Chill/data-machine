@@ -55,9 +55,8 @@ class CreateAutomation extends BaseTool {
 		$place = static fn( string $description ): array => array(
 			'type'        => 'object',
 			'description' => $description,
-			'required'    => array( 'type' ),
 			'properties'  => array(
-				'type'     => self::text( 'A type from ' . self::OPTIONS . '.' ),
+				'type'     => self::text( 'Required. A type from ' . self::OPTIONS . '.' ),
 				'settings' => array(
 					'type'        => 'object',
 					'description' => 'Values for its settings, by their keys.',
@@ -382,7 +381,7 @@ class CreateAutomation extends BaseTool {
 				return $error( $exception->getMessage() );
 			}
 			// It fills in what wasn't given, where the site's own defaults come first.
-			$derived = method_exists( $class, 'derived_fields' ) ? array_flip( $class::derived_fields() ) : array();
+			$derived = method_exists( $class, 'derived_fields' ) ? array_flip( (array) call_user_func( array( $class, 'derived_fields' ) ) ) : array();
 			$given   = array_intersect_key( $clean, $given + $derived );
 		}
 		return $abilities->applyDefaults( $type, $given );
