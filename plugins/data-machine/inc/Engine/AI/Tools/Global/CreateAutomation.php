@@ -1,6 +1,6 @@
 <?php
 /**
- * Lets an agent offer to do something on a schedule.
+ * Lets an agent offer to do something on a schedule, or once at a later time.
  *
  * Each run can start by reading what is new somewhere. Then either the agent is asked something in
  * the conversation it was set up in, or AI writes something that goes to a destination, such as a
@@ -71,14 +71,14 @@ class CreateAutomation extends BaseTool {
 			'class'       => self::class,
 			'method'      => 'handle_tool_call',
 			'label'       => 'Create an Automation',
-			'description' => 'Propose an automation: something done again and again on a schedule. Without a destination, each run asks you the instruction in this conversation, where you answer. With one, AI follows the instruction and the result goes to the destination, such as a new post, with no message here. With a source, a run starts with what is new there, and does nothing when nothing is. Nothing is added until a person approves it.',
+			'description' => 'Propose an automation: something done again and again on a schedule, or once at a later time. Without a destination, each run asks you the instruction in this conversation, where you answer. With one, AI follows the instruction and the result goes to the destination, such as a new post, with no message here. With a source, a run starts with what is new there, and does nothing when nothing is. Nothing is added until a person approves it.',
 			'parameters'  => array(
 				'type'       => 'object',
 				'required'   => array( 'name', 'instruction', 'schedule' ),
 				'properties' => array(
 					'name'        => self::text( 'Short name people recognize the automation by.' ),
 					'instruction' => self::text( 'What to do each time, complete enough to act on without the rest of this conversation.' ),
-					'schedule'    => self::text( sprintf( 'When it runs: a five-field cron expression in the time zone of the site it runs on (here: %s), such as "0 9 * * 1" for every Monday at 9:00.', wp_timezone_string() ) ),
+					'schedule'    => self::text( sprintf( 'When it runs: a five-field cron expression in the time zone of the site it runs on (here: %s), such as "0 9 * * 1" for every Monday at 9:00. For a single run, a date and time there instead: "2027-01-04 09:00".', wp_timezone_string() ) ),
 					'source'      => $place( 'What to read first.' ),
 					'destination' => $place( 'Where the result goes. Posts are saved as drafts unless the post_status setting says otherwise.' ),
 				) + self::siteParameter( 'It needs a destination there.' ),
@@ -196,10 +196,14 @@ class CreateAutomation extends BaseTool {
 			}
 			$input['site'] = home_url();
 		}
-		$first  = FlowRoutines::next_cron_run( $input['schedule'], time() );
-		$second = null === $first ? null : FlowRoutines::next_cron_run( $input['schedule'], $first );
-		if ( null === $second ) {
-			return $error( 'The schedule is not a cron expression that repeats.' );
+		$once = self::once( $input['schedule'] );
+		if ( null !== $once && $once <= time() ) {
+			return $error( sprintf( 'That time has passed. It is now %s.', wp_date( 'Y-m-d H:i' ) ) );
+		}
+		$first  = $once ?? FlowRoutines::next_cron_run( $input['schedule'], time() );
+		$second = null === $first || null !== $once ? null : FlowRoutines::next_cron_run( $input['schedule'], $first );
+		if ( null === $once && null === $second ) {
+			return $error( 'The schedule is neither a cron expression that repeats nor a date and time such as "2027-01-04 09:00".' );
 		}
 
 		$chosen = array();
@@ -330,6 +334,13 @@ class CreateAutomation extends BaseTool {
 		return is_array( $added ) || is_wp_error( $added ) ? $added : new \WP_Error( 'site_not_found', 'The site is no longer in this network.', array( 'status' => 404 ) );
 	}
 
+	/** The time of a single run, on this site's clock, or null when the schedule isn't one. */
+	private static function once( string $schedule ): ?int {
+		$date = \DateTimeImmutable::createFromFormat( '!Y-m-d H:i', str_replace( 'T', ' ', $schedule ), wp_timezone() );
+		// PHP moves a day that doesn't exist to the next one.
+		return $date && $date->format( 'Y-m-d H:i' ) === str_replace( 'T', ' ', $schedule ) ? $date->getTimestamp() : null;
+	}
+
 	/**
 	 * Add an automation to the site this runs on, owned by the current user.
 	 *
@@ -340,6 +351,10 @@ class CreateAutomation extends BaseTool {
 	private static function add( array $input, int $agent_id, string $session_id ): array|\WP_Error {
 		if ( ! PermissionHelper::can_manage() ) {
 			return new \WP_Error( 'forbidden', 'You may not manage automations on this site.', array( 'status' => 403 ) );
+		}
+		$once = self::once( $input['schedule'] );
+		if ( null !== $once && $once <= time() ) {
+			return new \WP_Error( 'time_passed', 'The time it was meant to run has passed. Ask for it again.', array( 'status' => 409 ) );
 		}
 		$agent = ( new Agents() )->get_agent( $agent_id );
 		if ( ! $agent ) {
@@ -382,10 +397,15 @@ class CreateAutomation extends BaseTool {
 				'workflow'      => array( 'steps' => array_values( array_filter( array( $steps['source'] ?? null, $work, $steps['destination'] ?? null ) ) ) ),
 				'flow_config'   => array(
 					'flow_name'         => wp_slash( $input['name'] ),
-					'scheduling_config' => array(
-						'interval'        => 'cron',
-						'cron_expression' => $input['schedule'],
-					),
+					'scheduling_config' => null !== $once
+						? array(
+							'interval'  => 'one_time',
+							'timestamp' => $once,
+						)
+						: array(
+							'interval'        => 'cron',
+							'cron_expression' => $input['schedule'],
+						),
 				),
 			)
 		);
@@ -494,11 +514,12 @@ class CreateAutomation extends BaseTool {
 	 * @param array $input  What would be added.
 	 * @param array $chosen The settings that were chosen rather than left as they are, by role.
 	 */
-	private static function summary( array $input, array $chosen, int $first, int $second ): string {
+	private static function summary( array $input, array $chosen, int $first, ?int $second ): string {
 		// People can check dates, unlike a cron expression.
 		$when  = static fn( int $time ): string => (string) wp_date( 'l, F j, Y \a\t g:i a', $time );
 		$site  = isset( $input['site'] ) ? sprintf( ' to %1$s (%2$s)', html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), (string) preg_replace( '#^https?://#', '', $input['site'] ) ) : '';
-		$parts = array( sprintf( 'Add the automation “%1$s”%2$s. It runs %3$s, then %4$s, and so on.', $input['name'], $site, $when( $first ), $when( $second ) ) );
+		$runs  = null === $second ? sprintf( 'once, on %s', $when( $first ) ) : sprintf( '%1$s, then %2$s, and so on', $when( $first ), $when( $second ) );
+		$parts = array( sprintf( 'Add the automation “%1$s”%2$s. It runs %3$s.', $input['name'], $site, $runs ) );
 		if ( isset( $input['source'] ) ) {
 			$parts[] = 'It reads what is new from ' . self::describe( $input['source']['type'], $chosen['source'] ) . '.';
 		}
