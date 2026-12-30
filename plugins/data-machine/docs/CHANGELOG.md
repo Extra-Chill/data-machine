@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.303.2] - 2026-12-30
+
+### Fixed
+- expose agent skills to external runtimes
+
 ## [0.303.1] - 2026-12-30
 
 ### Fixed
