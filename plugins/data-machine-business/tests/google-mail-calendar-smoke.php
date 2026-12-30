@@ -13,11 +13,11 @@ use DataMachine\Abilities\Fetch\FetchEmailAbility;
 use DataMachine\Abilities\Publish\SendEmailAbility;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 
-// The direct smoke command has no WordPress installation. Use the same real
-// PHPMailer sources in a minimal WordPress layout when no core root is supplied.
+// Drafts are serialized with WordPress's own PHPMailer.
 $wp_root = getenv( 'HOMEBOY_WORDPRESS_CORE_ROOT' ) ?: getenv( 'WORDPRESS_PATH' );
 if ( ! $wp_root || ! is_file( $wp_root . '/wp-includes/PHPMailer/PHPMailer.php' ) ) {
-	$wp_root = __DIR__ . '/fixtures/vendor/wordpress-phpmailer';
+	fwrite( STDERR, "Set WORDPRESS_PATH to a WordPress directory.\n" );
+	exit( 1 );
 }
 define( 'ABSPATH', rtrim( $wp_root, '/' ) . '/' );
 define( 'WP_CONTENT_DIR', ABSPATH . 'wp-content' );

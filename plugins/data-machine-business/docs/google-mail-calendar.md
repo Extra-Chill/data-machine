@@ -10,7 +10,7 @@ Connect a Gmail or Google Workspace account to use the existing email abilities 
 
 Mail requests `gmail.modify`, which covers reading messages and attachments, composing and sending, and managing labels without permission for permanent deletion. Calendar requests `calendar.events.owned.readonly` and `calendar.freebusy` for the primary calendar. A mail-only or calendar-only sign-in requests no scopes for the other feature. Google may require Gmail scope verification or Workspace administrator approval, depending on how the OAuth app is published.
 
-The named connection does not replace the existing Sheets/Drive site credential or the Analytics and Search Console credentials. If authorization expires or is revoked, reconnect with the same name and the desired features. Reconnecting replaces the previous consent and clears agent grants; grant access again only after verifying the account.
+The named connection does not replace the existing Sheets/Drive site credential or the Analytics and Search Console credentials. If authorization expires or is revoked, reconnect with the same name and the desired features. Reconnecting replaces the previous consent and clears agent access; grant it again after checking the account.
 
 ## Mail and agent grants
 
@@ -27,7 +27,5 @@ The owner can grant or revoke an existing agent's access with `datamachine/googl
 ```
 
 Both abilities use the same range and result shapes as the Microsoft calendar abilities. Dates or ISO 8601 date/times describe an inclusive start and exclusive end, at most 366 days apart; local inputs and results use the given IANA time zone.
-
-Run `php plugins/data-machine-business/tests/google-mail-calendar-smoke.php` from the repository root. No WordPress installation or live Google account is needed. For draft serialization, the smoke uses real PHPMailer from `HOMEBOY_WORDPRESS_CORE_ROOT` or `WORDPRESS_PATH` if provided, otherwise it uses the checked-in [PHPMailer 7.0.2 sources from WordPress 7.0](https://github.com/WordPress/WordPress/tree/7.0/wp-includes/PHPMailer) under `tests/fixtures/vendor/wordpress-phpmailer`.
 
 Google references: [OAuth for web server applications](https://developers.google.com/identity/protocols/oauth2/web-server), [Gmail REST reference](https://developers.google.com/workspace/gmail/api/reference/rest), [Gmail threading](https://developers.google.com/workspace/gmail/api/guides/threads), [Calendar events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), and [Calendar freebusy.query](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query).
