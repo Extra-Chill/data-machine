@@ -97,9 +97,9 @@ final class OutlookMailbox implements MailboxProvider {
 			'$select' => self::FIELDS . ',internetMessageHeaders' . ( $needs_body ? ',body' : '' ),
 			'$top'    => 50,
 		) + $search['query'];
-		$rows   = array();
-		$total  = 0;
-		$result = $this->graph->walk( $this->messages_path( $input['folder'] ?? 'INBOX' ), $query,
+		$rows       = array();
+		$total      = 0;
+		$result     = $this->graph->walk( $this->messages_path( $input['folder'] ?? 'INBOX' ), $query,
 			function ( array $row ) use ( $predicate, $include, $exclude, &$total, &$rows, $offset, $limit ): bool {
 				$row = self::normalize_body( $row );
 				if ( $predicate( $row ) ) {

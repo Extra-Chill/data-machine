@@ -25,7 +25,7 @@ final class Calendar {
 		$busy    = array();
 		$invalid = false;
 		// All-day events are dates stored as midnight UTC, so look a day either side and place them in the requested zone.
-		$result  = $this->graph->walk( '/me/calendarView', array(
+		$result = $this->graph->walk( '/me/calendarView', array(
 			'startDateTime' => $start->modify( '-1 day' )->format( DATE_ATOM ),
 			'endDateTime'   => $end->modify( '+1 day' )->format( DATE_ATOM ),
 			'$select'       => 'id,subject,start,end,showAs,isCancelled,isAllDay,type',

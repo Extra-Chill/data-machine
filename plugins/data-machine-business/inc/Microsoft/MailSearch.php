@@ -18,7 +18,8 @@ final class MailSearch {
 		$filters      = array();
 		foreach ( (array) $criteria as $line ) {
 			$tests  = array();
-			$search = array();
+			$text   = array();
+			$dates  = array();
 			$filter = array();
 			$line   = trim( $line );
 			while ( '' !== $line ) {
@@ -57,11 +58,11 @@ final class MailSearch {
 					if ( 'BEFORE' !== $key ) {
 						$filter[] = "receivedDateTime ge {$day}T00:00:00Z";
 						// Search dates can follow the mailbox time zone, so allow a day either side.
-						$search[] = 'received>=' . $date->modify( '-1 day' )->format( 'Y-m-d' );
+						$dates[] = 'received>=' . $date->modify( '-1 day' )->format( 'Y-m-d' );
 					}
 					if ( 'SINCE' !== $key ) {
 						$filter[] = 'receivedDateTime lt ' . ( 'ON' === $key ? $next : $day ) . 'T00:00:00Z';
-						$search[] = 'received<=' . $next;
+						$dates[] = 'received<=' . $next;
 					}
 					$tests[] = static function ( array $m ) use ( $key, $day ): bool {
 						$received = substr( $m['receivedDateTime'] ?? '', 0, 10 );
@@ -72,7 +73,7 @@ final class MailSearch {
 						};
 					};
 				} elseif ( in_array( $key, array( 'FROM', 'TO', 'SUBJECT', 'TEXT', 'BODY' ), true ) ) {
-					$search['text'][] = ( 'TEXT' === $key ? '' : strtolower( $key ) . ':' ) . self::phrase( $value );
+					$text[]  = ( 'TEXT' === $key ? '' : strtolower( $key ) . ':' ) . self::phrase( $value );
 					$tests[] = static fn( array $m ): bool => false !== stripos( match ( $key ) {
 						'FROM' => ( $m['from']['emailAddress']['address'] ?? '' ) . ' ' . ( $m['from']['emailAddress']['name'] ?? '' ),
 						'TO' => implode( ' ', array_map( static fn( array $r ): string => ( $r['emailAddress']['address'] ?? '' ) . ' ' . ( $r['emailAddress']['name'] ?? '' ), $m['toRecipients'] ?? array() ) ),
@@ -85,7 +86,7 @@ final class MailSearch {
 				}
 			}
 			$alternatives[] = $tests;
-			$searches[]     = $search;
+			$searches[]     = array( $text, $dates );
 			$filters[]      = $filter;
 		}
 		$matches = static function ( array $row ) use ( $alternatives ): bool {
@@ -110,12 +111,8 @@ final class MailSearch {
 		$terms = array_map( array( self::class, 'phrase' ), array_filter( array_map( 'trim', explode( ',', $keywords ) ) ) );
 		$all   = $terms ? array( '(' . implode( ' OR ', $terms ) . ')' ) : array();
 		// Every alternative needs a text term, or searching would drop its matches.
-		if ( $searches && count( array_filter( array_column( $searches, 'text' ) ) ) === count( $searches ) ) {
-			$any   = array_map( static function ( array $search ): string {
-				$text = $search['text'];
-				unset( $search['text'] );
-				return '(' . implode( ' AND ', array_merge( $text, $search ) ) . ')';
-			}, $searches );
+		if ( $searches && count( array_filter( array_column( $searches, 0 ) ) ) === count( $searches ) ) {
+			$any   = array_map( static fn( array $search ): string => '(' . implode( ' AND ', array_merge( ...$search ) ) . ')', $searches );
 			$all[] = '(' . implode( ' OR ', $any ) . ')';
 		}
 		if ( $all ) {
