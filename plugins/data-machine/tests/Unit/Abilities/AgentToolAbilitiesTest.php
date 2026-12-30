@@ -32,6 +32,8 @@ use DataMachine\Engine\AI\Tools\AgentSkillTool;
 use WP_Abilities_Registry;
 use WP_UnitTestCase;
 
+use function AgentsAPI\AI\Approvals\agents_maybe_approve_result;
+
 class AgentToolAbilitiesTest extends WP_UnitTestCase {
 
 	private const ABILITY = 'datamachine-test/who-runs-this';
@@ -463,14 +465,25 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 			add_filter( 'agents_api_execution_principal', $principal );
 			try {
 				$this->assertSame( array( 'mode' => 'approve' ), $set->execute( $rule + array( 'mode' => 'approve' ) ) );
+				$this->assertSame( array( 'mode' => 'approve' ), $set->execute( array( 'agent' => 'reviewer', 'mode' => 'approve' ) ) );
 				remove_filter( 'agents_api_execution_principal', $principal );
+				// Nobody is known to have asked here, so the owner's own choice doesn't count.
+				$this->assertTrue( $this->run_shop_tool()['staged'] ?? false );
 				$refund = $this->run_shop_tool( 'refund-order', array( 'person_id' => $person ) );
-				$this->assertSame( array( 'ran' => 'shop/refund-order' ), $refund['result'] ?? null, wp_json_encode( $refund ) );
-				$this->assertTrue( $this->run_shop_tool( 'cancel-order', array( 'person_id' => $person ) )['staged'] ?? false );
+				$cancel = $this->run_shop_tool( 'cancel-order', array( 'person_id' => $person ) );
+				$this->assertSame( array( true, true, array() ), array( $refund['staged'] ?? null, $cancel['staged'] ?? null, $changes ) );
+				// A runtime that knows this person asked settles both by the rules.
+				$owner = get_current_user_id();
+				wp_set_current_user( $person );
+				$asked = WP_Agent_Execution_Principal::user_session( $person, WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID );
+				$this->assertSame( array( 'ran' => 'shop/refund-order' ), agents_maybe_approve_result( $refund, $asked ) );
+				$this->assertSame( $cancel, agents_maybe_approve_result( $cancel, $asked ) );
+				wp_set_current_user( $owner );
 				$this->assertSame( array( array( 'shop/refund-order', $person, self::shop_input() ) ), $changes );
 			} finally {
 				add_filter( 'agents_api_execution_principal', $principal );
 				$set->execute( $rule + array( 'mode' => 'default' ) );
+				$set->execute( array( 'agent' => 'reviewer', 'mode' => 'default' ) );
 				remove_filter( 'agents_api_execution_principal', $principal );
 				if ( $added ) {
 					$registry->unregister( 'reviewer' );

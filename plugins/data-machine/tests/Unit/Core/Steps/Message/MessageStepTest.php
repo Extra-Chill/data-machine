@@ -217,6 +217,15 @@ class MessageStepTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Nothing was added.', $propose()['error'] );
 		add_filter( 'agents_api_current_session_id', static fn(): string => $session );
 		$this->assertFalse( $propose( array( 'schedule' => 'every Monday' ) )['success'] );
+		$this->assertStringContainsString( 'has passed', $propose( array( 'schedule' => '2020-01-06 09:00' ) )['error'] );
+		$this->assertFalse( $propose( array( 'schedule' => '2099-02-30 09:00' ) )['success'], 'That day does not exist.' );
+		update_option( 'timezone_string', 'America/New_York' );
+		$single = $propose( array( 'schedule' => '2099-01-05 09:00' ) )['result']['payload'];
+		$this->assertStringContainsString( 'It runs once, on Monday, January 5, 2099 at 9:00 am.', $single['summary'] );
+		$once = (int) $this->run_ability( 'agents/resolve-pending-action', array( 'action_id' => $single['action_id'], 'decision' => 'accepted' ) )['result']['flow_id'];
+		$this->assertStringStartsWith( '2099-01-05 14:00', (string) FlowRoutines::next_run( $once ) );
+		$this->run_ability( 'datamachine/delete-flow', array( 'flow_id' => $once ) );
+		update_option( 'timezone_string', '' );
 		$request = $propose()['result']['payload'];
 		$this->assertSame( $session, $request['session_id'] );
 		// What a tool holds itself names it, for approval settings per tool.

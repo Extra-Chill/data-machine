@@ -322,6 +322,33 @@ class FlowAbilitiesTest extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey('next_run', $first_flow);
 	}
 
+	public function test_overview_says_what_each_automation_does(): void {
+		$added = wp_get_ability( 'datamachine/create-pipeline' )->execute( array(
+			'pipeline_name' => 'Festival news',
+			'workflow'      => array( 'steps' => array(
+				array( 'step_type' => 'fetch', 'handler_slugs' => array( 'rss' ), 'handler_configs' => array( 'rss' => array( 'feed_url' => 'https://example.com/feed/' ) ) ),
+				array( 'step_type' => 'ai', 'user_message' => 'Write a post.' ),
+				array( 'step_type' => 'publish', 'handler_slugs' => array( 'wordpress_publish' ), 'handler_configs' => array( 'wordpress_publish' => array( 'post_type' => 'post', 'post_status' => 'draft' ) ) ),
+			) ),
+			'flow_config'   => array( 'flow_name' => 'Daily news', 'scheduling_config' => array( 'interval' => 'cron', 'cron_expression' => '0 9 * * *' ) ),
+		) );
+
+		$sites = wp_get_ability( 'datamachine/list-automations' )->execute( array() )['sites'];
+		$this->assertCount( 1, $sites );
+		$news = array_column( $sites[0]['automations'], null, 'flow_id' )[ $added['flow_id'] ];
+		$this->assertSame( array( 'Daily news', 'Festival news', '0 9 * * *', true ), array( $news['flow_name'], $news['group'], $news['schedule'], $news['enabled'] ) );
+		$this->assertSame( 'https://example.com/feed/', $news['source']['url'] );
+		$this->assertSame( 'ai', $news['work']['type'] );
+		$this->assertSame( array( 'Posts', 'draft' ), array( $news['destination']['post_type'], $news['destination']['post_status'] ) );
+
+		$run = static fn( string $site ): mixed => wp_get_ability( 'datamachine/run-on-site' )->execute( array( 'site' => $site, 'ability' => 'datamachine/pause-flow', 'input' => array( 'flow_id' => $added['flow_id'] ) ) );
+		$this->assertSame( 1, $run( home_url( '/' ) )['paused'] );
+		wp_get_ability( 'datamachine/update-flow-step' )->execute( array( 'flow_step_id' => $news['work']['step_id'], 'user_message' => 'Shorter: "C:\\new"' ) );
+		$flow = wp_get_ability( 'datamachine/get-flows' )->execute( array( 'flow_id' => $added['flow_id'] ) )['flows'][0];
+		$this->assertSame( 'Shorter: "C:\\new"', $flow['flow_config'][ $news['work']['step_id'] ]['prompt_queue'][0]['prompt'] );
+		$this->assertSame( 'site_not_found', $run( 'elsewhere.example' )->get_error_code() );
+	}
+
 	public function test_output_mode_ids(): void {
 		$result = wp_get_ability('datamachine/get-flows')->execute([
 			'pipeline_id' => $this->test_pipeline_id,

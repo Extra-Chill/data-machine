@@ -24,6 +24,12 @@ final class PageEditTools extends BaseTool {
 		'propose_insert_content'      => 'insert_content',
 	);
 
+	private const LABELS = array(
+		'propose_edit_post_blocks'    => 'Edit part of a page',
+		'propose_replace_post_blocks' => 'Replace part of a page',
+		'propose_insert_content'      => 'Add to a page',
+	);
+
 	public function __construct() {
 		foreach ( array( self::READ => self::READ ) + self::PROPOSALS as $tool => $kind ) {
 			$ability = 'datamachine/' . str_replace( '_', '-', $kind );
@@ -53,7 +59,7 @@ final class PageEditTools extends BaseTool {
 			'class'       => self::class,
 			'page_tool'   => $tool,
 			'method'      => 'handle_tool_call',
-			'label'       => ( $readonly ? '' : 'Propose: ' ) . $ability->get_label(),
+			'label'       => self::LABELS[ $tool ] ?? $ability->get_label(),
 			'description' => $readonly
 				? 'Read indexed Gutenberg blocks in a post or page, optionally filtering by block type or text.'
 				: $ability->get_description() . ' This only proposes a change. A person in the conversation confirms it unless the conversation host applies automatic approval. The tool cannot bypass approval. Use get_post_blocks to inspect the content first.',

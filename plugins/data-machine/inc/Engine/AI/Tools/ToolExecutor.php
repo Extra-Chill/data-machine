@@ -236,7 +236,7 @@ class ToolExecutor {
 
 				return array_merge(
 					array(
-						'success'       => ! $is_site_ability || ! empty( $staged['staged'] ),
+						'success'       => ! empty( $staged['staged'] ),
 						'tool_name'     => $tool_name,
 						'action_policy' => $policy,
 					),
