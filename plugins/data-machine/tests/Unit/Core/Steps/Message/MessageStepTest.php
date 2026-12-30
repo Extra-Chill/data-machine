@@ -209,12 +209,12 @@ class MessageStepTest extends WP_UnitTestCase {
 		$session = $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
 		$propose = fn( array $change = array() ): array => $this->run_ability( 'datamachine/run-agent-tool', array(
 			'agent_slug' => 'ledger',
-			'tool'       => 'schedule_message',
-			'parameters' => $change + array( 'name' => "Ann's check", 'message' => 'Who is "late"? C:\\new @ledger', 'schedule' => '0 9 * * 1' ),
+			'tool'       => 'create_automation',
+			'parameters' => $change + array( 'name' => "Ann's check", 'instruction' => 'Who is "late"? C:\\new @ledger', 'schedule' => '0 9 * * 1' ),
 		) );
 		$flows   = fn(): array => $this->run_ability( 'datamachine/get-flows', array( 'step_type' => 'message' ) )['flows'];
 
-		$this->assertStringContainsString( 'Nothing was scheduled.', $propose()['error'] );
+		$this->assertStringContainsString( 'Nothing was added.', $propose()['error'] );
 		add_filter( 'agents_api_current_session_id', static fn(): string => $session );
 		$this->assertFalse( $propose( array( 'schedule' => 'every Monday' ) )['success'] );
 		$request = $propose()['result']['payload'];
@@ -239,6 +239,73 @@ class MessageStepTest extends WP_UnitTestCase {
 		wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
 		$this->assertSame( 'completed', ( new Jobs() )->get_job( $job )['status'] );
 		$this->assertSame( array( $session, 'Who is "late"? C:\\new @ledger' ), array( $this->turns[0]['session_id'], $this->turns[0]['message'] ) );
+	}
+
+	/** What a bot sets up can also write posts by itself, from what is new in a feed. */
+	public function test_agent_proposes_an_automation_that_turns_a_feed_into_posts(): void {
+		add_filter( 'agents_api_execution_principal', static fn() => WP_Agent_Execution_Principal::user_session( get_current_user_id(), WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID ) );
+		$this->create_ledger();
+		( new \DataMachine\Core\Database\Agents\Agents() )->update_agent( (int) ( new \DataMachine\Core\Database\Agents\Agents() )->get_by_slug( 'ledger' )['agent_id'], array( 'agent_config' => array( 'default_provider' => 'openai', 'default_model' => 'gpt-test' ) ) );
+		$session = $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
+		add_filter( 'agents_api_current_session_id', static fn(): string => $session );
+		// The site publishes unless told otherwise, which nobody in the conversation chose.
+		update_option( 'datamachine_handler_defaults', array( 'wordpress_publish' => array( 'post_status' => 'publish' ) ) );
+		\DataMachine\Abilities\HandlerAbilities::clearSiteDefaultsCache();
+		$tool    = fn( string $name, array $input ): array => $this->run_ability( 'datamachine/run-agent-tool', array( 'agent_slug' => 'ledger', 'tool' => $name, 'parameters' => $input ) );
+		$propose = static fn( array $source, array $destination ): array => $tool( 'create_automation', array(
+			'name'        => 'Fee news',
+			'instruction' => 'Write a short post about this.',
+			'schedule'    => '0 9 * * *',
+			'source'      => array( 'type' => 'rss', 'settings' => $source ),
+			'destination' => array( 'type' => 'wordpress_publish', 'settings' => $destination ),
+		) );
+
+		$options = $tool( 'list_automation_options', array() );
+		$this->assertContains( 'rss', array_column( $options['sources'], 'type' ) );
+		$this->assertContains( 'wordpress_publish', array_column( $options['destinations'], 'type' ) );
+		$this->assertTrue( $tool( 'list_automation_options', array( 'type' => 'rss' ) )['settings']->feed_url['required'] );
+
+		$feed = array( 'feed_url' => 'https://example.com/feed/' );
+		foreach ( array(
+			'needs the setting feed_url'  => array( array(), array() ),
+			'has no setting colour'       => array( $feed + array( 'colour' => 'red' ), array() ),
+			"doesn't take that value"     => array( $feed, array( 'post_status' => 'printed' ) ),
+		) as $said => $given ) {
+			$this->assertStringContainsString( $said, $propose( ...$given )['error'] );
+		}
+		$this->assertStringContainsString( 'goes out without anyone reviewing it first', $propose( $feed, array( 'post_status' => 'publish' ) )['payload']['summary'] );
+		$request = $propose( $feed, array() )['payload'];
+		$this->assertStringContainsString( 'https://example.com/feed/', $request['summary'] );
+		$this->assertStringContainsString( 'saved as drafts', $request['summary'] );
+		$flow_id = (int) $this->run_ability( 'agents/resolve-pending-action', array( 'action_id' => $request['action_id'], 'decision' => 'accepted' ) )['result']['flow_id'];
+		$this->assertSame( $this->user_id, (int) ( new Flows() )->get_flow( $flow_id )['user_id'] );
+
+		add_filter(
+			'pre_http_request',
+			static fn( $response, $args, $url ) => 'https://example.com/feed/' === $url ? array(
+				'headers'  => array(),
+				'response' => array( 'code' => 200, 'message' => 'OK' ),
+				'cookies'  => array(),
+				'body'     => '<rss version="2.0"><channel><item><title>Late fees</title><link>https://example.com/1/</link><guid>1</guid><description>They go up in May.</description></item></channel></rss>',
+			) : $response,
+			10,
+			3
+		);
+		$asked = array();
+		\DataMachine\Tests\Unit\Support\WpAiClientTestDouble::reset();
+		\DataMachine\Tests\Unit\Support\WpAiClientTestDouble::set_response_callback( static function ( array $request ) use ( &$asked ): array {
+			$asked[] = (string) wp_json_encode( $request['messages'] ?? $request );
+			return array( 'success' => true, 'data' => array( 'content' => '', 'tool_calls' => array( array( 'id' => 'call_1', 'name' => 'wordpress_publish', 'parameters' => array( 'title' => 'Fees go up', 'content' => '<p>From May.</p>' ) ) ) ) );
+		} );
+		$job = $this->run_ability( 'datamachine/run-flow', array( 'flow_id' => $flow_id ) )['job_id'];
+		wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
+		\DataMachine\Tests\Unit\Support\WpAiClientTestDouble::reset();
+		$ended = ( new Jobs() )->get_job( $job );
+		$posts = get_posts( array( 'post_status' => 'any', 'title' => 'Fees go up' ) );
+		$this->assertCount( 1, $posts, self::why( $ended ) );
+		$this->assertSame( 'draft', $posts[0]->post_status );
+		$this->assertStringContainsString( 'Write a short post about this.', $asked[0] );
+		$this->assertStringContainsString( 'They go up in May.', $asked[0] );
 	}
 
 	/** The abilities behind automations are tools too, and change nothing until someone approves. */
