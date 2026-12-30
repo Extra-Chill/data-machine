@@ -61,7 +61,7 @@ final class AbilityToolAdapter {
 			return array();
 		}
 
-		if ( method_exists( $registry, 'is_registered' ) && ! $registry->is_registered( $ability_slug ) ) {
+		if ( ! method_exists( $registry, 'get_registered' ) || ( method_exists( $registry, 'is_registered' ) && ! $registry->is_registered( $ability_slug ) ) ) {
 			return array();
 		}
 
@@ -85,6 +85,10 @@ final class AbilityToolAdapter {
 			'modes'             => array(),
 			'parameters'        => self::normalizeParameters( method_exists( $ability, 'get_input_schema' ) ? $ability->get_input_schema() : array() ),
 		);
+
+		if ( ! empty( $meta['audit_redact_parameters'] ) ) {
+			$tool['audit_redact_parameters'] = (array) $meta['audit_redact_parameters'];
+		}
 
 		if ( isset( $declaration['ability_map'] ) && is_array( $declaration['ability_map'] ) ) {
 			$tool['ability_map'] = self::normalizeAbilityMap( $declaration['ability_map'] );

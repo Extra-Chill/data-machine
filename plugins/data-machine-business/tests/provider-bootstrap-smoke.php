@@ -120,6 +120,7 @@ $expected_ids   = array(
 	'media-hygiene',
 	'image-diagnostics',
 	'invoice',
+	'documents',
 	'sendy',
 	'cloudflare',
 	'hetzner',
