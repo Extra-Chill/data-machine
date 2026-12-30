@@ -10,6 +10,7 @@ namespace DataMachine\Engine\AI\Tools;
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Declaration;
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Parameters;
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Result;
+use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Engine\AI\ToolSchemaNormalizer;
 
 defined( 'ABSPATH' ) || exit;
@@ -157,20 +158,24 @@ final class AbilityToolAdapter {
 			return self::missingAbilityResult( $tool_name, $ability_slug );
 		}
 
-		$input = self::buildAbilityInput( $parameters, $tool_definition );
-		if ( array() === $input && empty( $ability->get_input_schema() ) ) {
-			// WordPress refuses even an empty input for an ability that declares none.
-			$input = null;
+		$input = self::abilityInput( $parameters, $tool_definition, $ability->get_input_schema() );
+		// WordPress's pre-execution hooks can hold a call before core checks its permissions.
+		$person_scoped = class_exists( PermissionHelper::class ) && PermissionHelper::in_agent_person_context();
+		if ( $person_scoped && ! self::isPermitted( $ability, $input ) ) {
+			return self::permissionRefusal( $tool_name );
 		}
 		$result = $ability->execute( $input );
 		if ( is_wp_error( $result ) ) {
+			$data = $result->get_error_data();
 			return WP_Agent_Tool_Result::error(
 				$tool_name,
-				$result->get_error_message(),
+				$person_scoped && ( 'ability_invalid_permissions' === $result->get_error_code() || ( is_array( $data ) && 403 === ( $data['status'] ?? null ) ) )
+					? __( "You don't have permission to do this on the site.", 'data-machine' )
+					: $result->get_error_message(),
 				array(
 					'ability'       => $ability_slug,
 					'wp_error_code' => $result->get_error_code(),
-					'wp_error_data' => is_array( $result->get_error_data() ) ? $result->get_error_data() : array(),
+					'wp_error_data' => is_array( $data ) ? $data : array(),
 				)
 			);
 		}
@@ -185,6 +190,39 @@ final class AbilityToolAdapter {
 		}
 
 		return WP_Agent_Tool_Result::success( $tool_name, $payload, array( 'ability' => $ability_slug ) );
+	}
+
+	/** Check the same ability and input that would run, before creating a pending action. */
+	public static function mayStage( array $parameters, array $tool_definition ): bool {
+		$slug    = self::resolveExecutionAbilitySlug( $parameters, $tool_definition );
+		$ability = '' !== $slug && wp_has_ability( $slug ) ? wp_get_ability( $slug ) : null;
+		if ( ! $ability ) {
+			return false;
+		}
+		return self::isPermitted( $ability, self::abilityInput( $parameters, $tool_definition, $ability->get_input_schema() ) );
+	}
+
+	/** Tool-shaped refusal, without creating an approval request. */
+	public static function permissionRefusal( string $tool_name ): array {
+		return WP_Agent_Tool_Result::error( $tool_name, __( "You don't have permission to do this on the site.", 'data-machine' ) );
+	}
+
+	private static function isPermitted( \WP_Ability $ability, ?array $input ): bool {
+		if ( method_exists( $ability, 'prepare_input' ) ) {
+			$input = $ability->prepare_input( $input );
+		} else {
+			$input = $ability->normalize_input( $input );
+			if ( true !== $ability->validate_input( $input ) ) {
+				return false;
+			}
+		}
+		return ! is_wp_error( $input ) && true === $ability->check_permissions( $input );
+	}
+
+	private static function abilityInput( array $parameters, array $tool_definition, array $schema ): ?array {
+		$input = self::buildAbilityInput( $parameters, $tool_definition );
+		// WordPress refuses even an empty input for an ability that declares none.
+		return array() === $input && array() === $schema ? null : $input;
 	}
 
 	/**

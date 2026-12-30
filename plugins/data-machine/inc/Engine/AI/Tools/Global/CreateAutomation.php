@@ -116,6 +116,10 @@ class CreateAutomation extends BaseTool {
 	 */
 	public function handle_tool_call( array $parameters, array $tool_def = array() ): array {
 		unset( $tool_def );
+		// It asks for the approval of the person it answers, who has to be able to give it.
+		if ( PermissionHelper::in_agent_person_context() && ! PermissionHelper::can( 'manage_flows' ) ) {
+			return $this->buildErrorResponse( __( "You don't have permission to do this on the site.", 'data-machine' ), self::TOOL );
+		}
 		$input = array();
 		foreach ( array( 'name', 'instruction', 'schedule' ) as $field ) {
 			$input[ $field ] = is_string( $parameters[ $field ] ?? null ) ? trim( $parameters[ $field ] ) : '';
