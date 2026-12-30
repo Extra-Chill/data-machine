@@ -4,7 +4,7 @@
  *
  * Fixture captured from inc/Abilities/Email/EmailAbilities.php at
  * 5a8c7c894547e610164846636e1c43c306466d2d using the registration stub below.
- * Only the move to operation-specific mailbox permissions is allowed to differ.
+ * Only operation-specific permissions, neutral folder examples, and string UIDs may differ.
  */
 
 namespace DataMachine\Abilities {
@@ -40,8 +40,16 @@ namespace {
 		JSON_THROW_ON_ERROR
 	) );
 	foreach ( $before as &$contract ) {
+		if ( isset( $contract['input_schema']['properties']['uid'] ) ) {
+			$contract['input_schema']['properties']['uid'] = array(
+				'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
+				'description' => $contract['input_schema']['properties']['uid']['description'],
+			);
+		}
 		$contract['permission_callback'] = 'check' . substr( $contract['execute_callback'], strlen( 'execute' ) ) . 'Permission';
 	}
+	$before['datamachine/email-move']['input_schema']['properties']['destination']['description'] = 'Target folder (e.g., Archive, Trash)';
+	$before['datamachine/email-batch-move']['input_schema']['properties']['destination']['description'] = 'Target folder (e.g., Archive)';
 	unset( $contract );
 
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailMailboxPermission.php';

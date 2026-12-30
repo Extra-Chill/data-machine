@@ -46,7 +46,7 @@ namespace DataMachine\Core\Database\Agents {
 	class Agents { public function get_agent( int $id ): ?array { return 7 === $id ? array( 'owner_id' => 1 ) : null; } }
 }
 
-namespace DataMachine\Abilities\Email {
+namespace DataMachine\Core\Email {
 	function imap_open( string $mailbox, string $user, string $password ): object { return (object) array( 'user' => $user ); }
 	function imap_close( mixed $connection ): bool { $GLOBALS['closed']++; return true; }
 	function imap_fetch_overview( mixed $connection, string $uid, int $flags ): array { return array( (object) array( 'size' => 1000, 'message_id' => '<invoice-' . $connection->user . '@vendor.test>', 'subject' => 'Invoice 123', 'from' => 'vendor@example.test', 'date' => '2026-10-01' ) ); }
@@ -126,6 +126,13 @@ namespace {
 	require_once dirname( __DIR__ ) . '/inc/Core/Steps/Fetch/Handlers/Email/EmailAuth.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/MailboxAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxTransport.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxProvider.php';
+	require_once dirname( __DIR__ ) . '/inc/Abilities/Fetch/Traits/HasApplyKeywordSearch.php';
+	require_once dirname( __DIR__ ) . '/inc/Abilities/Fetch/Traits/HasApplyKeywordExclusion.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxFetch.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxManagement.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxForward.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxProvider.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailMailboxPermission.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/ForwardEmailAbility.php';
 	$abilities = new \DataMachine\Abilities\Email\MailboxAbilities();

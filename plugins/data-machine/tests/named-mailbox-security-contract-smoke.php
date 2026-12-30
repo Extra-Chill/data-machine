@@ -8,6 +8,9 @@
 $root     = dirname( __DIR__ );
 $fetch    = (string) file_get_contents( $root . '/inc/Abilities/Fetch/FetchEmailAbility.php' );
 $email    = (string) file_get_contents( $root . '/inc/Abilities/Email/EmailAbilities.php' );
+$imap     = (string) file_get_contents( $root . '/inc/Core/Email/ImapMailboxFetch.php' );
+$manage   = (string) file_get_contents( $root . '/inc/Core/Email/ImapMailboxManagement.php' );
+$provider = (string) file_get_contents( $root . '/inc/Core/Email/ImapMailboxProvider.php' );
 $cli      = (string) file_get_contents( $root . '/inc/Cli/Commands/EmailCommand.php' );
 $queue    = (string) file_get_contents( $root . '/inc/Abilities/Publish/SendEmailQueuedAbility.php' );
 $failures = array();
@@ -21,13 +24,13 @@ $assert = static function ( bool $condition, string $message ) use ( &$failures 
 	echo "FAIL: {$message}\n";
 };
 
-$assert( str_contains( $fetch, 'FT_UID | ( $peek ? FT_PEEK : 0 )' ), 'read-only body and attachment fetches derive FT_PEEK flags' );
-$assert( substr_count( $fetch, 'imap_fetchbody( $connection' ) === substr_count( $fetch, '$fetch_flags )' ) + substr_count( $fetch, '$flags )' ), 'every IMAP body fetch uses explicit peek-aware flags' );
+$assert( str_contains( $imap, 'FT_UID | ( $peek ? FT_PEEK : 0 )' ), 'read-only body and attachment fetches derive FT_PEEK flags' );
+$assert( substr_count( $imap, 'imap_fetchbody( $connection' ) === substr_count( $imap, '$fetch_flags )' ) + substr_count( $imap, '$flags )' ), 'every IMAP body fetch uses explicit peek-aware flags' );
 $assert( str_contains( $email, "array( 'organize', 'delete', 'search' )" ), 'batch move requires organize, delete, and search' );
 $assert( str_contains( $email, "array( \$operation, 'search' )" ), 'batch flag requires its mutation operation and search' );
 $assert( str_contains( $email, "array( 'delete', 'search' )" ), 'batch delete requires delete and search' );
-$assert( str_contains( $email, "\$headers[] = 'From: ' . \$identity" ) && str_contains( $email, "\$headers[] = 'Reply-To: ' . \$identity" ), 'mailto unsubscribe uses the authorized mailbox identity' );
-$assert( str_contains( $email, "0 === stripos( \$header, 'From:' )" ), 'synthetic Sent copies suppress duplicate From headers' );
+$assert( str_contains( $manage, "\$headers[] = 'From: ' . \$identity" ) && str_contains( $manage, "\$headers[] = 'Reply-To: ' . \$identity" ), 'mailto unsubscribe uses the authorized mailbox identity' );
+$assert( str_contains( $provider, "0 === stripos( \$header, 'From:' )" ), 'synthetic Sent copies suppress duplicate From headers' );
 // Inspect registered schemas rather than counting helper calls: inboxSchema()
 // supplies the shared selector to all inbox operations.
 require_once __DIR__ . '/fixtures/email-schema-registration.php';

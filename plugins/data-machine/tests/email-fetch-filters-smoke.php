@@ -66,7 +66,7 @@ namespace {
 	);
 }
 
-namespace DataMachine\Abilities\Fetch {
+namespace DataMachine\Core\Email {
 	function imap_search( $connection, string $criteria, int $flags ): array|false {
 		$GLOBALS['imap_log'][] = array( 'search', $criteria );
 		return $GLOBALS['search_results'][ $criteria ] ?? array_keys( $GLOBALS['mailbox'] );
@@ -120,7 +120,11 @@ namespace {
 	require_once $root . '/inc/Abilities/Fetch/Traits/HasApplyKeywordSearch.php';
 	require_once $root . '/inc/Abilities/Fetch/Traits/HasApplyKeywordExclusion.php';
 	require_once $root . '/inc/Abilities/Email/EmailMailboxPermission.php';
-	require_once $root . '/inc/Abilities/Fetch/FetchEmailAbility.php';
+	require_once $root . '/inc/Core/Email/MailboxProvider.php';
+	require_once $root . '/inc/Core/Email/ImapMailboxFetch.php';
+	require_once $root . '/inc/Core/Email/ImapMailboxManagement.php';
+	require_once $root . '/inc/Core/Email/ImapMailboxForward.php';
+	require_once $root . '/inc/Core/Email/ImapMailboxProvider.php';
 	require_once $root . '/inc/Core/Steps/Fetch/Handlers/Email/Email.php';
 	require_once $root . '/inc/Core/Steps/Settings/SettingsHandler.php';
 	require_once $root . '/inc/Core/Steps/Fetch/Handlers/FetchHandlerSettings.php';
@@ -134,7 +138,7 @@ namespace {
 		}
 	};
 
-	$ability   = ( new ReflectionClass( DataMachine\Abilities\Fetch\FetchEmailAbility::class ) )->newInstanceWithoutConstructor();
+	$ability   = ( new ReflectionClass( DataMachine\Core\Email\ImapMailboxProvider::class ) )->newInstanceWithoutConstructor();
 	$handler   = ( new ReflectionClass( DataMachine\Core\Steps\Fetch\Handlers\Email\Email::class ) )->newInstanceWithoutConstructor();
 	$call      = static function ( object $target, string $method, mixed ...$args ): mixed {
 		$reflection = new ReflectionMethod( $target, $method );

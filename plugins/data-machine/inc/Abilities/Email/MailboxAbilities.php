@@ -130,9 +130,9 @@ final class MailboxAbilities {
 			$mailboxes[] = array(
 				'auth_ref'        => $resolved['ref'],
 				'owner'           => $resolved['owner'],
-				'email'           => $config['imap_user'],
+				'email'           => EmailAuth::mailbox_address( $config ),
 				'display_name'    => $config['display_name'] ?? '',
-				'imap_host'       => $config['imap_host'],
+				'imap_host'       => $config['imap_host'] ?? '',
 				'smtp_configured' => ! empty( $config['smtp_host'] ) && ! empty( $config['smtp_password'] ),
 			);
 		}
@@ -154,8 +154,11 @@ final class MailboxAbilities {
 		}
 		$provider = new EmailAuth();
 		$existing = $provider->get_named_account( $name, $owner[0], $owner[1] ) ?? array();
-		$config   = array_merge( $existing, $config );
-		$config  += array(
+		if ( isset( $existing['mailbox_provider'] ) || isset( $config['mailbox_provider'] ) ) {
+			return new \WP_Error( 'email_mailbox_invalid', 'Set up or update this mailbox through its connector plugin.' );
+		}
+		$config  = array_merge( $existing, $config );
+		$config += array(
 			'imap_port'       => 993,
 			'imap_encryption' => 'ssl',
 			'smtp_port'       => 587,
