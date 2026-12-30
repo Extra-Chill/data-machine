@@ -15,7 +15,7 @@ Content-Type: application/json
 
 Each ability's permission callback requires Data Machine manage permission (`PermissionHelper::can( 'use_tools' )` or `PermissionHelper::can_manage()`, meaning `manage_flows`, `manage_settings`, or `manage_agents`; administrators pass through the `manage_options` fallback). Agent tokens are additionally scoped per ability and category by the global `wp_ability_permission_result` filter. The core ability runner also requires `show_in_rest` and a valid REST nonce for cookie-authenticated callers.
 
-Inbox operations require a configured `email_imap` auth provider; missing IMAP credentials return an `email_*` error with HTTP 400.
+Inbox operations use the `email_imap` auth namespace for both IMAP/SMTP and plugin-backed mailboxes. Ownership and operation grants are checked before the mailbox implementation is resolved.
 
 ## Response Envelope
 
@@ -23,7 +23,7 @@ The ability runner returns the ability's output directly (no `{success, data}` w
 
 ## Email Abilities
 
-Message operations take `auth_ref`, a non-secret mailbox handle such as `email_imap:work` or `email_imap:personal`. Legacy operations default to `email_imap:default`; forwarding requires an explicit authorized inbox. Mailbox management operates on the current user/agent rather than accepting an arbitrary owner ID.
+Message operations take `auth_ref`, a non-secret mailbox handle such as `email_imap:work` or `email_imap:personal`. Legacy operations default to `email_imap:default`; forwarding requires an explicit authorized inbox. Mailbox management operates on the current user/agent rather than accepting an arbitrary owner ID. Pass `metadata.uid` from the fetch result back as `uid`: IMAP UIDs are numeric, and other implementations can return opaque strings. This is separate from the RFC Message-ID used for reply threading (`in_reply_to`).
 
 | Ability slug | Purpose |
 | --- | --- |
@@ -133,6 +133,23 @@ Forwarding traverses nested MIME parts, preserves HTML and inline images, sends 
 SMTP delivery uses a fresh PHPMailer instance, avoiding cross-inbox credential leakage through WordPress's global mailer.
 
 Verification: `WORDPRESS_PATH=/path/to/wordpress php tests/email-multi-inbox-forward-smoke.php` exercises two inboxes, actual credential encryption, principal/delegation boundaries, recursive attachments, actual PHPMailer MIME serialization, sender-specific SMTP authentication, and duplicate suppression against deterministic peers.
+
+## Registering a mailbox provider
+
+Use the `datamachine_email_mailbox_providers` filter to add factories keyed by a provider slug. The selected factory receives the authorized mailbox envelope (`ref`, `owner` with `type` and `id`, and the stored account under `credentials`). It must return a `DataMachine\Core\Email\MailboxProvider` scoped to that account, or a `WP_Error`. Factories are not invoked by permission checks or mailbox discovery. If the selected factory is unavailable, the operation fails with `email_mailbox_provider_unavailable` rather than falling back to IMAP or site mail.
+
+```php
+add_filter( 'datamachine_email_mailbox_providers', static function ( array $factories ): array {
+    $factories['my-connector'] = static function ( array $mailbox ) {
+        return MyMailbox::from_connection( $mailbox['credentials']['connection_id'], $mailbox['owner'] );
+    };
+    return $factories;
+} );
+```
+
+The connector plugin handles sign-in and checks ownership of its connection when provisioning the mailbox. From trusted server code, call `EmailAuth::save_named_account( $name, $account, $owner_type, $owner_id )` using `DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth`. Use the existing named-mailbox rules and store `mailbox_provider` (the factory key), `email` (the mailbox identity), optional `display_name`, and a non-secret reference such as `connection_id` to the plugin's connected account. Keep connection secrets in the connector's own credential storage. The resulting selector is still `email_imap:<name>` and uses the existing `email-mailbox-grant` ability. `email-mailbox-connect` remains the IMAP/SMTP setup path; existing accounts without a `mailbox_provider` need no changes.
+
+Implementations receive the existing operation inputs and return their usual success payload or `WP_Error`. For `fetch`, `uid: 0` means list/search mode; otherwise return the requested message. Respect `headers_only`, `mark_as_read` and `download_attachments`, and return pagination in `data` with `items`, `count`, `total_matches`, `offset` and `has_more`. For batch-capable mutations, the explicit `$batch` argument selects `search` and `max` instead of `uid`; do not infer the mode from extra input keys. Use only the documented flags and treat `Deleted` as the delete operation. `send` receives validated local attachment paths and delivery options (`content_type`, `cc`, `bcc`, `headers`); `reply` receives the same threading headers as the ability and a `save_sent_copy` hint. Both must send as the connected account, not an input-supplied sender. `forward` is responsible for preserving attachments and the original message and preventing duplicate delivery. Implementations should keep provider secrets out of all returned data and errors.
 
 ## Search Strings
 

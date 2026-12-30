@@ -1,10 +1,9 @@
 <?php
 /**
- * Email IMAP Authentication Provider
+ * Email mailbox accounts and authorization.
  *
- * Stores IMAP credentials (host, port, user, app password) using
- * Data Machine's auth data storage. Not OAuth — just encrypted
- * credential management for IMAP connections.
+ * Keeps the email_imap namespace for existing password-based accounts and
+ * for named mailboxes backed by a connector's stored account reference.
  *
  * @package DataMachine\Core\Steps\Fetch\Handlers\Email
  */
@@ -13,6 +12,8 @@ namespace DataMachine\Core\Steps\Fetch\Handlers\Email;
 
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Core\Email\ImapMailboxProvider;
+use DataMachine\Core\Email\MailboxProvider;
 use DataMachine\Core\OAuth\BaseAuthProvider;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -41,7 +42,7 @@ class EmailAuth extends BaseAuthProvider {
 			'imap_host'       => array(
 				'type'        => 'text',
 				'label'       => __( 'IMAP Host', 'data-machine' ),
-				'placeholder' => 'imap.gmail.com',
+				'placeholder' => 'imap.example.com',
 				'description' => __( 'IMAP server hostname.', 'data-machine' ),
 				'required'    => true,
 			),
@@ -65,7 +66,7 @@ class EmailAuth extends BaseAuthProvider {
 			'imap_user'       => array(
 				'type'        => 'text',
 				'label'       => __( 'Username', 'data-machine' ),
-				'placeholder' => 'your-email@gmail.com',
+				'placeholder' => 'your-email@example.com',
 				'description' => __( 'Your email address (used as IMAP username).', 'data-machine' ),
 				'required'    => true,
 			),
@@ -85,9 +86,7 @@ class EmailAuth extends BaseAuthProvider {
 	 */
 	public function is_authenticated(): bool {
 		$config = $this->get_config();
-		return ! empty( $config['imap_host'] )
-			&& ! empty( $config['imap_user'] )
-			&& ! empty( $config['imap_password'] );
+		return $this->valid_credentials( $config );
 	}
 
 	protected function get_encrypted_fields(): array {
@@ -375,7 +374,39 @@ class EmailAuth extends BaseAuthProvider {
 	}
 
 	private function valid_credentials( array $credentials ): bool {
+		if ( isset( $credentials['mailbox_provider'] ) ) {
+			return is_string( $credentials['mailbox_provider'] ) && preg_match( '/\A[a-z0-9][a-z0-9_-]*\z/', $credentials['mailbox_provider'] )
+				&& is_email( $credentials['email'] ?? '' );
+		}
 		return ! empty( $credentials['imap_host'] ) && ! empty( $credentials['imap_user'] ) && ! empty( $credentials['imap_password'] );
+	}
+
+	/** Read the sender identity from an already authorized account. */
+	public static function mailbox_address( array $credentials ): string {
+		return (string) ( isset( $credentials['mailbox_provider'] ) ? ( $credentials['email'] ?? '' ) : ( $credentials['imap_user'] ?? '' ) );
+	}
+
+	/** Resolve the implementation only after resolve_mailbox() has authorized the operation. */
+	public static function mailbox_provider( array $mailbox ): MailboxProvider|\WP_Error {
+		$account = $mailbox['credentials'];
+		if ( ! isset( $account['mailbox_provider'] ) ) {
+			return new ImapMailboxProvider( $account, $mailbox['ref'] ?? '', $mailbox['owner'] ?? array() );
+		}
+
+		/**
+		 * Register factories keyed by the stored mailbox_provider slug.
+		 *
+		 * Only the selected factory receives the authorized mailbox envelope
+		 * (ref, owner, credentials). It returns a MailboxProvider or WP_Error.
+		 *
+		 * @param array<string, callable> $factories Mailbox provider factories.
+		 */
+		$factories = apply_filters( 'datamachine_email_mailbox_providers', array() );
+		$factory   = $factories[ $account['mailbox_provider'] ] ?? null;
+		$provider  = is_callable( $factory ) ? $factory( $mailbox ) : null;
+		return $provider instanceof MailboxProvider || is_wp_error( $provider )
+			? $provider
+			: new \WP_Error( 'email_mailbox_provider_unavailable', 'The mailbox provider is not registered or did not return a mailbox.', array( 'status' => 400 ) );
 	}
 
 	private function resolution_error( string $code, string $ref ): \WP_Error {

@@ -25,6 +25,7 @@ namespace DataMachine\Abilities\Publish;
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Abilities\Email\EmailMailboxPermission;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
 use DataMachine\Engine\AI\Actions\PendingActionHandler;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
@@ -243,7 +244,7 @@ class SendEmailAbility {
 	public function checkPermission( $input = null ): bool {
 		$normalized = is_array( $input ) ? $input : array();
 		if ( isset( $normalized['_mailbox_grant'] ) ) {
-			return PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage();
+			return $this->hasMailboxToolsPermission();
 		}
 
 		return $this->authorizeMailboxRef( $input, 'send' );
@@ -298,6 +299,9 @@ class SendEmailAbility {
 		}
 
 		if ( ! empty( $config['auth_ref'] ) ) {
+			if ( ! $this->hasMailboxToolsPermission() ) {
+				return new \WP_Error( 'email_mailbox_forbidden', 'Mailbox access is not authorized.', array( 'status' => 403 ) );
+			}
 			$providers = apply_filters( 'datamachine_auth_providers', array() );
 			$auth      = $providers['email_imap'] ?? null;
 			if ( ! is_object( $auth ) || ! method_exists( $auth, 'resolve_mailbox' ) || ! method_exists( $auth, 'resolve_mailbox_for_principal' ) ) {
@@ -309,8 +313,8 @@ class SendEmailAbility {
 			if ( is_wp_error( $resolved ) ) {
 				return $resolved;
 			}
-			$config['from_email'] = $resolved['credentials']['imap_user'];
-			$config['reply_to']   = $resolved['credentials']['imap_user'];
+			$config['from_email'] = EmailAuth::mailbox_address( $resolved['credentials'] );
+			$config['reply_to']   = $config['from_email'];
 			$config['from_name']  = (string) ( $resolved['credentials']['display_name'] ?? '' );
 		} else {
 			if ( null === $queued_context ) {
@@ -567,20 +571,31 @@ class SendEmailAbility {
 			),
 		);
 
-		// 7. Send via wp_mail(). Wrap ONLY this call in switch_to_blog when routing.
+		$provider = isset( $resolved ) ? EmailAuth::mailbox_provider( $resolved ) : null;
+		if ( is_wp_error( $provider ) ) {
+			return $provider;
+		}
+
+		// 7. Route only delivery through the selected site.
 		if ( $should_switch ) {
 			switch_to_blog( $mail_site_id );
 		}
-
-		if ( ! empty( $resolved['credentials']['smtp_host'] ) ) {
-			$delivery = \DataMachine\Core\Email\MailboxTransport::send( $resolved['credentials'], $to, $subject, $body, $attachments, array(
-				'content_type' => $content_type,
-				'cc'           => $config['cc'],
-				'bcc'          => $config['bcc'],
-			) );
-			$sent     = ! is_wp_error( $delivery );
-		} else {
-			$sent = wp_mail( $to, $subject, $body, $headers, $attachments );
+		try {
+			if ( null !== $provider ) {
+				$delivery = $provider->send( $to, $subject, $body, $attachments, array(
+					'content_type' => $content_type,
+					'cc'           => $config['cc'],
+					'bcc'          => $config['bcc'],
+					'headers'      => $headers,
+				) );
+				$sent     = ! is_wp_error( $delivery );
+			} else {
+				$sent = wp_mail( $to, $subject, $body, $headers, $attachments );
+			}
+		} finally {
+			if ( $should_switch ) {
+				restore_current_blog();
+			}
 		}
 		$error_msg = '';
 
@@ -593,10 +608,6 @@ class SendEmailAbility {
 			if ( ! isset( $delivery ) && isset( $phpmailer ) && $phpmailer instanceof \PHPMailer\PHPMailer\PHPMailer ) {
 				$error_msg = ! empty( $phpmailer->ErrorInfo ) ? $phpmailer->ErrorInfo : $error_msg;
 			}
-		}
-
-		if ( $should_switch ) {
-			restore_current_blog();
 		}
 
 		if ( $sent ) {
