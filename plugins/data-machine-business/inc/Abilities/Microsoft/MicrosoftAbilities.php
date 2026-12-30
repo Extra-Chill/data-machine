@@ -6,6 +6,7 @@ namespace DataMachineBusiness\Abilities\Microsoft;
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachineBusiness\Calendar\CalendarRange;
 use DataMachineBusiness\Microsoft\Calendar;
 use DataMachineBusiness\OAuth\Providers\MicrosoftAuth;
 
@@ -48,21 +49,7 @@ final class MicrosoftAbilities {
 			),
 			'grant'      => array( 'type' => 'boolean' ),
 		), $condition, array( $this, 'grant' ) );
-		$range    = array(
-			'connection' => $name,
-			'start'      => array(
-				'type'        => 'string',
-				'description' => 'Inclusive ISO 8601 date or date/time.',
-			),
-			'end'        => array(
-				'type'        => 'string',
-				'description' => 'Exclusive ISO 8601 date or date/time.',
-			),
-			'time_zone'  => array(
-				'type'        => 'string',
-				'description' => 'IANA time zone for local inputs and rendered results, e.g. America/New_York.',
-			),
-		);
+		$range    = CalendarRange::schema( $name );
 		$can_read = fn( $input = null ): bool => $this->can_read( $input );
 		$this->register_ability( 'microsoft-calendar-events', 'List Microsoft calendar events', 'List occurrences and exceptions on the connected default calendar in a date range.', array_keys( $range ), $range, $can_read, fn( array $input ) => $this->read( $input, false ) );
 		$this->register_ability( 'microsoft-calendar-availability', 'Check Microsoft calendar availability', 'Return merged busy and free intervals for the connected default calendar in a date range.', array_keys( $range ), $range, $can_read, fn( array $input ) => $this->read( $input, true ) );
