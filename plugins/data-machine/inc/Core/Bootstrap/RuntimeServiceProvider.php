@@ -83,6 +83,7 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Tools\Global\ConsultAgent();
 		new \DataMachine\Engine\AI\Tools\Global\SendMessage();
 		new \DataMachine\Engine\AI\Tools\Global\CreateAutomation();
+		new \DataMachine\Engine\AI\Tools\Global\PageEditTools();
 		\DataMachine\Core\Network\SiteRequest::register();
 		\DataMachine\Engine\AI\Tools\AutomationToolPolicy::register();
 
