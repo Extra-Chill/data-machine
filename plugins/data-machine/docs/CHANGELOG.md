@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.306.0] - 2026-12-30
+
+### Added
+- add Microsoft Outlook mail and calendar connections
+
 ## [0.305.0] - 2026-12-30
 
 ### Added
