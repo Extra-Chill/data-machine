@@ -20,6 +20,7 @@ namespace DataMachineBusiness\OAuth\Providers;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\HttpClient;
 use DataMachine\Core\OAuth\OAuthRedirects;
+use DataMachineBusiness\Google\Calendar;
 use DataMachineBusiness\Google\GoogleClient;
 use DataMachineBusiness\OAuth\MailCalendarConnections;
 
@@ -495,9 +496,9 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 		return new GoogleClient( $this->mailbox_token( $mailbox ) );
 	}
 
-	public function calendar_client( string $name ): GoogleClient|\WP_Error {
+	public function calendar_reader( string $name ): Calendar|\WP_Error {
 		$token = $this->calendar_token( $name );
-		return is_wp_error( $token ) ? $token : new GoogleClient( $token );
+		return is_wp_error( $token ) ? $token : new Calendar( new GoogleClient( $token ) );
 	}
 
 	private function app_configured( array $config ): bool {

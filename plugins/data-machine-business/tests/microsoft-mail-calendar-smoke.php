@@ -100,7 +100,7 @@ $GLOBALS['wpdb'] = new class() {
 	public string $base_prefix = 'wp_';
 	public function prepare( $sql, ...$args ): array { return $args; }
 	public function get_row( $query, $format ): ?array {
-		return array( 'wp_datamachine_agents', 7 ) === $query ? array( 'agent_id' => 7, 'owner_id' => 1 ) : null;
+		return in_array( $query, array( array( 'wp_datamachine_agents', 7 ), array( 'wp_datamachine_agents', 8 ) ), true ) ? array( 'agent_id' => $query[1], 'owner_id' => 1 ) : null;
 	}
 };
 
@@ -110,7 +110,7 @@ function check( bool $condition, string $message ): void {
 	}
 }
 
-// Fake only Microsoft's HTTP responses; use actual auth, storage and abilities.
+// Fake provider HTTP responses; use actual auth, storage and abilities.
 function wp_remote_post( $url, $args ): array { return wp_remote_request( $url, $args + array( 'method' => 'POST' ) ); }
 function wp_remote_retrieve_body( $response ): string { return $response['body']; }
 function wp_remote_retrieve_response_code( $response ): int { return $response['response']['code']; }
@@ -137,6 +137,14 @@ function wp_remote_request( $url, $args ): array {
 		$competing = run_ability( 'fetch-email', array( 'auth_ref' => 'email_imap:first' ) );
 		check( is_wp_error( $competing ) && 'named_auth_busy' === $competing->get_error_code() && $before === count( $GLOBALS['requests'] ), 'A competing read cannot exchange the same refresh token' );
 		return response( 200, array( 'access_token' => 'access-rotated', 'refresh_token' => 'refresh-rotated', 'expires_in' => 3600, 'scope' => 'Mail.ReadWrite Mail.Send Calendars.ReadBasic' ) );
+	}
+	if ( str_starts_with( $url, 'https://www.googleapis.com/calendar/v3/' ) ) {
+		check( 'Bearer google-access' === $args['headers']['Authorization'], 'Google reads use only the selected Google token' );
+		if ( str_starts_with( $url, 'https://www.googleapis.com/calendar/v3/calendars/primary/events?' ) ) {
+			return response( 200, array( 'items' => array( array( 'id' => 'google-event', 'summary' => 'Google event', 'start' => array( 'dateTime' => '2026-03-12T17:00:00Z' ), 'end' => array( 'dateTime' => '2026-03-12T18:00:00Z' ) ) ) ) );
+		}
+		check( 'https://www.googleapis.com/calendar/v3/freeBusy' === $url, 'Google availability uses the freeBusy endpoint' );
+		return response( 200, array( 'calendars' => array( 'primary' => array( 'busy' => array( array( 'start' => '2026-03-12T17:00:00Z', 'end' => '2026-03-12T18:00:00Z' ) ) ) ) ) );
 	}
 	check( str_starts_with( $url, 'https://graph.microsoft.com/v1.0/me/' ), 'Restricted Graph host' );
 	check( 'Bearer access-rotated' === $args['headers']['Authorization'], 'Graph uses rotated token for the granted owner' );
@@ -185,13 +193,20 @@ new EmailAbilities();
 new FetchEmailAbility();
 new MailboxAbilities();
 foreach ( ProviderModules::all() as $module ) {
-	if ( 'microsoft' === $module->id() ) {
-		check( array() === $module->missing_prerequisites(), 'Microsoft module is available' );
+	if ( in_array( $module->id(), array( 'calendar', 'microsoft', 'google-mail-calendar' ), true ) ) {
+		check( array() === $module->missing_prerequisites(), $module->id() . ' module is available' );
 		$module->register();
 	}
 }
 do_action( 'wp_abilities_api_init' );
-$auth = apply_filters( 'datamachine_auth_providers', array() )['microsoft'];
+foreach ( array( 'google', 'microsoft' ) as $provider ) {
+	check( isset( $GLOBALS['abilities'][ "datamachine/$provider-connect" ] ), 'Connecting remains provider-specific' );
+	foreach ( array( 'events', 'availability', 'grant' ) as $operation ) {
+		check( ! isset( $GLOBALS['abilities'][ "datamachine/$provider-calendar-$operation" ] ), 'No provider-specific calendar ability or alias' );
+	}
+}
+$providers = apply_filters( 'datamachine_auth_providers', array() );
+$auth = $providers['microsoft'];
 check( $auth->save_config( array( 'client_id' => 'client', 'client_secret' => 'secret', 'tenant' => 'organizations' ) ), 'App settings are saved' );
 $GLOBALS['requests'] = array();
 foreach ( array( 1 => 'first', 2 => 'second' ) as $id => $name ) {
@@ -211,11 +226,41 @@ foreach ( array( 1 => 'first', 2 => 'second' ) as $id => $name ) {
 $_GET = array();
 $range = array( 'connection' => 'second', 'start' => '2026-03-12', 'end' => '2026-03-13', 'time_zone' => 'America/New_York' );
 $before = count( $GLOBALS['requests'] );
-$error = run_ability( 'microsoft-calendar-events', $range );
+$error = run_ability( 'calendar-events', $range );
 check( is_wp_error( $error ) && 'microsoft_permission_missing' === $error->get_error_code() && str_contains( $error->get_error_message(), 'Reconnect' ) && $before === count( $GLOBALS['requests'] ), 'Mail-only owner must reconnect to use calendar' );
 $GLOBALS['user_id'] = 1;
 check( ! is_wp_error( run_ability( 'email-mailbox-grant', array( 'name' => 'first', 'agent_id' => 7, 'operations' => array( 'search', 'read', 'reply' ) ) ) ), 'Owner grants mailbox operations' );
-check( ! is_wp_error( run_ability( 'microsoft-calendar-grant', array( 'connection' => 'first', 'agent_id' => 7, 'grant' => true ) ) ), 'Owner grants read-only calendar access' );
+$grant = array( 'connection' => 'first', 'agent_id' => 7, 'grant' => true );
+check( array( 'granted' => true ) === run_ability( 'calendar-grant', $grant ), 'Owner grants read-only calendar access without a provider for a unique name' );
+
+// Seed an existing Google calendar with the same name; Google consent is exercised in its own smoke.
+$google = $providers['google'];
+check( $google->save_config( array( 'client_id' => 'google-client', 'client_secret' => 'google-secret' ) ), 'Google app settings are saved' );
+check( $google->save_named_account( 'first', array( 'scopes' => array( 'https://www.googleapis.com/auth/gmail.modify' ) ), 'user', 1 ), 'Store a mail-only Google connection with the existing Microsoft name' );
+check( ! is_wp_error( run_ability( 'calendar-events', array_replace( $range, array( 'connection' => 'first' ) ) ) ), 'A mail-only connection does not compete with a calendar of the same name' );
+$before = count( $GLOBALS['requests'] );
+check( $google->save_named_account( 'first', array(
+	'access_token'     => 'google-access',
+	'token_expires_at' => time() + 3600,
+	'app'              => hash( 'sha256', 'google-client' ),
+	'scopes'           => array( 'https://www.googleapis.com/auth/calendar.events.owned.readonly', 'https://www.googleapis.com/auth/calendar.freebusy' ),
+), 'user', 1 ), 'Store a Google calendar with the existing Microsoft name' );
+$range['connection'] = 'first';
+foreach ( array( 'calendar-events' => $range, 'calendar-availability' => $range, 'calendar-grant' => $grant ) as $slug => $input ) {
+	$error = run_ability( $slug, $input );
+	check( is_wp_error( $error ) && 'calendar_connection_ambiguous' === $error->get_error_code() && str_contains( $error->get_error_message(), 'google' ) && str_contains( $error->get_error_message(), 'microsoft' ), 'An owner-visible collision names both providers for each shared ability' );
+}
+check( $before === count( $GLOBALS['requests'] ), 'Ambiguous lookups do not refresh tokens or read calendars' );
+PermissionHelper::set_agent_context( 8, 1 );
+foreach ( array( 'calendar-events', 'calendar-availability' ) as $slug ) {
+	$missing = run_ability( $slug, array_replace( $range, array( 'connection' => 'absent' ) ) );
+	foreach ( array( array(), array( 'provider' => 'google' ), array( 'provider' => 'microsoft' ) ) as $selection ) {
+		$hidden = run_ability( $slug, $range + $selection );
+		check( is_wp_error( $missing ) && 'calendar_connection_forbidden' === $missing->get_error_code() && is_wp_error( $hidden ) && $missing->get_error_code() === $hidden->get_error_code() && $missing->get_error_message() === $hidden->get_error_message(), 'An ungranted calendar is indistinguishable from a missing one' );
+	}
+}
+$denied_grant = run_ability( 'calendar-grant', array_replace( $grant, array( 'provider' => 'google', 'agent_id' => 8 ) ) );
+check( is_wp_error( $denied_grant ) && 'forbidden' === $denied_grant->get_error_code() && $before === count( $GLOBALS['requests'] ), 'An agent cannot grant itself access or trigger HTTP without a grant' );
 PermissionHelper::set_agent_context( 7, 1 );
 check( is_wp_error( run_ability( 'fetch-email', array( 'auth_ref' => 'email_imap:second' ) ) ) && $before === count( $GLOBALS['requests'] ), 'An ungranted mailbox is refused without HTTP' );
 $search = array( 'auth_ref' => 'email_imap:first', 'search_criteria' => 'UNSEEN FROM "vendor@example.test"', 'search' => 'invoice', 'headers_only' => true );
@@ -228,14 +273,13 @@ $read = run_ability( 'fetch-email', array( 'auth_ref' => 'email_imap:first', 'ui
 check( ! is_wp_error( $read ) && 'Here is your invoice.' === $read['data']['items'][0]['content'], 'Agent reads message contents' );
 $reply = run_ability( 'email-reply', array( 'auth_ref' => 'email_imap:first', 'in_reply_to' => $read['data']['items'][0]['metadata']['message_id'], 'to' => 'vendor@example.test', 'subject' => 'Re: Travel invoice', 'body' => 'Thank you' ) );
 check( ! is_wp_error( $reply ) && $reply['success'], 'Agent replies through the existing email ability' );
-$range['connection'] = 'first';
-$events = run_ability( 'microsoft-calendar-events', $range );
+$events = run_ability( 'calendar-events', $range );
 check( ! is_wp_error( $events ) && 'occurrence' === $events['events'][0]['type'], 'Event listing returns expanded occurrences' );
-$availability = run_ability( 'microsoft-calendar-availability', $range );
+$availability = run_ability( 'calendar-availability', $range );
 check( ! is_wp_error( $availability ) && array( array( 'start' => '2026-03-12T09:00:00-04:00', 'end' => '2026-03-12T10:30:00-04:00' ) ) === $availability['busy'] && 2 === count( $availability['free'] ), 'Free time excludes merged busy intervals but not free events' );
 foreach ( array( '2026-03-12' => 0, '2026-03-13' => 1 ) as $day_off => $free ) {
 	$GLOBALS['day_off'] = $day_off;
-	$availability       = run_ability( 'microsoft-calendar-availability', $range );
+	$availability       = run_ability( 'calendar-availability', $range );
 	check( ! is_wp_error( $availability ) && $free === count( $availability['free'] ) && 1 - $free === count( $availability['busy'] ), 'An all-day event takes exactly its own local day' );
 }
 $GLOBALS['day_off'] = '';
@@ -244,14 +288,30 @@ $before = count( $GLOBALS['requests'] );
 $bad = run_ability( 'fetch-email', $search );
 check( is_wp_error( $bad ) && 'microsoft_graph_url' === $bad->get_error_code() && $before + 1 === count( $GLOBALS['requests'] ), 'Foreign Graph paging link never dispatched' );
 $GLOBALS['denied_graph'] = true;
-$denied = run_ability( 'microsoft-calendar-availability', $range );
+$denied = run_ability( 'calendar-availability', $range );
 check( is_wp_error( $denied ) && 'microsoft_reconnect' === $denied->get_error_code() && ! str_contains( $denied->get_error_message(), 'access-rotated' ), 'Graph authorization failure asks to reconnect without exposing the token' );
 $GLOBALS['denied_graph'] = false;
+PermissionHelper::clear_agent_context();
+check( array( 'granted' => true ) === run_ability( 'calendar-grant', $grant + array( 'provider' => 'google' ) ), 'Explicit provider grants access to the Google calendar' );
+PermissionHelper::set_agent_context( 7, 1 );
+$ambiguous = run_ability( 'calendar-events', $range );
+check( is_wp_error( $ambiguous ) && 'calendar_connection_ambiguous' === $ambiguous->get_error_code(), 'An agent with both grants must select a provider' );
+foreach ( array( 'google' => 'Google event', 'microsoft' => 'Standup' ) as $provider => $subject ) {
+	$selected = $range + array( 'provider' => $provider );
+	$events   = run_ability( 'calendar-events', $selected );
+	$slots    = run_ability( 'calendar-availability', $selected );
+	check( ! is_wp_error( $events ) && $subject === $events['events'][0]['subject'], 'The selected provider supplies events' );
+	check( ! is_wp_error( $slots ) && ( 'google' === $provider ? '13:00' : '09:00' ) === substr( $slots['busy'][0]['start'], 11, 5 ), 'The selected provider supplies availability' );
+}
+PermissionHelper::clear_agent_context();
+check( array( 'granted' => false ) === run_ability( 'calendar-grant', array_replace( $grant, array( 'provider' => 'google', 'grant' => false ) ) ), 'Explicit provider revokes only the selected calendar grant' );
+PermissionHelper::set_agent_context( 7, 1 );
+check( is_wp_error( run_ability( 'calendar-events', $range + array( 'provider' => 'google' ) ) ) && ! is_wp_error( run_ability( 'calendar-events', $range ) ), 'Revoked Google access neither falls back nor interferes with Microsoft access' );
 PermissionHelper::clear_agent_context();
 $account = $auth->get_named_account( 'first', 'user', 1 );
 check( 'refresh-rotated' === $account['refresh_token'] && 'refresh-second' === $auth->get_named_account( 'second', 'user', 2 )['refresh_token'], 'Only owning connection stores rotated refresh token' );
 $account['token_expires_at'] = time() - 1;
 check( $auth->save_named_account( 'first', $account, 'user', 1 ), 'Expire local access token before testing revoked refresh token' );
-$error = run_ability( 'microsoft-calendar-events', $range );
+$error = run_ability( 'calendar-events', $range + array( 'provider' => 'microsoft' ) );
 check( is_wp_error( $error ) && 'microsoft_reconnect' === $error->get_error_code() && str_contains( $error->get_error_message(), 'Reconnect' ) && ! str_contains( $error->get_error_message(), 'refresh-rotated' ), 'Revoked consent returns only a reconnect error' );
 echo "Microsoft mail/calendar smoke passed.\n";

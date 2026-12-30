@@ -79,13 +79,19 @@ final class ProviderModules {
 				}
 			),
 			new ProviderModule(
+				'calendar',
+				$abilities,
+				array( 'datamachine/calendar-events', 'datamachine/calendar-availability', 'datamachine/calendar-grant' ),
+				static fn() => new \DataMachineBusiness\Abilities\Calendar\CalendarAbilities()
+			),
+			new ProviderModule(
 				'microsoft',
 				array_merge( $abilities, array(
 					'DataMachine\\Core\\Email\\MailboxProvider' => static fn(): bool => interface_exists( \DataMachine\Core\Email\MailboxProvider::class ),
 					'DataMachine\\Core\\OAuth\\BaseOAuth2Provider' => static fn(): bool => class_exists( \DataMachine\Core\OAuth\BaseOAuth2Provider::class )
 						&& ( new \ReflectionClass( \DataMachine\Core\OAuth\BaseOAuth2Provider::class ) )->hasMethod( 'supports_user_scoped_oauth_callback' ),
 				) ),
-				array( 'auth:microsoft', 'mailbox:microsoft', 'datamachine/microsoft-connect', 'datamachine/microsoft-calendar-events', 'datamachine/microsoft-calendar-availability', 'datamachine/microsoft-calendar-grant' ),
+				array( 'auth:microsoft', 'mailbox:microsoft', 'datamachine/microsoft-connect' ),
 				static function (): void {
 					$auth = new \DataMachineBusiness\OAuth\Providers\MicrosoftAuth();
 					add_filter( 'datamachine_auth_providers', static function ( array $providers ) use ( $auth ): array {
@@ -96,8 +102,16 @@ final class ProviderModules {
 						$factories[ $auth::SLUG ] = static fn( array $mailbox ) => new \DataMachineBusiness\Microsoft\OutlookMailbox( $auth->mailbox_client( $mailbox ), $mailbox );
 						return $factories;
 					} );
+					add_filter( 'datamachine_calendar_providers', static function ( array $providers ) use ( $auth ): array {
+						$providers[ $auth::SLUG ] = array(
+							'connection' => $auth->calendar_connection( ... ),
+							'reader'     => $auth->calendar_reader( ... ),
+							'grant'      => $auth->set_calendar_grant( ... ),
+						);
+						return $providers;
+					} );
 					\DataMachine\Abilities\AuthAbilities::clearCache();
-					new \DataMachineBusiness\Abilities\Microsoft\MicrosoftAbilities( $auth );
+					\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( static fn() => \DataMachineBusiness\Abilities\Calendar\ConnectAbility::register( $auth::SLUG, 'Microsoft', 'Mailbox address, required for mail.', $auth->begin_connection( ... ) ) );
 				}
 			),
 			new ProviderModule(
@@ -107,7 +121,7 @@ final class ProviderModules {
 					'User-scoped OAuth callback routing' => static fn(): bool => class_exists( \DataMachine\Core\OAuth\BaseOAuth2Provider::class )
 						&& ( new \ReflectionClass( \DataMachine\Core\OAuth\BaseOAuth2Provider::class ) )->hasMethod( 'can_handle_user_scoped_oauth_callback' ),
 				) ),
-				array( 'auth:google', 'mailbox:google', 'datamachine/google-connect', 'datamachine/google-calendar-events', 'datamachine/google-calendar-availability', 'datamachine/google-calendar-grant' ),
+				array( 'auth:google', 'mailbox:google', 'datamachine/google-connect' ),
 				static function (): void {
 					$auth = new \DataMachineBusiness\OAuth\Providers\GoogleAuth();
 					add_filter( 'datamachine_auth_providers', static function ( array $providers ) use ( $auth ): array {
@@ -118,8 +132,16 @@ final class ProviderModules {
 						$factories[ $auth::SLUG ] = static fn( array $mailbox ) => new \DataMachineBusiness\Google\GmailMailbox( $auth->mailbox_client( $mailbox ), $mailbox );
 						return $factories;
 					} );
+					add_filter( 'datamachine_calendar_providers', static function ( array $providers ) use ( $auth ): array {
+						$providers[ $auth::SLUG ] = array(
+							'connection' => $auth->calendar_connection( ... ),
+							'reader'     => $auth->calendar_reader( ... ),
+							'grant'      => $auth->set_calendar_grant( ... ),
+						);
+						return $providers;
+					} );
 					\DataMachine\Abilities\AuthAbilities::clearCache();
-					new \DataMachineBusiness\Abilities\Google\GoogleAbilities( $auth );
+					\DataMachine\Abilities\AbilityRegistration::on_abilities_api_init( static fn() => \DataMachineBusiness\Abilities\Calendar\ConnectAbility::register( $auth::SLUG, 'Google', 'Optional email hint for the Google sign-in screen.', $auth->begin_connection( ... ) ) );
 				}
 			),
 			new ProviderModule(

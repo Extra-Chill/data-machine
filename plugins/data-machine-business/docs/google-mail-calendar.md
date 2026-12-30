@@ -20,12 +20,14 @@ Use `auth_ref: "email_imap:work"` with the existing email abilities; no IMAP or 
 
 ## Calendar and agent grants
 
-The owner can grant or revoke an existing agent's access with `datamachine/google-calendar-grant` (`connection`, `agent_id`, `grant`). Mailbox grants do not grant calendar access. Use `datamachine/google-calendar-events` to list occurrences, or `datamachine/google-calendar-availability` for busy intervals and the remaining free intervals:
+The owner can grant or revoke an existing agent's access with `datamachine/calendar-grant` (`connection`, `agent_id`, `grant`); it returns `granted`. Mailbox grants do not grant calendar access. Use `datamachine/calendar-events` to list occurrences, or `datamachine/calendar-availability` for busy intervals and the remaining free intervals:
 
 ```json
 {"connection":"work","start":"2026-03-12","end":"2026-03-13","time_zone":"America/New_York"}
 ```
 
-Both abilities use the same range and result shapes as the Microsoft calendar abilities. Dates or ISO 8601 date/times describe an inclusive start and exclusive end, at most 366 days apart; local inputs and results use the given IANA time zone.
+Dates or ISO 8601 date/times describe an inclusive start and exclusive end, at most 366 days apart; local inputs and results use the given IANA time zone.
+
+These three abilities are shared with Microsoft. If a connection name matches more than one provider the caller can access, the error names those providers. Pass `"provider":"google"` to select Google explicitly. An agent without a calendar grant cannot discover or read that connection.
 
 Google references: [OAuth for web server applications](https://developers.google.com/identity/protocols/oauth2/web-server), [Gmail REST reference](https://developers.google.com/workspace/gmail/api/reference/rest), [Gmail threading](https://developers.google.com/workspace/gmail/api/guides/threads), [Calendar events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), and [Calendar freebusy.query](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query).

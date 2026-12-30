@@ -38,9 +38,7 @@ trait MailCalendarConnections {
 	}
 
 	public static function can_connect(): bool {
-		return ! PermissionHelper::get_acting_agent_id() && get_current_user_id() > 0
-			&& get_current_user_id() === PermissionHelper::acting_user_id()
-			&& ( PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage() );
+		return ConnectionOwner::can_connect();
 	}
 
 	private function handle_named_callback( bool $redirect ) {
@@ -133,24 +131,35 @@ trait MailCalendarConnections {
 		);
 	}
 
-	private function calendar_token( string $name ): \Closure|\WP_Error {
+	/** Whether the connection has a calendar, or null if this caller has no such connection. Fetches no token. */
+	public function calendar_connection( string $name ): ?bool {
+		$owner = $this->calendar_owner( $name );
+		return null === $owner ? null : $this->has_feature( $this->get_named_account( $name, self::AUTH_SCOPE_USER, $owner ) ?? array(), 'calendar' );
+	}
+
+	private function calendar_owner( string $name ): ?int {
 		if ( ! self::valid_name( $name ) ) {
+			return null;
+		}
+		$agent = PermissionHelper::get_acting_agent_id();
+		if ( $agent ) {
+			$matches = array_values( array_filter( $this->find_named_accounts( $name ), fn( array $entry ): bool => self::AUTH_SCOPE_USER === $entry['owner_type']
+				&& $this->has_named_account_agent_grant( $entry['account'], $agent, 'calendar' ) ) );
+			return 1 === count( $matches ) ? $matches[0]['owner_id'] : null;
+		}
+		$user = PermissionHelper::acting_user_id();
+		return $user > 0 && null !== $this->get_named_account( $name, self::AUTH_SCOPE_USER, $user ) ? $user : null;
+	}
+
+	private function calendar_token( string $name ): \Closure|\WP_Error {
+		$user = $this->calendar_owner( $name );
+		if ( null === $user ) {
 			return $this->forbidden();
 		}
 		$agent = PermissionHelper::get_acting_agent_id();
-		$user  = PermissionHelper::acting_user_id();
-		$check = fn( array $account ): bool => ! $agent || $this->has_named_account_agent_grant( $account, $agent, 'calendar' );
-		if ( $agent ) {
-			$matches = array_values( array_filter( $this->find_named_accounts( $name ), static fn( array $entry ): bool => self::AUTH_SCOPE_USER === $entry['owner_type'] && $check( $entry['account'] ) ) );
-			if ( 1 !== count( $matches ) ) {
-				return $this->forbidden();
-			}
-			$user = $matches[0]['owner_id'];
-		}
-		if ( $user <= 0 || null === $this->get_named_account( $name, self::AUTH_SCOPE_USER, $user ) ) {
-			return $this->forbidden();
-		}
-		return fn() => $this->access_token( $name, $user, 'calendar', $check );
+		return fn() => $this->access_token( $name, $user, 'calendar',
+			fn( array $account ): bool => ! $agent || $this->has_named_account_agent_grant( $account, $agent, 'calendar' )
+		);
 	}
 
 	public function set_calendar_grant( string $name, int $agent, bool $grant ): bool|\WP_Error {
