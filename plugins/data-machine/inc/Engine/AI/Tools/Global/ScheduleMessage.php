@@ -18,6 +18,7 @@ use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Engine\AI\Actions\PendingActionHandler;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
+use DataMachine\Engine\AI\Tools\AutomationToolPolicy;
 use DataMachine\Engine\AI\Tools\BaseTool;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 
@@ -37,7 +38,7 @@ class ScheduleMessage extends BaseTool {
 		add_filter(
 			'wp_agent_pending_action_handlers',
 			static fn( array $handlers ): array => $handlers + array(
-				self::TOOL => new PendingActionHandler( array( self::class, 'create' ), array( self::class, 'can_resolve' ) ),
+				self::TOOL => new PendingActionHandler( array( self::class, 'create' ), array( AutomationToolPolicy::class, 'canResolve' ) ),
 			)
 		);
 	}
@@ -106,14 +107,6 @@ class ScheduleMessage extends BaseTool {
 				'success'   => true,
 				'tool_name' => self::TOOL,
 			);
-	}
-
-	/** It runs as whoever approves it, so they need to manage flows and be in the conversation. */
-	public static function can_resolve( WP_Agent_Pending_Action $action ): bool {
-		$conversation = wp_get_ability( 'agents/get-conversation-session' );
-		return PermissionHelper::can_manage()
-			&& $conversation
-			&& ! is_wp_error( $conversation->execute( array( 'session_id' => (string) $action->get_session_id() ) ) );
 	}
 
 	/**

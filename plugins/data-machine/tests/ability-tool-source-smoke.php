@@ -192,6 +192,7 @@ require_once __DIR__ . '/../inc/Engine/AI/Actions/ActionPolicyResolver.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/ToolManager.php';
 require_once __DIR__ . '/../inc/Engine/AI/ToolSchemaNormalizer.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/AbilityToolAdapter.php';
+require_once __DIR__ . '/../inc/Engine/AI/Tools/AutomationToolPolicy.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/Execution/ToolExecutionCore.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/ToolExecutor.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/ability-tool-projections.php';

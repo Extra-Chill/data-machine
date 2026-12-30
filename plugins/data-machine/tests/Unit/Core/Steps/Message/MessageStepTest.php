@@ -241,6 +241,52 @@ class MessageStepTest extends WP_UnitTestCase {
 		$this->assertSame( array( $session, 'Who is "late"? C:\\new @ledger' ), array( $this->turns[0]['session_id'], $this->turns[0]['message'] ) );
 	}
 
+	/** The abilities behind automations are tools too, and change nothing until someone approves. */
+	public function test_agent_changes_automations_only_once_approved(): void {
+		add_filter( 'agents_api_execution_principal', static fn() => WP_Agent_Execution_Principal::user_session( get_current_user_id(), WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID ) );
+		$this->create_ledger();
+		$agents   = new \DataMachine\Core\Database\Agents\Agents();
+		$agent_id = (int) $agents->get_by_slug( 'ledger' )['agent_id'];
+		$names    = array( 'get-flows', 'create-pipeline', 'update-flow', 'run-flow', 'delete-flow' );
+		$agents->update_agent( $agent_id, array( 'agent_config' => array( 'tool_policy' => array( 'mode' => 'allow', 'tools' => array_map( static fn( string $name ): string => "datamachine/{$name}", $names ) ) ) ) );
+		$tools = array_column( $this->run_ability( 'datamachine/list-agent-tools', array( 'agent_slug' => 'ledger' ) )['tools'], 'readonly', 'ability' );
+		$this->assertSame( array( true, false ), array( $tools['datamachine/get-flows'], $tools['datamachine/create-pipeline'] ) );
+
+		$use     = fn( string $ability, array $input ): array => $this->run_ability( 'datamachine/run-agent-tool', array( 'agent_slug' => 'ledger', 'tool' => "wpab__datamachine__{$ability}", 'parameters' => $input ) );
+		$approve = fn( array $held ): array => $this->run_ability( 'agents/resolve-pending-action', array( 'action_id' => $held['payload']['action_id'], 'decision' => 'accepted' ) )['result'];
+		$flows   = static fn(): array => ( new Flows() )->get_all_flows();
+		$input   = array(
+			'pipeline_name' => 'Late fees',
+			'workflow'      => array( 'steps' => array(
+				array( 'step_type' => 'fetch', 'handler_slugs' => array( 'rss' ), 'handler_configs' => array( 'rss' => array( 'feed_url' => 'https://example.com/feed' ) ) ),
+				array( 'step_type' => 'publish', 'handler_slugs' => array( 'wordpress_publish' ), 'handler_configs' => array( 'wordpress_publish' => array( 'post_status' => 'publish' ) ) ),
+			) ),
+			'flow_config'   => array( 'flow_name' => 'Late fees', 'scheduling_config' => array( 'interval' => 'cron', 'cron_expression' => '0 9 * * 1' ) ),
+		);
+
+		$held    = $use( 'create-pipeline', $input );
+		$summary = $held['payload']['summary'];
+		foreach ( array( 'Add the automation “Late fees”', 'https://example.com/feed', 'post status: publish', 'Runs Monday' ) as $said ) {
+			$this->assertStringContainsString( $said, $summary );
+		}
+		$this->assertSame( array(), $flows() );
+		// It creates the automation all the same, so asking for a check is no way around approval.
+		$this->assertSame( 'approval_required', $use( 'create-pipeline', $input + array( 'validate_only' => true ) )['type'] );
+		$this->assertSame( array(), $flows() );
+
+		$flow_id = (int) $approve( $held )['flow_id'];
+		$this->assertSame( array( 'Late fees', $agent_id, $this->user_id ), array( $flows()[0]['flow_name'], (int) $flows()[0]['agent_id'], (int) $flows()[0]['user_id'] ) );
+
+		foreach ( array( 'run-flow' => 'Run the automation now “Late fees”.', 'delete-flow' => 'Delete the automation “Late fees”.' ) as $ability => $said ) {
+			$held = $use( $ability, array( 'flow_id' => $flow_id ) );
+			$this->assertSame( $said, $held['payload']['summary'] );
+		}
+		$this->assertCount( 1, $flows() );
+		$this->assertSame( array(), ( new Jobs() )->get_jobs_for_flow( $flow_id ) );
+		$approve( $held );
+		$this->assertSame( array(), $flows() );
+	}
+
 	public static function messages(): array {
 		$found = "Late fees\nhttps://example.com/1/\nThey go up in May.";
 		$out   = array( 'connector' => 'example', 'recipient' => 'room-42' );
