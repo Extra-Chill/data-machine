@@ -60,6 +60,10 @@ namespace DataMachine\Engine\AI\Actions {
 	}
 
 	class PendingActionHelper {
+		public static function for_tool( string $tool, callable $run ): mixed {
+			unset( $tool );
+			return $run();
+		}
 		public static function stage( array $args ): array {
 			return array( 'staged' => true, 'args' => $args );
 		}

@@ -228,6 +228,9 @@ class MessageStepTest extends WP_UnitTestCase {
 		update_option( 'timezone_string', '' );
 		$request = $propose()['result']['payload'];
 		$this->assertSame( $session, $request['session_id'] );
+		// What a tool holds itself names it, for approval settings per tool.
+		$tool_of = static fn( string $id ): ?string => \AgentsAPI\AI\Approvals\agents_get_pending_action_store()->get( $id )->get_metadata()['tool'] ?? null;
+		$this->assertSame( 'create_automation', $tool_of( $request['action_id'] ) );
 		$approve = array( 'action_id' => $request['action_id'], 'decision' => 'accepted' );
 		$this->assertSame( array(), $flows() );
 
@@ -350,6 +353,8 @@ class MessageStepTest extends WP_UnitTestCase {
 		$this->assertSame( 'approval_required', $use( 'create-pipeline', $input + array( 'validate_only' => true ) )['type'] );
 		$this->assertSame( array(), $flows() );
 
+		$action = \AgentsAPI\AI\Approvals\agents_get_pending_action_store()->get( $held['payload']['action_id'] );
+		$this->assertSame( 'wpab__datamachine__create-pipeline', $action->get_metadata()['tool'] );
 		$flow_id = (int) $approve( $held )['flow_id'];
 		$this->assertSame( array( 'Late fees', $agent_id, $this->user_id ), array( $flows()[0]['flow_name'], (int) $flows()[0]['agent_id'], (int) $flows()[0]['user_id'] ) );
 

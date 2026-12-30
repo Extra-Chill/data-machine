@@ -52,6 +52,10 @@ namespace DataMachine\Engine\AI\Actions {
 		public static function generate_id(): string {
 			return 'act_1';
 		}
+		public static function for_tool( string $tool, callable $run ): mixed {
+			unset( $tool );
+			return $run();
+		}
 		public static function stage( array $args ): array {
 			return array( 'staged' => true, 'action_id' => $args['action_id'] );
 		}

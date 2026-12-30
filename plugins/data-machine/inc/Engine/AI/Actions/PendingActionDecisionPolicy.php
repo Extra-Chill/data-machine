@@ -36,7 +36,7 @@ final class PendingActionDecisionPolicy {
 
 	public static function register(): void {
 		add_filter( 'agents_pending_action_can_resolve', array( self::class, 'can_resolve' ), 10, 6 );
-		add_filter( 'agents_api_approval_mode', array( self::class, 'approval_mode' ), 5, 3 );
+		add_filter( 'agents_api_approval_mode', array( self::class, 'approval_mode' ), 5, 4 );
 	}
 
 	/**
@@ -45,14 +45,15 @@ final class PendingActionDecisionPolicy {
 	 * @param mixed                   $mode    Mode so far.
 	 * @param WP_Agent_Pending_Action $action  Action.
 	 * @param int                     $user_id Person.
+	 * @param string                  $tool    Tool the action is for.
 	 */
-	public static function approval_mode( mixed $mode, WP_Agent_Pending_Action $action, int $user_id ): mixed {
+	public static function approval_mode( mixed $mode, WP_Agent_Pending_Action $action, int $user_id, string $tool = '' ): mixed {
 		$name = (string) $action->get_agent();
 		if ( ! str_starts_with( $name, 'agent:' ) ) {
 			return $mode;
 		}
 		$agent = ( new Agents() )->get_agent( (int) substr( $name, strlen( 'agent:' ) ) );
-		return $agent ? agents_get_approval_mode( $user_id, (string) $agent['agent_slug'] ) : $mode;
+		return $agent ? agents_get_approval_mode( $user_id, (string) $agent['agent_slug'], $tool ) : $mode;
 	}
 
 	/**
