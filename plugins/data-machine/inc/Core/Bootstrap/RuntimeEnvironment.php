@@ -81,7 +81,7 @@ class RuntimeEnvironment {
 		$path        = (string) wp_parse_url( $request_uri, PHP_URL_PATH );
 
 		// WordPress can be in a folder, as each site of a network can.
-		$home = untrailingslashit( (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
+		$home = rtrim( (string) wp_parse_url( home_url(), PHP_URL_PATH ), '/' );
 		if ( '' !== $home && str_starts_with( $path, $home . '/' ) ) {
 			$path = substr( $path, strlen( $home ) );
 		}
