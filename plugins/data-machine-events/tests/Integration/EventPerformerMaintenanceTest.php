@@ -14,6 +14,7 @@ use DataMachineEvents\Core\EventLineupCheck;
 use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventPerformerMaintenance;
+use DataMachineEvents\Core\TextNormalization;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use WP_UnitTestCase;
 
@@ -143,6 +144,42 @@ class EventPerformerMaintenanceTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'One; Two' ), $this->bill( $event ) );
 		$this->assertNull( term_exists( 'One', self::TAXONOMY ) );
 		$this->assertSame( array(), get_term_meta( $unused ) );
+	}
+
+	public function test_entity_terminators_do_not_split_stored_performer_names(): void {
+		$single = array( 'Nola!&lt;3', 'The &lt;3', 'Edge &lt;3' );
+		$bills  = array( 'WOLF; Sunny Side Down', 'A &amp; B; C', 'Heart &lt;3; Opener' );
+		$terms  = array_map( $this->term( ... ), array_merge( $single, $bills ) );
+		$event  = $this->event( $terms );
+		$this->assertSame( array_merge( $single, $bills ), $this->bill( $event ) );
+
+		$this->modes  = array( 'changed' => 'report' );
+		$maintenance = new EventPerformerMaintenance();
+		$maintenance->changedEvent( $event );
+		$this->assertSame(
+			array( array( 'WOLF', 'Sunny Side Down' ), array( 'A & B', 'C' ), array( 'Heart &lt;3', 'Opener' ) ),
+			array_column( $maintenance->totals()['listing'], 'acts' )
+		);
+
+		$this->modes  = array( 'changed' => 'apply' );
+		$maintenance = new EventPerformerMaintenance();
+		$maintenance->changedEvent( $event );
+		$this->assertSame( 3, $maintenance->totals()['applied']['billing_split'] );
+		$this->assertSame( 0, $maintenance->totals()['failed'] );
+		$this->assertSame(
+			array( 'Nola!<3', 'The <3', 'Edge <3', 'WOLF', 'Sunny Side Down', 'A & B', 'C', 'Heart <3', 'Opener' ),
+			array_map( TextNormalization::decode_entities( ... ), $this->bill( $event ) )
+		);
+		$ids = ( new EventTaxonomyAssigner() )->orderedPerformerIds( $event )['ids'];
+		$this->assertSame( array_slice( $terms, 0, count( $single ) ), array_slice( $ids, 0, count( $single ) ) );
+	}
+
+	public function test_import_splits_decoded_billing_before_sanitizing_individual_acts(): void {
+		$assigner = new EventTaxonomyAssigner();
+		$this->assertSame(
+			array( 'Nola!&lt;3', 'A & B', 'C' ),
+			$assigner->mergeLineup( 'Nola!&lt;3; A &amp; B; &lt;b&gt;C&lt;/b&gt;', array() )
+		);
 	}
 
 	public function test_archive_and_merge_limits_resume_and_never_merge_a_used_or_blocked_term(): void {
