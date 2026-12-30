@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.47.0] - 2026-12-30
+
+### Added
+- connect Gmail and Google Calendar
+
 ## [0.46.0] - 2026-12-30
 
 ### Added
