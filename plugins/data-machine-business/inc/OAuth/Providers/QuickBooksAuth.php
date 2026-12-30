@@ -241,6 +241,24 @@ final class QuickBooksAuth extends BaseOAuth2Provider {
 		return ! PermissionHelper::get_acting_agent_id() && PermissionHelper::acting_user_id() > 0 && PermissionHelper::can_manage_settings();
 	}
 
+	/** Resolve proposal metadata without refreshing credentials or contacting Intuit. */
+	public function entry_access( string $company, int $agent_id ): ?array {
+		if ( ! self::valid_company( $company ) || $agent_id <= 0 ) {
+			return null;
+		}
+		$config  = $this->get_config();
+		$account = $this->get_named_account( $company );
+		if ( null === $account || ! $this->matches_connection( $company, $account, $config ) || ! $this->has_named_account_agent_grant( $account, $agent_id, 'read' ) ) {
+			return null;
+		}
+		return array(
+			'company'     => $company,
+			'name'        => $account['company_name'] ?? $company,
+			'environment' => $config['environment'],
+			'connection'  => $account['connection'],
+		);
+	}
+
 	public function set_agent_grant( string $company, int $agent_id, bool $grant ): bool|\WP_Error {
 		if ( ! self::can_manage_companies() || ! self::valid_company( $company ) || $agent_id <= 0 ) {
 			return false;
