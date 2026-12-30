@@ -247,6 +247,13 @@ class CheckQualityCommand {
 			$display[] = $this->total( sprintf( '%s Terms Removed', $label ), $run['terms_removed'][ $slug ] ?? 0 );
 			$display[] = $this->total( sprintf( 'Events With Unclear %s', $label ), $run['terms_flagged'][ $slug ] ?? 0 );
 		}
+		$maintenance = $run['performer_maintenance'] ?? array();
+		if ( $maintenance ) {
+			foreach ( \DataMachineEvents\Core\EventPerformerMaintenance::ACTIONS as $action => $label ) {
+				$display[] = $this->total( $label, $maintenance['applied'][ $action ] ?? 0 );
+				$display[] = $this->total( 'Dry Run: ' . $label, $maintenance['planned'][ $action ] ?? 0 );
+			}
+		}
 		array_push(
 			$display,
 			$this->total( 'Failed Fixes', $run['failed'] ),
@@ -258,6 +265,14 @@ class CheckQualityCommand {
 			$this->total( 'Last Reviews: Failed', $check['last_reviews']['failed'] ?? 0 )
 		);
 		\WP_CLI\Utils\format_items( 'table', $display, array( 'Total', 'Count' ) );
+		if ( ! empty( $maintenance['listing'] ) ) {
+			\WP_CLI::log( 'Performer maintenance dry run (up to 100 rows; full listing in the run log):' );
+			\WP_CLI\Utils\format_items( 'table', array_map( static fn( array $row ): array => $row + array(
+				'event_id'    => '',
+				'target_id'   => '',
+				'replacement' => $row['target_name'] ?? '',
+			), $maintenance['listing'] ), array( 'action', 'term_id', 'term_name', 'event_id', 'target_id', 'replacement' ) );
+		}
 		if ( ! $run['caught_up'] ) {
 			\WP_CLI::log( 'The last run stopped at its limit. The next run continues from there.' );
 		}
