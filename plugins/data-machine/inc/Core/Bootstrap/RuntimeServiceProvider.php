@@ -83,6 +83,7 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Tools\Global\ConsultAgent();
 		new \DataMachine\Engine\AI\Tools\Global\SendMessage();
 		new \DataMachine\Engine\AI\Tools\Global\ScheduleMessage();
+		\DataMachine\Engine\AI\Tools\AutomationToolPolicy::register();
 
 		\DataMachine\Api\WebhookTrigger::register();
 		\DataMachine\Api\FlowFiles::register();

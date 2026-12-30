@@ -78,6 +78,15 @@ Tools in the `runtime` mode are offered only by `datamachine/list-agent-tools`, 
 
 `schedule_message` lets an agent propose an automation in the conversation it is answering: a message sent to it there on a schedule. It becomes a pending action. Someone in that conversation who may manage flows approves it, and then it's a flow with one message step that runs as that person.
 
+### Changing Automations
+
+An agent whose policy names the abilities behind flows and pipelines, such as `datamachine/create-pipeline`, gets them as tools that only propose the change. `AutomationToolPolicy` makes each a pending action whose summary names the automation, its steps, settings and next two runs. Someone who may manage flows, and is in the conversation it came from, approves it. A new automation belongs to whoever approved it.
+
+- Every ability in the `datamachine-flow` and `datamachine-pipeline` categories needs approval, as do `run-flow`, `schedule-flow` and `execute-workflow`, unless it is on the class's list of those that only read. A new ability needs it by default.
+- `validate_only` doesn't skip approval.
+- An agent's own `action_policy` can still override this for a tool.
+- Only agents using these as tools are asked. Admin screens, REST, WP-CLI and code that execute the abilities are not.
+
 ### The Site's Other Abilities
 
 `datamachine/list-agent-tools` includes one non-deferred, read-only `get_agent_skill` tool when the agent has an own skill or a picked shared skill that is available, even if its tool policy only allows other tools. The description lists those skills by name and description. Call it through `datamachine/run-agent-tool` with a required string `name` to read that skill as the agent.
