@@ -59,17 +59,41 @@ final class AgentSkillTool implements WP_Agent_Tool_Executor {
 	}
 
 	public static function declarations( array $tools, ?\WP_Agent $agent ): array {
-		$catalog = self::catalog( $agent?->get_slug() ?? '' );
+		$definition = self::definition( $agent?->get_slug() ?? '' );
+		if ( $definition ) {
+			$tools[ self::TOOL ] = array(
+				'name'     => self::TOOL,
+				'executor' => 'host',
+			) + $definition + array(
+				'runtime' => array( WP_Agent_Tool_Executor_Registry::RUNTIME_EXECUTOR_TARGET => self::TARGET ),
+			);
+		}
+		return $tools;
+	}
+
+	/** Declare the skill reader for a runtime that uses Data Machine's tool abilities. */
+	public static function runtimeDeclaration( string $slug ): array {
+		$definition = self::definition( $slug );
+		return $definition ? array(
+			'get_agent_skill' => $definition + array(
+				'label'             => 'Get Agent Skill',
+				'ability'           => self::TOOL,
+				'execution_ability' => self::TOOL,
+				'annotations'       => array( 'readonly' => true ),
+			),
+		) : array();
+	}
+
+	private static function definition( string $slug ): array {
+		$catalog = self::catalog( $slug );
 		if ( ! $catalog ) {
-			return $tools;
+			return array();
 		}
 		$lines = array();
 		foreach ( $catalog as $skill ) {
 			$lines[] = $skill['name'] . ': ' . $skill['description'];
 		}
-		$tools[ self::TOOL ] = array(
-			'name'        => self::TOOL,
-			'executor'    => 'host',
+		return array(
 			'description' => "Read the instructions for one skill by name. Available skills:\n" . implode( "\n", $lines ),
 			'parameters'  => array(
 				'type'                 => 'object',
@@ -77,9 +101,7 @@ final class AgentSkillTool implements WP_Agent_Tool_Executor {
 				'required'             => array( 'name' ),
 				'additionalProperties' => false,
 			),
-			'runtime'     => array( WP_Agent_Tool_Executor_Registry::RUNTIME_EXECUTOR_TARGET => self::TARGET ),
 		);
-		return $tools;
 	}
 
 	public static function executors( array $executors, array $context ): array {

@@ -4,7 +4,8 @@
  *
  * For a runtime outside WordPress that runs one of the site's agents: which tools the agent may
  * use here, and running one of them as the agent. Both resolve the agent's saved tool policy, so
- * the runtime can't reach a tool the agent doesn't have.
+ * the runtime can't reach a tool the agent doesn't have. Skill selection grants the skill reader
+ * separately from tool policy.
  *
  * @package DataMachine\Abilities
  */
@@ -13,6 +14,7 @@ namespace DataMachine\Abilities;
 
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Engine\AI\ToolSchemaNormalizer;
+use DataMachine\Engine\AI\Tools\AgentSkillTool;
 use DataMachine\Engine\AI\Tools\ToolExecutor;
 use DataMachine\Engine\AI\Tools\ToolPolicyResolver;
 
@@ -44,7 +46,7 @@ class AgentToolAbilities {
 			'datamachine/list-agent-tools',
 			array(
 				'label'               => 'List Agent Tools',
-				'description'         => 'List the tools an agent\'s saved tool policy gives it on this site, with the parameters each takes. For a runtime outside WordPress that runs the agent. Tools of a flow\'s own steps are not included. With site_abilities, also lists the other abilities of the site\'s plugins its policy allows, marked deferred. A site can have hundreds.',
+				'description'         => 'List the tools an agent\'s saved tool policy gives it on this site, plus its skill reader when skills are available, with the parameters each takes. For a runtime outside WordPress that runs the agent. Tools of a flow\'s own steps are not included. With site_abilities, also lists the other abilities of the site\'s plugins its policy allows, marked deferred. A site can have hundreds.',
 				'category'            => 'datamachine-agent',
 				'input_schema'        => array(
 					'type'       => 'object',
@@ -133,6 +135,7 @@ class AgentToolAbilities {
 			return $agent;
 		}
 
+		// The resolver excludes abilities already represented in $own, including the skill reader.
 		$own   = self::toolsOf( $agent );
 		$more  = empty( $input['site_abilities'] ) ? array() : ( new ToolPolicyResolver() )->siteAbilities( (int) $agent['agent_id'], $own );
 		$tools = array();
@@ -244,6 +247,9 @@ class AgentToolAbilities {
 		);
 
 		// Another client runs these.
-		return array_filter( $tools, static fn( array $tool ): bool => 'client' !== ( $tool['executor'] ?? '' ) );
+		$tools = array_filter( $tools, static fn( array $tool ): bool => 'client' !== ( $tool['executor'] ?? '' ) );
+
+		// Skill selection grants this tool independently of the tool policy.
+		return array_replace( $tools, AgentSkillTool::runtimeDeclaration( $agent['agent_slug'] ) );
 	}
 }

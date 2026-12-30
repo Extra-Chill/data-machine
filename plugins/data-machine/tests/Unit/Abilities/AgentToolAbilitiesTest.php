@@ -9,7 +9,9 @@ namespace DataMachine\Tests\Unit\Abilities;
 
 use DataMachine\Abilities\AgentToolAbilities;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Agents\AgentSkills;
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Engine\AI\Tools\AgentSkillTool;
 use WP_Abilities_Registry;
 use WP_UnitTestCase;
 
@@ -90,6 +92,88 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 		$result = AgentToolAbilities::runTool( array( 'agent_slug' => 'reviewer', 'tool' => 'send_message', 'parameters' => array( 'message' => 'hi', 'channel_id' => 1, 'idempotency_key' => 'one' ) ) );
 		$this->assertFalse( $result['success'] );
 		$this->assertStringContainsString( 'Nothing was sent.', $result['error'] );
+	}
+
+	public function test_the_agent_can_read_its_skills_even_with_a_tool_allowlist(): void {
+		$agents = new Agents();
+		$config = $agents->get_agent( $this->agent_id )['agent_config'];
+		$config['datamachine_subagent']['skill_policy'] = array( 'mode' => 'explicit', 'allowed' => array( 'checklist', 'unavailable' ) );
+		$agents->update_agent( $this->agent_id, array( 'agent_config' => $config ) );
+		$skills = new AgentSkills( $agents->get_agent( $this->agent_id ) );
+		$shared = static fn( array $skills ): array => $skills + array(
+			'checklist' => array( 'description' => 'Shared checklist.', 'read' => static fn(): string => 'Check each item.' ),
+			'unpicked'  => array( 'description' => 'Unpicked checklist.', 'read' => static fn(): string => 'Do not show this.' ),
+		);
+		// Save skills inside the test case's transaction without committing its fixtures.
+		$transaction = static fn( string $query ): string => match ( $query ) {
+			'START TRANSACTION' => 'SAVEPOINT agent_tool_skills',
+			'COMMIT'            => 'RELEASE SAVEPOINT agent_tool_skills',
+			'ROLLBACK'          => 'ROLLBACK TO SAVEPOINT agent_tool_skills',
+			default             => $query,
+		};
+		add_filter( 'query', $transaction );
+		add_filter( 'datamachine_shared_skills', $shared );
+		try {
+			$this->assertSame( array( 'name' => 'review-draft' ), $skills->save( 'review-draft', 'Review a draft.', 'Check the sources.' ) );
+			$list  = wp_get_ability( 'datamachine/list-agent-tools' );
+			$run   = wp_get_ability( 'datamachine/run-agent-tool' );
+			$input = array( 'agent_slug' => 'reviewer' );
+			$tools = array_column( $list->execute( $input )['tools'], null, 'name' );
+			$this->assertSame( array( 'who_runs_this', 'get_agent_skill' ), array_keys( $tools ) );
+			$tool = $tools['get_agent_skill'];
+			$chat = AgentSkillTool::declarations( array(), new \WP_Agent( 'reviewer', array( 'label' => 'Reviewer' ) ) );
+			$this->assertSame( $chat['datamachine/get-agent-skill']['description'], $tool['description'] );
+			$this->assertStringContainsString( "review-draft: Review a draft.\nchecklist: Shared checklist.", $tool['description'] );
+			$this->assertStringNotContainsString( 'unpicked', $tool['description'] );
+			$this->assertStringNotContainsString( 'unavailable', $tool['description'] );
+			$this->assertTrue( $tool['readonly'] );
+			$this->assertFalse( $tool['deferred'] );
+			$this->assertSame( array( 'name' => array( 'type' => 'string' ) ), (array) $tool['parameters']['properties'] );
+			$this->assertSame( array( 'name' ), $tool['parameters']['required'] );
+
+			$input['tool'] = 'get_agent_skill';
+			foreach ( array( 'review-draft', 'checklist' ) as $name ) {
+				$result = $run->execute( $input + array( 'parameters' => array( 'name' => $name ) ) );
+				$this->assertTrue( $result['success'] );
+				$this->assertSame( wp_get_ability( 'datamachine/get-agent-skill' )->execute( array( 'agent' => 'reviewer', 'name' => $name ) ), $result['result'] );
+			}
+			$agents->create_if_missing(
+				'other-skill-reader',
+				'Other',
+				$this->owner_id,
+				array( 'datamachine_subagent' => array( 'skill_policy' => array( 'mode' => 'explicit', 'allowed' => array( 'unpicked' ) ) ) )
+			);
+			foreach ( array( array(), array( 'agent' => 'other-skill-reader' ) ) as $extra ) {
+				$result = $run->execute( $input + array( 'parameters' => array( 'name' => 'unpicked' ) + $extra ) );
+				$this->assertFalse( $result['success'] );
+				$this->assertSame( 'Skill is not available to this agent.', $result['error'] );
+			}
+
+			$config = $agents->get_agent( $this->agent_id )['agent_config'];
+			unset( $config['tool_policy'] );
+			$agents->update_agent( $this->agent_id, array( 'agent_config' => $config ) );
+			$tools   = $list->execute( array( 'agent_slug' => 'reviewer', 'site_abilities' => true ) )['tools'];
+			$readers = array_filter( $tools, static fn( array $tool ): bool => 'datamachine/get-agent-skill' === $tool['ability'] );
+			$this->assertSame( array( 'get_agent_skill' ), array_column( $readers, 'name' ) );
+		} finally {
+			remove_filter( 'datamachine_shared_skills', $shared );
+			try {
+				$skills->delete( 'review-draft' );
+			} finally {
+				remove_filter( 'query', $transaction );
+			}
+		}
+	}
+
+	public function test_an_agent_without_skills_has_no_skill_reader(): void {
+		( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => array() ) );
+		$input = array( 'agent_slug' => 'reviewer' );
+		$tools = wp_get_ability( 'datamachine/list-agent-tools' )->execute( $input + array( 'site_abilities' => true ) )['tools'];
+		$this->assertNotContains( 'datamachine/get-agent-skill', array_column( $tools, 'ability' ) );
+		$this->assertNotContains( 'get_agent_skill', array_column( $tools, 'name' ) );
+		$error = wp_get_ability( 'datamachine/run-agent-tool' )->execute( $input + array( 'tool' => 'get_agent_skill', 'parameters' => array( 'name' => 'review-draft' ) ) );
+		$this->assertWPError( $error );
+		$this->assertSame( 'tool_not_available', $error->get_error_code() );
 	}
 
 	public function test_what_else_the_sites_plugins_offer_an_agent_follows_its_policy(): void {
