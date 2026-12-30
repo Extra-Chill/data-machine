@@ -2,6 +2,13 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.315.0] - 2026-12-30
+
+### Added
+- name the tool on every action it holds for approval
+- set an agent's approvals by person and by tool
+- let an agent set up automations on other sites of a network
+
 ## [0.314.0] - 2026-12-30
 
 ### Added
