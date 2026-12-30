@@ -65,7 +65,7 @@ final class ProviderModules {
 					'DataMachine\\Core\\OAuth\\BaseOAuth2Provider' => static fn(): bool => class_exists( \DataMachine\Core\OAuth\BaseOAuth2Provider::class )
 						&& ( new \ReflectionClass( \DataMachine\Core\OAuth\BaseOAuth2Provider::class ) )->hasMethod( 'get_valid_named_access_token' ),
 				) ),
-				array( 'auth:quickbooks', 'datamachine/quickbooks-read', 'datamachine/quickbooks-companies', 'datamachine/quickbooks-grant' ),
+				array( 'auth:quickbooks', 'datamachine/quickbooks-read', 'datamachine/quickbooks-companies', 'datamachine/quickbooks-grant', 'datamachine/quickbooks-propose-entries' ),
 				static function (): void {
 					$auth = new \DataMachineBusiness\OAuth\Providers\QuickBooksAuth();
 					add_filter( 'datamachine_auth_providers', static function ( array $providers ) use ( $auth ): array {

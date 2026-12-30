@@ -28,12 +28,14 @@ final class ReadClient {
 	 * Accept only known GET routes and construct all query parameters locally.
 	 * No caller-supplied URL, raw SQL, headers, operation flags, or body.
 	 */
-	public function request( string $company, string $method, string $path, array $args = array() ): array|\WP_Error {
+	public function request( string $company, string $method, string $path, array $args = array(), ?string $expected_connection = null ): array|\WP_Error {
 		if ( 'GET' !== $method ) {
 			return self::refused();
 		}
 		$is_company_info = QuickBooksAuth::valid_company( $company ) && 'companyinfo/' . $company === $path && ! $args;
-		if ( 'query' === $path ) {
+		if ( 'preferences' === $path && ! $args ) {
+			$params = array();
+		} elseif ( 'query' === $path ) {
 			$params = $this->query_params( $args );
 		} elseif ( preg_match( '#\Areports/([a-zA-Z]+)\z#', $path, $parts ) && in_array( $parts[1], self::REPORTS, true ) ) {
 			$params = $this->report_params( $parts[1], $args );
@@ -50,6 +52,9 @@ final class ReadClient {
 		$connection = $this->auth->get_company_connection( $company );
 		if ( is_wp_error( $connection ) ) {
 			return $connection;
+		}
+		if ( null !== $expected_connection && $expected_connection !== $connection['connection'] ) {
+			return new \WP_Error( 'quickbooks_connection_changed', __( 'The QuickBooks connection no longer matches the approved batch.', 'data-machine-business' ) );
 		}
 		$data = self::fetch( $company, $connection['host'], $connection['token'], $path, $params );
 		if ( $is_company_info ) {

@@ -60,7 +60,7 @@ add_filter( 'wp_agent_pending_action_handlers', static function ( array $handler
 } );
 ```
 
-- The apply callback receives `( array $input, WP_Agent_Pending_Action $action )`. Return a `WP_Error` to record the action as `failed`. Check anything that can change between staging and approval again here.
+- The apply callback receives `( array $input, WP_Agent_Pending_Action $action, string $resolver )`. The resolver is the authenticated approval principal from the receipt (for example, `user:42`). Return a `WP_Error` to record the action as `failed`. Check anything that can change between staging and approval again here.
 - The optional second callback receives `( WP_Agent_Pending_Action $action, WP_Agent_Approval_Decision $decision )` and can only narrow who may decide.
 - Rejecting runs no callback.
 

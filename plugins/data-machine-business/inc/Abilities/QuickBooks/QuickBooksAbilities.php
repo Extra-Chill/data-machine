@@ -17,7 +17,10 @@ defined( 'ABSPATH' ) || exit;
 
 final class QuickBooksAbilities {
 
+	private QuickBooksEntries $entries;
+
 	public function __construct( private QuickBooksAuth $auth ) {
+		$this->entries = new QuickBooksEntries( $auth );
 		AbilityRegistration::on_abilities_api_init( array( $this, 'register' ) );
 	}
 
@@ -31,6 +34,7 @@ final class QuickBooksAbilities {
 			'type'    => 'string',
 			'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2}$',
 		);
+		$this->entries->register( $company );
 		wp_register_ability( 'datamachine/quickbooks-read', array(
 			'label'               => __( 'Read QuickBooks Online', 'data-machine-business' ),
 			'description'         => __( 'Read company details, query or read an entity (including invoices and transactions), run a report, or list posted uncategorized transactions in one connected company.', 'data-machine-business' ),
@@ -115,20 +119,25 @@ final class QuickBooksAbilities {
 			),
 		) );
 		wp_register_ability( 'datamachine/quickbooks-grant', array(
-			'label'               => __( 'Manage QuickBooks read access', 'data-machine-business' ),
-			'description'         => __( 'Grant or revoke read access to one connected company for an agent.', 'data-machine-business' ),
+			'label'               => __( 'Manage QuickBooks company access', 'data-machine-business' ),
+			'description'         => __( 'Grant or revoke read or write access to one connected company for an agent. Defaults to read.', 'data-machine-business' ),
 			'category'            => 'datamachine-analytics',
 			'input_schema'        => array(
 				'type'                 => 'object',
 				'additionalProperties' => false,
 				'required'             => array( 'company', 'agent_id', 'grant' ),
 				'properties'           => array(
-					'company'  => $company,
-					'agent_id' => array(
+					'company'   => $company,
+					'agent_id'  => array(
 						'type'    => 'integer',
 						'minimum' => 1,
 					),
-					'grant'    => array( 'type' => 'boolean' ),
+					'grant'     => array( 'type' => 'boolean' ),
+					'operation' => array(
+						'type'    => 'string',
+						'enum'    => array( 'read', 'write' ),
+						'default' => 'read',
+					),
 				),
 			),
 			'output_schema'       => array( 'type' => 'object' ),
@@ -197,7 +206,11 @@ final class QuickBooksAbilities {
 		if ( ! is_bool( $grant ) || $agent <= 0 || ( $grant && ! ( new Agents() )->get_agent( $agent ) ) ) {
 			return new \WP_Error( 'quickbooks_grant_invalid', __( 'Specify an agent and whether to grant or revoke access.', 'data-machine-business' ) );
 		}
-		$result = $this->auth->set_agent_grant( $company, $agent, $grant );
+		$operation = $input['operation'] ?? 'read';
+		if ( ! in_array( $operation, array( 'read', 'write' ), true ) ) {
+			return new \WP_Error( 'quickbooks_grant_invalid', __( 'Specify read or write access.', 'data-machine-business' ) );
+		}
+		$result = $this->auth->set_agent_grant( $company, $agent, $grant, $operation );
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
