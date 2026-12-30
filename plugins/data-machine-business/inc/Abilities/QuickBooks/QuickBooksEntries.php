@@ -41,7 +41,7 @@ final class QuickBooksEntries {
 		);
 		wp_register_ability( 'datamachine/quickbooks-propose-entries', array(
 			'label'               => __( 'Propose QuickBooks entries', 'data-machine-business' ),
-			'description'         => __( 'Stage balanced journal entries and account recategorizations for one QuickBooks company. For a recategorization copy the exact transaction SyncToken, TxnDate, PrivateNote (or empty), and complete Line array from a preceding read. Needs read and write access to the company. Only a human approval sends writes.', 'data-machine-business' ),
+			'description'         => __( 'Stage balanced journal entries and account recategorizations for one QuickBooks company. For a recategorization copy the exact transaction SyncToken, TxnDate, PrivateNote (or empty), and complete Line array from a preceding read. Only a human approval sends writes.', 'data-machine-business' ),
 			'category'            => 'datamachine-analytics',
 			'input_schema'        => array(
 				'type'                 => 'object',
@@ -145,12 +145,12 @@ final class QuickBooksEntries {
 
 	public function propose( array $input ): array|\WP_Error {
 		if ( ! $this->can_propose( $input ) ) {
-			return new \WP_Error( 'quickbooks_write_forbidden', __( 'This agent needs a write grant for the QuickBooks company.', 'data-machine-business' ), array( 'status' => 403 ) );
+			return new \WP_Error( 'quickbooks_access_forbidden', __( 'This agent needs access to the QuickBooks company.', 'data-machine-business' ), array( 'status' => 403 ) );
 		}
 		$agent_id = PermissionHelper::get_acting_agent_id();
 		$access   = $this->auth->entry_access( $input['company'], $agent_id );
 		if ( null === $access ) {
-			return new \WP_Error( 'quickbooks_write_forbidden', __( 'This agent needs a write grant for the QuickBooks company.', 'data-machine-business' ), array( 'status' => 403 ) );
+			return new \WP_Error( 'quickbooks_access_forbidden', __( 'This agent needs access to the QuickBooks company.', 'data-machine-business' ), array( 'status' => 403 ) );
 		}
 		$items = EntryBatch::prepare( is_array( $input['entries'] ?? null ) ? $input['entries'] : array() );
 		if ( is_wp_error( $items ) ) {
@@ -210,7 +210,7 @@ final class QuickBooksEntries {
 		$connection = null;
 		if ( ! QuickBooksAuth::can_manage_companies() || ! current_user_can( 'manage_options' ) || PendingActionHelper::user_principal( get_current_user_id() ) !== $resolver
 			|| ( $access['connection'] ?? null ) !== $input['connection'] ) {
-			$failure = 'quickbooks_write_access_changed';
+			$failure = 'quickbooks_access_changed';
 		} else {
 			$connection = $this->auth->get_company_connection( $company );
 			if ( is_wp_error( $connection ) || $connection['connection'] !== $input['connection'] ) {

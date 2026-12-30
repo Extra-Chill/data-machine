@@ -173,12 +173,9 @@ $journal = array(
 	),
 );
 $input = array( 'company' => '12345', 'entries' => array( $journal, $snapshot( $read( '42' ) ), $snapshot( $read( '43' ) ), array_replace( $journal, array( 'date' => '2026-02-28' ) ) ) );
-$propose = static fn(): mixed => run_ability( 'datamachine/quickbooks-propose-entries', $input );
+$propose = static fn( string $company = '12345' ): mixed => run_ability( 'datamachine/quickbooks-propose-entries', array( 'company' => $company ) + $input );
+check( is_wp_error( $propose( '99999' ) ), 'an agent cannot propose for a company it has no access to' );
 $before  = count( $GLOBALS['requests'] );
-check( is_wp_error( $propose() ), 'read grant does not allow proposals' );
-PermissionHelper::clear_agent_context();
-check( ! is_wp_error( run_ability( 'datamachine/quickbooks-grant', $grant + array( 'operation' => 'write' ) ) ), 'grant write separately' );
-PermissionHelper::set_agent_context( 7, 1 );
 $GLOBALS['accounts'] = array( array( 'Id' => '20', 'Name' => 'Rent' ), array( 'Id' => '30', 'Name' => 'Accrued' ), array( 'Id' => '80', 'Name' => 'Uncategorized Expense' ) );
 check( 'quickbooks_account_unavailable' === $propose()->get_error_code(), 'an unknown target account is refused' );
 $GLOBALS['accounts'][] = array( 'Id' => '81', 'Name' => 'Supplies', 'FullyQualifiedName' => 'Office:Supplies' );
@@ -215,13 +212,10 @@ check( array( 'sparse' => false, 'Line' => array( $line, $other_line ) ) + $GLOB
 check( is_wp_error( $resolve() ) && $posts === $GLOBALS['posts'], 'repeat approval posts nothing' );
 PermissionHelper::set_agent_context( 7, 1 );
 $pending = $propose();
-check( ! empty( $pending['staged'] ), 'stage another batch before revoking write access' );
+check( ! empty( $pending['staged'] ), 'stage another batch before revoking access' );
 PermissionHelper::clear_agent_context();
-check( ! is_wp_error( run_ability( 'datamachine/quickbooks-grant', array_replace( $grant, array( 'operation' => 'write', 'grant' => false ) ) ) ), 'revoke write' );
+check( ! is_wp_error( run_ability( 'datamachine/quickbooks-grant', array_replace( $grant, array( 'grant' => false ) ) ) ), 'revoke access' );
 $before = count( $GLOBALS['requests'] );
 $revoked = run_ability( 'agents/resolve-pending-action', array( 'action_id' => $pending['action_id'], 'decision' => 'accepted' ) );
-check( array( 'quickbooks_write_access_changed' ) === array_values( array_unique( array_column( $revoked['result']['failed'], 'code' ) ) ) && $before === count( $GLOBALS['requests'] ), 'revoked write grant stops posting even after staging' );
-PermissionHelper::set_agent_context( 7, 1 );
-check( '42' === $read( '42' )['Id'], 'revoking write does not revoke read' );
-PermissionHelper::clear_agent_context();
+check( array( 'quickbooks_access_changed' ) === array_values( array_unique( array_column( $revoked['result']['failed'], 'code' ) ) ) && $before === count( $GLOBALS['requests'] ), 'revoked access stops posting even after staging' );
 echo "QuickBooks entries smoke passed.\n";
