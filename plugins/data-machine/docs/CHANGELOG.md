@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.304.0] - 2026-12-30
+
+### Added
+- let a site be an organization's home
+
 ## [0.303.2] - 2026-12-30
 
 ### Fixed
