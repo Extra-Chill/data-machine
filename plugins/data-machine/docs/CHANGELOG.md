@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.308.0] - 2026-12-30
+
+### Added
+- save unsent drafts and manage mailbox labels
+
+### Fixed
+- send an agent each source item once
+
 ## [0.307.0] - 2026-12-30
 
 ### Added
