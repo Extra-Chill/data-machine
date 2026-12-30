@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.310.0] - 2026-12-30
+
+### Added
+- ask a person before an agent changes automations
+- fill private Word templates from media attachments
+
 ## [0.309.0] - 2026-12-30
 
 ### Added
