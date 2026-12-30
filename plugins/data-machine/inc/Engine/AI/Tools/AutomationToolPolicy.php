@@ -41,6 +41,7 @@ final class AutomationToolPolicy {
 		'datamachine/get-pipeline-steps',
 		'datamachine/get-pipelines',
 		'datamachine/get-step-types',
+		'datamachine/list-automations',
 		'datamachine/queue-list',
 		'datamachine/validate-handler',
 		'datamachine/validate-step-type',

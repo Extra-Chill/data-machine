@@ -129,9 +129,14 @@ trait FlowHelpers {
 			? $this->db_jobs->get_latest_jobs_by_flow_ids( $flow_ids )
 			: array();
 
-		$next_runs = ( in_array( $output_mode, array( 'full', 'list' ), true ) && ! empty( $flow_ids ) )
+		$next_runs = ( in_array( $output_mode, array( 'full', 'list', 'overview' ), true ) && ! empty( $flow_ids ) )
 			? FlowFormatter::batch_get_next_run_times( $flow_ids )
 			: array();
+
+		if ( 'overview' === $output_mode ) {
+			$groups = array_column( $this->db_pipelines->get_pipelines_list(), 'pipeline_name', 'pipeline_id' );
+			return array_map( fn( $flow ) => $this->formatOverview( $flow, $latest_jobs, $next_runs, $groups ), $flows );
+		}
 
 		return array_map(
 			function ( $flow ) use ( $output_mode, $latest_jobs, $next_runs ) {
@@ -161,6 +166,10 @@ trait FlowHelpers {
 
 		if ( 'list' === $output_mode ) {
 			return $this->formatList( $flow, $latest_jobs, $next_runs );
+		}
+
+		if ( 'overview' === $output_mode ) {
+			return $this->formatFlowsByMode( array( $flow ), $output_mode )[0];
 		}
 
 		return $this->formatFull( $flow, $latest_jobs, $next_runs );
@@ -246,6 +255,71 @@ trait FlowHelpers {
 			'next_run'          => $next_run,
 			'next_run_display'  => \DataMachine\Core\Admin\DateFormatter::format_for_display( $next_run ),
 		);
+	}
+
+	/**
+	 * Say what a flow does and how it runs, in few enough words to list a site's flows at once.
+	 *
+	 * @param array                    $flow        Flow data.
+	 * @param array                    $latest_jobs Latest jobs keyed by flow_id.
+	 * @param array                    $next_runs   Next run times keyed by flow_id.
+	 * @param array<int|string,string> $groups      Pipeline names by ID.
+	 */
+	private function formatOverview( array $flow, array $latest_jobs, array $next_runs, array $groups ): array {
+		$flow_id    = (int) $flow['flow_id'];
+		$job        = $latest_jobs[ $flow_id ] ?? null;
+		$scheduling = (array) ( $flow['scheduling_config'] ?? array() );
+		$enabled    = \DataMachine\Core\Database\Flows\Flows::is_flow_enabled( $scheduling );
+		$interval   = (string) ( $scheduling['interval'] ?? 'manual' );
+		$schedule   = 'cron' === $interval ? (string) ( $scheduling['cron_expression'] ?? '' ) : $interval;
+		$overview   = array(
+			'flow_id'         => $flow_id,
+			'flow_name'       => (string) ( $flow['flow_name'] ?? '' ),
+			'group'           => (string) ( $groups[ $flow['pipeline_id'] ?? 0 ] ?? '' ),
+			// Whether it runs as someone, such as whoever approved it, rather than as the site.
+			'owned'           => (int) ( $flow['user_id'] ?? 0 ) > 0,
+			'schedule'        => 'manual' === $schedule && ! empty( $scheduling['webhook_enabled'] ) ? 'webhook' : $schedule,
+			'enabled'         => $enabled,
+			'paused_reason'   => $enabled ? null : ( $scheduling['paused_reason'] ?? null ),
+			'last_run'        => $job['created_at'] ?? null,
+			'last_run_status' => $job['status'] ?? null,
+			'is_running'      => $job && null === $job['completed_at'],
+			'next_run'        => $next_runs[ $flow_id ] ?? null,
+		);
+
+		$step_types = ( new \DataMachine\Abilities\StepTypeAbilities() )->getAllStepTypes();
+		$steps      = array_filter( (array) ( $flow['flow_config'] ?? array() ), 'is_array' );
+		uasort( $steps, static fn( array $a, array $b ): int => (int) ( $a['execution_order'] ?? 0 ) <=> (int) ( $b['execution_order'] ?? 0 ) );
+		foreach ( $steps as $step_id => $step ) {
+			$type = (string) ( $step['step_type'] ?? '' );
+			if ( 'message' === $type || 'ai' === $type ) {
+				$settings               = 'message' === $type ? (array) ( $step['flow_step_settings'] ?? array() ) : array();
+				$overview['work']     ??= array( 'step_id' => (string) $step_id, 'type' => $type ) + array_filter( array_intersect_key( $settings, array_flip( array( 'agent', 'session_id', 'connector' ) ) ) );
+				continue;
+			}
+			$slug = \DataMachine\Core\Steps\FlowStepConfig::getHandlerSlugs( $step )[0] ?? null;
+			if ( null === $slug ) {
+				continue;
+			}
+			$config = \DataMachine\Core\Steps\FlowStepConfig::getHandlerConfigForSlug( $step, $slug );
+			$place  = array(
+				'type' => $slug,
+				'name' => (string) ( ( new \DataMachine\Abilities\HandlerAbilities() )->getHandler( $slug )['label'] ?? $slug ),
+			);
+			if ( ! empty( $step_types[ $type ]['source_ingestion'] ) ) {
+				$urls                 = array_filter( $config, static fn( $value ): bool => is_string( $value ) && 1 === preg_match( '#^https?://#i', $value ) );
+				$overview['source'] ??= $place + ( $urls ? array( 'url' => reset( $urls ) ) : array() );
+				continue;
+			}
+			$post_type                 = get_post_type_object( (string) ( $config['post_type'] ?? '' ) );
+			$overview['destination'] ??= $place + array_filter(
+				array(
+					'post_type'   => $post_type ? (string) $post_type->label : '',
+					'post_status' => (string) ( $config['post_status'] ?? '' ),
+				)
+			);
+		}
+		return $overview;
 	}
 
 	/**
