@@ -90,8 +90,8 @@ class MessageStepTest extends WP_UnitTestCase {
 		}
 
 		$ended_job = ( new Jobs() )->get_job( $job );
-		$this->assertSame( $status, $ended_job['status'], (string) wp_json_encode( $ended_job ) );
-		$this->assertCount( $turns, $this->turns );
+		$this->assertSame( $status, $ended_job['status'], self::why( $ended_job ) );
+		$this->assertCount( $turns, $this->turns, self::why( $ended_job ) );
 		$this->assertSame( 'Check the invoices.', $this->turns[0]['message'] );
 		if ( 2 === $turns ) {
 			$this->assertStringContainsString( 'Two invoices are late.', $this->turns[1]['message'] );
@@ -142,7 +142,7 @@ class MessageStepTest extends WP_UnitTestCase {
 		wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
 
 		$ended_job = ( new Jobs() )->get_job( $job );
-		$this->assertSame( 'completed', $ended_job['status'], (string) wp_json_encode( $ended_job ) );
+		$this->assertSame( 'completed', $ended_job['status'], self::why( $ended_job ) );
 		$this->assertSame( $chat, array_column( $this->turns, 'message' ) );
 		$this->assertSame( $sent, $this->dispatched );
 	}
@@ -263,6 +263,11 @@ class MessageStepTest extends WP_UnitTestCase {
 			'failed later'             => array( 'failed', true, 'failed', 1 ),
 			'cancelled later'          => array( 'cancelled', true, 'cancelled', 1 ),
 		);
+	}
+
+	/** Short enough that CI logs don't cut it off. */
+	private static function why( array $job ): string {
+		return sprintf( '%s: %s', $job['status_reason'] ?? '', $job['engine_data']['error_message'] ?? '' );
 	}
 
 	private function run_ability( string $name, array $input ): array {
