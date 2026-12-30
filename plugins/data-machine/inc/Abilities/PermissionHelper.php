@@ -182,6 +182,11 @@ class PermissionHelper {
 		return self::can( 'manage_flows' ) || self::can( 'manage_settings' ) || self::can( 'manage_agents' );
 	}
 
+	/** Whether a user may manage Data Machine on this site, whoever is asking. */
+	public static function user_can_manage( int $user_id ): bool {
+		return self::user_can( $user_id, 'manage_flows' ) || self::user_can( $user_id, 'manage_settings' ) || self::user_can( $user_id, 'manage_agents' );
+	}
+
 	/**
 	 * Whether the acting principal may change global settings or read secrets.
 	 *
