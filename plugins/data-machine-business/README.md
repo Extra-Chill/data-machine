@@ -34,7 +34,7 @@ Data Machine Business connects WordPress automation, agents, and pipelines to an
 | Amazon Associates | Search products and generate Creators API affiliate links | AI tool |
 | Sendy | Subscribe users, create or update campaigns, and read email-funnel metrics | Abilities |
 | Mediavine | Fetch page, aggregate, device, country, normalized-source, and ad-unit publisher revenue reports | Ability, WP-CLI |
-| [QuickBooks Online](docs/quickbooks.md) | Read-only bookkeeping and reports across separately granted companies | Ability |
+| [QuickBooks Online](docs/quickbooks.md) | Bookkeeping reads, reports, and human-approved entries with separate company grants | Ability |
 | [Microsoft 365](docs/microsoft.md) | Outlook mail through the existing email abilities, plus read-only calendar and availability | OAuth + Abilities |
 | [Stripe](docs/stripe.md) | Read-only subscriptions, MRR, renewals, past-due invoices/subscriptions, charges, and payouts | Ability, WP-CLI |
 | [Stripe Payment Links](docs/stripe-payment-links.md) | One-time or recurring Payment Links, created only after human approval and capped by hard limits | Ability, WP-CLI |

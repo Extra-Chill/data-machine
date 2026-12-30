@@ -21,7 +21,9 @@ require $business . '/Bootstrap/ProviderModule.php';
 require $business . '/Bootstrap/ProviderModules.php';
 require $business . '/OAuth/Providers/QuickBooksAuth.php';
 require $business . '/Abilities/QuickBooks/QuickBooksAbilities.php';
+require $business . '/Abilities/QuickBooks/QuickBooksEntries.php';
 require $business . '/QuickBooks/ReadClient.php';
+require $business . '/QuickBooks/EntryBatch.php';
 
 // Standalone WordPress host shims. Do not replace Data Machine classes.
 class WP_Error {
