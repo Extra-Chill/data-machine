@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.301.0] - 2026-12-30
+
+### Added
+- honor a person's choice to approve an agent's actions
+
 ## [0.300.0] - 2026-12-29
 
 ### Added
