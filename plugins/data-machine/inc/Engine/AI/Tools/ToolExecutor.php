@@ -220,6 +220,7 @@ class ToolExecutor {
 							fn( $v ) => null !== $v && '' !== $v
 						),
 						'metadata'     => array(
+							'tool'        => $tool_name,
 							'datamachine' => array(
 								'audit_context' => array_merge( $audit_context, array( 'result_status' => 'staged' ) ),
 							),
@@ -253,7 +254,7 @@ class ToolExecutor {
 		}
 		$reservation_finalized = ! is_array( $disposition_claim );
 		try {
-			$tool_result = $core->executePreparedTool( $tool_call, $tool_def, $execution, $tool_context );
+			$tool_result = PendingActionHelper::for_tool( $tool_name, static fn(): array => $core->executePreparedTool( $tool_call, $tool_def, $execution, $tool_context ) );
 			if ( is_array( $disposition_claim ) ) {
 				$tool_result['disposition_id'] = $disposition_claim['disposition_id'];
 				$state = ! empty( $tool_result['success'] ) ? 'succeeded' : 'failed';
