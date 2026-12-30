@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.309.0] - 2026-12-30
+
+### Added
+- connect Gmail and Google Calendar
+
 ## [0.308.0] - 2026-12-30
 
 ### Added
