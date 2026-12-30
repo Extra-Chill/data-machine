@@ -41,7 +41,7 @@ final class QuickBooksEntries {
 		);
 		wp_register_ability( 'datamachine/quickbooks-propose-entries', array(
 			'label'               => __( 'Propose QuickBooks entries', 'data-machine-business' ),
-			'description'         => __( 'Stage balanced journal entries and account recategorizations for one QuickBooks company. For a recategorization copy the exact transaction SyncToken, TxnDate, PrivateNote (or empty), and complete Line array from a preceding read. Only a human approval sends writes.', 'data-machine-business' ),
+			'description'         => __( 'Stage balanced journal entries and account recategorizations for one QuickBooks company. For a recategorization copy the exact transaction SyncToken, TxnDate, PrivateNote (or empty), and complete Line array from a preceding read. Needs read and write access to the company. Only a human approval sends writes.', 'data-machine-business' ),
 			'category'            => 'datamachine-analytics',
 			'input_schema'        => array(
 				'type'                 => 'object',
@@ -156,7 +156,25 @@ final class QuickBooksEntries {
 		if ( is_wp_error( $items ) ) {
 			return $items;
 		}
-		$preview = array_column( $items, 'preview' );
+		$preview  = array_column( $items, 'preview' );
+		$ids      = EntryBatch::account_ids( $preview );
+		$accounts = ( new ReadClient( $this->auth ) )->request( $input['company'], 'GET', 'query', array(
+			'entity'      => 'Account',
+			'account_ids' => $ids,
+			'limit'       => count( $ids ),
+		), $access['connection'] );
+		if ( is_wp_error( $accounts ) ) {
+			return $accounts;
+		}
+		$accounts = $accounts['QueryResponse']['Account'] ?? array();
+		$names    = array();
+		foreach ( $accounts as $account ) {
+			$names[ $account['Id'] ] = sanitize_text_field( $account['FullyQualifiedName'] ?? $account['Name'] ?? '' );
+		}
+		$preview = EntryBatch::name_accounts( $preview, array_filter( $names, 'strlen' ) );
+		if ( null === $preview ) {
+			return new \WP_Error( 'quickbooks_account_unavailable', __( 'An entry uses an account that does not exist or is inactive in this company.', 'data-machine-business' ), array( 'status' => 400 ) );
+		}
 		$totals  = array(
 			'Debit'  => 0,
 			'Credit' => 0,
@@ -220,6 +238,7 @@ final class QuickBooksEntries {
 				'id'     => $item['body']['Id'] ?? null,
 			);
 			$code        = $failure;
+			$current     = array();
 			if ( null === $code && $closing && $item['date'] <= $closing ) {
 				$code = 'quickbooks_closed_period';
 			}
@@ -234,7 +253,9 @@ final class QuickBooksEntries {
 			if ( null === $code ) {
 				// UUID plus item index fits Intuit's 50-character requestid limit.
 				$request_id = $action->get_action_id() . '-' . $index;
-				$posted     = $writer->post( $item['entity'], $item['body'], $request_id );
+				// QuickBooks can refuse a partial update that omits required fields, so send the transaction just verified, changed only as approved.
+				$body   = $item['body'] + ( $current[ $item['entity'] ] ?? array() );
+				$posted = $writer->post( $item['entity'], $body, $request_id );
 				if ( ! is_wp_error( $posted ) ) {
 					$result['posted'][] = $posted + $item_result;
 					continue;

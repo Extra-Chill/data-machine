@@ -15,7 +15,7 @@ final class EntryClient {
 
 	public function __construct( private string $company, private array $connection ) {}
 
-	/** Send a create or sparse update, replaying an ambiguous response once. */
+	/** Send a create or full update, replaying an ambiguous response once. */
 	public function post( string $entity, array $body, string $request_id ): array|\WP_Error {
 		if ( ! in_array( $entity, array( 'JournalEntry', 'Purchase', 'Bill', 'Deposit' ), true ) ) {
 			return new \WP_Error( 'quickbooks_unsupported_entry', __( 'Unsupported entry type.', 'data-machine-business' ) );

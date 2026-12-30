@@ -98,6 +98,7 @@ function wp_remote_request( $url, $args ): array|WP_Error {
 				'companyinfo/12345' => array( 'CompanyInfo' => array( 'CompanyName' => 'Smoke Company' ) ),
 				'preferences'      => array( 'Preferences' => array( 'AccountingInfoPrefs' => array( 'BookCloseDate' => '2026-02-28' ) ) ),
 				'purchase/42'      => array( 'Purchase' => $GLOBALS['purchase'] ),
+				'query?' . http_build_query( array( 'query' => "SELECT * FROM Account WHERE Id IN ('20', '30', '80', '81') STARTPOSITION 1 MAXRESULTS 4" ), '', '&', PHP_QUERY_RFC3986 ) => array( 'QueryResponse' => array( 'Account' => $GLOBALS['accounts'] ) ),
 				'purchase/43'      => array( 'Purchase' => $GLOBALS['changed'] ),
 				default            => throw new RuntimeException( "Unexpected read: $route" ),
 			};
@@ -115,7 +116,7 @@ function wp_remote_request( $url, $args ): array|WP_Error {
 				}
 				$data = array( 'JournalEntry' => array( 'Id' => $GLOBALS['journals'][ $id ] ) );
 			} else {
-				check( str_starts_with( $route, 'purchase?' ) && 'update' === $params['operation'], 'purchase uses the sparse update endpoint' );
+				check( str_starts_with( $route, 'purchase?' ) && 'update' === $params['operation'], 'purchase uses the update endpoint' );
 				$data = array( 'Purchase' => array( 'Id' => '42' ) );
 			}
 		}
@@ -145,7 +146,7 @@ $line = array(
 	'AccountBasedExpenseLineDetail' => array( 'AccountRef' => array( 'value' => '80' ), 'BillableStatus' => 'NotBillable' ),
 );
 $other_line = array_replace( $line, array( 'Id' => '2', 'Amount' => 5, 'Description' => 'Unchanged line' ) );
-$GLOBALS['purchase'] = array( 'Id' => '42', 'SyncToken' => '0', 'TxnDate' => '2026-03-01', 'PrivateNote' => 'Receipt', 'Line' => array( $line, $other_line ) );
+$GLOBALS['purchase'] = array( 'Id' => '42', 'SyncToken' => '0', 'TxnDate' => '2026-03-01', 'PrivateNote' => 'Receipt', 'PaymentType' => 'CreditCard', 'AccountRef' => array( 'value' => '41' ), 'Line' => array( $line, $other_line ) );
 $GLOBALS['changed']  = array( 'Id' => '43', 'SyncToken' => '0' ) + $GLOBALS['purchase'];
 $grant = array( 'company' => '12345', 'agent_id' => 7, 'grant' => true );
 check( ! is_wp_error( run_ability( 'datamachine/quickbooks-grant', $grant ) ), 'grant read' );
@@ -178,12 +179,16 @@ check( is_wp_error( $propose() ), 'read grant does not allow proposals' );
 PermissionHelper::clear_agent_context();
 check( ! is_wp_error( run_ability( 'datamachine/quickbooks-grant', $grant + array( 'operation' => 'write' ) ) ), 'grant write separately' );
 PermissionHelper::set_agent_context( 7, 1 );
+$GLOBALS['accounts'] = array( array( 'Id' => '20', 'Name' => 'Rent' ), array( 'Id' => '30', 'Name' => 'Accrued' ), array( 'Id' => '80', 'Name' => 'Uncategorized Expense' ) );
+check( 'quickbooks_account_unavailable' === $propose()->get_error_code(), 'an unknown target account is refused' );
+$GLOBALS['accounts'][] = array( 'Id' => '81', 'Name' => 'Supplies', 'FullyQualifiedName' => 'Office:Supplies' );
 $staged  = $propose();
 check( ! is_wp_error( $staged ) && ! empty( $staged['staged'] ), 'stage using the registered proposal ability' );
-check( $before === count( $GLOBALS['requests'] ), 'no requests at all during proposal' );
+check( empty( $GLOBALS['posts'] ), 'nothing is written during proposal' );
+$before = count( $GLOBALS['requests'] );
 $preview = $staged['payload']['preview'];
 check( 'Smoke Company' === $preview['name'] && 5000 === $preview['journal_totals_cents']['Debit'], 'preview identifies company and journal totals' );
-check( '80' === $preview['entries'][1]['before']['account_id'] && '81' === $preview['entries'][1]['after']['account_id'], 'preview has before and after accounts' );
+check( 'Uncategorized Expense' === $preview['entries'][1]['before']['account_name'] && 'Office:Supplies' === $preview['entries'][1]['after']['account_name'] && 'Rent' === $preview['entries'][0]['lines'][0]['account_name'], 'preview names the accounts' );
 $resolve = static fn(): mixed => run_ability( 'agents/resolve-pending-action', array( 'action_id' => $staged['action_id'], 'decision' => 'accepted', 'payload' => array( 'entries' => array() ) ) );
 check( is_wp_error( $resolve() ) && $before === count( $GLOBALS['requests'] ), 'the proposing agent cannot approve' );
 PermissionHelper::clear_agent_context();
@@ -206,7 +211,7 @@ check( array(
 	), $journal['lines'] ),
 ) === json_decode( $posts[0][1], true ), 'journal was posted unchanged' );
 $line['AccountBasedExpenseLineDetail']['AccountRef']['value'] = '81';
-check( array( 'Id' => '42', 'SyncToken' => '0', 'sparse' => true, 'Line' => array( $line, $other_line ) ) === json_decode( $posts[2][1], true ), 'recategorization changes only the approved account' );
+check( array( 'sparse' => false, 'Line' => array( $line, $other_line ) ) + $GLOBALS['purchase'] == json_decode( $posts[2][1], true ), 'recategorization sends the whole transaction with only the approved account changed' );
 check( is_wp_error( $resolve() ) && $posts === $GLOBALS['posts'], 'repeat approval posts nothing' );
 PermissionHelper::set_agent_context( 7, 1 );
 $pending = $propose();

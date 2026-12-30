@@ -140,7 +140,7 @@ final class EntryBatch {
 			'body'     => array(
 				'Id'        => $entry['id'],
 				'SyncToken' => $entry['sync_token'],
-				'sparse'    => true,
+				'sparse'    => false,
 				'Line'      => $after,
 			),
 			'preview'  => array_diff_key( $entry, array( 'lines' => true ) ) + array(
@@ -149,6 +149,45 @@ final class EntryBatch {
 				'line_total' => round( $total, 2 ),
 			),
 		);
+	}
+
+	/**
+	 * Add account names to the previews, so a person can judge the accounts.
+	 *
+	 * @param array                $previews Item previews.
+	 * @param array<string,string> $names    Active account names by ID.
+	 * @return array|null Null when an entry would post to an account that isn't in the list.
+	 */
+	public static function name_accounts( array $previews, array $names ): ?array {
+		foreach ( $previews as &$preview ) {
+			if ( isset( $preview['after'] ) ) {
+				$preview['before']['account_name'] = $names[ $preview['before']['account_id'] ] ?? '';
+				$targets                           = array( &$preview['after'] );
+			} else {
+				$targets = array();
+				foreach ( array_keys( $preview['lines'] ) as $index ) {
+					$targets[] = &$preview['lines'][ $index ];
+				}
+			}
+			foreach ( $targets as &$target ) {
+				if ( ! isset( $names[ $target['account_id'] ] ) ) {
+					return null;
+				}
+				$target['account_name'] = $names[ $target['account_id'] ];
+			}
+			unset( $target, $targets );
+		}
+		return $previews;
+	}
+
+	/** Every account ID the previews mention. */
+	public static function account_ids( array $previews ): array {
+		$ids = array();
+		foreach ( $previews as $preview ) {
+			$lines = isset( $preview['after'] ) ? array( $preview['before'], $preview['after'] ) : $preview['lines'];
+			$ids   = array_merge( $ids, array_column( $lines, 'account_id' ) );
+		}
+		return array_values( array_unique( $ids ) );
 	}
 
 	/** Compare the staged snapshot with the live version, ignoring JSON object key order. */

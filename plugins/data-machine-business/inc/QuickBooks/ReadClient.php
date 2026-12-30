@@ -102,7 +102,7 @@ final class ReadClient {
 		$entity = $args['entity'] ?? '';
 		$start  = $args['start_position'] ?? 1;
 		$limit  = $args['limit'] ?? 100;
-		if ( ! in_array( $entity, self::ENTITIES, true ) || array_diff( array_keys( $args ), array( 'entity', 'start_position', 'limit', 'uncategorized_accounts' ) )
+		if ( ! in_array( $entity, self::ENTITIES, true ) || array_diff( array_keys( $args ), array( 'entity', 'start_position', 'limit', 'uncategorized_accounts', 'account_ids' ) )
 			|| ! is_int( $start ) || $start < 1 || ! is_int( $limit ) || $limit < 1 || $limit > 1000 ) {
 			return self::refused();
 		}
@@ -112,6 +112,12 @@ final class ReadClient {
 				return self::refused();
 			}
 			$where = " WHERE Name IN ('Uncategorized Income', 'Uncategorized Expense', 'Uncategorized Asset')";
+		} elseif ( array_key_exists( 'account_ids', $args ) ) {
+			$ids = $args['account_ids'];
+			if ( 'Account' !== $entity || ! is_array( $ids ) || ! $ids || $ids !== array_filter( $ids, array( EntryBatch::class, 'valid_id' ) ) ) {
+				return self::refused();
+			}
+			$where = " WHERE Id IN ('" . implode( "', '", $ids ) . "')";
 		}
 		return array( 'query' => "SELECT * FROM {$entity}{$where} STARTPOSITION {$start} MAXRESULTS {$limit}" );
 	}
