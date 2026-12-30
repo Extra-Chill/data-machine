@@ -1718,10 +1718,11 @@ class AgentAbilities {
 			'files'     => (int) ( $summary['files'] ?? 0 ),
 		);
 
-		$result['agent_id']      = (int) ( $summary['agent_id'] ?? 0 );
-		if ( ! $existing && $result['agent_id'] > 0 && PermissionHelper::is_limited_to_site() ) {
-			( new Agents() )->update_agent( $result['agent_id'], array( 'site_scope' => get_current_blog_id() ) );
+		$agent_id = (int) ( $summary['agent_id'] ?? 0 );
+		if ( ! $existing && $agent_id > 0 && PermissionHelper::is_limited_to_site() ) {
+			( new Agents() )->update_agent( $agent_id, array( 'site_scope' => get_current_blog_id() ) );
 		}
+		$result['agent_id']      = $agent_id;
 		$result['agent_slug']    = (string) ( $summary['agent_slug'] ?? $slug );
 		$result['imported']      = $imported;
 		$result['auth_warnings'] = $auth_warnings;

@@ -52,7 +52,7 @@ class NetworkSettings {
 	 * Get a specific network setting value.
 	 *
 	 * @param string $key     Setting key.
-	 * @param mixed  $default Default value if key not found.
+	 * @param mixed  $default_value Default value if key not found.
 	 * @return mixed
 	 */
 	public static function get( string $key, mixed $default_value = null ): mixed {

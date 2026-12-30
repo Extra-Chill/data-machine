@@ -1247,9 +1247,6 @@ abstract class BaseAuthProvider {
 		}
 
 		$all_auth_data = AuthStorage::read();
-		if ( ! is_array( $all_auth_data ) ) {
-			return $result;
-		}
 
 		$fingerprint = CredentialCipher::fingerprint_for_key( CredentialCipher::key_from_salt( wp_salt( 'auth' ) ) );
 

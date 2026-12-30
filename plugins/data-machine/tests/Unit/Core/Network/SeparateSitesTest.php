@@ -25,11 +25,17 @@ class SeparateSitesTest extends WP_UnitTestCase {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Multisite test suite is not active.' );
 		}
-		$chief = self::factory()->user->create();
+		// Making a site ends the test's transaction, so it comes before everything the test makes. Some
+		// runners start without any sites, where the first one made is the main site.
+		do {
+			$this->bakery = self::factory()->blog->create();
+		} while ( is_main_site( $this->bakery ) );
+		$chief                   = self::factory()->user->create();
 		$GLOBALS['super_admins'] = array( get_userdata( $chief )->user_login );
-		$this->baker  = self::factory()->user->create();
-		$this->bakery = self::factory()->blog->create( array( 'user_id' => $this->baker ) );
-		$agents       = new Agents();
+		$this->baker             = self::factory()->user->create();
+		add_user_to_blog( $this->bakery, $this->baker, 'administrator' );
+		$agents = new Agents();
+		$GLOBALS['wpdb']->query( "DELETE FROM {$GLOBALS['wpdb']->base_prefix}datamachine_agents" );
 		foreach ( array(
 			'everywhere' => array( $chief, null ),
 			'elsewhere'  => array( self::factory()->user->create(), 1 ),
@@ -43,6 +49,7 @@ class SeparateSitesTest extends WP_UnitTestCase {
 		add_filter( 'datamachine_trusted_runtime_context', '__return_false' );
 		switch_to_blog( $this->bakery );
 		wp_set_current_user( $this->baker );
+		datamachine_register_capabilities();
 	}
 
 	public function tear_down(): void {
