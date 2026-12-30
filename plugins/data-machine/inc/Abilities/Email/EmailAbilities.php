@@ -91,7 +91,7 @@ class EmailAbilities {
 					'category'         => 'datamachine-email',
 					'input_schema'     => self::inboxSchema( array( 'uid' ), array(
 						'uid' => array(
-							'type'        => array( 'string', 'integer' ),
+							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
 							'description' => __( 'Message UID to delete', 'data-machine' ),
 						),
 					) ),
@@ -110,7 +110,7 @@ class EmailAbilities {
 					'category'         => 'datamachine-email',
 					'input_schema'     => self::inboxSchema( array( 'uid', 'destination' ), array(
 						'uid'         => array(
-							'type'        => array( 'string', 'integer' ),
+							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
 							'description' => __( 'Message UID to move', 'data-machine' ),
 						),
 						'destination' => array(
@@ -133,7 +133,7 @@ class EmailAbilities {
 					'category'         => 'datamachine-email',
 					'input_schema'     => self::inboxSchema( array( 'uid', 'flag' ), array(
 						'uid'    => array(
-							'type'        => array( 'string', 'integer' ),
+							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
 							'description' => __( 'Message UID', 'data-machine' ),
 						),
 						'flag'   => array(
@@ -237,7 +237,7 @@ class EmailAbilities {
 					'category'         => 'datamachine-email',
 					'input_schema'     => self::inboxSchema( array( 'uid' ), array(
 						'uid' => array(
-							'type'        => array( 'string', 'integer' ),
+							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
 							'description' => __( 'Message UID to unsubscribe from', 'data-machine' ),
 						),
 					) ),

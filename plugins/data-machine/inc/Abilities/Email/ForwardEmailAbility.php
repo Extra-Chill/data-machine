@@ -25,9 +25,16 @@ final class ForwardEmailAbility {
 					'properties'           => array(
 						'auth_ref' => array( 'type' => 'string' ),
 						'uid'      => array(
-							'type'      => array( 'string', 'integer' ),
-							'minimum'   => 1,
-							'minLength' => 1,
+							'anyOf' => array(
+								array(
+									'type'      => 'string',
+									'minLength' => 1,
+								),
+								array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
+							),
 						),
 						'folder'   => array(
 							'type'    => 'string',

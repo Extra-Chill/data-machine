@@ -1,5 +1,5 @@
 <?php
-/** Real credential encryption and mailbox delivery with deterministic mail peers. */
+/** Real credential encryption and PHPMailer MIME delivery, with deterministic IMAP/SMTP peers. */
 
 namespace {
 	// Homeboy's WordPress test runner exports the resolved core tree as
@@ -8,22 +8,19 @@ namespace {
 	if ( false === $datamachine_core_root || '' === $datamachine_core_root ) {
 		$datamachine_core_root = getenv( 'WORDPRESS_PATH' );
 	}
-	$mailer_dir  = rtrim( (string) $datamachine_core_root, '/' ) . '/wp-includes/PHPMailer/';
-	$real_mailer = $datamachine_core_root && is_file( $mailer_dir . 'Exception.php' ) && is_file( $mailer_dir . 'PHPMailer.php' ) && is_file( $mailer_dir . 'SMTP.php' );
-	define( 'ABSPATH', $real_mailer ? rtrim( $datamachine_core_root, '/' ) . '/' : __DIR__ . '/fixtures/wordpress/' );
-	define( 'WPINC', 'wp-includes' );
-	if ( $real_mailer ) {
-		foreach ( array( 'Exception', 'PHPMailer' ) as $class ) {
-			require_once $mailer_dir . $class . '.php';
-		}
-		// PHPMailer instantiates SMTP from its own namespace. Rename the real
-		// SMTP client so the fixture peer below can take its place.
-		// phpcs:ignore Squiz.PHP.Eval.Discouraged -- Test fixture renames the real SMTP class.
-		eval( '?>' . str_replace( 'class SMTP', 'class RealSMTP', (string) file_get_contents( $mailer_dir . 'SMTP.php' ) ) );
-	} else {
-		require_once __DIR__ . '/fixtures/email-phpmailer-spy.php';
-		echo "NOTE: WordPress PHPMailer files unavailable; using a spy without MIME encoding.\n";
+	if ( ! $datamachine_core_root || ! is_file( rtrim( $datamachine_core_root, '/' ) . '/wp-includes/PHPMailer/PHPMailer.php' ) ) {
+		fwrite( STDERR, "FAIL: needs WordPress core for the real PHPMailer library; set HOMEBOY_WORDPRESS_CORE_ROOT or WORDPRESS_PATH.\n" );
+		exit( 1 );
 	}
+	define( 'ABSPATH', rtrim( $datamachine_core_root, '/' ) . '/' );
+	define( 'WPINC', 'wp-includes' );
+	foreach ( array( 'Exception', 'PHPMailer' ) as $class ) {
+		require_once ABSPATH . WPINC . '/PHPMailer/' . $class . '.php';
+	}
+	// Load the real SMTP client under another name so the fixture peer below can
+	// take its place: PHPMailer instantiates `SMTP` from its own namespace.
+	// phpcs:ignore Squiz.PHP.Eval.Discouraged -- Test fixture renames the real SMTP class.
+	eval( '?>' . str_replace( 'class SMTP', 'class RealSMTP', (string) file_get_contents( ABSPATH . WPINC . '/PHPMailer/SMTP.php' ) ) );
 	foreach ( array( 'FT_UID' => 1, 'FT_PEEK' => 2 ) as $constant => $value ) {
 		if ( ! defined( $constant ) ) { define( $constant, $value ); }
 	}
@@ -72,28 +69,26 @@ namespace DataMachine\Core\Email {
 }
 
 namespace PHPMailer\PHPMailer {
-	if ( class_exists( RealSMTP::class ) ) {
-		class SMTP extends RealSMTP {
-			public static array $messages = array();
-			public static array $auth = array();
-			private bool $active = false;
-			public function connect( $host, $port = null, $timeout = 30, $options = array() ) { $this->active = true; return true; }
-			public function connected() { return $this->active; }
-			public function hello( $host = '' ) { return true; }
-			public function startTLS() { return true; }
-			public function authenticate( $username, $password, $authtype = null, $OAuth = null ) { self::$auth[] = array( $username, $password ); return true; }
-			public function mail( $from ) { return true; }
-			public function recipient( $address, $dsn = '' ) { return true; }
-			public function data( $msg_data ) { self::$messages[] = $msg_data; return true; }
-			public function quit( $close_on_error = true ) { $this->active = false; return true; }
-			public function close() { $this->active = false; }
-			public function getLastTransactionID() { return 'fixture-transaction'; }
-		}
+	class SMTP extends RealSMTP {
+		public static array $messages = array();
+		public static array $auth = array();
+		private bool $active = false;
+		public function connect( $host, $port = null, $timeout = 30, $options = array() ) { $this->active = true; return true; }
+		public function connected() { return $this->active; }
+		public function hello( $host = '' ) { return true; }
+		public function startTLS() { return true; }
+		public function authenticate( $username, $password, $authtype = null, $OAuth = null ) { self::$auth[] = array( $username, $password ); return true; }
+		public function mail( $from ) { return true; }
+		public function recipient( $address, $dsn = '' ) { return true; }
+		public function data( $msg_data ) { self::$messages[] = $msg_data; return true; }
+		public function quit( $close_on_error = true ) { $this->active = false; return true; }
+		public function close() { $this->active = false; }
+		public function getLastTransactionID() { return 'fixture-transaction'; }
 	}
 }
 
 namespace {
-	class_alias( $real_mailer ? \PHPMailer\PHPMailer\SMTP::class : \PHPMailer\PHPMailer\PHPMailer::class, 'TestSMTP' );
+	class_alias( \PHPMailer\PHPMailer\SMTP::class, 'TestSMTP' );
 	$GLOBALS['options'] = array(); $GLOBALS['registered_abilities'] = array(); $GLOBALS['closed'] = 0; $GLOBALS['fetch_flags'] = array(); $GLOBALS['sent_copies'] = array();
 	function get_site_option( string $name, mixed $default = false ): mixed { return $GLOBALS['options'][ $name ] ?? $default; }
 	function update_site_option( string $name, mixed $value ): bool { $GLOBALS['options'][ $name ] = $value; return true; }
@@ -154,19 +149,10 @@ namespace {
 	check( str_starts_with( $stored['personal']['imap_password'], 'dm:enc:v1:' ) && str_starts_with( $stored['personal']['smtp_password'], 'dm:enc:v1:' ), 'IMAP and SMTP credentials are encrypted by the real storage layer' );
 	$input = array( 'auth_ref' => 'email_imap:work', 'uid' => 5, 'to' => 'receipts@example.test', 'body' => 'Memo: AI subscription' );
 	$result = $forward->execute( $input );
-	check( ! is_wp_error( $result ) && 3 === $result['attachment_count'], 'forwards nested PDFs and original.eml' );
+	check( ! is_wp_error( $result ) && 3 === $result['attachment_count'], 'forwards nested PDFs and original.eml using real PHPMailer MIME encoding' );
 	$message = TestSMTP::$messages[0];
-	if ( $real_mailer ) {
-		check( str_contains( $message, 'work@example.test' ) && str_contains( $message, 'Memo: AI subscription' ) && str_contains( $message, 'Original invoice HTML' ), 'forward preserves sender identity, note, and HTML invoice body' );
-		check( str_contains( $message, 'invoice.pdf' ) && str_contains( $message, base64_encode( '%PDF-original-invoice' ) ) && str_contains( $message, 'details.pdf' ) && str_contains( $message, 'original.eml' ), 'both original binary PDFs and complete original message reach SMTP peer' );
-	} else {
-		check( 'work@example.test' === $message['from'] && $message['html'] && str_contains( $message['body'], 'Memo: AI subscription' ) && str_contains( $message['body'], 'Original invoice HTML' ), 'forward passes sender identity, note, and HTML invoice body to PHPMailer' );
-		check( array(
-			'invoice.pdf'  => array( '%PDF-original-invoice', 'base64', 'application/pdf' ),
-			'details.pdf'  => array( '%PDF-original-details', 'base64', 'application/pdf' ),
-			'original.eml' => array( "From: vendor@example.test\r\nTo: work@example.test\r\nSubject: Invoice 123\r\n\r\nraw original MIME body", 'base64', 'message/rfc822' ),
-		) === $message['attachments'], 'both original binary PDFs and complete original message reach PHPMailer' );
-	}
+	check( str_contains( $message, 'work@example.test' ) && str_contains( $message, 'Memo: AI subscription' ) && str_contains( $message, 'Original invoice HTML' ), 'forward preserves sender identity, note, and HTML invoice body' );
+	check( str_contains( $message, 'invoice.pdf' ) && str_contains( $message, base64_encode( '%PDF-original-invoice' ) ) && str_contains( $message, 'details.pdf' ) && str_contains( $message, 'original.eml' ), 'both original binary PDFs and complete original message reach SMTP peer' );
 	check( array( 'work@example.test', 'work-smtp-secret' ) === TestSMTP::$auth[0], 'authenticates SMTP as selected work inbox' );
 	check( $forward->execute( $input )['already_forwarded'] && 1 === count( TestSMTP::$messages ), 'repeated forwarding does not deliver duplicates' );
 	$input['auth_ref'] = 'email_imap:personal';
@@ -197,7 +183,6 @@ namespace {
 	$send = ( new ReflectionClass( \DataMachine\Abilities\Publish\SendEmailAbility::class ) )->newInstanceWithoutConstructor();
 	$result = $send->execute( array( 'auth_ref' => 'email_imap:personal', 'to' => 'receipt@example.test', 'subject' => 'Follow-up', 'body' => 'Invoice follow-up', 'content_type' => 'text/plain', 'from_email' => 'spoof@example.test' ) );
 	check( ! is_wp_error( $result ) && $result['success'] && array( 'personal@example.test', 'personal-smtp-secret' ) === end( TestSMTP::$auth ), 'existing send ability uses mailbox SMTP rather than site mail' );
-	$message = end( TestSMTP::$messages );
-	check( $real_mailer ? str_contains( $message, 'personal@example.test' ) && ! str_contains( $message, 'spoof@example.test' ) : 'personal@example.test' === $message['from'], 'existing send ability pins authenticated sender and rejects supplied spoof identity' );
+	check( str_contains( end( TestSMTP::$messages ), 'personal@example.test' ) && ! str_contains( end( TestSMTP::$messages ), 'spoof@example.test' ), 'existing send ability pins authenticated sender and rejects supplied spoof identity' );
 	echo "Multi-inbox forwarding smoke passed. No external mail sent.\n";
 }

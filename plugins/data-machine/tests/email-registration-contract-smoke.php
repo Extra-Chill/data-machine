@@ -41,7 +41,10 @@ namespace {
 	) );
 	foreach ( $before as &$contract ) {
 		if ( isset( $contract['input_schema']['properties']['uid'] ) ) {
-			$contract['input_schema']['properties']['uid']['type'] = array( 'string', 'integer' );
+			$contract['input_schema']['properties']['uid'] = array(
+				'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
+				'description' => $contract['input_schema']['properties']['uid']['description'],
+			);
 		}
 		$contract['permission_callback'] = 'check' . substr( $contract['execute_callback'], strlen( 'execute' ) ) . 'Permission';
 	}

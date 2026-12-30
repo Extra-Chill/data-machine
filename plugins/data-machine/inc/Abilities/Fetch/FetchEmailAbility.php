@@ -88,7 +88,7 @@ class FetchEmailAbility {
 								'description' => __( 'Comma-separated keywords; a message is skipped if its subject or body contains any of them', 'data-machine' ),
 							),
 							'uid'                  => array(
-								'type'        => array( 'string', 'integer' ),
+								'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
 								'default'     => 0,
 								'description' => __( 'Fetch a single message by UID (detail mode)', 'data-machine' ),
 							),

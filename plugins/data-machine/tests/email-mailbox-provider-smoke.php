@@ -192,7 +192,7 @@ namespace {
 	new FetchEmailAbility();
 
 	foreach ( array( 'fetch-email', 'email-move', 'email-delete' ) as $name ) {
-		$types = $GLOBALS['mailbox_abilities'][ 'datamachine/' . $name ]['input_schema']['properties']['uid']['type'];
+		$types = array_column( $GLOBALS['mailbox_abilities'][ 'datamachine/' . $name ]['input_schema']['properties']['uid']['anyOf'], 'type' );
 		check_mailbox( in_array( 'string', $types, true ) && in_array( 'integer', $types, true ), "{$name} accepts opaque and numeric message IDs" );
 	}
 
