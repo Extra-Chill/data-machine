@@ -80,6 +80,8 @@ Tools in the `runtime` mode are offered only by `datamachine/list-agent-tools`, 
 
 ### The Site's Other Abilities
 
+`datamachine/list-agent-tools` includes one non-deferred, read-only `get_agent_skill` tool when the agent has an own skill or a picked shared skill that is available, even if its tool policy only allows other tools. The description lists those skills by name and description. Call it through `datamachine/run-agent-tool` with a required string `name` to read that skill as the agent.
+
 A site can have hundreds of abilities without a tool. `datamachine/list-agent-tools` with `site_abilities` lists those the agent may use as `deferred`, for a runtime that has its model search them. `datamachine/run-agent-tool` runs the same ones.
 
 | Policy | Abilities |
