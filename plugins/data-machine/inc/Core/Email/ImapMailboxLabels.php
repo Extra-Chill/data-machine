@@ -9,10 +9,12 @@ defined( 'ABSPATH' ) || exit;
 trait ImapMailboxLabels {
 
 	/** IMAP servers do not reliably report their keywords, so a list here would be incomplete. */
+	// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- MailboxProvider signature.
 	public function listLabels( array $input ): \WP_Error {
 		return self::noCatalog();
 	}
 
+	// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- MailboxProvider signature.
 	public function createLabel( array $input ): \WP_Error {
 		return self::noCatalog();
 	}
