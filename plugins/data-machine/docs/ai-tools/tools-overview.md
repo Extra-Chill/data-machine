@@ -44,7 +44,7 @@ Topic duplicate checks are no longer a model tool. Use the `datamachine/check-du
 
 ### Outside Runtime Tools
 
-`get_post_blocks` reads indexed post or page blocks. `propose_edit_post_blocks`, `propose_replace_post_blocks`, and `propose_insert_content` use the existing content permissions and conversation approval flow; only the requester's saved approval preference can make them apply automatically. Agent tool policy can disable them.
+`get_post_blocks` reads indexed post or page blocks. `propose_edit_post_blocks`, `propose_replace_post_blocks`, and `propose_insert_content` use the existing content permissions and only propose changes. A person in the conversation confirms them unless the conversation host applies automatic approval. Agent tool policy can disable these tools.
 
 ## Handler-Specific Tools
 

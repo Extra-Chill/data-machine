@@ -39,11 +39,6 @@ final class PageEditTools extends BaseTool {
 		}
 	}
 
-	/** Whether the tool uses the conversation's page-edit approval flow. */
-	public static function isProposal( string $tool ): bool {
-		return isset( self::PROPOSALS[ $tool ] );
-	}
-
 	private static function definition( string $name, string $tool ): array {
 		$ability = wp_has_ability( $name ) ? wp_get_ability( $name ) : null;
 		if ( ! $ability ) {
@@ -61,7 +56,7 @@ final class PageEditTools extends BaseTool {
 			'label'       => ( $readonly ? '' : 'Propose: ' ) . $ability->get_label(),
 			'description' => $readonly
 				? 'Read indexed Gutenberg blocks in a post or page, optionally filtering by block type or text.'
-				: $ability->get_description() . ' This only proposes a change in the current conversation. It waits for the person who asked, unless they chose automatic approval. The tool cannot bypass approval. Use get_post_blocks to inspect the content first.',
+				: $ability->get_description() . ' This only proposes a change. A person in the conversation confirms it unless the conversation host applies automatic approval. The tool cannot bypass approval. Use get_post_blocks to inspect the content first.',
 			'parameters'  => $parameters,
 			'annotations' => array( 'readonly' => $readonly ),
 		);
@@ -71,7 +66,7 @@ final class PageEditTools extends BaseTool {
 	public function handle_tool_call( array $parameters, array $tool_def ): array {
 		$tool  = $tool_def['page_tool'];
 		$input = array_intersect_key( $parameters, $tool_def['parameters']['properties'] );
-		if ( self::isProposal( $tool ) ) {
+		if ( isset( self::PROPOSALS[ $tool ] ) ) {
 			if ( '' === WP_Agent_Ability_Dispatcher::current_session_id() ) {
 				return $this->buildErrorResponse( 'Propose edits while answering a message in a conversation. Nothing was changed.', $tool );
 			}

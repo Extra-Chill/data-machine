@@ -12,16 +12,11 @@
 
 namespace DataMachine\Abilities;
 
-use DataMachine\Core\AbilityResult;
 use DataMachine\Core\Database\Agents\Agents;
-use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use DataMachine\Engine\AI\ToolSchemaNormalizer;
 use DataMachine\Engine\AI\Tools\AgentSkillTool;
-use DataMachine\Engine\AI\Tools\Global\PageEditTools;
 use DataMachine\Engine\AI\Tools\ToolExecutor;
 use DataMachine\Engine\AI\Tools\ToolPolicyResolver;
-
-use function AgentsAPI\AI\Approvals\agents_maybe_approve_result;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -191,49 +186,31 @@ class AgentToolAbilities {
 		$owner_id      = (int) $agent['owner_id'];
 		$previous_user = get_current_user_id();
 
-		// The owner supplies capabilities for the proposal, but the requesting person decides it.
-		$proposal = PageEditTools::isProposal( $name );
-		$run      = static fn(): array => ToolExecutor::executeTool(
-			$name,
-			(array) ( $input['parameters'] ?? array() ),
-			$tools,
-			array(
-				'agent_id' => $agent_id,
-				'user_id'  => $owner_id,
-			),
-			ToolPolicyResolver::MODE_SYSTEM,
-			$agent_id
-		);
-
 		// As in a flow's AI step, WordPress's own capability checks see the agent's owner.
 		wp_set_current_user( $owner_id );
 		try {
-			$result = PermissionHelper::run_as_agent_context(
+			return PermissionHelper::run_as_agent_context(
 				$agent_id,
 				$owner_id,
-				static function () use ( $agent_id, $owner_id, $previous_user, $proposal, $run ): array {
+				static function () use ( $agent_id, $owner_id, $name, $input, $tools ): array {
 					// A model chose this call, so it must not count as a decision by the owner.
 					PermissionHelper::set_system_agent_context( $agent_id, $owner_id );
-					return $proposal ? PendingActionHelper::propose_for( $agent_id, $previous_user, $run ) : $run();
+					return ToolExecutor::executeTool(
+						$name,
+						(array) ( $input['parameters'] ?? array() ),
+						$tools,
+						array(
+							'agent_id' => $agent_id,
+							'user_id'  => $owner_id,
+						),
+						ToolPolicyResolver::MODE_SYSTEM,
+						$agent_id
+					);
 				}
 			);
 		} finally {
 			wp_set_current_user( $previous_user );
 		}
-
-		// Honor the requester's saved preference via the existing pending-action resolver.
-		if ( $proposal && 'approval_required' === ( $result['result']['type'] ?? null ) ) {
-			$approval = $result['result'];
-			$settled  = agents_maybe_approve_result( $approval );
-			if ( is_wp_error( $settled ) ) {
-				return $settled;
-			}
-			if ( is_array( $settled ) && $approval !== $settled ) {
-				return AbilityResult::tool_envelope( $settled, $name );
-			}
-		}
-
-		return $result;
 	}
 
 	/**
@@ -268,9 +245,6 @@ class AgentToolAbilities {
 				'agent_id' => (int) $agent['agent_id'],
 			)
 		);
-
-		// Outside runtimes use propose_insert_content, with the ability's permission check.
-		unset( $tools['insert_content'] );
 
 		// Another client runs these.
 		$tools = array_filter( $tools, static fn( array $tool ): bool => 'client' !== ( $tool['executor'] ?? '' ) );

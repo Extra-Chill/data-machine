@@ -76,12 +76,14 @@ namespace {
 	function doing_action( $tag = '' ): bool {
 		return 'wp_abilities_api_init' === $tag;
 	}
+	function wp_doing_cron(): bool {
+		return false;
+	}
 
 	require_once __DIR__ . '/bootstrap-unit.php';
-	datamachine_tests_stub_resolution_request();
 
 	class WP_Error {
-		public function __construct( private string $code, private string $message, private array $data = array() ) {}
+		public function __construct( private string $code, private string $message, $data = null ) {}
 		public function get_error_message(): string {
 			return $this->message;
 		}
@@ -311,7 +313,7 @@ namespace {
 			$check( ! isset( $resolved[ $name ] ), "$name leaked into $tool_mode mode." );
 		}
 	}
-	$check( ! isset( $listed['insert_content'] ), 'The legacy insertion wrapper bypasses runtime proposal rules.' );
+	$check( ! isset( $listed['insert_content'] ), 'The legacy insertion tool must stay out of runtime mode.' );
 	$system_tools = ( new ToolPolicyResolver() )->resolve( array( 'mode' => 'system' ) );
 	$check( isset( $system_tools['insert_content'] ), 'System mode lost its existing insertion tool.' );
 	$check( true === $listed['get_post_blocks']['readonly'], 'Block reading must be read-only.' );
@@ -325,7 +327,7 @@ namespace {
 			$check( 'approval_required' === ( $result['result']['type'] ?? null ), "$name did not return a canonical approval: " . ( $result['error'] ?? 'unexpected result' ) );
 			$pending = $store->get( $result['result']['payload']['action_id'] );
 			$check( substr( $name, strlen( 'propose_' ) ) === $pending?->get_kind(), 'Expected an existing content approval kind.' );
-			$check( 'page-edit-session' === $pending->get_session_id() && 'user:9' === $pending->get_creator() && 'agent:12' === $pending->get_agent(), 'Approval lost the trusted conversation, requester or agent.' );
+			$check( 'page-edit-session' === $pending->get_session_id(), 'Approval lost the conversation.' );
 			$check( get_post( 42 )->post_content === $original, "$name wrote before approval." );
 		}
 	}
@@ -344,7 +346,7 @@ namespace {
 	$read = $run( 'get_post_blocks' );
 	$check( false === ( $read['success'] ?? null ) && str_contains( $read['error'], 'Permission' ), 'A read bypassed the owner permission check.' );
 	$check( count( $store->actions ) === $count && get_post( 42 )->post_content === $original, 'A denied proposal staged or wrote content.' );
-	$check( 9 === get_current_user_id(), 'The requester was not restored.' );
+	$check( 9 === get_current_user_id(), 'The runtime account was not restored.' );
 
 	$GLOBALS['page_edit_agent_config']['tool_policy'] = array(
 		'mode'  => 'deny',
