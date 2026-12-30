@@ -19,6 +19,7 @@ use AgentsAPI\AI\Abilities\WP_Agent_Ability_Dispatcher;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Store;
 use DataMachine\Core\Workspace\WordPressWorkspaceScope;
+use DataMachine\Engine\AI\Tools\ToolExecutor;
 
 use function AgentsAPI\AI\Approvals\agents_get_pending_action_store;
 
@@ -151,6 +152,12 @@ class PendingActionHelper {
 		}
 
 		$grants = array_values( array_filter( $grants, 'is_array' ) );
+
+		// The tool the agent called, whose approvals a person can set.
+		$tool = class_exists( ToolExecutor::class ) ? ToolExecutor::running_tool() : '';
+		if ( '' !== $tool ) {
+			$metadata['tool'] = $tool;
+		}
 
 		$context['wordpress']    = WordPressWorkspaceScope::metadata();
 		$metadata['datamachine'] = array_merge(

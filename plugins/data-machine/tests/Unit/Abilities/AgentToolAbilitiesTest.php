@@ -372,7 +372,7 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 		);
 		$store = $this->createMock( WP_Agent_Pending_Action_Store::class );
 		$store->expects( $this->once() )->method( 'store' )->with(
-			$this->callback( static fn( WP_Agent_Pending_Action $action ): bool => 'user:' . $editor === $action->get_creator() && $editor === get_current_user_id() )
+			$this->callback( static fn( WP_Agent_Pending_Action $action ): bool => 'user:' . $editor === $action->get_creator() && $editor === get_current_user_id() && 'site_change' === ( $action->get_metadata()['tool'] ?? null ) )
 		)->willReturn( true );
 		$this->with_preview(
 			$store,

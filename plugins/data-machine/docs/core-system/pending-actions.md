@@ -34,6 +34,8 @@ An action is stored on the site that stages it. Stage before switching to anothe
 
 A person can have an agent's actions approved instead of being asked, with `agents/set-approval-mode`. Pass the agent's slug, or no agent for all of them. An action the agent raises while answering that person is then stored, applied as them and recorded as automatic, and the agent gets the result. Actions raised by pipelines and background tasks still wait.
 
+While an agent's tool runs, `metadata['tool']` is set to its name, so a person can set approvals for that tool.
+
 Set `'metadata' => array( 'always_ask' => true )` for an action a person must see every time. Stripe payment links and Facebook ads do. See [Agents API](https://github.com/Automattic/agents-api/blob/main/docs/connectors-workflows-operations.md#built-in-approval-store) for the rest.
 
 ## Handlers

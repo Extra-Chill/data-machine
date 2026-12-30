@@ -81,6 +81,32 @@ class ToolExecutor {
 		int $agent_id = 0,
 		array $client_context = array()
 	): array {
+		$outer              = self::$running_tool;
+		self::$running_tool = $tool_name;
+		try {
+			return self::runTool( $tool_name, $tool_parameters, $available_tools, $payload, $mode, $agent_id, $client_context );
+		} finally {
+			self::$running_tool = $outer;
+		}
+	}
+
+	/** Name of the tool that is running, or ''. */
+	public static function running_tool(): string {
+		return self::$running_tool;
+	}
+
+	private static string $running_tool = '';
+
+	/** Run the tool named, for executeTool(). */
+	private static function runTool(
+		string $tool_name,
+		array $tool_parameters,
+		array $available_tools,
+		array $payload,
+		string $mode,
+		int $agent_id,
+		array $client_context
+	): array {
 		$disposition_claim = null;
 		$reservation_token = '';
 		$raw_tool_def      = is_array( $available_tools[ $tool_name ] ?? null ) ? $available_tools[ $tool_name ] : array();
