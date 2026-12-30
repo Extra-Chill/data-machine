@@ -210,6 +210,7 @@ namespace DataMachine\Tests\ToolExecutorAbilityNativeSmoke {
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/ToolSchemaNormalizer.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/Tools/AbilityToolAdapter.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/Tools/AutomationToolPolicy.php';
+	require_once dirname( __DIR__ ) . '/inc/Engine/AI/Tools/SiteAbilityToolPolicy.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/Tools/Execution/ToolExecutionCore.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/Tools/ToolExecutor.php';
 

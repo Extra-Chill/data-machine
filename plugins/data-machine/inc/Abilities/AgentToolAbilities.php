@@ -12,15 +12,20 @@
 
 namespace DataMachine\Abilities;
 
+use AgentsAPI\AI\Abilities\WP_Agent_Ability_Dispatcher;
 use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
+use AgentsAPI\AI\Tools\WP_Agent_Tool_Result;
 use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Core\Auth\UserSessionAgentContext;
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Engine\AI\Actions\ActionPolicyResolver;
 use DataMachine\Engine\AI\ToolSchemaNormalizer;
+use DataMachine\Engine\AI\Tools\SiteAbilityToolPolicy;
 use DataMachine\Engine\AI\Tools\AgentSkillTool;
 use DataMachine\Engine\AI\Tools\ToolExecutor;
 use DataMachine\Engine\AI\Tools\ToolPolicyResolver;
 
+use function AgentsAPI\AI\Approvals\agents_maybe_approve_result;
 use function AgentsAPI\AI\Connectors\agents_chat_permission;
 
 defined( 'ABSPATH' ) || exit;
@@ -90,6 +95,7 @@ class AgentToolAbilities {
 									'ability'     => array( 'type' => 'string' ),
 									'readonly'    => array( 'type' => 'boolean' ),
 									'deferred'    => array( 'type' => 'boolean' ),
+									'approval'    => array( 'type' => 'boolean' ),
 								),
 							),
 						),
@@ -180,9 +186,10 @@ class AgentToolAbilities {
 		}
 
 		// The resolver excludes abilities already represented in $own, including the skill reader.
-		$own   = self::toolsOf( $agent );
-		$more  = empty( $input['site_abilities'] ) ? array() : ( new ToolPolicyResolver() )->siteAbilities( (int) $agent['agent_id'], $own );
-		$tools = array();
+		$own    = self::toolsOf( $agent );
+		$more   = empty( $input['site_abilities'] ) ? array() : ( new ToolPolicyResolver() )->siteAbilities( (int) $agent['agent_id'], $own );
+		$tools  = array();
+		$policy = new ActionPolicyResolver();
 		foreach ( $own + $more as $name => $tool ) {
 			$ability     = wp_has_ability( (string) ( $tool['ability'] ?? '' ) ) ? wp_get_ability( $tool['ability'] ) : null;
 			$annotations = ( $tool['annotations'] ?? array() ) + (array) ( $ability?->get_meta()['annotations'] ?? array() );
@@ -194,6 +201,7 @@ class AgentToolAbilities {
 				'ability'     => (string) ( $tool['ability'] ?? '' ),
 				'readonly'    => true === ( $annotations['readonly'] ?? null ),
 				'deferred'    => isset( $more[ $name ] ),
+				'approval'    => $policy->mayStage( $name, $tool, $agent['agent_config'] ?? array() ),
 			);
 		}
 
@@ -231,6 +239,11 @@ class AgentToolAbilities {
 		$user_id       = (int) ( $input['person_id'] ?? $owner_id );
 		$person_id     = $user_id === $owner_id ? null : $user_id;
 		$previous_user = get_current_user_id();
+		// An operator running another person's agent is not that person. An explicit,
+		// authorized person_id identifies the person the local runtime is answering.
+		$approval_principal = $user_id === $previous_user || isset( $input['person_id'] )
+			? ( WP_Agent_Ability_Dispatcher::current_model_principal() ?? WP_Agent_Execution_Principal::user_session( $user_id, (string) $agent_id ) )
+			: null;
 
 		try {
 			if ( null === $person_id ) {
@@ -239,20 +252,33 @@ class AgentToolAbilities {
 			return PermissionHelper::run_as_agent_context(
 				$agent_id,
 				$owner_id,
-				static function () use ( $agent_id, $owner_id, $user_id, $person_id, $name, $input, $tools ): array {
+				static function () use ( $agent_id, $owner_id, $user_id, $person_id, $name, $input, $tools, $approval_principal ): array {
 					// A model chose this call, so it must not count as a decision by a human.
 					PermissionHelper::set_system_agent_context( $agent_id, $owner_id );
-					$execute = static fn(): array => ToolExecutor::executeTool(
-						$name,
-						(array) ( $input['parameters'] ?? array() ),
-						$tools,
-						array(
-							'agent_id' => $agent_id,
-							'user_id'  => $user_id,
-						),
-						ToolPolicyResolver::MODE_SYSTEM,
-						$agent_id
-					);
+					$execute = static function () use ( $name, $input, $tools, $agent_id, $user_id, $approval_principal ): array {
+						$result = ToolExecutor::executeTool(
+							$name,
+							(array) ( $input['parameters'] ?? array() ),
+							$tools,
+							array(
+								'agent_id' => $agent_id,
+								'user_id'  => $user_id,
+							),
+							ToolPolicyResolver::MODE_SYSTEM,
+							$agent_id
+						);
+						if ( null === $approval_principal || empty( $result['staged'] ) || SiteAbilityToolPolicy::KIND !== ( $tools[ $name ]['action_kind'] ?? null ) ) {
+							return $result;
+						}
+
+						$applied = agents_maybe_approve_result( $result, $approval_principal );
+						if ( $applied === $result ) {
+							return $result;
+						}
+						return is_wp_error( $applied )
+							? WP_Agent_Tool_Result::error( $name, $applied->get_error_message(), array( 'wp_error_code' => $applied->get_error_code() ) )
+							: WP_Agent_Tool_Result::success( $name, $applied, array( 'ability' => $tools[ $name ]['ability'] ) );
+					};
 					return null === $person_id ? $execute() : UserSessionAgentContext::with_principal( PermissionHelper::get_execution_principal(), $execute );
 				},
 				person_id: $person_id

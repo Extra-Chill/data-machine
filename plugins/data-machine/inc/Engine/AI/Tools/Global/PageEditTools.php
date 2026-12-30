@@ -59,6 +59,7 @@ final class PageEditTools extends BaseTool {
 				: $ability->get_description() . ' This only proposes a change. A person in the conversation confirms it unless the conversation host applies automatic approval. The tool cannot bypass approval. Use get_post_blocks to inspect the content first.',
 			'parameters'  => $parameters,
 			'annotations' => array( 'readonly' => $readonly ),
+			'stages_approval' => ! $readonly,
 		);
 	}
 

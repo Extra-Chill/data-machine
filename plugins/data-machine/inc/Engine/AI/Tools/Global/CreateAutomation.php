@@ -71,6 +71,7 @@ class CreateAutomation extends BaseTool {
 			'class'       => self::class,
 			'method'      => 'handle_tool_call',
 			'label'       => 'Create an Automation',
+			'stages_approval' => true,
 			'description' => 'Propose an automation: something done again and again on a schedule. Without a destination, each run asks you the instruction in this conversation, where you answer. With one, AI follows the instruction and the result goes to the destination, such as a new post, with no message here. With a source, a run starts with what is new there, and does nothing when nothing is. Nothing is added until a person approves it.',
 			'parameters'  => array(
 				'type'       => 'object',
