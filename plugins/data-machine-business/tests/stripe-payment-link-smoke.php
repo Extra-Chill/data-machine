@@ -158,6 +158,7 @@ namespace {
 	$assert( 5000 === $args['apply_input']['unit_amount'] && 'usd' === $args['apply_input']['currency'] && 'month' === $args['apply_input']['interval'] && 1 === $args['apply_input']['interval_count'], 'apply_input normalized to minor units' );
 	$assert( '11111111-2222-4333-8444-555555555555' === $args['apply_input']['request_id'], 'request_id staged for idempotency' );
 	$assert( 'Create a Stripe Payment Link "Hosting + support": 50.00 USD, every month' === $args['summary'], 'human summary' );
+	$assert( true === $args['metadata']['always_ask'], 'a person sees every payment link' );
 	$assert( array( 'operator' ) === array_column( $args['resolver_grants'], 'type' ), 'only an operator grant is staged' );
 	$assert( str_contains( $staged['links']['approve_url'], 'act_' ) && isset( $staged['links']['reject_url'] ), 'signed approve and reject links' );
 

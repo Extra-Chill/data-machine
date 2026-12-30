@@ -30,6 +30,12 @@ The result is the Agents API `approval_required` envelope with top-level `staged
 
 An action is stored on the site that stages it. Stage before switching to another blog, and carry the target `blog_id` in `apply_input`.
 
+## Approving without asking
+
+A person can have an agent's actions approved instead of being asked, with `agents/set-approval-mode`. Pass the agent's slug, or no agent for all of them. An action the agent raises while answering that person is then stored, applied as them and recorded as automatic, and the agent gets the result. Actions raised by pipelines and background tasks still wait.
+
+Set `'metadata' => array( 'always_ask' => true )` for an action a person must see every time. Stripe payment links and Facebook ads do. See [Agents API](https://github.com/Automattic/agents-api/blob/main/docs/connectors-workflows-operations.md#built-in-approval-store) for the rest.
+
 ## Handlers
 
 Each kind needs a `WP_Agent_Pending_Action_Handler` on the `wp_agent_pending_action_handlers` filter. `PendingActionHandler` builds one from callbacks. It uses the approval's receipt before calling the apply callback, so the callback only runs for the approved input, once.
@@ -66,7 +72,7 @@ The built-in rule lets the person who staged an action, and administrators, deci
 
 - A signed link decides exactly the action and decision it was signed for.
 - An agent or system task needs a matching resolver grant, even when it runs for someone who may decide.
-- An agent never decides what it staged, whether it is named by ID or by slug.
+- An agent never decides what it staged, whether it is named by ID or by slug. A person's saved choice to approve its actions is their decision, not the agent's.
 
 Identity comes from the authenticated actor. `payload` and `context` come from the caller and never establish it.
 
