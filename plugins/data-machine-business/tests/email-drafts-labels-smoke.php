@@ -13,7 +13,7 @@ define( 'ABSPATH', __DIR__ . '/' );
 define( 'WPINC', 'wp-includes' );
 define( 'MINUTE_IN_SECONDS', 60 );
 define( 'ARRAY_A', 'ARRAY_A' );
-require __DIR__ . '/smoke-bootstrap.php';
+require dirname( __DIR__, 2 ) . '/data-machine/tests/smoke-bootstrap.php';
 
 // Standalone WordPress host shims. Do not replace Data Machine classes.
 class WP_Error {
@@ -118,7 +118,7 @@ function run_ability( string $slug, array $input ): array|WP_Error {
 	return true === $ability['permission_callback']( $input ) ? $ability['execute_callback']( $input ) : new WP_Error( 'forbidden' );
 }
 
-require dirname( __DIR__, 2 ) . '/data-machine-business/tests/fixtures/mailbox-draft-network.php';
+require __DIR__ . '/fixtures/mailbox-draft-network.php';
 add_filter( 'datamachine_auth_providers', static fn( array $providers ) => $providers + array( 'email_imap' => new EmailAuth() ) );
 new EmailAbilities();
 new MailboxAbilities();

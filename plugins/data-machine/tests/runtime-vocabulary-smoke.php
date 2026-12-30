@@ -81,7 +81,6 @@ function datamachine_runtime_vocab_is_allowed_file( string $relative_path ): boo
 		'tests/eslint-source-inventory-smoke.sh',
 		'tests/ci-workflow-policy-smoke.php',
 		'tests/cli-global-options-smoke.php',
-		'tests/email-drafts-labels-smoke.php', // Runner-provided WordPress core for real MIME serialization.
 		'tests/email-multi-inbox-forward-smoke.php',
 		'tests/phpunit-file-isolation-smoke.php',
 		'tests/typed-artifact-handler-smoke.php',

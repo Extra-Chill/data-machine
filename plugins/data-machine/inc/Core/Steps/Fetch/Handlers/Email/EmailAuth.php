@@ -390,7 +390,7 @@ class EmailAuth extends BaseAuthProvider {
 	public static function mailbox_provider( array $mailbox ): MailboxProvider|\WP_Error {
 		$account = $mailbox['credentials'];
 		if ( ! isset( $account['mailbox_provider'] ) ) {
-			return new ImapMailboxProvider( $account, $mailbox['ref'] ?? '', $mailbox['owner'] ?? array() );
+			return new ImapMailboxProvider( $account );
 		}
 
 		/**

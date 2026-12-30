@@ -12,7 +12,7 @@ final class ImapMailboxProvider implements MailboxProvider {
 	use ImapMailboxDrafts;
 	use ImapMailboxLabels;
 
-	public function __construct( private array $credentials, private string $ref, private array $owner ) {}
+	public function __construct( private array $credentials ) {}
 
 	private static function numericUid( int|string $uid ): int {
 		return is_int( $uid ) || ctype_digit( $uid ) ? (int) $uid : 0;
