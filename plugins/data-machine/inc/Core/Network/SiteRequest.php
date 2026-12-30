@@ -5,8 +5,7 @@
  * switch_to_blog() only changes which tables WordPress reads. It doesn't load what the other site
  * has active, such as a plugin's handlers and post types. This starts a request there instead.
  *
- * The sites of a network can belong to different people, so this is off until a network
- * administrator turns it on. Even then, whoever asks has to be able to manage automations on the
+ * This works only between sites that belong together (see Network). Even then, whoever asks has to be able to manage automations on the
  * other site, and so does the owner of an agent that asks for them.
  *
  * The request carries only a random, single-use token. What to do, and as whom, waits in a site
@@ -24,9 +23,6 @@ defined( 'ABSPATH' ) || exit;
 
 final class SiteRequest {
 
-	/** Network option a network administrator sets. */
-	private const OPTION = 'datamachine_sites_work_together';
-
 	private const ROUTE   = 'site-request';
 	private const KEY     = 'datamachine_site_request_';
 	private const EXPIRES = 60;
@@ -37,13 +33,7 @@ final class SiteRequest {
 
 	/** Whether the sites of this network may work on each other. */
 	public static function enabled(): bool {
-		/**
-		 * Filters whether the sites of this network work together: whether someone who manages
-		 * several of them can see and change the automations of each from any of them.
-		 *
-		 * @param bool $enabled What the network administrator set. Off by default.
-		 */
-		return is_multisite() && true === apply_filters( 'datamachine_sites_work_together', (bool) get_site_option( self::OPTION, false ) );
+		return Network::sites_work_together();
 	}
 
 	public static function register(): void {

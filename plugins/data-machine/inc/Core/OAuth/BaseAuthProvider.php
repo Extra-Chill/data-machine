@@ -5,7 +5,7 @@
  * Abstract base class for all authentication providers.
  * Centralizes option storage, retrieval, and common configuration logic.
  *
- * Auth data is stored via get_site_option()/update_site_option() so credentials
+ * Auth data is stored through AuthStorage so credentials
  * are shared across all subsites on a multisite network. On single-site installs,
  * these behave identically to get_option()/update_option().
  *
@@ -245,7 +245,7 @@ abstract class BaseAuthProvider {
 	 * @return array|null Decrypted site-wide account data, or null if no account exists.
 	 */
 	public function get_site_account(): ?array {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
 		$account       = $provider_data['account'] ?? null;
 
@@ -269,14 +269,14 @@ abstract class BaseAuthProvider {
 	 * @return bool True on successful write, false on storage failure.
 	 */
 	public function save_site_account( array $account ): bool {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		if ( ! isset( $all_auth_data[ $this->provider_slug ] ) || ! is_array( $all_auth_data[ $this->provider_slug ] ) ) {
 			$all_auth_data[ $this->provider_slug ] = array();
 		}
 
 		$all_auth_data[ $this->provider_slug ]['account'] = $this->encrypt_fields( $account );
 
-		return update_site_option( 'datamachine_auth_data', $all_auth_data );
+		return AuthStorage::write( $all_auth_data );
 	}
 
 	/**
@@ -307,11 +307,11 @@ abstract class BaseAuthProvider {
 	 * @return bool True on success, false on storage failure.
 	 */
 	public function delete_site_account(): bool {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 
 		if ( isset( $all_auth_data[ $this->provider_slug ]['account'] ) ) {
 			unset( $all_auth_data[ $this->provider_slug ]['account'] );
-			return update_site_option( 'datamachine_auth_data', $all_auth_data );
+			return AuthStorage::write( $all_auth_data );
 		}
 
 		return true;
@@ -334,7 +334,7 @@ abstract class BaseAuthProvider {
 			return null;
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
 		$account       = null === $scope
 			? ( $provider_data['accounts'][ $account_name ] ?? null )
@@ -358,7 +358,7 @@ abstract class BaseAuthProvider {
 			}
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		if ( ! isset( $all_auth_data[ $this->provider_slug ] ) || ! is_array( $all_auth_data[ $this->provider_slug ] ) ) {
 			$all_auth_data[ $this->provider_slug ] = array();
 		}
@@ -369,7 +369,7 @@ abstract class BaseAuthProvider {
 			$all_auth_data[ $this->provider_slug ]['principals'][ $scope ]['accounts'][ $account_name ] = $this->encrypt_fields( $account );
 		}
 
-		return update_site_option( 'datamachine_auth_data', $all_auth_data );
+		return AuthStorage::write( $all_auth_data );
 	}
 
 	/**
@@ -382,7 +382,7 @@ abstract class BaseAuthProvider {
 			return false;
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		if ( null === $scope ) {
 			if ( ! isset( $all_auth_data[ $this->provider_slug ]['accounts'][ $account_name ] ) ) {
 				return true;
@@ -395,7 +395,7 @@ abstract class BaseAuthProvider {
 			unset( $all_auth_data[ $this->provider_slug ]['principals'][ $scope ]['accounts'][ $account_name ] );
 		}
 
-		return update_site_option( 'datamachine_auth_data', $all_auth_data );
+		return AuthStorage::write( $all_auth_data );
 	}
 
 	/**
@@ -431,15 +431,7 @@ abstract class BaseAuthProvider {
 
 		try {
 			// Discard values this process may have cached before acquiring the lease.
-			if ( is_multisite() ) {
-				$network_id = get_current_network_id();
-				wp_cache_delete( "$network_id:datamachine_auth_data", 'site-options' );
-				wp_cache_delete( "$network_id:notoptions", 'site-options' );
-			} else {
-				wp_cache_delete( 'datamachine_auth_data', 'options' );
-				wp_cache_delete( 'alloptions', 'options' );
-				wp_cache_delete( 'notoptions', 'options' );
-			}
+			AuthStorage::forget_cached();
 			return $callback();
 		} finally {
 			if ( $switched ) {
@@ -484,7 +476,7 @@ abstract class BaseAuthProvider {
 			return array();
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
 		$matches       = array();
 
@@ -541,7 +533,7 @@ abstract class BaseAuthProvider {
 	 * @return array Account data or empty array
 	 */
 	public function get_account(): array {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
 
 		$account = $provider_data['account'] ?? array();
@@ -561,7 +553,7 @@ abstract class BaseAuthProvider {
 	 * @return array|null Decrypted account data, or null if no account resolves.
 	 */
 	public function get_account_for_policy_context( array $context = array() ): ?array {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
 		$scope         = $this->get_principal_scope( $context, 'account' );
 
@@ -589,7 +581,7 @@ abstract class BaseAuthProvider {
 	 * @return array Configuration data or empty array
 	 */
 	public function get_config( array $context = array() ): array {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
 		$scope         = $this->get_principal_scope( $context, 'config' );
 
@@ -651,7 +643,7 @@ abstract class BaseAuthProvider {
 	 * @return bool True on success
 	 */
 	public function save_config( array $data, array $context = array() ): bool {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		if ( ! isset( $all_auth_data[ $this->provider_slug ] ) ) {
 			$all_auth_data[ $this->provider_slug ] = array();
 		}
@@ -666,7 +658,7 @@ abstract class BaseAuthProvider {
 			$all_auth_data[ $this->provider_slug ]['config'] = $this->encrypt_fields( $data );
 		}
 
-		return update_site_option( 'datamachine_auth_data', $all_auth_data );
+		return AuthStorage::write( $all_auth_data );
 	}
 
 	/**
@@ -675,11 +667,11 @@ abstract class BaseAuthProvider {
 	 * @return bool True on success
 	 */
 	public function clear_account(): bool {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 
 		if ( isset( $all_auth_data[ $this->provider_slug ]['account'] ) ) {
 			unset( $all_auth_data[ $this->provider_slug ]['account'] );
-			return update_site_option( 'datamachine_auth_data', $all_auth_data );
+			return AuthStorage::write( $all_auth_data );
 		}
 		return true;
 	}
@@ -697,7 +689,7 @@ abstract class BaseAuthProvider {
 	 * @return array<string,mixed> Decrypted account data, or an empty array when none exists.
 	 */
 	private function get_stored_account_for_scope( ?string $scope ): array {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
 		$account       = null === $scope
 			? ( $provider_data['account'] ?? array() )
@@ -729,7 +721,7 @@ abstract class BaseAuthProvider {
 	 * @return bool True on successful write, false on storage failure.
 	 */
 	private function store_account_for_scope( array $account, ?string $scope ): bool {
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		if ( ! isset( $all_auth_data[ $this->provider_slug ] ) || ! is_array( $all_auth_data[ $this->provider_slug ] ) ) {
 			$all_auth_data[ $this->provider_slug ] = array();
 		}
@@ -743,7 +735,7 @@ abstract class BaseAuthProvider {
 			$all_auth_data[ $this->provider_slug ]['account'] = $this->encrypt_fields( $account );
 		}
 
-		return update_site_option( 'datamachine_auth_data', $all_auth_data );
+		return AuthStorage::write( $all_auth_data );
 	}
 
 	// -------------------------------------------------------------------------
@@ -820,7 +812,7 @@ abstract class BaseAuthProvider {
 			return $resolved;
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
 		$scope_key     = 'user:' . $user_id;
 		$account       = $provider_data['principals'][ $scope_key ]['account'] ?? null;
@@ -882,7 +874,7 @@ abstract class BaseAuthProvider {
 			return false;
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		if ( ! isset( $all_auth_data[ $this->provider_slug ] ) || ! is_array( $all_auth_data[ $this->provider_slug ] ) ) {
 			$all_auth_data[ $this->provider_slug ] = array();
 		}
@@ -893,7 +885,7 @@ abstract class BaseAuthProvider {
 		$scope_key = 'user:' . $user_id;
 		$all_auth_data[ $this->provider_slug ]['principals'][ $scope_key ]['account'] = $this->encrypt_fields( $account );
 
-		return update_site_option( 'datamachine_auth_data', $all_auth_data );
+		return AuthStorage::write( $all_auth_data );
 	}
 
 	/**
@@ -934,7 +926,7 @@ abstract class BaseAuthProvider {
 			return false;
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$scope_key     = 'user:' . $user_id;
 
 		if ( ! isset( $all_auth_data[ $this->provider_slug ]['principals'][ $scope_key ] ) ) {
@@ -943,7 +935,7 @@ abstract class BaseAuthProvider {
 
 		unset( $all_auth_data[ $this->provider_slug ]['principals'][ $scope_key ] );
 
-		return update_site_option( 'datamachine_auth_data', $all_auth_data );
+		return AuthStorage::write( $all_auth_data );
 	}
 
 	// -------------------------------------------------------------------------
@@ -974,7 +966,7 @@ abstract class BaseAuthProvider {
 			return null;
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$provider_data = $all_auth_data[ $this->provider_slug ] ?? array();
 		$scope_key     = 'agent:' . $agent_id;
 		$account       = $provider_data['principals'][ $scope_key ]['account'] ?? null;
@@ -1005,7 +997,7 @@ abstract class BaseAuthProvider {
 			return false;
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		if ( ! isset( $all_auth_data[ $this->provider_slug ] ) || ! is_array( $all_auth_data[ $this->provider_slug ] ) ) {
 			$all_auth_data[ $this->provider_slug ] = array();
 		}
@@ -1016,7 +1008,7 @@ abstract class BaseAuthProvider {
 		$scope_key = 'agent:' . $agent_id;
 		$all_auth_data[ $this->provider_slug ]['principals'][ $scope_key ]['account'] = $this->encrypt_fields( $account );
 
-		return update_site_option( 'datamachine_auth_data', $all_auth_data );
+		return AuthStorage::write( $all_auth_data );
 	}
 
 	/**
@@ -1057,7 +1049,7 @@ abstract class BaseAuthProvider {
 			return false;
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		$scope_key     = 'agent:' . $agent_id;
 
 		if ( ! isset( $all_auth_data[ $this->provider_slug ]['principals'][ $scope_key ] ) ) {
@@ -1066,7 +1058,7 @@ abstract class BaseAuthProvider {
 
 		unset( $all_auth_data[ $this->provider_slug ]['principals'][ $scope_key ] );
 
-		return update_site_option( 'datamachine_auth_data', $all_auth_data );
+		return AuthStorage::write( $all_auth_data );
 	}
 
 	/**
@@ -1254,7 +1246,7 @@ abstract class BaseAuthProvider {
 			return $result;
 		}
 
-		$all_auth_data = get_site_option( 'datamachine_auth_data', array() );
+		$all_auth_data = AuthStorage::read();
 		if ( ! is_array( $all_auth_data ) ) {
 			return $result;
 		}

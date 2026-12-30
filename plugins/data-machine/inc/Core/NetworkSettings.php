@@ -83,7 +83,8 @@ class NetworkSettings {
 			}
 		}
 
-		if ( empty( $filtered ) ) {
+		// They hold for every site, also those of others.
+		if ( empty( $filtered ) || \DataMachine\Abilities\PermissionHelper::is_limited_to_site() ) {
 			return false;
 		}
 

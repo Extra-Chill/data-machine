@@ -64,6 +64,10 @@ class WebSearchConfig {
 			return true;
 		}
 
+		if ( \DataMachine\Abilities\PermissionHelper::is_limited_to_site() ) {
+			return false;
+		}
+
 		$stored[ self::KEY ] = $config;
 		return (bool) update_site_option( self::OPTION, $stored );
 	}

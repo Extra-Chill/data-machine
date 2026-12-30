@@ -108,7 +108,7 @@ final class MailboxAbilities {
 		if ( is_wp_error( $owner ) ) {
 			return $owner;
 		}
-		$data  = get_site_option( 'datamachine_auth_data', array() );
+		$data  = \DataMachine\Core\OAuth\AuthStorage::read();
 		$names = array_keys( $data['email_imap']['principals'][ $owner[0] . ':' . $owner[1] ]['accounts'] ?? array() );
 		if ( 'agent' === $owner[0] ) {
 			foreach ( $data['email_imap']['delegations'] ?? array() as $accounts ) {
