@@ -106,7 +106,7 @@ class CreateAutomation extends BaseTool {
 
 	/** On a network, the site to work on. */
 	private static function siteParameter( string $note ): array {
-		return is_multisite()
+		return SiteRequest::enabled()
 			? array( 'site' => self::text( 'Another site of this network, by its address, such as "news.example.com". Leave out for this one. ' . $note ) )
 			: array();
 	}
@@ -127,6 +127,10 @@ class CreateAutomation extends BaseTool {
 	 */
 	public function handle_tool_call( array $parameters, array $tool_def = array() ): array {
 		unset( $tool_def );
+		// It asks for the approval of the person it answers, who has to be able to give it.
+		if ( PermissionHelper::in_agent_person_context() && ! PermissionHelper::can( 'manage_flows' ) ) {
+			return $this->buildErrorResponse( __( "You don't have permission to do this on the site.", 'data-machine' ), self::TOOL );
+		}
 		if ( '' === WP_Agent_Ability_Dispatcher::current_session_id() ) {
 			return $this->buildErrorResponse( 'This works only while you answer a message in one of this site\'s conversations. Nothing was added.', self::TOOL );
 		}
@@ -188,9 +192,6 @@ class CreateAutomation extends BaseTool {
 			}
 		}
 		if ( isset( $parameters['site'] ) ) {
-			if ( ! PermissionHelper::can_manage() ) {
-				return $error( 'Your owner may not manage automations on that site.' );
-			}
 			if ( empty( $parameters['destination'] ) ) {
 				return $error( 'An automation on another site needs a destination there, because you answer only in this conversation.' );
 			}
@@ -255,9 +256,6 @@ class CreateAutomation extends BaseTool {
 	 * @param array $parameters Tool parameters. A `site` means it was asked from another one.
 	 */
 	public static function options( array $parameters ): array|\WP_Error {
-		if ( isset( $parameters['site'] ) && ! PermissionHelper::can_manage() ) {
-			return new \WP_Error( 'forbidden', 'Your owner may not manage automations on that site.' );
-		}
 		$type = is_string( $parameters['type'] ?? null ) ? trim( $parameters['type'] ) : '';
 		if ( '' === $type ) {
 			$listed = array();
@@ -272,7 +270,7 @@ class CreateAutomation extends BaseTool {
 				}
 			}
 			// What other sites offer differs, so they're only named.
-			$others = isset( $parameters['site'] ) ? array() : array_diff_key( SiteRequest::sites(), array( get_current_blog_id() => 1 ) );
+			$others = isset( $parameters['site'] ) ? array() : SiteRequest::sites();
 			return $listed + ( $others ? array( 'other_sites' => array_values( $others ) ) : array() );
 		}
 

@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.314.0] - 2026-12-30
+
+### Added
+- let agents on outside runtimes propose page edits
+- scope agent tool runs to a person in WP-CLI
+
 ## [0.313.0] - 2026-12-30
 
 ### Added
