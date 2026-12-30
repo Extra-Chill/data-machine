@@ -59,6 +59,26 @@ final class ProviderModules {
 				static fn() => \DataMachineBusiness\Engine\AI\System\Tasks\MediavineRevenueRefreshTask::register()
 			),
 			new ProviderModule(
+				'quickbooks',
+				array_merge( $abilities, array(
+					// Older core releases may have the provider class without named-account refresh support.
+					'DataMachine\\Core\\OAuth\\BaseOAuth2Provider' => static fn(): bool => class_exists( \DataMachine\Core\OAuth\BaseOAuth2Provider::class )
+						&& ( new \ReflectionClass( \DataMachine\Core\OAuth\BaseOAuth2Provider::class ) )->hasMethod( 'get_valid_named_access_token' ),
+				) ),
+				array( 'auth:quickbooks', 'datamachine/quickbooks-read', 'datamachine/quickbooks-grant' ),
+				static function (): void {
+					$auth = new \DataMachineBusiness\OAuth\Providers\QuickBooksAuth();
+					add_filter( 'datamachine_auth_providers', static function ( array $providers ) use ( $auth ): array {
+						$providers[ $auth::SLUG ] = $auth;
+						return $providers;
+					} );
+					if ( class_exists( \DataMachine\Abilities\AuthAbilities::class ) ) {
+						\DataMachine\Abilities\AuthAbilities::clearCache();
+					}
+					new \DataMachineBusiness\Abilities\QuickBooks\QuickBooksAbilities( $auth );
+				}
+			),
+			new ProviderModule(
 				'stripe',
 				$abilities,
 				array( 'datamachine/stripe-reports' ),

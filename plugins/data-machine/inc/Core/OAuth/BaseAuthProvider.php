@@ -399,6 +399,81 @@ abstract class BaseAuthProvider {
 	}
 
 	/**
+	 * Serialize named account read-modify-write operations against the shared
+	 * auth option, including operations on different accounts. Keep remote
+	 * requests inside the callback bounded well below the lease lifetime.
+	 *
+	 * @return mixed Callback result or a WP_Error on contention.
+	 */
+	protected function with_named_account_lock( callable $callback ): mixed {
+		$key     = 'datamachine_named_auth_lock';
+		$ttl     = 120;
+		$payload = array(
+			'token'      => bin2hex( random_bytes( 16 ) ),
+			'expires_at' => time() + $ttl,
+		);
+		// Auth storage is network-wide, so every site must use the same lease row.
+		$main_id  = is_multisite() ? get_main_site_id() : get_current_blog_id();
+		$switched = get_current_blog_id() !== $main_id;
+		if ( $switched ) {
+			switch_to_blog( $main_id );
+		}
+		try {
+			$lease = \DataMachine\Core\OptionLeaseStore::acquire( $key, $payload, $ttl );
+		} finally {
+			if ( $switched ) {
+				restore_current_blog();
+			}
+		}
+		if ( ! $lease['acquired'] ) {
+			return new \WP_Error( 'named_auth_busy', __( 'Account storage is busy. Retry shortly.', 'data-machine' ), array( 'status' => 503 ) );
+		}
+
+		try {
+			// Discard values this process may have cached before acquiring the lease.
+			if ( is_multisite() ) {
+				$network_id = get_current_network_id();
+				wp_cache_delete( "$network_id:datamachine_auth_data", 'site-options' );
+				wp_cache_delete( "$network_id:notoptions", 'site-options' );
+			} else {
+				wp_cache_delete( 'datamachine_auth_data', 'options' );
+				wp_cache_delete( 'alloptions', 'options' );
+				wp_cache_delete( 'notoptions', 'options' );
+			}
+			return $callback();
+		} finally {
+			if ( $switched ) {
+				switch_to_blog( $main_id );
+			}
+			try {
+				\DataMachine\Core\OptionLeaseStore::releaseOwned( $key, $payload );
+			} finally {
+				if ( $switched ) {
+					restore_current_blog();
+				}
+			}
+		}
+	}
+
+	/** Check an explicit operation grant stored with an exact named account. */
+	protected function has_named_account_agent_grant( array $account, int $agent_id, string $operation ): bool {
+		return true === ( $account['agent_grants'][ $agent_id ][ $operation ] ?? false );
+	}
+
+	/** Return the account with a grant added or removed, without changing credentials. */
+	protected function with_named_account_agent_grant( array $account, int $agent_id, string $operation, bool $grant ): array {
+		if ( $grant ) {
+			$account['agent_grants'][ $agent_id ][ $operation ] = true;
+		} else {
+			unset( $account['agent_grants'][ $agent_id ][ $operation ] );
+			if ( empty( $account['agent_grants'][ $agent_id ] ) ) {
+				unset( $account['agent_grants'][ $agent_id ] );
+			}
+		}
+		return $account;
+	}
+
+	/**
 	 * Find every exact owner of a named account. Ambiguity is left to callers.
 	 *
 	 * @return array<int,array{owner_type:string,owner_id:int,account:array}>

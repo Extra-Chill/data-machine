@@ -46,6 +46,7 @@ class HttpClient {
 	 *                        - auth_ref: string - Optional provider:account credential reference resolved through registered auth providers
 	 *                        - browser_mode: bool - Use browser-like headers (default false)
 	 *                        - context: string - Context for logging (default 'HTTP Request')
+	 *                        - redirection: int - Maximum redirects to follow (0 disables redirects)
 	 *                        - log_response_body_preview: bool - Include up to 200 response-body bytes in non-2xx log context (default true; other types are rejected)
 	 * @return array{success: true, data: string, status_code: int, headers: mixed, response: array}|array{success: false, error: string, data?: string, status_code?: int, headers?: mixed, response?: array} Response array. Received non-2xx responses include HTTP metadata; transport failures and local refusals do not.
 	 */
@@ -220,6 +221,10 @@ class HttpClient {
 		$limit_response_size = max( 0, (int) ( $options['limit_response_size'] ?? 0 ) );
 		if ( $limit_response_size > 0 ) {
 			$args['limit_response_size'] = $limit_response_size;
+		}
+
+		if ( isset( $options['redirection'] ) ) {
+			$args['redirection'] = max( 0, (int) $options['redirection'] );
 		}
 
 		if ( 'GET' !== $method ) {
