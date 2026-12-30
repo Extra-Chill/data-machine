@@ -79,6 +79,28 @@ final class ProviderModules {
 				}
 			),
 			new ProviderModule(
+				'microsoft',
+				array_merge( $abilities, array(
+					'DataMachine\\Core\\Email\\MailboxProvider' => static fn(): bool => interface_exists( \DataMachine\Core\Email\MailboxProvider::class ),
+					'DataMachine\\Core\\OAuth\\BaseOAuth2Provider' => static fn(): bool => class_exists( \DataMachine\Core\OAuth\BaseOAuth2Provider::class )
+						&& ( new \ReflectionClass( \DataMachine\Core\OAuth\BaseOAuth2Provider::class ) )->hasMethod( 'supports_user_scoped_oauth_callback' ),
+				) ),
+				array( 'auth:microsoft', 'mailbox:microsoft', 'datamachine/microsoft-connect', 'datamachine/microsoft-calendar-events', 'datamachine/microsoft-calendar-availability', 'datamachine/microsoft-calendar-grant' ),
+				static function (): void {
+					$auth = new \DataMachineBusiness\OAuth\Providers\MicrosoftAuth();
+					add_filter( 'datamachine_auth_providers', static function ( array $providers ) use ( $auth ): array {
+						$providers[ $auth::SLUG ] = $auth;
+						return $providers;
+					} );
+					add_filter( 'datamachine_email_mailbox_providers', static function ( array $factories ) use ( $auth ): array {
+						$factories[ $auth::SLUG ] = static fn( array $mailbox ) => new \DataMachineBusiness\Microsoft\OutlookMailbox( $auth->mailbox_client( $mailbox ), $mailbox );
+						return $factories;
+					} );
+					\DataMachine\Abilities\AuthAbilities::clearCache();
+					new \DataMachineBusiness\Abilities\Microsoft\MicrosoftAbilities( $auth );
+				}
+			),
+			new ProviderModule(
 				'stripe',
 				$abilities,
 				array( 'datamachine/stripe-reports' ),

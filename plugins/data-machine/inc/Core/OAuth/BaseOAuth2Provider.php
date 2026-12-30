@@ -630,6 +630,11 @@ abstract class BaseOAuth2Provider extends BaseAuthProvider {
 	 */
 	abstract public function handle_oauth_callback();
 
+	/** Whether this provider can complete callbacks for the signed-in user, not just administrators. */
+	public function supports_user_scoped_oauth_callback(): bool {
+		return false;
+	}
+
 	// -------------------------------------------------------------------------
 	// Flow Helpers
 	// -------------------------------------------------------------------------
