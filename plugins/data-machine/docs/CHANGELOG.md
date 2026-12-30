@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.302.0] - 2026-12-30
+
+### Added
+- wake a waiting bot when its question is answered
+
 ## [0.301.0] - 2026-12-30
 
 ### Added
