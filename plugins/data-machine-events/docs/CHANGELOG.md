@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.121.0] - 2026-12-30
+
+### Added
+- maintain performer terms in the daily lineup check
+
+### Fixed
+- split semicolon-separated performer bills
+
 ## [0.120.3] - 2026-12-29
 
 ### Fixed
