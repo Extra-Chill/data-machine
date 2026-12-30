@@ -99,6 +99,10 @@ final class MicrosoftAuth extends BaseOAuth2Provider {
 		$scopes = array( 'offline_access' );
 		foreach ( array_unique( $features ) as $feature ) {
 			$scopes = array_merge( $scopes, self::SCOPES[ $feature ] );
+			if ( 'mail' === $feature ) {
+				// Existing mail connections still work; category management needs fresh consent.
+				$scopes[] = 'MailboxSettings.ReadWrite';
+			}
 		}
 		$params = $this->build_auth_url_params( array(
 			'user_id' => get_current_user_id(),

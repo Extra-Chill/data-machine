@@ -125,7 +125,7 @@ function wp_remote_request( $url, $args ): array {
 		check( 'POST' === $args['method'] && 'client' === $form['client_id'] && 'secret' === $form['client_secret'], 'Confidential client POST' );
 		if ( 'authorization_code' === $form['grant_type'] ) {
 			check( ! empty( $form['code_verifier'] ) && 'https://example.test/datamachine-auth/microsoft/' === $form['redirect_uri'], 'Exchange with PKCE and callback URI' );
-			check( 'offline_access Mail.ReadWrite Mail.Send' . ( 'first' === $form['code'] ? ' Calendars.ReadBasic' : '' ) === $form['scope'], 'Redeem only the originally requested scopes' );
+			check( 'offline_access Mail.ReadWrite Mail.Send MailboxSettings.ReadWrite' . ( 'first' === $form['code'] ? ' Calendars.ReadBasic' : '' ) === $form['scope'], 'Redeem only the originally requested scopes' );
 			$first = 'first' === $form['code'];
 			return response( 200, array( 'access_token' => $first ? 'expired-first' : 'access-second', 'refresh_token' => $first ? 'refresh-first' : 'refresh-second', 'expires_in' => $first ? 1 : 3600, 'scope' => $first ? 'Mail.ReadWrite Mail.Send Calendars.ReadBasic' : 'Mail.ReadWrite Mail.Send' ) );
 		}
@@ -200,7 +200,7 @@ foreach ( array( 1 => 'first', 2 => 'second' ) as $id => $name ) {
 	$start = run_ability( 'microsoft-connect', array( 'connection' => $name, 'features' => $features, 'email' => $name . '@example.test' ) );
 	check( ! is_wp_error( $start ) && str_starts_with( $start['oauth_url'], 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?' ), 'Microsoft v2 sign-in URL' );
 	parse_str( parse_url( $start['oauth_url'], PHP_URL_QUERY ), $params );
-	check( 'offline_access Mail.ReadWrite Mail.Send' . ( 1 === $id ? ' Calendars.ReadBasic' : '' ) === $params['scope'], 'Only selected scopes requested' );
+	check( 'offline_access Mail.ReadWrite Mail.Send MailboxSettings.ReadWrite' . ( 1 === $id ? ' Calendars.ReadBasic' : '' ) === $params['scope'], 'Only selected scopes requested' );
 	$_GET = array( 'code' => $name, 'state' => $params['state'] );
 	$GLOBALS['user_id'] = 3 - $id;
 	check( is_wp_error( $auth->handle_oauth_callback( false ) ), 'A different WordPress user cannot finish the sign-in' );

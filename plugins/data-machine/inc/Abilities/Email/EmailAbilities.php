@@ -22,6 +22,7 @@ defined( 'ABSPATH' ) || exit;
 class EmailAbilities {
 
 	use EmailAbilitiesPermissions;
+	use EmailDraftsAndLabels;
 
 	private static bool $registered = false;
 
@@ -36,6 +37,8 @@ class EmailAbilities {
 
 	private function registerAbilities(): void {
 		$register_callback = function () {
+			$this->registerDraftAndLabelAbilities();
+
 			// Reply to an email.
 			$this->registerAbility(
 				'datamachine/email-reply',
@@ -338,11 +341,11 @@ class EmailAbilities {
 	}
 
 	/** Attach operation-specific permissions and shared REST visibility. */
-	private function registerAbility( string $name, string $permission_callback, array $definition ): void {
+	private function registerAbility( string $name, string|\Closure $permission_callback, array $definition ): void {
 		wp_register_ability( $name, array_merge(
 			$definition,
 			array(
-				'permission_callback' => array( $this, $permission_callback ),
+				'permission_callback' => is_string( $permission_callback ) ? array( $this, $permission_callback ) : $permission_callback,
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		) );

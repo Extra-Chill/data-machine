@@ -221,20 +221,13 @@ final class OutlookMailbox implements MailboxProvider {
 	}
 
 	public function send( array $to, string $subject, string $body, array $attachments, array $options ): array|\WP_Error {
-		$message     = $this->compose( $to, $subject, $body, $options );
-		$bytes_total = 0;
-		foreach ( $attachments as $attachment ) {
-			$path = AttachmentPathPolicy::resolve( $attachment );
-			if ( is_wp_error( $path ) ) {
-				return $path;
-			}
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Authorized local attachment, with a bounded read.
-			$bytes = file_get_contents( $path, false, null, 0, self::ATTACHMENT_LIMIT );
-			if ( false === $bytes || $bytes_total + strlen( $bytes ) >= self::ATTACHMENT_LIMIT ) {
-				return new \WP_Error( 'microsoft_attachment_too_large', 'Outlook sending supports less than 3 MiB of attachments per message.' );
-			}
-			$bytes_total             += strlen( $bytes );
-			$message['attachments'][] = self::file_attachment( basename( $path ), 'application/octet-stream', $bytes );
+		$message = $this->compose( $to, $subject, $body, $options );
+		$files   = $this->attachment_payloads( $attachments );
+		if ( is_wp_error( $files ) ) {
+			return $files;
+		}
+		if ( $files ) {
+			$message['attachments'] = $files;
 		}
 		foreach ( $options['headers'] ?? array() as $header ) {
 			if ( str_starts_with( $header, 'Reply-To: ' ) ) {
@@ -244,11 +237,37 @@ final class OutlookMailbox implements MailboxProvider {
 		return $this->delivery( $this->graph->request( 'POST', '/me/sendMail', array(), array( 'message' => $message ) ) );
 	}
 
+	private function attachment_payloads( array $attachments ): array|\WP_Error {
+		$files       = array();
+		$bytes_total = 0;
+		foreach ( $attachments as $attachment ) {
+			$path = AttachmentPathPolicy::resolve( $attachment );
+			if ( is_wp_error( $path ) ) {
+				return $path;
+			}
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Authorized local attachment, with a bounded read.
+			$bytes = file_get_contents( $path, false, null, 0, self::ATTACHMENT_LIMIT );
+			if ( false === $bytes || $bytes_total + strlen( $bytes ) >= self::ATTACHMENT_LIMIT ) {
+				return new \WP_Error( 'microsoft_attachment_too_large', 'Outlook supports less than 3 MiB of attachments per message here.' );
+			}
+			$bytes_total += strlen( $bytes );
+			$files[]      = self::file_attachment( basename( $path ), 'application/octet-stream', $bytes );
+		}
+		return $files;
+	}
+
 	public function reply( array $to, string $subject, string $body, array $options ): array|\WP_Error {
 		$original = (string) ( $options['In-Reply-To'] ?? '' );
 		if ( '' === $original || ! empty( $options['Auto-Submitted'] ) ) {
 			return new \WP_Error( 'microsoft_reply_unsupported', 'Outlook replies need the original Message-ID and cannot set the Auto-Submitted header.' );
 		}
+		$uid = $this->original_uid( $original );
+		return is_wp_error( $uid ) ? $uid : $this->delivery( $this->graph->request( 'POST', $this->message_path( $uid ) . '/reply', array(), array(
+			'message' => $this->compose( $to, $subject, $body, $options ),
+		) ) );
+	}
+
+	private function original_uid( string $original ): string|\WP_Error {
 		$uid    = '';
 		$result = $this->graph->walk( '/me/messages', array(
 			'$filter' => "internetMessageId eq '" . str_replace( "'", "''", $original ) . "'",
@@ -264,9 +283,99 @@ final class OutlookMailbox implements MailboxProvider {
 		if ( '' === $uid ) {
 			return new \WP_Error( 'microsoft_reply_not_found', 'The original Message-ID was not found in this Outlook mailbox.', array( 'status' => 404 ) );
 		}
-		return $this->delivery( $this->graph->request( 'POST', $this->message_path( $uid ) . '/reply', array(), array(
-			'message' => $this->compose( $to, $subject, $body, $options ),
-		) ) );
+		return $uid;
+	}
+
+	public function saveDraft( array $to, string $subject, string $body, array $attachments, array $options ): array|\WP_Error {
+		$files = $this->attachment_payloads( $attachments );
+		if ( is_wp_error( $files ) ) {
+			return $files;
+		}
+		$message  = $this->compose( $to, $subject, $body, $options );
+		$original = $options['In-Reply-To'] ?? '';
+		if ( '' === $original ) {
+			$saved = $this->graph->request( 'POST', '/me/messages', array(), $message );
+		} else {
+			$uid = $this->original_uid( $original );
+			if ( is_wp_error( $uid ) ) {
+				return $uid;
+			}
+			$saved = $this->graph->request( 'POST', $this->message_path( $uid ) . '/createReply' );
+		}
+		if ( is_wp_error( $saved ) ) {
+			return $saved;
+		}
+		$uid = $saved['id'] ?? '';
+		if ( ! is_string( $uid ) || '' === $uid ) {
+			return new \WP_Error( 'microsoft_draft_id', 'Outlook did not return the draft ID. Check Drafts before retrying.' );
+		}
+		$path    = $this->message_path( $uid );
+		$partial = new \WP_Error( 'microsoft_draft_incomplete', 'Outlook created a draft but could not finish saving its content or attachments. Check Drafts before retrying.', array(
+			'uid'    => $uid,
+			'folder' => 'drafts',
+		) );
+		if ( '' !== $original && is_wp_error( $this->graph->request( 'PATCH', $path, array(), $message ) ) ) {
+			return $partial;
+		}
+		foreach ( $files as $file ) {
+			if ( is_wp_error( $this->graph->request( 'POST', $path . '/attachments', array(), $file ) ) ) {
+				return $partial;
+			}
+		}
+		return array(
+			'success' => true,
+			'uid'     => $uid,
+			'folder'  => 'drafts',
+		);
+	}
+
+	public function listLabels( array $input ): array|\WP_Error {
+		$labels = array();
+		$result = $this->graph->walk( '/me/outlook/masterCategories', array(), static function ( array $row ) use ( &$labels ): bool {
+			if ( is_string( $row['displayName'] ?? null ) ) {
+				$labels[] = $row['displayName'];
+			}
+			return true;
+		} );
+		return is_wp_error( $result ) ? $result : array(
+			'success' => true,
+			'labels'  => $labels,
+		);
+	}
+
+	public function createLabel( array $input ): array|\WP_Error {
+		$result = $this->graph->request( 'POST', '/me/outlook/masterCategories', array(), array(
+			'displayName' => $input['label'],
+			'color'       => 'none',
+		) );
+		return is_wp_error( $result ) ? $result : array(
+			'success' => true,
+			'label'   => $result['displayName'] ?? $input['label'],
+		);
+	}
+
+	public function label( array $input, bool $batch ): array|\WP_Error {
+		$name = $input['label'];
+		$add  = 'add' === $input['action'];
+		return $this->mutate( $input, $batch, 'labeled', function ( string $uid ) use ( $name, $add ): array|\WP_Error {
+			$path    = $this->message_path( $uid );
+			$message = $this->graph->request( 'GET', $path, array( '$select' => 'categories' ) );
+			if ( is_wp_error( $message ) ) {
+				return $message;
+			}
+			$categories = $message['categories'] ?? null;
+			if ( ! is_array( $categories ) ) {
+				return new \WP_Error( 'microsoft_categories_missing', 'Outlook did not return the message categories.' );
+			}
+			$other = array_values( array_diff( $categories, array( $name ) ) );
+			if ( $add ? $other !== $categories : $other === $categories ) {
+				return array();
+			}
+			if ( $add ) {
+				$other[] = $name;
+			}
+			return $this->graph->request( 'PATCH', $path, array(), array( 'categories' => $other ) );
+		} );
 	}
 
 	public function forward( array $input, array $to ): array|\WP_Error {

@@ -16,6 +16,18 @@ interface MailboxProvider {
 	/** Deliver a threaded reply, optionally saving a Sent copy. */
 	public function reply( array $to, string $subject, string $body, array $options ): array|\WP_Error;
 
+	/** Save a new or threaded draft without delivering it; return its folder and uid. */
+	public function saveDraft( array $to, string $subject, string $body, array $attachments, array $options ): array|\WP_Error;
+
+	/** List labels available for the source folder. */
+	public function listLabels( array $input ): array|\WP_Error;
+
+	/** Create a label and return its name. */
+	public function createLabel( array $input ): array|\WP_Error;
+
+	/** Add or remove a label by uid or bounded search. */
+	public function label( array $input, bool $batch ): array|\WP_Error;
+
 	/** Forward a complete original message, including attachments. */
 	public function forward( array $input, array $to ): array|\WP_Error;
 
