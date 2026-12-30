@@ -131,9 +131,10 @@ trait MailCalendarConnections {
 		);
 	}
 
-	/** Match only connections visible to this caller, without fetching a token. */
-	public function has_calendar_connection( string $name ): bool {
-		return null !== $this->calendar_owner( $name );
+	/** Whether the connection has a calendar, or null if this caller has no such connection. Fetches no token. */
+	public function calendar_connection( string $name ): ?bool {
+		$owner = $this->calendar_owner( $name );
+		return null === $owner ? null : $this->has_feature( $this->get_named_account( $name, self::AUTH_SCOPE_USER, $owner ) ?? array(), 'calendar' );
 	}
 
 	private function calendar_owner( string $name ): ?int {

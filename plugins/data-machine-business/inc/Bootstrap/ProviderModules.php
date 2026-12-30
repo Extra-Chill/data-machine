@@ -104,9 +104,9 @@ final class ProviderModules {
 					} );
 					add_filter( 'datamachine_calendar_providers', static function ( array $providers ) use ( $auth ): array {
 						$providers[ $auth::SLUG ] = array(
-							'visible' => $auth->has_calendar_connection( ... ),
-							'reader'  => $auth->calendar_reader( ... ),
-							'grant'   => $auth->set_calendar_grant( ... ),
+							'connection' => $auth->calendar_connection( ... ),
+							'reader'     => $auth->calendar_reader( ... ),
+							'grant'      => $auth->set_calendar_grant( ... ),
 						);
 						return $providers;
 					} );
@@ -134,9 +134,9 @@ final class ProviderModules {
 					} );
 					add_filter( 'datamachine_calendar_providers', static function ( array $providers ) use ( $auth ): array {
 						$providers[ $auth::SLUG ] = array(
-							'visible' => $auth->has_calendar_connection( ... ),
-							'reader'  => $auth->calendar_reader( ... ),
-							'grant'   => $auth->set_calendar_grant( ... ),
+							'connection' => $auth->calendar_connection( ... ),
+							'reader'     => $auth->calendar_reader( ... ),
+							'grant'      => $auth->set_calendar_grant( ... ),
 						);
 						return $providers;
 					} );

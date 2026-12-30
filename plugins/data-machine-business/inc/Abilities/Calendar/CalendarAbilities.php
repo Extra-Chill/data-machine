@@ -67,16 +67,15 @@ final class CalendarAbilities {
 	/** Resolve only visible connections, so an ungranted match cannot cause ambiguity. */
 	private function resolve( array $input ): array|\WP_Error {
 		/**
-		 * Filter calendar adapters by provider slug. Each adapter supplies callbacks
-		 * for connection visibility, reader creation and grant updates.
+		 * Filter calendar adapters by provider slug. Each supplies three callbacks:
+		 * `connection` (whether a name has a calendar, or null if the caller can't
+		 * see it), `reader` and `grant`.
 		 */
 		$providers = apply_filters( 'datamachine_calendar_providers', array() );
-		$matches   = array();
-		foreach ( $providers as $slug => $provider ) {
-			if ( ( ! isset( $input['provider'] ) || $slug === $input['provider'] ) && $provider['visible']( $input['connection'] ?? '' ) ) {
-				$matches[ $slug ] = $provider;
-			}
-		}
+		$providers = isset( $input['provider'] ) ? array_intersect_key( $providers, array( $input['provider'] => true ) ) : $providers;
+		$found     = array_map( static fn( array $provider ): ?bool => $provider['connection']( $input['connection'] ?? '' ), $providers );
+		// A mail-only connection matters only when no calendar has the name.
+		$matches = array_intersect_key( $providers, in_array( true, $found, true ) ? array_filter( $found ) : array_filter( $found, 'is_bool' ) );
 		if ( count( $matches ) > 1 ) {
 			return new \WP_Error( 'calendar_connection_ambiguous', sprintf( 'This calendar connection matches multiple providers (%s). Specify the provider.', implode( ', ', array_keys( $matches ) ) ), array( 'status' => 400 ) );
 		}

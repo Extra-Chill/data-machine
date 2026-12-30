@@ -236,6 +236,9 @@ check( array( 'granted' => true ) === run_ability( 'calendar-grant', $grant ), '
 // Seed an existing Google calendar with the same name; Google consent is exercised in its own smoke.
 $google = $providers['google'];
 check( $google->save_config( array( 'client_id' => 'google-client', 'client_secret' => 'google-secret' ) ), 'Google app settings are saved' );
+check( $google->save_named_account( 'first', array( 'scopes' => array( 'https://www.googleapis.com/auth/gmail.modify' ) ), 'user', 1 ), 'Store a mail-only Google connection with the existing Microsoft name' );
+check( ! is_wp_error( run_ability( 'calendar-events', array_replace( $range, array( 'connection' => 'first' ) ) ) ), 'A mail-only connection does not compete with a calendar of the same name' );
+$before = count( $GLOBALS['requests'] );
 check( $google->save_named_account( 'first', array(
 	'access_token'     => 'google-access',
 	'token_expires_at' => time() + 3600,
