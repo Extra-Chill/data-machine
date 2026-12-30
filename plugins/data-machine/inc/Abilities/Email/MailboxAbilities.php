@@ -14,7 +14,7 @@ final class MailboxAbilities {
 	public function __construct() {
 		AbilityRegistration::on_abilities_api_init( function (): void {
 			$credentials = array();
-			foreach ( array( 'imap_host', 'imap_user', 'imap_password', 'imap_encryption', 'smtp_host', 'smtp_user', 'smtp_password', 'smtp_encryption', 'display_name', 'sent_folder' ) as $field ) {
+			foreach ( array( 'imap_host', 'imap_user', 'imap_password', 'imap_encryption', 'smtp_host', 'smtp_user', 'smtp_password', 'smtp_encryption', 'display_name', 'sent_folder', 'drafts_folder' ) as $field ) {
 				$credentials[ $field ] = array( 'type' => 'string' );
 			}
 			foreach ( array( 'imap_port', 'smtp_port' ) as $field ) {
@@ -179,6 +179,9 @@ final class MailboxAbilities {
 			if ( ! empty( $config[ $protocol . '_host' ] ) && ! preg_match( '/^[a-z0-9.-]+$/i', $config[ $protocol . '_host' ] ) ) {
 				return new \WP_Error( 'email_host_invalid', 'Provide a mailbox server hostname without connection flags.' );
 			}
+		}
+		if ( isset( $config['drafts_folder'] ) && ( ! is_string( $config['drafts_folder'] ) || preg_match( '/[\r\n\x00{}]/', $config['drafts_folder'] ) ) ) {
+			return new \WP_Error( 'email_drafts_folder_invalid', 'Provide a valid IMAP Drafts folder name.' );
 		}
 		$endpoints = MailboxEndpointPolicy::validate( $config );
 		if ( is_wp_error( $endpoints ) ) {

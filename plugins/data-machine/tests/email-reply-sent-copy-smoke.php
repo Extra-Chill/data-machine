@@ -102,6 +102,7 @@ namespace {
 
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailMailboxPermission.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailAbilitiesPermissions.php';
+	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailDraftsAndLabels.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Publish/SendEmailAbility.php';
 

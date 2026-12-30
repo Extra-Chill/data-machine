@@ -9,6 +9,8 @@ final class ImapMailboxProvider implements MailboxProvider {
 	use ImapMailboxFetch;
 	use ImapMailboxManagement;
 	use ImapMailboxForward;
+	use ImapMailboxDrafts;
+	use ImapMailboxLabels;
 
 	public function __construct( private array $credentials, private string $ref, private array $owner ) {}
 

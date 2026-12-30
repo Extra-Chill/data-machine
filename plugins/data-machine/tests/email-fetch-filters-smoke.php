@@ -124,6 +124,8 @@ namespace {
 	require_once $root . '/inc/Core/Email/ImapMailboxFetch.php';
 	require_once $root . '/inc/Core/Email/ImapMailboxManagement.php';
 	require_once $root . '/inc/Core/Email/ImapMailboxForward.php';
+	require_once $root . '/inc/Core/Email/ImapMailboxDrafts.php';
+	require_once $root . '/inc/Core/Email/ImapMailboxLabels.php';
 	require_once $root . '/inc/Core/Email/ImapMailboxProvider.php';
 	require_once $root . '/inc/Core/Steps/Fetch/Handlers/Email/Email.php';
 	require_once $root . '/inc/Core/Steps/Settings/SettingsHandler.php';

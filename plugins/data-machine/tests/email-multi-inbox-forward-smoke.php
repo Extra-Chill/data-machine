@@ -132,6 +132,8 @@ namespace {
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxFetch.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxManagement.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxForward.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxDrafts.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxLabels.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/ImapMailboxProvider.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailMailboxPermission.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/ForwardEmailAbility.php';

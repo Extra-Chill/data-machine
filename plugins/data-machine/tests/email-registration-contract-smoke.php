@@ -22,7 +22,7 @@ namespace {
 			throw new RuntimeException( 'Invalid permission callback for ' . $name );
 		}
 		foreach ( array( 'execute_callback', 'permission_callback' ) as $key ) {
-			$definition[ $key ] = $definition[ $key ][1];
+			$definition[ $key ] = is_array( $definition[ $key ] ) ? $definition[ $key ][1] : null;
 		}
 		$GLOBALS['email_contracts'][ $name ] = $definition;
 	}
@@ -54,9 +54,10 @@ namespace {
 
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailMailboxPermission.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailAbilitiesPermissions.php';
+	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailDraftsAndLabels.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailAbilities.php';
 	new \DataMachine\Abilities\Email\EmailAbilities();
-	$after = normalize_contract( $GLOBALS['email_contracts'] );
+	$after = normalize_contract( array_intersect_key( $GLOBALS['email_contracts'], $before ) );
 	if ( 10 !== count( $after ) || $before !== $after ) {
 		throw new RuntimeException( 'Existing email schemas, callbacks, permissions, or REST visibility changed.' );
 	}

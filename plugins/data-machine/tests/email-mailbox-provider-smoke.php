@@ -169,6 +169,22 @@ namespace {
 			throw new RuntimeException( 'Unexpected unsubscribe.' );
 		}
 
+		public function saveDraft( array $to, string $subject, string $body, array $attachments, array $options ): array|WP_Error {
+			return new WP_Error( 'email_draft_unsupported' );
+		}
+
+		public function listLabels( array $input ): array|WP_Error {
+			return new WP_Error( 'email_labels_unsupported' );
+		}
+
+		public function createLabel( array $input ): array|WP_Error {
+			return new WP_Error( 'email_labels_unsupported' );
+		}
+
+		public function label( array $input, bool $batch ): array|WP_Error {
+			return new WP_Error( 'email_labels_unsupported' );
+		}
+
 		public function testConnection(): array|WP_Error {
 			throw new RuntimeException( 'Unexpected connection test.' );
 		}

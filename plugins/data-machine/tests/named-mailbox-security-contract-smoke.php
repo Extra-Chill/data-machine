@@ -34,7 +34,7 @@ $assert( str_contains( $provider, "0 === stripos( \$header, 'From:' )" ), 'synth
 // Inspect registered schemas rather than counting helper calls: inboxSchema()
 // supplies the shared selector to all inbox operations.
 require_once __DIR__ . '/fixtures/email-schema-registration.php';
-$assert( 10 === count( $GLOBALS['datamachine_email_schemas'] ), 'all ten email CRUD abilities register' );
+$assert( 15 === count( $GLOBALS['datamachine_email_schemas'] ), 'all fifteen email abilities register, including drafts and labels' );
 foreach ( $GLOBALS['datamachine_email_schemas'] as $name => $schema ) {
 	$selector = $schema['properties']['auth_ref'] ?? array();
 	$assert( 'string' === ( $selector['type'] ?? null ) && 'email_imap:default' === ( $selector['default'] ?? null ), "{$name} advertises the auth_ref mailbox selector" );
