@@ -15,7 +15,10 @@ use AgentsAPI\Core\Database\Chat\WP_Agent_Conversation_Pause_Store;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Engine\Scheduling\FlowRoutines;
+use DataMachine\Tests\Unit\Support\WpAiClientTestDouble;
 use WP_UnitTestCase;
+
+require_once dirname( __DIR__, 3 ) . '/Support/WpAiClientTestDoubles.php';
 
 class MessageStepTest extends WP_UnitTestCase {
 
@@ -34,6 +37,8 @@ class MessageStepTest extends WP_UnitTestCase {
 		self::commit_transaction();
 		$GLOBALS['wpdb']->query( 'SET autocommit = 1' );
 		datamachine_test_prepare_site();
+		add_filter( 'agents_api_enable_default_conversation_store', array( $this, 'use_table_store' ) );
+		\AgentsAPI\Core\Database\Chat\agents_api_install_conversation_tables();
 		( new WP_Agent_Conversation_Member_Store() )->maybe_install_schema();
 		( new WP_Agent_Conversation_Pause_Store() )->maybe_install_schema();
 		\AgentsAPI\AI\Approvals\agents_get_pending_action_store()->maybe_install_schema();
@@ -42,9 +47,15 @@ class MessageStepTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down(): void {
+		WpAiClientTestDouble::reset();
+		remove_filter( 'agents_api_enable_default_conversation_store', array( $this, 'use_table_store' ) );
 		datamachine_test_prepare_site();
 		self::delete_user( $this->user_id );
 		parent::tear_down();
+	}
+
+	public function use_table_store(): string {
+		return 'table';
 	}
 
 	private function create_ledger(): void {
@@ -304,14 +315,13 @@ class MessageStepTest extends WP_UnitTestCase {
 			3
 		);
 		$asked = array();
-		\DataMachine\Tests\Unit\Support\WpAiClientTestDouble::reset();
-		\DataMachine\Tests\Unit\Support\WpAiClientTestDouble::set_response_callback( static function ( array $request ) use ( &$asked ): array {
+		WpAiClientTestDouble::reset();
+		WpAiClientTestDouble::set_response_callback( static function ( array $request ) use ( &$asked ): array {
 			$asked[] = (string) wp_json_encode( $request['messages'] ?? $request );
 			return array( 'success' => true, 'data' => array( 'content' => '', 'tool_calls' => array( array( 'id' => 'call_1', 'name' => 'wordpress_publish', 'parameters' => array( 'title' => 'Fees go up', 'content' => '<p>From May.</p>' ) ) ) ) );
 		} );
 		$job = $this->run_ability( 'datamachine/run-flow', array( 'flow_id' => $flow_id ) )['job_id'];
 		wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
-		\DataMachine\Tests\Unit\Support\WpAiClientTestDouble::reset();
 		$ended = ( new Jobs() )->get_job( $job );
 		$posts = get_posts( array( 'post_status' => 'any', 'title' => 'Fees go up' ) );
 		$this->assertCount( 1, $posts, self::why( $ended ) );
