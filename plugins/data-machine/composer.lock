@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b31ab303a591f12068065b1bea6e3cc9",
+    "content-hash": "b620fdfd13816d1c77477d7e630ae115",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -820,16 +820,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.96.0",
+            "version": "v0.97.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "3700010b34da1f5c628f7cb9814b4505b70d5749"
+                "reference": "3e0d08153956cc391f990b0948848c0d2ea1f906"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/3700010b34da1f5c628f7cb9814b4505b70d5749",
-                "reference": "3700010b34da1f5c628f7cb9814b4505b70d5749",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/3e0d08153956cc391f990b0948848c0d2ea1f906",
+                "reference": "3e0d08153956cc391f990b0948848c0d2ea1f906",
                 "shasum": ""
             },
             "require": {
@@ -891,6 +891,7 @@
                     "php tests/default-access-store-smoke.php",
                     "php tests/agents-conversation-session-abilities-smoke.php",
                     "php tests/agents-channel-abilities-smoke.php",
+                    "php tests/agents-organization-abilities-smoke.php",
                     "php tests/agents-send-message-smoke.php",
                     "php tests/agents-invite-abilities-smoke.php",
                     "php tests/agents-upload-file-ability-smoke.php",
@@ -1034,7 +1035,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-30T01:12:32+00:00"
+            "time": "2026-12-30T03:08:20+00:00"
         }
     ],
     "packages-dev": [],
