@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.121.2] - 2026-12-30
+
+### Fixed
+- reconcile placeholder midnight imports
+
 ## [0.121.1] - 2026-12-30
 
 ### Fixed
