@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.42.0] - 2026-12-30
+
+### Added
+- add read-only access to multiple companies
+
 ## [0.41.0] - 2026-12-30
 
 ### Added
