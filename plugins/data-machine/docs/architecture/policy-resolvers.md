@@ -76,7 +76,7 @@ An agent without a policy doesn't get more tools from this.
 
 Tools in the `runtime` mode are offered only by `datamachine/list-agent-tools`, not to flows. `send_message` and `list_send_targets` are two: they post in another channel or thread as the agent, and find where it can. They work only while the runtime holds one of the agent's chat turns on this site, which its integration tells Agents API through `agents_api_current_chat_claim`. The agent never sees or chooses the run.
 
-`schedule_message` lets an agent propose an automation in the conversation it is answering: a message sent to it there on a schedule. It becomes a pending action. Someone in that conversation who may manage flows approves it, and then it's a flow with one message step that runs as that person.
+`create_automation` lets an agent propose something done on a schedule, in the conversation it is answering. A run can start by reading what is new from a source. Then it asks the agent the instruction in that conversation, or, with a destination, AI follows the instruction and the result goes there, such as a new post. `list_automation_options` lists the sources, destinations and settings, which come from the site's handlers, so a plugin's handlers are offered too. It becomes a pending action that says what is read, where the result goes and whether anyone reviews it first. Someone in the conversation who may manage flows approves it, and then it's a flow that runs as that person. Posts are drafts unless the agent asks for another status, whatever the site's handler defaults say.
 
 ### Changing Automations
 
