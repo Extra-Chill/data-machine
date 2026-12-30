@@ -876,7 +876,7 @@ class SettingsAbilities {
 
 		$fields       = array();
 		$config       = array();
-		$show_secrets = ! empty( $input['show_secrets'] ) && ! PermissionHelper::is_limited_to_site() && PermissionHelper::can_manage_settings();
+		$show_secrets = ! empty( $input['show_secrets'] ) && PermissionHelper::can_manage_settings() && ! PermissionHelper::is_limited_to_site();
 
 		if ( $requires_configuration ) {
 			$fields = apply_filters( 'datamachine_get_tool_config_fields', array(), $tool_id );

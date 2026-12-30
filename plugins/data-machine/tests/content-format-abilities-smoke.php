@@ -12,6 +12,9 @@ namespace DataMachine\Abilities {
 	// a trusted principal so it can focus on storage formats.
 	if ( ! class_exists( PermissionHelper::class ) ) {
 		class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 			public static function can_wp_capability( string $capability, ...$args ): bool {
 				unset( $capability, $args );
 				return true;

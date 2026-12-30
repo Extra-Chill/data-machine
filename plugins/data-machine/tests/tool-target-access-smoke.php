@@ -12,6 +12,9 @@
 
 namespace DataMachine\Abilities {
 	class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 		public static bool $allowed = true;
 		public static function can_wp_capability( string $capability, ...$args ): bool {
 			unset( $capability, $args );

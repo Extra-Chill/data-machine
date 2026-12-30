@@ -29,6 +29,7 @@ namespace {
 		return $value;
 	}
 
+	require_once dirname( __DIR__ ) . '/inc/Core/Network/Network.php';
 	require dirname( __DIR__ ) . '/inc/Abilities/PermissionHelper.php';
 
 	$failures = 0;

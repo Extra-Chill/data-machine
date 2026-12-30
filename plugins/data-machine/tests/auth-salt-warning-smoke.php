@@ -49,6 +49,8 @@ function do_action( string $hook, mixed ...$args ): void {
 }
 
 require_once dirname( __DIR__ ) . '/inc/Core/Auth/CredentialCipher.php';
+require_once dirname( __DIR__ ) . '/inc/Core/Network/Network.php';
+require_once dirname( __DIR__ ) . '/inc/Core/OAuth/AuthStorage.php';
 require_once dirname( __DIR__ ) . '/inc/Core/OAuth/BaseAuthProvider.php';
 
 $provider = new class( 'salt-smoke' ) extends BaseAuthProvider {

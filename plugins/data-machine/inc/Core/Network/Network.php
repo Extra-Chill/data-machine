@@ -27,11 +27,15 @@ final class Network {
 		 *
 		 * @param bool $together What the network administrator set. Off by default.
 		 */
-		return is_multisite() && true === apply_filters( 'datamachine_sites_work_together', (bool) get_site_option( self::OPTION, false ) );
+		return self::exists() && true === apply_filters( 'datamachine_sites_work_together', (bool) get_site_option( self::OPTION, false ) );
 	}
 
 	/** Whether this is a network whose sites have to be kept apart. False without a network. */
 	public static function sites_are_separate(): bool {
-		return is_multisite() && ! self::sites_work_together();
+		return self::exists() && ! self::sites_work_together();
+	}
+
+	private static function exists(): bool {
+		return function_exists( 'is_multisite' ) && is_multisite();
 	}
 }
