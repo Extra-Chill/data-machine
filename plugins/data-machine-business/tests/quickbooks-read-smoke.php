@@ -119,9 +119,16 @@ function wp_remote_request( $url, $args ): array {
 			check( is_wp_error( $blocked ) && 'named_auth_busy' === $blocked->get_error_code() && $before === count( $GLOBALS['requests'] ), 'a competing job cannot reuse the in-flight refresh token' );
 			$data = array( 'access_token' => 'rotated-access', 'refresh_token' => 'rotated-refresh', 'expires_in' => 3600 );
 		}
-	} elseif ( 'https://quickbooks.api.intuit.com/v3/company/11111/companyinfo/11111' === $url ) {
-		check( 'GET' === $args['method'] && 'Bearer token-11111' === $args['headers']['Authorization'], 'production company uses the production host and its own token' );
-		$data = array( 'CompanyInfo' => array( 'Id' => '11111' ) );
+	} elseif ( preg_match( '#/v3/company/(\d+)/companyinfo/\1$#', $url, $matches ) ) {
+		$company = $matches[1];
+		$host    = '11111' === $company ? 'https://quickbooks.api.intuit.com' : 'https://sandbox-quickbooks.api.intuit.com';
+		check( $host . "/v3/company/$company/companyinfo/$company" === $url, 'company info uses the correct environment and realm' );
+		check( 'GET' === $args['method'] && "Bearer token-$company" === $args['headers']['Authorization'], 'company info uses the requested company token' );
+		if ( '11111' === $company && empty( $GLOBALS['production_name_available'] ) ) {
+			return array( 'response' => array( 'code' => 503 ), 'body' => '' );
+		}
+		$names = array( '12345' => 'First Company', '67890' => 'Second Company', '11111' => 'Production Company' );
+		$data  = array( 'CompanyInfo' => array( 'Id' => $company, 'CompanyName' => $names[ $company ] ) );
 	} else {
 		check( 'GET' === $args['method'] && 'Bearer rotated-access' === $args['headers']['Authorization'], 'uses the rotated access token for reads' );
 		check( str_starts_with( $url, 'https://sandbox-quickbooks.api.intuit.com/v3/company/12345/' ), 'read is pinned to granted sandbox company' );
@@ -140,6 +147,7 @@ function wp_remote_request( $url, $args ): array {
 foreach ( ProviderModules::all() as $module ) {
 	if ( 'quickbooks' === $module->id() ) {
 		check( array() === $module->missing_prerequisites(), 'QuickBooks module is available' );
+		check( in_array( 'datamachine/quickbooks-companies', $module->capabilities(), true ), 'QuickBooks module declares company discovery' );
 		$module->register();
 	}
 }
@@ -158,13 +166,29 @@ foreach ( array( 'consent-first' => '12345', 'consent-second' => '67890' ) as $c
 	check( true === $auth->handle_oauth_callback( false ), 'OAuth callback connects each realm' );
 }
 $_GET = array();
-$grant = $GLOBALS['abilities']['datamachine/quickbooks-grant'];
-$read  = $GLOBALS['abilities']['datamachine/quickbooks-read'];
+$grant     = $GLOBALS['abilities']['datamachine/quickbooks-grant'];
+$read      = $GLOBALS['abilities']['datamachine/quickbooks-read'];
+$companies = $GLOBALS['abilities']['datamachine/quickbooks-companies'];
+$list      = $companies['execute_callback'];
 check( $grant['permission_callback'](), 'administrator may manage grants' );
 $granted = $grant['execute_callback']( array( 'company' => '12345', 'agent_id' => 7, 'grant' => true ) );
 check( ! is_wp_error( $granted ) && true === $granted['granted'], 'grant is stored for one company' );
 
+parse_str( parse_url( $auth->get_authorization_url(), PHP_URL_QUERY ), $params );
+$_GET = array( 'code' => 'consent-first', 'realmId' => '12345', 'state' => $params['state'] );
+check( true === $auth->handle_oauth_callback( false ), 'reconnect succeeds after granting access' );
+$_GET = array();
+
+$first  = array( 'company' => '12345', 'name' => 'First Company', 'environment' => 'sandbox' );
+$second = array( 'company' => '67890', 'name' => 'Second Company', 'environment' => 'sandbox' );
+$before = count( $GLOBALS['requests'] );
+$stored = get_site_option( 'datamachine_auth_data' );
+check( $companies['permission_callback'](), 'administrator can list companies' );
+check( array( 'companies' => array( $first + array( 'agent_ids' => array( 7 ) ), $second + array( 'agent_ids' => array() ) ) ) === $list(), 'administrator sees both names, the preserved grant and no credentials' );
 PermissionHelper::set_agent_context( 7, 1 );
+check( $companies['permission_callback'](), 'agent can list companies' );
+check( array( 'companies' => array( $first ) ) === $list(), 'agent sees only the granted company by name, without grant details or credentials' );
+check( $before === count( $GLOBALS['requests'] ) && $stored === get_site_option( 'datamachine_auth_data' ), 'listing neither calls Intuit (even for a near-expiry token) nor writes account data' );
 check( ! $grant['permission_callback'](), 'agent cannot grant itself access, even with an admin owner' );
 $input = array( 'company' => '12345', 'action' => 'uncategorized_transactions' );
 check( $read['permission_callback']( $input ), 'granted company passes permission check' );
@@ -189,6 +213,7 @@ $revoked = $grant['execute_callback']( array( 'company' => '12345', 'agent_id' =
 check( ! is_wp_error( $revoked ) && false === $revoked['granted'], 'admin can revoke read access' );
 PermissionHelper::set_agent_context( 7, 1 );
 check( ! $read['permission_callback']( $input ) && is_wp_error( $read['execute_callback']( $input ) ) && $before + 5 === count( $GLOBALS['requests'] ), 'revocation takes effect without a network call' );
+check( array( 'companies' => array() ) === $list(), 'revoked company is no longer listed for the agent' );
 PermissionHelper::clear_agent_context();
 
 $before = count( $GLOBALS['requests'] );
@@ -201,8 +226,22 @@ $auth->save_config( array( 'client_id' => 'client', 'client_secret' => 'secret',
 check( is_wp_error( $read['execute_callback']( $input ) ) && $before === count( $GLOBALS['requests'] ), 'a sandbox connection is not reused after a switch to production' );
 parse_str( parse_url( $auth->get_authorization_url(), PHP_URL_QUERY ), $params );
 $_GET = array( 'code' => 'consent-production', 'realmId' => '11111', 'state' => $params['state'] );
-check( true === $auth->handle_oauth_callback( false ), 'production company connects' );
-$_GET   = array();
+check( true === $auth->handle_oauth_callback( false ), 'production company connects even if the name lookup fails' );
+check( $before + 2 === count( $GLOBALS['requests'] ), 'connection attempted one company info lookup after exchange' );
+$_GET       = array();
+$production = array( 'company' => '11111', 'name' => '11111', 'environment' => 'production', 'agent_ids' => array() );
+check( array( 'companies' => array( $production ) ) === $list(), 'unknown name falls back to the company ID and stale sandbox companies are excluded' );
+check( $before + 2 === count( $GLOBALS['requests'] ), 'listing does not retry the failed lookup' );
+
+$granted = $grant['execute_callback']( array( 'company' => '11111', 'agent_id' => 7, 'grant' => true ) );
+check( ! is_wp_error( $granted ) && true === $granted['granted'], 'a company with a missing name can still be granted' );
+$GLOBALS['production_name_available'] = true;
+PermissionHelper::set_agent_context( 7, 1 );
 $result = $read['execute_callback']( array( 'company' => '11111', 'action' => 'company_info' ) );
+PermissionHelper::clear_agent_context();
 check( ! is_wp_error( $result ) && '11111' === $result['data']['CompanyInfo']['Id'], 'read works against an explicit production company' );
+$production['name']      = 'Production Company';
+$production['agent_ids'] = array( 7 );
+check( array( 'companies' => array( $production ) ) === $list(), 'the successful company info read backfills the stored name and preserves grants' );
+check( 'refresh-11111' === $auth->get_named_account( '11111' )['refresh_token'], 'backfill preserves credentials' );
 echo "QuickBooks read smoke passed.\n";
