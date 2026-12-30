@@ -172,7 +172,8 @@ class ToolExecutor {
 		if ( WP_Agent_Action_Policy::stagesApproval( $policy ) ) {
 			// Preview skips the executor. Do not stage a call that the person and
 			// agent could not make, or whose permission check cannot be established.
-			if ( class_exists( PermissionHelper::class ) && PermissionHelper::in_agent_person_context() && ! AbilityToolAdapter::mayStage( $complete_parameters, $tool_def ) ) {
+			$is_site_ability = SiteAbilityToolPolicy::KIND === ( $tool_def['action_kind'] ?? null );
+			if ( ( $is_site_ability || ( class_exists( PermissionHelper::class ) && PermissionHelper::in_agent_person_context() ) ) && ! AbilityToolAdapter::mayStage( $complete_parameters, $tool_def ) ) {
 				return AbilityToolAdapter::permissionRefusal( $tool_name );
 			}
 
@@ -205,7 +206,7 @@ class ToolExecutor {
 					array(
 						'kind'         => (string) $tool_def['action_kind'],
 						'summary'      => self::buildActionSummary( $tool_name, $complete_parameters, $tool_def ),
-						'apply_input'  => $complete_parameters,
+						'apply_input'  => $is_site_ability ? SiteAbilityToolPolicy::applyInput( $complete_parameters, $tool_def ) : $complete_parameters,
 						'preview_data' => self::buildActionPreviewData( $complete_parameters, $tool_def ),
 						'agent_id'     => $agent_id,
 						'user_id'      => self::resolveActingUserId( $payload, $client_context ),
@@ -227,11 +228,15 @@ class ToolExecutor {
 						),
 					)
 				);
+				if ( $is_site_ability ) {
+					// The approval envelope is model-facing; only the store needs raw input.
+					unset( $staged['payload']['apply_input'] );
+				}
 				self::dispatchToolAudit( array_merge( $audit_context, array( 'result_status' => ! empty( $staged['staged'] ) ? 'staged' : 'stage_failed' ) ) );
 
 				return array_merge(
 					array(
-						'success'       => true,
+						'success'       => ! empty( $staged['staged'] ),
 						'tool_name'     => $tool_name,
 						'action_policy' => $policy,
 					),

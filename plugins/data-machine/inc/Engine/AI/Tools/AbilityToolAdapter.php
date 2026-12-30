@@ -27,6 +27,7 @@ final class AbilityToolAdapter {
 	 */
 	public const OVERRIDE_KEYS = array(
 		'access_level',
+		'stages_approval',
 		'action_kind',
 		'action_policy',
 		'action_policy_pipeline',
@@ -87,8 +88,13 @@ final class AbilityToolAdapter {
 			'parameters'        => self::normalizeParameters( method_exists( $ability, 'get_input_schema' ) ? $ability->get_input_schema() : array() ),
 		);
 
-		if ( ! empty( $meta['sensitive_parameters'] ) ) {
-			$tool['sensitive_parameters'] = (array) $meta['sensitive_parameters'];
+		foreach ( array( 'sensitive_parameters', 'parameter_sensitivity' ) as $key ) {
+			if ( ! empty( $meta[ $key ] ) ) {
+				$tool[ $key ] = (array) $meta[ $key ];
+			}
+		}
+		if ( true === ( $meta['stages_approval'] ?? false ) ) {
+			$tool['stages_approval'] = true;
 		}
 
 		if ( isset( $declaration['ability_map'] ) && is_array( $declaration['ability_map'] ) ) {

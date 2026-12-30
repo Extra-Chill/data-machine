@@ -107,7 +107,11 @@ A site can have hundreds of abilities without a tool. `datamachine/list-agent-to
 | `deny` | All but those it denies by name or category |
 | `allow` | Those in its `categories`. The `readonly` category means every ability marked `readonly` |
 
-`agents/` and `datamachine/` abilities are never listed: agents have tools for those. Unless an `allow` policy covers it, neither is an ability with a tool the agent doesn't have.
+`agents/`, `datamachine/`, and `wp-coding-agents/` abilities are excluded from discovery. Unless an `allow` policy covers it, so is an ability with a tool the agent doesn't have.
+
+Discovered tools run directly only when the ability declares `annotations.readonly: true`. Otherwise they ask before changing anything, including when the annotation is missing. An agent's `action_policy` can override the default by tool or category. Registered tools, flows, pipelines, and handlers keep their own behavior.
+
+Each listed tool has an `approval` boolean: `true` means a call can wait for approval, not that every call will. The list uses the tool's action policy and declarations; tools that stage inside their own code can declare `stages_approval: true`. For example, `send_email` stages when called with `on_behalf_of`.
 
 ### Opt-In Tools
 

@@ -16,6 +16,7 @@ use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
 use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Core\Auth\UserSessionAgentContext;
 use DataMachine\Core\Database\Agents\Agents;
+use DataMachine\Engine\AI\Actions\ActionPolicyResolver;
 use DataMachine\Engine\AI\ToolSchemaNormalizer;
 use DataMachine\Engine\AI\Tools\AgentSkillTool;
 use DataMachine\Engine\AI\Tools\ToolExecutor;
@@ -90,6 +91,7 @@ class AgentToolAbilities {
 									'ability'     => array( 'type' => 'string' ),
 									'readonly'    => array( 'type' => 'boolean' ),
 									'deferred'    => array( 'type' => 'boolean' ),
+									'approval'    => array( 'type' => 'boolean' ),
 								),
 							),
 						),
@@ -180,9 +182,10 @@ class AgentToolAbilities {
 		}
 
 		// The resolver excludes abilities already represented in $own, including the skill reader.
-		$own   = self::toolsOf( $agent );
-		$more  = empty( $input['site_abilities'] ) ? array() : ( new ToolPolicyResolver() )->siteAbilities( (int) $agent['agent_id'], $own );
-		$tools = array();
+		$own    = self::toolsOf( $agent );
+		$more   = empty( $input['site_abilities'] ) ? array() : ( new ToolPolicyResolver() )->siteAbilities( (int) $agent['agent_id'], $own );
+		$tools  = array();
+		$policy = new ActionPolicyResolver();
 		foreach ( $own + $more as $name => $tool ) {
 			$ability     = wp_has_ability( (string) ( $tool['ability'] ?? '' ) ) ? wp_get_ability( $tool['ability'] ) : null;
 			$annotations = ( $tool['annotations'] ?? array() ) + (array) ( $ability?->get_meta()['annotations'] ?? array() );
@@ -194,6 +197,7 @@ class AgentToolAbilities {
 				'ability'     => (string) ( $tool['ability'] ?? '' ),
 				'readonly'    => true === ( $annotations['readonly'] ?? null ),
 				'deferred'    => isset( $more[ $name ] ),
+				'approval'    => $policy->mayStage( $name, $tool, $agent['agent_config'] ?? array() ),
 			);
 		}
 

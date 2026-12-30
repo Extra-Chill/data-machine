@@ -212,7 +212,10 @@ class SendEmailAbility {
 				),
 				'execute_callback'    => array( $instance, 'execute' ),
 				'permission_callback' => array( $instance, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'    => true,
+					'stages_approval' => true,
+				),
 			),
 		) );
 	}

@@ -35,7 +35,7 @@ class ToolPolicyResolver {
 	public const READONLY_CATEGORY = 'readonly';
 
 	/** Namespaces of what runs the agents themselves, which `siteAbilities()` leaves out. */
-	private const PLUMBING = array( 'agents', 'datamachine' );
+	private const PLUMBING = array( 'agents', 'datamachine', 'wp-coding-agents' );
 
 	/**
 	 * Agent mode presets define which tool pools are available.
@@ -580,7 +580,7 @@ class ToolPolicyResolver {
 			if ( $matches !== $allows || in_array( $slug, $has_tool, true ) || in_array( strtok( $slug, '/' ), self::PLUMBING, true ) ) {
 				continue;
 			}
-			$tools[ $name ] = AbilityToolAdapter::declaration( $name, array( 'ability' => $slug ), $registry );
+			$tools[ $name ] = SiteAbilityToolPolicy::declaration( AbilityToolAdapter::declaration( $name, array( 'ability' => $slug ), $registry ) );
 		}
 
 		return array_filter( $tools );

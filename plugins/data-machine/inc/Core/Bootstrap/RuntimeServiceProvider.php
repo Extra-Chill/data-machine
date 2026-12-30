@@ -86,6 +86,7 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Tools\Global\PageEditTools();
 		\DataMachine\Core\Network\SiteRequest::register();
 		\DataMachine\Engine\AI\Tools\AutomationToolPolicy::register();
+		\DataMachine\Engine\AI\Tools\SiteAbilityToolPolicy::register();
 
 		\DataMachine\Api\WebhookTrigger::register();
 		\DataMachine\Api\FlowFiles::register();

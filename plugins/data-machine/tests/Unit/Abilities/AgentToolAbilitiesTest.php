@@ -21,6 +21,8 @@ namespace DataMachine\Tests\Unit\Abilities;
 
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Store;
+use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
+use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\AgentToolAbilities;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Agents\AgentSkills;
@@ -30,6 +32,8 @@ use DataMachine\Engine\AI\Tools\AgentSkillTool;
 use WP_Abilities_Registry;
 use WP_UnitTestCase;
 
+use function AgentsAPI\AI\Approvals\agents_maybe_approve_result;
+
 class AgentToolAbilitiesTest extends WP_UnitTestCase {
 
 	private const ABILITY = 'datamachine-test/who-runs-this';
@@ -38,6 +42,10 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 
 	private int $owner_id;
 	private int $agent_id;
+
+	public static function wpSetUpBeforeClass(): void {
+		\AgentsAPI\AI\Approvals\agents_get_pending_action_store()->maybe_install_schema();
+	}
 
 	public function set_up(): void {
 		parent::set_up();
@@ -237,7 +245,7 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 				$tools = AgentToolAbilities::listTools( $input + array( 'site_abilities' => true ) )['tools'];
 				$shop  = array_filter( $tools, static fn( array $tool ): bool => $tool['deferred'] && str_starts_with( $tool['ability'], 'shop/' ) );
 				$this->assertSame( $expected, array_column( $shop, 'name' ), $case );
-				$this->assertEmpty( preg_grep( '#^(agents|datamachine)/#', array_column( array_filter( $tools, static fn( array $tool ): bool => $tool['deferred'] ), 'ability' ) ), $case );
+				$this->assertEmpty( preg_grep( '#^(agents|datamachine|wp-coding-agents)/#', array_column( array_filter( $tools, static fn( array $tool ): bool => $tool['deferred'] ), 'ability' ) ), $case );
 				$this->assertNotContains( $list, array_column( AgentToolAbilities::listTools( $input )['tools'], 'name' ), $case );
 				foreach ( array( $list, $refund ) as $tool ) {
 					$result = AgentToolAbilities::runTool( $input + array( 'tool' => $tool ) );
@@ -398,6 +406,168 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 		$this->assertFalse( PermissionHelper::in_agent_context() );
 		$this->assertSame( $cap_filters, $GLOBALS['wp_filter']['map_meta_cap']->callbacks ?? array() );
 		$this->assertSame( $principal_filters, $GLOBALS['wp_filter']['agents_api_execution_principal']->callbacks ?? array() );
+	}
+
+	public function test_a_site_change_runs_once_with_stored_input_as_the_approver(): void {
+		$changes = array();
+		$this->with_shop_abilities( $changes, function () use ( &$changes ): void {
+			$approver = get_current_user_id();
+			$held     = $this->run_shop_tool();
+			$this->assertTrue( $held['staged'] ?? false, wp_json_encode( $held ) );
+			$this->assertSame( 'Refund order: order_id 42, amount 10', $held['payload']['summary'] );
+			$this->assertSame( array( 'order_id' => 42, 'amount' => 10 ), $held['payload']['preview'] );
+			$this->assertStringNotContainsString( 'private-reference', wp_json_encode( $held ) );
+			$this->assertSame( 'wpab__shop__refund-order', $held['payload']['metadata']['tool'] );
+			$this->assertSame( array(), $changes );
+
+			$resolve = wp_get_ability( 'agents/resolve-pending-action' );
+			$approve = array(
+				'action_id' => $held['action_id'],
+				'decision'  => 'accepted',
+				'payload'   => array( 'ability' => 'shop/cancel-order', 'order_id' => 99 ),
+			);
+			$principal = static fn() => WP_Agent_Execution_Principal::user_session( $approver, WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID );
+			add_filter( 'agents_api_execution_principal', $principal );
+			try {
+				$approved = $resolve->execute( $approve );
+				$this->assertIsArray( $approved, wp_json_encode( $approved ) );
+				$this->assertSame( array( 'ran' => 'shop/refund-order' ), $approved['result'] );
+				$this->assertWPError( $resolve->execute( $approve ) );
+			} finally {
+				remove_filter( 'agents_api_execution_principal', $principal );
+			}
+			$this->assertSame( array( array( 'shop/refund-order', $approver, self::shop_input() ) ), $changes );
+		} );
+	}
+
+	public function test_a_readonly_site_ability_runs_at_once(): void {
+		$changes = array();
+		$this->with_shop_abilities( $changes, function (): void {
+			$result = $this->run_shop_tool( 'list-orders' );
+			$this->assertSame( array( 'ran' => 'shop/list-orders' ), $result['result'] );
+			$this->assertArrayNotHasKey( 'staged', $result );
+		} );
+	}
+
+	public function test_automatic_approval_matches_the_named_tool(): void {
+		$changes = array();
+		$this->with_shop_abilities( $changes, function () use ( &$changes ): void {
+			$person = $this->editor_with_agent_access();
+			$this->enable_cli();
+			$registry = \WP_Agents_Registry::get_instance();
+			$added    = ! $registry->is_registered( 'reviewer' );
+			if ( $added ) {
+				$registry->register( 'reviewer', array( 'label' => 'Reviewer' ) );
+			}
+			$set       = wp_get_ability( 'agents/set-approval-mode' );
+			$rule      = array( 'scope' => 'agent', 'agent' => 'reviewer', 'tool' => 'wpab__shop__refund-order' );
+			$principal = static fn() => WP_Agent_Execution_Principal::user_session( get_current_user_id(), WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID );
+			add_filter( 'agents_api_execution_principal', $principal );
+			try {
+				$this->assertSame( array( 'mode' => 'approve' ), $set->execute( $rule + array( 'mode' => 'approve' ) ) );
+				$this->assertSame( array( 'mode' => 'approve' ), $set->execute( array( 'agent' => 'reviewer', 'mode' => 'approve' ) ) );
+				remove_filter( 'agents_api_execution_principal', $principal );
+				// Nobody is known to have asked here, so the owner's own choice doesn't count.
+				$this->assertTrue( $this->run_shop_tool()['staged'] ?? false );
+				$refund = $this->run_shop_tool( 'refund-order', array( 'person_id' => $person ) );
+				$cancel = $this->run_shop_tool( 'cancel-order', array( 'person_id' => $person ) );
+				$this->assertSame( array( true, true, array() ), array( $refund['staged'] ?? null, $cancel['staged'] ?? null, $changes ) );
+				// A runtime that knows this person asked settles both by the rules.
+				$owner = get_current_user_id();
+				wp_set_current_user( $person );
+				$asked = WP_Agent_Execution_Principal::user_session( $person, WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID );
+				$this->assertSame( array( 'ran' => 'shop/refund-order' ), agents_maybe_approve_result( $refund, $asked ) );
+				$this->assertSame( $cancel, agents_maybe_approve_result( $cancel, $asked ) );
+				wp_set_current_user( $owner );
+				$this->assertSame( array( array( 'shop/refund-order', $person, self::shop_input() ) ), $changes );
+			} finally {
+				add_filter( 'agents_api_execution_principal', $principal );
+				$set->execute( $rule + array( 'mode' => 'default' ) );
+				$set->execute( array( 'agent' => 'reviewer', 'mode' => 'default' ) );
+				remove_filter( 'agents_api_execution_principal', $principal );
+				if ( $added ) {
+					$registry->unregister( 'reviewer' );
+				}
+			}
+		} );
+	}
+
+	public function test_a_site_change_is_not_staged_without_permission(): void {
+		$changes = array();
+		$this->with_shop_abilities( $changes, function () use ( &$changes ): void {
+			$person = $this->editor_with_agent_access();
+			$this->enable_cli();
+			$store = $this->createMock( WP_Agent_Pending_Action_Store::class );
+			$store->expects( $this->never() )->method( 'store' );
+			$pending = static fn(): WP_Agent_Pending_Action_Store => $store;
+			add_filter( 'wp_agent_pending_action_store', $pending, PHP_INT_MAX );
+			try {
+				$this->assertFalse( $this->run_shop_tool( 'refund-order', array( 'person_id' => $person ) )['success'] );
+				$this->assertSame( array(), $changes );
+			} finally {
+				remove_filter( 'wp_agent_pending_action_store', $pending, PHP_INT_MAX );
+			}
+		}, static fn(): bool => current_user_can( 'manage_options' ) );
+	}
+
+	public function test_listing_marks_tools_that_can_stage_an_action(): void {
+		$changes = array();
+		$this->with_shop_abilities( $changes, function (): void {
+			$config = array( 'tool_policy' => array( 'mode' => 'allow', 'tools' => array( 'datamachine/create-flow', 'datamachine/send-email', 'create_automation', 'get_post_blocks', 'propose_edit_post_blocks' ), 'categories' => array( 'datamachine-agent' ) ) );
+			( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => $config ) );
+			$tools = wp_get_ability( 'datamachine/list-agent-tools' )->execute( array( 'agent_slug' => 'reviewer', 'site_abilities' => true ) )['tools'];
+			$flags = array_column( $tools, 'approval', 'name' );
+			foreach ( array( 'wpab__shop__refund-order', 'wpab__datamachine__create-flow', 'wpab__datamachine__send-email', 'create_automation', 'propose_edit_post_blocks' ) as $name ) {
+				$this->assertTrue( $flags[ $name ] ?? false, $name );
+			}
+			foreach ( array( 'wpab__shop__list-orders', 'get_post_blocks' ) as $name ) {
+				$this->assertFalse( $flags[ $name ] ?? null, $name );
+			}
+			$this->assertArrayNotHasKey( 'wpab__wp-coding-agents__internal', $flags );
+		} );
+	}
+
+	private static function shop_input(): array {
+		return array( 'order_id' => 42, 'amount' => 10, 'reference' => 'private-reference' );
+	}
+
+	private function run_shop_tool( string $name = 'refund-order', array $extra = array() ): array {
+		$result = wp_get_ability( 'datamachine/run-agent-tool' )->execute( array( 'agent_slug' => 'reviewer', 'tool' => 'wpab__shop__' . $name, 'parameters' => self::shop_input() ) + $extra );
+		$this->assertIsArray( $result );
+		return $result;
+	}
+
+	private function with_shop_abilities( array &$changes, callable $test, ?callable $permission = null ): void {
+		$registry = WP_Abilities_Registry::get_instance();
+		$names    = array( 'shop/refund-order', 'shop/cancel-order', 'shop/list-orders', 'wp-coding-agents/internal' );
+		foreach ( $names as $name ) {
+			$registry->register(
+				$name,
+				array(
+					'label'               => 'shop/refund-order' === $name ? 'Refund order' : $name,
+					'description'         => 'Test site ability.',
+					'category'            => 'datamachine-agent',
+					'input_schema'        => array(
+						'type'       => 'object',
+						'properties' => array( 'order_id' => array( 'type' => 'integer' ), 'amount' => array( 'type' => 'integer' ), 'reference' => array( 'type' => 'string' ) ),
+					),
+					'permission_callback' => $permission ?? '__return_true',
+					'execute_callback'    => static function ( array $input ) use ( $name, &$changes ): array {
+						$changes[] = array( $name, get_current_user_id(), $input );
+						return array( 'ran' => $name );
+					},
+					'meta'                => 'shop/list-orders' === $name ? array( 'annotations' => array( 'readonly' => true ) ) : array( 'sensitive_parameters' => array( 'reference' ) ),
+				)
+			);
+		}
+		( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => array() ) );
+		try {
+			$test();
+		} finally {
+			foreach ( $names as $name ) {
+				$registry->unregister( $name );
+			}
+		}
 	}
 
 	private function with_preview( WP_Agent_Pending_Action_Store $store, callable $callback ): void {
