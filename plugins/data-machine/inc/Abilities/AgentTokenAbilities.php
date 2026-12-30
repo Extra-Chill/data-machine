@@ -3,7 +3,7 @@
  * Agent Token Abilities
  *
  * WordPress 6.9 Abilities API primitives for agent token management.
- * Create, revoke, and list bearer tokens for agent runtime authentication.
+ * Create, update, revoke, and list bearer tokens for agent runtime authentication.
  *
  * @package DataMachine\Abilities
  * @since 0.47.0
@@ -32,6 +32,7 @@ class AgentTokenAbilities {
 	private function registerAbilities(): void {
 		$register_callback = function () {
 			$this->registerCreateToken();
+			$this->registerUpdateToken();
 			$this->registerRevokeToken();
 			$this->registerListTokens();
 		};
@@ -81,6 +82,62 @@ class AgentTokenAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeCreateToken' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
+				'meta'                => array( 'show_in_rest' => true ),
+			)
+		);
+	}
+
+	private function registerUpdateToken(): void {
+		$string_list = array(
+			'type'  => 'array',
+			'items' => array( 'type' => 'string' ),
+		);
+
+		wp_register_ability(
+			'datamachine/update-agent-token',
+			array(
+				'label'               => __( 'Update Agent Token', 'data-machine' ),
+				'description'         => __( 'Update an agent token’s explicit ability allow list or replace its capability payload without rotating the secret.', 'data-machine' ),
+				'category'            => 'datamachine-agent',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'required'   => array( 'agent_id', 'token_id' ),
+					'properties' => array(
+						'agent_id'     => array( 'type' => 'integer' ),
+						'token_id'     => array( 'type' => 'integer' ),
+						'allow'        => $string_list + array( 'description' => __( 'Ability slugs to add to the explicit allow list.', 'data-machine' ) ),
+						'remove'       => $string_list + array( 'description' => __( 'Ability slugs to remove from the explicit allow list.', 'data-machine' ) ),
+						'capabilities' => array(
+							'description' => __( 'Full replacement: a capability list, a structured scope, or null for the full owner ceiling. Cannot be combined with allow or remove.', 'data-machine' ),
+							'anyOf'       => array(
+								$string_list,
+								array(
+									'type'                 => 'object',
+									'properties'           => array(
+										'scope'         => array( 'type' => 'string' ),
+										'label'         => array( 'type' => 'string' ),
+										'ability_categories' => $string_list,
+										'ability_allow' => $string_list,
+										'ability_deny'  => $string_list,
+										'capabilities'  => $string_list,
+									),
+									'additionalProperties' => false,
+								),
+								array( 'type' => 'null' ),
+							),
+						),
+					),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'success' => array( 'type' => 'boolean' ),
+						'before'  => $string_list,
+						'after'   => $string_list,
+					),
+				),
+				'execute_callback'    => array( $this, 'executeUpdateToken' ),
+				'permission_callback' => array( $this, 'checkUpdatePermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		);
@@ -156,6 +213,10 @@ class AgentTokenAbilities {
 
 	public function checkPermission(): bool {
 		return PermissionHelper::can( 'manage_agents' );
+	}
+
+	public function checkUpdatePermission(): bool {
+		return ! PermissionHelper::in_agent_context() && $this->checkPermission();
 	}
 
 	/**
@@ -248,6 +309,83 @@ class AgentTokenAbilities {
 			'raw_token'    => $result['raw_token'],
 			'token_prefix' => $result['token_prefix'],
 			'message'      => __( 'Token created. Save it now — it cannot be retrieved again.', 'data-machine' ),
+		);
+	}
+
+	/**
+	 * Update a token’s explicit ability allow list or replace its scope.
+	 *
+	 * @param array $input Input with agent_id, token_id, and one update mode.
+	 * @return array|\WP_Error Result with explicit ability lists before and after.
+	 */
+	public function executeUpdateToken( array $input ): array|\WP_Error {
+		if ( ! $this->checkUpdatePermission() ) {
+			return new \WP_Error( 'agent_token_update_forbidden', __( 'Only an operator acting outside an agent context can update token scope.', 'data-machine' ), array( 'status' => 403 ) );
+		}
+
+		$agent_id = intval( $input['agent_id'] ?? 0 );
+		$token_id = intval( $input['token_id'] ?? 0 );
+		if ( $agent_id <= 0 || $token_id <= 0 ) {
+			return new \WP_Error( 'invalid_agent_token_input', __( 'agent_id and token_id are required', 'data-machine' ), array( 'status' => 400 ) );
+		}
+
+		if ( ! PermissionHelper::can_access_agent( $agent_id, 'admin' ) ) {
+			return new \WP_Error( 'agent_access_denied', __( 'You do not have admin access to this agent', 'data-machine' ), array( 'status' => 403 ) );
+		}
+
+		$replace = array_key_exists( 'capabilities', $input );
+		$amend   = array_key_exists( 'allow', $input ) || array_key_exists( 'remove', $input );
+		if ( $replace === $amend ) {
+			return new \WP_Error( 'invalid_agent_token_update_mode', __( 'Supply allow and/or remove, or supply a full capabilities payload, but not both.', 'data-machine' ), array( 'status' => 400 ) );
+		}
+
+		$tokens_repo = new AgentTokens();
+		$token       = $tokens_repo->get_token( $token_id );
+		if ( ! $token || (string) $agent_id !== $token->agent_id ) {
+			return new \WP_Error( 'agent_token_not_found', __( 'Token not found or does not belong to this agent', 'data-machine' ), array( 'status' => 404 ) );
+		}
+
+		$stored = $token->metadata['datamachine_scope'] ?? $token->allowed_capabilities;
+		$before = $stored['ability_allow'] ?? array();
+		if ( $amend ) {
+			if ( null === $stored ) {
+				return new \WP_Error( 'agent_token_unrestricted', __( 'This token has no stored limits. Supply a full capabilities payload to change its scope.', 'data-machine' ), array( 'status' => 400 ) );
+			}
+			if ( array_is_list( $stored ) ) {
+				return new \WP_Error( 'agent_token_legacy_scope', __( 'This token stores a plain capability list. Supply a full structured capabilities payload to edit its ability allow list.', 'data-machine' ), array( 'status' => 400 ) );
+			}
+
+			$payload = $stored;
+			$allow   = array_map( 'trim', $input['allow'] ?? array() );
+			$remove  = array_map( 'trim', $input['remove'] ?? array() );
+
+			// Removal wins if a slug appears in both inputs.
+			$payload['ability_allow'] = array_values( array_diff( array_merge( $before, $allow ), $remove ) );
+		} else {
+			$payload = $input['capabilities'];
+		}
+
+		$after = AgentTokens::normalize_capability_payload( $payload )['stored_payload']['ability_allow'] ?? array();
+		if ( ! $tokens_repo->update_token_capabilities( $token_id, $agent_id, $payload ) ) {
+			return new \WP_Error( 'agent_token_update_failed', __( 'Failed to update token capabilities', 'data-machine' ), array( 'status' => 500 ) );
+		}
+
+		do_action(
+			'datamachine_log',
+			'info',
+			'Agent token updated',
+			array(
+				'agent_id' => $agent_id,
+				'token_id' => $token_id,
+				'before'   => $before,
+				'after'    => $after,
+			)
+		);
+
+		return array(
+			'success' => true,
+			'before'  => $before,
+			'after'   => $after,
 		);
 	}
 

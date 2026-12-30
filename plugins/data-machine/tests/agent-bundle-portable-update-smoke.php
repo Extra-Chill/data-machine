@@ -335,7 +335,7 @@ $cli_expected = array(
 	'datamachine agents'        => array( $cli_subcommands( 'AgentsCommand', 'AgentsCommand' ) + $cli_subcommands( 'AgentBundleCommand', 'AgentBundleCommand' ), array( 'list', 'rename', 'create', 'show', 'delete', 'prune', 'config', 'export', 'import', 'install', 'run-bundle', 'installed', 'graph', 'status', 'inspect', 'validate', 'diff', 'upgrade', 'adopt', 'apply', 'rebase' ) ),
 	'datamachine agents active' => array( $cli_subcommands( 'Agents/ActiveCommand', 'ActiveCommand' ), array( 'get', 'set' ) ),
 	'datamachine agents access' => array( $cli_subcommands( 'Agents/AccessCommand', 'AccessCommand' ), array( 'grant', 'grant-audience', 'revoke', 'revoke-audience', 'list' ) ),
-	'datamachine agents token'  => array( $cli_subcommands( 'Agents/TokenCommand', 'TokenCommand' ), array( 'create', 'list', 'revoke' ) ),
+	'datamachine agents token'  => array( $cli_subcommands( 'Agents/TokenCommand', 'TokenCommand' ), array( 'create', 'list', 'update', 'revoke' ) ),
 	'datamachine external'      => array( $cli_subcommands( 'ExternalCommand', 'ExternalCommand' ), array( 'add', 'list', 'remove', 'show', 'test', 'connect', 'call' ) ),
 	'datamachine chat-identity' => array( $cli_subcommands( 'ChatIdentityCommand', 'ChatIdentityCommand' ), array( 'link', 'unlink', 'list' ) ),
 );
