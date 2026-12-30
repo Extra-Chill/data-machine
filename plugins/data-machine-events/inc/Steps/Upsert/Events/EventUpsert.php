@@ -282,10 +282,10 @@ class EventUpsert extends UpsertHandler {
 		// The source's structured bill leads. Legacy jobs retain their original
 		// primary selection and append the source's additional names.
 		if ( $stored['canonical'] ) {
-			$primary     = $stored['primary'];
+			$primary     = is_array( $stored['primary'] ) ? $stored['primary'] : $this->taxonomy_assigner->splitPerformers( $stored['primary'] );
 			$input_names = is_array( $input['primary'] )
 				? $input['primary']
-				: $this->taxonomy_assigner->splitPerformers( $input['primary'], array_merge( (array) $primary, $additional ) );
+				: $this->taxonomy_assigner->splitPerformers( $input['primary'], array_merge( $primary, $additional ) );
 			$additional  = array_merge( $input_names, $additional );
 		} elseif ( $input['canonical'] ) {
 			$primary = $input['primary'];

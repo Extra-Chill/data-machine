@@ -14,7 +14,7 @@
  *    taxonomy slug performers are assigned to, or `''` for none. Performers
  *    still feed schema.org `performer` and duplicate detection without one.
  *  - `data_machine_events_split_performers` ( string[] $names, string $raw ) —
- *    split a raw billing string into names. Default splits on `,` and `|` outside parentheses.
+ *    split a raw billing string into names. Default splits on `,`, `|`, and `;` outside parentheses.
  *  - `data_machine_events_normalize_performer_name` ( string $name, string $taxonomy )
  *    — normalize one performer name before term lookup. Default identity.
  *
@@ -28,6 +28,9 @@ use DataMachine\Core\EngineData;
 defined( 'ABSPATH' ) || exit;
 
 final class EventPerformers {
+
+	/** Skip balanced groups, including nested parentheses, before matching separators. */
+	private const SKIP_PARENS = '(\((?:[^()]++|(?1))*\))(*SKIP)(*F)';
 
 	/** Normalize names without interpreting the separate schema.org performer field. */
 	public static function fromPayload( array $payload ): array {
@@ -48,16 +51,17 @@ final class EventPerformers {
 	}
 
 	/**
-	 * Keep legacy billing strings and explicit term IDs intact for taxonomy assignment.
-	 * Unlike an ordered names array, a legacy primary string may need splitting there.
+	 * Keep raw billing strings and explicit term IDs intact for taxonomy assignment.
+	 * A single canonical entry with a top-level semicolon can also be a raw bill.
 	 *
 	 * @return array{primary: string|array, additional: string[], canonical: bool}
 	 */
 	public static function billing( array $payload ): array {
 		$names = self::names( $payload['performers'] ?? null );
 		if ( ! empty( $names ) ) {
+			$is_raw_bill = 1 === count( $names ) && 1 === preg_match( '~' . self::SKIP_PARENS . '|;~u', self::decodeBilling( $names[0] ) );
 			return array(
-				'primary'    => $names,
+				'primary'    => $is_raw_bill ? $names[0] : $names,
 				'additional' => array(),
 				'canonical'  => true,
 			);
@@ -152,7 +156,7 @@ final class EventPerformers {
 	/**
 	 * Split a raw billing string into performer names.
 	 *
-	 * The default splits on `,` and `|` outside parentheses; verticals add their own
+	 * The default splits on `,`, `|`, and `;` outside parentheses; verticals add their own
 	 * separators via `data_machine_events_split_performers`. Results are
 	 * trimmed, empties dropped, and duplicates removed case-insensitively.
 	 *
@@ -160,14 +164,18 @@ final class EventPerformers {
 	 * @return string[] Performer names.
 	 */
 	public static function split( string $raw ): array {
-		$raw = TextNormalization::decode_entities( $raw );
-		// Skip balanced groups, including nested parentheses, before matching separators.
-		$parts = preg_split( '~(\((?:[^()]++|(?1))*\))(*SKIP)(*F)|\s*[,|]\s*~u', $raw );
+		$raw   = self::decodeBilling( $raw );
+		$parts = preg_split( '~' . self::SKIP_PARENS . '|\s*[,|;]\s*~u', $raw );
 		$names = self::clean( false === $parts ? array( $raw ) : $parts );
 
 		$filtered = apply_filters( 'data_machine_events_split_performers', $names, $raw );
 
 		return is_array( $filtered ) ? self::clean( $filtered ) : $names;
+	}
+
+	/** Decode up to two layers so an entity terminator is not mistaken for a separator. */
+	private static function decodeBilling( string $raw ): string {
+		return TextNormalization::decode_entities( TextNormalization::decode_entities( $raw ) );
 	}
 
 	/**

@@ -10,6 +10,7 @@
 
 namespace DataMachineEvents\Tests\Unit;
 
+use DataMachine\Core\WordPress\TermAliases;
 use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
@@ -72,6 +73,12 @@ class EventPerformersTest extends EventUpsertTestCase {
 		);
 	}
 
+	public function test_single_structured_name_stays_structured_without_a_billing_semicolon(): void {
+		foreach ( array( 'Earth, Wind & Fire', 'Gary Wicks (bass; vocals)', 'Beyonc&amp;eacute;' ) as $name ) {
+			$this->assertSame( array( $name ), EventPerformers::billing( array( 'performers' => array( $name ) ) )['primary'] );
+		}
+	}
+
 	public function test_empty_canonical_names_fall_back_to_legacy_but_not_schema_performer(): void {
 		$this->assertSame( array( 'Legacy' ), EventPerformers::fromPayload( array( 'performers' => array( '' ), 'artist' => 'Legacy' ) ) );
 		$this->assertSame( array(), EventPerformers::fromPayload( array( 'performer' => 'Schema Name' ) ) );
@@ -103,19 +110,36 @@ class EventPerformersTest extends EventUpsertTestCase {
 		unregister_taxonomy( 'detached_performer' );
 	}
 
-	public function test_default_split_uses_comma_and_pipe_only(): void {
-		$this->assertSame( array( 'A', 'B', 'C' ), EventPerformers::split( 'A | B, C' ) );
+	public function test_default_split_uses_comma_pipe_and_semicolon(): void {
+		$this->assertSame( array( 'A', 'B', 'C', 'D' ), EventPerformers::split( 'A | B, C; D' ) );
+		$this->assertSame( array( 'Richard Thompson & Band', 'Clayton Linthicum', 'Quinn Bachand' ), EventPerformers::split( 'Richard Thompson & Band; Clayton Linthicum; Quinn Bachand' ) );
+		$this->assertSame( array( 'WOLF', 'Sunny Side Down' ), EventPerformers::split( 'WOLF; Sunny Side Down' ) );
 		$this->assertSame( array( 'Headliner w/ Opener' ), EventPerformers::split( 'Headliner w/ Opener' ) );
 		$this->assertSame( array( 'Headliner / Opener' ), EventPerformers::split( 'Headliner / Opener' ) );
 		$this->assertSame( array( 'Vundabar', 'Rohna' ), EventPerformers::split( ' Vundabar ,, | vundabar | Rohna , ' ) );
 		$this->assertSame( array(), EventPerformers::split( ' , | ' ) );
 	}
 
-	public function test_split_keeps_commas_inside_parentheses(): void {
+	public function test_split_keeps_separators_inside_parentheses(): void {
 		$this->assertSame(
-			array( 'David Snow (guitar, vocals)', 'Gary Wicks (upright bass)', 'Opening Act' ),
-			EventPerformers::split( 'David Snow (guitar, vocals), Gary Wicks (upright bass) | Opening Act' )
+			array( 'David Snow (guitar, vocals)', 'Gary Wicks (upright bass; vocals)', 'Opening Act' ),
+			EventPerformers::split( 'David Snow (guitar, vocals), Gary Wicks (upright bass; vocals); Opening Act' )
 		);
+	}
+
+	public function test_split_decodes_entities_before_matching_semicolons(): void {
+		$this->assertSame( array( 'Anna & The Alibi' ), EventPerformers::split( 'Anna &amp; The Alibi' ) );
+		$this->assertSame( array( 'Beyoncé' ), EventPerformers::split( 'Beyonc&eacute;' ) );
+		$this->assertSame( array( 'Anna & The Alibi', 'Beyoncé' ), EventPerformers::split( 'Anna &amp;amp; The Alibi; Beyonc&amp;eacute;' ) );
+	}
+
+	public function test_whole_semicolon_bill_alias_wins_before_splitting(): void {
+		MusicPerformerFilters::install();
+		$term = wp_insert_term( 'Special Duo', 'artist' );
+		$this->assertNotWPError( $term );
+		$term_id = (int) $term['term_id'];
+		$this->assertNotWPError( TermAliases::add( 'artist', $term_id, 'WOLF; Sunny Side Down' ) );
+		$this->assertSame( array( $term_id ), ( new EventTaxonomyAssigner() )->splitPerformers( 'WOLF; Sunny Side Down' ) );
 	}
 
 	public function test_split_filter_receives_defaults_and_raw(): void {
@@ -182,6 +206,46 @@ class EventPerformersTest extends EventUpsertTestCase {
 		$this->assertEqualsCanonicalizing( array( 'David Snow', 'Gary Wicks' ), wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) ) );
 		$blocks = array_column( parse_blocks( get_post( $post_id )->post_content ), 'attrs', 'blockName' );
 		$this->assertSame( $billing, $blocks['data-machine-events/event-details']['performer'] );
+	}
+
+	public function test_upsert_assigns_acts_from_single_item_performers_array(): void {
+		MusicPerformerFilters::install();
+		register_taxonomy( 'artist', Event_Post_Type::POST_TYPE, array( 'sort' => true ) );
+		$result = $this->invoke_upsert(
+			array(
+				'title'      => 'Semicolon Performer Array',
+				'venue'      => 'Artist Performer Venue',
+				'startDate'  => self::future_year() . '-09-21',
+				'startTime'  => '19:00',
+				'performers' => array( 'Anna &amp;amp; The Alibi; Beyonc&amp;eacute;' ),
+			)
+		);
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$this->assertSame( 'created', $result['data']['action'], wp_json_encode( $result ) );
+		$terms = wp_get_object_terms( (int) $result['data']['post_id'], 'artist', array( 'fields' => 'names', 'orderby' => 'term_order' ) );
+		$this->assertSame( array( 'Anna & The Alibi', 'Beyoncé' ), array_map( 'html_entity_decode', $terms ) );
+	}
+
+	public function test_upsert_of_existing_show_does_not_create_joined_term(): void {
+		MusicPerformerFilters::install();
+		$event = array(
+			'title'     => 'Richard Thompson Show',
+			'venue'     => 'Artist Performer Venue',
+			'startDate' => self::future_year() . '-09-22',
+			'startTime' => '19:00',
+		);
+		$acts    = array( 'Richard Thompson & Band', 'Clayton Linthicum', 'Quinn Bachand' );
+		$created = $this->invoke_upsert( $event + array( 'performers' => $acts ) );
+		$this->assertTrue( $created['success'], wp_json_encode( $created ) );
+		$post_id = (int) $created['data']['post_id'];
+
+		$billing = implode( '; ', $acts );
+		$updated = $this->invoke_upsert( $event + array( 'event_id' => $post_id, 'performer' => $billing ) );
+		$this->assertTrue( $updated['success'], wp_json_encode( $updated ) );
+		$this->assertSame( $post_id, (int) $updated['data']['post_id'] );
+		$this->assertNull( term_exists( $billing, 'artist' ) );
+		$terms = wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) );
+		$this->assertEqualsCanonicalizing( $acts, array_map( 'html_entity_decode', $terms ) );
 	}
 
 	public function test_upsert_with_filter_assigns_split_artists(): void {
