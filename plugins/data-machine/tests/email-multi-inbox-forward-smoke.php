@@ -29,6 +29,9 @@ namespace {
 
 namespace DataMachine\Abilities {
 	class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 		public static int $user = 1;
 		public static int $agent = 0;
 		public static function can( string $action ): bool { return self::$user > 0 || self::$agent > 0; }
@@ -117,6 +120,8 @@ namespace {
 	class WP_Error { public function __construct( public string $code, public string $message, public array $data = array() ) {} public function get_error_code(): string { return $this->code; } public function get_error_message(): string { return $this->message; } }
 	function check( bool $result, string $name ): void { if ( ! $result ) { throw new RuntimeException( $name ); } echo "PASS: {$name}\n"; }
 	require_once dirname( __DIR__ ) . '/inc/Core/Auth/CredentialCipher.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Network/Network.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/OAuth/AuthStorage.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/OAuth/BaseAuthProvider.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Http/PublicAddressGuard.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Email/MailboxEndpointPolicy.php';

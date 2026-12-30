@@ -1099,6 +1099,10 @@ class AgentAbilities {
 		$requested_user_id = isset( $input['user_id'] ) ? (int) $input['user_id'] : 0;
 		$site_id           = isset( $input['site_id'] ) ? (int) $input['site_id'] : get_current_blog_id();
 		$include_role      = ! empty( $input['include_role'] );
+		$is_limited        = PermissionHelper::is_limited_to_site();
+		if ( $is_limited ) {
+			$site_id = get_current_blog_id();
+		}
 
 		if ( ! in_array( $scope, array( 'mine', 'all' ), true ) ) {
 			return new \WP_Error(
@@ -1189,7 +1193,8 @@ class AgentAbilities {
 		// `user_id`, this gate is skipped — the admin permission check above
 		// is authoritative and we must not accidentally filter out agents
 		// the target user can actually access.
-		if ( 'mine' === $scope && $target_user_id === $caller_id ) {
+		// Someone who administers only this site is held to it for every listing.
+		if ( $is_limited || ( 'mine' === $scope && $target_user_id === $caller_id ) ) {
 			$candidates = array_values(
 				array_filter(
 					$candidates,
@@ -1713,7 +1718,11 @@ class AgentAbilities {
 			'files'     => (int) ( $summary['files'] ?? 0 ),
 		);
 
-		$result['agent_id']      = (int) ( $summary['agent_id'] ?? 0 );
+		$agent_id = (int) ( $summary['agent_id'] ?? 0 );
+		if ( ! $existing && $agent_id > 0 && PermissionHelper::is_limited_to_site() ) {
+			( new Agents() )->update_agent( $agent_id, array( 'site_scope' => get_current_blog_id() ) );
+		}
+		$result['agent_id']      = $agent_id;
 		$result['agent_slug']    = (string) ( $summary['agent_slug'] ?? $slug );
 		$result['imported']      = $imported;
 		$result['auth_warnings'] = $auth_warnings;
@@ -1742,7 +1751,14 @@ class AgentAbilities {
 
 	/** @return array<string,mixed> */
 	public static function projectAgentGraph( array $input ): array {
-		return \DataMachine\Engine\Agents\PersistedAgentGraphProjector::project( (string) ( $input['slug'] ?? '' ) );
+		$slug = (string) ( $input['slug'] ?? '' );
+		if ( PermissionHelper::is_limited_to_site() ) {
+			$agent = ( new Agents() )->get_by_slug( sanitize_title( $slug ) );
+			if ( $agent && ! PermissionHelper::can_access_agent( (int) $agent['agent_id'], 'admin' ) ) {
+				$slug = '';
+			}
+		}
+		return \DataMachine\Engine\Agents\PersistedAgentGraphProjector::project( $slug );
 	}
 
 	/**
@@ -2471,7 +2487,12 @@ class AgentAbilities {
 		// Self-service creation: non-admins can only create agents for themselves.
 		$is_admin = self::canAdministerAgents();
 
-		if ( ! $is_admin ) {
+		if ( ! $is_admin && PermissionHelper::is_limited_to_site() && PermissionHelper::can_wp_capability( 'manage_options' ) ) {
+			// They administer this site, not the network: any number of agents, all of them their
+			// own. An agent runs with its owner's permissions, so naming another would borrow those.
+			$owner_id   = PermissionHelper::acting_user_id();
+			$site_scope = get_current_blog_id();
+		} elseif ( ! $is_admin ) {
 			// Force owner to the acting user — non-admins cannot create agents for others.
 			$owner_id = PermissionHelper::acting_user_id();
 
@@ -3099,7 +3120,7 @@ class AgentAbilities {
 
 		$agents_repo = new Agents();
 		$agent       = $agents_repo->get_agent( $agent_id );
-		if ( ! $agent ) {
+		if ( ! $agent || ( PermissionHelper::is_limited_to_site() && ! PermissionHelper::can_access_agent( $agent_id, 'admin' ) ) ) {
 			return new \WP_Error(
 				'agent_not_found',
 				sprintf( 'Agent ID %d not found.', $agent_id ),

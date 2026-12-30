@@ -60,6 +60,11 @@ function get_site_option( string $name, $default = false ) {
 	return $GLOBALS['dm_smoke_site_options'][ $name ] ?? $default;
 }
 
+// This network's sites belong together.
+function apply_filters( string $hook, $value ) {
+	return 'datamachine_sites_work_together' === $hook ? true : $value;
+}
+
 function is_multisite(): bool {
 	return $GLOBALS['dm_smoke_is_multisite'];
 }
@@ -105,6 +110,7 @@ function assert_true( bool $condition, string $message ): void {
 }
 
 require_once dirname( __DIR__ ) . '/inc/Core/ActionScheduler/GroupRegistrar.php';
+require_once dirname( __DIR__ ) . '/inc/Core/Network/Network.php';
 require_once dirname( __DIR__ ) . '/inc/setup/site-md.php';
 
 // A new session can recompose shared instructions while another session is

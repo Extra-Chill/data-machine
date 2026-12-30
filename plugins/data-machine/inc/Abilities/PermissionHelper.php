@@ -8,6 +8,7 @@
 
 namespace DataMachine\Abilities;
 
+use DataMachine\Core\Network\Network;
 use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Core\Auth\AgentTokenRequestScope;
 use DataMachine\Core\Auth\JobAuthority;
@@ -180,6 +181,15 @@ class PermissionHelper {
 	 */
 	public static function can_manage(): bool {
 		return self::can( 'manage_flows' ) || self::can( 'manage_settings' ) || self::can( 'manage_agents' );
+	}
+
+	/**
+	 * Whether whoever is acting administers only this site, on a network whose sites are separate.
+	 *
+	 * What the network shares, such as its table of agents, is then not all theirs.
+	 */
+	public static function is_limited_to_site(): bool {
+		return Network::sites_are_separate() && ! self::is_trusted_runtime() && ! is_super_admin( self::acting_user_id() );
 	}
 
 	/** Whether a user may manage Data Machine on this site, whoever is asking. */
@@ -983,7 +993,7 @@ class PermissionHelper {
 			return true;
 		}
 
-		if ( ! self::can( 'manage_agents' ) ) {
+		if ( ! self::can( 'manage_agents' ) || self::is_limited_to_site() ) {
 			return false;
 		}
 
@@ -1106,6 +1116,10 @@ class PermissionHelper {
 	 * @return bool
 	 */
 	public static function has_privileged_resource_access( string $action = 'manage_flows' ): bool {
+		// Agents, and what they know about people, are kept for the whole network.
+		if ( 'manage_agents' === $action && self::is_limited_to_site() ) {
+			return false;
+		}
 		return self::can( $action ) && ( self::is_authenticated_context() || self::is_trusted_runtime() || current_user_can( 'manage_options' ) );
 	}
 
@@ -1279,7 +1293,7 @@ class PermissionHelper {
 		}
 
 		if ( isset( $input['agent_id'] ) && is_scalar( $input['agent_id'] ) && (int) $input['agent_id'] > 0
-			&& ! self::can_access_agent( (int) $input['agent_id'] ) ) {
+			&& ! self::can_access_agent( (int) $input['agent_id'], self::role_to_work_as_agent() ) ) {
 			return false;
 		}
 
@@ -1414,8 +1428,8 @@ class PermissionHelper {
 				return null;
 			}
 
-			// Admins can access any agent.
-			if ( $is_admin ) {
+			// Admins can access any agent, unless the network has others'.
+			if ( $is_admin && ! self::is_limited_to_site() ) {
 				return $agent_id;
 			}
 
@@ -1470,7 +1484,7 @@ class PermissionHelper {
 	 */
 	public static function can_access_agent( int $agent_id, string $minimum_role = 'viewer' ): bool {
 		// Admins and principal-less operator runtimes can access any agent.
-		if ( self::is_trusted_runtime() || ( self::can( 'manage_agents' ) && ( self::is_authenticated_context() || current_user_can( 'manage_options' ) ) ) ) {
+		if ( self::is_trusted_runtime() || ( self::can( 'manage_agents' ) && ( self::is_authenticated_context() || current_user_can( 'manage_options' ) ) && self::is_agent_of_site( $agent_id, $minimum_role ) ) ) {
 			return true;
 		}
 
@@ -1511,6 +1525,31 @@ class PermissionHelper {
 	}
 
 	/**
+	 * The role it takes to have a flow run as an agent, which gives it the agent owner's permissions.
+	 */
+	public static function role_to_work_as_agent(): string {
+		return self::is_limited_to_site() ? 'operator' : 'viewer';
+	}
+
+	/**
+	 * Whether administering this site is enough to reach an agent.
+	 *
+	 * On a network whose sites are separate, that takes an agent that belongs to this site alone. An
+	 * agent runs with its owner's permissions, so one of a network administrator can only be seen.
+	 */
+	private static function is_agent_of_site( int $agent_id, string $minimum_role ): bool {
+		if ( ! self::is_limited_to_site() ) {
+			return true;
+		}
+		$agent = ( new \DataMachine\Core\Database\Agents\Agents() )->get_agent( $agent_id );
+		if ( ! $agent ) {
+			return true; // Callers report that it doesn't exist.
+		}
+		return get_current_blog_id() === (int) ( $agent['site_scope'] ?? 0 )
+			&& ( 'viewer' === $minimum_role || ! is_super_admin( (int) $agent['owner_id'] ) );
+	}
+
+	/**
 	 * Check if the acting user owns a resource scoped by agent_id.
 	 *
 	 * Returns true if:
@@ -1532,7 +1571,7 @@ class PermissionHelper {
 		}
 
 		// Agent-scoped — check agent access.
-		return self::can_access_agent( $resource_agent_id );
+		return self::can_access_agent( $resource_agent_id, self::role_to_work_as_agent() );
 	}
 
 	/**

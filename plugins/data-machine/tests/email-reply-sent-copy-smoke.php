@@ -9,6 +9,9 @@
 
 namespace DataMachine\Abilities {
 	class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 		public static function can( string $operation ): bool {
 			return 'use_tools' === $operation;
 		}

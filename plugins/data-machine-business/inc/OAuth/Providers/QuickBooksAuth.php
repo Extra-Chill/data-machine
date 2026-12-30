@@ -162,7 +162,7 @@ final class QuickBooksAuth extends BaseOAuth2Provider {
 	public function list_companies(): array {
 		$config    = $this->get_config();
 		$admin     = self::can_manage_companies();
-		$stored    = get_site_option( 'datamachine_auth_data', array() );
+		$stored    = \DataMachine\Core\OAuth\AuthStorage::read();
 		$companies = array();
 		foreach ( (array) ( $stored[ self::SLUG ]['accounts'] ?? array() ) as $realm => $account ) {
 			$company = (string) $realm;

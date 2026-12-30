@@ -255,13 +255,13 @@ class EmailAuth extends BaseAuthProvider {
 		if ( empty( $operations ) ) {
 			return false;
 		}
-		$data = get_site_option( 'datamachine_auth_data', array() );
+		$data = \DataMachine\Core\OAuth\AuthStorage::read();
 		$data['email_imap']['delegations'][ $owner_type . ':' . $owner_id ][ $account ][ 'agent:' . $agent_id ] = array(
 			'operations' => $operations,
 			'granted_at' => gmdate( 'c' ),
 			'granted_by' => $acting_user,
 		);
-		return update_site_option( 'datamachine_auth_data', $data );
+		return \DataMachine\Core\OAuth\AuthStorage::write( $data );
 	}
 
 	public function revoke_agent( string $account, string $owner_type, int $owner_id, int $agent_id ): bool {
@@ -283,14 +283,14 @@ class EmailAuth extends BaseAuthProvider {
 		if ( 0 === $acting_agent && self::AUTH_SCOPE_AGENT === $owner_type && ! $this->user_can_manage_agent_owner( $acting_user, $owner_id ) ) {
 			return false;
 		}
-		$data = get_site_option( 'datamachine_auth_data', array() );
+		$data = \DataMachine\Core\OAuth\AuthStorage::read();
 		$key  = $owner_type . ':' . $owner_id;
 		if ( ! isset( $data['email_imap']['delegations'][ $key ][ $account ][ 'agent:' . $agent_id ] ) ) {
 			return true;
 		}
 		unset( $data['email_imap']['delegations'][ $key ][ $account ][ 'agent:' . $agent_id ] );
-		update_site_option( 'datamachine_auth_data', $data );
-		$current = get_site_option( 'datamachine_auth_data', array() );
+		\DataMachine\Core\OAuth\AuthStorage::write( $data );
+		$current = \DataMachine\Core\OAuth\AuthStorage::read();
 		return ! isset( $current['email_imap']['delegations'][ $key ][ $account ][ 'agent:' . $agent_id ] );
 	}
 
@@ -301,7 +301,7 @@ class EmailAuth extends BaseAuthProvider {
 			return false;
 		}
 
-		$data        = get_site_option( 'datamachine_auth_data', array() );
+		$data        = \DataMachine\Core\OAuth\AuthStorage::read();
 		$owner_id    = self::AUTH_SCOPE_SITE === $owner_type ? 0 : $owner_id;
 		$owner_key   = $owner_type . ':' . $owner_id;
 		$has_grants  = isset( $data['email_imap']['delegations'][ $owner_key ][ $account_name ] );
@@ -319,7 +319,7 @@ class EmailAuth extends BaseAuthProvider {
 		}
 		unset( $data['email_imap']['delegations'][ $owner_key ][ $account_name ] );
 
-		return update_site_option( 'datamachine_auth_data', $data );
+		return \DataMachine\Core\OAuth\AuthStorage::write( $data );
 	}
 
 	private function user_can_manage_agent_owner( int $user_id, int $agent_id ): bool {
@@ -350,7 +350,7 @@ class EmailAuth extends BaseAuthProvider {
 		if ( $agent_id <= 0 ) {
 			return false;
 		}
-		$data      = get_site_option( 'datamachine_auth_data', array() );
+		$data      = \DataMachine\Core\OAuth\AuthStorage::read();
 		$owner_key = $account_match['owner_type'] . ':' . $account_match['owner_id'];
 		$grant     = $data['email_imap']['delegations'][ $owner_key ][ $account_match['account_name'] ][ 'agent:' . $agent_id ] ?? null;
 		return is_array( $grant ) && empty( array_diff( $operations, (array) ( $grant['operations'] ?? array() ) ) );

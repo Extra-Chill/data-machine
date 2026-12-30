@@ -137,6 +137,7 @@ namespace {
 		5  => array( 'read', 'datamachine_manage_flows' ), // Operator.
 	);
 
+	require_once dirname( __DIR__ ) . '/inc/Core/Network/Network.php';
 	require dirname( __DIR__ ) . '/inc/Abilities/PermissionHelper.php';
 	require dirname( __DIR__ ) . '/inc/Abilities/Fetch/Traits/HasApplyKeywordSearch.php';
 	require dirname( __DIR__ ) . '/inc/Abilities/Fetch/Traits/HasApplyKeywordExclusion.php';

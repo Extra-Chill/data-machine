@@ -115,6 +115,8 @@ if ( ! function_exists( 'delete_transient' ) ) {
 
 require_once dirname( __DIR__ ) . '/inc/Core/OAuth/OAuthRedirects.php';
 require_once dirname( __DIR__ ) . '/inc/Core/Auth/CredentialCipher.php';
+require_once dirname( __DIR__ ) . '/inc/Core/Network/Network.php';
+require_once dirname( __DIR__ ) . '/inc/Core/OAuth/AuthStorage.php';
 require_once dirname( __DIR__ ) . '/inc/Core/OAuth/BaseAuthProvider.php';
 require_once dirname( __DIR__ ) . '/inc/Core/OAuth/OAuth2Handler.php';
 

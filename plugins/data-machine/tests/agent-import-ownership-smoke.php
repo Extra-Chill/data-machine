@@ -87,6 +87,9 @@ namespace {
 
 namespace DataMachine\Abilities {
 	class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 		public static bool $can_manage         = false;
 		public static bool $can_administer     = false;
 		public static bool $in_agent_context   = false;
