@@ -167,6 +167,8 @@ final class DocumentFiller {
 				'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml' => 'document',
 				'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml' => 'hdr',
 				'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml' => 'ftr',
+				'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml' => 'footnotes',
+				'application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml' => 'endnotes',
 				default => '',
 			};
 			if ( '' !== $root ) {
@@ -381,6 +383,10 @@ final class DocumentFiller {
 			$runs[] = array( strlen( $text ), strlen( $node->textContent ), $node );
 			$text  .= $node->textContent;
 		}
+		// A mistyped field must not reach the reader as template code.
+		if ( preg_match( '/.{0,20}(?:\{\{|\}\}).{0,40}/su', (string) preg_replace( self::FIELD, '', $text ), $stray ) ) {
+			throw new RuntimeException( sprintf( 'The template has braces that are not a valid field near "%s". Field names use letters, numbers, hyphens and underscores.', trim( str_replace( "\0", ' ', $stray[0] ) ) ) );
+		}
 
 		$i      = 0;
 		$cursor = 0;
@@ -404,6 +410,7 @@ final class DocumentFiller {
 					|| ( $length === $to && $from > 0 && ctype_space( $node->textContent[ $from - 1 ] ) );
 				$edits[]                        = compact( 'start', 'end' ) + array(
 					'space'      => $inner - 1,
+					'prefix'     => '' === (string) $node->prefix ? '' : $node->prefix . ':',
 					'preserve'   => $node->hasAttributeNS( 'http://www.w3.org/XML/1998/namespace', 'space' ),
 					'edge_space' => $edge_space,
 				);
@@ -528,7 +535,14 @@ final class DocumentFiller {
 			}
 			$output .= substr( $xml, $cursor, $first - $cursor );
 			if ( 'text' === $kind ) {
-				$output .= str_replace( array( "\r", "\n", "\t" ), array( '&#13;', '&#10;', '&#9;' ), htmlspecialchars( $text, ENT_XML1 | ENT_NOQUOTES, 'UTF-8' ) );
+				// Word shows line breaks and tabs only as elements.
+				$text    = (string) preg_replace( '/\r\n?/', "\n", htmlspecialchars( $text, ENT_XML1 | ENT_NOQUOTES, 'UTF-8' ) );
+				$resume  = '<' . $event['prefix'] . 't xml:space="preserve">';
+				$suspend = '</' . $event['prefix'] . 't><' . $event['prefix'];
+				$output .= strtr( $text, array(
+					"\n" => $suspend . 'br/>' . $resume,
+					"\t" => $suspend . 'tab/>' . $resume,
+				) );
 			} elseif ( 'optional' === $kind && $value ) {
 				$output .= $this->render( $xml, $event['children'], $values, $first, $last );
 			} elseif ( 'rows' === $kind ) {

@@ -120,7 +120,7 @@ $make   = static function ( string $name, array $members ) use ( $root ): string
 $source = $make( 'template', $parts );
 $values = array(
 'client' => 'A < B & C > D {{literal}}',
-'reference' => 'R-123',
+'reference' => "R-123\nPage 1",
 'details' => true,
 'items' => array(
 array(
@@ -158,7 +158,7 @@ foreach ( array( true, false ) as $keep ) {
 		. str_replace( array( '{{#items}}{{service}}', '{{price}}{{/items}}' ), array( 'Review', '50' ), $row ) . '</w:tbl>' . $tail;
 	check( $expected === $zip->getFromName( 'word/document.xml' ), 'body bytes, split-run formatting, optional paragraphs and repeated rows' );
 	check( str_replace( '{{client}}', $escaped, $parts['word/header1.xml'] ) === $zip->getFromName( 'word/header1.xml' ), 'literal text in header' );
-	check( str_replace( '{{reference}}', 'R-123', $parts['word/footer1.xml'] ) === $zip->getFromName( 'word/footer1.xml' ), 'field in footer' );
+	check( str_replace( '{{reference}}', 'R-123</w:t><w:br/><w:t xml:space="preserve">Page 1', $parts['word/footer1.xml'] ) === $zip->getFromName( 'word/footer1.xml' ), 'field with a line break in footer' );
 	foreach ( array( '[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels' ) as $name ) {
 		check( $parts[ $name ] === $zip->getFromName( $name ), 'untouched package member bytes' );
 	}
@@ -170,6 +170,8 @@ $error = run_fill( array( 'values' => array() ) + $input );
 check( 'document_invalid_values' === $error->code && isset( $error->data['fields']['items']['list_of']['service'] ) && str_contains( $error->message, 'Missing field: client' ), 'missing fields describe the schema' );
 $error = run_fill( array( 'values' => $values + array( 'unused' => 'not for logs' ) ) + $input );
 check( 'document_invalid_values' === $error->code && str_contains( $error->message, 'Unknown field' ) && ! str_contains( $error->message, 'not for logs' ), 'unknown fields fail without echoing values' );
+$source = $make( 'typo', array( 'word/header1.xml' => str_replace( '{{client}}', '{{client name}}', $parts['word/header1.xml'] ) ) + $parts );
+check( str_contains( run_fill( $input )->message, '{{client name}}' ), 'a mistyped field is refused, not left in the document' );
 $source = $make( 'macros', $parts + array( 'word/vbaProject.bin' => 'fake macro binary' ) );
 check( str_contains( run_fill( $input )->message, 'macros' ), 'macro-bearing package refused even with a .docx extension' );
 $source = $make( 'entity', array( 'word/document.xml' => '<!DOCTYPE w:document [<!ENTITY x SYSTEM "file:///no-read">]>' . $parts['word/document.xml'] ) + $parts );

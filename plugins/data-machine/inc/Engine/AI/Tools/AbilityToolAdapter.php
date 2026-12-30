@@ -86,8 +86,8 @@ final class AbilityToolAdapter {
 			'parameters'        => self::normalizeParameters( method_exists( $ability, 'get_input_schema' ) ? $ability->get_input_schema() : array() ),
 		);
 
-		if ( ! empty( $meta['audit_redact_parameters'] ) ) {
-			$tool['audit_redact_parameters'] = (array) $meta['audit_redact_parameters'];
+		if ( ! empty( $meta['sensitive_parameters'] ) ) {
+			$tool['sensitive_parameters'] = (array) $meta['sensitive_parameters'];
 		}
 
 		if ( isset( $declaration['ability_map'] ) && is_array( $declaration['ability_map'] ) ) {

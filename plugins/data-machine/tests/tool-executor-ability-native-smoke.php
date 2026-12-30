@@ -315,7 +315,7 @@ namespace DataMachine\Tests\ToolExecutorAbilityNativeSmoke {
 			'ability'                 => 'datamachine/smoke-ability',
 			'execution_ability'       => 'datamachine/smoke-ability',
 			'description'             => 'Ability-only smoke tool',
-			'audit_redact_parameters' => array( 'message' ),
+			'sensitive_parameters'    => array( 'message' ),
 			'parameters'              => array(
 				'message' => array(
 					'type'     => 'string',

@@ -124,12 +124,8 @@ class ToolExecutor {
 			static fn( $value ) => is_array( $value ) && array() !== $value && ( $payload['data'] ?? null ) === $value ? '[data packets]' : $value,
 			$complete_parameters
 		);
-		foreach ( (array) ( $tool_def['audit_redact_parameters'] ?? array() ) as $key ) {
-			if ( is_string( $key ) && array_key_exists( $key, $audit_parameters ) ) {
-				$audit_parameters[ $key ] = '[redacted]';
-			}
-		}
-		$audit_context = self::buildToolAuditContext( $tool_name, $audit_parameters, $tool_def, $payload, $agent_id, $client_context );
+		$audit_parameters    = WP_Agent_Tool_Parameters::redactedParameters( $audit_parameters, $tool_def );
+		$audit_context       = self::buildToolAuditContext( $tool_name, $audit_parameters, $tool_def, $payload, $agent_id, $client_context );
 
 		if ( 'client' === (string) ( $tool_def['executor'] ?? '' ) || ! empty( $tool_def['external_executor'] ) ) {
 			return array(

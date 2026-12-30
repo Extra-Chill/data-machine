@@ -28,18 +28,20 @@ final class FillDocumentAbility {
 			'datamachine/fill-document',
 			array(
 				'label'               => __( 'Fill Document', 'data-machine-business' ),
-				'description'         => __( 'Fill a media library .docx template without rewriting it. Pass empty values to discover the expected fields in the error response.', 'data-machine-business' ),
+				'description'         => __( 'Fill the {{fields}} of a Word template (.docx) from the media library and save the result as a new private file. All other wording stays the same. Returns the file path, which can be attached to an email draft, the template hash and the values used. Missing or unknown fields are errors that list the expected fields and their types.', 'data-machine-business' ),
 				'category'            => 'datamachine-publishing',
 				'input_schema'        => array(
 					'type'                 => 'object',
 					'required'             => array( 'attachment_id', 'values', 'filename' ),
 					'properties'           => array(
 						'attachment_id' => array(
-							'type'    => 'integer',
-							'minimum' => 1,
+							'type'        => 'integer',
+							'minimum'     => 1,
+							'description' => 'Media library ID of the template.',
 						),
 						'values'        => array(
 							'type'                 => 'object',
+							'description'          => 'Value of each field by name: text or a number, true or false for an optional section, and a list of objects for a repeating row.',
 							'additionalProperties' => true,
 						),
 						'filename'      => array(
@@ -53,8 +55,8 @@ final class FillDocumentAbility {
 				'permission_callback' => array( $this, 'check_permission' ),
 				'execute_callback'    => array( $this, 'execute' ),
 				'meta'                => array(
-					'show_in_rest'            => false,
-					'audit_redact_parameters' => array( 'values' ),
+					'show_in_rest'         => true,
+					'sensitive_parameters' => array( 'values' ),
 				),
 			)
 		);
