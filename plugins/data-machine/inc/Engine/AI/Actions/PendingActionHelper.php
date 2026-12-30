@@ -32,6 +32,30 @@ class PendingActionHelper {
 	/** Shortest accepted waiting time in seconds. */
 	private const MIN_TTL = 3600;
 
+	/** Name of the tool that is running, or '' outside one. */
+	private static string $tool = '';
+
+	/**
+	 * Run a tool so that every action raised meanwhile, also by an ability it runs, names it.
+	 *
+	 * Agents API reads the name from the action's metadata, to tell which tool a person's approval
+	 * setting is about.
+	 *
+	 * @template T
+	 * @param string        $tool Tool name.
+	 * @param callable(): T $run  Runs the tool.
+	 * @return T
+	 */
+	public static function for_tool( string $tool, callable $run ): mixed {
+		$outer      = self::$tool;
+		self::$tool = $tool;
+		try {
+			return $run();
+		} finally {
+			self::$tool = $outer;
+		}
+	}
+
 	/**
 	 * The store pending actions are kept in, or null when none is available.
 	 */
@@ -152,6 +176,9 @@ class PendingActionHelper {
 
 		$grants = array_values( array_filter( $grants, 'is_array' ) );
 
+		if ( '' !== self::$tool ) {
+			$metadata += array( 'tool' => self::$tool );
+		}
 		$context['wordpress']    = WordPressWorkspaceScope::metadata();
 		$metadata['datamachine'] = array_merge(
 			is_array( $metadata['datamachine'] ?? null ) ? $metadata['datamachine'] : array(),

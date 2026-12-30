@@ -157,6 +157,10 @@ namespace DataMachine\Engine\AI\Actions {
 		/** @var list<array<string, mixed>> */
 		public static array $staged = array();
 
+		public static function for_tool( string $tool, callable $run ): mixed {
+			unset( $tool );
+			return $run();
+		}
 		public static function stage( array $args ): array {
 			self::$staged[] = $args;
 
