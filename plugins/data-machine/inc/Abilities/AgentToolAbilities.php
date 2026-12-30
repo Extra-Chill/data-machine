@@ -12,11 +12,16 @@
 
 namespace DataMachine\Abilities;
 
+use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
+use AgentsAPI\AI\WP_Agent_Execution_Principal;
+use DataMachine\Core\Auth\UserSessionAgentContext;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Engine\AI\ToolSchemaNormalizer;
 use DataMachine\Engine\AI\Tools\AgentSkillTool;
 use DataMachine\Engine\AI\Tools\ToolExecutor;
 use DataMachine\Engine\AI\Tools\ToolPolicyResolver;
+
+use function AgentsAPI\AI\Connectors\agents_chat_permission;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -37,9 +42,17 @@ class AgentToolAbilities {
 	}
 
 	public static function register(): void {
+		add_filter( 'wp_pre_execute_ability', array( self::class, 'guardPersonInput' ), 1, 3 );
+		add_filter( 'rest_request_before_callbacks', array( self::class, 'guardRestPersonInput' ), 10, 3 );
+
 		$agent_slug = array(
 			'type'        => 'string',
 			'description' => 'Slug of the agent. A slug no agent has is an error.',
+		);
+
+		$person_id = array(
+			'type'        => 'integer',
+			'description' => 'Local WP-CLI only. Run for this WordPress user, with no more permissions than the agent owner.',
 		);
 
 		wp_register_ability(
@@ -53,6 +66,7 @@ class AgentToolAbilities {
 					'required'   => array( 'agent_slug' ),
 					'properties' => array(
 						'agent_slug'     => $agent_slug,
+						'person_id'      => $person_id,
 						'site_abilities' => array(
 							'type'        => 'boolean',
 							'description' => 'Whether to include the abilities of the site\'s plugins that the policy allows without naming them.',
@@ -94,13 +108,14 @@ class AgentToolAbilities {
 			'datamachine/run-agent-tool',
 			array(
 				'label'               => 'Run Agent Tool',
-				'description'         => 'Run one of the tools datamachine/list-agent-tools lists for an agent, as that agent: with its identity and its owner\'s permissions. The result is the tool\'s own, also when it fails.',
+				'description'         => 'Run one of the tools datamachine/list-agent-tools lists for an agent, as that agent: with its identity and its owner\'s permissions. Local WP-CLI callers may also limit the run to a person\'s permissions. The result is the tool\'s own, also when it fails.',
 				'category'            => 'datamachine-agent',
 				'input_schema'        => array(
 					'type'       => 'object',
 					'required'   => array( 'agent_slug', 'tool' ),
 					'properties' => array(
 						'agent_slug' => $agent_slug,
+						'person_id'  => $person_id,
 						'tool'       => array(
 							'type'        => 'string',
 							'description' => 'Name of the tool.',
@@ -120,9 +135,38 @@ class AgentToolAbilities {
 		);
 	}
 
+	/** Return the explicit 403 before WordPress turns permission errors into generic failures. */
+	public static function guardPersonInput( $pre, string $ability, $input ) {
+		if ( in_array( $ability, array( 'datamachine/list-agent-tools', 'datamachine/run-agent-tool' ), true ) && is_array( $input ) && array_key_exists( 'person_id', $input ) ) {
+			$permission = self::canUse( $input );
+			if ( is_wp_error( $permission ) ) {
+				return $permission;
+			}
+		}
+		return $pre;
+	}
+
+	/** REST must return 403 even for callers who are not logged in. */
+	public static function guardRestPersonInput( $response, array $handler, \WP_REST_Request $request ) {
+		if ( null !== $response || ! preg_match( '#^/wp-abilities/v1/abilities/datamachine/(?:list-agent-tools|run-agent-tool)/run$#i', $request->get_route() ) ) {
+			return $response;
+		}
+		$source = in_array( $request->get_method(), array( 'GET', 'DELETE' ), true ) ? $request->get_query_params() : $request->get_json_params();
+		$input  = $source['input'] ?? null;
+		return is_array( $input ) && array_key_exists( 'person_id', $input ) ? self::personInputForbidden() : $response;
+	}
+
 	/** A person or an operator's runtime may. An agent can't reach another's tools this way. */
-	public static function canUse(): bool {
-		return ! PermissionHelper::in_agent_context() && PermissionHelper::can_manage();
+	public static function canUse( $input = null ): bool|\WP_Error {
+		$allowed = ! PermissionHelper::in_agent_context() && PermissionHelper::can_manage();
+		if ( is_array( $input ) && array_key_exists( 'person_id', $input ) && ( ! $allowed || ! defined( 'WP_CLI' ) || true !== constant( 'WP_CLI' ) || wp_is_serving_rest_request() || wp_is_rest_endpoint() ) ) {
+			return self::personInputForbidden();
+		}
+		return $allowed;
+	}
+
+	private static function personInputForbidden(): \WP_Error {
+		return new \WP_Error( 'person_id_forbidden', 'Using person_id requires authorized local WP-CLI access.', array( 'status' => 403 ) );
 	}
 
 	/**
@@ -184,32 +228,39 @@ class AgentToolAbilities {
 
 		$agent_id      = (int) $agent['agent_id'];
 		$owner_id      = (int) $agent['owner_id'];
+		$user_id       = (int) ( $input['person_id'] ?? $owner_id );
+		$person_id     = $user_id === $owner_id ? null : $user_id;
 		$previous_user = get_current_user_id();
 
-		// As in a flow's AI step, WordPress's own capability checks see the agent's owner.
-		wp_set_current_user( $owner_id );
 		try {
+			if ( null === $person_id ) {
+				wp_set_current_user( $owner_id );
+			}
 			return PermissionHelper::run_as_agent_context(
 				$agent_id,
 				$owner_id,
-				static function () use ( $agent_id, $owner_id, $name, $input, $tools ): array {
-					// A model chose this call, so it must not count as a decision by the owner.
+				static function () use ( $agent_id, $owner_id, $user_id, $person_id, $name, $input, $tools ): array {
+					// A model chose this call, so it must not count as a decision by a human.
 					PermissionHelper::set_system_agent_context( $agent_id, $owner_id );
-					return ToolExecutor::executeTool(
+					$execute = static fn(): array => ToolExecutor::executeTool(
 						$name,
 						(array) ( $input['parameters'] ?? array() ),
 						$tools,
 						array(
 							'agent_id' => $agent_id,
-							'user_id'  => $owner_id,
+							'user_id'  => $user_id,
 						),
 						ToolPolicyResolver::MODE_SYSTEM,
 						$agent_id
 					);
-				}
+					return null === $person_id ? $execute() : UserSessionAgentContext::with_principal( PermissionHelper::get_execution_principal(), $execute );
+				},
+				person_id: $person_id
 			);
 		} finally {
-			wp_set_current_user( $previous_user );
+			if ( null === $person_id ) {
+				wp_set_current_user( $previous_user );
+			}
 		}
 	}
 
@@ -220,6 +271,14 @@ class AgentToolAbilities {
 	 * @return array|\WP_Error Agent row.
 	 */
 	private static function resolveAgent( array $input ): array|\WP_Error {
+		$has_person = array_key_exists( 'person_id', $input );
+		if ( $has_person ) {
+			$permission = self::canUse( $input );
+			if ( is_wp_error( $permission ) ) {
+				return $permission;
+			}
+		}
+
 		$agent = ( new Agents() )->get_by_slug( (string) ( $input['agent_slug'] ?? '' ) );
 		if ( ! $agent ) {
 			return new \WP_Error( 'agent_not_found', 'No agent has this slug.', array( 'status' => 404 ) );
@@ -228,7 +287,27 @@ class AgentToolAbilities {
 			return new \WP_Error( 'operator_access_required', 'Using this agent\'s tools requires operator access to it.', array( 'status' => 403 ) );
 		}
 
+		if ( $has_person && ! self::personCanChat( $input['person_id'], $agent['agent_slug'] ) ) {
+			return new \WP_Error( 'person_chat_forbidden', 'This person does not have permission to chat with the agent.', array( 'status' => 403 ) );
+		}
+
 		return $agent;
+	}
+
+	/** Ask Agents API about the person's own permissions, not those of the runtime operator. */
+	private static function personCanChat( mixed $person_id, string $agent_slug ): bool {
+		if ( ! is_int( $person_id ) || $person_id <= 0 || ! get_userdata( $person_id ) ) {
+			return false;
+		}
+
+		$previous_user = get_current_user_id();
+		try {
+			wp_set_current_user( $person_id );
+			$principal = WP_Agent_Execution_Principal::user_session( $person_id, WP_Agent_Resolution_Actor::WORDPRESS_USER_AGENT_ID, WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI );
+			return UserSessionAgentContext::with_principal( $principal, static fn(): bool => agents_chat_permission( array( 'agent' => $agent_slug ) ) );
+		} finally {
+			wp_set_current_user( $previous_user );
+		}
 	}
 
 	/**
