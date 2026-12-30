@@ -147,6 +147,54 @@ class MessageStepTest extends WP_UnitTestCase {
 		$this->assertSame( $sent, $this->dispatched );
 	}
 
+	/** @dataProvider sources */
+	public function test_agent_gets_each_source_item_once( int $max_items, string $message, array $runs ): void {
+		add_filter(
+			'wp_agent_chat_handler',
+			fn() => function ( array $turn ): array {
+				$this->turns[] = $turn;
+				$session = $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
+				return array( 'session_id' => $session, 'reply' => 'Read it.', 'completed' => true );
+			},
+			PHP_INT_MAX
+		);
+		add_filter(
+			'pre_http_request',
+			static fn( $response, $args, $url ) => 'https://example.com/feed/' === $url ? array(
+				'headers'  => array(),
+				'response' => array( 'code' => 200, 'message' => 'OK' ),
+				'cookies'  => array(),
+				'body'     => '<rss version="2.0"><channel><item><title>One</title><guid>1</guid></item><item><title>Two</title><guid>2</guid></item></channel></rss>',
+			) : $response,
+			10,
+			3
+		);
+		$this->create_ledger();
+		$flow = $this->run_ability( 'datamachine/create-pipeline', array(
+			'pipeline_name' => 'News',
+			'workflow'      => array( 'steps' => array(
+				array( 'step_type' => 'fetch', 'handler_slugs' => array( 'rss' ), 'handler_configs' => array( 'rss' => array( 'feed_url' => 'https://example.com/feed/', 'max_items' => $max_items ) ) ),
+				array( 'step_type' => 'message', 'flow_step_settings' => array( 'agent' => 'ledger', 'message' => $message ) ),
+			) ),
+			'flow_config'   => array( 'flow_name' => 'News', 'scheduling_config' => array( 'interval' => 'manual' ) ),
+		) );
+		foreach ( $runs as $titles ) {
+			$this->turns = array();
+			$job         = $this->run_ability( 'datamachine/run-flow', array( 'flow_id' => $flow['flow_id'] ) )['job_id'];
+			wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
+			preg_match_all( '/One|Two/', implode( ' ', array_column( $this->turns, 'message' ) ), $sent );
+			sort( $sent[0] );
+			$this->assertSame( $titles, $sent[0] );
+		}
+	}
+
+	public static function sources(): array {
+		return array(
+			'one per run'         => array( 1, 'Explain {{title}}.', array( array( 'One' ), array( 'Two' ), array() ) ),
+			'all in one message'  => array( 0, 'What matters here?', array( array( 'One', 'Two' ), array() ) ),
+		);
+	}
+
 	public function test_agent_proposes_an_automation_and_answers_in_the_same_chat_once_approved(): void {
 		add_filter(
 			'wp_agent_chat_handler',

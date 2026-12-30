@@ -22,6 +22,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Auth\JobAuthority;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Jobs\Jobs;
+use DataMachine\Core\Database\ProcessedItems\ProcessedItems;
 use DataMachine\Core\DataPacket;
 use DataMachine\Core\JobStatus;
 use DataMachine\Core\Steps\Step;
@@ -214,7 +215,7 @@ class MessageStep extends Step {
 			$status = $run['status'] ?? $status;
 			if ( ! WP_Agent_Chat_Run_Control::is_terminal_status( $status ) || ! $jobs->transition_job_status_result( $this->job_id, JobStatus::PROCESSING )['changed'] ) {
 				$this->log( 'info', 'Message: waiting for the reply', array( 'run_id' => $run_id ) );
-				return self::replyPacket( $agent, $session, $run_id, $this->flow_step_id, '' )->addTo( array() );
+				return self::replyPacket( $this->job_id, $agent, $session, $run_id, $this->flow_step_id, '' )->addTo( array() );
 			}
 			datamachine_merge_engine_data( $this->job_id, array( 'job_status' => null ) );
 			$reply = self::readReply( $session, $agent );
@@ -223,7 +224,7 @@ class MessageStep extends Step {
 		if ( WP_Agent_Chat_Run_Control::STATUS_COMPLETED !== $status ) {
 			return $this->failure( 'chat_run_' . $status, "The chat run ended as {$status}." );
 		}
-		return self::replyPacket( $agent, $session, $run_id, $this->flow_step_id, $reply )->addTo( array() );
+		return self::replyPacket( $this->job_id, $agent, $session, $run_id, $this->flow_step_id, $reply )->addTo( array() );
 	}
 
 	/** Send the message through the connector, held to what the flow's agent may do. */
@@ -402,7 +403,7 @@ class MessageStep extends Step {
 		datamachine_merge_engine_data( $job_id, array( 'job_status' => null ) );
 		$session = (string) ( $run['session_id'] ?? '' );
 		$agent   = (string) ( $run['metadata']['agent'] ?? '' );
-		$packet  = self::replyPacket( $agent, $session, $run_id, $step['flow_step_id'], self::readReply( $session, $agent ) );
+		$packet  = self::replyPacket( $job_id, $agent, $session, $run_id, $step['flow_step_id'], self::readReply( $session, $agent ) );
 		do_action( 'datamachine_schedule_next_step', $job_id, $next, $packet->addTo( array() ) );
 	}
 
@@ -422,7 +423,9 @@ class MessageStep extends Step {
 		return implode( "\n\n", $replies );
 	}
 
-	private static function replyPacket( string $agent, string $session_id, string $run_id, string $flow_step_id, string $reply ): DataPacket {
+	/** The reply answers for the source items the agent was sent, so it carries their claims. */
+	private static function replyPacket( int $job_id, string $agent, string $session_id, string $run_id, string $flow_step_id, string $reply ): DataPacket {
+		$claims = ProcessedItems::disposition_claims( datamachine_get_engine_data( $job_id ) );
 		return new DataPacket(
 			array(
 				'title' => 'Agent Reply',
@@ -435,7 +438,7 @@ class MessageStep extends Step {
 				'session_id'   => $session_id,
 				'run_id'       => $run_id,
 				'success'      => true,
-			),
+			) + ( array() === $claims ? array() : array( ProcessedItems::CLAIMS_METADATA_KEY => array_values( $claims ) ) ),
 			'agent_reply'
 		);
 	}
