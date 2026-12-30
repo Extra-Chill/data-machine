@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.305.0] - 2026-12-30
+
+### Added
+- let a mailbox use a connected account
+- add read-only access to multiple companies
+
 ## [0.304.0] - 2026-12-30
 
 ### Added
