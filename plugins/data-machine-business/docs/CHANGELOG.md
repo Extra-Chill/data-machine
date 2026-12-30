@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.41.0] - 2026-12-30
+
+### Added
+- honor a person's choice to approve an agent's actions
+
 ## [0.40.1] - 2026-12-27
 
 ### Fixed
