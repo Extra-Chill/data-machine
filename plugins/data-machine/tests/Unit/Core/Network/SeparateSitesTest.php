@@ -26,7 +26,7 @@ class SeparateSitesTest extends WP_UnitTestCase {
 			$this->markTestSkipped( 'Multisite test suite is not active.' );
 		}
 		$chief = self::factory()->user->create();
-		grant_super_admin( $chief );
+		$GLOBALS['super_admins'] = array( get_userdata( $chief )->user_login );
 		$this->baker  = self::factory()->user->create();
 		$this->bakery = self::factory()->blog->create( array( 'user_id' => $this->baker ) );
 		$agents       = new Agents();
@@ -46,6 +46,7 @@ class SeparateSitesTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down(): void {
+		unset( $GLOBALS['super_admins'] );
 		if ( ms_is_switched() ) {
 			restore_current_blog();
 		}
