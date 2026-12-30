@@ -171,11 +171,11 @@ final class QuickBooksEntries {
 		foreach ( $accounts as $account ) {
 			$names[ $account['Id'] ] = sanitize_text_field( $account['FullyQualifiedName'] ?? $account['Name'] ?? '' );
 		}
-		$preview = EntryBatch::name_accounts( $preview, array_filter( $names, 'strlen' ) );
+		$preview = EntryBatch::name_accounts( $preview, array_filter( $names, static fn( string $name ): bool => '' !== $name ) );
 		if ( null === $preview ) {
 			return new \WP_Error( 'quickbooks_account_unavailable', __( 'An entry uses an account that does not exist or is inactive in this company.', 'data-machine-business' ), array( 'status' => 400 ) );
 		}
-		$totals  = array(
+		$totals = array(
 			'Debit'  => 0,
 			'Credit' => 0,
 		);
@@ -238,7 +238,7 @@ final class QuickBooksEntries {
 				'id'     => $item['body']['Id'] ?? null,
 			);
 			$code        = $failure;
-			$current     = array();
+			$original    = array();
 			if ( null === $code && $closing && $item['date'] <= $closing ) {
 				$code = 'quickbooks_closed_period';
 			}
@@ -248,13 +248,15 @@ final class QuickBooksEntries {
 					$code = 'quickbooks_transaction_unavailable';
 				} elseif ( ! EntryBatch::matches( $item, $current[ $item['entity'] ] ?? null ) ) {
 					$code = 'quickbooks_transaction_changed';
+				} else {
+					$original = $current[ $item['entity'] ];
 				}
 			}
 			if ( null === $code ) {
 				// UUID plus item index fits Intuit's 50-character requestid limit.
 				$request_id = $action->get_action_id() . '-' . $index;
 				// QuickBooks can refuse a partial update that omits required fields, so send the transaction just verified, changed only as approved.
-				$body   = $item['body'] + ( $current[ $item['entity'] ] ?? array() );
+				$body   = $item['body'] + $original;
 				$posted = $writer->post( $item['entity'], $body, $request_id );
 				if ( ! is_wp_error( $posted ) ) {
 					$result['posted'][] = $posted + $item_result;

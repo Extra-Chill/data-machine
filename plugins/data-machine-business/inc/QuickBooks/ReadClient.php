@@ -114,7 +114,7 @@ final class ReadClient {
 			$where = " WHERE Name IN ('Uncategorized Income', 'Uncategorized Expense', 'Uncategorized Asset')";
 		} elseif ( array_key_exists( 'account_ids', $args ) ) {
 			$ids = $args['account_ids'];
-			if ( 'Account' !== $entity || ! is_array( $ids ) || ! $ids || $ids !== array_filter( $ids, array( EntryBatch::class, 'valid_id' ) ) ) {
+			if ( 'Account' !== $entity || ! is_array( $ids ) || ! $ids || array_filter( $ids, array( EntryBatch::class, 'valid_id' ) ) !== $ids ) {
 				return self::refused();
 			}
 			$where = " WHERE Id IN ('" . implode( "', '", $ids ) . "')";
