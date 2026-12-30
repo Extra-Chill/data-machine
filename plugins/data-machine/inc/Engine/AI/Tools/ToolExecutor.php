@@ -124,6 +124,7 @@ class ToolExecutor {
 			static fn( $value ) => is_array( $value ) && array() !== $value && ( $payload['data'] ?? null ) === $value ? '[data packets]' : $value,
 			$complete_parameters
 		);
+		$audit_parameters    = WP_Agent_Tool_Parameters::redactedParameters( $audit_parameters, $tool_def );
 		$audit_context       = self::buildToolAuditContext( $tool_name, $audit_parameters, $tool_def, $payload, $agent_id, $client_context );
 
 		if ( 'client' === (string) ( $tool_def['executor'] ?? '' ) || ! empty( $tool_def['external_executor'] ) ) {
@@ -732,7 +733,7 @@ class ToolExecutor {
 					'token_id'           => $principal->token_id,
 					'workspace_id'       => $principal->workspace_id,
 					'client_id'          => $principal->client_id,
-					'owner_type'         => is_array( $owner ) ? ( $owner['type'] ?? null ) : null,
+					'owner_type'         => is_array( $owner ) ? $owner['type'] : null,
 				),
 				static fn( $value ): bool => null !== $value && '' !== $value
 			);
@@ -809,7 +810,7 @@ class ToolExecutor {
 		if ( is_array( $value ) ) {
 			$redacted = array();
 			foreach ( $value as $child_key => $child_value ) {
-				$redacted[ $child_key ] = self::redactForAudit( $child_value, is_scalar( $child_key ) ? (string) $child_key : '' );
+				$redacted[ $child_key ] = self::redactForAudit( $child_value, (string) $child_key );
 			}
 			return $redacted;
 		}

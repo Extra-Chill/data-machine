@@ -294,6 +294,12 @@ final class ProviderModules {
 				static fn() => new \DataMachineBusiness\Abilities\Invoice\CreateInvoiceAbility()
 			),
 			new ProviderModule(
+				'documents',
+				$abilities,
+				array( 'datamachine/fill-document' ),
+				static fn() => new \DataMachineBusiness\Abilities\Documents\FillDocumentAbility()
+			),
+			new ProviderModule(
 				'sendy',
 				$abilities,
 				array( 'datamachine/sendy-subscribe', 'datamachine/sendy-push-campaign', 'datamachine/sendy-send-campaign', 'datamachine/sendy-list-campaigns', 'datamachine/sendy-get-campaign', 'datamachine/sendy-delete-campaign', 'datamachine/sendy-metrics' ),

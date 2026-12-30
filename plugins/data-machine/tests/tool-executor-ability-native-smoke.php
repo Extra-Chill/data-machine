@@ -312,10 +312,11 @@ namespace DataMachine\Tests\ToolExecutorAbilityNativeSmoke {
 		'ability_only_tool',
 		array( 'message' => 'hello' ),
 		array(
-			'ability'           => 'datamachine/smoke-ability',
-			'execution_ability' => 'datamachine/smoke-ability',
-			'description'       => 'Ability-only smoke tool',
-			'parameters'        => array(
+			'ability'                 => 'datamachine/smoke-ability',
+			'execution_ability'       => 'datamachine/smoke-ability',
+			'description'             => 'Ability-only smoke tool',
+			'sensitive_parameters'    => array( 'message' ),
+			'parameters'              => array(
 				'message' => array(
 					'type'     => 'string',
 					'required' => true,
@@ -326,6 +327,7 @@ namespace DataMachine\Tests\ToolExecutorAbilityNativeSmoke {
 	assert_smoke( 'ability-only result succeeds', true === ( $result['success'] ?? false ) );
 	assert_smoke( 'ability execute callback ran exactly once', 1 === $ability->execute_count );
 	assert_smoke( 'AI parameter reached ability input', 'hello' === ( $result['result']['received']['message'] ?? null ) );
+	assert_smoke( 'sensitive parameter is redacted in audit metadata', '[redacted]' === ( $result['audit_context']['parameters_redacted']['message'] ?? null ) );
 	assert_smoke( 'ambient payload does not implicitly satisfy ability input', ! array_key_exists( 'job_id', $result['result']['received'] ?? array() ) );
 	assert_smoke( 'successful ability result still participates in post tracking', 1 === post_tracking_count() );
 
@@ -415,7 +417,7 @@ namespace DataMachine\Tests\ToolExecutorAbilityNativeSmoke {
 	echo "\n[core:1] Generic execution core runs without Data Machine decorators\n";
 	// @phpstan-ignore-next-line smoke-test stub property shadows production class.
 	\DataMachine\Core\WordPress\PostTracking::$stored = array();
-	$core_ability = new \Ability_Native_Smoke_Ability(
+	$core_ability                                     = new \Ability_Native_Smoke_Ability(
 		fn( $input ) => true,
 		fn( $input ) => 'scalar-ok'
 	);
@@ -552,7 +554,7 @@ namespace DataMachine\Tests\ToolExecutorAbilityNativeSmoke {
 	assert_smoke( 'permission ability is not executed directly for wrapper tool', 1 === ability_execute_count( $ability ) );
 
 	echo "\n[ability:2b] Composite wrapper routes based on arguments despite ability metadata\n";
-	$update_issue = new \Ability_Native_Smoke_Ability(
+	$update_issue  = new \Ability_Native_Smoke_Ability(
 		fn( $input ) => true,
 		fn( $input ) => array(
 			'success' => true,

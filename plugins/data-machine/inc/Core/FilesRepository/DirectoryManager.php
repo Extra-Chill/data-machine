@@ -332,6 +332,11 @@ class DirectoryManager {
 		return $this->get_private_base_directory() . '/email-attachments';
 	}
 
+	/** Private generated documents subject to the existing file retention window. */
+	public function get_filled_documents_directory(): string {
+		return $this->get_private_base_directory() . '/filled-documents';
+	}
+
 	/**
 	 * Get the job artifacts directory root (private).
 	 *
