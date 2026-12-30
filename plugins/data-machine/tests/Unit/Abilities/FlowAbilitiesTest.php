@@ -343,6 +343,9 @@ class FlowAbilitiesTest extends WP_UnitTestCase {
 
 		$run = static fn( string $site ): mixed => wp_get_ability( 'datamachine/run-on-site' )->execute( array( 'site' => $site, 'ability' => 'datamachine/pause-flow', 'input' => array( 'flow_id' => $added['flow_id'] ) ) );
 		$this->assertSame( 1, $run( home_url( '/' ) )['paused'] );
+		wp_get_ability( 'datamachine/update-flow-step' )->execute( array( 'flow_step_id' => $news['work']['step_id'], 'user_message' => 'Shorter: "C:\\new"' ) );
+		$flow = wp_get_ability( 'datamachine/get-flows' )->execute( array( 'flow_id' => $added['flow_id'] ) )['flows'][0];
+		$this->assertSame( 'Shorter: "C:\\new"', $flow['flow_config'][ $news['work']['step_id'] ]['prompt_queue'][0]['prompt'] );
 		$this->assertSame( 'site_not_found', $run( 'elsewhere.example' )->get_error_code() );
 	}
 

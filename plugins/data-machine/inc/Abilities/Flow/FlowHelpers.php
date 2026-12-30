@@ -293,8 +293,11 @@ trait FlowHelpers {
 		foreach ( $steps as $step_id => $step ) {
 			$type = (string) ( $step['step_type'] ?? '' );
 			if ( 'message' === $type || 'ai' === $type ) {
-				$settings               = 'message' === $type ? (array) ( $step['flow_step_settings'] ?? array() ) : array();
-				$overview['work']     ??= array( 'step_id' => (string) $step_id, 'type' => $type ) + array_filter( array_intersect_key( $settings, array_flip( array( 'agent', 'session_id', 'connector' ) ) ) );
+				$settings           = 'message' === $type ? (array) ( $step['flow_step_settings'] ?? array() ) : array();
+				$overview['work'] ??= array(
+					'step_id' => (string) $step_id,
+					'type'    => $type,
+				) + array_filter( array_intersect_key( $settings, array_flip( array( 'agent', 'session_id', 'connector' ) ) ) );
 				continue;
 			}
 			$slug = \DataMachine\Core\Steps\FlowStepConfig::getHandlerSlugs( $step )[0] ?? null;
