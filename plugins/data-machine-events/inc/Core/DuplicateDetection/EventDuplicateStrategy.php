@@ -49,6 +49,9 @@ class EventDuplicateStrategy {
 	/** `source` of every duplicateResult(), which marks it as an event match. */
 	public const RESULT_SOURCE = 'event_dates';
 
+	/** Match detail for the exact-title branch: one start is not time evidence. */
+	public const MATCH_UNKNOWN_START = 'unknown_start';
+
 	private const CANDIDATE_PAGE_SIZE = 100;
 
 	/**
@@ -90,7 +93,7 @@ class EventDuplicateStrategy {
 	 * @param array $input {
 	 *     @type string $title      Event title.
 	 *     @type string $post_type  Post type (data_machine_events).
-	 *     @type array  $context    { venue, venue_term_id, startDate, ticketUrl, address, city, state, country, performer, artist, headliner, room }
+	 *     @type array  $context    { venue, venue_term_id, startDate, endDate, endTime, ticketUrl, address, city, state, country, performer, artist, headliner, room }
 	 * }
 	 * @return array|null Duplicate result or null if clear.
 	 */
@@ -140,9 +143,9 @@ class EventDuplicateStrategy {
 			return null;
 		}
 
-		// Date-only imports (including their persisted all-day representation)
-		// carry no start-time evidence. Require exact normalized title and a
-		// confirmed venue, and do not choose arbitrarily between early/late sets.
+		// A date-only import or placeholder midnight start has no start-time
+		// evidence. Require exact normalized title and a confirmed venue, and
+		// do not choose arbitrarily between early/late sets.
 		if ( $venue_term ) {
 			$matches = array();
 			foreach ( self::candidatePagesByDate( $date_only, (int) $venue_term->term_id ) as $candidates ) {
@@ -157,16 +160,20 @@ class EventDuplicateStrategy {
 				}
 			}
 			if ( 1 === count( $matches ) ) {
-				// A flagged date-only event (#4315) has no stored end, so the
-				// all-day end sentinel alone misses it; trust the canonical flag.
-				$post_id            = (int) array_key_first( $matches );
-				$dates              = $matches[ $post_id ];
-				$incoming_date_only = ! self::hasTimeComponent( $startDate ) || 1 === preg_match( '/[T ]00:00(?::00)?(?:Z|[+-]\d{2}:?\d{2})?$/', $startDate );
-				$stored_all_day     = ( str_ends_with( $dates->start_datetime, ' 00:00:00' )
-					&& $dates->end_datetime === $date_only . ' 23:59:59' )
-					|| \DataMachineEvents\Core\EventDateOnly::is_date_only( $post_id );
-				if ( $incoming_date_only || $stored_all_day ) {
-					return self::duplicateResult( $post_id, 'exact_title_venue_date_unknown_time' );
+				$post_id          = (int) array_key_first( $matches );
+				$stored_start     = (string) $matches[ $post_id ]->start_datetime;
+				$stored_end       = (string) $matches[ $post_id ]->end_datetime;
+				$incoming_end     = self::composeEnd( $date_only, (string) ( $context['endDate'] ?? '' ), (string) ( $context['endTime'] ?? '' ) );
+				$incoming_unknown = ! self::hasTimeComponent( $startDate )
+					|| ( self::isMidnight( $startDate ) && ( '' === $incoming_end || self::startsBefore( $stored_start, $incoming_end ) ) );
+				// A flagged date-only event (#4315) has no stored end; trust the flag.
+				$stored_unknown = \DataMachineEvents\Core\EventDateOnly::is_date_only( $post_id )
+					|| ( self::isMidnight( $stored_start ) && ( $date_only . ' 23:59:59' === $stored_end || self::startsBefore( $startDate, $stored_end ) ) );
+				if ( $incoming_unknown || $stored_unknown ) {
+					$result = self::duplicateResult( $post_id, 'exact_title_venue_date_unknown_time' );
+
+					$result['match'][ self::MATCH_UNKNOWN_START ] = true;
+					return $result;
 				}
 			}
 		}
@@ -1151,6 +1158,58 @@ class EventDuplicateStrategy {
 			return $matches[1];
 		}
 		return $datetime;
+	}
+
+	/**
+	 * Whether a datetime's wall clock reads 00:00.
+	 *
+	 * @param string $datetime Datetime string.
+	 * @return bool False for a date without a time.
+	 */
+	public static function isMidnight( string $datetime ): bool {
+		return 1 === preg_match( '/[T ]00:00(?::00)?(?:Z|[+-]\d{2}:?\d{2})?$/', $datetime );
+	}
+
+	/**
+	 * Whether a show starts before a same-title midnight listing ends.
+	 *
+	 * That makes the midnight start a placeholder for the show's real start. A
+	 * listing that is over before the show starts (00:00 to 05:00 against
+	 * 23:30) is a different, genuine midnight show. Compares venue-local wall
+	 * clocks. An unknown end is no evidence of a placeholder.
+	 *
+	 * @param string $start        Start datetime of the timed show.
+	 * @param string $midnight_end End datetime of the midnight listing, or ''.
+	 * @return bool
+	 */
+	private static function startsBefore( string $start, string $midnight_end ): bool {
+		return '' !== $midnight_end
+			&& substr( str_replace( 'T', ' ', $start ), 0, 16 ) < substr( str_replace( 'T', ' ', $midnight_end ), 0, 16 );
+	}
+
+	/**
+	 * Compose an incoming end datetime, or '' when its time is unknown.
+	 *
+	 * @param string $start_date Start date, used when the end has no date.
+	 * @param string $end_date   End date or datetime.
+	 * @param string $end_time   End time when supplied separately.
+	 * @return string
+	 */
+	private static function composeEnd( string $start_date, string $end_date, string $end_time ): string {
+		$end_date = trim( $end_date );
+		$end_time = trim( $end_time );
+		if ( self::hasTimeComponent( $end_date ) ) {
+			return $end_date;
+		}
+		if ( ! self::hasTimeComponent( $end_time ) ) {
+			// A later end date alone still says the listing outlasts its first day.
+			return $end_date > $start_date ? $end_date . ' 00:00' : '';
+		}
+
+		$end = ( '' !== $end_date ? $end_date : $start_date ) . ' ' . $end_time;
+
+		// A zero-length midnight range says nothing about when the show ends.
+		return self::startsBefore( $start_date . ' 00:00', $end ) ? $end : '';
 	}
 
 	/**
