@@ -32,6 +32,23 @@ class PendingActionHelper {
 	/** Shortest accepted waiting time in seconds. */
 	private const MIN_TTL = 3600;
 
+	/** @var array{agent_id:int,user_id:int}|null */
+	private static ?array $proposal_principals = null;
+
+	/** Stage proposals for the trusted requester, even while checking permissions as the agent's owner. */
+	public static function propose_for( int $agent_id, int $user_id, callable $callback ): array {
+		$previous                  = self::$proposal_principals;
+		self::$proposal_principals = array(
+			'agent_id' => $agent_id,
+			'user_id'  => $user_id,
+		);
+		try {
+			return $callback();
+		} finally {
+			self::$proposal_principals = $previous;
+		}
+	}
+
 	/**
 	 * The store pending actions are kept in, or null when none is available.
 	 */
@@ -117,6 +134,8 @@ class PendingActionHelper {
 	 *               error array when staging fails.
 	 */
 	public static function stage( array $args ): array {
+		$args = ( self::$proposal_principals ?? array() ) + $args;
+
 		$kind         = isset( $args['kind'] ) ? sanitize_key( $args['kind'] ) : '';
 		$summary      = isset( $args['summary'] ) ? (string) $args['summary'] : '';
 		$apply_input  = isset( $args['apply_input'] ) && is_array( $args['apply_input'] ) ? $args['apply_input'] : array();
