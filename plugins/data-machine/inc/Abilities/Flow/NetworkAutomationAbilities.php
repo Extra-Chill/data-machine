@@ -49,7 +49,13 @@ final class NetworkAutomationAbilities {
 				'category'            => 'datamachine-flow',
 				'input_schema'        => array(
 					'type'       => 'object',
-					'properties' => array(),
+					'properties' => array(
+						'network' => array(
+							'type'        => 'boolean',
+							'default'     => true,
+							'description' => 'Whether to include the other sites of this site\'s network.',
+						),
+					),
 					'default'    => array(),
 				),
 				'output_schema'       => array(
@@ -103,13 +109,13 @@ final class NetworkAutomationAbilities {
 	}
 
 	/** Every site's automations. One that doesn't answer is still named, so nobody takes it for empty. */
-	public static function listAll(): array|\WP_Error {
+	public static function listAll( array $input = array() ): array|\WP_Error {
 		$own = self::own();
 		if ( is_wp_error( $own ) ) {
 			return $own;
 		}
 		$listed = array( $own );
-		foreach ( SiteRequest::sites() as $blog_id => $site ) {
+		foreach ( false === ( $input['network'] ?? true ) ? array() : SiteRequest::sites() as $blog_id => $site ) {
 			if ( get_current_blog_id() === $blog_id || ! self::hasAny( $blog_id ) ) {
 				continue;
 			}
