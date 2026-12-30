@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.303.1] - 2026-12-30
+
+### Fixed
+- tell a bot its approval request shows in the conversation
+
 ## [0.303.0] - 2026-12-30
 
 ### Added
