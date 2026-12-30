@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.303.0] - 2026-12-30
+
+### Added
+- record in a conversation what an agent sent elsewhere (agents-api 0.96.0)
+
 ## [0.302.0] - 2026-12-30
 
 ### Added
