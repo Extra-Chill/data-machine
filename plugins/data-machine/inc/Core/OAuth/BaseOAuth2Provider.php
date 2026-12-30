@@ -635,6 +635,11 @@ abstract class BaseOAuth2Provider extends BaseAuthProvider {
 		return false;
 	}
 
+	/** Authorize a user-scoped callback without consuming its OAuth state. */
+	public function can_handle_user_scoped_oauth_callback( array $payload ): bool {
+		return get_current_user_id() > 0 && get_current_user_id() === ( $payload['user_id'] ?? 0 ) && empty( $payload['agent_id'] );
+	}
+
 	// -------------------------------------------------------------------------
 	// Flow Helpers
 	// -------------------------------------------------------------------------
