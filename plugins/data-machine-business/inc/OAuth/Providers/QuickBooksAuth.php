@@ -11,6 +11,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\HttpClient;
 use DataMachine\Core\OAuth\BaseOAuth2Provider;
 use DataMachine\Core\OAuth\OAuthRedirects;
+use DataMachineBusiness\QuickBooks\ReadClient;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -20,10 +21,6 @@ final class QuickBooksAuth extends BaseOAuth2Provider {
 
 	public const SLUG       = 'quickbooks';
 	private const TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
-	private const HOSTS     = array(
-		'sandbox'    => 'https://sandbox-quickbooks.api.intuit.com',
-		'production' => 'https://quickbooks.api.intuit.com',
-	);
 
 	public function __construct() {
 		parent::__construct( self::SLUG );
@@ -60,7 +57,7 @@ final class QuickBooksAuth extends BaseOAuth2Provider {
 	private function valid_config( array $config ): bool {
 		return is_string( $config['client_id'] ?? null ) && '' !== $config['client_id']
 			&& is_string( $config['client_secret'] ?? null ) && '' !== $config['client_secret']
-			&& is_string( $config['environment'] ?? null ) && isset( self::HOSTS[ $config['environment'] ] );
+			&& is_string( $config['environment'] ?? null ) && isset( ReadClient::HOSTS[ $config['environment'] ] );
 	}
 
 	public function save_config( array $data, array $context = array() ): bool {
@@ -133,13 +130,19 @@ final class QuickBooksAuth extends BaseOAuth2Provider {
 				);
 			},
 			null,
-			function ( array $account ) use ( $realm, $key ): bool {
+			function ( array $account ) use ( $realm, $key, $config ): bool {
 				if ( $key !== $this->connection_key( $this->get_config() ) ) {
 					return false;
 				}
 				$existing = $this->get_named_account( $realm );
+				// Use the exchanged token directly; the storage lock is already held.
+				$name = ReadClient::company_name( ReadClient::fetch_company_info( $realm, $config['environment'], $account['access_token'] ) );
 				if ( ( $existing['connection'] ?? null ) === $key ) {
 					$account['agent_grants'] = $existing['agent_grants'] ?? array();
+					$name                    = '' !== $name ? $name : ( $existing['company_name'] ?? '' );
+				}
+				if ( '' !== $name ) {
+					$account['company_name'] = $name;
 				}
 				return $this->save_named_account( $realm, $account );
 			},
@@ -155,7 +158,54 @@ final class QuickBooksAuth extends BaseOAuth2Provider {
 		return self::valid_company( $company ) && $this->can_read_account( $company, $this->get_named_account( $company ), $this->get_config() );
 	}
 
-	/** @return array{host:string,token:string}|\WP_Error */
+	/** List readable site accounts without resolving or refreshing their tokens. */
+	public function list_companies(): array {
+		$config    = $this->get_config();
+		$admin     = self::can_manage_companies();
+		$stored    = get_site_option( 'datamachine_auth_data', array() );
+		$companies = array();
+		foreach ( (array) ( $stored[ self::SLUG ]['accounts'] ?? array() ) as $realm => $account ) {
+			$company = (string) $realm;
+			if ( ! is_array( $account ) || ! $this->can_read_account( $company, $account, $config ) ) {
+				continue;
+			}
+			$name = $account['company_name'] ?? '';
+			$item = array(
+				'company'     => $company,
+				'name'        => is_string( $name ) && '' !== $name ? $name : $company,
+				'environment' => $config['environment'],
+			);
+			if ( $admin ) {
+				$item['agent_ids'] = array();
+				foreach ( array_keys( (array) ( $account['agent_grants'] ?? array() ) ) as $agent_id ) {
+					$agent_id = (int) $agent_id;
+					if ( $agent_id > 0 && $this->has_named_account_agent_grant( $account, $agent_id, 'read' ) ) {
+						$item['agent_ids'][] = $agent_id;
+					}
+				}
+			}
+			$companies[] = $item;
+		}
+		return $companies;
+	}
+
+	/** Fill missing metadata after a successful read, without changing its result. */
+	public function backfill_company_name( string $company, string $connection, string $name ): void {
+		if ( '' === $name || '' !== ( $this->get_named_account( $company )['company_name'] ?? '' ) ) {
+			return;
+		}
+		$this->with_named_account_lock( function () use ( $company, $connection, $name ): void {
+			$account = $this->get_named_account( $company );
+			if ( null !== $this->get_last_decryption_error() || ( $account['connection'] ?? null ) !== $connection || '' !== ( $account['company_name'] ?? '' )
+				|| ! $this->can_read_account( $company, $account, $this->get_config() ) ) {
+				return;
+			}
+			$account['company_name'] = $name;
+			$this->save_named_account( $company, $account );
+		} );
+	}
+
+	/** @return array{host:string,connection:string,token:string}|\WP_Error */
 	public function get_company_connection( string $company ): array|\WP_Error {
 		$config = $this->get_config();
 		$token  = $this->get_valid_named_access_token(
@@ -166,8 +216,9 @@ final class QuickBooksAuth extends BaseOAuth2Provider {
 			fn( array $account ) => $this->refresh_company_token( $account, $config )
 		);
 		return is_wp_error( $token ) ? $token : array(
-			'host'  => self::HOSTS[ $config['environment'] ],
-			'token' => $token,
+			'host'       => ReadClient::HOSTS[ $config['environment'] ],
+			'connection' => $this->connection_key( $config ),
+			'token'      => $token,
 		);
 	}
 

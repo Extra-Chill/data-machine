@@ -75,6 +75,45 @@ final class QuickBooksAbilities {
 			'execute_callback'    => array( $this, 'read' ),
 			'meta'                => array( 'show_in_rest' => true ),
 		) );
+		wp_register_ability( 'datamachine/quickbooks-companies', array(
+			'label'               => __( 'List QuickBooks companies', 'data-machine-business' ),
+			'description'         => __( 'List connected QuickBooks companies you can read. Use the returned company ID for QuickBooks reads.', 'data-machine-business' ),
+			'category'            => 'datamachine-analytics',
+			'input_schema'        => array(
+				'type'                 => 'object',
+				'default'              => array(),
+				'additionalProperties' => false,
+				'properties'           => array(),
+			),
+			'output_schema'       => array(
+				'type'       => 'object',
+				'required'   => array( 'companies' ),
+				'properties' => array(
+					'companies' => array(
+						'type'  => 'array',
+						'items' => array(
+							'type'       => 'object',
+							'required'   => array( 'company', 'name', 'environment' ),
+							'properties' => array(
+								'company'     => $company,
+								'name'        => array( 'type' => 'string' ),
+								'environment' => array( 'type' => 'string' ),
+								'agent_ids'   => array(
+									'type'  => 'array',
+									'items' => array( 'type' => 'integer' ),
+								),
+							),
+						),
+					),
+				),
+			),
+			'permission_callback' => array( $this, 'can_list_companies' ),
+			'execute_callback'    => fn(): array => array( 'companies' => $this->auth->list_companies() ),
+			'meta'                => array(
+				'show_in_rest' => true,
+				'annotations'  => array( 'readonly' => true ),
+			),
+		) );
 		wp_register_ability( 'datamachine/quickbooks-grant', array(
 			'label'               => __( 'Manage QuickBooks read access', 'data-machine-business' ),
 			'description'         => __( 'Grant or revoke read access to one connected company for an agent.', 'data-machine-business' ),
@@ -102,9 +141,13 @@ final class QuickBooksAbilities {
 	public function can_read( $input = null ): bool {
 		// Discovery probes have no company input. Execution always checks a grant.
 		if ( null === $input ) {
-			return PermissionHelper::get_acting_agent_id() ? PermissionHelper::can( 'use_tools' ) : QuickBooksAuth::can_manage_companies();
+			return $this->can_list_companies();
 		}
 		return is_string( $input['company'] ?? null ) && $this->auth->can_read_company( $input['company'] );
+	}
+
+	public function can_list_companies(): bool {
+		return PermissionHelper::get_acting_agent_id() ? PermissionHelper::can( 'use_tools' ) : QuickBooksAuth::can_manage_companies();
 	}
 
 	public function read( array $input ): array|\WP_Error {

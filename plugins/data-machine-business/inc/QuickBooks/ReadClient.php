@@ -14,6 +14,11 @@ defined( 'ABSPATH' ) || exit;
 
 final class ReadClient {
 
+	public const HOSTS = array(
+		'sandbox'    => 'https://sandbox-quickbooks.api.intuit.com',
+		'production' => 'https://quickbooks.api.intuit.com',
+	);
+
 	public const ENTITIES = array( 'Account', 'Customer', 'Vendor', 'Invoice', 'Purchase', 'Deposit', 'Payment', 'Bill', 'BillPayment', 'JournalEntry', 'Transfer', 'SalesReceipt', 'CreditMemo', 'RefundReceipt', 'VendorCredit' );
 	public const REPORTS  = array( 'ProfitAndLoss', 'BalanceSheet', 'GeneralLedger', 'TransactionList' );
 
@@ -27,11 +32,12 @@ final class ReadClient {
 		if ( 'GET' !== $method ) {
 			return self::refused();
 		}
+		$is_company_info = QuickBooksAuth::valid_company( $company ) && 'companyinfo/' . $company === $path && ! $args;
 		if ( 'query' === $path ) {
 			$params = $this->query_params( $args );
 		} elseif ( preg_match( '#\Areports/([a-zA-Z]+)\z#', $path, $parts ) && in_array( $parts[1], self::REPORTS, true ) ) {
 			$params = $this->report_params( $parts[1], $args );
-		} elseif ( QuickBooksAuth::valid_company( $company ) && 'companyinfo/' . $company === $path && ! $args ) {
+		} elseif ( $is_company_info ) {
 			$params = array();
 		} elseif ( preg_match( '#\A([a-z]+)/[0-9]{1,32}\z#', $path, $parts ) && in_array( $parts[1], array_map( 'strtolower', self::ENTITIES ), true ) && ! $args ) {
 			$params = array();
@@ -45,13 +51,34 @@ final class ReadClient {
 		if ( is_wp_error( $connection ) ) {
 			return $connection;
 		}
-		$url = $connection['host'] . '/v3/company/' . $company . '/' . $path;
+		$data = self::fetch( $company, $connection['host'], $connection['token'], $path, $params );
+		if ( $is_company_info ) {
+			$this->auth->backfill_company_name( $company, $connection['connection'], self::company_name( $data ) );
+		}
+		return $data;
+	}
+
+	/** Fetch details with a token just exchanged by the OAuth callback. */
+	public static function fetch_company_info( string $company, string $environment, string $token ): array|\WP_Error {
+		if ( ! QuickBooksAuth::valid_company( $company ) || ! isset( self::HOSTS[ $environment ] ) ) {
+			return self::refused();
+		}
+		return self::fetch( $company, self::HOSTS[ $environment ], $token, 'companyinfo/' . $company, array() );
+	}
+
+	public static function company_name( array|\WP_Error $data ): string {
+		$name = is_array( $data ) ? ( $data['CompanyInfo']['CompanyName'] ?? null ) : null;
+		return is_string( $name ) ? sanitize_text_field( $name ) : '';
+	}
+
+	private static function fetch( string $company, string $host, string $token, string $path, array $params ): array|\WP_Error {
+		$url = $host . '/v3/company/' . $company . '/' . $path;
 		if ( $params ) {
 			$url .= '?' . http_build_query( $params, '', '&', PHP_QUERY_RFC3986 );
 		}
 		$result = HttpClient::get( $url, array(
 			'headers'                   => array(
-				'Authorization' => 'Bearer ' . $connection['token'],
+				'Authorization' => 'Bearer ' . $token,
 				'Accept'        => 'application/json',
 			),
 			'timeout'                   => 30,

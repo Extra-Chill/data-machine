@@ -5,6 +5,10 @@
 3. Run `wp datamachine auth connect quickbooks` and open the consent URL in a browser signed in to WordPress as a site administrator. Choose a company in Intuit. Repeat for each company. Each connection is stored separately under its Intuit company ID (`realmId`); keep that ID as a string when calling an ability.
 4. With Data Machine settings-management permission, run `datamachine/quickbooks-grant` with `{"company":"12345","agent_id":7,"grant":true}`. Use `"grant":false` to revoke. An agent needs an explicit grant for each company, even if its owner is an administrator. There is no default company.
 
+Call `datamachine/quickbooks-companies` with no input (REST route: `/wp-json/wp-abilities/v1/abilities/datamachine/quickbooks-companies/run`) to find the company ID for a read. It returns a `companies` array with `company` (the ID string), `name`, and `environment` for each connected company the caller can read. Administrators see all companies matching the current QuickBooks configuration, with `agent_ids` for each company; agents see only their granted companies and do not receive grant lists. Listing uses stored data only and returns no credentials.
+
+QuickBooks supplies the name when you connect. If that lookup fails, the connection still succeeds and the list shows the company ID as its name until a successful `company_info` read fills it in. Reconnecting with the same client ID and environment preserves existing grants.
+
 Call `datamachine/quickbooks-read` through the WordPress Abilities API (REST route: `/wp-json/wp-abilities/v1/abilities/datamachine/quickbooks-read/run`) or as an agent ability. Example inputs:
 
 | Read | Input |
