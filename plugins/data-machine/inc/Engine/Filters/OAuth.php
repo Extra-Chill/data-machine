@@ -59,7 +59,12 @@ function datamachine_register_oauth_system() {
 			$can_handle     = current_user_can( 'manage_options' );
 			$agent_callback = false;
 
-			if ( $auth_instance instanceof \DataMachine\Core\OAuth\BaseOAuth2Provider && $auth_instance->supports_agent_scoped_oauth_callback() ) {
+			if ( $auth_instance instanceof \DataMachine\Core\OAuth\BaseOAuth2Provider && $auth_instance->supports_user_scoped_oauth_callback() ) {
+				// User-scoped callbacks bind the browser session to the initiating user, including administrators.
+				$state      = is_string( $request_params['state'] ?? null ) ? sanitize_text_field( wp_unslash( $request_params['state'] ) ) : '';
+				$payload    = ( new \DataMachine\Core\OAuth\OAuth2Handler() )->peek_state( $auth_instance->get_provider_slug(), $state );
+				$can_handle = get_current_user_id() > 0 && get_current_user_id() === ( $payload['user_id'] ?? 0 ) && empty( $payload['agent_id'] );
+			} elseif ( $auth_instance instanceof \DataMachine\Core\OAuth\BaseOAuth2Provider && $auth_instance->supports_agent_scoped_oauth_callback() ) {
 				$is_implicit_initial_request = 'token' === $auth_instance->get_oauth_response_type() && empty( $_POST['datamachine_implicit_flow'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- This only permits rendering a token/state relay page.
 				$agent_callback              = $is_implicit_initial_request || false !== datamachine_oauth_agent_callback_payload( $auth_instance, $request_params );
 				if ( ! $can_handle && $agent_callback ) {
@@ -75,7 +80,7 @@ function datamachine_register_oauth_system() {
 				);
 			}
 
-			if ( $agent_callback ) {
+			if ( $agent_callback && $auth_instance instanceof \DataMachine\Core\OAuth\BaseOAuth2Provider ) {
 				$auth_instance->handle_agent_scoped_oauth_callback();
 			} else {
 				$auth_instance->handle_oauth_callback();
