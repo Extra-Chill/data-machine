@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.319.1] - 2026-12-30
+
+### Fixed
+- keep the sites of a network apart unless they belong together
+- load site ability policy in standalone smoke test
+
 ## [0.319.0] - 2026-12-30
 
 ### Added
