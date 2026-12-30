@@ -84,23 +84,19 @@ final class OutlookMailbox implements MailboxProvider {
 	}
 
 	private function select_messages( array $input, int $offset, int $limit ): array|\WP_Error {
-		$criteria  = $input['search_criteria'] ?? 'ALL';
-		$predicate = MailSearch::compile( $criteria );
-		if ( is_wp_error( $predicate ) ) {
-			return $predicate;
+		$criteria = $input['search_criteria'] ?? 'ALL';
+		$include  = $input['search'] ?? '';
+		$search   = MailSearch::compile( $criteria, $include );
+		if ( is_wp_error( $search ) ) {
+			return $search;
 		}
-		$include    = $input['search'] ?? '';
+		$predicate  = $search['matches'];
 		$exclude    = $input['exclude_keywords'] ?? '';
 		$needs_body = empty( $input['headers_only'] ) || $include || $exclude || preg_match( '/\b(?:BODY|TEXT)\b/i', implode( ' ', (array) $criteria ) );
 		$query      = array(
 			'$select' => self::FIELDS . ',internetMessageHeaders' . ( $needs_body ? ',body' : '' ),
 			'$top'    => 50,
-		);
-		if ( is_string( $criteria ) && in_array( strtoupper( trim( $criteria ) ), array( 'SEEN', 'UNSEEN' ), true ) ) {
-			$query['$filter'] = 'isRead eq ' . ( 'SEEN' === strtoupper( trim( $criteria ) ) ? 'true' : 'false' );
-		} else {
-			$query['$orderby'] = 'receivedDateTime desc';
-		}
+		) + $search['query'];
 		$rows   = array();
 		$total  = 0;
 		$result = $this->graph->walk( $this->messages_path( $input['folder'] ?? 'INBOX' ), $query,

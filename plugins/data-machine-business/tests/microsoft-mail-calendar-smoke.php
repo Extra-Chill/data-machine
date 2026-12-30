@@ -146,6 +146,7 @@ function wp_remote_request( $url, $args ): array {
 	switch ( $path ) {
 		case '/v1.0/me/mailFolders/inbox/messages':
 			check( 'GET' === $args['method'], 'Reads inbox collection' );
+			$GLOBALS['mail_query'] = isset( $query['$skiptoken'] ) ? $GLOBALS['mail_query'] : $query;
 			if ( isset( $query['$skiptoken'] ) ) {
 				return response( 200, array( 'value' => array( $row ) ) );
 			}
@@ -164,8 +165,11 @@ function wp_remote_request( $url, $args ): array {
 			if ( ! empty( $GLOBALS['denied_graph'] ) ) {
 				return response( 401, array( 'error' => array( 'message' => 'Never return access-rotated' ) ) );
 			}
-			check( 'GET' === $args['method'] && '2026-03-12T00:00:00-04:00' === $query['startDateTime'] && '2026-03-13T00:00:00-04:00' === $query['endDateTime'], 'Calendar view uses correctly offset range' );
+			check( 'GET' === $args['method'] && '2026-03-11T00:00:00-04:00' === $query['startDateTime'] && '2026-03-14T00:00:00-04:00' === $query['endDateTime'], 'Calendar view covers all-day events around the range' );
 			$event = static fn( string $start, string $end, string $show ) => array( 'id' => $start, 'subject' => 'Standup', 'type' => 'occurrence', 'showAs' => $show, 'start' => array( 'dateTime' => $start ), 'end' => array( 'dateTime' => $end ) );
+			if ( ! empty( $GLOBALS['day_off'] ) ) {
+				return response( 200, array( 'value' => array( array( 'isAllDay' => true ) + $event( $GLOBALS['day_off'] . 'T00:00:00.0000000', gmdate( 'Y-m-d', strtotime( $GLOBALS['day_off'] . ' +1 day' ) ) . 'T00:00:00.0000000', 'oof' ) ) ) );
+			}
 			return response( 200, array( 'value' => array( $event( '2026-03-12T13:00:00.0000000', '2026-03-12T14:00:00.0000000', 'busy' ), $event( '2026-03-12T13:30:00', '2026-03-12T14:30:00', 'tentative' ), $event( '2026-03-12T16:00:00', '2026-03-12T17:00:00', 'free' ) ) ) );
 	}
 	throw new RuntimeException( 'Unexpected Microsoft request' );
@@ -217,6 +221,9 @@ check( is_wp_error( run_ability( 'fetch-email', array( 'auth_ref' => 'email_imap
 $search = array( 'auth_ref' => 'email_imap:first', 'search_criteria' => 'UNSEEN FROM "vendor@example.test"', 'search' => 'invoice', 'headers_only' => true );
 $found = run_ability( 'fetch-email', $search );
 check( ! is_wp_error( $found ) && 1 === $found['data']['count'] && 'AbC+xyz/01=' === $found['data']['items'][0]['metadata']['uid'], 'Agent finds one message across Graph pages' );
+check( '"("invoice") AND ((from:"vendor@example.test"))"' === str_replace( '\\"', '"', $GLOBALS['mail_query']['$search'] ) && ! isset( $GLOBALS['mail_query']['$orderby'], $GLOBALS['mail_query']['$filter'] ), 'Outlook searches the whole mailbox for the text' );
+run_ability( 'fetch-email', array( 'auth_ref' => 'email_imap:first', 'search_criteria' => 'UNSEEN SINCE 1-Mar-2026' ) );
+check( 'receivedDateTime ge 2026-03-01T00:00:00Z and isRead eq false' === $GLOBALS['mail_query']['$filter'], 'Outlook filters by date and unread state' );
 $read = run_ability( 'fetch-email', array( 'auth_ref' => 'email_imap:first', 'uid' => $found['data']['items'][0]['metadata']['uid'] ) );
 check( ! is_wp_error( $read ) && 'Here is your invoice.' === $read['data']['items'][0]['content'], 'Agent reads message contents' );
 $reply = run_ability( 'email-reply', array( 'auth_ref' => 'email_imap:first', 'in_reply_to' => $read['data']['items'][0]['metadata']['message_id'], 'to' => 'vendor@example.test', 'subject' => 'Re: Travel invoice', 'body' => 'Thank you' ) );
@@ -226,6 +233,12 @@ $events = run_ability( 'microsoft-calendar-events', $range );
 check( ! is_wp_error( $events ) && 'occurrence' === $events['events'][0]['type'], 'Event listing returns expanded occurrences' );
 $availability = run_ability( 'microsoft-calendar-availability', $range );
 check( ! is_wp_error( $availability ) && array( array( 'start' => '2026-03-12T09:00:00-04:00', 'end' => '2026-03-12T10:30:00-04:00' ) ) === $availability['busy'] && 2 === count( $availability['free'] ), 'Free time excludes merged busy intervals but not free events' );
+foreach ( array( '2026-03-12' => 0, '2026-03-13' => 1 ) as $day_off => $free ) {
+	$GLOBALS['day_off'] = $day_off;
+	$availability       = run_ability( 'microsoft-calendar-availability', $range );
+	check( ! is_wp_error( $availability ) && $free === count( $availability['free'] ) && 1 - $free === count( $availability['busy'] ), 'An all-day event takes exactly its own local day' );
+}
+$GLOBALS['day_off'] = '';
 $GLOBALS['bad_page'] = true;
 $before = count( $GLOBALS['requests'] );
 $bad = run_ability( 'fetch-email', $search );

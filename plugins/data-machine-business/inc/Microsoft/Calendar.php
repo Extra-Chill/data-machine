@@ -24,22 +24,27 @@ final class Calendar {
 		$events  = array();
 		$busy    = array();
 		$invalid = false;
+		// All-day events are dates stored as midnight UTC, so look a day either side and place them in the requested zone.
 		$result  = $this->graph->walk( '/me/calendarView', array(
-			'startDateTime' => $start->format( DATE_ATOM ),
-			'endDateTime'   => $end->format( DATE_ATOM ),
+			'startDateTime' => $start->modify( '-1 day' )->format( DATE_ATOM ),
+			'endDateTime'   => $end->modify( '+1 day' )->format( DATE_ATOM ),
 			'$select'       => 'id,subject,start,end,showAs,isCancelled,isAllDay,type',
 			'$top'          => 100,
-		), static function ( array $row ) use ( $availability, &$events, &$busy, &$invalid, $format, $start, $end ): bool {
+		), static function ( array $row ) use ( $availability, &$events, &$busy, &$invalid, $format, $start, $end, $tz ): bool {
 			if ( ! empty( $row['isCancelled'] ) || ( $availability && 'free' === ( $row['showAs'] ?? '' ) ) ) {
 				return true;
 			}
 			// calendarView returns UTC by default when no outlook.timezone preference is sent.
 			$utc = new \DateTimeZone( 'UTC' );
-			$a   = self::parse_bound( $row['start']['dateTime'] ?? '', $utc );
-			$b   = self::parse_bound( $row['end']['dateTime'] ?? '', $utc );
+			$day = ! empty( $row['isAllDay'] );
+			$a   = self::parse_bound( $day ? substr( $row['start']['dateTime'] ?? '', 0, 10 ) : ( $row['start']['dateTime'] ?? '' ), $day ? $tz : $utc );
+			$b   = self::parse_bound( $day ? substr( $row['end']['dateTime'] ?? '', 0, 10 ) : ( $row['end']['dateTime'] ?? '' ), $day ? $tz : $utc );
 			if ( null === $a || null === $b ) {
 				$invalid = true;
 				return false;
+			}
+			if ( $b <= $start || $a >= $end ) {
+				return true;
 			}
 			if ( $availability ) {
 				$from = max( $start->getTimestamp(), $a->getTimestamp() );
@@ -54,7 +59,7 @@ final class Calendar {
 					'start'      => $format( $a->getTimestamp() ),
 					'end'        => $format( $b->getTimestamp() ),
 					'show_as'    => $row['showAs'] ?? 'unknown',
-					'is_all_day' => (bool) ( $row['isAllDay'] ?? false ),
+					'is_all_day' => $day,
 					'type'       => $row['type'] ?? '',
 				);
 			}
