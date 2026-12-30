@@ -15,6 +15,7 @@
 
 namespace DataMachine\Engine\AI\Actions;
 
+use AgentsAPI\AI\Abilities\WP_Agent_Ability_Dispatcher;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
 use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Store;
 use DataMachine\Core\Workspace\WordPressWorkspaceScope;
@@ -161,6 +162,7 @@ class PendingActionHelper {
 			)
 		);
 
+		$session = WP_Agent_Ability_Dispatcher::current_session_id();
 		$summary = wp_strip_all_tags( $summary );
 		$now     = time();
 		$expires = isset( $args['expires_at'] ) ? self::timestamp( $args['expires_at'] ) : $now + max( self::MIN_TTL, (int) ( $args['ttl'] ?? self::DEFAULT_TTL ) );
@@ -176,6 +178,7 @@ class PendingActionHelper {
 					'workspace'   => WordPressWorkspaceScope::current()->to_array(),
 					'agent'       => $agent,
 					'creator'     => $creator,
+					'session_id'  => '' === $session ? null : $session,
 					'metadata'    => $metadata,
 					'created_at'  => gmdate( 'c', $now ),
 					'expires_at'  => $expires > 0 ? gmdate( 'c', $expires ) : null,
@@ -224,7 +227,8 @@ class PendingActionHelper {
 		do_action( 'datamachine_pending_action_staged', $action_id, $payload );
 
 		$instruction = sprintf(
-			'This action is staged for human approval and has not been applied. Report the preview and stop; do not retry the action. A human resolves it through the agents/resolve-pending-action ability (REST /wp-abilities/v1 or wp datamachine pending-actions accept|reject) with action_id "%s".',
+			'This action is staged for human approval and has not been applied. Report the preview and stop; do not retry the action. %sA human resolves it through the agents/resolve-pending-action ability (REST /wp-abilities/v1 or wp datamachine pending-actions accept|reject) with action_id "%s".',
+			'' === $session ? '' : 'The request belongs to this conversation, and chats that support approvals show it here, so mention the way below only to someone who can\'t see it. ',
 			$action_id
 		);
 

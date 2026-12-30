@@ -169,7 +169,9 @@ class MessageStepTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Nothing was scheduled.', $propose()['error'] );
 		add_filter( 'agents_api_current_session_id', static fn(): string => $session );
 		$this->assertFalse( $propose( array( 'schedule' => 'every Monday' ) )['success'] );
-		$approve = array( 'action_id' => $propose()['result']['payload']['action_id'], 'decision' => 'accepted' );
+		$request = $propose()['result']['payload'];
+		$this->assertSame( $session, $request['session_id'] );
+		$approve = array( 'action_id' => $request['action_id'], 'decision' => 'accepted' );
 		$this->assertSame( array(), $flows() );
 
 		// Someone who manages the site but isn't in the conversation can't have it run there as them.
