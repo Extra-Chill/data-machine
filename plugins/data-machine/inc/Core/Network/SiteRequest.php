@@ -214,7 +214,8 @@ final class SiteRequest {
 		return 0;
 	}
 
-	private static function address( string $url ): string {
+	/** An address as people write it: no scheme, no slash at the end. */
+	public static function address( string $url ): string {
 		return strtolower( untrailingslashit( (string) preg_replace( '#^https?://#i', '', trim( $url ) ) ) );
 	}
 }
