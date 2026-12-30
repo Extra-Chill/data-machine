@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.48.0] - 2026-12-30
+
+### Added
+- fill private Word templates from media attachments
+
 ## [0.47.0] - 2026-12-30
 
 ### Added
