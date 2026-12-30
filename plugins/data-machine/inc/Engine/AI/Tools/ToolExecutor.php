@@ -201,29 +201,32 @@ class ToolExecutor {
 					),
 				);
 			} else {
-				$staged = PendingActionHelper::stage(
-					array(
-						'kind'         => (string) $tool_def['action_kind'],
-						'summary'      => self::buildActionSummary( $tool_name, $complete_parameters, $tool_def ),
-						'apply_input'  => $complete_parameters,
-						'preview_data' => self::buildActionPreviewData( $complete_parameters, $tool_def ),
-						'agent_id'     => $agent_id,
-						'user_id'      => self::resolveActingUserId( $payload, $client_context ),
-						'context'      => array_filter(
-							array(
-								'mode'           => $mode,
-								'tool_name'      => $tool_name,
-								'job_id'         => $payload['job_id'] ?? null,
-								'session_id'     => $client_context['session_id'] ?? null,
-								'bridge_app'     => $client_context['bridge_app'] ?? null,
+				$staged = PendingActionHelper::for_tool(
+					$tool_name,
+					static fn(): array => PendingActionHelper::stage(
+						array(
+							'kind'         => (string) $tool_def['action_kind'],
+							'summary'      => self::buildActionSummary( $tool_name, $complete_parameters, $tool_def ),
+							'apply_input'  => $complete_parameters,
+							'preview_data' => self::buildActionPreviewData( $complete_parameters, $tool_def ),
+							'agent_id'     => $agent_id,
+							'user_id'      => self::resolveActingUserId( $payload, $client_context ),
+							'context'      => array_filter(
+								array(
+									'mode'           => $mode,
+									'tool_name'      => $tool_name,
+									'job_id'         => $payload['job_id'] ?? null,
+									'session_id'     => $client_context['session_id'] ?? null,
+									'bridge_app'     => $client_context['bridge_app'] ?? null,
+								),
+								fn( $v ) => null !== $v && '' !== $v
 							),
-							fn( $v ) => null !== $v && '' !== $v
-						),
-						'metadata'     => array(
-							'datamachine' => array(
-								'audit_context' => array_merge( $audit_context, array( 'result_status' => 'staged' ) ),
+							'metadata'     => array(
+								'datamachine' => array(
+									'audit_context' => array_merge( $audit_context, array( 'result_status' => 'staged' ) ),
+								),
 							),
-						),
+						)
 					)
 				);
 				self::dispatchToolAudit( array_merge( $audit_context, array( 'result_status' => ! empty( $staged['staged'] ) ? 'staged' : 'stage_failed' ) ) );
@@ -253,7 +256,7 @@ class ToolExecutor {
 		}
 		$reservation_finalized = ! is_array( $disposition_claim );
 		try {
-			$tool_result = $core->executePreparedTool( $tool_call, $tool_def, $execution, $tool_context );
+			$tool_result = PendingActionHelper::for_tool( $tool_name, static fn(): array => $core->executePreparedTool( $tool_call, $tool_def, $execution, $tool_context ) );
 			if ( is_array( $disposition_claim ) ) {
 				$tool_result['disposition_id'] = $disposition_claim['disposition_id'];
 				$state = ! empty( $tool_result['success'] ) ? 'succeeded' : 'failed';
