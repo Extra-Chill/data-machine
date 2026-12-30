@@ -24,6 +24,7 @@ namespace DataMachineEvents\Steps\Upsert\Events;
 use DataMachine\Abilities\Content\UpsertPostAbility;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\PluginSettings;
+use DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
 use DataMachineEvents\Core\TextNormalization;
 use DataMachineEvents\Core\EventTitleCleaner;
@@ -210,8 +211,11 @@ class EventUpsert extends UpsertHandler {
 		// (EventIdentity): an explicit or source-aliased term wins over a name.
 		$identity_venue = EventIdentity::resolveVenue( $parameters, $engine, array( 'handler_config' => $handler_config ) );
 		// A container item's show can match at any time of the day (#4528), so it
-		// takes every venue/day bucket, like an event with an unknown time.
-		$lock_start = EventIdentity::itemIsSingleEvent( $engine ) ? $identity_start : self::extractDateForQuery( $identity_start );
+		// takes every venue/day bucket, like an event with an unknown time. So does
+		// a midnight start, which may be a placeholder for any time (#4743).
+		$lock_start = EventIdentity::itemIsSingleEvent( $engine ) && ! EventDuplicateStrategy::isMidnight( $identity_start )
+			? $identity_start
+			: self::extractDateForQuery( $identity_start );
 		$lock_keys  = $this->acquireUpsertLocks(
 			$title,
 			$venue,
@@ -1840,24 +1844,26 @@ class EventUpsert extends UpsertHandler {
 		);
 	}
 
-	/** Keep a known occurrence's times when a date-only reimport has none. */
+	/** Keep a known occurrence's schedule when a reimport has no reliable start. */
 	private function preserveKnownTimes( int $post_id, array &$event_data ): void {
 		$dates = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
 		if ( ! $dates || empty( $event_data['startDate'] ) ) {
 			return;
 		}
-		$start = self::composeIdentityStart( $event_data['startDate'], (string) ( $event_data['startTime'] ?? '' ) );
+		$start    = self::composeIdentityStart( $event_data['startDate'], (string) ( $event_data['startTime'] ?? '' ) );
+		$midnight = EventDuplicateStrategy::isMidnight( $start );
 		if ( self::extractDateForQuery( $start ) !== substr( $dates->start_datetime, 0, 10 )
-			|| ( preg_match( '/\d{2}:\d{2}/', $start ) && ! preg_match( '/[T ]00:00(?::00)?(?:Z|[+-]\d{2}:?\d{2})?$/', $start ) )
+			|| ( preg_match( '/\d{2}:\d{2}/', $start ) && ! $midnight )
 			|| str_ends_with( $dates->start_datetime, ' 00:00:00' ) ) {
 			return;
 		}
 
 		$event_data['startDate'] = substr( $dates->start_datetime, 0, 10 );
 		$event_data['startTime'] = substr( $dates->start_datetime, 11 );
-		// An all-day end is not evidence that an overnight show now ends earlier.
+		// Keep the known start and end together rather than splicing the end
+		// from a placeholder midnight range onto a known start.
 		$end_time = (string) ( $event_data['endTime'] ?? '' );
-		if ( '' !== (string) $dates->end_datetime && in_array( $end_time, array( '', '23:59', '23:59:59' ), true ) ) {
+		if ( '' !== (string) $dates->end_datetime && ( $midnight || in_array( $end_time, array( '', '23:59', '23:59:59' ), true ) ) ) {
 			$event_data['endDate'] = substr( $dates->end_datetime, 0, 10 );
 			$event_data['endTime'] = substr( $dates->end_datetime, 11 );
 		}

@@ -166,6 +166,24 @@ replay is not mistaken for a second set. If the model omits `otherShowTimes`,
 a second set more than two hours away is still kept apart from an event the
 item already resolved to, but the result then depends on call order.
 
+## Placeholder Midnight Starts
+
+Some sources publish a 00:00 start with a real end when they do not know the
+start time. When exactly one stored event has the same normalized title, venue
+term, and start date, a midnight start is treated as unknown if the timed show
+starts before the midnight listing ends. The two then match in either import
+order:
+
+| Midnight listing | Timed show | Result |
+|---|---|---|
+| 00:00 to 23:00 | 16:00 to 23:00 | One event at 16:00 |
+| 00:00 to 02:00 next day | 21:00 to 02:00 next day | One event at 21:00 |
+| 00:00 to 05:00 | 23:30 to 05:00 next day | Two events: the midnight set is over before the late show starts |
+
+An event that already has a known start keeps its start and end when a midnight
+listing matches it. Two known, non-midnight starts still need to be within two
+hours of each other.
+
 ## Source Titles
 
 The content hash does not cover the title, so the upsert remembers the last
