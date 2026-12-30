@@ -80,7 +80,7 @@ Tools in the `runtime` mode are offered only by `datamachine/list-agent-tools`, 
 
 `datamachine/list-agent-tools` and `datamachine/run-agent-tool` accept an optional integer `person_id` only from an authorized local WP-CLI caller, never through REST. The WordPress user must exist and pass the same chat-access check as `agents/chat`. The list still shows the agent's saved tool policy and skill reader, not a prediction of what the person can execute.
 
-When running a tool, the person is the current WordPress user and both they and the agent owner must have the required permissions. The agent's tool and approval policies still apply. A permission refusal returns `success: false` without staging an action; an allowed action that needs approval is raised for the person without running it. Omitting `person_id` or naming the agent owner leaves the existing execution behavior unchanged.
+When running a tool, the person is the current WordPress user and both they and the agent owner must have the required permissions. The agent's tool and approval policies still apply. A tool that runs its own code instead of an ability needs the person to have its `access_level`, which is `admin` unless it declares one. A permission refusal returns `success: false` without staging an action; an allowed action that needs approval is raised for the person without running it. Omitting `person_id` or naming the agent owner leaves the existing execution behavior unchanged.
 
 ### Changing Automations
 

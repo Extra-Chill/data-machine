@@ -321,6 +321,30 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 		$this->assertFalse( get_option( 'dm_agent_tool_test_option' ) );
 	}
 
+	/** A tool that runs its own code is for administrators unless it says otherwise. */
+	public function test_editor_cannot_use_a_tool_that_does_not_say_who_may(): void {
+		$this->enable_cli();
+		$editor = $this->editor_with_agent_access();
+		$own    = new class() {
+			public function run(): array {
+				return array( 'success' => true, 'tool_name' => 'own_code' );
+			}
+		};
+		$tool   = array( 'class' => $own::class, 'method' => 'run', 'description' => 'Runs its own code.', 'parameters' => array(), 'modes' => array( 'pipeline' ) );
+		$tools  = static fn( array $tools ): array => $tools + array( 'undeclared' => $tool, 'for_everyone' => array( 'access_level' => 'public' ) + $tool );
+		( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => array( 'tool_policy' => array( 'mode' => 'allow', 'tools' => array( 'undeclared', 'for_everyone' ) ) ) ) );
+		add_filter( 'datamachine_tools', $tools );
+		\DataMachine\Engine\AI\Tools\ToolManager::clearCache();
+		try {
+			$run = static fn( string $name ): array => wp_get_ability( 'datamachine/run-agent-tool' )->execute( array( 'agent_slug' => 'reviewer', 'person_id' => $editor, 'tool' => $name ) );
+			$this->assertSame( array( false, "You don't have permission to do this on the site." ), array( $run( 'undeclared' )['success'], $run( 'undeclared' )['error'] ) );
+			$this->assertTrue( $run( 'for_everyone' )['success'] );
+		} finally {
+			remove_filter( 'datamachine_tools', $tools );
+			\DataMachine\Engine\AI\Tools\ToolManager::clearCache();
+		}
+	}
+
 	public function test_administrator_is_bounded_by_the_editor_owner(): void {
 		$this->enable_cli();
 		$this->register_site_change( static fn(): bool => current_user_can( 'manage_options' ), static fn(): array => array( 'ran' => true ) );

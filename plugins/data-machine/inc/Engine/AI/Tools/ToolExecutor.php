@@ -136,6 +136,11 @@ class ToolExecutor {
 			);
 		}
 
+		// A tool that runs its own code may leave the permission check to whoever offers it.
+		if ( ! empty( $tool_def['class'] ) && class_exists( PermissionHelper::class ) && PermissionHelper::in_agent_person_context() && ! self::personMayUse( $tool_name, $complete_parameters, $tool_def ) ) {
+			return AbilityToolAdapter::permissionRefusal( $tool_name );
+		}
+
 		// Resolve the action policy for this invocation. Tools without
 		// action_policy metadata resolve to 'direct' and behave exactly
 		// as before this feature landed.
@@ -287,6 +292,15 @@ class ToolExecutor {
 		}
 
 		return $tool_result;
+	}
+
+	/**
+	 * Whether the person asking may use a tool that runs its own code: by its access level, which is
+	 * for administrators unless it declares one, or by the ability it names.
+	 */
+	private static function personMayUse( string $tool_name, array $parameters, array $tool_def ): bool {
+		return ( new Policy\DataMachineToolAccessPolicy() )->canAccessTool( $tool_def, $tool_name )
+			|| ( ! empty( $tool_def['ability'] ) && AbilityToolAdapter::mayStage( $parameters, $tool_def ) );
 	}
 
 	/**
