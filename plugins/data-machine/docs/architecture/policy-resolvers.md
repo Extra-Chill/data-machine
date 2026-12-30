@@ -78,6 +78,8 @@ Tools in the `runtime` mode are offered only by `datamachine/list-agent-tools`, 
 
 `create_automation` lets an agent propose something done on a schedule, in the conversation it is answering. A run can start by reading what is new from a source. Then it asks the agent the instruction in that conversation, or, with a destination, AI follows the instruction and the result goes there, such as a new post. `list_automation_options` lists the sources, destinations and settings, which come from the site's handlers, so a plugin's handlers are offered too. It becomes a pending action that says what is read, where the result goes and whether anyone reviews it first. Someone in the conversation who may manage flows approves it, and then it's a flow that runs as that person. Posts are drafts unless the agent asks for another status, whatever the site's handler defaults say.
 
+On a network, both tools take a `site`, the address of another one. That site answers with its own handlers, post types, time zone and permission checks, and an approved automation is added there. It needs a destination, since a message can only be answered in the conversation it was set up in. `SiteRequest` does this with a request to the other site, because `switch_to_blog()` doesn't load that site's plugins.
+
 ### Changing Automations
 
 An agent whose policy names the abilities behind flows and pipelines, such as `datamachine/create-pipeline`, gets them as tools that only propose the change. `AutomationToolPolicy` makes each a pending action whose summary names the automation, its steps, settings and next two runs. Someone who may manage flows, and is in the conversation it came from, approves it. A new automation belongs to whoever approved it.

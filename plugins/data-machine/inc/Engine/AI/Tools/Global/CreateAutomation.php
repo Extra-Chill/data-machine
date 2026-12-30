@@ -20,6 +20,7 @@ use DataMachine\Abilities\HandlerAbilities;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Flows\Flows;
+use DataMachine\Core\Network\SiteRequest;
 use DataMachine\Engine\AI\Actions\PendingActionHandler;
 use DataMachine\Engine\AI\Actions\PendingActionHelper;
 use DataMachine\Engine\AI\Tools\AutomationToolPolicy;
@@ -43,6 +44,9 @@ class CreateAutomation extends BaseTool {
 		foreach ( array( self::TOOL => 'definition', self::OPTIONS => 'optionsDefinition' ) as $tool => $definition ) {
 			$this->registerTool( $tool, array( self::class, $definition ), array( AgentToolAbilities::MODE_RUNTIME ), array( 'access_level' => 'public' ) );
 		}
+		SiteRequest::allow( self::OPTIONS, array( self::class, 'options' ) );
+		SiteRequest::allow( self::TOOL . '/propose', array( self::class, 'propose' ) );
+		SiteRequest::allow( self::TOOL . '/add', static fn( array $request ): array|\WP_Error => self::add( $request['input'], $request['agent_id'], '' ) );
 		add_filter(
 			'wp_agent_pending_action_handlers',
 			static fn( array $handlers ): array => $handlers + array(
@@ -74,10 +78,10 @@ class CreateAutomation extends BaseTool {
 				'properties' => array(
 					'name'        => self::text( 'Short name people recognize the automation by.' ),
 					'instruction' => self::text( 'What to do each time, complete enough to act on without the rest of this conversation.' ),
-					'schedule'    => self::text( sprintf( 'When it runs: a five-field cron expression in the site\'s time zone (%s), such as "0 9 * * 1" for every Monday at 9:00.', wp_timezone_string() ) ),
+					'schedule'    => self::text( sprintf( 'When it runs: a five-field cron expression in the time zone of the site it runs on (here: %s), such as "0 9 * * 1" for every Monday at 9:00.', wp_timezone_string() ) ),
 					'source'      => $place( 'What to read first.' ),
 					'destination' => $place( 'Where the result goes. Posts are saved as drafts unless the post_status setting says otherwise.' ),
-				),
+				) + self::siteParameter( 'It needs a destination there.' ),
 			),
 			'runtime'     => array( 'duplicate_policy' => 'repeatable' ),
 		);
@@ -94,10 +98,17 @@ class CreateAutomation extends BaseTool {
 				'properties' => array(
 					'type'   => self::text( 'A source or destination type.' ),
 					'search' => self::text( 'With a type: only show choices of its settings whose name contains this.' ),
-				),
+				) + self::siteParameter( 'Sites can offer different types and settings.' ),
 			),
 			'annotations' => array( 'readonly' => true ),
 		);
+	}
+
+	/** On a network, the site to work on. */
+	private static function siteParameter( string $note ): array {
+		return is_multisite()
+			? array( 'site' => self::text( 'Another site of this network, by its address, such as "news.example.com". Leave out for this one. ' . $note ) )
+			: array();
 	}
 
 	private static function text( string $description ): array {
@@ -116,20 +127,79 @@ class CreateAutomation extends BaseTool {
 	 */
 	public function handle_tool_call( array $parameters, array $tool_def = array() ): array {
 		unset( $tool_def );
+		if ( '' === WP_Agent_Ability_Dispatcher::current_session_id() ) {
+			return $this->buildErrorResponse( 'This works only while you answer a message in one of this site\'s conversations. Nothing was added.', self::TOOL );
+		}
+		$proposal = self::onSite( $parameters, self::TOOL . '/propose', array( self::class, 'propose' ) );
+		if ( is_wp_error( $proposal ) ) {
+			return $this->buildErrorResponse( $proposal->get_error_message(), self::TOOL );
+		}
+
+		$staged = PendingActionHelper::stage(
+			array(
+				'kind'        => self::TOOL,
+				'summary'     => $proposal['summary'],
+				'apply_input' => $proposal['input'],
+				'agent_id'    => (int) PermissionHelper::get_acting_agent_id(),
+			)
+		);
+		return empty( $staged['staged'] )
+			? $this->buildErrorResponse( (string) ( $staged['error'] ?? 'The approval could not be requested.' ), self::TOOL )
+			: $staged + array(
+				'success'   => true,
+				'tool_name' => self::TOOL,
+			);
+	}
+
+	/**
+	 * Do something here, or on the site the parameters name.
+	 *
+	 * @param array                                $parameters Tool parameters.
+	 * @param string                               $operation  Its name on another site.
+	 * @param callable(array):(array|\WP_Error) $here       The same on this one.
+	 */
+	private static function onSite( array $parameters, string $operation, callable $here ): array|\WP_Error {
+		$site    = is_string( $parameters['site'] ?? null ) ? trim( $parameters['site'] ) : '';
+		$blog_id = '' === $site ? get_current_blog_id() : SiteRequest::find( $site );
+		if ( 0 === $blog_id ) {
+			return new \WP_Error( 'site_not_found', "This network has no site \"{$site}\". " . self::OPTIONS . ' lists its sites.' );
+		}
+		if ( get_current_blog_id() === $blog_id ) {
+			unset( $parameters['site'] );
+			return $here( $parameters );
+		}
+		$result = SiteRequest::run( $blog_id, $operation, $parameters );
+		return is_array( $result ) || is_wp_error( $result ) ? $result : new \WP_Error( 'site_request_failed', 'The other site gave no usable answer.' );
+	}
+
+	/**
+	 * Check an automation for the site this runs on, whose time zone, settings and names it uses.
+	 *
+	 * @param array $parameters Tool parameters. A `site` means the conversation is on another one.
+	 * @return array{input:array,summary:string}|\WP_Error What would be added, with every setting.
+	 */
+	public static function propose( array $parameters ): array|\WP_Error {
+		$error = static fn( string $message ): \WP_Error => new \WP_Error( 'invalid_automation', $message );
 		$input = array();
 		foreach ( array( 'name', 'instruction', 'schedule' ) as $field ) {
 			$input[ $field ] = is_string( $parameters[ $field ] ?? null ) ? trim( $parameters[ $field ] ) : '';
 			if ( '' === $input[ $field ] ) {
-				return $this->buildErrorResponse( "The {$field} is missing.", self::TOOL );
+				return $error( "The {$field} is missing." );
 			}
 		}
-		if ( '' === WP_Agent_Ability_Dispatcher::current_session_id() ) {
-			return $this->buildErrorResponse( 'This works only while you answer a message in one of this site\'s conversations. Nothing was added.', self::TOOL );
+		if ( isset( $parameters['site'] ) ) {
+			if ( ! PermissionHelper::can_manage() ) {
+				return $error( 'Your owner may not manage automations on that site.' );
+			}
+			if ( empty( $parameters['destination'] ) ) {
+				return $error( 'An automation on another site needs a destination there, because you answer only in this conversation.' );
+			}
+			$input['site'] = home_url();
 		}
 		$first  = FlowRoutines::next_cron_run( $input['schedule'], time() );
 		$second = null === $first ? null : FlowRoutines::next_cron_run( $input['schedule'], $first );
 		if ( null === $second ) {
-			return $this->buildErrorResponse( 'The schedule is not a cron expression that repeats.', self::TOOL );
+			return $error( 'The schedule is not a cron expression that repeats.' );
 		}
 
 		$chosen = array();
@@ -148,7 +218,7 @@ class CreateAutomation extends BaseTool {
 			}
 			$settings = self::settings( $role, $type, $given );
 			if ( is_wp_error( $settings ) ) {
-				return $this->buildErrorResponse( $settings->get_error_message(), self::TOOL );
+				return $settings;
 			}
 			$input[ $role ]  = array(
 				'type'     => $type,
@@ -156,21 +226,10 @@ class CreateAutomation extends BaseTool {
 			);
 			$chosen[ $role ] = array_intersect_key( $settings, $given );
 		}
-
-		$staged = PendingActionHelper::stage(
-			array(
-				'kind'        => self::TOOL,
-				'summary'     => self::summary( $input, $chosen, $first, $second ),
-				'apply_input' => $input,
-				'agent_id'    => (int) PermissionHelper::get_acting_agent_id(),
-			)
+		return array(
+			'input'   => $input,
+			'summary' => self::summary( $input, $chosen, $first, $second ),
 		);
-		return empty( $staged['staged'] )
-			? $this->buildErrorResponse( (string) ( $staged['error'] ?? 'The approval could not be requested.' ), self::TOOL )
-			: $staged + array(
-				'success'   => true,
-				'tool_name' => self::TOOL,
-			);
 	}
 
 	/**
@@ -181,6 +240,24 @@ class CreateAutomation extends BaseTool {
 	 */
 	public function list_options( array $parameters, array $tool_def = array() ): array {
 		unset( $tool_def );
+		$options = self::onSite( $parameters, self::OPTIONS, array( self::class, 'options' ) );
+		return is_wp_error( $options )
+			? $this->buildErrorResponse( $options->get_error_message(), self::OPTIONS )
+			: array(
+				'success'   => true,
+				'tool_name' => self::OPTIONS,
+			) + $options;
+	}
+
+	/**
+	 * The options of the site this runs on.
+	 *
+	 * @param array $parameters Tool parameters. A `site` means it was asked from another one.
+	 */
+	public static function options( array $parameters ): array|\WP_Error {
+		if ( isset( $parameters['site'] ) && ! PermissionHelper::can_manage() ) {
+			return new \WP_Error( 'forbidden', 'Your owner may not manage automations on that site.' );
+		}
 		$type = is_string( $parameters['type'] ?? null ) ? trim( $parameters['type'] ) : '';
 		if ( '' === $type ) {
 			$listed = array();
@@ -194,14 +271,13 @@ class CreateAutomation extends BaseTool {
 					) + ( self::isConnected( $slug, $handler ) ? array() : array( 'needs' => 'An administrator has to connect an account in Data Machine first.' ) );
 				}
 			}
-			return array(
-				'success'   => true,
-				'tool_name' => self::OPTIONS,
-			) + $listed;
+			// What other sites offer differs, so they're only named.
+			$others = isset( $parameters['site'] ) ? array() : array_diff_key( SiteRequest::sites(), array( get_current_blog_id() => 1 ) );
+			return $listed + ( $others ? array( 'other_sites' => array_values( $others ) ) : array() );
 		}
 
 		if ( ! isset( ( self::places( 'source' ) + self::places( 'destination' ) )[ $type ] ) ) {
-			return $this->buildErrorResponse( "There is no source or destination \"{$type}\".", self::OPTIONS );
+			return new \WP_Error( 'not_found', "There is no source or destination \"{$type}\"." );
 		}
 		$search   = is_string( $parameters['search'] ?? null ) ? trim( $parameters['search'] ) : '';
 		$settings = array();
@@ -226,21 +302,46 @@ class CreateAutomation extends BaseTool {
 			}
 		}
 		return array(
-			'success'   => true,
-			'tool_name' => self::OPTIONS,
-			'type'      => $type,
-			'settings'  => (object) $settings,
+			'type'     => $type,
+			'settings' => (object) $settings,
 		);
 	}
 
 	/**
-	 * Add the approved automation.
+	 * Add the approved automation, on the site it was approved for.
 	 *
 	 * @param array $input Approved input, with every setting it runs with.
 	 * @return array|\WP_Error
 	 */
 	public static function create( array $input, WP_Agent_Pending_Action $action ): array|\WP_Error {
-		$agent = ( new Agents() )->get_agent( (int) substr( (string) $action->get_agent(), strlen( 'agent:' ) ) );
+		$agent_id = (int) substr( (string) $action->get_agent(), strlen( 'agent:' ) );
+		if ( ! isset( $input['site'] ) ) {
+			return self::add( $input, $agent_id, (string) $action->get_session_id() );
+		}
+		$blog_id = SiteRequest::find( $input['site'] );
+		$added   = $blog_id ? SiteRequest::run(
+			$blog_id,
+			self::TOOL . '/add',
+			array(
+				'input'    => $input,
+				'agent_id' => $agent_id,
+			)
+		) : null;
+		return is_array( $added ) || is_wp_error( $added ) ? $added : new \WP_Error( 'site_not_found', 'The site is no longer in this network.', array( 'status' => 404 ) );
+	}
+
+	/**
+	 * Add an automation to the site this runs on, owned by the current user.
+	 *
+	 * @param array  $input      Approved input.
+	 * @param int    $agent_id   Agent that proposed it.
+	 * @param string $session_id Conversation it answers in, when it has no destination.
+	 */
+	private static function add( array $input, int $agent_id, string $session_id ): array|\WP_Error {
+		if ( ! PermissionHelper::can_manage() ) {
+			return new \WP_Error( 'forbidden', 'You may not manage automations on this site.', array( 'status' => 403 ) );
+		}
+		$agent = ( new Agents() )->get_agent( $agent_id );
 		if ( ! $agent ) {
 			return new \WP_Error( 'agent_not_found', 'The agent that proposed this is gone.', array( 'status' => 404 ) );
 		}
@@ -270,7 +371,7 @@ class CreateAutomation extends BaseTool {
 				'flow_step_settings' => array(
 					'message'    => $input['instruction'],
 					'agent'      => $agent['agent_slug'],
-					'session_id' => (string) $action->get_session_id(),
+					'session_id' => $session_id,
 				),
 			);
 
@@ -396,7 +497,8 @@ class CreateAutomation extends BaseTool {
 	private static function summary( array $input, array $chosen, int $first, int $second ): string {
 		// People can check dates, unlike a cron expression.
 		$when  = static fn( int $time ): string => (string) wp_date( 'l, F j, Y \a\t g:i a', $time );
-		$parts = array( sprintf( 'Add the automation “%1$s”. It runs %2$s, then %3$s, and so on.', $input['name'], $when( $first ), $when( $second ) ) );
+		$site  = isset( $input['site'] ) ? sprintf( ' to %1$s (%2$s)', html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), (string) preg_replace( '#^https?://#', '', $input['site'] ) ) : '';
+		$parts = array( sprintf( 'Add the automation “%1$s”%2$s. It runs %3$s, then %4$s, and so on.', $input['name'], $site, $when( $first ), $when( $second ) ) );
 		if ( isset( $input['source'] ) ) {
 			$parts[] = 'It reads what is new from ' . self::describe( $input['source']['type'], $chosen['source'] ) . '.';
 		}
