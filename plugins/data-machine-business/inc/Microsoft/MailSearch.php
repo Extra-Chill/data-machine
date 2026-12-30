@@ -62,7 +62,7 @@ final class MailSearch {
 					}
 					if ( 'SINCE' !== $key ) {
 						$filter[] = 'receivedDateTime lt ' . ( 'ON' === $key ? $next : $day ) . 'T00:00:00Z';
-						$dates[] = 'received<=' . $next;
+						$dates[]  = 'received<=' . $next;
 					}
 					$tests[] = static function ( array $m ) use ( $key, $day ): bool {
 						$received = substr( $m['receivedDateTime'] ?? '', 0, 10 );
