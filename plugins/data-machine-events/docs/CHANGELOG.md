@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.121.1] - 2026-12-30
+
+### Fixed
+- keep performer names containing "<3" whole
+
 ## [0.121.0] - 2026-12-30
 
 ### Added
