@@ -6,6 +6,7 @@ namespace DataMachineBusiness\OAuth\Providers;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\OAuth\BaseOAuth2Provider;
 use DataMachine\Core\OAuth\OAuthRedirects;
+use DataMachineBusiness\Microsoft\Calendar;
 use DataMachineBusiness\Microsoft\GraphClient;
 use DataMachineBusiness\OAuth\MailCalendarConnections;
 
@@ -120,9 +121,9 @@ final class MicrosoftAuth extends BaseOAuth2Provider {
 		return new GraphClient( $this->mailbox_token( $mailbox ) );
 	}
 
-	public function calendar_client( string $name ): GraphClient|\WP_Error {
+	public function calendar_reader( string $name ): Calendar|\WP_Error {
 		$token = $this->calendar_token( $name );
-		return is_wp_error( $token ) ? $token : new GraphClient( $token );
+		return is_wp_error( $token ) ? $token : new Calendar( new GraphClient( $token ) );
 	}
 
 

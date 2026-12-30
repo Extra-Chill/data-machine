@@ -139,8 +139,8 @@ new FetchEmailAbility();
 new SendEmailAbility();
 new MailboxAbilities();
 foreach ( ProviderModules::all() as $module ) {
-	if ( 'google-mail-calendar' === $module->id() ) {
-		check( array() === $module->missing_prerequisites(), 'Google mail/calendar module is available' );
+	if ( in_array( $module->id(), array( 'calendar', 'google-mail-calendar' ), true ) ) {
+		check( array() === $module->missing_prerequisites(), $module->id() . ' module is available' );
 		$module->register();
 	}
 }
@@ -263,14 +263,14 @@ check( 'legacy-access' === $auth->get_service() && $legacy === $auth->get_accoun
 check( null === ( new EmailAuth() )->get_named_account( 'calendar', 'user', 2 ), 'Calendar-only consent does not expose a mailbox' );
 $range = array( 'connection' => 'calendar', 'start' => '2026-03-12', 'end' => '2026-03-13', 'time_zone' => 'America/New_York' );
 $before = count( $GLOBALS['requests'] );
-$error = run_ability( 'google-calendar-events', array_replace( $range, array( 'connection' => 'mail' ) ) );
+$error = run_ability( 'calendar-events', array_replace( $range, array( 'connection' => 'mail' ) ) );
 check( is_wp_error( $error ) && 'google_permission_missing' === $error->get_error_code() && $before === count( $GLOBALS['requests'] ), 'Mail-only consent cannot access calendar' );
 PermissionHelper::set_agent_context( 7, 1 );
-check( is_wp_error( run_ability( 'fetch-email', array( 'auth_ref' => 'email_imap:mail' ) ) ) && is_wp_error( run_ability( 'google-calendar-events', $range ) ) && $before === count( $GLOBALS['requests'] ), 'Agent without grants is refused before HTTP' );
+check( is_wp_error( run_ability( 'fetch-email', array( 'auth_ref' => 'email_imap:mail' ) ) ) && is_wp_error( run_ability( 'calendar-events', $range ) ) && $before === count( $GLOBALS['requests'] ), 'Agent without grants is refused before HTTP' );
 PermissionHelper::clear_agent_context();
 check( ! is_wp_error( run_ability( 'email-mailbox-grant', array( 'name' => 'mail', 'agent_id' => 7, 'operations' => array( 'search', 'read', 'draft', 'organize' ) ) ) ), 'Owner grants the existing mailbox operations, not send or reply' );
 $GLOBALS['user_id'] = 2;
-check( ! is_wp_error( run_ability( 'google-calendar-grant', array( 'connection' => 'calendar', 'agent_id' => 7, 'grant' => true ) ) ), 'Calendar owner can grant read access' );
+check( ! is_wp_error( run_ability( 'calendar-grant', array( 'connection' => 'calendar', 'agent_id' => 7, 'grant' => true ) ) ), 'Calendar owner can grant read access' );
 $GLOBALS['user_id'] = 1;
 PermissionHelper::set_agent_context( 7, 1 );
 
@@ -300,9 +300,9 @@ try {
 		rmdir( $directory );
 	}
 }
-$events = run_ability( 'google-calendar-events', $range );
+$events = run_ability( 'calendar-events', $range );
 check( ! is_wp_error( $events ) && 'occurrence' === $events['events'][0]['type'] && 'Standup' === $events['events'][0]['subject'] && '2026-03-12T09:00:00-04:00' === $events['events'][0]['start'], 'List events in the shared calendar shape' );
-$availability = run_ability( 'google-calendar-availability', $range );
+$availability = run_ability( 'calendar-availability', $range );
 check( ! is_wp_error( $availability ) && array( array( 'start' => '2026-03-12T09:00:00-04:00', 'end' => '2026-03-12T10:30:00-04:00' ) ) === $availability['busy'] && 2 === count( $availability['free'] ), 'Merge Google busy times and report free intervals' );
 PermissionHelper::clear_agent_context();
 $account = $auth->get_named_account( 'calendar', 'user', 2 );
@@ -311,6 +311,6 @@ $account['token_expires_at'] = time() - 1;
 check( $auth->save_named_account( 'calendar', $account, 'user', 2 ), 'Expire the local copy of the token' );
 $GLOBALS['revoked'] = true;
 $GLOBALS['user_id'] = 2;
-$error = run_ability( 'google-calendar-events', $range );
+$error = run_ability( 'calendar-events', $range );
 check( is_wp_error( $error ) && 'google_reconnect' === $error->get_error_code() && str_contains( $error->get_error_message(), 'Reconnect' ) && ! str_contains( $error->get_error_message(), 'refresh-calendar' ), 'Report revoked consent without exposing credentials' );
 echo "Google mail/calendar smoke passed.\n";
