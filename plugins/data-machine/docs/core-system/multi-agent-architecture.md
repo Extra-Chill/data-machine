@@ -228,6 +228,7 @@ Agent management executes through the core ability runner at `POST /wp-json/wp-a
 | `datamachine/delete-agent` | Delete agent (optional `delete_files`) | `manage_agents` |
 | `datamachine/create-agent-token` | Create a bearer token (raw value returned once) | `manage_agents` plus admin agent access |
 | `datamachine/list-agent-tokens` | List token metadata | `manage_agents` plus operator agent access |
+| `datamachine/update-agent-token` | Edit an existing token scope without rotating its secret | `manage_agents` plus admin agent access; no agent token authentication |
 | `datamachine/revoke-agent-token` | Revoke a token | `manage_agents` plus admin agent access |
 
 **List scoping:** `datamachine/list-agents` is accessible to any caller with `use_tools`, `create_own_agent`, or `manage_agents`. Admins see all agents (with `scope=all`). Non-admin users only see agents they own or have explicit access grants for — the ability unions `Agents::get_all_by_owner_id()` with `AgentAccess::get_agent_ids_for_user()`.

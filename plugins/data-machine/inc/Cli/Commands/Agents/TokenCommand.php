@@ -11,6 +11,7 @@ defined( 'ABSPATH' ) || exit;
 
 use WP_CLI;
 use DataMachine\Abilities\AgentTokenAbilities;
+use DataMachine\Cli\AbilityRunner;
 use DataMachine\Cli\BaseCommand;
 use DataMachine\Core\Database\Agents\AgentTokens;
 use DataMachine\Core\Database\Agents\Agents;
@@ -171,6 +172,82 @@ class TokenCommand extends BaseCommand {
 		}
 
 		$this->format_items( $items, array( 'token_id', 'prefix', 'label', 'scope', 'last_used', 'expires', 'status' ), $assoc_args, 'token_id' );
+	}
+
+	/**
+	 * Update an agent token without rotating its secret.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <slug>
+	 * : Agent slug or numeric ID.
+	 *
+	 * <token_id>
+	 * : Token ID to update.
+	 *
+	 * [--allow=<a,b>]
+	 * : Comma-separated ability slugs to add to the explicit allow list.
+	 *
+	 * [--remove=<a,b>]
+	 * : Comma-separated ability slugs to remove from the explicit allow list.
+	 *
+	 * [--capabilities=<json>]
+	 * : Full replacement payload: a JSON object, list, or null. Do not combine with --allow or --remove.
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine agents token update content-agent 3 --allow=datamachine/get-flows
+	 */
+	public function update( array $args, array $assoc_args ): void {
+		$agent = $this->agent( $args );
+		$input = array(
+			'agent_id' => (int) $agent['agent_id'],
+			'token_id' => (int) $args[1],
+		);
+
+		foreach ( array( 'allow', 'remove' ) as $option ) {
+			if ( isset( $assoc_args[ $option ] ) ) {
+				$input[ $option ] = explode( ',', $assoc_args[ $option ] );
+			}
+		}
+		if ( isset( $assoc_args['capabilities'] ) ) {
+			$payload = json_decode( $assoc_args['capabilities'], true );
+			if ( JSON_ERROR_NONE !== json_last_error() || ( null !== $payload && ! is_array( $payload ) ) ) {
+				WP_CLI::error( '--capabilities must be a JSON object, list, or null.' );
+				return;
+			}
+			$input['capabilities'] = $payload;
+		}
+
+		$result = AbilityRunner::execute( 'datamachine/update-agent-token', $input );
+		if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'agent_token_unrestricted', 'agent_token_legacy_scope' ), true ) ) {
+			WP_CLI::error( $result->get_error_message() . ' Use --capabilities=<json>.' );
+			return;
+		}
+		$result = $this->require_success( $result, 'Failed to update token.' );
+
+		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
+			WP_CLI::log( (string) wp_json_encode( $result, JSON_UNESCAPED_SLASHES ) );
+			return;
+		}
+
+		$items = array();
+		foreach ( array( 'before', 'after' ) as $stage ) {
+			$items[] = array(
+				'stage'     => $stage,
+				'abilities' => empty( $result[ $stage ] ) ? '(none explicitly listed)' : implode( ', ', $result[ $stage ] ),
+			);
+		}
+		$this->format_items( $items, array( 'stage', 'abilities' ), $assoc_args, 'stage' );
 	}
 
 	/**

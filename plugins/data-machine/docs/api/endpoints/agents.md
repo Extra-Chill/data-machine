@@ -29,9 +29,12 @@ Token values are sensitive. `create-agent-token` returns `raw_token` once; `list
 | `datamachine/delete-agent` | `manage_agents` | Delete an agent and its access grants. `delete_files: true` also removes the filesystem directory. |
 | `datamachine/create-agent-token` | `manage_agents` plus admin access to the agent | Create a bearer token. `label`, `capabilities` (null = all agent capabilities), `expires_in` (seconds) optional. |
 | `datamachine/list-agent-tokens` | `manage_agents` plus operator access to the agent | List token metadata for an agent. |
+| `datamachine/update-agent-token` | `manage_agents` plus admin access to the agent; no agent token authentication | Update a token by `agent_id` and `token_id` without rotating its secret. Returns the explicit ability allow lists as `before` and `after`. |
 | `datamachine/revoke-agent-token` | `manage_agents` plus admin access to the agent | Revoke a token by `token_id`. The token stops working immediately. |
 
 Ability inputs are passed as `{ "input": { ... } }` in the run-request body. Errors surface as native REST errors with HTTP status codes (404 unknown agent, 400 validation, 403 access denied).
+
+For token updates, pass `allow` and/or `remove` (arrays of ability slugs) to edit a structured scope's `ability_allow` without changing other scope fields. Removal wins if a slug appears in both arrays. Removing an explicit grant does not add a deny rule or override category access. Use `capabilities` instead for full replacement, including when the token is unrestricted or stores a plain capability list. An explicit `null` restores the full owner ceiling.
 
 Skill abilities accept `agent` (slug or ID), defaulting to the acting agent when known. Agent tool calls cannot target another agent. Saves accept lowercase hyphenated slugs up to 64 bytes, one-line descriptions up to 1,024 bytes, and Markdown instructions up to 65,536 bytes, without front matter. Replacing instructions preserves companion files.
 

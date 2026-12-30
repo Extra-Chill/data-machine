@@ -296,6 +296,10 @@ wp datamachine agents access list my-agent
 # Manage runtime bearer tokens. Raw token values are shown only at creation time.
 wp datamachine agents token create my-agent --label="ci" --expires-in=7776000
 wp datamachine agents token list my-agent
+# Edit explicit ability grants on an existing structured scope; the secret stays valid.
+wp datamachine agents token update my-agent 3 --allow=datamachine/get-flows --remove=datamachine/get-flow-steps
+# Replace the entire scope (required for unrestricted tokens or tokens with a plain capability list).
+wp datamachine agents token update my-agent 3 --capabilities='{"ability_allow":["datamachine/get-flows"],"ability_categories":["datamachine-agent"],"capabilities":["read"]}' --format=json
 wp datamachine agents token revoke my-agent 3
 
 # Portable agent bundle lifecycle

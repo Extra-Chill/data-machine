@@ -225,6 +225,50 @@ class AgentTokens extends BaseRepository implements \WP_Agent_Token_Store {
 	}
 
 	/**
+	 * Replace a token's capability payload without rotating its secret.
+	 *
+	 * @param int        $token_id      Token ID.
+	 * @param int        $agent_id      Agent ID that owns the token.
+	 * @param array|null $capabilities Replacement capability payload.
+	 * @return bool Whether the scoped token was updated or already had the requested payload.
+	 */
+	public function update_token_capabilities( int $token_id, int $agent_id, ?array $capabilities ): bool {
+		$scope   = self::normalize_capability_payload( $capabilities );
+		$payload = $scope['stored_payload'];
+		$encoded = null === $payload ? null : wp_json_encode( $payload );
+
+		if ( false === $encoded ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$result = $this->wpdb->update(
+			$this->table_name,
+			array( 'capabilities' => $encoded ),
+			array(
+				'token_id' => $token_id,
+				'agent_id' => $agent_id,
+			),
+			array( '%s' ),
+			array( '%d', '%d' )
+		);
+
+		if ( false === $result ) {
+			$this->log_db_error(
+				'Update agent token capabilities',
+				array(
+					'token_id' => $token_id,
+					'agent_id' => $agent_id,
+				)
+			);
+			return false;
+		}
+
+		// Some databases report zero affected rows for a matching, unchanged row.
+		return $result > 0 || $this->get_token( $token_id )?->agent_id === (string) $agent_id;
+	}
+
+	/**
 	 * Revoke (delete) a specific token.
 	 *
 	 * @param int $token_id Token ID.
@@ -373,8 +417,7 @@ class AgentTokens extends BaseRepository implements \WP_Agent_Token_Store {
 			);
 		}
 
-		$is_structured = array_keys( $payload ) !== range( 0, count( $payload ) - 1 );
-		if ( ! $is_structured ) {
+		if ( array_is_list( $payload ) ) {
 			$capabilities = self::normalize_string_list( $payload );
 			return array(
 				'allowed_capabilities' => $capabilities,
