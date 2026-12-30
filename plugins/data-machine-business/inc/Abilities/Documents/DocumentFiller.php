@@ -385,6 +385,7 @@ final class DocumentFiller {
 		}
 		// A mistyped field must not reach the reader as template code.
 		if ( preg_match( '/.{0,20}(?:\{\{|\}\}).{0,40}/su', (string) preg_replace( self::FIELD, '', $text ), $stray ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Becomes a WP_Error message, not output.
 			throw new RuntimeException( sprintf( 'The template has braces that are not a valid field near "%s". Field names use letters, numbers, hyphens and underscores.', trim( str_replace( "\0", ' ', $stray[0] ) ) ) );
 		}
 
