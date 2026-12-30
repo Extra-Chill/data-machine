@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.316.0] - 2026-12-30
+
+### Added
+- name the turn when asking which tools an agent may use
+
 ## [0.315.0] - 2026-12-30
 
 ### Added
