@@ -101,6 +101,7 @@ $expected_ids   = array(
 	'mediavine-revenue-refresh',
 	'quickbooks',
 	'microsoft',
+	'google-mail-calendar',
 	'stripe',
 	'impact',
 	'revenue-ledger',

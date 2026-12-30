@@ -101,6 +101,28 @@ final class ProviderModules {
 				}
 			),
 			new ProviderModule(
+				'google-mail-calendar',
+				array_merge( $abilities, array(
+					'DataMachine\\Core\\Email\\MailboxProvider' => static fn(): bool => interface_exists( \DataMachine\Core\Email\MailboxProvider::class ),
+					'User-scoped OAuth callback routing' => static fn(): bool => class_exists( \DataMachine\Core\OAuth\BaseOAuth2Provider::class )
+						&& ( new \ReflectionClass( \DataMachine\Core\OAuth\BaseOAuth2Provider::class ) )->hasMethod( 'can_handle_user_scoped_oauth_callback' ),
+				) ),
+				array( 'auth:google', 'mailbox:google', 'datamachine/google-connect', 'datamachine/google-calendar-events', 'datamachine/google-calendar-availability', 'datamachine/google-calendar-grant' ),
+				static function (): void {
+					$auth = new \DataMachineBusiness\OAuth\Providers\GoogleAuth();
+					add_filter( 'datamachine_auth_providers', static function ( array $providers ) use ( $auth ): array {
+						$providers[ $auth::SLUG ] = $auth;
+						return $providers;
+					} );
+					add_filter( 'datamachine_email_mailbox_providers', static function ( array $factories ) use ( $auth ): array {
+						$factories[ $auth::SLUG ] = static fn( array $mailbox ) => new \DataMachineBusiness\Google\GmailMailbox( $auth->mailbox_client( $mailbox ), $mailbox );
+						return $factories;
+					} );
+					\DataMachine\Abilities\AuthAbilities::clearCache();
+					new \DataMachineBusiness\Abilities\Google\GoogleAbilities( $auth );
+				}
+			),
+			new ProviderModule(
 				'stripe',
 				$abilities,
 				array( 'datamachine/stripe-reports' ),
