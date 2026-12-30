@@ -5,11 +5,26 @@
  * @package DataMachine\Tests\Unit\Abilities
  */
 
+namespace DataMachine\Abilities;
+
+// WP_CLI is immutable and the managed WordPress runner does not bootstrap
+// isolated child processes. Stub only this constant lookup, scoped to the test.
+function defined( string $name ): bool {
+	return ( 'WP_CLI' === $name && \DataMachine\Tests\Unit\Abilities\AgentToolAbilitiesTest::$simulate_cli ) || \defined( $name );
+}
+
+function constant( string $name ): mixed {
+	return 'WP_CLI' === $name && \DataMachine\Tests\Unit\Abilities\AgentToolAbilitiesTest::$simulate_cli ? true : \constant( $name );
+}
+
 namespace DataMachine\Tests\Unit\Abilities;
 
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action;
+use AgentsAPI\AI\Approvals\WP_Agent_Pending_Action_Store;
 use DataMachine\Abilities\AgentToolAbilities;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Agents\AgentSkills;
+use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Engine\AI\Tools\AgentSkillTool;
 use WP_Abilities_Registry;
@@ -18,6 +33,8 @@ use WP_UnitTestCase;
 class AgentToolAbilitiesTest extends WP_UnitTestCase {
 
 	private const ABILITY = 'datamachine-test/who-runs-this';
+
+	public static bool $simulate_cli = false;
 
 	private int $owner_id;
 	private int $agent_id;
@@ -55,14 +72,21 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down(): void {
+		self::$simulate_cli = false;
 		remove_filter( 'datamachine_ability_tool_projections', array( $this, 'project' ) );
-		WP_Abilities_Registry::get_instance()->unregister( self::ABILITY );
+		$registry = WP_Abilities_Registry::get_instance();
+		$registry->unregister( self::ABILITY );
+		if ( $registry->is_registered( 'datamachine-test/site-change' ) ) {
+			$registry->unregister( 'datamachine-test/site-change' );
+		}
 		parent::tear_down();
 	}
 
 	public function project( array $tools ): array {
 		$projection = array( 'ability' => self::ABILITY, 'modes' => array( 'pipeline' ) );
-		return $tools + array( 'who_runs_this' => $projection, 'not_for_the_reviewer' => $projection );
+		return $tools + array( 'who_runs_this' => $projection, 'not_for_the_reviewer' => $projection ) + ( wp_has_ability( 'datamachine-test/site-change' ) ? array(
+			'site_change' => array( 'ability' => 'datamachine-test/site-change', 'modes' => array( 'pipeline' ), 'action_kind' => 'test_site_change' ),
+		) : array() );
 	}
 
 	public function test_the_agent_has_exactly_the_tools_of_its_policy(): void {
@@ -234,6 +258,183 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 		foreach ( array( 'MEMORY.md' => true, 'SOUL.md' => true, 'RULES.md' => false, 'USER.md' => false ) as $file => $saved ) {
 			$result = AgentToolAbilities::runTool( array( 'agent_slug' => 'reviewer', 'tool' => 'agent_memory', 'parameters' => array( 'action' => 'update', 'file' => $file, 'section' => 'Notes', 'content' => 'Closed on Mondays.' ) ) );
 			$this->assertSame( $saved, $result['success'], $file );
+		}
+	}
+
+	public function test_person_id_outside_wp_cli_is_refused_by_both_abilities(): void {
+		$this->assertFalse( defined( 'WP_CLI' ) && WP_CLI );
+		$this->assert_person_input_refused( $this->owner_id );
+	}
+
+	public function test_person_id_in_rest_is_refused_even_in_wp_cli(): void {
+		$this->enable_cli();
+		$input = array( 'agent_slug' => 'reviewer', 'person_id' => $this->owner_id );
+		$list  = new \WP_REST_Request( 'GET', '/wp-abilities/v1/abilities/datamachine/list-agent-tools/run' );
+		$list->set_query_params( array( 'input' => $input ) );
+		$this->assertSame( 403, rest_do_request( $list )->get_status() );
+
+		$run = new \WP_REST_Request( 'POST', '/wp-abilities/v1/abilities/datamachine/run-agent-tool/run' );
+		$run->set_header( 'Content-Type', 'application/json' );
+		$run->set_body( wp_json_encode( array( 'input' => $input + array( 'tool' => 'who_runs_this' ) ) ) );
+		$this->assertSame( 403, rest_do_request( $run )->get_status() );
+	}
+
+	public function test_a_person_without_chat_access_or_without_an_account_is_refused(): void {
+		$this->enable_cli();
+		$person = self::factory()->user->create( array( 'role' => 'editor' ) );
+		$this->assert_person_input_refused( $person );
+		$this->assert_person_input_refused( 0 );
+	}
+
+	public function test_editor_edits_a_page_as_themselves_using_an_administrators_agent(): void {
+		$this->enable_cli();
+		$editor = $this->editor_with_agent_access();
+		$page   = self::factory()->post->create( array( 'post_type' => 'page', 'post_author' => $this->owner_id ) );
+		$this->register_site_change(
+			static fn(): bool => current_user_can( 'edit_post', $page ) && PermissionHelper::can_wp_capability( 'edit_post', $page ),
+			static function () use ( $page ): array {
+				require_once ABSPATH . 'wp-admin/includes/post.php';
+				edit_post( array( 'post_ID' => $page, 'post_title' => 'Reviewed' ) );
+				return array( 'actor' => PermissionHelper::acting_user_id() );
+			}
+		);
+
+		$result = $this->run_site_change( $editor );
+		$this->assertTrue( $result['success'] );
+		$this->assertSame( $editor, $result['result']['actor'] );
+		$this->assertSame( $editor, (int) get_post_meta( $page, '_edit_last', true ) );
+		$this->assertSame( 'Reviewed', get_post( $page )->post_title );
+	}
+
+	public function test_editor_cannot_change_an_option_or_stage_the_change(): void {
+		$this->enable_cli();
+		$editor = $this->editor_with_agent_access();
+		$this->register_site_change(
+			static fn(): bool => PermissionHelper::can_manage_settings(),
+			static fn(): array => array( 'changed' => update_option( 'dm_agent_tool_test_option', 'changed' ) )
+		);
+		$this->assert_site_change_refused( $editor );
+
+		$store = $this->createMock( WP_Agent_Pending_Action_Store::class );
+		$store->expects( $this->never() )->method( 'store' );
+		$this->with_preview( $store, fn() => $this->assert_site_change_refused( $editor ) );
+		$this->assertFalse( get_option( 'dm_agent_tool_test_option' ) );
+	}
+
+	public function test_administrator_is_bounded_by_the_editor_owner(): void {
+		$this->enable_cli();
+		$this->register_site_change( static fn(): bool => current_user_can( 'manage_options' ), static fn(): array => array( 'ran' => true ) );
+		$this->assert_site_change_refused( get_current_user_id() );
+	}
+
+	public function test_owner_and_tool_listing_keep_existing_behavior(): void {
+		$this->enable_cli();
+		( new AgentAccess() )->bootstrap_owner_access( $this->agent_id, $this->owner_id );
+		$list   = wp_get_ability( 'datamachine/list-agent-tools' );
+		$run    = wp_get_ability( 'datamachine/run-agent-tool' );
+		$input  = array( 'agent_slug' => 'reviewer' );
+		$person = array( 'person_id' => $this->owner_id );
+		$this->assertSame( $list->execute( $input ), $list->execute( $input + $person ) );
+		$input['tool'] = 'who_runs_this';
+		$this->assertSame( $run->execute( $input )['result'], $run->execute( $input + $person )['result'] );
+	}
+
+	public function test_approval_is_raised_for_the_person_without_running_the_tool(): void {
+		$this->enable_cli();
+		$editor = $this->editor_with_agent_access();
+		$this->register_site_change(
+			static fn(): bool => current_user_can( 'edit_pages' ),
+			static fn() => throw new \RuntimeException( 'This tool must not run before approval.' )
+		);
+		$store = $this->createMock( WP_Agent_Pending_Action_Store::class );
+		$store->expects( $this->once() )->method( 'store' )->with(
+			$this->callback( static fn( WP_Agent_Pending_Action $action ): bool => 'user:' . $editor === $action->get_creator() && $editor === get_current_user_id() )
+		)->willReturn( true );
+		$this->with_preview(
+			$store,
+			function () use ( $editor ): void {
+				$result = $this->run_site_change( $editor );
+				$this->assertTrue( $result['staged'] ?? false, wp_json_encode( $result ) );
+			}
+		);
+	}
+
+	public function test_state_is_restored_after_a_tool_throws(): void {
+		$this->enable_cli();
+		$caller = get_current_user_id();
+		$editor = $this->editor_with_agent_access();
+		$this->register_site_change( '__return_true', static fn() => throw new \RuntimeException( 'Tool threw.' ) );
+		$cap_filters       = $GLOBALS['wp_filter']['map_meta_cap']->callbacks ?? array();
+		$principal_filters = $GLOBALS['wp_filter']['agents_api_execution_principal']->callbacks ?? array();
+		$result            = $this->run_site_change( $editor );
+		$this->assertFalse( $result['success'] );
+		$this->assertStringContainsString( 'Tool threw.', $result['error'] );
+		$this->assertSame( $caller, get_current_user_id() );
+		$this->assertNull( PermissionHelper::get_execution_principal() );
+		$this->assertFalse( PermissionHelper::in_agent_context() );
+		$this->assertSame( $cap_filters, $GLOBALS['wp_filter']['map_meta_cap']->callbacks ?? array() );
+		$this->assertSame( $principal_filters, $GLOBALS['wp_filter']['agents_api_execution_principal']->callbacks ?? array() );
+	}
+
+	private function with_preview( WP_Agent_Pending_Action_Store $store, callable $callback ): void {
+		$preview = static fn( string $policy, string $tool ): string => 'site_change' === $tool ? 'preview' : $policy;
+		$pending = static fn(): WP_Agent_Pending_Action_Store => $store;
+		add_filter( 'datamachine_tool_action_policy', $preview, 10, 2 );
+		add_filter( 'wp_agent_pending_action_store', $pending, PHP_INT_MAX );
+		try {
+			$callback();
+		} finally {
+			remove_filter( 'wp_agent_pending_action_store', $pending, PHP_INT_MAX );
+			remove_filter( 'datamachine_tool_action_policy', $preview, 10 );
+		}
+	}
+
+	private function enable_cli(): void {
+		self::$simulate_cli = true;
+	}
+
+	private function editor_with_agent_access(): int {
+		get_user_by( 'id', $this->owner_id )->set_role( 'administrator' );
+		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
+		( new AgentAccess() )->grant_access( new \WP_Agent_Access_Grant( (string) $this->agent_id, $editor, \WP_Agent_Access_Grant::ROLE_OPERATOR ) );
+		return $editor;
+	}
+
+	private function register_site_change( callable $permission, callable $execute ): void {
+		WP_Abilities_Registry::get_instance()->register(
+			'datamachine-test/site-change',
+			array(
+				'label'               => 'Site change',
+				'description'         => 'Change something on the site.',
+				'category'            => 'datamachine-agent',
+				'input_schema'        => array( 'type' => 'object', 'properties' => array( 'note' => array( 'type' => 'string' ) ) ),
+				'permission_callback' => $permission,
+				'execute_callback'    => $execute,
+				'meta'                => array( 'annotations' => array( 'readonly' => false ) ),
+			)
+		);
+		( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => array( 'tool_policy' => array( 'mode' => 'allow', 'tools' => array( 'site_change' ) ) ) ) );
+	}
+
+	private function run_site_change( int $person_id ): array {
+		$result = wp_get_ability( 'datamachine/run-agent-tool' )->execute( array( 'agent_slug' => 'reviewer', 'person_id' => $person_id, 'tool' => 'site_change', 'parameters' => array( 'note' => 'Make the change' ) ) );
+		$this->assertIsArray( $result );
+		return $result;
+	}
+
+	private function assert_site_change_refused( int $person_id ): void {
+		$result = $this->run_site_change( $person_id );
+		$this->assertFalse( $result['success'] );
+		$this->assertSame( "You don't have permission to do this on the site.", $result['error'] );
+		$this->assertArrayNotHasKey( 'action_id', $result );
+	}
+
+	private function assert_person_input_refused( int $person_id ): void {
+		$input = array( 'agent_slug' => 'reviewer', 'person_id' => $person_id );
+		foreach ( array( 'list-agent-tools' => $input, 'run-agent-tool' => $input + array( 'tool' => 'who_runs_this' ) ) as $ability => $args ) {
+			$error = wp_get_ability( 'datamachine/' . $ability )->execute( $args );
+			$this->assertWPError( $error );
+			$this->assertSame( 403, $error->get_error_data()['status'] ?? null, wp_json_encode( $error ) );
 		}
 	}
 

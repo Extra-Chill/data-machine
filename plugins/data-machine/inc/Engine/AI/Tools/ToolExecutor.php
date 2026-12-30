@@ -165,6 +165,12 @@ class ToolExecutor {
 		}
 
 		if ( WP_Agent_Action_Policy::stagesApproval( $policy ) ) {
+			// Preview skips the executor. Do not stage a call that the person and
+			// agent could not make, or whose permission check cannot be established.
+			if ( class_exists( PermissionHelper::class ) && PermissionHelper::in_agent_person_context() && ! AbilityToolAdapter::mayStage( $complete_parameters, $tool_def ) ) {
+				return AbilityToolAdapter::permissionRefusal( $tool_name );
+			}
+
 			// Tool must declare the pending-action kind. Preview is an approval
 			// contract, not metadata we can synthesize safely at execution time.
 			if ( empty( $tool_def['action_kind'] ) ) {

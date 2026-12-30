@@ -108,6 +108,9 @@ class PermissionHelper {
 	 */
 	private static int $agent_owner_id = 0;
 
+	/** Person for whom a local runtime is running an agent tool. */
+	private static ?int $agent_person_id = null;
+
 	/**
 	 * Capability restrictions from the agent's bearer token.
 	 * Null means unrestricted (all agent capabilities apply).
@@ -280,6 +283,10 @@ class PermissionHelper {
 		// Agent context: evaluated first so an acting agent is always bounded
 		// by its owner's capabilities and token ceiling, including inside
 		// WP-CLI and Action Scheduler runs (pipeline AI steps).
+		if ( null !== self::$agent_person_id ) {
+			return self::user_can( self::$agent_person_id, $action ) && self::agent_can( $action );
+		}
+
 		if ( null !== self::$acting_agent_id ) {
 			return self::agent_can( $action );
 		}
@@ -335,7 +342,11 @@ class PermissionHelper {
 			return false;
 		}
 
-		if ( null !== self::$acting_agent_id ) {
+		if ( null !== self::$agent_person_id && ( ! self::ceiling_allows_mapped_capability( self::$agent_person_id, $capability, $args ) || ! user_can( self::$agent_person_id, $capability, ...$args ) ) ) {
+			return false;
+		}
+
+		if ( null !== self::$acting_agent_id || null !== self::$agent_person_id ) {
 			if ( self::$agent_owner_id <= 0 ) {
 				return false;
 			}
@@ -410,7 +421,11 @@ class PermissionHelper {
 	 * @return int
 	 */
 	public static function acting_user_id(): int {
-		// Agent context: return the owner's user ID.
+		if ( null !== self::$agent_person_id ) {
+			return self::$agent_person_id;
+		}
+
+		// Agent context without a person: return the owner's user ID.
 		if ( null !== self::$acting_agent_id && self::$agent_owner_id > 0 ) {
 			return self::$agent_owner_id;
 		}
@@ -500,7 +515,7 @@ class PermissionHelper {
 	 * @return bool
 	 */
 	public static function is_system_context(): bool {
-		return self::$system_context && null === self::$acting_agent_id;
+		return self::$system_context && ! self::in_agent_context();
 	}
 
 	/**
@@ -514,7 +529,7 @@ class PermissionHelper {
 	 * @return bool True if running in a pre-authenticated context.
 	 */
 	public static function is_authenticated_context(): bool {
-		return self::$authenticated_context;
+		return null === self::$agent_person_id && self::$authenticated_context;
 	}
 
 	/**
@@ -580,7 +595,7 @@ class PermissionHelper {
 	public static function set_system_agent_context( int $agent_id, int $owner_id, ?array $authority = null ): void {
 		$request_context = wp_doing_cron()
 			? WP_Agent_Execution_Principal::REQUEST_CONTEXT_CRON
-			: ( defined( 'WP_CLI' ) && WP_CLI ? WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI : WP_Agent_Execution_Principal::REQUEST_CONTEXT_RUNTIME );
+			: ( defined( 'WP_CLI' ) && constant( 'WP_CLI' ) ? WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI : WP_Agent_Execution_Principal::REQUEST_CONTEXT_RUNTIME );
 		self::set_agent_context( $agent_id, $owner_id, null, null, $request_context );
 
 		$authority = JobAuthority::normalize( $authority );
@@ -598,7 +613,7 @@ class PermissionHelper {
 		}
 
 		self::$execution_principal = new WP_Agent_Execution_Principal(
-			$owner_id,
+			self::$agent_person_id ?? $owner_id,
 			(string) $agent_id,
 			WP_Agent_Execution_Principal::AUTH_SOURCE_SYSTEM,
 			$request_context,
@@ -619,11 +634,12 @@ class PermissionHelper {
 	 * @param int      $owner_id        Agent owner's WordPress user ID.
 	 * @param callable $callback        Work to execute in the agent context.
 	 * @param string   $request_context Agents API request context for the principal.
+	 * @param int|null $person_id       Trusted person whose capabilities also bound the agent.
 	 * @return mixed Callback return value.
 	 *
 	 * @throws \Throwable Re-throws callback exceptions after restoring context.
 	 */
-	public static function run_as_agent_context( int $agent_id, int $owner_id, callable $callback, string $request_context = WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI ) {
+	public static function run_as_agent_context( int $agent_id, int $owner_id, callable $callback, string $request_context = WP_Agent_Execution_Principal::REQUEST_CONTEXT_CLI, ?int $person_id = null ) {
 		$previous = array(
 			'authenticated_context' => self::$authenticated_context,
 			'authenticated_user_id' => self::$authenticated_user_id,
@@ -635,11 +651,38 @@ class PermissionHelper {
 			'job_scopes'            => self::$job_scopes,
 			'execution_principal'   => self::$execution_principal,
 			'caller_context'        => self::$caller_context,
+			'system_context'        => self::$system_context,
+			'agent_person_id'       => self::$agent_person_id,
 		);
 
-		self::set_agent_context( $agent_id, $owner_id, null, null, $request_context );
+		// Map the original capability for the owner too: meta capabilities can
+		// require different primitives for a post's author and for other users.
+		// do_not_allow also bounds multisite super admins, unlike user_has_cap.
+		$checking_owner = false;
+		$limit          = static function ( array $caps, string $cap, int $user_id, array $args ) use ( $person_id, $owner_id, &$checking_owner ): array {
+			if ( $user_id !== $person_id || in_array( 'do_not_allow', $caps, true ) ) {
+				return $caps;
+			}
+			if ( $checking_owner ) {
+				return array( 'do_not_allow' );
+			}
+			$checking_owner = true;
+			try {
+				return user_can( $owner_id, $cap, ...$args ) ? $caps : array( 'do_not_allow' );
+			} finally {
+				$checking_owner = false;
+			}
+		};
+
+		$previous_user = null === $person_id || $person_id === $owner_id ? null : get_current_user_id();
 
 		try {
+			self::$agent_person_id ??= $person_id;
+			self::set_agent_context( $agent_id, $owner_id, null, null, $request_context );
+			if ( null !== $person_id && $person_id !== $owner_id ) {
+				add_filter( 'map_meta_cap', $limit, PHP_INT_MAX, 4 );
+				wp_set_current_user( $person_id );
+			}
 			return $callback();
 		} finally {
 			self::$authenticated_context = $previous['authenticated_context'];
@@ -652,6 +695,12 @@ class PermissionHelper {
 			self::$job_scopes            = $previous['job_scopes'];
 			self::$execution_principal   = $previous['execution_principal'];
 			self::$caller_context        = $previous['caller_context'];
+			self::$system_context        = $previous['system_context'];
+			self::$agent_person_id       = $previous['agent_person_id'];
+			if ( null !== $previous_user ) {
+				remove_filter( 'map_meta_cap', $limit, PHP_INT_MAX );
+				wp_set_current_user( $previous_user );
+			}
 		}
 	}
 
@@ -799,7 +848,7 @@ class PermissionHelper {
 	 * @return bool True if a bearer token resolved to an agent.
 	 */
 	public static function in_agent_context(): bool {
-		return null !== self::$acting_agent_id;
+		return null !== self::$acting_agent_id || null !== self::$agent_person_id;
 	}
 
 	/**
@@ -909,7 +958,8 @@ class PermissionHelper {
 			return false;
 		}
 
-		return self::user_can( self::$agent_owner_id, $action );
+		return self::user_can( self::$agent_owner_id, $action )
+			&& ( null === self::$agent_person_id || self::user_can( self::$agent_person_id, $action ) );
 	}
 
 	/**
@@ -932,12 +982,19 @@ class PermissionHelper {
 			return false;
 		}
 
-		if ( null === self::$acting_agent_id && self::$authenticated_context ) {
+		if ( ! self::in_agent_context() && self::$authenticated_context ) {
 			return true;
 		}
 
 		$user_id = self::acting_user_id();
 		return $user_id > 0 && user_can( $user_id, 'manage_options' );
+	}
+
+	/**
+	 * Whether this is a person-scoped agent tool invocation.
+	 */
+	public static function in_agent_person_context(): bool {
+		return null !== self::$agent_person_id;
 	}
 
 	/**
@@ -1057,7 +1114,7 @@ class PermissionHelper {
 	 * @return bool
 	 */
 	public static function is_trusted_runtime(): bool {
-		if ( null !== self::$acting_agent_id ) {
+		if ( self::in_agent_context() ) {
 			return false;
 		}
 
@@ -1065,7 +1122,7 @@ class PermissionHelper {
 			return false;
 		}
 
-		$trusted = ( defined( 'WP_CLI' ) && WP_CLI ) || doing_action( 'action_scheduler_run_queue' );
+		$trusted = ( defined( 'WP_CLI' ) && constant( 'WP_CLI' ) ) || doing_action( 'action_scheduler_run_queue' );
 
 		/**
 		 * Filter whether a principal-less runtime context is trusted as an operator.
