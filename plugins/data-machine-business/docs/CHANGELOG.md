@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.44.0] - 2026-12-30
+
+### Added
+- add Microsoft Outlook mail and calendar connections
+
 ## [0.43.0] - 2026-12-30
 
 ### Added
