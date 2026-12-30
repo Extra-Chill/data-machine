@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.48.0] - 2026-12-30
+
+### Added
+- honor a person's choice to approve an agent's actions
+
 ## [0.47.3] - 2026-12-29
 
 ### Fixed
