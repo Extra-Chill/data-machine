@@ -143,7 +143,7 @@ final class MicrosoftAuth extends BaseOAuth2Provider {
 	}
 
 	private function granted_scopes( string $scopes ): array {
-		return (array) preg_replace( '#\Ahttps://graph\.microsoft\.com/#i', '', (array) preg_split( '/\s+/', $scopes ) );
+		return (array) preg_split( '/\s+/', (string) preg_replace( '#(?<!\S)https://graph\.microsoft\.com/#i', '', $scopes ) );
 	}
 
 	private function connected_email( array $account, array $state ): string {
