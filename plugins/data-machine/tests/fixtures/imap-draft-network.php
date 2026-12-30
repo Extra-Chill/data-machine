@@ -37,6 +37,7 @@ function imap_search( object $connection, string $criteria, int $flags ): array|
 	\check( SE_UID === $flags, 'Search by IMAP UID' );
 	return match ( $criteria ) {
 		'ALL'            => array( 6, 7 ),
+		'UNSEEN'         => false,
 		'KEYWORD Review' => $GLOBALS['keyword_uids'] ?: false,
 		default          => throw new \RuntimeException( 'Unexpected IMAP search' ),
 	};

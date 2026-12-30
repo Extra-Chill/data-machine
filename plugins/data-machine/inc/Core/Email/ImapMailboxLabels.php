@@ -8,53 +8,13 @@ defined( 'ABSPATH' ) || exit;
 /** @internal */
 trait ImapMailboxLabels {
 
-	public function listLabels( array $input ): array|\WP_Error {
-		$folder     = $input['folder'] ?? 'INBOX';
-		$connection = $this->connectLabelFolder( $folder );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-		imap_close( $connection );
-		return array(
-			'success' => true,
-			'labels'  => array_values( $this->knownKeywords( $folder ) ),
-		);
+	/** IMAP servers do not reliably report their keywords, so a list here would be incomplete. */
+	public function listLabels( array $input ): \WP_Error {
+		return self::noCatalog();
 	}
 
-	public function createLabel( array $input ): array|\WP_Error {
-		$name = $input['label'];
-		if ( ! self::validKeyword( $name ) ) {
-			return self::invalidKeyword();
-		}
-		$folder     = $input['folder'] ?? 'INBOX';
-		$connection = $this->connectLabelFolder( $folder );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-		imap_close( $connection );
-		return $this->rememberKeyword( $folder, $name );
-	}
-
-	/** IMAP has no standalone CREATE keyword command, so keep unused names locally. */
-	private function rememberKeyword( string $folder, string $name ): array|\WP_Error {
-		$labels = $this->knownKeywords( $folder );
-		foreach ( $labels as $existing ) {
-			if ( 0 === strcasecmp( $existing, $name ) ) {
-				return array(
-					'success' => true,
-					'label'   => $existing,
-				);
-			}
-		}
-		$labels[] = $name;
-		$key      = $this->labelOption( $folder );
-		if ( ! update_option( $key, $labels, false ) && get_option( $key ) !== $labels ) {
-			return new \WP_Error( 'email_label_save_failed', 'Could not save the IMAP keyword name.' );
-		}
-		return array(
-			'success' => true,
-			'label'   => $name,
-		);
+	public function createLabel( array $input ): \WP_Error {
+		return self::noCatalog();
 	}
 
 	public function label( array $input, bool $batch ): array|\WP_Error {
@@ -84,9 +44,10 @@ trait ImapMailboxLabels {
 	private function keywordSearch( $connection, string $criteria ): array|\WP_Error {
 		imap_errors();
 		$matches = imap_search( $connection, $criteria, SE_UID );
-		return false === $matches && imap_errors()
-			? new \WP_Error( 'email_label_search_failed', 'IMAP could not search the selected folder for labels.' )
-			: (array) $matches;
+		if ( false !== $matches ) {
+			return $matches;
+		}
+		return imap_errors() ? new \WP_Error( 'email_label_search_failed', 'IMAP could not search the selected folder for labels.' ) : array();
 	}
 
 	private function storeKeyword( $connection, array $input, bool $batch ): array|\WP_Error {
@@ -119,12 +80,6 @@ trait ImapMailboxLabels {
 			if ( $errors || is_wp_error( $tagged ) || ( $add ? array_diff( $uids, $tagged ) : array_intersect( $uids, $tagged ) ) ) {
 				return new \WP_Error( 'email_label_store_failed', 'The server did not confirm the keyword change. Check that the folder supports writable IMAP keywords.' );
 			}
-			if ( $add ) {
-				$saved = $this->rememberKeyword( $input['folder'] ?? 'INBOX', $name );
-				if ( is_wp_error( $saved ) ) {
-					return new \WP_Error( 'email_label_catalog_failed', 'The keyword was applied, but its name could not be saved in the local label list.' );
-				}
-			}
 		}
 		return array(
 			'success'       => true,
@@ -132,14 +87,8 @@ trait ImapMailboxLabels {
 		);
 	}
 
-	private function knownKeywords( string $folder ): array {
-		return (array) get_option( $this->labelOption( $folder ), array() );
-	}
-
-	private function labelOption( string $folder ): string {
-		$folder   = 0 === strcasecmp( $folder, 'INBOX' ) ? 'INBOX' : $folder;
-		$identity = array( $this->owner, $this->ref, $this->credentials['imap_host'], $this->credentials['imap_port'] ?? 993, $this->credentials['imap_user'], $folder );
-		return 'datamachine_imap_labels_' . hash( 'sha256', (string) wp_json_encode( $identity ) );
+	private static function noCatalog(): \WP_Error {
+		return new \WP_Error( 'email_label_list_unsupported', 'IMAP mailboxes have no label list. Labels need no setup: add one to a message by name.', array( 'status' => 400 ) );
 	}
 
 	private static function validKeyword( string $name ): bool {

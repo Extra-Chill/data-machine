@@ -179,12 +179,13 @@ $connected = run_ability( 'email-mailbox-connect', array( 'name' => 'local', 'cr
 check( ! is_wp_error( $connected ), 'Connect a built-in mailbox without SMTP' );
 $label['auth_ref'] = $connected['auth_ref'];
 $GLOBALS['keyword_uids'] = array();
-check( 'Review' === run_ability( 'email-create-label', $label )['label'], 'Define the IMAP label without applying it' );
-check( array( 'Review' ) === run_ability( 'email-list-labels', array( 'auth_ref' => $label['auth_ref'] ) )['labels'], 'List the unused IMAP label' );
+check( 'email_label_list_unsupported' === run_ability( 'email-list-labels', array( 'auth_ref' => $label['auth_ref'] ) )->get_error_code(), 'IMAP does not claim to know every label' );
 $result = run_ability( 'email-label', $label + array( 'uid' => 7, 'action' => 'add' ) );
 check( 1 === ( $result['labeled_count'] ?? null ) && array( 7 ) === $GLOBALS['keyword_uids'], 'Apply the IMAP keyword' );
 $result = run_ability( 'email-batch-label', $label + array( 'search' => 'ALL', 'max' => 1, 'action' => 'remove' ) );
 check( 1 === ( $result['labeled_count'] ?? null ) && ! $GLOBALS['keyword_uids'], 'Remove the IMAP keyword on a bounded batch' );
+$result = run_ability( 'email-batch-label', $label + array( 'search' => 'UNSEEN', 'action' => 'add' ) );
+check( ! is_wp_error( $result ) && 0 === $result['labeled_count'], 'A search with no matches labels nothing' );
 $GLOBALS['ignore_keyword_store'] = true;
 $result = run_ability( 'email-label', $label + array( 'uid' => 7, 'action' => 'add' ) );
 check( is_wp_error( $result ) && 'email_label_store_failed' === $result->get_error_code(), 'Report when the server does not store a keyword' );
