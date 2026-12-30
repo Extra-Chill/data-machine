@@ -1,6 +1,7 @@
 <?php
 /**
- * See and change the automations of a whole network from one of its sites.
+ * See and change the automations of several sites of a network from one of them, when its sites
+ * work together (see SiteRequest).
  *
  * Each automation belongs to one site, which says what it does and who may change it. On a single
  * site this lists that site's own.
@@ -45,7 +46,7 @@ final class NetworkAutomationAbilities {
 			'datamachine/list-automations',
 			array(
 				'label'               => 'List Automations',
-				'description'         => 'List the automations of this site, or of every site in its network that has some and lets the current user manage them: what each reads, does and sends where, with its schedule and last run.',
+				'description'         => 'List the automations of this site and, on a network whose sites work together, of the other sites where the current user may manage them: what each reads, does and sends where, with its schedule and last run.',
 				'category'            => 'datamachine-flow',
 				'input_schema'        => array(
 					'type'       => 'object',
@@ -53,7 +54,7 @@ final class NetworkAutomationAbilities {
 						'network' => array(
 							'type'        => 'boolean',
 							'default'     => true,
-							'description' => 'Whether to include the other sites of this site\'s network.',
+							'description' => 'Whether to include other sites. They are only there when the network\'s sites work together.',
 						),
 					),
 					'default'    => array(),
@@ -116,7 +117,7 @@ final class NetworkAutomationAbilities {
 		}
 		$listed = array( $own );
 		foreach ( false === ( $input['network'] ?? true ) ? array() : SiteRequest::sites() as $blog_id => $site ) {
-			if ( get_current_blog_id() === $blog_id || ! self::hasAny( $blog_id ) ) {
+			if ( ! self::hasAny( $blog_id ) ) {
 				continue;
 			}
 			$theirs = SiteRequest::run( $blog_id, 'automations/list', array() );
@@ -135,10 +136,7 @@ final class NetworkAutomationAbilities {
 
 	/** @param array{site:string,ability:string,input:array} $input Ability input. */
 	public static function runOnSite( array $input ): mixed {
-		$blog_id = get_current_blog_id();
-		if ( SiteRequest::address( home_url() ) !== SiteRequest::address( $input['site'] ) ) {
-			$blog_id = SiteRequest::find( $input['site'] );
-		}
+		$blog_id = SiteRequest::find( $input['site'] );
 		if ( 0 === $blog_id ) {
 			return new \WP_Error( 'site_not_found', 'This network has no such site.', array( 'status' => 404 ) );
 		}
