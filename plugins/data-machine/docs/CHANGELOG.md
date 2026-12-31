@@ -2,6 +2,12 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.321.1] - 2026-12-31
+
+### Changed
+- Update wordpress/agents-api to 0.101.4
+  - cap streams waiting for queued replies
+
 ## [0.321.0] - 2026-12-31
 
 ### Added
