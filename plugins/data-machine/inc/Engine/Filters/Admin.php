@@ -132,13 +132,13 @@ function datamachine_register_admin_menu() {
 /**
  * Leave a page out of the menu. It keeps its address, and shows as the page that links to it.
  *
- * @param string $parent      Slug of the top-level menu.
+ * @param string $top_level      Slug of the top-level menu.
  * @param string $slug        Slug of the page.
  * @param string $opened_from Slug of the page that links to it.
  */
-function datamachine_hide_from_menu( string $parent, string $slug, string $opened_from ): void {
+function datamachine_hide_from_menu( string $top_level, string $slug, string $opened_from ): void {
 	// By then WordPress has checked who may open the page, and has its title.
-	add_action( 'admin_head', static fn() => remove_submenu_page( $parent, $slug ) );
+	add_action( 'admin_head', static fn() => remove_submenu_page( $top_level, $slug ) );
 	add_filter( 'submenu_file', static fn( $file ) => ( $GLOBALS['plugin_page'] ?? '' ) === $slug ? $opened_from : $file );
 }
 

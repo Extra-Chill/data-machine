@@ -132,11 +132,11 @@ final class AutomationBuilder {
 					'required'    => ! empty( $field['required'] ),
 				)
 			);
-			$default          = $defaults[ $key ] ?? '';
+			$default = $defaults[ $key ] ?? '';
 			if ( ! in_array( $default, array( '', array(), null ), true ) ) {
 				$settings[ $key ]['default'] = $default;
 			}
-			$choices          = self::choices( $field );
+			$choices = self::choices( $field );
 			if ( '' !== $search && count( $choices ) > self::CHOICES_SHOWN ) {
 				$choices = array_filter( $choices, static fn( string $label ): bool => false !== mb_stripos( $label, $search ) );
 			}

@@ -325,6 +325,8 @@ class FlowAbilitiesTest extends WP_UnitTestCase {
 	public function test_an_automation_is_added_by_what_it_does(): void {
 		$bread    = self::factory()->category->create( array( 'name' => 'Bread' ) );
 		$agent_id = ( new \DataMachine\Core\Database\Agents\Agents() )->create_if_missing( 'baker', 'Baker', get_current_user_id() );
+		// An earlier test can have read the choices, before this category was one.
+		\DataMachine\Abilities\HandlerAbilities::clearCache();
 		$options  = wp_get_ability( 'datamachine/get-automation-options' );
 		$offered  = $options->execute( array() );
 		$this->assertContains( 'rss', array_column( $offered['sources'], 'type' ) );

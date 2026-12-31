@@ -203,9 +203,11 @@ export const AddAutomation = ( { sites, onAdded, onClose } ) => {
 };
 
 /**
- * @param {Object}   props         Component props.
- * @param {Object}   props.item    The automation and the site it's on.
- * @param {Function} props.onClose Closes the form.
+ * @param {Object}   props                 Component props.
+ * @param {Object}   props.item            Row of the list.
+ * @param {string}   props.item.site       Address of the site it's on.
+ * @param {Object}   props.item.automation Automation.
+ * @param {Function} props.onClose         Closes the form.
  */
 export const EditAutomation = ( { item: { site, automation }, onClose } ) => {
 	const [ initial ] = useState( automation );
