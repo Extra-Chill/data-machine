@@ -5,21 +5,36 @@
 /**
  * WordPress dependencies
  */
-import { __, _n, sprintf } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 const locale = window.dataMachineConfig?.locale;
 
 const minutes = ( count ) =>
-	/* translators: %d: a number of minutes. */
-	sprintf( _n( 'Every minute', 'Every %d minutes', count, 'data-machine' ), count );
+	count === 1
+		? __( 'Every minute', 'data-machine' )
+		: sprintf(
+				/* translators: %d: a number of minutes, 2 or more. */
+				__( 'Every %d minutes', 'data-machine' ),
+				count
+		  );
 
 const hours = ( count ) =>
-	/* translators: %d: a number of hours. */
-	sprintf( _n( 'Every hour', 'Every %d hours', count, 'data-machine' ), count );
+	count === 1
+		? __( 'Every hour', 'data-machine' )
+		: sprintf(
+				/* translators: %d: a number of hours, 2 or more. */
+				__( 'Every %d hours', 'data-machine' ),
+				count
+		  );
 
 const days = ( count ) =>
-	/* translators: %d: a number of days. */
-	sprintf( _n( 'Every day', 'Every %d days', count, 'data-machine' ), count );
+	count === 1
+		? __( 'Every day', 'data-machine' )
+		: sprintf(
+				/* translators: %d: a number of days, 2 or more. */
+				__( 'Every %d days', 'data-machine' ),
+				count
+		  );
 
 // The intervals Data Machine has names for.
 const NAMED = {
@@ -38,6 +53,8 @@ const NAMED = {
 	manual: () => __( 'When someone starts it', 'data-machine' ),
 	webhook: () => __( 'When another service calls it', 'data-machine' ),
 };
+
+const step = ( field ) => Number( field.match( /^\*\/([1-9]\d*)$/ )?.[ 1 ] );
 
 const isNumber = ( field ) => /^\d+$/.test( field );
 
@@ -85,7 +102,6 @@ export const describeSchedule = ( schedule ) => {
 		return named();
 	}
 	const [ minute, hour, day, month, weekday, more ] = schedule.trim().split( /\s+/ );
-	const step = ( field ) => Number( field.match( /^\*\/([1-9]\d*)$/ )?.[ 1 ] );
 	if ( ! weekday || more || month !== '*' ) {
 		return schedule;
 	}

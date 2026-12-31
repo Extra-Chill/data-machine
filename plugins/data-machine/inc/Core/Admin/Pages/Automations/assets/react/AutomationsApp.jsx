@@ -34,7 +34,7 @@ const FILTERS = {
 	paused: { label: __( 'Paused', 'data-machine' ), matches: ( { enabled } ) => ! enabled },
 };
 
-const rank = ( automation ) => ( hasFailed( automation ) ? 0 : automation.owned ? 1 : 2 );
+const rank = ( automation ) => ( hasFailed( automation ) ? 0 : 2 ) - ( automation.owned ? 1 : 0 );
 
 const toItems = ( sites ) =>
 	sites
