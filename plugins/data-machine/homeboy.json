@@ -1314,9 +1314,24 @@
     }
   ],
   "release": {
-    "owner": "ci"
+    "owner": "ci",
+    "refresh_dependencies": true
   },
   "github": {
     "release_latest": true
-  }
+  },
+  "dependency_stack": [
+    {
+      "upstream": "agents-api",
+      "downstream": "data-machine",
+      "package": "wordpress/agents-api",
+      "update": "composer require wordpress/agents-api --no-interaction",
+      "source": {
+        "github_release": "Automattic/agents-api"
+      },
+      "policy": {
+        "breaking": "commit-markers"
+      }
+    }
+  ]
 }

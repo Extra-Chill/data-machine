@@ -71,6 +71,62 @@ class EventDuplicateStrategyTest extends WP_UnitTestCase {
 		$this->assertNull( EventDuplicateStrategy::check( $input ) );
 	}
 
+	public static function midnight_ranges(): array {
+		return array(
+			'multi-day with different ends' => array( '22:00', 2, '05:00', 2, '04:00', true ),
+			'same-day shared end'           => array( '16:00', 0, '23:00', 0, '23:00', true ),
+			'next-day shared end'           => array( '21:00', 1, '02:00', 1, '02:00', true ),
+			'genuine midnight set'          => array( '23:30', 0, '05:00', 1, '05:00', false ),
+			'genuine midnight to morning'   => array( '22:00', 0, '08:00', 1, '03:00', false ),
+		);
+	}
+
+	/** @dataProvider midnight_ranges */
+	public function test_midnight_range_matching_in_both_directions( string $time, int $midnight_day, string $midnight_end, int $timed_day, string $timed_end, bool $matches ): void {
+		$title                 = 'Fixture Midnight Range Show';
+		[ $venue_id, $post_id ] = $this->seedVenueWithEvent( $title, '2027-01-29 00:00:00' );
+		$ranges                = array(
+			array( '2027-01-29 00:00', '2027-01-' . ( 29 + $midnight_day ), $midnight_end ),
+			array( '2027-01-29 ' . $time, '2027-01-' . ( 29 + $timed_day ), $timed_end ),
+		);
+		foreach ( $ranges as $i => [ $start, $end_date, $end_time ] ) {
+			EventDatesTable::upsert( $post_id, $start . ':00', $end_date . ' ' . $end_time . ':00' );
+			[ $incoming_start, $incoming_end_date, $incoming_end_time ] = $ranges[ 1 - $i ];
+			$result = EventDuplicateStrategy::check(
+				array(
+					'title'   => strtolower( $title ),
+					'context' => array(
+						'venue_term_id' => $venue_id,
+						'startDate'     => $incoming_start,
+						'endDate'       => $incoming_end_date,
+						'endTime'       => $incoming_end_time,
+					),
+				)
+			);
+			if ( $matches ) {
+				$this->assertSame( $post_id, $result['match']['post_id'] ?? 0 );
+				$this->assertTrue( $result['match'][ EventDuplicateStrategy::MATCH_UNKNOWN_START ] ?? false );
+			} else {
+				$this->assertNull( $result );
+			}
+		}
+		$this->cleanup( $venue_id, $post_id );
+	}
+
+	public function test_midnight_placeholder_does_not_choose_between_exact_candidates(): void {
+		$title                = 'Fixture Midnight Double Bill';
+		[ $venue_id, $first ]  = $this->seedVenueWithEvent( $title, '2027-01-29 00:00:00' );
+		$second               = self::factory()->post->create( array( 'post_title' => $title, 'post_type' => Event_Post_Type::POST_TYPE ) );
+		wp_set_object_terms( $second, array( $venue_id ), 'venue' );
+		EventDatesTable::upsert( $first, '2027-01-29 00:00:00', '2027-01-29 23:00:00' );
+		EventDatesTable::upsert( $second, '2027-01-29 12:00:00', '2027-01-29 23:00:00' );
+
+		$this->assertNull( EventDuplicateStrategy::check( array(
+			'title'   => $title,
+			'context' => array( 'venue_term_id' => $venue_id, 'startDate' => '2027-01-29 16:00' ),
+		) ) );
+	}
+
 	public function test_date_only_update_preserves_known_overnight_times(): void {
 		[ , $post_id ] = $this->seedVenueWithEvent( 'Boogieman VI Kick-Off Party', '2026-10-30 21:00:00' );
 		EventDatesTable::upsert( $post_id, '2026-10-30 21:00:00', '2026-10-31 02:00:00' );
@@ -132,6 +188,25 @@ class EventDuplicateStrategyTest extends WP_UnitTestCase {
 
 		$this->assertNull( $result['error'] );
 		$this->assertSame( $post_id, $result['post_id'] );
+		$this->assertStringContainsString( 'exact_start_venue_performer', $result['reason'] );
+		$this->cleanup( $term_id, $post_id );
+	}
+
+	/** Identity reads "&", "+" and "and" as one spelling, like performer terms (#4690). */
+	public function test_performer_connector_spelling_matches_existing_event(): void {
+		[ $term_id, $post_id ] = $this->seedVenueWithEvent( 'Extra Chill Presents - An evening with Salt & Stone (Babe Club)', '2026-12-02 20:00:00' );
+
+		$result = EventDuplicateStrategy::check(
+			array(
+				'title'   => 'Extra Chill Wednesdays ft. Salt and Stone from Babe Club',
+				'context' => array(
+					'venue_term_id' => $term_id,
+					'startDate'     => '2026-12-02 20:00',
+					'performer'     => 'Salt + Stone',
+				),
+			)
+		);
+		$this->assertSame( $post_id, $result['match']['post_id'] ?? 0 );
 		$this->assertStringContainsString( 'exact_start_venue_performer', $result['reason'] );
 		$this->cleanup( $term_id, $post_id );
 	}

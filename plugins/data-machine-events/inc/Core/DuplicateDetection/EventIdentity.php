@@ -188,6 +188,8 @@ class EventIdentity {
 				'title'         => (string) ( $event['title'] ?? '' ),
 				'venue'         => VenueParameterProvider::resolveField( 'venue', $event, $engine->all() ),
 				'startDate'     => (string) ( $event['startDate'] ?? '' ),
+				'endDate'       => (string) ( $engine->get( 'endDate' ) ?? $event['endDate'] ?? '' ),
+				'endTime'       => (string) ( $engine->get( 'endTime' ) ?? $event['endTime'] ?? '' ),
 				'ticketUrl'     => (string) ( $engine->get( 'ticketUrl' ) ?? $event['ticketUrl'] ?? '' ),
 				'address'       => VenueParameterProvider::resolveField( 'venueAddress', $event, $engine->all() ),
 				'city'          => VenueParameterProvider::resolveField( 'venueCity', $event, $engine->all() ),
@@ -618,6 +620,13 @@ class EventIdentity {
 			);
 
 			return $clear;
+		}
+
+		// Only the exact-title/venue/date strategy can establish that a clock
+		// value is a placeholder. The recurring-series date guard still applies.
+		if ( EventDuplicateStrategy::RESULT_SOURCE === ( $result['source'] ?? '' )
+			&& true === ( $match['match'][ EventDuplicateStrategy::MATCH_UNKNOWN_START ] ?? false ) ) {
+			return $match;
 		}
 
 		$existing_time  = trim( (string) ( $existing['startTime'] ?? '' ) );

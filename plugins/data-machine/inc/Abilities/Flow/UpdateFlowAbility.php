@@ -10,6 +10,7 @@
 
 namespace DataMachine\Abilities\Flow;
 
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
@@ -49,6 +50,10 @@ class UpdateFlowAbility {
 								'description' => __( 'New scheduling configuration', 'data-machine' ),
 								'properties'  => array(
 									'interval' => array( 'type' => 'string' ),
+									'timezone' => array(
+										'type'        => 'string',
+										'description' => __( 'Timezone a cron expression is read in. Defaults to the site timezone.', 'data-machine' ),
+									),
 								),
 							),
 							'agent_id'          => array(
@@ -162,7 +167,7 @@ class UpdateFlowAbility {
 			'success'   => true,
 			'flow_id'   => $flow_id,
 			'flow_name' => $updated_flow['flow_name'] ?? '',
-			'flow_data' => $updated_flow,
+			'flow_data' => $updated_flow ? WebhookCredentials::for_flow_read( $updated_flow ) : null,
 			'message'   => 'Flow updated successfully',
 		);
 	}

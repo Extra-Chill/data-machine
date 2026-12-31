@@ -1419,4 +1419,21 @@ class VenueTaxonomyGeographicConflictTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'city' => 'Paris, IN', 'state' => '' ), Venue_Taxonomy::split_city_state( 'Paris, IN', '', 'FR' ) );
 		$this->assertSame( array( 'city' => 'Los Angeles', 'state' => '' ), Venue_Taxonomy::split_city_state( 'Los Angeles' ) );
 	}
+
+	public function test_split_city_state_drops_a_country_suffix(): void {
+		$this->assertSame( array( 'city' => 'Athens', 'state' => '' ), Venue_Taxonomy::split_city_state( 'Athens, Greece' ) );
+		$this->assertSame( array( 'city' => 'Athens', 'state' => 'Attica' ), Venue_Taxonomy::split_city_state( 'Athens, Greece', 'Attica', 'GR' ) );
+		$this->assertSame( array( 'city' => 'Gliwice', 'state' => 'śląskie' ), Venue_Taxonomy::split_city_state( 'Gliwice, Poland', 'śląskie', 'Poland' ) );
+		$this->assertSame( array( 'city' => 'Athens, Greece', 'state' => '' ), Venue_Taxonomy::split_city_state( 'Athens, Greece', '', 'US' ), 'A contradicting country is left alone.' );
+		$this->assertSame( array( 'city' => 'Athens', 'state' => 'Georgia' ), Venue_Taxonomy::split_city_state( 'Athens, Georgia' ), 'A US state name stays a state.' );
+	}
+
+	public function test_new_venue_stores_city_without_its_country_suffix(): void {
+		$result  = Venue_Taxonomy::find_or_create_venue( 'Country Suffix Venue ' . uniqid(), array( 'city' => 'Athens, Greece' ) );
+		$term_id = (int) $result['term_id'];
+
+		$this->assertTrue( $result['was_created'] );
+		$this->assertSame( 'Athens', get_term_meta( $term_id, '_venue_city', true ) );
+		$this->assertSame( 'GR', get_term_meta( $term_id, '_venue_country', true ) );
+	}
 }

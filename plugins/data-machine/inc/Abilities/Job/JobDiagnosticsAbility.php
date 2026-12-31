@@ -125,7 +125,7 @@ class JobDiagnosticsAbility {
 			$now      = time();
 			foreach ( $jobs as $job ) {
 				$engine_data        = json_decode( (string) ( $job['engine_data'] ?? '' ), true );
-				$job['engine_data'] = is_array( $engine_data ) ? $engine_data : array();
+				$job['engine_data'] = is_array( $engine_data ) ? \DataMachine\Core\Flows\WebhookCredentials::strip_from_job( $engine_data ) : array();
 				$child_counts       = ! empty( $job['engine_data']['batch'] ) ? JobLiveness::childCounts( (int) $job['job_id'], $overdue_minutes, $evidence ) : array();
 				$diagnostic         = JobLiveness::diagnoseWithEvidence( $job, $evidence, $child_counts, $overdue_minutes, $now );
 				++$summary[ $diagnostic['classification'] ];

@@ -38,6 +38,7 @@ if ( ! function_exists( 'datamachine_get_engine_data' ) ) {
 }
 
 require_once __DIR__ . '/../inc/Core/DataPacket.php';
+require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 require_once __DIR__ . '/../inc/Core/EngineData.php';
 require_once __DIR__ . '/../inc/Core/Steps/FlowStepConfig.php';
 require_once __DIR__ . '/../inc/Core/Steps/Step.php';

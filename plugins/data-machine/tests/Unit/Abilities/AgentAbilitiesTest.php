@@ -11,6 +11,8 @@
 namespace DataMachine\Tests\Unit\Abilities;
 
 use DataMachine\Abilities\AgentAbilities;
+use DataMachine\Core\Database\Flows\Flows;
+use DataMachine\Engine\Scheduling\FlowRoutines;
 use WP_UnitTestCase;
 
 class AgentAbilitiesTest extends WP_UnitTestCase {
@@ -207,14 +209,51 @@ class AgentAbilitiesTest extends WP_UnitTestCase {
 			)
 		);
 
+		// Agents API removes the agent from its conversations on this hook.
+		$told = array();
+		add_action(
+			'wp_agent_deleted',
+			static function ( string $slug ) use ( &$told ): void {
+				$told[] = $slug;
+			}
+		);
+
 		$result = AgentAbilities::deleteAgent( array( 'agent_slug' => 'delete-me-bot' ) );
 
+		$this->assertSame( array( 'delete-me-bot' ), $told );
 		$this->assertTrue( $result['success'] );
 		$this->assertSame( $created['agent_id'], $result['agent_id'] );
 
 		// Verify it's gone.
 		$lookup = AgentAbilities::getAgent( array( 'agent_slug' => 'delete-me-bot' ) );
 		$this->assertInstanceOf( \WP_Error::class, $lookup );
+	}
+
+	public function test_deleting_an_agent_stops_its_scheduled_flows_only(): void {
+		$flow_of = function ( string $slug ): int {
+			$agent_id = (int) AgentAbilities::createAgent( array( 'agent_slug' => $slug, 'owner_id' => $this->admin_id ) )['agent_id'];
+			$pipeline = wp_get_ability( 'datamachine/create-pipeline' )->execute( array( 'pipeline_name' => $slug, 'agent_id' => $agent_id ) );
+			$flow_id  = (int) ( new Flows() )->create_flow(
+				array(
+					'pipeline_id'       => (int) $pipeline['pipeline_id'],
+					'flow_name'         => $slug,
+					'flow_config'       => array(),
+					'scheduling_config' => array( 'interval' => 'manual' ),
+					'agent_id'          => $agent_id,
+				)
+			);
+			$this->assertTrue( FlowRoutines::sync( $flow_id, array( 'interval' => 'daily' ) ) );
+			$this->assertNotNull( FlowRoutines::next_run( $flow_id ) );
+			return $flow_id;
+		};
+		$deleted = $flow_of( 'leaving-bot' );
+		$kept    = $flow_of( 'staying-bot' );
+
+		AgentAbilities::deleteAgent( array( 'agent_slug' => 'leaving-bot' ) );
+
+		$this->assertNull( FlowRoutines::next_run( $deleted ) );
+		$this->assertFalse( ( new Flows() )->get_flow_scheduling( $deleted )['enabled'] );
+		$this->assertNotNull( FlowRoutines::next_run( $kept ) );
 	}
 
 	public function test_deleteAgent_not_found(): void {
@@ -333,6 +372,26 @@ class AgentAbilitiesTest extends WP_UnitTestCase {
 		$this->assertTrue( $result['success'] );
 		$this->assertSame( 'openai', $result['agent']['agent_config']['default_provider'] );
 		$this->assertSame( 'gpt-4o', $result['agent']['agent_config']['default_model'] );
+	}
+
+	public function test_updateAgent_changes_only_the_tool_limits(): void {
+		$kept = array( 'model' => 'x', 'datamachine_subagent' => array( 'tool_policy' => array( 'mode' => 'deny', 'tools' => array( 'old' ) ) ) );
+		AgentAbilities::createAgent( array( 'agent_slug' => 'limited', 'owner_id' => $this->admin_id, 'config' => $kept ) );
+		$set  = static fn( $policy ) => AgentAbilities::updateAgent( array( 'agent' => 'limited', 'tool_policy' => $policy ) );
+		$read = array( 'mode' => 'allow', 'tools' => array( 'read' ), 'categories' => array( 'readonly' ) );
+
+		$config = $set( $read )['agent']['agent_config'];
+		$this->assertSame( array( 'x', $read, $read ), array( $config['model'], $config['tool_policy'], $config['datamachine_subagent']['tool_policy'] ) );
+
+		// A limit that can't be read would leave the agent without any.
+		foreach ( array( 'read', array( 'tools' => array( 'read' ) ), array( 'mode' => 'allow', 'tools' => 'read' ) ) as $invalid ) {
+			$this->assertSame( 'invalid_agent_tool_policy', $set( $invalid )->get_error_code() );
+		}
+		$this->assertSame( $read, AgentAbilities::getAgent( array( 'agent' => 'limited' ) )['agent']['agent_config']['tool_policy'] );
+
+		$config = $set( array() )['agent']['agent_config'];
+		$this->assertSame( 'x', $config['model'] );
+		$this->assertArrayNotHasKey( 'tool_policy', $config );
 	}
 
 	public function test_updateAgent_multiple_fields(): void {

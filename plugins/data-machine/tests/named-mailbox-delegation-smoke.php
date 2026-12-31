@@ -7,6 +7,9 @@
 
 namespace DataMachine\Abilities {
 	class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 		public static int $user_id = 1;
 		public static int $agent_id = 0;
 
@@ -49,6 +52,9 @@ namespace {
 	function apply_filters( string $hook, $value ) { return $value; }
 	function do_action( string $hook, ...$args ): void {}
 
+	require_once __DIR__ . '/../inc/Core/Auth/CredentialCipher.php';
+	require_once __DIR__ . '/../inc/Core/Network/Network.php';
+	require_once __DIR__ . '/../inc/Core/OAuth/AuthStorage.php';
 	require_once __DIR__ . '/../inc/Core/OAuth/BaseAuthProvider.php';
 	require_once __DIR__ . '/../inc/Core/Email/MailboxEndpointPolicy.php';
 	require_once __DIR__ . '/../inc/Core/Steps/Fetch/Handlers/Email/EmailAuth.php';

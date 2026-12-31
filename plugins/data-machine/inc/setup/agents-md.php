@@ -121,6 +121,7 @@ function datamachine_agents_md_render_datamachine_section(): string {
 		. "Data Machine is the WordPress-side operating layer for memory, automation, content operations, communication, agent configuration, and system execution.\n\n"
 		. "**Default routing**\n"
 		. "- Memory and composed context: `{$wp} datamachine memory --help`\n"
+		. "- Find an automation, on any site of a network that works together: `{$wp} datamachine automations`, with `--search=<text>`, `--site=<address>` or `--failed`\n"
 		. "- Flows and pipelines: `{$wp} datamachine flows` and `{$wp} datamachine pipelines`\n"
 		. "- Job and worker state: `{$wp} datamachine jobs --help` and `{$wp} datamachine worker --help`\n"
 		. "- Content and media operations: `{$wp} datamachine posts --help`, `{$wp} datamachine blocks --help`, or `{$wp} datamachine image --help`\n"

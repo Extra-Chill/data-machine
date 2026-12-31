@@ -8,6 +8,7 @@
 namespace DataMachineEvents\Tests\Unit;
 
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 
 require_once __DIR__ . '/EventUpsertTestCase.php';
 
@@ -152,5 +153,51 @@ class EventUpsertLineupRetentionTest extends EventUpsertTestCase {
 
 		$this->assertSame( 'updated', $result['data']['action'] );
 		$this->assertEqualsCanonicalizing( array( 'Original Artist', 'Manual Artist', 'New Artist', 'Second New Artist' ), wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) ) );
+	}
+
+	/** @return string[] Decoded artist names of an event. */
+	private function artist_names( int $post_id ): array {
+		return array_map( 'html_entity_decode', wp_get_post_terms( $post_id, 'artist', array( 'fields' => 'names' ) ) );
+	}
+
+	/** An import reuses an artist spelled with another connector, apostrophe or dash (#4690). */
+	public function test_import_reuses_artists_with_another_spelling(): void {
+		$existing = array( 'Max Goldschmid & the Century Room house band', "Guns N' Roses", 'Jay-Z' );
+		foreach ( $existing as $index => $name ) {
+			// An unrelated slug, so only the name can match.
+			$this->assertNotWPError( wp_insert_term( $name, 'artist', array( 'slug' => 'spelling-act-' . $index ) ) );
+		}
+		$billing    = 'Max Goldschmid and the Century Room house band | Guns N’ Roses | Jay–Z';
+		$normalized = ( new EventTaxonomyAssigner() )->normalizePerformers( $billing );
+		$this->assertContainsOnly( 'int', $normalized, true, 'The identity path resolves the existing terms.' );
+
+		$parameters              = $this->event_parameters();
+		$parameters['performer'] = $billing;
+		$result                  = $this->invoke_upsert( $parameters, array() );
+
+		$this->assertTrue( $result['success'], wp_json_encode( $result ) );
+		$this->assertEqualsCanonicalizing( $existing, $this->artist_names( $result['data']['post_id'] ) );
+		$this->assertEqualsCanonicalizing( $normalized, wp_get_post_terms( $result['data']['post_id'], 'artist', array( 'fields' => 'ids' ) ) );
+	}
+
+	/** Two spellings of a new name on one bill make one artist (#4690). */
+	public function test_two_spellings_on_one_bill_make_one_artist(): void {
+		$parameters              = $this->event_parameters();
+		$parameters['performer'] = 'Salt & Stone | Salt and Stone';
+		$result                  = $this->invoke_upsert( $parameters, array() );
+
+		$this->assertSame( array( 'Salt & Stone' ), $this->artist_names( $result['data']['post_id'] ) );
+	}
+
+	/** "The", initials and dots still tell artists apart (#4690). */
+	public function test_import_keeps_other_name_differences_apart(): void {
+		foreach ( array( 'The Haunt', 'moe.', 'SiM' ) as $name ) {
+			$this->assertNotWPError( wp_insert_term( $name, 'artist' ) );
+		}
+		$parameters              = $this->event_parameters();
+		$parameters['performer'] = 'Haunt | M.O.E | S.I.M';
+		$result                  = $this->invoke_upsert( $parameters, array() );
+
+		$this->assertEqualsCanonicalizing( array( 'Haunt', 'M.O.E', 'S.I.M' ), $this->artist_names( $result['data']['post_id'] ) );
 	}
 }

@@ -78,6 +78,7 @@ class VenueTimezoneResolverTest extends WP_UnitTestCase {
 			array( 'Switzerland', 'CH' ),
 			array( 'Czechia', 'CZ' ),
 			array( 'Hungary', 'HU' ),
+			array( 'Greece', 'GR' ),
 			array( 'Unites States', 'US' ),
 		);
 	}

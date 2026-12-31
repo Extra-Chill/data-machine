@@ -18,6 +18,7 @@ use DataMachine\Abilities\StepTypeAbilities;
 use DataMachine\Core\Admin\DateFormatter;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Core\Steps\FlowStepConfig;
 use DataMachine\Core\Steps\WorkflowSpecValidator;
 
@@ -156,7 +157,7 @@ trait PipelineHelpers {
 				? $flows_by_pipeline[ $pipeline_id ]
 				: $this->db_flows->get_flows_for_pipeline( $pipeline_id );
 
-			$pipeline['flows']      = $flows;
+			$pipeline['flows']      = array_map( WebhookCredentials::for_flow_read( ... ), $flows );
 			$pipeline['flow_count'] = count( $flows );
 			return $pipeline;
 		}

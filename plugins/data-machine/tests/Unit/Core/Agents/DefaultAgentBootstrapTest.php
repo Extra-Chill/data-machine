@@ -66,22 +66,27 @@ class DefaultAgentBootstrapTest extends WP_UnitTestCase {
 		$this->assertFileExists( $rules_file );
 	}
 
-	public function test_default_admin_agent_is_named_after_the_site_not_its_owner(): void {
-		wp_update_user(
-			array(
-				'ID'           => $this->default_user_id,
-				'display_name' => 'Jane Owner',
-			)
-		);
+	public function test_reconcile_does_not_create_an_agent_from_the_admin_login(): void {
 		$slug = sanitize_title( get_userdata( $this->default_user_id )->user_login );
+		\WP_Agents_Registry::reset_for_tests();
+		\WP_Agents_Registry::init();
 
-		foreach ( array( 'Example Works' => 'Example Works Agent', '' => 'Site Agent' ) as $site_name => $expected ) {
-			update_option( 'blogname', $site_name );
-			\WP_Agents_Registry::reset_for_tests();
-			\WP_Agents_Registry::init();
+		datamachine_reconcile_registered_agents();
 
-			$this->assertSame( $expected, wp_get_agent( $slug )->get_label() );
-		}
+		$this->assertFalse( wp_has_agent( $slug ) );
+		$this->assertNull( $this->agents_repo->get_by_slug( $slug ) );
+	}
+
+	public function test_an_agent_already_created_from_the_admin_login_is_kept(): void {
+		$slug     = sanitize_title( get_userdata( $this->default_user_id )->user_login );
+		$agent_id = $this->agents_repo->create_if_missing( $slug, 'Renamed Agent', $this->default_user_id, array() );
+		\WP_Agents_Registry::reset_for_tests();
+		\WP_Agents_Registry::init();
+
+		datamachine_reconcile_registered_agents();
+
+		$this->assertSame( 'Renamed Agent', wp_get_agent( $slug )->get_label() );
+		$this->assertSame( $agent_id, (int) $this->agents_repo->get_by_slug( $slug )['agent_id'] );
 	}
 
 	public function test_system_context_does_not_provision_an_agent(): void {

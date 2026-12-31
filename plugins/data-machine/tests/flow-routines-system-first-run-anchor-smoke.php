@@ -76,6 +76,9 @@ namespace DataMachine\Engine\Tasks {
 namespace {
 
 	define( 'ABSPATH', __DIR__ . '/' );
+	define( 'MINUTE_IN_SECONDS', 60 );
+	define( 'HOUR_IN_SECONDS', 3600 );
+	define( 'DAY_IN_SECONDS', 86400 );
 
 	// ---- WordPress shims --------------------------------------------------.
 
@@ -212,17 +215,17 @@ namespace {
 
 	// ---- Fake Action Scheduler -------------------------------------------.
 
-	class CronExpression {
-		public static function factory( string $expression ): self {
-			if ( 5 !== count( preg_split( '/\s+/', trim( $expression ) ) ) ) {
-				throw new InvalidArgumentException( 'bad cron' );
+	// The parser Action Scheduler bundles.
+	spl_autoload_register(
+		static function ( string $class_name ): void {
+			if ( str_starts_with( $class_name, 'CronExpression' ) ) {
+				require_once __DIR__ . '/../vendor/woocommerce/action-scheduler/lib/cron-expression/' . $class_name . '.php';
 			}
-			return new self();
 		}
+	);
 
-		public function getNextRunDate(): DateTime {
-			return new DateTime();
-		}
+	function wp_timezone_string(): string {
+		return 'America/New_York';
 	}
 
 	$GLOBALS['smoke_as']          = array();
@@ -234,6 +237,10 @@ namespace {
 
 	class ActionScheduler_Schedule {
 		public function __construct( private int $timestamp = 0, private int $interval = 0, private string $cron = '' ) {}
+
+		public function get_date(): DateTime {
+			return new DateTime( '@' . $this->timestamp );
+		}
 
 		public function is_recurring(): bool {
 			return $this->interval > 0 || '' !== $this->cron;
@@ -316,8 +323,8 @@ namespace {
 		return smoke_as_save( $hook, $args, $group, $timestamp, $interval );
 	}
 
-	function as_schedule_cron_action( int $timestamp, string $schedule, string $hook, array $args = array(), string $group = '' ): int {
-		return smoke_as_save( $hook, $args, $group, $timestamp, 0, $schedule );
+	function as_schedule_single_action( int $timestamp, string $hook, array $args = array(), string $group = '' ): int {
+		return smoke_as_save( $hook, $args, $group, $timestamp );
 	}
 
 	function as_unschedule_all_actions( string $hook, array $args = array(), string $group = '' ): void {
@@ -355,6 +362,7 @@ namespace {
 	// ---- Modules under test ----------------------------------------------.
 
 	$agents_api_routines = __DIR__ . '/../vendor/wordpress/agents-api/src/Routines/';
+	require_once $agents_api_routines . 'class-wp-agent-routine-cron.php';
 	require_once $agents_api_routines . 'class-wp-agent-routine.php';
 	require_once $agents_api_routines . 'interface-wp-agent-routine-backend.php';
 	require_once $agents_api_routines . 'class-wp-agent-routine-option-lock.php';
@@ -362,6 +370,7 @@ namespace {
 	require_once $agents_api_routines . 'class-wp-agent-routine-action-scheduler-bridge.php';
 	require_once $agents_api_routines . 'register-routine-bridge-sync.php';
 	require_once __DIR__ . '/../inc/Core/ActionScheduler/GroupRegistrar.php';
+	require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 	require_once __DIR__ . '/../inc/Engine/Scheduling/FlowRoutines.php';
 
 	use AgentsAPI\AI\Routines\WP_Agent_Routine;
@@ -511,8 +520,8 @@ namespace {
 
 	$cron_pending = smoke_pending( $cron_id );
 	$cron_row     = reset( $cron_pending );
-	smoke_assert( 1 === count( $cron_pending ) && '0 15 * * 4' === $cron_row['cron'], 'cron schedule registers its expression' );
-	smoke_assert( $GLOBALS['smoke_anchor'] !== $cron_row['timestamp'], 'cron schedule ignores first_run_* anchors' );
+	$cron_time    = ( new DateTime( '@' . $cron_row['timestamp'] ) )->setTimezone( new DateTimeZone( wp_timezone_string() ) );
+	smoke_assert( 1 === count( $cron_pending ) && 'Thu 15:00' === $cron_time->format( 'D H:i' ), "cron schedule runs on the site's clock, ignoring first_run_* anchors" );
 
 	// --- No churn: same-request re-boot, then new-request re-boot with a drifted anchor. ---
 	$actions_before           = $GLOBALS['smoke_as_next_id'];

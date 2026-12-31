@@ -466,7 +466,13 @@ class InstagramCommand {
 	 * : (enable, disable) Media to configure. (process) Media ID the comment is on. (poll) Scan only this media item.
 	 *
 	 * [--permalink=<url>]
-	 * : (enable, disable) Instagram post URL, resolved to a media ID over the account's recent media.
+	 * : (enable, disable) Instagram post permalink or live story URL.
+	 *
+	 * [--story]
+	 * : (enable) Treat --media-id as a story ID and verify it against the account's live stories. Not needed with a story URL.
+	 *
+	 * [--rules=<json>]
+	 * : (enable) Ordered JSON rule list, replacing all existing rules. Do not combine with flat rule flags.
 	 *
 	 * [--url=<destination>]
 	 * : (enable) Link sent in the DM. Required unless --post-id is given or the media already has one.
@@ -559,6 +565,12 @@ class InstagramCommand {
 					return;
 				}
 				if ( 'enable' === $action ) {
+					if ( ! empty( $assoc_args['story'] ) ) {
+						$input['is_story'] = true;
+					}
+					if ( isset( $assoc_args['rules'] ) ) {
+						$input['rules'] = self::decode_keyword_dm_rules( (string) $assoc_args['rules'] );
+					}
 					$map = array(
 						'url'               => 'destination_url',
 						'keyword'           => 'keywords',
@@ -567,7 +579,7 @@ class InstagramCommand {
 						'public-reply-text' => 'public_reply_text',
 					);
 					foreach ( $map as $flag => $key ) {
-						if ( isset( $assoc_args[ $flag ] ) && '' !== (string) $assoc_args[ $flag ] ) {
+						if ( isset( $assoc_args[ $flag ] ) ) {
 							$input[ $key ] = (string) $assoc_args[ $flag ];
 						}
 					}
@@ -666,9 +678,15 @@ class InstagramCommand {
 	 * Build `keyword_dm` publish options from --keyword-dm* flags.
 	 *
 	 * @param array $assoc_args CLI flags.
-	 * @return array|null Null when --keyword-dm was not passed.
+	 * @return array|null Null when neither opt-in flag was passed.
 	 */
 	private static function keyword_dm_publish_options( array $assoc_args ): ?array {
+		if ( isset( $assoc_args['keyword-dm-rules'] ) ) {
+			if ( array_intersect_key( $assoc_args, array_flip( array( 'keyword-dm', 'keyword-dm-url', 'keyword-dm-template' ) ) ) ) {
+				WP_CLI::error( '--keyword-dm-rules cannot be combined with the flat --keyword-dm flags.' );
+			}
+			return array( 'rules' => self::decode_keyword_dm_rules( (string) $assoc_args['keyword-dm-rules'] ) );
+		}
 		if ( ! isset( $assoc_args['keyword-dm'] ) ) {
 			return null;
 		}
@@ -685,6 +703,64 @@ class InstagramCommand {
 		}
 
 		return $options;
+	}
+
+	/** Decode the list container without treating a JSON object as an array. */
+	private static function decode_keyword_dm_rules( string $json ): array {
+		$rules = json_decode( $json );
+		if ( ! is_array( $rules ) || ! $rules ) {
+			WP_CLI::error( 'Keyword DM rules must be a non-empty JSON array.' );
+		}
+		return json_decode( $json, true );
+	}
+
+	/**
+	 * Configure or inspect Instagram webhook subscriptions.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <action>
+	 * : subscribe or status.
+	 *
+	 * [--flow=<id>]
+	 * : Flow with an enabled Meta webhook trigger (required for subscribe).
+	 *
+	 * [--fields=<fields>]
+	 * : Comma-separated Instagram fields to add (default: comments).
+	 *
+	 * [--replace-callback]
+	 * : Move all existing Instagram fields to this flow if the callback differs.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp datamachine-socials instagram webhook subscribe --flow=42 --fields=comments,messages
+	 *     wp datamachine-socials instagram webhook status
+	 */
+	public function webhook( $args, $assoc_args ): void {
+		$action = $args[0] ?? '';
+		$input  = array();
+		if ( 'subscribe' === $action ) {
+			$flow_id = filter_var( $assoc_args['flow'] ?? '', FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+			if ( false === $flow_id ) {
+				WP_CLI::error( 'Provide a positive integer with --flow=<id>.' );
+				return;
+			}
+			$input = array(
+				'flow_id'          => $flow_id,
+				'fields'           => array_map( 'trim', explode( ',', $assoc_args['fields'] ?? 'comments' ) ),
+				'replace_callback' => ! empty( $assoc_args['replace-callback'] ),
+			);
+		} elseif ( 'status' !== $action || $assoc_args ) {
+			WP_CLI::error( 'Use webhook subscribe --flow=<id> or webhook status (no options).' );
+			return;
+		}
+
+		$result = $this->get_named_ability( 'datamachine/instagram-webhook-' . $action )->execute( empty( $input ) ? null : $input );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+			return;
+		}
+		WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
 	}
 
 	/**
@@ -900,6 +976,9 @@ class InstagramCommand {
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.
 	 *
+	 * [--keyword-dm-rules=<json>]
+	 * : Opt in using an ordered JSON rule list. Do not combine with flat keyword DM flags.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     # Post with caption only
@@ -1019,6 +1098,9 @@ class InstagramCommand {
 	 * [--publish-at=<datetime>]
 	 * : Schedule instead of publishing now. ISO 8601 with timezone (e.g. 2026-10-19T12:00:00-04:00) or a Unix timestamp. Manage with `wp datamachine-socials scheduled`.
 	 *
+	 * [--keyword-dm-rules=<json>]
+	 * : Opt in using an ordered JSON rule list. Do not combine with flat keyword DM flags.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     # Publish a Reel
@@ -1094,6 +1176,23 @@ class InstagramCommand {
 	}
 
 	/**
+	 * List the connected Instagram account's live stories as JSON.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--after=<cursor>]
+	 * : Pagination cursor from the preceding page.
+	 */
+	public function stories( $args, $assoc_args ): void {
+		$result = $this->get_ability()->execute( array(
+			'action' => 'stories',
+			'after'  => (string) ( $assoc_args['after'] ?? '' ),
+		) );
+		$result = $this->require_success( $result );
+		WP_CLI::print_value( $result['data'], array( 'format' => 'json' ) );
+	}
+
+	/**
 	 * Publish a Story to Instagram.
 	 *
 	 * Publishes an ephemeral Instagram Story from an image or video URL.
@@ -1106,6 +1205,18 @@ class InstagramCommand {
 	 *
 	 * [--video=<url>]
 	 * : Public URL of a video for the Story. Use either --image or --video.
+	 *
+	 * [--keyword-dm=<keyword>]
+	 * : Opt into story-reply keyword DMs with these comma-separated keywords. Pass it bare to use site defaults.
+	 *
+	 * [--keyword-dm-url=<url>]
+	 * : Destination link to send.
+	 *
+	 * [--keyword-dm-template=<template>]
+	 * : DM template with {url} and optional {title}.
+	 *
+	 * [--keyword-dm-rules=<json>]
+	 * : Ordered JSON rules list, instead of the flat --keyword-dm flags.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -1133,10 +1244,14 @@ class InstagramCommand {
 
 		$publish_ability = $this->get_publish_ability();
 
-		$input = array(
+		$input      = array(
 			'content'    => 'Story', // Content is required by the ability but not used for Stories.
 			'media_kind' => 'story',
 		);
+		$keyword_dm = self::keyword_dm_publish_options( $assoc_args );
+		if ( null !== $keyword_dm ) {
+			$input['keyword_dm'] = $keyword_dm;
+		}
 
 		if ( ! empty( $video_url ) ) {
 			$input['video_url'] = $video_url;
@@ -1154,6 +1269,9 @@ class InstagramCommand {
 		WP_CLI::success( 'Story published to Instagram!' );
 		WP_CLI::log( 'Media ID:  ' . ( $result['media_id'] ?? '' ) );
 		WP_CLI::log( 'Permalink: ' . ( $result['permalink'] ?? '(Stories may not have permalinks)' ) );
+		if ( isset( $result['keyword_dm'] ) ) {
+			WP_CLI::log( 'Keyword DM: ' . ( ! empty( $result['keyword_dm']['enabled'] ) ? 'enabled' : 'not enabled (' . ( $result['keyword_dm']['error'] ?? 'unknown' ) . ')' ) );
+		}
 	}
 
 	/**

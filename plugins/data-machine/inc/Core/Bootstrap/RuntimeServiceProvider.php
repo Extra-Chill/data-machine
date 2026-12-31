@@ -54,6 +54,7 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Core\Steps\Upsert\UpsertStep();
 		new \DataMachine\Core\Steps\AI\AIStep();
 		new \DataMachine\Core\Steps\WebhookGate\WebhookGateStep();
+		new \DataMachine\Core\Steps\Message\MessageStep();
 		new \DataMachine\Core\Steps\SystemTask\SystemTaskStep();
 
 		new \DataMachine\Core\Steps\Publish\Handlers\WordPress\WordPress();
@@ -80,6 +81,12 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Tools\Global\WebFetch();
 		new \DataMachine\Engine\AI\Tools\Global\WebSearch();
 		new \DataMachine\Engine\AI\Tools\Global\ConsultAgent();
+		new \DataMachine\Engine\AI\Tools\Global\SendMessage();
+		new \DataMachine\Engine\AI\Tools\Global\CreateAutomation();
+		new \DataMachine\Engine\AI\Tools\Global\PageEditTools();
+		\DataMachine\Core\Network\SiteRequest::register();
+		\DataMachine\Engine\AI\Tools\AutomationToolPolicy::register();
+		\DataMachine\Engine\AI\Tools\SiteAbilityToolPolicy::register();
 
 		\DataMachine\Api\WebhookTrigger::register();
 		\DataMachine\Api\FlowFiles::register();

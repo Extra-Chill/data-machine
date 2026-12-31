@@ -58,6 +58,7 @@ namespace {
 	}
 	require_once __DIR__ . '/../inc/Abilities/Engine/EngineHelpers.php';
 	require_once __DIR__ . '/../inc/Abilities/Engine/ScheduleFlowAbility.php';
+	require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 	require_once __DIR__ . '/../inc/Engine/Scheduling/FlowRoutines.php';
 	require_once __DIR__ . '/../inc/Engine/Actions/Handlers/JobCompleteHandler.php';
 

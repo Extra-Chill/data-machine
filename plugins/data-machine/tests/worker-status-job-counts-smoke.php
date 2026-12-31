@@ -47,6 +47,7 @@ final class WorkerStatusCountsWpdb {
 
 require_once __DIR__ . '/../inc/Core/Database/BaseRepository.php';
 require_once __DIR__ . '/../inc/Core/JobStatus.php';
+require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 require_once __DIR__ . '/../inc/Core/Database/Jobs/Jobs.php';
 require_once __DIR__ . '/../inc/Cli/BaseCommand.php';
 require_once __DIR__ . '/../inc/Cli/Commands/WorkerCommand.php';

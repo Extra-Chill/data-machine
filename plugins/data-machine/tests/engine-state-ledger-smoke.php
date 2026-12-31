@@ -91,6 +91,7 @@ namespace {
 	}
 
 	require_once $root . '/inc/Core/EngineStateLedger.php';
+	require_once $root . '/inc/Core/Flows/WebhookCredentials.php';
 	require_once $root . '/inc/Core/EngineData.php';
 	require_once $root . '/inc/Engine/Filters/EngineData.php';
 

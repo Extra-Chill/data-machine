@@ -2,11 +2,12 @@
 /**
  * Daily check for wrong artists and wrong event terms (#4541).
  *
- * Reads only events that changed since the last run, from a stored cursor. It
+ * Reads events that changed since the last run from a stored cursor. It
  * fixes what the repair rules are certain about, queues unclear added artists
  * for agent review, and reports suspicious terms without changing them.
  * Automatic changes are limited to artists recorded in EventLineupGrowth and to
- * terms a registered EventTermCheck is certain about.
+ * terms a registered EventTermCheck is certain about, unless the optional
+ * performer maintenance pass is enabled.
  *
  * Filters:
  *   - `datamachine_events_lineup_check_limit` ( int $limit ): most events per run.
@@ -78,6 +79,8 @@ class EventLineupCheck {
 
 	private EventTermChecks $checks;
 
+	private ?EventPerformerMaintenance $performer_maintenance;
+
 	/**
 	 * Check the next events and store how far the run got.
 	 *
@@ -96,14 +99,18 @@ class EventLineupCheck {
 				'id'         => 0,
 			);
 		}
-		$limit  = max( 1, (int) apply_filters( 'datamachine_events_lineup_check_limit', self::DEFAULT_LIMIT ) );
-		$events = $this->changed_events( $state['cursor'], gmdate( 'Y-m-d H:i:s', $now - self::SETTLE_SECONDS ), $limit );
+		$limit   = max( 1, (int) apply_filters( 'datamachine_events_lineup_check_limit', self::DEFAULT_LIMIT ) );
+		$settled = gmdate( 'Y-m-d H:i:s', $now - self::SETTLE_SECONDS );
+		$events  = $this->changed_events( $state['cursor'], $settled, $limit );
 
 		// A run that died left its counts here; carry them on.
 		$this->totals = array_merge( self::TOTALS, $state['run']['totals'] ?? array() );
 		$this->flows  = $state['run']['flows'] ?? array();
 		$this->checks = EventTermChecks::registered();
 		$this->repair = new EventLineupRepair( $this->checks );
+
+		$maintenance                 = new EventPerformerMaintenance();
+		$this->performer_maintenance = $maintenance->active() ? $maintenance : null;
 
 		$this->totals['failed'] += $this->checks->take_failures();
 		foreach ( $this->checks->taxonomies() as $taxonomy ) {
@@ -145,6 +152,13 @@ class EventLineupCheck {
 		}
 
 		$totals = array( 'finished_at' => gmdate( 'c', $now ) ) + $this->totals;
+		if ( null !== $this->performer_maintenance ) {
+			if ( ! $timeout ) {
+				$state['performer_maintenance'] = $this->performer_maintenance->sweep( $state['performer_maintenance'], $now, $settled, $deadline );
+			}
+			$totals['performer_maintenance'] = $this->performer_maintenance->totals();
+			$totals['failed']               += $totals['performer_maintenance']['failed'];
+		}
 
 		$totals['caught_up']  = ! $timeout && count( $events ) < $limit;
 		$totals['flow_jumps'] = $this->close_run( $state, $totals, $now );
@@ -207,6 +221,7 @@ class EventLineupCheck {
 		}
 
 		$added_by = $this->check_lineup( $event_id, $protecting, $suspicious ?? array(), true );
+		$this->performer_maintenance?->changedEvent( $event_id );
 		if ( null !== $added_by ) {
 			// Count the event once per flow, under the flow that added the artist.
 			$added_by = $added_by > 0 ? $added_by : $flow_id;
@@ -224,6 +239,7 @@ class EventLineupCheck {
 			}
 			$this->related_checked[ $other_id ] = true;
 			$this->check_lineup( $other_id, $this->protecting_taxonomies( $other_id ), array(), false );
+			$this->performer_maintenance?->changedEvent( $other_id );
 		}
 
 		if ( $flagged ) {
@@ -485,16 +501,17 @@ class EventLineupCheck {
 	}
 
 	/**
-	 * @return array{cursor:array{changed_at:string, id:int}|null, run:array|null, runs:array[], flows:array<int, array{flagged:int[], seen:int}>}
+	 * @return array{cursor:array{changed_at:string, id:int}|null, run:array|null, runs:array[], flows:array<int, array{flagged:int[], seen:int}>, performer_maintenance:array}
 	 */
 	private static function state(): array {
 		$state = get_option( self::STATE_OPTION, array() );
 		$state = is_array( $state ) ? $state : array();
 		return array(
-			'cursor' => $state['cursor'] ?? null,
-			'run'    => $state['run'] ?? null,
-			'runs'   => $state['runs'] ?? array(),
-			'flows'  => $state['flows'] ?? array(),
+			'cursor'                => $state['cursor'] ?? null,
+			'run'                   => $state['run'] ?? null,
+			'runs'                  => $state['runs'] ?? array(),
+			'flows'                 => $state['flows'] ?? array(),
+			'performer_maintenance' => $state['performer_maintenance'] ?? array(),
 		);
 	}
 }

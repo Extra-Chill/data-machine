@@ -154,6 +154,10 @@ abstract class BaseTool {
 			return $result;
 		}
 
+		if ( \DataMachine\Abilities\PermissionHelper::is_limited_to_site() ) {
+			return new \WP_Error( 'tool_config_forbidden', __( 'Only a network administrator can change this, because every site uses it.', 'data-machine' ), array( 'status' => 403 ) );
+		}
+
 		$validated = $this->validate_and_build_config( $config_data );
 
 		if ( isset( $validated['error'] ) ) {

@@ -8,18 +8,11 @@ on:
       # Extensions run against the in-tree core, so a core change re-checks them.
       - 'plugins/data-machine/**'
       - '.github/workflows/data-machine-events.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'plugins/data-machine-events/**'
-      # Extensions run against the in-tree core, so a core change re-checks them.
-      - 'plugins/data-machine/**'
-      - '.github/workflows/data-machine-events.yml'
   workflow_dispatch:
 
 concurrency:
   group: data-machine-events-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 # These jobs run pull request code (composer install, tests), so they get a
 # read-only token and no GitHub App token. Results go to the job summary and

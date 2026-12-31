@@ -182,6 +182,8 @@ Resolution order is:
 
 Pipeline and system modes default to direct for automation. A tool declaration (`action_policy` or `action_policy_<mode>`), a per-agent policy, or the filter can still stage a tool for preview.
 
+Tools discovered from other plugins' site abilities default to preview unless the ability explicitly declares `annotations.readonly: true`. The preview uses the ability's label and short scalar settings, and hides sensitive parameters. A call that fails the ability's permission check is not staged. Approval runs the stored ability and input as the approver, so WordPress checks permissions again. `run-agent-tool` never approves by itself: it can't tell whether a person asked. The runtime that knows applies a person's `approve` choice or rule with `agents_maybe_approve_result()`.
+
 ## Pending Actions
 
 When action policy resolves to `preview`, `ToolExecutor` stages the invocation if the tool declares `action_kind`. Staging uses `PendingActionHelper::stage()`.

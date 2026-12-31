@@ -16,8 +16,10 @@ namespace DataMachine\Abilities\Engine;
 
 use DataMachine\Abilities\Flow\QueueAbility;
 use DataMachine\Core\Agents\AgentIdentityResolver;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Core\JobStatus;
 use DataMachine\Engine\ExecutionPlan;
+use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -142,12 +144,12 @@ class RunFlowAbility {
 			);
 		}
 
-		// Check if flow is paused only for scheduler-triggered executions.
-		// Direct ability/manual runs are allowed even when recurring schedules
-		// are paused.
+		// A paused flow still runs when a person starts it, but not from its
+		// schedule or a webhook.
 		$scheduling_config = $flow['scheduling_config'] ?? array();
 		$respect_paused    = true === ( $input['respect_paused'] ?? false );
-		if ( $respect_paused && ! \DataMachine\Core\Database\Flows\Flows::is_flow_enabled( $scheduling_config ) ) {
+		$unattended        = $respect_paused || isset( $input['initial_data']['webhook_trigger'] );
+		if ( $unattended && ! \DataMachine\Core\Database\Flows\Flows::is_flow_enabled( $scheduling_config ) ) {
 			do_action(
 				'datamachine_log',
 				'info',
@@ -161,6 +163,35 @@ class RunFlowAbility {
 					'status'    => 409,
 					'retryable' => true,
 					'flow_id'   => $flow_id,
+				)
+			);
+		}
+
+		// Someone who left the site no longer lends the flow their permissions.
+		if ( $unattended && \DataMachine\Core\Database\Flows\Flows::has_owner_left( $flow ) ) {
+			$paused = FlowRoutines::sync(
+				$flow_id,
+				array(
+					'enabled'       => false,
+					'paused_reason' => 'owner_left',
+				) + $scheduling_config,
+				true
+			);
+			do_action(
+				'datamachine_log',
+				is_wp_error( $paused ) ? 'error' : 'warning',
+				'Flow paused - its owner is no longer on this site. Resuming it makes whoever does so its owner.',
+				array(
+					'flow_id' => $flow_id,
+					'error'   => is_wp_error( $paused ) ? $paused->get_error_message() : null,
+				)
+			);
+			return new \WP_Error(
+				'flow_owner_left',
+				sprintf( 'Flow %d is paused: its owner is no longer on this site.', $flow_id ),
+				array(
+					'status'  => 409,
+					'flow_id' => $flow_id,
 				)
 			);
 		}
@@ -316,7 +347,7 @@ class RunFlowAbility {
 			'flow'            => array(
 				'name'        => $flow['flow_name'] ?? '',
 				'description' => $flow['flow_description'] ?? '',
-				'scheduling'  => $scheduling_config,
+				'scheduling'  => WebhookCredentials::strip( $scheduling_config ),
 			),
 			'pipeline'        => array(
 				'name'        => $pipeline['pipeline_name'] ?? '',
@@ -696,9 +727,9 @@ class RunFlowAbility {
 		try {
 			$suppressed_time = new \DateTime( $suppressed_at, new \DateTimeZone( 'UTC' ) );
 
-			if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) && class_exists( 'CronExpression' ) ) {
-				$cron = \CronExpression::factory( (string) $scheduling_config['cron_expression'] );
-				return $cron->getNextRunDate( $suppressed_time )->format( 'Y-m-d H:i:s' );
+			if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) ) {
+				$next_run = FlowRoutines::next_cron_run( (string) $scheduling_config['cron_expression'], $suppressed_time->getTimestamp(), (string) ( $scheduling_config['timezone'] ?? '' ) );
+				return null === $next_run ? null : gmdate( 'Y-m-d H:i:s', $next_run );
 			}
 
 			$intervals     = apply_filters( 'datamachine_scheduler_intervals', array() );

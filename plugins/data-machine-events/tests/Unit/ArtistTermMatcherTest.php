@@ -42,6 +42,8 @@ class ArtistTermMatcherTest extends WP_UnitTestCase {
 		$this->assertFalse( ArtistTermMatcher::namesMatch( 'Quail', 'Claire Solomon (Prince Quail)' ) );
 		$this->assertFalse( ArtistTermMatcher::namesMatch( 'Prince Quails', 'Claire Solomon (Prince Quail)' ) );
 		$this->assertFalse( ArtistTermMatcher::namesMatch( 'Live', 'Prince Quail (Live)' ) );
+		$this->assertFalse( ArtistTermMatcher::namesMatch( 'Prince Quail', 'Prince Quail (Live)' ) );
+		$this->assertSame( array( 'Prince Quail (Live)' ), ( new EventTaxonomyAssigner() )->normalizePerformers( array( 'Prince Quail (Live)' ) ) );
 		$this->assertFalse( ArtistTermMatcher::namesMatch( 'Other (Prince Quail)', 'Claire Solomon (Prince Quail)' ) );
 	}
 
@@ -59,6 +61,38 @@ class ArtistTermMatcherTest extends WP_UnitTestCase {
 		$name     = 'Prince Quail ' . uniqid();
 		$existing = $this->artist( $name );
 		$this->assertSame( $existing, ArtistTermMatcher::findVariantTermId( 'Claire Solomon (' . $name . ')' ) );
+	}
+
+	public function test_credits_match_only_by_the_credited_name(): void {
+		$credits = array(
+			'bass', 'guitar', 'drums', 'percussion', 'piano', 'keys', 'organ', 'vocals',
+			'saxophone', 'sax', 'trumpet', 'trombone', 'violin', 'cello', 'flute', 'bandleader',
+			'Tenor Saxophone', 'upright bass', 'lead vocals', 'guitar, vocals', 'guitar & vocals',
+			'guitar &amp; vocals',
+		);
+		foreach ( $credits as $credit ) {
+			$billing = "Gary Wicks ($credit)";
+			$this->assertNull( ArtistTermMatcher::parenthetical( $billing ), $credit );
+			$this->assertTrue( ArtistTermMatcher::namesMatch( $billing, 'Gary Wicks' ), $credit );
+			$this->assertTrue( ArtistTermMatcher::namesMatch( 'Gary Wicks', $billing ), $credit );
+			$this->assertFalse( ArtistTermMatcher::namesMatch( $billing, $credit ), $credit );
+			$this->assertFalse( ArtistTermMatcher::namesMatch( $credit, $billing ), $credit );
+		}
+	}
+
+	public function test_lookup_ignores_unrelated_bass_artist_and_reuses_legacy_credit(): void {
+		$assigner = new EventTaxonomyAssigner();
+		$legacy   = $this->artist( 'David Snow (guitar)' );
+		$this->artist( 'Other Artist (bass)' );
+
+		$this->assertSame( 0, ArtistTermMatcher::findVariantTermId( 'Bass' ) );
+		$this->assertSame( array( $legacy, $legacy ), $assigner->normalizePerformers( array( 'David Snow', 'David Snow (guitar)' ) ) );
+
+		$this->artist( 'Bass' );
+		$this->assertSame( array( 'Gary Wicks' ), $assigner->normalizePerformers( 'Gary Wicks (bass)' ) );
+		$gary = $this->artist( 'Gary Wicks' );
+		$this->artist( 'Gary Wicks (bass)' );
+		$this->assertSame( array( $gary, 'Bass' ), $assigner->normalizePerformers( 'Gary Wicks (bass), Bass' ) );
 	}
 
 	public function test_case_only_difference_resolves(): void {

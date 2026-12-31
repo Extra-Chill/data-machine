@@ -48,6 +48,7 @@ if ( ! function_exists( 'wp_json_encode' ) ) {
 }
 
 require_once __DIR__ . '/../inc/Core/DataPacket.php';
+require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 require_once __DIR__ . '/../inc/Core/EngineData.php';
 require_once __DIR__ . '/../inc/Core/JobStatus.php';
 require_once __DIR__ . '/../inc/Core/Steps/StepTypeMetadata.php';

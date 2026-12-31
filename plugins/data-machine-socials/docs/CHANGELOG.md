@@ -4,6 +4,41 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.48.0] - 2026-12-30
+
+### Added
+- honor a person's choice to approve an agent's actions
+
+## [0.47.3] - 2026-12-29
+
+### Fixed
+- return real Pinterest analytics, including outbound clicks
+
+## [0.47.2] - 2026-12-28
+
+### Fixed
+- request boards:write so Pinterest pins can be created
+
+## [0.47.1] - 2026-12-27
+
+### Fixed
+- resolve lint findings in socials, quiz, and recipes
+
+## [0.47.0] - 2026-12-27
+
+### Added
+- send keyword DMs for Instagram story replies
+
+## [0.46.0] - 2026-12-27
+
+### Added
+- support multiple Instagram keyword DM rules per post
+
+## [0.45.1] - 2026-12-27
+
+### Fixed
+- add Instagram webhook subscribe and status commands
+
 ## [0.45.0] - 2026-12-23
 
 ### Changed

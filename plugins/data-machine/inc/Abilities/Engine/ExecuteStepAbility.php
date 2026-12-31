@@ -27,6 +27,7 @@ use DataMachine\Core\RecoveryExecutionFence;
 use DataMachine\Core\RunMetrics;
 use DataMachine\Core\StepExecutionResult;
 use DataMachine\Core\Steps\FlowStepConfig;
+use DataMachine\Core\Steps\Message\MessageStep;
 use DataMachine\Core\Steps\Step;
 use DataMachine\Core\Steps\StepTypeMetadata;
 use DataMachine\Engine\Actions\Handlers\StepLifecycleHandler;
@@ -1453,6 +1454,7 @@ class ExecuteStepAbility {
 	 * AI output headed into a handler-requiring step is a single logical
 	 * conversation result. Keep matching handler completions together so
 	 * PublishStep/UpsertStep can enforce their own multi-handler contracts.
+	 * A message carries every packet, instead of one being sent for each.
 	 *
 	 * @param array $current_step_config Current flow step config.
 	 * @param array $next_step_config    Next flow step config.
@@ -1478,6 +1480,18 @@ class ExecuteStepAbility {
 				'mode'    => 'inline',
 				'packets' => $handler_packets,
 			);
+		}
+
+		if ( 'message' === $next_step_type ) {
+			// One message carries everything the earlier steps found, unless it places a result itself.
+			if ( ! MessageStep::usesPlaceholders( $next_step_config ) ) {
+				return array(
+					'mode'    => 'inline',
+					'packets' => $dataPackets,
+				);
+			}
+			$results     = MessageStep::getResults( $dataPackets );
+			$dataPackets = array() === $results ? $dataPackets : $results;
 		}
 
 		return array(

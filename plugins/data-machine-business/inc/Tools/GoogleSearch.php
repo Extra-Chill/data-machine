@@ -126,6 +126,13 @@ class GoogleSearch extends BaseTool {
 			return $result;
 		}
 
+		if ( \DataMachine\Abilities\PermissionHelper::is_limited_to_site() ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'Only a network administrator can change this, because every site uses it.', 'data-machine-business' ),
+			);
+		}
+
 		$api_key          = sanitize_text_field( $config_data['api_key'] ?? '' );
 		$search_engine_id = sanitize_text_field( $config_data['search_engine_id'] ?? '' );
 

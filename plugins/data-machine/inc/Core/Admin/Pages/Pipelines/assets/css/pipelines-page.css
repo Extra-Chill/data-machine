@@ -12,9 +12,9 @@
 
 /* ===== LAYOUT & CONTAINER CLASSES ===== */
 
-/* Base page container - no padding here, applied to main content instead */
-.datamachine-pipelines-page {
-    padding: 0;
+/* WordPress puts its notices after the first heading. */
+.datamachine-pipelines-page h1 {
+    margin-bottom: 16px;
 }
 
 /* Header layouts */
@@ -23,6 +23,21 @@
     justify-content: space-between;
     align-items: center;
     margin-bottom: 16px;
+}
+
+.datamachine-header__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* WordPress gives every input in its admin a background and a border. */
+.datamachine-pipeline-selector input.components-combobox-control__input[type="text"] {
+    background: transparent;
+}
+
+.datamachine-pipelines-main > .components-notice {
+    margin: 0 0 16px;
 }
 
 .datamachine-header--flex-start {
@@ -116,8 +131,8 @@
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
-    gap: 20px;
-    padding: 20px;
+    gap: 12px;
+    padding: 20px 1px;
     overflow-x: auto;
 }
 
@@ -214,7 +229,7 @@
 .datamachine-flow-steps {
 	display: flex;
 	align-items: center;
-	gap: 20px;
+	gap: 12px;
 	overflow-x: auto;
 	padding: 20px;
 }
@@ -358,8 +373,8 @@
 
 /* Individual step containers within flow steps */
 .datamachine-flow-step-container {
-	flex: 0 0 auto;
-	min-width: 300px;
+	flex: 1 1 200px;
+	min-width: 200px;
 	max-width: 300px;
 }
 
@@ -411,13 +426,15 @@
 
 /* Responsive design */
 @media (max-width: 768px) {
-    .datamachine-pipelines-page {
-        padding: 10px;
-    }
-    
     .datamachine-pipeline-steps,
     .datamachine-flow-steps {
         flex-direction: column;
+    }
+
+    .datamachine-step-card-draggable,
+    .datamachine-flow-step-container {
+        flex: 0 0 auto;
+        width: 100%;
     }
     
     .datamachine-step-card {
@@ -563,8 +580,8 @@
 }
 
 .datamachine-step-card-draggable {
-    flex: 0 0 auto;
-    min-width: 300px;
+    flex: 1 1 200px;
+    min-width: 200px;
     max-width: 300px;
 }
 
@@ -605,4 +622,13 @@
 /* Subtle border indicator when queue is linked */
 .datamachine-queue-linked textarea {
     border-left: 3px solid #0073aa;
+}
+
+/* Steps are below each other here, so their width is no longer the flex size. */
+@media (max-width: 768px) {
+    .datamachine-step-card-draggable,
+    .datamachine-flow-step-container {
+        flex: 0 0 auto;
+        width: 100%;
+    }
 }

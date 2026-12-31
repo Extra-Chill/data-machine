@@ -161,6 +161,10 @@ namespace {
 		return false;
 	}
 
+	function has_filter( string $hook, $callback ) {
+		return has_action( $hook, $callback );
+	}
+
 	function datamachine_test_hook_count( string $hook ): int {
 		$count = 0;
 		foreach ( $GLOBALS['datamachine_test_hooks'][ $hook ] ?? array() as $callbacks ) {
@@ -493,6 +497,7 @@ namespace {
 	// Bundled Agents API runner policy owns every queue filter and runner feature.
 	$agents_api_workflows = $root . '/vendor/wordpress/agents-api/src/Workflows';
 	require_once $agents_api_workflows . '/class-wp-agent-action-scheduler-runner-policy.php';
+	require_once $agents_api_workflows . '/class-wp-agent-action-scheduler-claim-recovery.php';
 	require_once $agents_api_workflows . '/class-wp-agent-action-scheduler-runner-features.php';
 	require_once $agents_api_workflows . '/register-action-scheduler-runner-policy.php';
 	require_once $root . '/inc/Core/ActionScheduler/QueueTuning.php';
@@ -506,6 +511,7 @@ namespace {
 		$policy = AgentsAPI\AI\Workflows\WP_Agent_Action_Scheduler_Runner_Policy::base_policy();
 		datamachine_action_scheduler_assert( $expected === $policy['async_dispatch_outside_admin'], "{$context}: async_dispatch_outside_admin resolves " . var_export( $expected, true ) );
 		datamachine_action_scheduler_assert( $expected === $policy['retry_transient_claim_deadlocks'], "{$context}: retry_transient_claim_deadlocks resolves " . var_export( $expected, true ) );
+		datamachine_action_scheduler_assert( $expected === $policy['recover_dead_process_claims'], "{$context}: recover_dead_process_claims resolves " . var_export( $expected, true ) );
 	}
 
 	function datamachine_assert_queue_tuning( array $expected, string $context ): void {
@@ -535,7 +541,7 @@ namespace {
 
 	do_action( 'action_scheduler_init' );
 	datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( 'action_scheduler_run_queue' ), 'healthy to healthy keeps one queue runner' );
-	datamachine_action_scheduler_assert( 1 === datamachine_test_hook_count( 'shutdown' ), 'healthy to healthy keeps one dispatcher' );
+	datamachine_action_scheduler_assert( 2 === datamachine_test_hook_count( 'shutdown' ), 'healthy to healthy keeps one dispatcher and one claim release' );
 
 	// Tuning is resolved per call for the active blog.
 	$GLOBALS['datamachine_test_queue_tuning'][1] = array( 'concurrent_batches' => 4, 'batch_size' => 30, 'time_limit' => 70 );

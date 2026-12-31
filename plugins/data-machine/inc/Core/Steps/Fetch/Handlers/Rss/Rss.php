@@ -44,7 +44,7 @@ class Rss extends FetchHandler {
 	 * Each item is marked as processed and has images downloaded.
 	 * Returns { items: [...] } for batch fan-out.
 	 */
-	protected function executeFetch( array $config, ExecutionContext $context ): array {
+	protected function executeFetch( array $config, ExecutionContext $context ): array|\WP_Error {
 		$ability_input = array(
 			'feed_url'         => $config['feed_url'] ?? '',
 			'timeframe_limit'  => $config['timeframe_limit'] ?? 'all_time',
@@ -59,7 +59,7 @@ class Rss extends FetchHandler {
 
 		if ( is_wp_error( $result ) ) {
 			$context->log( 'error', 'RSS fetch failed: ' . $result->get_error_message() );
-			return array();
+			return $result;
 		}
 
 		// Log ability logs.

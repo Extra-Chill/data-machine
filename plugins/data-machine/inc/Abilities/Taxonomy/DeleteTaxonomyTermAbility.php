@@ -102,7 +102,7 @@ class DeleteTaxonomyTermAbility extends AbstractTaxonomyAbility {
 		}
 
 		// Find the term using centralized resolver
-		$resolved = ResolveTermAbility::resolve( $term_identifier, $taxonomy, false );
+		$resolved = ResolveTermAbility::resolve( $term_identifier, $taxonomy, follow_aliases: false );
 		if ( is_wp_error( $resolved ) ) {
 			return $resolved;
 		}

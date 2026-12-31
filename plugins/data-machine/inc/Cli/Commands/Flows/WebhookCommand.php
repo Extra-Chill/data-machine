@@ -162,7 +162,12 @@ class WebhookCommand extends BaseCommand {
 		self::log_challenge( $result['challenge'] ?? array() );
 
 		if ( 'bearer' === $auth_mode ) {
+			if ( ! isset( $result['token'] ) ) {
+				WP_CLI::log( sprintf( 'Token:     set (redacted). To replace it: wp datamachine flows webhook regenerate %d', $flow_id ) );
+				return;
+			}
 			WP_CLI::log( sprintf( 'Token:     %s', $result['token'] ) );
+			WP_CLI::warning( 'Save this token now — it will not be shown again.' );
 			WP_CLI::log( '' );
 			WP_CLI::log( 'Usage:' );
 			WP_CLI::log( sprintf( '  curl -X POST %s \\', $result['webhook_url'] ) );

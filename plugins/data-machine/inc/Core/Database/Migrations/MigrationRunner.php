@@ -9,7 +9,7 @@ namespace DataMachine\Core\Database\Migrations;
 
 use DataMachine\Core\Bootstrap\RuntimeEnvironment;
 use DataMachine\Core\Database\Agents\ImportedAgentOwnerAccessMigration;
-use DataMachine\Core\Database\Flows\DispatchMessageConnectorMigration;
+use DataMachine\Core\Database\Flows\MessageStepMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesBackendDrainMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesConflictDedupeMigration;
 use DataMachine\Core\FilesRepository\PrivateFilesGroupWritableMigration;
@@ -62,6 +62,7 @@ class MigrationRunner {
 	 * Registered migrations, in run order.
 	 *
 	 * runNext() applies the first incomplete one, so order matters:
+	 * flows.message-step comes first because flows with the old steps fail until it ran,
 	 * files.private-conflict-dedupe deletes redundant conflict-copy rows
 	 * before files.private-backend-drain would copy them out to disk, and
 	 * files.private-group-writable repairs file modes once every move ran.
@@ -70,12 +71,13 @@ class MigrationRunner {
 	 */
 	public static function registered(): array {
 		$migrations = array(
+			new MessageStepMigration(),
+			new WebhookCredentialsMigration(),
 			new AuthLegacyEnvelopeMigration(),
 			new PrivateFilesConflictDedupeMigration(),
 			new PrivateFilesBackendDrainMigration(),
 			new PrivateFilesMigration(),
 			new PrivateFilesGroupWritableMigration(),
-			new DispatchMessageConnectorMigration(),
 			new ImportedAgentOwnerAccessMigration(),
 			new LegacyPendingActionsMigration(),
 		);

@@ -2,6 +2,427 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.320.1] - 2026-12-31
+
+### Changed
+- Internal improvements
+- Update wordpress/agents-api to 0.101.3
+  - list the changes in 0.101.2 in the changelog
+
+## [0.320.0] - 2026-12-31
+
+### Added
+- add an Automations page that lists everything that runs by itself
+
+## [0.319.2] - 2026-12-31
+
+### Fixed
+- let chat clients follow a message that waits for a busy agent
+
+## [0.319.1] - 2026-12-30
+
+### Fixed
+- keep the sites of a network apart unless they belong together
+- load site ability policy in standalone smoke test
+
+## [0.319.0] - 2026-12-30
+
+### Added
+- find automations across a network from WP-CLI
+
+## [0.318.0] - 2026-12-30
+
+### Added
+- let an agent propose a single run at a later time
+
+## [0.317.0] - 2026-12-30
+
+### Added
+- list and change a network's automations from one site
+
+## [0.316.0] - 2026-12-30
+
+### Added
+- name the turn when asking which tools an agent may use
+
+## [0.315.0] - 2026-12-30
+
+### Added
+- name the tool on every action it holds for approval
+- set an agent's approvals by person and by tool
+- let an agent set up automations on other sites of a network
+
+## [0.314.0] - 2026-12-30
+
+### Added
+- let agents on outside runtimes propose page edits
+- scope agent tool runs to a person in WP-CLI
+
+## [0.313.0] - 2026-12-30
+
+### Added
+- raise an action for the person who asked for it
+
+## [0.312.0] - 2026-12-30
+
+### Added
+- let an agent propose any automation
+
+## [0.311.0] - 2026-12-30
+
+### Added
+- let a site approve one agent's changes for everyone
+
+## [0.310.0] - 2026-12-30
+
+### Added
+- ask a person before an agent changes automations
+- fill private Word templates from media attachments
+
+## [0.309.0] - 2026-12-30
+
+### Added
+- connect Gmail and Google Calendar
+
+## [0.308.0] - 2026-12-30
+
+### Added
+- save unsent drafts and manage mailbox labels
+
+### Fixed
+- send an agent each source item once
+
+## [0.307.0] - 2026-12-30
+
+### Added
+- post human-approved QuickBooks entries
+
+## [0.306.0] - 2026-12-30
+
+### Added
+- add Microsoft Outlook mail and calendar connections
+
+## [0.305.0] - 2026-12-30
+
+### Added
+- let a mailbox use a connected account
+- add read-only access to multiple companies
+
+## [0.304.0] - 2026-12-30
+
+### Added
+- let a site be an organization's home
+
+## [0.303.2] - 2026-12-30
+
+### Fixed
+- expose agent skills to external runtimes
+
+## [0.303.1] - 2026-12-30
+
+### Fixed
+- tell a bot its approval request shows in the conversation
+
+## [0.303.0] - 2026-12-30
+
+### Added
+- record in a conversation what an agent sent elsewhere (agents-api 0.96.0)
+
+## [0.302.0] - 2026-12-30
+
+### Added
+- wake a waiting bot when its question is answered
+
+## [0.301.0] - 2026-12-30
+
+### Added
+- honor a person's choice to approve an agent's actions
+
+## [0.300.0] - 2026-12-29
+
+### Added
+- change an agent's tool limits by themselves
+
+## [0.299.0] - 2026-12-29
+
+### Changed
+- Internal improvements
+
+## [0.298.0] - 2026-12-29
+
+### Added
+- let agents propose an automation in the conversation they answer
+
+## [0.297.0] - 2026-12-29
+
+### Added
+- let bots read files sent in conversations, through Agents API 0.92.0
+
+## [0.296.0] - 2026-12-29
+
+### Added
+- accept files in conversations, through Agents API 0.90.0
+
+## [0.295.0] - 2026-12-29
+
+### Added
+- pause a flow when its owner leaves the site
+
+## [0.294.0] - 2026-12-29
+
+### Added
+- let agents run outside WordPress send work to other channels and threads
+
+## [0.293.1] - 2026-12-29
+
+### Fixed
+- remove deleted agents from conversations, through Agents API 0.86.1
+
+## [0.293.0] - 2026-12-29
+
+### Added
+- list the flows that have a step of a given type
+
+## [0.292.2] - 2026-12-29
+
+### Fixed
+- tell Agents API when an agent is deleted
+
+## [0.292.1] - 2026-12-29
+
+### Fixed
+- reuse performer terms that differ only by connector, apostrophe or dash
+
+## [0.292.0] - 2026-12-29
+
+### Added
+- list the site's other abilities an agent may use
+
+## [0.291.1] - 2026-12-29
+
+### Fixed
+- call an agent back when the agents it called on just answer
+
+## [0.291.0] - 2026-12-29
+
+### Added
+- update Agents API so an agent is called back once
+
+## [0.290.0] - 2026-12-29
+
+### Added
+- say which tools an agent may use, through Agents API 0.85
+
+## [0.289.2] - 2026-12-29
+
+### Fixed
+- let an agent change only its own memory files
+
+## [0.289.1] - 2026-12-29
+
+### Fixed
+- refuse approved block edits when the block has changed
+
+## [0.289.0] - 2026-12-29
+
+### Added
+- let several agents work in one conversation at the same time
+
+## [0.288.0] - 2026-12-29
+
+### Added
+- show who is working in a conversation, through Agents API 0.84
+
+## [0.287.0] - 2026-12-28
+
+### Added
+- show reply previews and participants in channel threads
+
+## [0.286.0] - 2026-12-28
+
+### Added
+- add agent-owned skills and opt-in shared skills
+
+## [0.285.0] - 2026-12-28
+
+### Added
+- merge duplicate terms with an explicit apply step
+
+### Fixed
+- fail the job when an email flow can't use its mailbox
+
+## [0.284.0] - 2026-12-28
+
+### Changed
+- send every message with one step
+
+## [0.283.0] - 2026-12-28
+
+### Added
+- let bots answer right in a channel, through Agents API 0.82
+- let an outside runtime list and run an agent's tools as that agent
+- let an agent's tool policy name any ability
+
+## [0.282.0] - 2026-12-28
+
+### Added
+- let a flow's cron schedule have its own timezone
+
+## [0.281.3] - 2026-12-28
+
+### Fixed
+- stop registering an agent for the default admin user
+
+## [0.281.2] - 2026-12-28
+
+### Fixed
+- let flows read WordPress sites, media and files again
+
+## [0.281.1] - 2026-12-28
+
+### Fixed
+- limit the hourly engine_data sweep to recent jobs
+
+## [0.281.0] - 2026-12-28
+
+### Added
+- mark items as already processed by a flow step
+- include links to found items in agent messages
+
+### Fixed
+- fail the run when its RSS feed can't be read
+
+## [0.280.1] - 2026-12-28
+
+### Fixed
+- rebuild composed files after an update instead of during it
+
+## [0.280.0] - 2026-12-28
+
+### Added
+- let a bot change how it answers when asked, through Agents API 0.81
+
+## [0.279.0] - 2026-12-28
+
+### Added
+- list a person's mentions through Agents API 0.80
+
+## [0.278.1] - 2026-12-28
+
+### Fixed
+- enforce the Action Scheduler row ceiling on SQLite
+
+## [0.278.0] - 2026-12-28
+
+### Added
+- update Agents API to 0.79
+
+## [0.277.0] - 2026-12-28
+
+### Added
+- require Agents API 0.77
+
+## [0.276.0] - 2026-12-28
+
+### Added
+- require Agents API 0.75
+
+## [0.275.0] - 2026-12-28
+
+### Added
+- require Agents API 0.74
+
+## [0.274.1] - 2026-12-27
+
+### Fixed
+- redact webhook credentials from flow responses
+- skip saved pipeline lookups for ephemeral steps
+
+## [0.274.0] - 2026-12-27
+
+### Added
+- require Agents API 0.73
+
+## [0.273.1] - 2026-12-27
+
+### Fixed
+- stop a deleted agent's scheduled flows
+
+## [0.273.0] - 2026-12-27
+
+### Added
+- return an exported agent bundle inline
+
+## [0.272.0] - 2026-12-27
+
+### Added
+- message an agent in a chat as a flow step
+
+## [0.271.1] - 2026-12-27
+
+### Fixed
+- keep paused flows paused in agent bundles
+
+## [0.271.0] - 2026-12-27
+
+### Added
+- export an agent with its memory to move it to another site
+
+## [0.270.0] - 2026-12-27
+
+### Added
+- support curated term aliases
+
+## [0.269.2] - 2026-12-27
+
+### Fixed
+- protect webhook credentials in flows and jobs
+
+## [0.269.1] - 2026-12-27
+
+### Fixed
+- run cron flows on the site's clock with Agents API 0.68.0
+
+## [0.269.0] - 2026-12-27
+
+### Added
+- let a host supply the default model when nothing is configured
+
+## [0.268.2] - 2026-12-27
+
+### Fixed
+- name the post in approval requests
+
+## [0.268.1] - 2026-12-27
+
+### Fixed
+- link approval requests to their conversation
+
+## [0.268.0] - 2026-12-26
+
+### Added
+- write short conversation titles in the background
+
+## [0.267.4] - 2026-12-26
+
+### Fixed
+- update Agents API to 0.65.0 and recover dead queue claims
+
+## [0.267.3] - 2026-12-25
+
+### Fixed
+- update Agents API to 0.63.0
+
+## [0.267.2] - 2026-12-25
+
+### Fixed
+- keep the default agent's saved name
+
+## [0.267.1] - 2026-12-25
+
+### Fixed
+- update Agents API to 0.62.1
+
 ## [0.267.0] - 2026-12-24
 
 ### Added

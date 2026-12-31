@@ -33,6 +33,10 @@ defined( 'ABSPATH' ) || exit;
 
 trait EmailMailboxPermission {
 
+	private function hasMailboxToolsPermission(): bool {
+		return PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage();
+	}
+
 	/**
 	 * Preflight-authorize a mailbox ref for the given operation(s).
 	 *
@@ -60,7 +64,7 @@ trait EmailMailboxPermission {
 	 * @return bool
 	 */
 	private function authorizeMailboxRef( $input, string|array $operation, ?EmailAuth $auth = null ): bool {
-		if ( ! ( PermissionHelper::can( 'use_tools' ) || PermissionHelper::can_manage() ) ) {
+		if ( ! $this->hasMailboxToolsPermission() ) {
 			return false;
 		}
 

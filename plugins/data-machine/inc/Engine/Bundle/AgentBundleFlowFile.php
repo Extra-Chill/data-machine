@@ -24,6 +24,8 @@ final class AgentBundleFlowFile {
 	private array $max_items;
 	private array $steps;
 	private array $run_artifacts;
+	private bool $enabled;
+	private string $timezone;
 
 	private const OPTIONAL_STEP_FIELDS = array(
 		'step_type',
@@ -40,7 +42,11 @@ final class AgentBundleFlowFile {
 		'enabled',
 	);
 
-	public function __construct( string $slug, string $name, string $pipeline_slug, string $schedule, array $max_items, array $steps, array $run_artifacts = array() ) {
+	/**
+	 * @param bool   $enabled  Whether the schedule runs. A paused flow keeps its schedule.
+	 * @param string $timezone Timezone a cron schedule is read in; the site's when empty.
+	 */
+	public function __construct( string $slug, string $name, string $pipeline_slug, string $schedule, array $max_items, array $steps, array $run_artifacts = array(), bool $enabled = true, string $timezone = '' ) {
 		$this->slug          = PortableSlug::normalize( $slug, 'flow' );
 		$this->name          = $name;
 		$this->pipeline_slug = PortableSlug::normalize( $pipeline_slug, 'pipeline' );
@@ -48,6 +54,8 @@ final class AgentBundleFlowFile {
 		$this->max_items     = $max_items;
 		$this->steps         = self::validate_steps( $steps );
 		$this->run_artifacts = BundleSchema::normalize_run_artifact_egress_policy( $run_artifacts );
+		$this->enabled       = $enabled;
+		$this->timezone      = $timezone;
 	}
 
 	public static function from_array( array $data ): self {
@@ -69,7 +77,9 @@ final class AgentBundleFlowFile {
 			(string) $data['schedule'],
 			$data['max_items'],
 			$data['steps'],
-			is_array( $data['run_artifacts'] ?? null ) ? $data['run_artifacts'] : array()
+			is_array( $data['run_artifacts'] ?? null ) ? $data['run_artifacts'] : array(),
+			false !== ( $data['enabled'] ?? true ),
+			(string) ( $data['timezone'] ?? '' )
 		);
 	}
 
@@ -83,6 +93,15 @@ final class AgentBundleFlowFile {
 			'max_items'      => $this->max_items,
 			'steps'          => $this->steps,
 		);
+
+		// Only a paused schedule says so, so other bundles stay as they were.
+		if ( ! $this->enabled && 'manual' !== $this->schedule ) {
+			$data['enabled'] = false;
+		}
+
+		if ( '' !== $this->timezone ) {
+			$data['timezone'] = $this->timezone;
+		}
 
 		if ( ! empty( $this->run_artifacts ) ) {
 			$data['run_artifacts'] = $this->run_artifacts;

@@ -322,6 +322,7 @@ namespace {
 		array( 'clear-processed-items', array( 'clear_type' => 'flow', 'target_id' => 1 ), array( 'clear_type' => 'flow', 'target_id' => 3 ) ),
 		array( 'clear-processed-items', array( 'clear_type' => 'pipeline', 'target_id' => 1 ), array( 'clear_type' => 'pipeline', 'target_id' => 4 ) ),
 		array( 'check-processed-item', array( 'flow_step_id' => 'a_1' ), array( 'flow_step_id' => 'a_3' ) ),
+		array( 'mark-items-processed', array( 'flow_step_id' => 'a_1' ), array( 'flow_step_id' => 'a_3' ) ),
 		array( 'has-processed-history', array( 'flow_step_id' => 'a_1' ), array( 'flow_step_id' => 'a_3' ) ),
 		array( 'set-auth-token', array( 'agent_id' => 2 ), array( 'agent_id' => 6 ) ),
 	);

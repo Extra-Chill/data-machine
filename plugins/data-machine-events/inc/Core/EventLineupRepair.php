@@ -899,8 +899,8 @@ class EventLineupRepair {
 	private function normalize( string $text ): string {
 		$text = TextNormalization::decode_entities( TextNormalization::decode_entities( $text ) );
 		$text = mb_strtolower( remove_accents( $text ), 'UTF-8' );
-		$text = (string) preg_replace( "/['\x{2018}\x{2019}]/u", '', $text );
-		$text = str_replace( '&', ' and ', $text );
+		$text = (string) preg_replace( "/['`\x{B4}\x{2018}\x{2019}\x{201B}\x{2BB}\x{2BC}\x{2032}\x{FF07}]/u", '', $text );
+		$text = (string) preg_replace( '/&|(?<=\s)\+(?=\s)/u', ' and ', $text );
 		return trim( (string) preg_replace( '/[^\p{L}\p{M}\p{N}]+/u', ' ', $text ) );
 	}
 

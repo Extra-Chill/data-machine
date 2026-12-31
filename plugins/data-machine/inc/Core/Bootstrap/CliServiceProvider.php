@@ -54,6 +54,7 @@ final class CliServiceProvider {
 			'datamachine agents active'     => \DataMachine\Cli\Commands\Agents\ActiveCommand::class,
 			'datamachine agents access'     => \DataMachine\Cli\Commands\Agents\AccessCommand::class,
 			'datamachine agents token'      => \DataMachine\Cli\Commands\Agents\TokenCommand::class,
+			'datamachine agents skills'     => \DataMachine\Cli\Commands\Agents\SkillsCommand::class,
 			'datamachine pending-actions'   => \DataMachine\Cli\Commands\PendingActionsCommand::class,
 			'datamachine memory'            => \DataMachine\Cli\Commands\MemoryCommand::class,
 			'datamachine memory daily'      => \DataMachine\Cli\Commands\Memory\DailyCommand::class,
@@ -75,6 +76,7 @@ final class CliServiceProvider {
 			'datamachine links'             => \DataMachine\Cli\Commands\LinksCommand::class,
 			'datamachine blocks'            => \DataMachine\Cli\Commands\BlocksCommand::class,
 			'datamachine meta-description'  => \DataMachine\Cli\Commands\MetaDescriptionCommand::class,
+			'datamachine automations'       => \DataMachine\Cli\Commands\AutomationsCommand::class,
 			'datamachine chat-identity'     => \DataMachine\Cli\Commands\ChatIdentityCommand::class,
 		);
 

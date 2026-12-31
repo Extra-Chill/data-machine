@@ -3,8 +3,11 @@
 namespace DataMachine\Core\Database\Flows;
 
 use DataMachine\Abilities\Flow\QueueAbility;
+use DataMachine\Core\Agents\AgentIdentityResolver;
 use DataMachine\Core\Database\BaseRepository;
 use DataMachine\Core\Database\RegistryInputCache;
+use DataMachine\Core\Flows\WebhookCredentials;
+use DataMachine\Engine\Scheduling\FlowRoutines;
 
 /**
  * Flows Database Class
@@ -74,8 +77,15 @@ class Flows extends BaseRepository {
 			}
 		}
 
+		$scheduling = WebhookCredentials::encrypt( $flow_data['scheduling_config'] );
+		if ( null === $scheduling ) {
+			return false;
+		}
 		$flow_config       = wp_json_encode( $flow_data['flow_config'] );
-		$scheduling_config = wp_json_encode( $flow_data['scheduling_config'] );
+		$scheduling_config = wp_json_encode( $scheduling );
+		if ( false === $scheduling_config ) {
+			return false;
+		}
 
 		$user_id  = isset( $flow_data['user_id'] ) ? absint( $flow_data['user_id'] ) : 0;
 		$agent_id = isset( $flow_data['agent_id'] ) ? absint( $flow_data['agent_id'] ) : null;
@@ -118,8 +128,8 @@ class Flows extends BaseRepository {
 				'error',
 				'Failed to create flow',
 				array(
-					'wpdb_error' => $this->wpdb->last_error,
-					'flow_data'  => $flow_data,
+					'wpdb_error'  => $this->wpdb->last_error,
+					'flow_fields' => array_keys( $flow_data ),
 				)
 			);
 			return false;
@@ -214,45 +224,6 @@ class Flows extends BaseRepository {
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
 		return null === $value ? null : (string) $value;
-	}
-
-	/**
-	 * Page through raw flow configs containing a JSON string token.
-	 *
-	 * This is a prefilter only; callers must check the decoded structure.
-	 *
-	 * @param string $token    String value or key to look for.
-	 * @param int    $after_id Only return flows after this ID.
-	 * @param int    $limit    Maximum number of rows to read.
-	 * @return list<array{flow_id:int|string,flow_config:string}>|null Rows, or null on database error.
-	 */
-	public function get_flow_config_candidates( string $token, int $after_id, int $limit ): ?array {
-		$wpdb = $this->wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Migration reads must see current data.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT flow_id, flow_config FROM %i WHERE flow_id > %d AND INSTR(flow_config, %s) > 0 ORDER BY flow_id ASC LIMIT %d',
-				$this->table_name,
-				$after_id,
-				wp_json_encode( $token ),
-				$limit
-			),
-			ARRAY_A
-		);
-
-		if ( ! is_array( $rows ) || '' !== $wpdb->last_error ) {
-			return null;
-		}
-
-		$candidates = array();
-		foreach ( $rows as $row ) {
-			$candidates[] = array(
-				'flow_id'     => (int) ( $row['flow_id'] ?? 0 ),
-				'flow_config' => (string) ( $row['flow_config'] ?? '' ),
-			);
-		}
-
-		return $candidates;
 	}
 
 	/**
@@ -466,21 +437,36 @@ class Flows extends BaseRepository {
 	}
 
 	/**
+	 * LIKE pattern for the stored config of flows that have a step of this type, or of any flow.
+	 *
+	 * Quotes inside stored values are escaped, so text that mentions a step type doesn't match.
+	 *
+	 * @param string|null $step_type Step type.
+	 */
+	private function step_type_pattern( ?string $step_type ): string {
+		return null === $step_type
+			? '%'
+			: '%' . $this->wpdb->esc_like( '"step_type":' . wp_json_encode( $step_type ) ) . '%';
+	}
+
+	/**
 	 * Get paginated flows for a pipeline
 	 *
 	 * @param int $pipeline_id Pipeline ID
 	 * @param int $per_page    Number of flows per page
 	 * @param int $offset      Offset for pagination
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return array Flows array
 	 */
-	public function get_flows_for_pipeline_paginated( int $pipeline_id, int $per_page = 20, int $offset = 0 ): array {
+	public function get_flows_for_pipeline_paginated( int $pipeline_id, int $per_page = 20, int $offset = 0, ?string $step_type = null ): array {
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL -- Table name from $wpdb->prefix, not user input.
 		$flows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				'SELECT * FROM %i WHERE pipeline_id = %d ORDER BY flow_id ASC LIMIT %d OFFSET %d',
+				'SELECT * FROM %i WHERE pipeline_id = %d AND flow_config LIKE %s ORDER BY flow_id ASC LIMIT %d OFFSET %d',
 				$this->table_name,
 				$pipeline_id,
+				$this->step_type_pattern( $step_type ),
 				$per_page,
 				$offset
 			),
@@ -541,16 +527,18 @@ class Flows extends BaseRepository {
 	 * Count total flows for a pipeline
 	 *
 	 * @param int $pipeline_id Pipeline ID
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return int Total count
 	 */
-	public function count_flows_for_pipeline( int $pipeline_id ): int {
+	public function count_flows_for_pipeline( int $pipeline_id, ?string $step_type = null ): int {
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL -- Table name from $wpdb->prefix, not user input.
 		$count = $this->wpdb->get_var(
 			$this->wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE pipeline_id = %d',
+				'SELECT COUNT(*) FROM %i WHERE pipeline_id = %d AND flow_config LIKE %s',
 				$this->table_name,
-				$pipeline_id
+				$pipeline_id,
+				$this->step_type_pattern( $step_type )
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL
@@ -616,9 +604,10 @@ class Flows extends BaseRepository {
 	 * @param int      $offset    Offset for pagination.
 	 * @param int|null $user_id   Optional user ID filter.
 	 * @param int|null $agent_id  Optional agent ID filter (takes priority over user_id).
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return array Paginated flows.
 	 */
-	public function get_all_flows_paginated( int $per_page = 20, int $offset = 0, ?int $user_id = null, ?int $agent_id = null ): array {
+	public function get_all_flows_paginated( int $per_page = 20, int $offset = 0, ?int $user_id = null, ?int $agent_id = null, ?string $step_type = null ): array {
 		$where        = '';
 		$where_values = array();
 
@@ -628,6 +617,11 @@ class Flows extends BaseRepository {
 		} elseif ( null !== $user_id ) {
 			$where          = ' WHERE user_id = %d';
 			$where_values[] = $user_id;
+		}
+
+		if ( null !== $step_type ) {
+			$where         .= ( '' === $where ? ' WHERE' : ' AND' ) . ' flow_config LIKE %s';
+			$where_values[] = $this->step_type_pattern( $step_type );
 		}
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.NotPrepared
@@ -659,9 +653,10 @@ class Flows extends BaseRepository {
 	 *
 	 * @param int|null $user_id  Optional user ID filter.
 	 * @param int|null $agent_id Optional agent ID filter (takes priority over user_id).
+	 * @param string|null $step_type Optional type of a step the flow must have.
 	 * @return int Total flow count.
 	 */
-	public function count_all_flows( ?int $user_id = null, ?int $agent_id = null ): int {
+	public function count_all_flows( ?int $user_id = null, ?int $agent_id = null, ?string $step_type = null ): int {
 		$where        = '';
 		$where_values = array();
 
@@ -671,6 +666,11 @@ class Flows extends BaseRepository {
 		} elseif ( null !== $user_id ) {
 			$where          = ' WHERE user_id = %d';
 			$where_values[] = $user_id;
+		}
+
+		if ( null !== $step_type ) {
+			$where         .= ( '' === $where ? ' WHERE' : ' AND' ) . ' flow_config LIKE %s';
+			$where_values[] = $this->step_type_pattern( $step_type );
 		}
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.NotPrepared
@@ -829,8 +829,15 @@ class Flows extends BaseRepository {
 		}
 
 		if ( isset( $flow_data['scheduling_config'] ) ) {
-			$update_data['scheduling_config'] = wp_json_encode( $flow_data['scheduling_config'] );
-			$update_formats[]                 = '%s';
+			$scheduling = $this->prepare_scheduling_update( $flow_id, $flow_data['scheduling_config'] );
+			if ( null === $scheduling ) {
+				return false;
+			}
+			$update_data['scheduling_config'] = wp_json_encode( $scheduling );
+			if ( false === $update_data['scheduling_config'] ) {
+				return false;
+			}
+			$update_formats[] = '%s';
 		}
 
 		if ( isset( $flow_data['portable_slug'] ) ) {
@@ -839,6 +846,11 @@ class Flows extends BaseRepository {
 				$update_data['portable_slug'] = $portable_slug;
 				$update_formats[]             = '%s';
 			}
+		}
+
+		if ( isset( $flow_data['user_id'] ) ) {
+			$update_data['user_id'] = absint( $flow_data['user_id'] );
+			$update_formats[]       = '%d';
 		}
 
 		if ( array_key_exists( 'agent_id', $flow_data ) ) {
@@ -947,10 +959,18 @@ class Flows extends BaseRepository {
 	 * Update flow scheduling configuration
 	 */
 	public function update_flow_scheduling( int $flow_id, array $scheduling_config ): bool {
+		$scheduling_config = $this->prepare_scheduling_update( $flow_id, $scheduling_config );
+		if ( null === $scheduling_config ) {
+			return false;
+		}
+		$encoded = wp_json_encode( $scheduling_config );
+		if ( false === $encoded ) {
+			return false;
+		}
 
 		$result = $this->wpdb->update(
 			$this->table_name,
-			array( 'scheduling_config' => wp_json_encode( $scheduling_config ) ),
+			array( 'scheduling_config' => $encoded ),
 			array( 'flow_id' => $flow_id ),
 			array( '%s' ),
 			array( '%d' )
@@ -964,7 +984,7 @@ class Flows extends BaseRepository {
 				array(
 					'flow_id'           => $flow_id,
 					'wpdb_error'        => $this->wpdb->last_error,
-					'scheduling_config' => $scheduling_config,
+					'scheduling_config' => WebhookCredentials::strip( $scheduling_config ),
 				)
 			);
 			return false;
@@ -976,6 +996,18 @@ class Flows extends BaseRepository {
 		}
 
 		return true;
+	}
+
+	/** Resolve round-tripped reads against stored credentials before encoding. */
+	private function prepare_scheduling_update( int $flow_id, array $config ): ?array {
+		if ( WebhookCredentials::is_read_config( $config ) ) {
+			$stored = $this->get_flow_scheduling( $flow_id );
+			if ( null === $stored ) {
+				return null;
+			}
+			$config = WebhookCredentials::restore_for_update( $config, $stored );
+		}
+		return WebhookCredentials::encrypt( $config );
 	}
 
 	/**
@@ -1003,6 +1035,10 @@ class Flows extends BaseRepository {
 				unset( $current[ $key ] );
 			}
 
+			$current = WebhookCredentials::encrypt( $current );
+			if ( null === $current ) {
+				return false;
+			}
 			$replacement = wp_json_encode( $current );
 			if ( false === $replacement ) {
 				return false;
@@ -1058,8 +1094,7 @@ class Flows extends BaseRepository {
 				'error',
 				'Failed to decode flow scheduling configuration',
 				array(
-					'flow_id'    => $flow_id,
-					'raw_config' => $scheduling_config_json,
+					'flow_id' => $flow_id,
 				)
 			);
 			return null;
@@ -1080,6 +1115,40 @@ class Flows extends BaseRepository {
 	 */
 	public static function is_flow_enabled( array $scheduling_config ): bool {
 		return ! isset( $scheduling_config['enabled'] ) || false !== $scheduling_config['enabled'];
+	}
+
+	/**
+	 * The person a flow or its job runs as: whoever set it up, or else the owner of its agent.
+	 *
+	 * @param array<string,mixed> $row Flow or job row.
+	 * @return int User ID, or 0 when nobody owns it.
+	 * @throws \InvalidArgumentException When the agent no longer exists.
+	 */
+	public static function get_owner_id( array $row ): int {
+		$owner = (int) ( $row['user_id'] ?? 0 );
+		if ( $owner <= 0 && ! empty( $row['agent_id'] ) ) {
+			$owner = ( new AgentIdentityResolver() )->resolve_agent_identity( (int) $row['agent_id'] )->owner_id;
+		}
+		return max( 0, $owner );
+	}
+
+	/**
+	 * Whether the person a flow runs as is no longer on this site.
+	 *
+	 * @param array<string,mixed> $flow Flow row.
+	 */
+	public static function has_owner_left( array $flow ): bool {
+		try {
+			$owner = self::get_owner_id( $flow );
+		} catch ( \InvalidArgumentException $e ) {
+			return false;
+		}
+		return $owner > 0 && ! self::is_on_site( $owner );
+	}
+
+	/** Whether a person belongs to this site. Network admins belong to every site. */
+	public static function is_on_site( int $user_id ): bool {
+		return $user_id > 0 && ( is_user_member_of_blog( $user_id ) || ( is_multisite() && is_super_admin( $user_id ) ) );
 	}
 
 	/**
@@ -1184,15 +1253,9 @@ class Flows extends BaseRepository {
 		$interval           = $scheduling_config['interval'];
 
 		// Cron expression scheduling: check if the next run after last_run is in the past.
-		if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) && class_exists( 'CronExpression' ) ) {
-			try {
-				$cron     = \CronExpression::factory( $scheduling_config['cron_expression'] );
-				$last_run = new \DateTime( $last_run_at, new \DateTimeZone( 'UTC' ) );
-				$next_run = $cron->getNextRunDate( $last_run );
-				return $current_timestamp >= $next_run->getTimestamp();
-			} catch ( \Exception $e ) {
-				return false;
-			}
+		if ( 'cron' === $interval && ! empty( $scheduling_config['cron_expression'] ) ) {
+			$next_run = FlowRoutines::next_cron_run( (string) $scheduling_config['cron_expression'], $last_run_timestamp, (string) ( $scheduling_config['timezone'] ?? '' ) );
+			return null !== $next_run && $current_timestamp >= $next_run;
 		}
 
 		$intervals     = apply_filters( 'datamachine_scheduler_intervals', array() );

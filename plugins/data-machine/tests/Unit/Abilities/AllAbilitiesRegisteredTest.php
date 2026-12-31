@@ -26,6 +26,8 @@ class AllAbilitiesRegisteredTest extends WP_UnitTestCase {
 		$expected = array(
 			// Flow abilities (8)
 			'datamachine/get-flows',
+			'datamachine/list-automations',
+			'datamachine/run-on-site',
 			'datamachine/create-flow',
 			'datamachine/delete-flow',
 			'datamachine/update-flow',
@@ -83,6 +85,7 @@ class AllAbilitiesRegisteredTest extends WP_UnitTestCase {
 			// ProcessedItemsAbilities (3)
 			'datamachine/clear-processed-items',
 			'datamachine/check-processed-item',
+			'datamachine/mark-items-processed',
 			'datamachine/has-processed-history',
 			// SettingsAbilities (9)
 			'datamachine/get-settings',

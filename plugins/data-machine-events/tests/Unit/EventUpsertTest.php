@@ -14,11 +14,14 @@ require_once __DIR__ . '/EventUpsertTestCase.php';
 require_once dirname( __DIR__ ) . '/Support/RevisionStorage.php';
 
 use DataMachine\Core\EngineData;
+use DataMachineEvents\Abilities\EventUpdateAbilities;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
 use DataMachineEvents\Steps\EventImport\Handlers\WebScraper\Extractors\EventbriteExtractor;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
+use DataMachineEvents\Core\DuplicateDetection\PreAIEventDedupGate;
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Blocks\Calendar\Query\UpcomingFilter;
 
@@ -42,6 +45,30 @@ class EventUpsertTest extends EventUpsertTestCase {
 		$this->assertSame( $post_id, (int) $updated['data']['post_id'] );
 		$this->assertSame( 'Fixture Terrace', get_post_meta( $post_id, '_event_room', true ) );
 		$this->assertStringContainsString( '>Fixture Terrace at Fixture Pavilion</a>', \DataMachineEvents\Blocks\Calendar\Taxonomy\Badges::render_taxonomy_badges( $post_id ) );
+	}
+
+	public function test_fill_only_reimport_preserves_a_room_edit_and_clear(): void {
+		$event   = array(
+			'title'     => 'Fixture Room Correction',
+			'venue'     => 'Fixture Room Correction Venue',
+			'startDate' => self::future_year() . '-11-20',
+			'startTime' => '20:00',
+			'room'      => 'Imported Room',
+		);
+		$created = $this->invoke_upsert( $event );
+		$this->assertTrue( $created['success'] ?? false, wp_json_encode( $created ) );
+		$post_id = (int) $created['data']['post_id'];
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$ability = new EventUpdateAbilities();
+
+		foreach ( array( 'Corrected Room', '' ) as $room ) {
+			$updated = $ability->executeUpdateEvent( array( 'event' => $post_id, 'room' => $room ) );
+			$this->assertSame( 'updated', $updated['results'][0]['status'] );
+			$reimported = $this->invoke_upsert( $event );
+			$this->assertTrue( $reimported['success'] ?? false, wp_json_encode( $reimported ) );
+			$this->assertSame( $post_id, (int) $reimported['data']['post_id'] );
+			$this->assertSame( $room, get_post_meta( $post_id, '_event_room', true ) );
+		}
 	}
 
 	/**
@@ -158,6 +185,69 @@ class EventUpsertTest extends EventUpsertTestCase {
 		$dates = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
 		$this->assertSame( self::future_year() . '-10-30 21:00:00', $dates->start_datetime );
 		$this->assertSame( self::future_year() . '-10-31 02:00:00', $dates->end_datetime );
+	}
+
+	public static function midnight_import_orders(): array {
+		$cases = array();
+		foreach ( array( false, true ) as $timed_first ) {
+			$suffix = $timed_first ? ' (timed first)' : ' (midnight first)';
+			$cases[ 'multi-day' . $suffix ]        = array( $timed_first, '22:00', 2, '05:00', 2, '04:00', true );
+			$cases[ 'same-day end' . $suffix ]     = array( $timed_first, '16:00', 0, '23:00', 0, '23:00', true );
+			$cases[ 'next-day end' . $suffix ]     = array( $timed_first, '21:00', 1, '02:00', 1, '02:00', true );
+			$cases[ 'genuine midnight' . $suffix ] = array( $timed_first, '23:30', 0, '05:00', 1, '05:00', false );
+		}
+		return $cases;
+	}
+
+	/** @dataProvider midnight_import_orders */
+	public function test_midnight_import_keeps_the_known_schedule( bool $timed_first, string $time, int $midnight_day, string $midnight_end, int $timed_day, string $timed_end, bool $matches ): void {
+		$month = self::future_year() . '-11-';
+		$event = array(
+			'title'       => 'Fixture Midnight Import Show',
+			'venue'       => 'Fixture Midnight Import Venue',
+			'startDate'   => $month . '21',
+			'flow_config' => array( 'upsert' => array( 'handler_slugs' => array( 'upsert_event' ) ) ),
+		);
+		$midnight = $event + array(
+			'startTime'       => '00:00',
+			'endDate'         => $month . ( 21 + $midnight_day ),
+			'endTime'         => $midnight_end,
+			'source_type'     => 'dice_fm',
+			'item_identifier' => 'midnight-listing',
+		);
+		$timed = $event + array(
+			'startTime'       => $time,
+			'endDate'         => $month . ( 21 + $timed_day ),
+			'endTime'         => $timed_end,
+			'source_type'     => 2 === $timed_day ? 'universal_web_scraper' : 'dice_fm',
+			'item_identifier' => 'timed-listing',
+		);
+
+		[ $first, $second ] = $timed_first ? array( $timed, $midnight ) : array( $midnight, $timed );
+		$created = $this->invoke_upsert( $first );
+		$this->assertTrue( $created['success'] ?? false, wp_json_encode( $created ) );
+		$first_id = (int) $created['data']['post_id'];
+		$this->assertSame( $first['startDate'] . ' ' . $first['startTime'] . ':00', EventDatesTable::get( $first_id )->start_datetime );
+
+		$engine   = new EngineData( $second, null );
+		$identity = EventIdentity::resolve( array( 'title' => $event['title'], 'startDate' => $second['startDate'] . ' ' . $second['startTime'] ), $engine );
+		$this->assertNull( $identity['error'] );
+		$this->assertSame( $matches ? $first_id : 0, $identity['post_id'] );
+		$this->assertNull( PreAIEventDedupGate::check( null, $engine, array(), 0 ) );
+
+		$imported = $this->invoke_upsert( $second );
+		$this->assertTrue( $imported['success'] ?? false, wp_json_encode( $imported ) );
+		$second_id = (int) $imported['data']['post_id'];
+		$this->assertSame( $matches, $first_id === $second_id );
+		$this->assertSame( $matches ? 1 : 2, $this->countEventsWithTitle( $event['title'] ) );
+		$dates = EventDatesTable::get( $timed_first ? $first_id : $second_id );
+		$this->assertSame( $timed['startDate'] . ' ' . $time . ':00', $dates->start_datetime );
+		$this->assertSame( $timed['endDate'] . ' ' . $timed_end . ':00', $dates->end_datetime );
+		if ( ! $matches ) {
+			$dates = EventDatesTable::get( $timed_first ? $second_id : $first_id );
+			$this->assertSame( $midnight['startDate'] . ' 00:00:00', $dates->start_datetime );
+			$this->assertSame( $midnight['endDate'] . ' ' . $midnight_end . ':00', $dates->end_datetime );
+		}
 	}
 
 	public function test_reimport_of_merged_duplicate_resolves_to_winner_and_stays_trashed(): void {

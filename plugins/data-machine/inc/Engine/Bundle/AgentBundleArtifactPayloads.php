@@ -7,6 +7,8 @@
 
 namespace DataMachine\Engine\Bundle;
 
+use DataMachine\Core\Flows\WebhookCredentials;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -59,7 +61,7 @@ final class AgentBundleArtifactPayloads {
 				'flow_name'         => (string) ( $flow['name'] ?? '' ),
 				'flow_config'       => is_array( $flow['steps'] ?? null ) ? $flow['steps'] : array(),
 				'scheduling_config' => array(
-					'enabled'   => 'manual' !== (string) ( $flow['schedule'] ?? 'manual' ),
+					'enabled'   => 'manual' !== (string) ( $flow['schedule'] ?? 'manual' ) && false !== ( $flow['enabled'] ?? true ),
 					'interval'  => (string) ( $flow['schedule'] ?? 'manual' ),
 					'max_items' => is_array( $flow['max_items'] ?? null ) ? $flow['max_items'] : array(),
 				),
@@ -174,7 +176,7 @@ final class AgentBundleArtifactPayloads {
 		unset( $scheduling['last_run'], $scheduling['next_run'], $scheduling['run_count'], $scheduling['run_artifacts'] );
 		if ( ! empty( $scheduling ) ) {
 			ksort( $scheduling, SORT_STRING );
-			$overlays['scheduling_config'] = $scheduling;
+			$overlays['scheduling_config'] = WebhookCredentials::strip( $scheduling );
 		}
 
 		ksort( $overlays, SORT_STRING );

@@ -285,12 +285,57 @@ class PluginSettings {
 	 * 2. Network mode-specific override from network mode_models
 	 * 3. Per-site global default_provider / default_model
 	 * 4. Network global default_provider / default_model
-	 * 5. Empty strings
+	 * 5. Host default, see withHostDefault()
+	 * 6. Empty strings
 	 *
 	 * @param string $mode Execution mode: 'agent', 'pipeline', 'system'.
 	 * @return array{ provider: string, model: string }
 	 */
 	public static function getModelForMode( string $mode ): array {
+		return self::withHostDefault( self::getConfiguredModelForMode( $mode ), $mode );
+	}
+
+	/**
+	 * Take the host's default when no provider or model was chosen.
+	 *
+	 * Resolvers that try several modes apply it last, so it never hides a model
+	 * chosen for a later mode.
+	 *
+	 * @param array{ provider: string, model: string } $configured Resolved provider and model.
+	 * @param string                                   $mode       Execution mode.
+	 * @return array{ provider: string, model: string }
+	 */
+	private static function withHostDefault( array $configured, string $mode ): array {
+		if ( ! empty( $configured['provider'] ) || ! empty( $configured['model'] ) ) {
+			return $configured;
+		}
+
+		/**
+		 * Filters the model used when neither the agent, the site nor the network chose one.
+		 *
+		 * @param array{ provider: string, model: string } $default Empty strings for no default.
+		 * @param string                                   $mode    Execution mode.
+		 */
+		$default = (array) apply_filters( 'datamachine_default_model', $configured, $mode );
+		if ( empty( $default['provider'] ) || empty( $default['model'] ) ) {
+			return $configured;
+		}
+
+		return array(
+			'provider' => sanitize_text_field( $default['provider'] ),
+			'model'    => sanitize_text_field( $default['model'] ),
+		);
+	}
+
+	/**
+	 * Get the provider and model chosen in site or network settings for a mode.
+	 *
+	 * Use this when saving the result, so a host default is not stored as a choice.
+	 *
+	 * @param string $mode Execution mode.
+	 * @return array{ provider: string, model: string }
+	 */
+	public static function getConfiguredModelForMode( string $mode ): array {
 		// Step 1: Check per-site mode-specific override.
 		$site_mode_models = self::get( 'mode_models', array() );
 		$site_mode_config = $site_mode_models[ $mode ] ?? array();
@@ -333,12 +378,24 @@ class PluginSettings {
 	 * 2. agent_config.default_provider/default_model
 	 * 3. site/network mode-specific overrides
 	 * 4. site/network global defaults
+	 * 5. host default, see withHostDefault()
 	 *
 	 * @param int|null $agent_id Agent ID or null/0 for no agent-specific override.
 	 * @param string   $mode     Execution mode.
 	 * @return array{ provider: string, model: string }
 	 */
 	public static function resolveModelForAgentMode( ?int $agent_id, string $mode ): array {
+		return self::withHostDefault( self::resolveConfiguredModelForAgentMode( $agent_id, $mode ), $mode );
+	}
+
+	/**
+	 * Resolve the provider/model chosen for an agent within an execution mode.
+	 *
+	 * @param int|null $agent_id Agent ID or null/0 for no agent-specific override.
+	 * @param string   $mode     Execution mode.
+	 * @return array{ provider: string, model: string }
+	 */
+	private static function resolveConfiguredModelForAgentMode( ?int $agent_id, string $mode ): array {
 		$agent_id  = (int) $agent_id;
 		$cache_key = $agent_id . ':' . $mode;
 
@@ -375,7 +432,7 @@ class PluginSettings {
 			}
 		}
 
-		self::$agent_model_cache[ $cache_key ] = self::getModelForMode( $mode );
+		self::$agent_model_cache[ $cache_key ] = self::getConfiguredModelForMode( $mode );
 
 		return self::$agent_model_cache[ $cache_key ];
 	}
@@ -401,7 +458,7 @@ class PluginSettings {
 
 		foreach ( $modes as $mode ) {
 			$mode   = sanitize_key( (string) $mode );
-			$config = self::resolveModelForAgentMode( $agent_id, $mode );
+			$config = self::resolveConfiguredModelForAgentMode( $agent_id, $mode );
 
 			if ( '' !== $config['provider'] && '' !== $config['model'] ) {
 				return $config;
@@ -414,7 +471,7 @@ class PluginSettings {
 
 		$fallback_mode = null === $fallback_mode ? '' : sanitize_key( $fallback_mode );
 		if ( '' !== $fallback_mode && ! in_array( $fallback_mode, array_map( 'sanitize_key', $modes ), true ) ) {
-			$config = self::resolveModelForAgentMode( $agent_id, $fallback_mode );
+			$config = self::resolveConfiguredModelForAgentMode( $agent_id, $fallback_mode );
 			if ( '' !== $config['provider'] && '' !== $config['model'] ) {
 				return $config;
 			}
@@ -424,7 +481,11 @@ class PluginSettings {
 			}
 		}
 
-		return $fallback;
+		if ( '' === $fallback_mode && ! empty( $modes ) ) {
+			$fallback_mode = sanitize_key( (string) end( $modes ) );
+		}
+
+		return self::withHostDefault( $fallback, $fallback_mode );
 	}
 
 	/**

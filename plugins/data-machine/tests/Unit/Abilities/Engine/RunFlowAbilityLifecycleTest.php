@@ -83,6 +83,43 @@ class RunFlowAbilityLifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( 'no_first_step', $job['engine_data']['job_status_reason'] ?? '' );
 	}
 
+	/** @dataProvider flow_owners */
+	public function test_flow_pauses_when_its_owner_leaves_until_someone_takes_it_over( bool $through_agent ): void {
+		$owner = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$agent = wp_get_ability( 'datamachine/create-agent' )->execute( array( 'agent_slug' => 'leaver-bot', 'agent_name' => 'Leaver', 'owner_id' => $owner ) );
+		$flows = new Flows();
+		$flow  = array(
+			'flow_name'         => 'Monday report',
+			'flow_config'       => array(),
+			'scheduling_config' => array( 'interval' => 'daily' ),
+			'user_id'           => $through_agent ? 0 : $owner,
+			'agent_id'          => $through_agent ? $agent['agent_id'] : null,
+		);
+		$flow['pipeline_id'] = ( new Pipelines() )->create_pipeline( array( 'pipeline_name' => 'Report', 'pipeline_config' => array(), 'user_id' => $owner ) );
+		$flow_id             = $flows->create_flow( $flow );
+		$run                 = static fn() => wp_get_ability( 'datamachine/run-flow' )->execute( array( 'flow_id' => $flow_id, 'respect_paused' => true ) )->get_error_code();
+		$resume              = static fn() => wp_get_ability( 'datamachine/resume-flow' )->execute( array( 'flow_id' => $flow_id ) );
+
+		// With its owner there the run goes ahead, and ends because this flow has no steps.
+		$this->assertSame( 'no_first_step', $run() );
+
+		is_multisite() ? remove_user_from_blog( $owner, get_current_blog_id() ) : self::delete_user( $owner );
+		$this->assertSame( 'flow_owner_left', $run() );
+		$paused = $flows->get_flow( $flow_id )['scheduling_config'];
+		$this->assertSame( array( false, 'owner_left', 'daily' ), array( $paused['enabled'], $paused['paused_reason'], $paused['interval'] ) );
+		$this->assertSame( 'flow_paused', $run() );
+
+		$this->assertSame( 1, $resume()['resumed'] ?? $resume() );
+		$taken = $flows->get_flow( $flow_id );
+		$this->assertSame( get_current_user_id(), (int) $taken['user_id'] );
+		$this->assertArrayNotHasKey( 'paused_reason', $taken['scheduling_config'] );
+		$this->assertSame( 'no_first_step', $run() );
+	}
+
+	public static function flow_owners(): array {
+		return array( 'set up by the person' => array( false ), 'owned through its agent' => array( true ) );
+	}
+
 	public function test_scheduler_run_is_deferred_when_active_jobs_exceed_ceiling(): void {
 		$jobs = new Jobs();
 

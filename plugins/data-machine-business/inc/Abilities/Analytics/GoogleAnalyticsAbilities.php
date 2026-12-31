@@ -207,7 +207,7 @@ class GoogleAnalyticsAbilities {
 					'input_schema'        => self::inputSchema( $valid_actions ),
 					'output_schema'       => self::outputSchema(),
 					'execute_callback'    => array( self::class, 'fetchStats' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					'permission_callback' => fn() => PermissionHelper::can_manage() || PermissionHelper::can( 'view_analytics' ),
 					'meta'                => array( 'show_in_rest' => false ),
 				)
 			);
