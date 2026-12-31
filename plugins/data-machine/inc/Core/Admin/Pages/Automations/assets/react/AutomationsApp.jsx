@@ -18,6 +18,7 @@ import Pagination from '@shared/components/Pagination';
 /**
  * Internal dependencies
  */
+import { AddAutomation, EditAutomation } from './components/AutomationForm';
 import AutomationRow from './components/AutomationRow';
 import { describeWork } from './describe';
 import { useAutomations, useChangeAutomation } from './queries';
@@ -36,14 +37,23 @@ const FILTERS = {
 
 const rank = ( automation ) => ( hasFailed( automation ) ? 0 : 2 ) - ( automation.owned ? 1 : 0 );
 
+// A pipeline is a group once it has several.
+const countByPipeline = ( automations ) => {
+	const counts = {};
+	automations.forEach( ( { pipeline_id: id } ) => ( counts[ id ] = ( counts[ id ] ?? 0 ) + 1 ) );
+	return counts;
+};
+
 const toItems = ( sites ) =>
 	sites
-		.flatMap( ( { site, name: siteName, editor, automations } ) =>
-			automations.map( ( automation ) => ( {
+		.flatMap( ( { site, name: siteName, editor, automations } ) => {
+			const counts = countByPipeline( automations );
+			return automations.map( ( automation ) => ( {
 				key: `${ site } ${ automation.flow_id }`,
 				site,
 				siteName,
 				automation,
+				group: counts[ automation.pipeline_id ] > 1 ? automation.group : '',
 				editUrl:
 					editor &&
 					addQueryArgs( editor, { pipeline: automation.pipeline_id, flow: automation.flow_id } ),
@@ -57,8 +67,8 @@ const toItems = ( sites ) =>
 				]
 					.join( ' ' )
 					.toLowerCase(),
-			} ) )
-		)
+			} ) );
+		} )
 		.sort(
 			( a, b ) =>
 				rank( a.automation ) - rank( b.automation ) ||
@@ -73,6 +83,9 @@ const AutomationsApp = () => {
 	const [ search, setSearch ] = useState( '' );
 	const [ page, setPage ] = useState( 1 );
 	const [ deleting, setDeleting ] = useState();
+	const [ editing, setEditing ] = useState();
+	const [ adding, setAdding ] = useState( false );
+	const [ added, setAdded ] = useState();
 	const items = useMemo( () => toItems( sites ?? [] ), [ sites ] );
 
 	const onSite = items.filter( ( item ) => ! site || item.site === site );
@@ -95,15 +108,27 @@ const AutomationsApp = () => {
 	return (
 		<div className="datamachine-automations">
 			<h1 className="wp-heading-inline">{ __( 'Automations', 'data-machine' ) }</h1>
-			<Button variant="secondary" size="compact" href={ pipelinesUrl }>
-				{ __( 'Add in Pipelines', 'data-machine' ) }
+			<Button
+				variant="primary"
+				size="compact"
+				disabled={ ! sites }
+				onClick={ () => setAdding( true ) }
+			>
+				{ __( 'Add automation', 'data-machine' ) }
 			</Button>
 			<p>
-				{ __(
-					'What Data Machine does by itself. To add one, ask an agent in a chat, or build it in Pipelines.',
-					'data-machine'
-				) }
+				{ __( 'What Data Machine does by itself.', 'data-machine' ) }{ ' ' }
+				<a href={ pipelinesUrl }>{ __( 'Build one from steps', 'data-machine' ) }</a>
 			</p>
+			{ added && (
+				<Notice status="success" onRemove={ () => setAdded( undefined ) }>
+					{ sprintf(
+						/* translators: %s: an automation's name. */
+						__( 'Added %s.', 'data-machine' ),
+						added
+					) }
+				</Notice>
+			) }
 			{ sites
 				?.filter( ( listed ) => listed.error )
 				.map( ( listed ) => (
@@ -207,6 +232,7 @@ const AutomationsApp = () => {
 													change: wantedChange,
 												} )
 											}
+											onEdit={ () => setEditing( item ) }
 											onDelete={ () => setDeleting( item ) }
 										/>
 									) ) }
@@ -226,6 +252,16 @@ const AutomationsApp = () => {
 						itemLabel={ __( 'automations', 'data-machine' ) }
 					/>
 				</>
+			) }
+			{ adding && (
+				<AddAutomation
+					sites={ sites.filter( ( listed ) => ! listed.error ) }
+					onAdded={ setAdded }
+					onClose={ () => setAdding( false ) }
+				/>
+			) }
+			{ editing && (
+				<EditAutomation item={ editing } onClose={ () => setEditing( undefined ) } />
 			) }
 			{ deleting && (
 				<ConfirmationModal
