@@ -132,9 +132,8 @@ final class AutomationBuilder {
 					'required'    => ! empty( $field['required'] ),
 				)
 			);
-			$default = $defaults[ $key ] ?? '';
-			if ( ! in_array( $default, array( '', array(), null ), true ) ) {
-				$settings[ $key ]['default'] = $default;
+			if ( ! in_array( $defaults[ $key ] ?? '', array( '', array() ), true ) ) {
+				$settings[ $key ]['default'] = $defaults[ $key ];
 			}
 			$choices = self::choices( $field );
 			if ( '' !== $search && count( $choices ) > self::CHOICES_SHOWN ) {
