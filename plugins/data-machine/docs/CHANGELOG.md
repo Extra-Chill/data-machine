@@ -2,6 +2,13 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.320.1] - 2026-12-31
+
+### Changed
+- Internal improvements
+- Update wordpress/agents-api to 0.101.3
+  - list the changes in 0.101.2 in the changelog
+
 ## [0.320.0] - 2026-12-31
 
 ### Added
