@@ -58,6 +58,15 @@ const step = ( field ) => Number( field.match( /^\*\/([1-9]\d*)$/ )?.[ 1 ] );
 
 const isNumber = ( field ) => /^\d+$/.test( field );
 
+/**
+ * @param {string} day Day of the week in cron, where 0 and 7 are Sunday.
+ */
+export const weekdayName = ( day ) =>
+	// Day 4 of 1970 was a Sunday.
+	new Intl.DateTimeFormat( locale, { weekday: 'long', timeZone: 'UTC' } ).format(
+		Date.UTC( 1970, 0, 4 + ( Number( day ) % 7 ) )
+	);
+
 const describeDays = ( day, weekday ) => {
 	if ( weekday === '*' ) {
 		return day === '*'
@@ -78,12 +87,7 @@ const describeDays = ( day, weekday ) => {
 	if ( ! /^[0-7](,[0-7])*$/.test( weekday ) ) {
 		return undefined;
 	}
-	const names = weekday.split( ',' ).map( ( number ) =>
-		// Day 4 of 1970 was a Sunday, as day 0 and 7 are in cron.
-		new Intl.DateTimeFormat( locale, { weekday: 'long', timeZone: 'UTC' } ).format(
-			Date.UTC( 1970, 0, 4 + ( Number( number ) % 7 ) )
-		)
-	);
+	const names = weekday.split( ',' ).map( weekdayName );
 	return sprintf(
 		/* translators: %s: one or more days of the week, like "Monday and Friday". */
 		__( 'Every %s', 'data-machine' ),

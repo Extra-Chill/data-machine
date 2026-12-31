@@ -238,12 +238,11 @@ abstract class SettingsHandler {
 		$value   = $raw_settings[ $key ] ?? $default;
 		$options = $config['options'] ?? array();
 
-		// Get valid option keys
-		$allowed_values = is_array( $options ) ? array_keys( $options ) : array();
-
-		// Validate against allowed values
-		if ( in_array( $value, $allowed_values, true ) ) {
-			return $value;
+		// PHP makes a number of a numeric key, such as a term's ID, and forms send text.
+		foreach ( is_array( $options ) ? array_keys( $options ) : array() as $allowed ) {
+			if ( is_scalar( $value ) && (string) $allowed === (string) $value ) {
+				return $allowed;
+			}
 		}
 
 		return $default;

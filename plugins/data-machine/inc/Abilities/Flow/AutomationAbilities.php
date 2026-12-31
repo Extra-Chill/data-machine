@@ -1,0 +1,127 @@
+<?php
+/**
+ * Add an automation in terms of what it does, without knowing how a pipeline is built.
+ *
+ * @package DataMachine\Abilities\Flow
+ */
+
+namespace DataMachine\Abilities\Flow;
+
+use DataMachine\Abilities\AbilityRegistration;
+use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Engine\Automations\AutomationBuilder;
+
+defined( 'ABSPATH' ) || exit;
+
+final class AutomationAbilities {
+
+	public function __construct() {
+		AbilityRegistration::on_abilities_api_init( array( self::class, 'register' ) );
+	}
+
+	public static function register(): void {
+		$text  = static fn( string $description ): array => array(
+			'type'        => 'string',
+			'description' => $description,
+		);
+		$place = static fn( string $description ): array => array(
+			'type'        => 'object',
+			'description' => $description,
+			'required'    => array( 'type' ),
+			'properties'  => array(
+				'type'     => $text( 'A type from datamachine/get-automation-options.' ),
+				'settings' => array(
+					'type'        => 'object',
+					'description' => 'Values for its settings, by their keys.',
+				),
+			),
+		);
+		wp_register_ability(
+			'datamachine/create-automation',
+			array(
+				'label'               => 'Create Automation',
+				'description'         => 'Add something Data Machine does again and again on a schedule, or once at a later time. With a destination, AI follows the instruction and the result goes there. Without one, the agent is asked it in a new conversation each time. With a source, a run starts with what is new there, and does nothing when nothing is. It runs as the current user.',
+				'category'            => 'datamachine-flow',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'required'   => array( 'name', 'instruction', 'schedule', 'agent_id' ),
+					'properties' => array(
+						'name'        => $text( 'Name people recognize the automation by.' ),
+						'instruction' => $text( 'What to do each time.' ),
+						'schedule'    => $text( 'When it runs, in the site\'s time zone: a cron expression with five fields, or a date and time such as "2027-01-04 09:00" for a single run.' ),
+						'agent_id'    => array(
+							'type'        => 'integer',
+							'description' => 'Agent that does it.',
+						),
+						'source'      => $place( 'What to read first.' ),
+						'destination' => $place( 'Where the result goes. Posts are saved as drafts unless the post_status setting says otherwise.' ),
+					),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'success'  => array( 'type' => 'boolean' ),
+						'flow_id'  => array( 'type' => 'integer' ),
+						'next_run' => array( 'anyOf' => array( array( 'type' => 'string' ), array( 'type' => 'null' ) ) ),
+					),
+				),
+				'execute_callback'    => array( self::class, 'create' ),
+				'permission_callback' => array( PermissionHelper::class, 'can_manage' ),
+				'meta'                => array( 'show_in_rest' => true ),
+			)
+		);
+		wp_register_ability(
+			'datamachine/get-automation-options',
+			array(
+				'label'               => 'Get Automation Options',
+				'description'         => 'List what an automation on this site can read from and send its results to, and the agents that can do it. With a type, list the settings of that source or destination instead.',
+				'category'            => 'datamachine-flow',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'properties' => array(
+						'type'   => $text( 'A source or destination type.' ),
+						'search' => $text( 'With a type: only include choices of its settings whose name contains this, where a setting has many.' ),
+					),
+					'default'    => array(),
+				),
+				'execute_callback'    => array( self::class, 'options' ),
+				'permission_callback' => array( PermissionHelper::class, 'can_manage' ),
+				'meta'                => array( 'show_in_rest' => true ),
+			)
+		);
+	}
+
+	public static function create( array $input ): array|\WP_Error {
+		$agent_id = (int) $input['agent_id'];
+		// It gets what the agent's owner may do.
+		if ( ! PermissionHelper::can_access_agent( $agent_id, PermissionHelper::role_to_work_as_agent() ) ) {
+			return new \WP_Error( 'forbidden', 'You may not have this agent do something.', array( 'status' => 403 ) );
+		}
+		// The site is the one this runs on.
+		unset( $input['site'] );
+		$checked = AutomationBuilder::propose( $input );
+		if ( is_wp_error( $checked ) ) {
+			$checked->add_data( array( 'status' => 400 ) );
+			return $checked;
+		}
+		return AutomationBuilder::add( $checked['input'], $agent_id, '' );
+	}
+
+	public static function options( array $input = array() ): array|\WP_Error {
+		$options = AutomationBuilder::options( array_intersect_key( $input, array_flip( array( 'type', 'search' ) ) ) );
+		if ( is_wp_error( $options ) || ! empty( $input['type'] ) ) {
+			return $options;
+		}
+		unset( $options['other_sites'] );
+		$listed = wp_get_ability( 'datamachine/list-agents' )->execute( array() );
+		return $options + array(
+			'agents' => is_wp_error( $listed ) ? array() : array_map(
+				static fn( array $agent ): array => array(
+					'id'   => (int) $agent['agent_id'],
+					'name' => (string) $agent['agent_name'],
+				),
+				$listed['agents']
+			),
+		);
+	}
+}
