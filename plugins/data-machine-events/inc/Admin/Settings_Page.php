@@ -32,6 +32,7 @@ class Settings_Page {
 		'map_display_type'     => 'osm-standard',
 		'geonames_username'    => '',
 		'next_day_cutoff'      => '05:00',
+		'private_calendar'     => false,
 	);
 
 	public function __construct() {
@@ -100,7 +101,7 @@ class Settings_Page {
 		$sanitized = array();
 
 		// Boolean settings
-		$boolean_fields = array( 'include_in_archives', 'include_in_search' );
+		$boolean_fields = array( 'include_in_archives', 'include_in_search', 'private_calendar' );
 		foreach ( $boolean_fields as $field ) {
 			$sanitized[ $field ] = ! empty( $input[ $field ] );
 		}
