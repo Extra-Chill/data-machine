@@ -1,6 +1,6 @@
 <?php
 /**
- * Event reminders as scheduled dispatch_message flows (#4322).
+ * Event reminders as scheduled message flows (#4322).
  *
  * @package DataMachineEvents\Tests\Integration
  */
@@ -76,13 +76,12 @@ class EventRemindersTest extends WP_UnitTestCase {
 		$this->assertNotNull( $flow );
 		$this->assertSame( 'one_time', $flow['scheduling_config']['interval'] ?? null );
 		$step = array_values( $flow['flow_config'] )[0];
-		$this->assertSame( 'system_task', $step['step_type'] );
+		$this->assertSame( 'message', $step['step_type'] );
 		$settings = $step['flow_step_settings'] ?? $step['handler_config'] ?? array();
-		$this->assertSame( 'dispatch_message', $settings['task_type'] ?? null );
-		$this->assertSame( 'test-connector', $settings['params']['connector'] ?? null );
-		$this->assertSame( 'thread-123', $settings['params']['recipient'] ?? null );
-		$this->assertStringContainsString( 'Reminder Event summer ' . $this->suffix, $settings['params']['message'] ?? '' );
-		$this->assertStringContainsString( 'Thu, Jul 3 at 10:30 AM EDT', $settings['params']['message'] ?? '' );
+		$this->assertSame( 'test-connector', $settings['connector'] ?? null );
+		$this->assertSame( 'thread-123', $settings['recipient'] ?? null );
+		$this->assertStringContainsString( 'Reminder Event summer ' . $this->suffix, $settings['message'] ?? '' );
+		$this->assertStringContainsString( 'Thu, Jul 3 at 10:30 AM EDT', $settings['message'] ?? '' );
 	}
 
 	public function test_rerunning_the_same_upsert_keeps_the_same_flow(): void {
@@ -192,14 +191,14 @@ class EventRemindersTest extends WP_UnitTestCase {
 			array(
 				'pipeline_id'   => (int) $flow['pipeline_id'],
 				'flow_id'       => $flow_id,
-				'source'        => 'pipeline_system_task',
+				'source'        => 'pipeline',
 				'label'         => 'Dispatch message',
 				'parent_job_id' => $parent_job,
 			)
 		);
 
 		do_action( 'datamachine_job_complete', $child_job, 'completed' );
-		$this->assertNotNull( ( new Flows() )->get_flow( $flow_id ), 'The system task child job finishing first leaves the flow for its parent.' );
+		$this->assertNotNull( ( new Flows() )->get_flow( $flow_id ), 'A child job finishing first leaves the flow for its parent.' );
 
 		do_action( 'datamachine_job_complete', $parent_job, 'completed' );
 		$this->assertNull( ( new Flows() )->get_flow( $flow_id ) );

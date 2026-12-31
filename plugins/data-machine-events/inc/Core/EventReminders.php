@@ -4,7 +4,7 @@
  *
  * An event can carry reminder specs: `{offset_minutes, connector, recipient}`.
  * Each spec becomes one one-time flow on a shared "Event reminders" pipeline.
- * The flow is a single `system_task` step running `dispatch_message`, scheduled
+ * The flow is a single `message` step that sends through a connector, scheduled
  * through `datamachine/schedule-flow` at the event start minus the offset.
  *
  * The event is the source of truth. `sync()` reconciles the flows tracked on
@@ -51,7 +51,7 @@ final class EventReminders {
 	/** Sixty days, in minutes. */
 	public const MAX_OFFSET_MINUTES = 86400;
 
-	private const TASK_TYPE = 'dispatch_message';
+	private const STEP_TYPE = 'message';
 
 	/**
 	 * Post IDs whose flows are being changed, to ignore our own meta writes.
@@ -445,8 +445,8 @@ final class EventReminders {
 	 * Delete a reminder flow once its run is over.
 	 *
 	 * The flow is one-shot, so whatever the outcome it never runs again; the
-	 * job record keeps the result. Child jobs (the system task's own tracking
-	 * job) are skipped so the flow outlives the parent job's execution.
+	 * job record keeps the result. Child jobs are skipped so the flow outlives
+	 * the parent job's execution.
 	 *
 	 * @param int $job_id Terminal job ID.
 	 */
@@ -524,14 +524,11 @@ final class EventReminders {
 					'flow_name'         => sprintf( 'Reminder: %s (%d min before)', $post->post_title, $entry['offset_minutes'] ),
 					'scheduling_config' => array( 'interval' => 'manual' ),
 					'step_configs'      => array(
-						'system_task' => array(
+						self::STEP_TYPE => array(
 							'handler_config' => array(
-								'task_type' => self::TASK_TYPE,
-								'params'    => array(
-									'connector' => $entry['connector'],
-									'recipient' => $entry['recipient'],
-									'message'   => $entry['message'],
-								),
+								'connector' => $entry['connector'],
+								'recipient' => $entry['recipient'],
+								'message'   => $entry['message'],
 							),
 						),
 					),
@@ -592,7 +589,7 @@ final class EventReminders {
 					'agent_id'      => $agent_id,
 					'steps'         => array(
 						array(
-							'step_type' => 'system_task',
+							'step_type' => self::STEP_TYPE,
 							'label'     => 'Send event reminder',
 						),
 					),
