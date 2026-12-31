@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.122.0] - 2026-12-31
+
+### Added
+- support private post status in event abilities
+
 ## [0.121.2] - 2026-12-30
 
 ### Fixed
