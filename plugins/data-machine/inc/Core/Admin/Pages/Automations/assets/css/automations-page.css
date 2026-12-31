@@ -111,7 +111,39 @@
 	}
 }
 
-/* The dialog is outside the page's own element. */
+/* The forms and dialogs are outside the page's own element. */
+.datamachine-automation-form,
+.datamachine-automation-form__settings {
+	display: flex;
+	flex-direction: column;
+	gap: var(--datamachine-spacing-md);
+}
+
+.datamachine-automation-form .components-notice {
+	margin: 0;
+}
+
+.datamachine-automation-form__row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--datamachine-spacing-sm);
+}
+
+.datamachine-automation-form__row > * {
+	flex: 1 1 140px;
+}
+
+.datamachine-automation-form__settings {
+	align-items: stretch;
+	margin-block-start: var(--datamachine-spacing-sm);
+	padding-inline-start: var(--datamachine-spacing-md);
+	border-inline-start: 2px solid var(--datamachine-border-1);
+}
+
+.datamachine-automation-form__settings > .is-link {
+	align-self: flex-start;
+}
+
 .datamachine-modal-actions {
 	display: flex;
 	justify-content: flex-end;
