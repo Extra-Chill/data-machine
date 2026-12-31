@@ -49,13 +49,14 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	const PLATFORM = 'instagram';
 
 	/** Skip reasons (stable strings for logs and callers). */
-	const SKIP_OWN_ACCOUNT    = 'own_account';
-	const SKIP_NO_KEYWORD     = 'no_keyword';
-	const SKIP_UNMAPPED_MEDIA = 'unmapped_media';
-	const SKIP_DISABLED       = 'disabled';
-	const SKIP_WINDOW_EXPIRED = 'window_expired';
-	const SKIP_DUPLICATE      = 'duplicate';
-	const SKIP_NOT_CONFIGURED = 'not_configured';
+	const SKIP_OWN_ACCOUNT      = 'own_account';
+	const SKIP_NO_KEYWORD       = 'no_keyword';
+	const SKIP_UNMAPPED_MEDIA   = 'unmapped_media';
+	const SKIP_DISABLED         = 'disabled';
+	const SKIP_WINDOW_EXPIRED   = 'window_expired';
+	const SKIP_DUPLICATE        = 'duplicate';
+	const SKIP_NOT_CONFIGURED   = 'not_configured';
+	const SKIP_MESSAGE_TOO_LONG = 'message_too_long';
 
 	public function __construct() {
 		$this->registerAbility( $this->registerCallback(), true );
@@ -181,7 +182,21 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	 * @return array|\WP_Error
 	 */
 	public function execute( array $input ): array|\WP_Error {
+		return $this->process( $input, false );
+	}
+
+	/** Process a normalized inbound story reply (webhook only). */
+	public function processStoryReply( array $input ): array|\WP_Error {
+		// Namespace the inbound reservation and fit the existing varchar(64).
+		$input['comment_id'] = 'story:' . substr( hash( 'sha256', $input['message_id'] ), 0, 58 );
+
+		return $this->process( $input, true );
+	}
+
+	/** Share matching, assembly and claims; choose the transport at send time. */
+	private function process( array $input, bool $story ): array|\WP_Error {
 		$comment = array(
+			'is_story'      => $story,
 			'comment_id'    => sanitize_text_field( (string) ( $input['comment_id'] ?? '' ) ),
 			'media_id'      => sanitize_text_field( (string) ( $input['media_id'] ?? '' ) ),
 			'text'          => sanitize_textarea_field( (string) ( $input['text'] ?? '' ) ),
@@ -208,33 +223,57 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 		}
 
 		$destination = DestinationResolver::resolve( $comment['media_id'], self::PLATFORM );
-		if ( null === $destination ) {
+		if ( null === $destination || ! empty( $destination['is_story'] ) !== $story ) {
 			return $this->skip( $comment, self::SKIP_UNMAPPED_MEDIA );
 		}
 
-		$settings = $destination['settings'];
-		$post_id  = (int) $destination['post_id'];
+		$post_id = (int) $destination['post_id'];
+		$rules   = $destination['rules'] ?? array( $destination + array( 'id' => '' ) );
+		$matches = array();
+		$missing = array();
+		$ready   = false;
+		foreach ( $rules as $rule ) {
+			$settings     = $rule['settings'];
+			$rule_missing = KeywordDmSettings::missing_in( $settings );
+			if ( $rule_missing ) {
+				$missing = array_merge( $missing, $rule_missing );
+				continue;
+			}
+			// A linked post may have been deleted since setup.
+			if ( isset( $destination['rules'] ) && '' === $rule['url'] ) {
+				$missing[] = 'destination_url';
+				continue;
+			}
+			$ready   = true;
+			$keyword = KeywordMatcher::match( $comment['text'], $settings['keywords'] );
+			if ( null !== $keyword ) {
+				$matches[] = array(
+					'id'      => $rule['id'],
+					'keyword' => $keyword,
+					'url'     => $rule['url'],
+					'message' => KeywordDmSettings::render( $settings['template'], $rule['url'], $rule['title'] ),
+					'reply'   => ! $story && ! empty( $settings['public_reply'] ) ? $settings['public_reply_text'] : '',
+				);
+			}
+		}
 
-		// Never fall back to a hardcoded keyword/template: without both, nothing triggers.
-		$missing = KeywordDmSettings::missing_in( $settings );
-		if ( ! empty( $missing ) ) {
+		if ( ! $ready ) {
 			return $this->skip(
 				$comment,
 				self::SKIP_NOT_CONFIGURED,
 				array(
 					'post_id' => $post_id,
 					'source'  => $destination['source'],
-					'missing' => $missing,
+					'missing' => array_values( array_unique( $missing ) ),
 				)
 			);
 		}
 
-		$keyword = KeywordMatcher::match( $comment['text'], $settings['keywords'] );
-		if ( null === $keyword ) {
+		if ( ! $matches ) {
 			return $this->skip( $comment, self::SKIP_NO_KEYWORD );
 		}
 
-		if ( empty( $settings['enabled'] ) ) {
+		if ( empty( $destination['settings']['enabled'] ) ) {
 			// Opt-in: nothing is sent unless this media/post was explicitly enabled.
 			return $this->skip(
 				$comment,
@@ -247,46 +286,101 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 		}
 
 		// The 7-day window is measured from the comment, never from the media.
-		$comment_time = InstagramPrivateReplyAbility::parseTimestamp( $comment['timestamp'] );
+		// Meta enforces the separate 24-hour messaging window for story replies.
+		$comment_time = $story ? null : InstagramPrivateReplyAbility::parseTimestamp( $comment['timestamp'] );
 		if ( null !== $comment_time && ! InstagramPrivateReplyAbility::isWithinWindow( $comment_time ) ) {
 			return $this->skip( $comment, self::SKIP_WINDOW_EXPIRED, array( 'post_id' => $post_id ) );
 		}
 
+		$comment_id    = $comment['comment_id'];
+		$media_id      = $comment['media_id'];
 		$commenter_key = self::commenterKey( $comment );
-		$message       = KeywordDmSettings::render( $settings['template'], $destination['url'], $destination['title'] );
+		$matched       = array_column( $matches, 'id' );
+		$skip_data     = array(
+			'post_id'       => $post_id,
+			'matched_rules' => $matched,
+			'sent_rules'    => array(),
+		);
 
-		if ( $dry_run ) {
-			if ( null !== KeywordDmStore::find( self::PLATFORM, $comment['media_id'], $commenter_key ) ) {
-				return $this->skip( $comment, self::SKIP_DUPLICATE, array( 'post_id' => $post_id ) );
+		if ( $dry_run ? KeywordDmStore::hasComment( self::PLATFORM, $comment_id ) : ! KeywordDmStore::claimComment( self::PLATFORM, $comment_id ) ) {
+			return $this->skip( $comment, self::SKIP_DUPLICATE, $skip_data );
+		}
+
+		$included = array();
+		$message  = '';
+		$reply    = '';
+		$overflow = false;
+		$limit    = $story ? InstagramMessageSendAbility::MAX_MESSAGE_LENGTH : InstagramPrivateReplyAbility::MAX_MESSAGE_LENGTH;
+		foreach ( $matches as $rule ) {
+			$id = $rule['id'];
+			if ( null !== KeywordDmStore::find( self::PLATFORM, $media_id, $commenter_key, $id ) ) {
+				continue;
 			}
+			$combined = $included ? $message . "\n\n" . $rule['message'] : $rule['message'];
+			if ( strlen( $combined ) > $limit ) {
+				$overflow = true;
+				if ( ! $dry_run ) {
+					$this->log( 'warning', 'Instagram keyword DM: rule did not fit in reply', $this->resultData( $comment, 'skipped', self::SKIP_MESSAGE_TOO_LONG, $post_id ) + array( 'rule_id' => $id ) );
+				}
+				continue;
+			}
+			if ( ! $dry_run && ! KeywordDmStore::claim( self::PLATFORM, $media_id, $commenter_key, $comment_id, $post_id, $id ) ) {
+				continue;
+			}
+			$included[] = $rule;
+			$message    = $combined;
+			$reply      = '' === $reply ? $rule['reply'] : $reply;
+		}
 
+		if ( ! $included ) {
+			if ( ! $dry_run ) {
+				KeywordDmStore::releaseComment( self::PLATFORM, $comment_id );
+			}
+			return $this->skip( $comment, $overflow ? self::SKIP_MESSAGE_TOO_LONG : self::SKIP_DUPLICATE, $skip_data );
+		}
+
+		$included_ids = array_column( $included, 'id' );
+		$data         = array(
+			'keyword'       => $included[0]['keyword'],
+			'message'       => $message,
+			'url'           => $included[0]['url'],
+			'source'        => $destination['source'],
+			'matched_rules' => $matched,
+			'sent_rules'    => $dry_run ? array() : $included_ids,
+		);
+		if ( $dry_run ) {
 			return array(
 				'success' => true,
-				'data'    => $this->resultData( $comment, 'would_send', '', $post_id ) + array(
-					'keyword'      => $keyword,
-					'message'      => $message,
-					'public_reply' => ! empty( $settings['public_reply'] ),
+				'data'    => $this->resultData( $comment, 'would_send', '', $post_id ) + $data + array(
+					'public_reply'     => '' !== $reply,
+					'would_send_rules' => $included_ids,
 				),
 			);
 		}
 
-		if ( ! KeywordDmStore::claim( self::PLATFORM, $comment['media_id'], $commenter_key, $comment['comment_id'], $post_id ) ) {
-			return $this->skip( $comment, self::SKIP_DUPLICATE, array( 'post_id' => $post_id ) );
-		}
-
-		$sent = ( new InstagramPrivateReplyAbility() )->execute(
-			array(
-				'comment_id'        => $comment['comment_id'],
+		$sent = $story
+			? ( new InstagramMessageSendAbility() )->execute( array(
+				'recipient_id' => $comment['from_id'],
+				'message'      => $message,
+			) )
+			: ( new InstagramPrivateReplyAbility() )->execute( array(
+				'comment_id'        => $comment_id,
 				'message'           => $message,
 				'comment_timestamp' => $comment_time,
-			)
-		);
+			) );
 
 		if ( is_wp_error( $sent ) ) {
-			KeywordDmStore::release( self::PLATFORM, $comment['media_id'], $commenter_key );
+			foreach ( $included_ids as $id ) {
+				KeywordDmStore::release( self::PLATFORM, $media_id, $commenter_key, $id );
+			}
+			KeywordDmStore::releaseComment( self::PLATFORM, $comment_id );
+			if ( $story ) {
+				// Graph errors may identify the recipient. Do not persist raw messages.
+				$sent = new \WP_Error( $sent->get_error_code(), 'Instagram story keyword DM send failed.' );
+			}
 			$this->log(
 				'error',
-				'Instagram keyword DM: private reply failed',
+				'Instagram keyword DM: send failed',
 				$this->resultData( $comment, 'failed', (string) $sent->get_error_code(), $post_id ) + array( 'error' => $sent->get_error_message() )
 			);
 
@@ -294,36 +388,38 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 		}
 
 		$message_id = (string) ( $sent['data']['message_id'] ?? '' );
-		KeywordDmStore::markSent( self::PLATFORM, $comment['media_id'], $commenter_key, $message_id );
+		KeywordDmStore::markCommentSent( self::PLATFORM, $comment_id, $message_id );
+		foreach ( $included_ids as $id ) {
+			KeywordDmStore::markSent( self::PLATFORM, $media_id, $commenter_key, $message_id, $id );
+		}
 
 		$public_reply = null;
-		if ( ! empty( $settings['public_reply'] ) && '' !== $settings['public_reply_text'] ) {
-			$reply        = ( new InstagramCommentReplyAbility() )->execute(
+		if ( '' !== $reply ) {
+			$reply_result = ( new InstagramCommentReplyAbility() )->execute(
 				array(
 					'comment_id' => $comment['comment_id'],
-					'message'    => $settings['public_reply_text'],
+					'message'    => $reply,
 				)
 			);
-			$public_reply = is_wp_error( $reply )
+			$public_reply = is_wp_error( $reply_result )
 				? array(
 					'success' => false,
-					'error'   => $reply->get_error_message(),
+					'error'   => $reply_result->get_error_message(),
 				)
 				: array(
 					'success'  => true,
-					'reply_id' => (string) ( $reply['data']['reply_id'] ?? '' ),
+					'reply_id' => (string) ( $reply_result['data']['reply_id'] ?? '' ),
 				);
 		}
 
-		$data = $this->resultData( $comment, 'sent', '', $post_id ) + array(
-			'keyword'      => $keyword,
-			'message'      => $message,
+		$data = $this->resultData( $comment, 'sent', '', $post_id ) + $data + array(
 			'message_id'   => $message_id,
-			'url'          => $destination['url'],
-			'source'       => $destination['source'],
 			'public_reply' => $public_reply,
 		);
-		$this->log( 'info', 'Instagram keyword DM: private reply sent', $data );
+		if ( $story ) {
+			unset( $data['message_id'] );
+		}
+		$this->log( 'info', 'Instagram keyword DM: sent', $data );
 
 		return array(
 			'success' => true,
@@ -399,6 +495,9 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 		);
 
 		foreach ( $media_ids as $media_id ) {
+			if ( ! empty( MediaKeywordDmConfig::get( $media_id )['is_story'] ) ) {
+				continue;
+			}
 			++$summary['media_scanned'];
 			$comments = $this->graphGet(
 				'/' . rawurlencode( $media_id ) . '/comments',
@@ -561,14 +660,17 @@ class InstagramKeywordDmAbility extends AbstractSocialAbility {
 	}
 
 	private function resultData( array $comment, string $status, string $reason, int $post_id ): array {
-		return array(
-			'status'        => $status,
-			'reason'        => $reason,
+		$data = array(
+			'status'   => $status,
+			'reason'   => $reason,
+			'media_id' => $comment['media_id'],
+			'post_id'  => $post_id,
+		);
+
+		return $comment['is_story'] ? $data + array( 'is_story' => true ) : $data + array(
 			'comment_id'    => $comment['comment_id'],
-			'media_id'      => $comment['media_id'],
 			'from_id'       => $comment['from_id'],
 			'from_username' => $comment['from_username'],
-			'post_id'       => $post_id,
 		);
 	}
 

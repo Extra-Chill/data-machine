@@ -413,7 +413,7 @@ class ExecuteWorkflowAbility {
 				return array( 'error' => $e->getMessage() );
 			}
 
-			if ( $agent_id <= 0 && ! $system_context && ! PermissionHelper::can_access_agent( $identity->agent_id ) ) {
+			if ( $agent_id <= 0 && ! $system_context && ! PermissionHelper::can_access_agent( $identity->agent_id, PermissionHelper::role_to_work_as_agent() ) ) {
 				return array( 'error' => 'You do not have permission to execute work for this agent.' );
 			}
 

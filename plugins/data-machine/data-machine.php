@@ -3,7 +3,7 @@
  * Plugin Name:     Data Machine
  * Plugin URI:      https://wordpress.org/plugins/data-machine/
  * Description:     AI-powered WordPress operations engine: persistent agent memory, autonomous pipelines and flows, email I/O, and a full WP-CLI control surface over the WordPress Abilities API.
- * Version:           0.267.0
+ * Version:           0.320.1
  * Requires at least: 7.0
  * Requires PHP:     8.3
  * Update URI:      https://github.com/Extra-Chill/data-machine
@@ -18,7 +18,7 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-define( 'DATAMACHINE_VERSION', '0.267.0' );
+define( 'DATAMACHINE_VERSION', '0.320.1' );
 
 define( 'DATAMACHINE_PATH', plugin_dir_path( __FILE__ ) );
 define( 'DATAMACHINE_URL', plugin_dir_url( __FILE__ ) );
@@ -253,7 +253,7 @@ function datamachine_resolve_or_create_agent_id( int $user_id ): int {
 
 	$agent_slug  = sanitize_title( (string) $user->user_login );
 	$agent_name  = (string) $user->display_name;
-	$agent_model = \DataMachine\Core\PluginSettings::getModelForMode( 'agent' );
+	$agent_model = \DataMachine\Core\PluginSettings::getConfiguredModelForMode( 'agent' );
 
 	return $agents_repo->create_if_missing(
 		$agent_slug,

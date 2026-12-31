@@ -50,9 +50,9 @@ class Email extends FetchHandler {
 	 *
 	 * @param array            $config  Handler configuration.
 	 * @param ExecutionContext  $context Execution context.
-	 * @return array Array with 'items' key containing fetched messages.
+	 * @return array|\WP_Error Array with 'items' key containing fetched messages, or why the mailbox could not be read.
 	 */
-	protected function executeFetch( array $config, ExecutionContext $context ): array {
+	protected function executeFetch( array $config, ExecutionContext $context ): array|\WP_Error {
 		// Build search criteria from config.
 		$search_criteria = $this->buildSearchCriteria( $config );
 
@@ -82,8 +82,7 @@ class Email extends FetchHandler {
 		$result          = $ability->executeWithContext( $ability_input, $trusted_context );
 
 		if ( is_wp_error( $result ) ) {
-			$context->log( 'error', 'Email fetch failed: ' . $result->get_error_message() );
-			return array();
+			return $result;
 		}
 
 		// Relay ability logs.
@@ -95,10 +94,6 @@ class Email extends FetchHandler {
 					$log_entry['data'] ?? array()
 				);
 			}
-		}
-
-		if ( ! $result['success'] || empty( $result['data'] ) ) {
-			return array();
 		}
 
 		$items = $result['data']['items'] ?? array();

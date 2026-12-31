@@ -49,6 +49,11 @@ class InternalLinkingAbilitiesTest extends WP_UnitTestCase {
 	 * Returns [post_a_id, post_b_id, post_c_id].
 	 */
 	private function create_html_anchor_corpus(): array {
+		// The audit scans all published posts, including the installer post if present.
+		foreach ( get_posts( array( 'post_type' => 'post', 'post_status' => 'publish', 'fields' => 'ids', 'numberposts' => -1 ) ) as $post_id ) {
+			wp_delete_post( $post_id, true );
+		}
+
 		$post_a = self::factory()->post->create(
 			array(
 				'post_status' => 'publish',

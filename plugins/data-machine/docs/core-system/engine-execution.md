@@ -45,9 +45,24 @@ $payload = array(
 | `publish` | `Core\Steps\Publish\PublishStep` | Completes one or more destination handler operations. |
 | `upsert` | `Core\Steps\Upsert\UpsertStep` | Completes identity-aware create/update handler operations. |
 | `webhook_gate` | `Core\Steps\WebhookGate\WebhookGateStep` | Persists a waiting state until a verified webhook resumes the job. |
+| `message` | `Core\Steps\Message\MessageStep` | Sends a message to an agent or out through a connector. See [Messages](#messages). |
 | `system_task` | `Core\Steps\SystemTask\SystemTaskStep` | Executes a registered system task inline. |
 
 Step classes register metadata through `StepTypeRegistrationTrait` and the `datamachine_step_types` extension filter. Consumers retrieve the resolved registry through `StepTypeAbilities`; they should not reproduce the filter call and caching rules.
+
+### Messages
+
+| Setting | Meaning |
+|---|---|
+| `message` | What to send. Required. |
+| `agent` | The agent to message through `agents/chat`. Defaults to the flow's agent. The job waits until the chat run ends, takes its outcome, and hands the reply to the next step. |
+| `connector`, `recipient` | Send the message out through `agents/dispatch-message` instead. The step is done once it is sent. |
+| `session_id` | The chat to use. Empty starts a new one on each run. |
+| `options` | Other fields the connector takes, such as `attachments`. |
+
+What earlier steps found goes below the message, so five fetched items make one message. A message that places a result itself gets one job per result: `{{title}}`, `{{content}}` and `{{metadata.<path>}}` work in `message`, `recipient` and `session_id`.
+
+The `flows.message-step` migration turns stored `agent_message` steps and `dispatch_message` tasks into this step. It runs in the background, or with `wp datamachine migrate run --id=flows.message-step`.
 
 ## Packets and Artifacts
 

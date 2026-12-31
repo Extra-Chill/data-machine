@@ -203,6 +203,9 @@ class FetchRssAbility {
 			$items = $xml->item;
 		} elseif ( isset( $xml->entry ) ) {
 			$items = $xml->entry;
+		} elseif ( isset( $xml->channel ) || 'feed' === $xml->getName() ) {
+			// A feed without any items yet.
+			$items = array();
 		} else {
 			$logs[] = array(
 				'level'   => 'error',

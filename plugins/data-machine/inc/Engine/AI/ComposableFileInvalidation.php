@@ -29,6 +29,11 @@ class ComposableFileInvalidation {
 	private const DEBOUNCE_TRANSIENT = 'datamachine_composable_regenerating';
 
 	/**
+	 * Cron event that regenerates files after an update.
+	 */
+	private const UPDATE_EVENT = 'datamachine_composable_regenerate_after_update';
+
+	/**
 	 * Regenerate every registered composable file, debounced.
 	 *
 	 * @return void
@@ -56,6 +61,8 @@ class ComposableFileInvalidation {
 
 		add_action( 'activated_plugin', $callback );
 		add_action( 'deactivated_plugin', $callback );
+		add_action( 'upgrader_process_complete', array( self::class, 'queue_after_update' ) );
+		add_action( self::UPDATE_EVENT, $callback );
 
 		if ( is_multisite() ) {
 			// File owners may register on init, after these hooks are wired.
@@ -82,6 +89,18 @@ class ComposableFileInvalidation {
 			if ( is_string( $hook ) && '' !== $hook ) {
 				add_action( $hook, $callback );
 			}
+		}
+	}
+
+	/**
+	 * Regenerate in a later request, once every class comes from the updated files.
+	 *
+	 * The updating request still has the old version's classes in memory. Loading the new
+	 * version's files next to them can stop the update with a fatal error.
+	 */
+	public static function queue_after_update(): void {
+		if ( ! wp_next_scheduled( self::UPDATE_EVENT ) ) {
+			wp_schedule_single_event( time(), self::UPDATE_EVENT );
 		}
 	}
 

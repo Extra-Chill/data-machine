@@ -71,6 +71,7 @@ require_once __DIR__ . '/smoke-wp-stubs.php';
 
 require_once __DIR__ . '/../inc/Core/JobStatus.php';
 require_once __DIR__ . '/../inc/Core/Database/BaseRepository.php';
+require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 require_once __DIR__ . '/../inc/Core/Database/Jobs/Jobs.php';
 require_once __DIR__ . '/../inc/Core/Database/ProcessedItems/ProcessedItemDeferrals.php';
 require_once __DIR__ . '/../inc/Core/Database/ProcessedItems/ProcessedItems.php';

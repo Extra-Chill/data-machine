@@ -427,4 +427,37 @@ class ProcessedItemsAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'brand-new' ), $result['never_processed'] );
 		$this->assertSame( 1, $result['count'] );
 	}
+
+	public function test_a_run_skips_items_marked_processed(): void {
+		$post = static fn( string $id ): string => "<item><title>Post {$id}</title><guid>{$id}</guid></item>";
+		add_filter(
+			'pre_http_request',
+			static fn() => array(
+				'headers'  => array(),
+				'response' => array( 'code' => 200, 'message' => 'OK' ),
+				'cookies'  => array(),
+				'body'     => '<rss version="2.0"><channel>' . $post( 'new' ) . $post( 'old' ) . $post( 'older' ) . '</channel></rss>',
+			)
+		);
+		$flow = wp_get_ability( 'datamachine/create-pipeline' )->execute( array(
+			'pipeline_name' => 'News',
+			'workflow'      => array( 'steps' => array(
+				array( 'step_type' => 'fetch', 'handler_slugs' => array( 'rss' ), 'handler_configs' => array( 'rss' => array( 'feed_url' => 'https://example.com/feed/', 'max_items' => 0 ) ) ),
+			) ),
+			'flow_config'   => array( 'flow_name' => 'News', 'scheduling_config' => array( 'interval' => 'manual' ) ),
+		) );
+		$step = $flow['flow_step_ids'][0] ?? array_key_first( wp_get_ability( 'datamachine/get-flows' )->execute( array( 'flow_id' => $flow['flow_id'] ) )['flows'][0]['flow_config'] );
+
+		$marked = wp_get_ability( 'datamachine/mark-items-processed' )->execute( array( 'flow_step_id' => $step, 'source_type' => 'rss', 'item_identifiers' => array( 'old', 'older', 'old' ) ) );
+		$this->assertSame( 2, $marked['marked'] );
+
+		$job = wp_get_ability( 'datamachine/run-flow' )->execute( array( 'flow_id' => $flow['flow_id'] ) )['job_id'];
+		wp_get_ability( 'datamachine/drain-job' )->execute( array( 'job_id' => $job ) );
+
+		global $wpdb;
+		$this->assertSame(
+			array( 'new' ),
+			$wpdb->get_col( $wpdb->prepare( 'SELECT item_identifier FROM %i WHERE flow_step_id = %s AND job_id = %d', $this->db_processed_items->get_table_name(), $step, $job ) )
+		);
+	}
 }

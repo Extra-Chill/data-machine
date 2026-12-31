@@ -13,6 +13,7 @@ require_once dirname( __DIR__ ) . '/Support/CommittedFixtureCleanup.php';
 
 use DataMachineEvents\Abilities\EventUpdateAbilities;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventSchemaProvider;
 use DataMachineEvents\Core\Promoter_Taxonomy;
 use DataMachineEvents\Core\Venue_Taxonomy;
@@ -116,6 +117,102 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 			$this->assertSame( 'failed', $result['results'][0]['status'] );
 			$this->assertSame( $title, get_post( $event )->post_title );
 		}
+	}
+
+	public function test_room_only_update_sanitizes_meta_without_saving_post_and_marks_human_ownership(): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user_id );
+		$event   = $this->makeEvent();
+		$content = get_post_field( 'post_content', $event, 'raw' );
+		EventOwnership::setOwnership( $event, EventOwnership::OWNER_IMPORT );
+
+		$saves    = 0;
+		$on_save  = static function ( int $post_id ) use ( $event, &$saves ): void {
+			if ( $event === $post_id ) {
+				++$saves;
+			}
+		};
+		add_action( 'save_post', $on_save );
+		try {
+			$result = $this->ability->executeUpdateEvent( array( 'event' => $event, 'room' => ' <b>Pool House</b> \\ Annex ' ) );
+		} finally {
+			remove_action( 'save_post', $on_save );
+		}
+
+		$this->assertSame( 'updated', $result['results'][0]['status'] );
+		$this->assertSame( array( 'room' ), $result['results'][0]['updated_fields'] );
+		$this->assertSame( 'Pool House \\ Annex', get_post_meta( $event, '_event_room', true ) );
+		$this->assertSame( $content, get_post_field( 'post_content', $event, 'raw' ) );
+		$this->assertSame( 0, $saves );
+		$this->assertTrue( EventOwnership::isHumanOwned( $event ) );
+		$this->assertSame( $user_id, (int) get_post_meta( $event, EventOwnership::OWNERSHIP_BY_META_KEY, true ) );
+	}
+
+	public function test_room_batch_sets_and_clears_and_leaves_omitted_or_unchanged_rooms_alone(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$set   = $this->makeEvent();
+		$clear = $this->makeEvent();
+		$omit  = $this->makeEvent();
+		$same  = $this->makeEvent();
+		foreach ( array( $clear, $omit, $same ) as $event ) {
+			update_post_meta( $event, '_event_room', 'Original Room' );
+		}
+
+		$result = $this->ability->executeUpdateEvent(
+			array(
+				'events' => array(
+					array( 'event' => $set, 'room' => 'Pool House' ),
+					array( 'event' => $clear, 'room' => '' ),
+					array( 'event' => $omit, 'title' => 'New title' ),
+					array( 'event' => $same, 'room' => '<b>Original Room</b>' ),
+				),
+			)
+		);
+
+		$this->assertSame( array( 'updated', 'updated', 'updated', 'no_change' ), array_column( $result['results'], 'status' ) );
+		$this->assertSame( array( 'room' ), $result['results'][0]['updated_fields'] );
+		$this->assertSame( array( 'room' ), $result['results'][1]['updated_fields'] );
+		$this->assertSame( array( 'title' ), $result['results'][2]['updated_fields'] );
+		$this->assertSame( 'Pool House', get_post_meta( $set, '_event_room', true ) );
+		$this->assertSame( '', get_post_meta( $clear, '_event_room', true ) );
+		$this->assertSame( 'Original Room', get_post_meta( $omit, '_event_room', true ) );
+		$this->assertSame( 'Original Room', get_post_meta( $same, '_event_room', true ) );
+	}
+
+	public function test_non_string_room_is_rejected_before_persistence(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$event = $this->makeEvent();
+		$title = get_post_field( 'post_title', $event, 'raw' );
+		update_post_meta( $event, '_event_room', 'Original Room' );
+
+		foreach ( array( null, 123, array() ) as $room ) {
+			$update = array( 'event' => $event, 'title' => 'Must not save', 'room' => $room );
+			$single = $this->ability->executeUpdateEvent( $update );
+			$this->assertWPError( $single );
+			$this->assertSame( 'invalid_event_room', $single->get_error_code() );
+			$this->assertSame( 400, $single->get_error_data()['status'] );
+
+			$batch = $this->ability->executeUpdateEvent( array( 'events' => array( $update ) ) );
+			$this->assertSame( 'failed', $batch['results'][0]['status'] );
+			$this->assertSame( 'invalid_event_room', $batch['results'][0]['error_code'] );
+			$this->assertSame( 400, $batch['results'][0]['error_status'] );
+		}
+
+		$this->assertSame( $title, get_post_field( 'post_title', $event, 'raw' ) );
+		$this->assertSame( 'Original Room', get_post_meta( $event, '_event_room', true ) );
+	}
+
+	public function test_room_update_requires_event_edit_permission(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$event = $this->makeEvent();
+		update_post_meta( $event, '_event_room', 'Original Room' );
+
+		$result = $this->ability->executeUpdateEvent( array( 'event' => $event, 'room' => '' ) );
+
+		$this->assertSame( 'failed', $result['results'][0]['status'] );
+		$this->assertSame( 'event_update_forbidden', $result['results'][0]['error_code'] );
+		$this->assertSame( 403, $result['results'][0]['error_status'] );
+		$this->assertSame( 'Original Room', get_post_meta( $event, '_event_room', true ) );
 	}
 
 	public function test_promoters_replace_by_id_and_slug_and_clear_in_batch(): void {
@@ -242,6 +339,8 @@ class EventUpdateAbilitiesTest extends WP_UnitTestCase {
 			$this->assertArrayHasKey( $field, $properties, "update-event input schema is missing UPDATABLE_FIELDS entry {$field}" );
 		}
 
+		$this->assertSame( 'string', $properties['room']['type'] );
+		$this->assertArrayNotHasKey( 'room', wp_get_ability( EventUpdateAbilities::SOURCE_ABILITY_NAME )->get_input_schema()['properties'] );
 		$this->assertSame( EventSchemaProvider::OFFER_AVAILABILITY, $properties['offerAvailability']['enum'] );
 		foreach ( array( 'InStock', 'SoldOut', 'PreOrder', 'LimitedAvailability' ) as $value ) {
 			$this->assertContains( $value, $properties['offerAvailability']['enum'] );

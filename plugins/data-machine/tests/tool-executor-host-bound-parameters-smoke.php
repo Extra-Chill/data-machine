@@ -60,6 +60,10 @@ namespace DataMachine\Engine\AI\Actions {
 	}
 
 	class PendingActionHelper {
+		public static function for_tool( string $tool, callable $run ): mixed {
+			unset( $tool );
+			return $run();
+		}
 		public static function stage( array $args ): array {
 			return array( 'staged' => true, 'args' => $args );
 		}
@@ -99,6 +103,7 @@ namespace DataMachine\Tests\HostBoundParametersSmoke {
 	require_once dirname( __DIR__ ) . '/inc/Core/Workspace/WordPressWorkspaceScope.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/ToolSchemaNormalizer.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/Tools/AbilityToolAdapter.php';
+	require_once dirname( __DIR__ ) . '/inc/Engine/AI/Tools/AutomationToolPolicy.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/Tools/Execution/ToolExecutionCore.php';
 	require_once dirname( __DIR__ ) . '/inc/Engine/AI/Tools/ToolExecutor.php';
 

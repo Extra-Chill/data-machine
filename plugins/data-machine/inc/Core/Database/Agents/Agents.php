@@ -10,6 +10,7 @@
 
 namespace DataMachine\Core\Database\Agents;
 
+use DataMachine\Core\Network\Network;
 use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\Agents\AgentConfigFactory;
 use DataMachine\Core\Database\BaseRepository;
@@ -460,17 +461,19 @@ class Agents extends BaseRepository {
 
 	/** Get the persisted rows used to rebuild the Agents API registry. */
 	public function get_all_for_registry(): array {
-		$cached = RegistryInputCache::get( $this->table_name );
-		if ( is_array( $cached ) ) {
-			return $cached;
+		$rows = RegistryInputCache::get( $this->table_name );
+		if ( ! is_array( $rows ) ) {
+			$rows = $this->get_all();
+			if ( '' === $this->wpdb->last_error ) {
+				RegistryInputCache::set( $this->table_name, $rows );
+			}
+		}
+		if ( ! Network::sites_are_separate() ) {
+			return $rows;
 		}
 
-		$rows = $this->get_all();
-		if ( '' === $this->wpdb->last_error ) {
-			RegistryInputCache::set( $this->table_name, $rows );
-		}
-
-		return $rows;
+		// The agents of other sites don't exist here.
+		return array_values( array_filter( $rows, static fn( array $row ): bool => in_array( (int) ( $row['site_scope'] ?? 0 ), array( 0, get_current_blog_id() ), true ) ) );
 	}
 
 	/** Invalidate the shared snapshot of persisted agent rows. */

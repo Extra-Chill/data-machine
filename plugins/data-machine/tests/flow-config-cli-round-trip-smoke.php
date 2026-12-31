@@ -49,6 +49,19 @@ if ( ! function_exists( 'wp_json_encode' ) ) {
 	}
 }
 
+if ( ! defined( 'AUTH_KEY' ) ) {
+	define( 'AUTH_KEY', 'fixture-cli-auth-key' );
+}
+if ( ! defined( 'AUTH_SALT' ) ) {
+	define( 'AUTH_SALT', 'fixture-cli-auth-salt' );
+}
+
+if ( ! function_exists( 'wp_salt' ) ) {
+	function wp_salt( $scheme = 'auth' ) {
+		return 'fixture-cli-site-salt';
+	}
+}
+
 if ( ! function_exists( 'wp_kses_post' ) ) {
 	function wp_kses_post( $value ) {
 		return (string) $value;
@@ -87,6 +100,15 @@ if ( ! function_exists( 'wp_get_ability' ) ) {
 					'ability' => $this->name,
 					'input'   => $input,
 				);
+
+				if ( 'datamachine/get-flows' === $this->name ) {
+					$flow = \DataMachine\Core\Admin\FlowFormatter::format_flow_for_response(
+						array( 'flow_id' => 52, 'scheduling_config' => $GLOBALS['flow_config_cli_schedule'] ),
+						null,
+						array( 52 => null )
+					);
+					return array( 'flows' => array( $flow ), 'total' => 1 );
+				}
 
 				return array(
 					'success'      => true,
@@ -242,6 +264,10 @@ namespace DataMachine\Core\Database\Pipelines {
 
 namespace DataMachine\Core\Database\Flows {
 	class Flows {
+		public static function is_flow_enabled( array $config ): bool {
+			return false !== ( $config['enabled'] ?? true );
+		}
+
 		public function get_flow( int $flow_id ): ?array {
 			$config = json_decode( $GLOBALS['flow_config_cli_raw'], true );
 			return array(
@@ -290,6 +316,8 @@ require_once __DIR__ . '/smoke-bootstrap.php';
 
 use DataMachine\Cli\Commands\Flows\BulkConfigCommand;
 use DataMachine\Cli\Commands\Flows\FlowsCommand;
+use DataMachine\Core\Auth\CredentialCipher;
+use DataMachine\Core\Flows\WebhookCredentials;
 
 function flow_config_cli_invoke( string $subcommand, array $args, array $assoc_args ): void {
 	try {
@@ -314,7 +342,42 @@ $semantic = array(
 );
 $json     = json_encode( $semantic );
 
-echo "=== Flow config CLI round trips (#2914) ===\n";
+echo "=== Flow config CLI round trips ===\n";
+
+$fixture_schedule = array(
+	'interval'        => 'manual',
+	'webhook_token'   => 'fixture-cli-bearer',
+	'webhook_secrets' => array( array( 'id' => 'current', 'value' => 'fixture-cli-secret' ) ),
+	'webhook_auth'    => array( 'secrets' => 'fixture-cli-inline' ),
+);
+$encrypted_schedule = WebhookCredentials::encrypt( $fixture_schedule );
+foreach ( array( $fixture_schedule, $encrypted_schedule ) as $schedule ) {
+	$GLOBALS['flow_config_cli_schedule'] = $schedule;
+	flow_config_cli_reset();
+	flow_config_cli_invoke( 'get', array( 52 ), array( 'format' => 'json' ) );
+	$output  = $GLOBALS['flow_config_cli_output'][0] ?? '';
+	$decoded  = json_decode( $output, true );
+	$restored = WebhookCredentials::restore_for_update( $decoded['scheduling_config'] ?? array(), $schedule );
+	flow_config_cli_assert( $schedule == $restored, 'round-tripped CLI schedule restores stored credential paths and drops the summary' );
+	flow_config_cli_assert( ! str_contains( $output, 'fixture-cli-' ) && ! str_contains( $output, CredentialCipher::ENCRYPTION_PREFIX ), 'CLI flow JSON omits credential values and envelopes' );
+	flow_config_cli_assert_same(
+		array(
+			'token_set'           => true,
+			'challenge_token_set' => false,
+			'legacy_secret_set'   => false,
+			'secrets'             => array( array( 'id' => 'current', 'set' => true ) ),
+			'inline_secrets'      => array( array( 'id' => 'secret_0', 'set' => true ) ),
+		),
+		$decoded['scheduling_config']['webhook_credentials'] ?? null,
+		'CLI flow JSON reports presence and secret IDs'
+	);
+
+	flow_config_cli_reset();
+	flow_config_cli_invoke( 'get', array( 52 ), array() );
+	$table = implode( "\n", $GLOBALS['flow_config_cli_output'] );
+	flow_config_cli_assert( ! str_contains( $table, 'fixture-cli-' ) && ! str_contains( $table, CredentialCipher::ENCRYPTION_PREFIX ), 'CLI flow detail omits credential values and envelopes' );
+	flow_config_cli_assert( str_contains( $table, 'Webhook handshake token: unset' ) && str_contains( $table, 'Webhook secret current: set' ), 'CLI flow detail reports presence and secret IDs' );
+}
 
 flow_config_cli_reset();
 flow_config_cli_invoke(

@@ -300,6 +300,8 @@ wp datamachine agents token revoke my-agent 3
 
 # Portable agent bundle lifecycle
 wp datamachine agents export my-agent --format=zip --destination=/tmp/my-agent.zip
+# Everything the agent remembers and no credentials, to move it to another site
+wp datamachine agents export my-agent --profile=move --format=zip --destination=/tmp/my-agent.zip
 wp datamachine agents import /tmp/my-agent.zip --dry-run
 wp datamachine agents install /tmp/my-agent-bundle --slug=my-agent --dry-run
 wp datamachine agents installed
@@ -679,9 +681,18 @@ wp datamachine taxonomy update 42 --name="Updated News"
 # Delete a term
 wp datamachine taxonomy delete 42 --yes
 
-# Resolve a term by name/slug
+# Resolve a term by ID, recorded alias, name, or slug
 wp datamachine taxonomy resolve "news" --taxonomy=category --create
+
+# Manage aliases on an existing term (replace the ID and quoted name)
+wp datamachine taxonomy add-alias TERM_ID 'ALIAS_NAME' --taxonomy=category
+wp datamachine taxonomy list-aliases TERM_ID --taxonomy=category --format=json
+wp datamachine taxonomy remove-alias TERM_ID 'ALIAS_NAME' --taxonomy=category
 ```
+
+Aliases take precedence over literal names and slugs, but not IDs. `resolve` reports when a recorded alias was used; `--create` does not create another term on an alias match. Aliases affect resolution, not existing assignments or URLs.
+
+To merge duplicates, first preview with `wp datamachine taxonomy merge SOURCE_ID... --into=TARGET_ID --taxonomy=TAXONOMY [--format=json]`. Review the affected objects, conflicts and blockers, then repeat with `--apply` to move relationships and delete eligible sources. The command exits nonzero if any source was blocked or failed; check the per-source results before retrying. Old URLs are not redirected by core. For venues, use `wp data-machine-events check merge-duplicate-venues` (or `merge-venue-as-room` for rooms) instead. See the [merge ability](abilities-api.md#merge-duplicate-terms) for details.
 
 ### datamachine step-types
 

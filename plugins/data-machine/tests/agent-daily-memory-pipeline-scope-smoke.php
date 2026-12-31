@@ -13,6 +13,9 @@
 
 namespace DataMachine\Abilities {
 	class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 		private static ?int $agent_id = null;
 		private static int $owner_id = 0;
 

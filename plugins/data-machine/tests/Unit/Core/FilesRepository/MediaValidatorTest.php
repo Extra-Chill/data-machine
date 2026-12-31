@@ -97,6 +97,9 @@ class MediaValidatorTest extends WP_UnitTestCase {
 			$this->markTestSkipped( 'Cannot test unreadable files when running as root.' );
 		}
 
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		$this->assertTrue( WP_Filesystem() );
+
 		$temp_file = tempnam( sys_get_temp_dir(), 'dm-media-test-' );
 		$wp_filesystem->put_contents( $temp_file, 'test' );
 		chmod( $temp_file, 0000 );

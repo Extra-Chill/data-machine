@@ -82,6 +82,20 @@ class ActionPolicyResolver {
 		return $this->applyDataMachineFilter( $policy, (string) ( $context['tool_name'] ?? '' ), (string) ( $context['mode'] ?? self::MODE_SYSTEM ), $context );
 	}
 
+	/** Whether this declaration can hold a call from run-agent-tool. */
+	public function mayStage( string $name, array $tool, array $agent_config ): bool {
+		$policy = $this->resolveForTool(
+			array(
+				'tool_name'    => $name,
+				'tool_def'     => $tool,
+				'mode'         => self::MODE_SYSTEM,
+				'agent_config' => $agent_config,
+			)
+		);
+		return ( WP_Agent_Action_Policy::stagesApproval( $policy ) && ! empty( $tool['action_kind'] ) )
+			|| ( 'direct' === $policy && true === ( $tool['stages_approval'] ?? false ) );
+	}
+
 	/**
 	 * Read an agent's action_policy from agent_config.
 	 *

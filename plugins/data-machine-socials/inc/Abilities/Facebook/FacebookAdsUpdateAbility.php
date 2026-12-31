@@ -170,6 +170,8 @@ class FacebookAdsUpdateAbility extends AbstractSocialAbility {
 				'preview_data'    => $preview,
 				'ttl'             => self::APPROVAL_TTL,
 				'resolver_grants' => FacebookPromotionApproval::resolver_grants(),
+				// Money: a person sees each one, even with approvals turned off.
+				'metadata'        => array( 'always_ask' => true ),
 			)
 		);
 		if ( isset( $staged['staged'] ) && false === $staged['staged'] ) {

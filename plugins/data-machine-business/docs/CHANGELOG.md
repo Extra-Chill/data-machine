@@ -5,6 +5,61 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.49.1] - 2026-12-30
+
+### Fixed
+- keep the sites of a network apart unless they belong together
+
+## [0.49.0] - 2026-12-30
+
+### Changed
+- unify Google and Microsoft calendar abilities
+
+## [0.48.0] - 2026-12-30
+
+### Added
+- fill private Word templates from media attachments
+
+## [0.47.0] - 2026-12-30
+
+### Added
+- connect Gmail and Google Calendar
+
+## [0.46.0] - 2026-12-30
+
+### Added
+- save unsent drafts and manage mailbox labels
+
+## [0.45.0] - 2026-12-30
+
+### Added
+- post human-approved QuickBooks entries
+
+## [0.44.0] - 2026-12-30
+
+### Added
+- add Microsoft Outlook mail and calendar connections
+
+## [0.43.0] - 2026-12-30
+
+### Added
+- list connected companies by name
+
+## [0.42.0] - 2026-12-30
+
+### Added
+- add read-only access to multiple companies
+
+## [0.41.0] - 2026-12-30
+
+### Added
+- honor a person's choice to approve an agent's actions
+
+## [0.40.1] - 2026-12-27
+
+### Fixed
+- let read-only analytics users run the Google Analytics ability
+
 ## [0.40.0] - 2026-12-23
 
 ### Changed

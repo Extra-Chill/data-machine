@@ -64,6 +64,9 @@ class UpdateEventCommand {
 	 * [--venue=<venue>]
 	 * : Existing venue term ID to assign.
 	 *
+	 * [--room=<room>]
+	 * : Room within the venue. Pass --room="" to clear it.
+	 *
 	 * [--description=<description>]
 	 * : Event description (HTML allowed).
 	 *

@@ -85,7 +85,7 @@ $GLOBALS['__smoke_stored_flow'] = array(
 			'handler'         => array( 'handler_slug' => '' ),
 			'handler_configs' => array(),
 			'flow_step_settings' => array(
-				'task'   => 'dispatch_message',
+				'task'   => 'agent_call',
 				'params' => array(
 					'connector' => 'extra-chill',
 					'recipient' => 'chubes',
@@ -283,7 +283,7 @@ namespace DataMachine\Abilities\FlowStep {
 					'flow_step_id'             => $input['flow_step_id'] ?? '',
 					'message'                  => 'ok',
 					'effective_handler_config' => array(
-						'task'   => 'dispatch_message',
+						'task'   => 'agent_call',
 						'params' => array(
 							'connector'    => 'extra-chill',
 							'recipient'    => 'chubes',

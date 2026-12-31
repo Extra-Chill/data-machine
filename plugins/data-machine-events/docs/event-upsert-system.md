@@ -70,6 +70,12 @@ Main entry point for event upsert operations.
 - `'updated'`: Existing event updated
 - `'no_change'`: Event exists with identical data
 
+**Redundant joined billing:** Before creating artist terms, upsert drops a joined name when it can be reconstructed entirely from two or more acts already on the incoming bill. Existing artist pages alone are not evidence that an act is billed. Recorded aliases, explicit term IDs, the order of the remaining acts, and the separate display billing are preserved. This does not remove existing artist terms.
+
+**Recorded performer aliases:** Upsert checks the configured performer taxonomy's [Data Machine term aliases](../../data-machine/docs/core-system/abilities-api.md#term-aliases) before splitting a legacy billing string and before normalizing individual names. An alias affects taxonomy assignment only. The display billing is unchanged, and if more than one billed name resolves to the same term, that term keeps its first position in the lineup.
+
+**Performer spelling variants:** After aliases, exact names and slugs, upsert reuses an existing performer term when the names differ only by `&`, `+` or `and` between words, or by apostrophe or dash style, and exactly one term matches. Names that differ by a leading "The", initials or dots still get separate terms.
+
 ### `findExistingEvent(string $title, string $venue, string $startDate): ?int`
 
 Locates existing events by identity criteria.
@@ -159,6 +165,24 @@ gave for each matched event is kept in `_datamachine_event_item_show`, so a
 replay is not mistaken for a second set. If the model omits `otherShowTimes`,
 a second set more than two hours away is still kept apart from an event the
 item already resolved to, but the result then depends on call order.
+
+## Placeholder Midnight Starts
+
+Some sources publish a 00:00 start with a real end when they do not know the
+start time. When exactly one stored event has the same normalized title, venue
+term, and start date, a midnight start is treated as unknown if the timed show
+starts before the midnight listing ends. The two then match in either import
+order:
+
+| Midnight listing | Timed show | Result |
+|---|---|---|
+| 00:00 to 23:00 | 16:00 to 23:00 | One event at 16:00 |
+| 00:00 to 02:00 next day | 21:00 to 02:00 next day | One event at 21:00 |
+| 00:00 to 05:00 | 23:30 to 05:00 next day | Two events: the midnight set is over before the late show starts |
+
+An event that already has a known start keeps its start and end when a midnight
+listing matches it. Two known, non-midnight starts still need to be within two
+hours of each other.
 
 ## Source Titles
 

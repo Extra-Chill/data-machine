@@ -175,6 +175,18 @@ class ExecuteStepFanOutFilterTest extends WP_UnitTestCase {
 		$this->assertSame( 'publish_post', $route['packets'][0]['metadata']['handler_tool'] );
 	}
 
+	public function test_everything_fetched_goes_into_one_message_unless_it_places_a_result(): void {
+		$packets = array( $this->make_packet( 'fetch', array() ), $this->make_packet( 'fetch', array() ) );
+		$route   = fn( string $message ): array => ExecuteStepAbility::resolveTransitionRoute(
+			array( 'step_type' => 'fetch' ),
+			array( 'step_type' => 'message', 'flow_step_settings' => array( 'message' => $message ) ),
+			array( $this->make_packet( 'message_sent', array() ), ...$packets )
+		);
+
+		$this->assertSame( 'inline', $route( 'What matters here?' )['mode'] );
+		$this->assertSame( array( 'mode' => 'fanout', 'packets' => $packets ), $route( 'New: {{title}}' ) );
+	}
+
 	/**
 	 * Multiple AI non-handler packets before publish/upsert should fail the
 	 * current transition explicitly instead of creating child jobs that cannot

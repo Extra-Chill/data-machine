@@ -108,6 +108,16 @@ namespace {
 		}
 	}
 
+	if ( ! function_exists( 'home_url' ) ) {
+		function home_url(): string {
+			return 'https://example.test/wire';
+		}
+	}
+
+	// A site of a network can be in a folder.
+	$_SERVER['REQUEST_URI'] = '/wire/wp-json/datamachine/v1/files';
+	$assert( 'REST request to a site in a folder loads full runtime', RuntimeEnvironment::should_load_full_runtime() );
+
 	$_SERVER['REQUEST_URI'] = '/frontend-page/';
 	unset( $_GET['rest_route'] );
 	putenv( 'WP_AGENT_RUNTIME' );

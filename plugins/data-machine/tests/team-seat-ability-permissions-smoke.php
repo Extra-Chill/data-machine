@@ -82,6 +82,7 @@ namespace {
 		return $tax;
 	}
 
+	require_once dirname( __DIR__ ) . '/inc/Core/Network/Network.php';
 	require dirname( __DIR__ ) . '/inc/Abilities/PermissionHelper.php';
 	require dirname( __DIR__ ) . '/inc/Abilities/Taxonomy/AbstractTaxonomyAbility.php';
 	require dirname( __DIR__ ) . '/inc/Abilities/Taxonomy/CreateTaxonomyTermAbility.php';

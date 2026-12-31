@@ -247,6 +247,54 @@ abstract class BaseOAuth2Provider extends BaseAuthProvider {
 	}
 
 	/**
+	 * Get a token from an exact named account, refreshing it under the storage lease.
+	 * The authorization callback is checked again against fresh data inside the
+	 * lock. The provider's refresh callback receives that exact persisted account.
+	 *
+	 * @param string   $name Account name.
+	 * @param string   $owner_type Account owner type.
+	 * @param int      $owner_id Account owner ID.
+	 * @param callable $authorize Checks the current account (including any grants).
+	 * @param callable $refresh Exchanges the refresh token and returns a patch or WP_Error.
+	 * @return string|\WP_Error
+	 */
+	protected function get_valid_named_access_token( string $name, string $owner_type, int $owner_id, callable $authorize, callable $refresh ): string|\WP_Error {
+		$account = $this->get_named_account( $name, $owner_type, $owner_id );
+		if ( null === $account || ! $authorize( $account ) ) {
+			return new \WP_Error( 'named_auth_forbidden', __( 'This account is not available to the caller.', 'data-machine' ), array( 'status' => 403 ) );
+		}
+		if ( $this->named_access_token_is_fresh( $account ) ) {
+			return $account['access_token'];
+		}
+
+		return $this->with_named_account_lock( function () use ( $authorize, $refresh, $name, $owner_type, $owner_id ) {
+			$account = $this->get_named_account( $name, $owner_type, $owner_id );
+			if ( null === $account || ! $authorize( $account ) ) {
+				return new \WP_Error( 'named_auth_forbidden', __( 'This account is not available to the caller.', 'data-machine' ), array( 'status' => 403 ) );
+			}
+			if ( $this->named_access_token_is_fresh( $account ) ) {
+				return $account['access_token'];
+			}
+			$patch = $refresh( $account );
+			if ( is_wp_error( $patch ) ) {
+				return $patch;
+			}
+			if ( empty( $patch['access_token'] ) || empty( $patch['token_expires_at'] ) ) {
+				return new \WP_Error( 'named_auth_invalid_token', __( 'The token refresh response was invalid.', 'data-machine' ) );
+			}
+			$updated = array_merge( $account, $patch, array( 'last_refreshed_at' => time() ) );
+			if ( ! $this->save_named_account( $name, $updated, $owner_type, $owner_id ) ) {
+				return new \WP_Error( 'named_auth_save_failed', __( 'The refreshed credentials could not be saved.', 'data-machine' ) );
+			}
+			return $updated['access_token'];
+		} );
+	}
+
+	private function named_access_token_is_fresh( array $account ): bool {
+		return ! empty( $account['access_token'] ) && (int) ( $account['token_expires_at'] ?? 0 ) > time() + $this->get_refresh_buffer_seconds();
+	}
+
+	/**
 	 * Perform the platform-specific token refresh API call.
 	 *
 	 * Override in subclasses to implement the actual refresh logic.
@@ -581,6 +629,16 @@ abstract class BaseOAuth2Provider extends BaseAuthProvider {
 	 * Handle OAuth callback (Abstract or default implementation)
 	 */
 	abstract public function handle_oauth_callback();
+
+	/** Whether this provider can complete callbacks for the signed-in user, not just administrators. */
+	public function supports_user_scoped_oauth_callback(): bool {
+		return false;
+	}
+
+	/** Authorize a user-scoped callback without consuming its OAuth state. */
+	public function can_handle_user_scoped_oauth_callback( array $payload ): bool {
+		return get_current_user_id() > 0 && get_current_user_id() === ( $payload['user_id'] ?? 0 ) && empty( $payload['agent_id'] );
+	}
 
 	// -------------------------------------------------------------------------
 	// Flow Helpers

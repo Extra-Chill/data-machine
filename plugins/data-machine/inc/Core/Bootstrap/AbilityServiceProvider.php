@@ -49,6 +49,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\File\FlowFileAbilities();
 		new \DataMachine\Abilities\File\ScaffoldAbilities();
 		new \DataMachine\Abilities\Flow\GetFlowsAbility();
+		new \DataMachine\Abilities\Flow\NetworkAutomationAbilities();
 		new \DataMachine\Abilities\Flow\CreateFlowAbility();
 		new \DataMachine\Abilities\Flow\UpdateFlowAbility();
 		new \DataMachine\Abilities\Flow\DeleteFlowAbility();
@@ -110,7 +111,9 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\Media\ImageTemplateAbilities();
 		new \DataMachine\Abilities\AgentCall\AgentCallAbility();
 		new \DataMachine\Abilities\Taxonomy\ResolveTermAbility();
+		\DataMachine\Abilities\Taxonomy\TermAliasAbility::register();
 		new \DataMachine\Abilities\Taxonomy\MergeTermMetaAbility();
+		new \DataMachine\Abilities\Taxonomy\MergeTermsAbility();
 		new \DataMachine\Abilities\Taxonomy\GetTaxonomyTermsAbility();
 		new \DataMachine\Abilities\Taxonomy\CreateTaxonomyTermAbility();
 		new \DataMachine\Abilities\Taxonomy\UpdateTaxonomyTermAbility();
@@ -120,6 +123,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\ChatIdentityAbilities();
 		new \DataMachine\Abilities\AgentMemoryAbilities();
 		new \DataMachine\Abilities\InjectableMemoryFilesAbility();
+		new \DataMachine\Abilities\AgentToolAbilities();
 		new \DataMachine\Abilities\DailyMemoryAbilities();
 		new \DataMachine\Abilities\InternalLinkingAbilities();
 		new \DataMachine\Abilities\Content\GetPostBlocksAbility();

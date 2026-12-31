@@ -24,6 +24,7 @@ use DataMachine\Core\ExecutionQuery;
 use DataMachine\Core\ChildJobRecoveryPolicy;
 use DataMachine\Core\DirectOperationRecoveryPolicy;
 use DataMachine\Core\EngineData;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Core\JobStatus;
 use DataMachine\Core\PendingJobRecoveryPolicy;
 use DataMachine\Core\RunMetrics;
@@ -340,7 +341,7 @@ class Jobs extends BaseRepository {
 		}
 
 		if ( isset( $job_data['engine_data'] ) && is_array( $job_data['engine_data'] ) ) {
-			$encoded_engine_data = wp_json_encode( $job_data['engine_data'] );
+			$encoded_engine_data = wp_json_encode( WebhookCredentials::strip_from_job( $job_data['engine_data'] ) );
 			if ( false === $encoded_engine_data ) {
 				return false;
 			}
@@ -886,7 +887,9 @@ class Jobs extends BaseRepository {
 			if ( isset( $job[ $column ] ) && is_string( $job[ $column ] ) ) {
 				$decoded = json_decode( $job[ $column ], true );
 				if ( JSON_ERROR_NONE === json_last_error() ) {
-					$job[ $column ] = $decoded;
+					$job[ $column ] = 'engine_data' === $column && is_array( $decoded ) ? WebhookCredentials::strip_from_job( $decoded ) : $decoded;
+				} elseif ( 'engine_data' === $column ) {
+					$job[ $column ] = array();
 				}
 			}
 		}
@@ -1577,7 +1580,7 @@ class Jobs extends BaseRepository {
 			foreach ( $results as &$result ) {
 				if ( isset( $result['engine_data'] ) && is_string( $result['engine_data'] ) && '' !== $result['engine_data'] ) {
 					$decoded               = json_decode( $result['engine_data'], true );
-					$result['engine_data'] = JSON_ERROR_NONE === json_last_error() && is_array( $decoded ) ? $decoded : array();
+					$result['engine_data'] = is_array( $decoded ) ? WebhookCredentials::strip_from_job( $decoded ) : array();
 				} else {
 					$result['engine_data'] = array();
 				}
@@ -1721,7 +1724,7 @@ class Jobs extends BaseRepository {
 		$results = $this->wpdb->get_results( $this->wpdb->prepare( 'SELECT * FROM %i WHERE flow_id = %s ORDER BY created_at DESC', $this->table_name, (string) $flow_id ), ARRAY_A );
 		// phpcs:enable WordPress.DB.PreparedSQL
 
-		return $results ? $results : array();
+		return array_map( $this->redact_raw_job( ... ), $results ? $results : array() );
 	}
 
 	/**
@@ -1764,7 +1767,7 @@ class Jobs extends BaseRepository {
 			if ( isset( $row['engine_data'] ) && is_string( $row['engine_data'] ) && '' !== $row['engine_data'] ) {
 				$decoded = json_decode( $row['engine_data'], true );
 				if ( json_last_error() === JSON_ERROR_NONE ) {
-					$row['engine_data'] = $decoded;
+					$row['engine_data'] = is_array( $decoded ) ? WebhookCredentials::strip_from_job( $decoded ) : $decoded;
 				} else {
 					$row['engine_data'] = array();
 				}
@@ -1878,7 +1881,7 @@ class Jobs extends BaseRepository {
 		// Key by flow_id for easy lookup (keep as string for consistency)
 		$jobs_by_flow = array();
 		foreach ( $results as $job ) {
-			$jobs_by_flow[ $job['flow_id'] ] = $job;
+			$jobs_by_flow[ $job['flow_id'] ] = $this->redact_raw_job( $job );
 		}
 
 		return $jobs_by_flow;
@@ -2040,6 +2043,7 @@ class Jobs extends BaseRepository {
 			return false;
 		}
 
+		$data    = WebhookCredentials::strip_from_job( $data );
 		$encoded = wp_json_encode( $data );
 		if ( ! is_string( $encoded ) ) {
 			$this->log_engine_data_write_rejection( $job_id, 'json_encode_failed', '', null, $data );
@@ -2103,6 +2107,7 @@ class Jobs extends BaseRepository {
 			return false;
 		}
 
+		$data    = WebhookCredentials::strip_from_job( $data );
 		$encoded = wp_json_encode( $data );
 		if ( ! is_string( $encoded ) ) {
 			$this->log_engine_data_write_rejection( $job_id, 'json_encode_failed', '', null, $data );
@@ -2178,7 +2183,7 @@ class Jobs extends BaseRepository {
 				'error'    => 'invalid_engine_data_snapshot',
 			);
 		}
-		if ( $decoded !== $expected_data ) {
+		if ( WebhookCredentials::strip_from_job( $decoded ) !== WebhookCredentials::strip_from_job( $expected_data ) ) {
 			return array(
 				'updated'  => false,
 				'conflict' => true,
@@ -2186,6 +2191,7 @@ class Jobs extends BaseRepository {
 			);
 		}
 
+		$new_data    = WebhookCredentials::strip_from_job( $new_data );
 		$new_encoded = wp_json_encode( $new_data );
 		if ( ! is_string( $new_encoded ) ) {
 			$this->log_engine_data_write_rejection( $job_id, 'json_encode_failed', '', $expected_encoded, $new_data );
@@ -3301,7 +3307,7 @@ class Jobs extends BaseRepository {
 		);
 		$update_formats = array( '%s', '%s', '%s', '%d', '%s', '%s', '%d', '%d' );
 		$engine = $this->engine_data_with_status_reason( is_array( $job['engine_data'] ?? null ) ? $job['engine_data'] : array(), $prepared_job_status );
-		$engine = (array) apply_filters( 'datamachine_job_terminal_engine_data', $engine, $job_id, $status );
+		$engine = WebhookCredentials::strip_from_job( (array) apply_filters( 'datamachine_job_terminal_engine_data', $engine, $job_id, $status ) );
 		$update_data['engine_data'] = wp_json_encode( $engine );
 		$update_formats[] = '%s';
 		$owner_mode         = is_array( $recovery_owner ) ? (string) ( $recovery_owner['mode'] ?? '' ) : '';
@@ -3669,7 +3675,7 @@ class Jobs extends BaseRepository {
 		if ( is_array( $job ) && isset( $job['engine_data'] ) && is_string( $job['engine_data'] ) ) {
 			$decoded = json_decode( $job['engine_data'], true );
 			if ( JSON_ERROR_NONE === json_last_error() ) {
-				$job['engine_data'] = $decoded;
+				$job['engine_data'] = is_array( $decoded ) ? WebhookCredentials::strip_from_job( $decoded ) : $decoded;
 			}
 		}
 
@@ -3926,7 +3932,23 @@ class Jobs extends BaseRepository {
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL
 
-		return $results ? $results : array();
+		return array_map( $this->redact_raw_job( ... ), $results ? $results : array() );
+	}
+
+	/** Keep the JSON column type for callers of the legacy flow-job queries. */
+	private function redact_raw_job( array $row ): array {
+		if ( is_string( $row['engine_data'] ?? null ) && '' !== $row['engine_data'] ) {
+			$engine = json_decode( $row['engine_data'], true );
+			if ( ! is_array( $engine ) ) {
+				$row['engine_data'] = null;
+			} else {
+				$safe = WebhookCredentials::strip_from_job( $engine );
+				if ( $safe !== $engine ) {
+					$row['engine_data'] = wp_json_encode( $safe );
+				}
+			}
+		}
+		return $row;
 	}
 
 	/**

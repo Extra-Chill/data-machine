@@ -115,6 +115,8 @@ Consumer plugins coordinate corpus and Markdown/frontmatter profile semantics ou
   references, and child edge list. Data Machine validates unique slugs, containment,
   resolved edges, no self-edge/cycle, and deterministic ordering before install.
 
+An agent's saved skills use the same `skills/` files and SHA-256 entries as bundled skills. They travel with the agent on export and import without a schema change. New skills use `skills/<name>/SKILL.md`; a skill may include companion files in its folder. Flat Markdown skill files in existing bundles remain readable. Shared skill bodies are not bundled: `skill_policy` carries only the explicit list of selected names, including names not registered on the destination site. See [Agent Skills](./multi-agent-architecture.md#agent-skills).
+
 The graph is persisted in the existing `agent_config.subagents` field, avoiding a
 schema migration. Runtime adapters read it through the access-controlled
 `datamachine/project-agent-graph` ability or `wp datamachine agents graph <slug>`.
@@ -202,6 +204,10 @@ Schedule and queue policy is intentionally conservative:
 - New flows are installed paused/manual. The source schedule is retained as `_original_interval` for operators to opt in later.
 - Existing flow schedules are preserved during upgrades.
 - Queue slots (`prompt_queue`, `config_patch_queue`, `queue_mode`) seed new flows but are preserved on upgrades so runtime backlogs are not discarded.
+
+A paused flow has `"enabled": false` next to its `schedule` in `flows/<flow-slug>.json`. It keeps its schedule and arrives paused when the bundle is installed. Without the field, a scheduled flow runs.
+
+A cron schedule with its own timezone has `"timezone"` next to its `schedule`, such as `"Europe/Paris"`. Without the field, it runs on the timezone of the site the bundle is installed on.
 
 Portable flow-step policy fields are explicit in `flows/<flow-slug>.json`:
 

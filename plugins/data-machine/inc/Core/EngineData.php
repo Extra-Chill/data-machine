@@ -12,6 +12,7 @@
 namespace DataMachine\Core;
 
 use DataMachine\Core\Database\Jobs\Jobs;
+use DataMachine\Core\Flows\WebhookCredentials;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -79,7 +80,7 @@ class EngineData {
 			// A committed webhook resume can race a reader that republishes the
 			// prior waiting snapshot. Waiting gates always revalidate against DB.
 			if ( 'waiting' !== (string) ( $cached['webhook_gate']['status'] ?? '' ) ) {
-				return $cached;
+				return WebhookCredentials::strip_from_job( $cached );
 			}
 		}
 
@@ -103,8 +104,9 @@ class EngineData {
 			return false;
 		}
 
-		$db_jobs = new Jobs();
-		$success = $db_jobs->store_engine_data( $job_id, $snapshot );
+		$db_jobs  = new Jobs();
+		$snapshot = WebhookCredentials::strip_from_job( $snapshot );
+		$success  = $db_jobs->store_engine_data( $job_id, $snapshot );
 
 		if ( $success ) {
 			wp_cache_set( $job_id, $snapshot, 'datamachine_engine_data' );

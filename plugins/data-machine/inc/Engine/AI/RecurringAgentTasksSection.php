@@ -34,7 +34,7 @@ final class RecurringAgentTasksSection {
 		}
 
 		return self::format(
-			$repository->get_flows_with_step_type( 'system_task' ),
+			array_values( array_column( array_merge( $repository->get_flows_with_step_type( 'system_task' ), $repository->get_flows_with_step_type( 'message' ) ), null, 'flow_id' ) ),
 			'datamachine_agents_md_wp_cli_cmd',
 			array( FlowRoutines::class, 'next_runs' ),
 			apply_filters( 'datamachine_scheduler_intervals', array() )
@@ -61,8 +61,8 @@ final class RecurringAgentTasksSection {
 
 			foreach ( $flow['flow_config'] as $step ) {
 				$settings = $step['flow_step_settings'] ?? array();
-				$type     = $settings['task_type'] ?? '';
-				if ( 'system_task' !== ( $step['step_type'] ?? null ) || ! in_array( $type, array( 'dispatch_message', 'agent_call' ), true ) ) {
+				$type     = $step['step_type'] ?? '';
+				if ( 'message' !== $type && ( 'system_task' !== $type || 'agent_call' !== ( $settings['task_type'] ?? '' ) ) ) {
 					continue;
 				}
 
@@ -70,8 +70,7 @@ final class RecurringAgentTasksSection {
 				if ( $total <= self::LIMIT ) {
 					$id             = (int) $flow['flow_id'];
 					$label          = self::schedule_label( $interval, $schedule, $intervals );
-					$params         = is_array( $settings['params'] ?? null ) ? $settings['params'] : array();
-					$visible[ $id ] = array( $flow['flow_name'], $label, self::dispatch_details( $type, $params ) );
+					$visible[ $id ] = array( $flow['flow_name'], $label, 'message' === $type ? self::message_details( $settings ) : self::agent_call_details( is_array( $settings['params'] ?? null ) ? $settings['params'] : array() ) );
 				}
 				break;
 			}
@@ -114,23 +113,26 @@ final class RecurringAgentTasksSection {
 	private static function schedule_label( string $interval, array $schedule, array $intervals ): string {
 		if ( 'cron' === $interval || FlowRoutines::looks_like_cron_expression( $interval ) ) {
 			$expression  = 'cron' === $interval ? self::first_line( $schedule['cron_expression'] ?? '' ) : $interval;
-			$description = FlowRoutines::describe_cron_expression( $expression );
+			$description = FlowRoutines::describe_cron_expression( $expression, self::first_line( $schedule['timezone'] ?? '' ) );
 			return $description === $expression || str_starts_with( $description, 'Next:' ) ? 'Cron: ' . $expression : $description;
 		}
 
 		return $intervals[ $interval ]['label'] ?? ucfirst( str_replace( '_', ' ', $interval ) );
 	}
 
-	/** Normalize the two agent-delivery task configs. */
-	private static function dispatch_details( string $type, array $params ): array {
-		if ( 'dispatch_message' === $type ) {
-			return array(
-				'destination_type' => $params['connector'] ?? '',
-				'recipient'        => $params['recipient'] ?? '',
-				'message'          => $params['message'] ?? '',
-			);
-		}
+	/** Where a message step sends its message. */
+	private static function message_details( array $settings ): array {
+		$connector = $settings['connector'] ?? '';
+		$agent     = $settings['agent'] ?? '';
+		return array(
+			'destination_type' => '' === $connector ? 'agent' : $connector,
+			'recipient'        => '' === $connector ? ( '' === $agent ? '(flow owner)' : $agent ) : ( $settings['recipient'] ?? '' ),
+			'message'          => $settings['message'] ?? '',
+		);
+	}
 
+	/** Where an agent call goes. */
+	private static function agent_call_details( array $params ): array {
 		// Agent-call targets can be secret-bearing URLs. Show only their host.
 		$target = $params['target']['id'] ?? '';
 		$target = self::first_line( is_array( $target ) ? reset( $target ) : $target );

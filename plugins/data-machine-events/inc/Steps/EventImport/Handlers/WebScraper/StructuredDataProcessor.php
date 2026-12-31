@@ -13,6 +13,7 @@ namespace DataMachineEvents\Steps\EventImport\Handlers\WebScraper;
 use DataMachine\Core\ExecutionContext;
 use DataMachineEvents\Core\EventTimeLocalizer;
 use DataMachineEvents\Core\Venue_Taxonomy;
+use DataMachineEvents\Core\VenueStreetName;
 use DataMachineEvents\Steps\EventImport\EventEngineData;
 use DataMachineEvents\Steps\EventImport\Handlers\EventImportHandler;
 use DataMachineEvents\Utilities\EventIdentifierGenerator;
@@ -246,6 +247,20 @@ class StructuredDataProcessor {
 			$venue_name,
 			array( (string) ( $event['venueState'] ?? '' ), (string) ( $event['venueCountry'] ?? '' ) ),
 			array( (string) ( $venue_meta['state'] ?? $config['venue_state'] ?? '' ), (string) ( $venue_meta['country'] ?? $config['venue_country'] ?? '' ) )
+		) && ! VenueStreetName::is_address_of(
+			$source_venue,
+			array(
+				'address' => (string) ( $event['venueAddress'] ?? '' ),
+				'city'    => (string) ( $event['venueCity'] ?? '' ),
+				'state'   => (string) ( $event['venueState'] ?? '' ),
+				'country' => (string) ( $event['venueCountry'] ?? '' ),
+			),
+			array(
+				'address' => (string) ( $venue_meta['address'] ?? $config['venue_address'] ?? '' ),
+				'city'    => (string) ( $venue_meta['city'] ?? $config['venue_city'] ?? '' ),
+				'state'   => (string) ( $venue_meta['state'] ?? $config['venue_state'] ?? '' ),
+				'country' => (string) ( $venue_meta['country'] ?? $config['venue_country'] ?? '' ),
+			)
 		) ) {
 			$context->log(
 				'warning',

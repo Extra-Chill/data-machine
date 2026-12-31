@@ -28,7 +28,7 @@ class FlowsCommandStepResolutionTest extends TestCase {
 		$system_task = array(
 			'dispatch_step' => array(
 				'step_type'          => 'system_task',
-				'flow_step_settings' => array( 'task_type' => 'dispatch_message' ),
+				'flow_step_settings' => array( 'task_type' => 'agent_call' ),
 			),
 		);
 		$handler     = array(

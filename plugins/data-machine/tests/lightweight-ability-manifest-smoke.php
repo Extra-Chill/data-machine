@@ -133,6 +133,7 @@ namespace {
 	require_once dirname( __DIR__ ) . '/inc/Engine/Bundle/AgentBundleArtifactRebase.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/AbilityRegistration.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/AbilityCategories.php';
+	require_once dirname( __DIR__ ) . '/inc/Abilities/AgentSkillAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/AgentAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Media/BrandTokens.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Media/ImageTemplateAbilities.php';

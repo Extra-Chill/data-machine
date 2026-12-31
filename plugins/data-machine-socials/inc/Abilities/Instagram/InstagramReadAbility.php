@@ -95,16 +95,16 @@ class InstagramReadAbility extends AbstractSocialAbility {
 				'datamachine/instagram-read',
 				array(
 					'label'               => __( 'Read Instagram Media', 'data-machine-socials' ),
-					'description'         => __( 'List recent Instagram posts or get details for a specific post', 'data-machine-socials' ),
+					'description'         => __( 'List recent Instagram posts or live stories, or get details for a specific post', 'data-machine-socials' ),
 					'category'            => 'datamachine-socials',
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
 							'action'          => array(
 								'type'        => 'string',
-								'enum'        => array( 'list', 'get', 'comments', 'comments_all', 'conversations', 'messages' ),
+								'enum'        => array( 'list', 'stories', 'get', 'comments', 'comments_all', 'conversations', 'messages' ),
 								'default'     => 'list',
-								'description' => __( 'Action: list (recent posts), get (single post), comments (one page), comments_all (all pages, normalized), conversations (DM threads), messages (messages in one DM thread). Note: Meta does not expose Instagram message requests from non-followers, so an absent thread is not proof the DM does not exist.', 'data-machine-socials' ),
+								'description' => __( 'Action: list (recent posts), stories (live stories), get (single post), comments (one page), comments_all (all pages, normalized), conversations (DM threads), messages (messages in one DM thread). Note: Meta does not expose Instagram message requests from non-followers, so an absent thread is not proof the DM does not exist.', 'data-machine-socials' ),
 							),
 							'media_id'        => array(
 								'type'        => 'string',
@@ -176,6 +176,9 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			case 'list':
 				return $this->listMedia( $auth, $access_token, $input );
 
+			case 'stories':
+				return $this->listMedia( $auth, $access_token, $input, true );
+
 			case 'get':
 				if ( empty( $input['media_id'] ) ) {
 					return new \WP_Error( 'missing_param', 'media_id is required for the get action', array( 'status' => 400 ) );
@@ -204,7 +207,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 				return $this->getMessages( $auth, $input['conversation_id'] );
 
 			default:
-				return new \WP_Error( 'api_error', "Unknown action: {$action}. Use list, get, comments, conversations, or messages.", array( 'status' => 500 ) );
+				return new \WP_Error( 'api_error', "Unknown action: {$action}. Use list, stories, get, comments, comments_all, conversations, or messages.", array( 'status' => 500 ) );
 		}
 	}
 
@@ -216,7 +219,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 	 * @param array         $input        Input parameters.
 	 * @return array Result.
 	 */
-	private function listMedia( InstagramAuth $auth, string $access_token, array $input ): array|\WP_Error {
+	private function listMedia( InstagramAuth $auth, string $access_token, array $input, bool $stories = false ): array|\WP_Error {
 		$user_id = $auth->get_user_id();
 		if ( empty( $user_id ) ) {
 			return new \WP_Error( 'missing_auth', 'Instagram user ID not available. Try re-authenticating.', array( 'status' => 401 ) );
@@ -224,7 +227,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 
 		$limit  = min( absint( $input['limit'] ?? 25 ), 100 );
 		$params = array(
-			'fields'       => self::LIST_FIELDS,
+			'fields'       => $stories ? 'id,permalink,media_type,timestamp,username' : self::LIST_FIELDS,
 			'limit'        => $limit,
 			'access_token' => $access_token,
 		);
@@ -233,7 +236,8 @@ class InstagramReadAbility extends AbstractSocialAbility {
 			$params['after'] = $input['after'];
 		}
 
-		$url    = self::GRAPH_API_URL . "/{$user_id}/media?" . http_build_query( $params );
+		$edge   = $stories ? 'stories' : 'media';
+		$url    = self::GRAPH_API_URL . "/{$user_id}/{$edge}?" . http_build_query( $params );
 		$result = HttpClient::get( $url, array( 'context' => 'Instagram Read' ) );
 
 		if ( ! $result['success'] ) {
@@ -260,7 +264,7 @@ class InstagramReadAbility extends AbstractSocialAbility {
 					'cursors'  => $paging['cursors'] ?? null,
 					'has_next' => ! empty( $paging['next'] ),
 				),
-				$this->buildFreshnessInfo( $media )
+				$stories ? array() : $this->buildFreshnessInfo( $media )
 			),
 		);
 	}

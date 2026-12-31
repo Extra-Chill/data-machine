@@ -110,14 +110,44 @@ Each of them is checked this way once per run.
 
 Each run continues where the last one stopped, also after a crash. The
 first run starts with the changes of the last day; older events are checked once
-they change.
+they change, unless the optional performer archive pass is enabled.
+
+## Performer maintenance
+
+All four steps are off by default. To preview them, add a filter on the site:
+
+```php
+add_filter( 'datamachine_events_performer_maintenance_modes', static fn() => array(
+    'changed' => 'report', // Changed events on the daily cursor.
+    'archive' => 'report', // Page through old performer terms and their events.
+    'merge'   => 'report', // Retire empty joined terms into the first act.
+    'unused'  => 'report', // Mark unused terms or delete after the grace period.
+) );
+```
+
+Set each step independently to `apply` to enable writes or `off` to disable it.
+`report` does not create terms, change relationships, or start the 14-day grace
+period. It reports against the current data: a joined term that still has links
+is not listed for retirement until those links are gone. The dry run is scoped to
+performer maintenance; it does not disable existing lineup checks and repairs.
+
+Archive repair splits only on semicolons outside parentheses. Commas and plus
+signs are preserved within each act; the repair does not change import splitting.
+The archive and unused scans wrap around when they reach the end. To tune each
+run, filter `datamachine_events_performer_maintenance_limits`: `scan_limit`
+(default 5,000 performer terms), `archive_limit` (100 candidate event links),
+`merge_limit` (25 retirement attempts), and `unused_limit` (100 orphan candidates).
+Term counts are not used to decide whether a term is unused. A new relationship
+in any status resets its waiting period, even if the relationship is removed later.
 
 ## Totals
 
 Each run logs `Event lineup check totals.` and stores the same totals in its
 job. `Lineup review run totals.` follows once the reviews finish. `wp
 data-machine-events check quality` shows the latest of both. Single events are
-not reported.
+not reported for the existing checks. Performer maintenance adds applied and
+planned counts to the same totals. `check quality` lists the first 100 dry-run
+rows; the run log includes every dry-run row.
 
 `terms_removed` counts removed terms and `terms_flagged` counts events with
 suspicious terms, both keyed by taxonomy.

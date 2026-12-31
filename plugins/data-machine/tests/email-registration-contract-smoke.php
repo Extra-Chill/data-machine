@@ -4,7 +4,7 @@
  *
  * Fixture captured from inc/Abilities/Email/EmailAbilities.php at
  * 5a8c7c894547e610164846636e1c43c306466d2d using the registration stub below.
- * Only the move to operation-specific mailbox permissions is allowed to differ.
+ * Only operation-specific permissions, neutral folder examples, and string UIDs may differ.
  */
 
 namespace DataMachine\Abilities {
@@ -22,7 +22,7 @@ namespace {
 			throw new RuntimeException( 'Invalid permission callback for ' . $name );
 		}
 		foreach ( array( 'execute_callback', 'permission_callback' ) as $key ) {
-			$definition[ $key ] = $definition[ $key ][1];
+			$definition[ $key ] = is_array( $definition[ $key ] ) ? $definition[ $key ][1] : null;
 		}
 		$GLOBALS['email_contracts'][ $name ] = $definition;
 	}
@@ -40,15 +40,24 @@ namespace {
 		JSON_THROW_ON_ERROR
 	) );
 	foreach ( $before as &$contract ) {
+		if ( isset( $contract['input_schema']['properties']['uid'] ) ) {
+			$contract['input_schema']['properties']['uid'] = array(
+				'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
+				'description' => $contract['input_schema']['properties']['uid']['description'],
+			);
+		}
 		$contract['permission_callback'] = 'check' . substr( $contract['execute_callback'], strlen( 'execute' ) ) . 'Permission';
 	}
+	$before['datamachine/email-move']['input_schema']['properties']['destination']['description'] = 'Target folder (e.g., Archive, Trash)';
+	$before['datamachine/email-batch-move']['input_schema']['properties']['destination']['description'] = 'Target folder (e.g., Archive)';
 	unset( $contract );
 
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailMailboxPermission.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailAbilitiesPermissions.php';
+	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailDraftsAndLabels.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailAbilities.php';
 	new \DataMachine\Abilities\Email\EmailAbilities();
-	$after = normalize_contract( $GLOBALS['email_contracts'] );
+	$after = normalize_contract( array_intersect_key( $GLOBALS['email_contracts'], $before ) );
 	if ( 10 !== count( $after ) || $before !== $after ) {
 		throw new RuntimeException( 'Existing email schemas, callbacks, permissions, or REST visibility changed.' );
 	}

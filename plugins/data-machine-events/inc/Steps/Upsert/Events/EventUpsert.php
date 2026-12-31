@@ -24,6 +24,7 @@ namespace DataMachineEvents\Steps\Upsert\Events;
 use DataMachine\Abilities\Content\UpsertPostAbility;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\PluginSettings;
+use DataMachineEvents\Core\DuplicateDetection\EventDuplicateStrategy;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
 use DataMachineEvents\Core\TextNormalization;
 use DataMachineEvents\Core\EventTitleCleaner;
@@ -211,8 +212,11 @@ class EventUpsert extends UpsertHandler {
 		// (EventIdentity): an explicit or source-aliased term wins over a name.
 		$identity_venue = EventIdentity::resolveVenue( $parameters, $engine, array( 'handler_config' => $handler_config ) );
 		// A container item's show can match at any time of the day (#4528), so it
-		// takes every venue/day bucket, like an event with an unknown time.
-		$lock_start = EventIdentity::itemIsSingleEvent( $engine ) ? $identity_start : self::extractDateForQuery( $identity_start );
+		// takes every venue/day bucket, like an event with an unknown time. So does
+		// a midnight start, which may be a placeholder for any time (#4743).
+		$lock_start = EventIdentity::itemIsSingleEvent( $engine ) && ! EventDuplicateStrategy::isMidnight( $identity_start )
+			? $identity_start
+			: self::extractDateForQuery( $identity_start );
 		$lock_keys  = $this->acquireUpsertLocks(
 			$title,
 			$venue,
@@ -283,8 +287,10 @@ class EventUpsert extends UpsertHandler {
 		// The source's structured bill leads. Legacy jobs retain their original
 		// primary selection and append the source's additional names.
 		if ( $stored['canonical'] ) {
-			$primary     = $stored['primary'];
-			$input_names = is_array( $input['primary'] ) ? $input['primary'] : $this->taxonomy_assigner->splitPerformers( $input['primary'] );
+			$primary     = is_array( $stored['primary'] ) ? $stored['primary'] : $this->taxonomy_assigner->splitPerformers( $stored['primary'] );
+			$input_names = is_array( $input['primary'] )
+				? $input['primary']
+				: $this->taxonomy_assigner->splitPerformers( $input['primary'], array_merge( $primary, $additional ) );
 			$additional  = array_merge( $input_names, $additional );
 		} elseif ( $input['canonical'] ) {
 			$primary = $input['primary'];
@@ -294,8 +300,7 @@ class EventUpsert extends UpsertHandler {
 				: ( $input['primary'] ?: $performer ?: $stored['primary'] );
 		}
 
-		$performers = array_values( array_filter( $this->taxonomy_assigner->normalizePerformers( $primary ) ) );
-		return $this->taxonomy_assigner->mergeLineup( $performers, $additional );
+		return $this->taxonomy_assigner->mergeLineup( $primary, $additional );
 	}
 
 	/**
@@ -464,7 +469,10 @@ class EventUpsert extends UpsertHandler {
 				ARRAY_FILTER_USE_KEY
 			);
 			if ( '' !== $performer_taxonomy ) {
-				$performers   = array_merge( $performers, $append_terms[ $performer_taxonomy ] ?? array() );
+				$performers = $this->taxonomy_assigner->resolvePerformerTerms( array_merge( $performers, $append_terms[ $performer_taxonomy ] ?? array() ) );
+				if ( is_wp_error( $performers ) ) {
+					return $this->lifecycleErrorResponse( $performers, $title );
+				}
 				$append_terms = array( $performer_taxonomy => $performers ) + $append_terms;
 			}
 			foreach ( $append_terms as $taxonomy => $names ) {
@@ -538,8 +546,8 @@ class EventUpsert extends UpsertHandler {
 		if ( is_wp_error( $event_data ) ) {
 			return $this->lifecycleErrorResponse( $event_data, $title );
 		}
-		if ( ( $parsed_venue['venue'] !== $venue || 'source_alias' === ( $venue_resolution['matched_via'] ?? '' ) ) && $authoritative_venue_id > 0 ) {
-			// Import handlers canonicalize aliased venues before the AI step;
+		if ( ( $parsed_venue['venue'] !== $venue || in_array( $venue_resolution['matched_via'] ?? '', array( 'source_alias', 'street_name' ), true ) ) && $authoritative_venue_id > 0 ) {
+			// Import handlers canonicalize these venues before the AI step;
 			// this covers items queued before the alias existed (#878).
 			$canonical_venue = \DataMachineEvents\Core\Venue_Taxonomy::get_venue_data( $authoritative_venue_id );
 			if ( ! empty( $canonical_venue['name'] ) ) {
@@ -770,14 +778,16 @@ class EventUpsert extends UpsertHandler {
 
 			// Room lives outside block content, so reconcile it on no-change imports too.
 			$room = sanitize_text_field( (string) ( $engine->get( 'room' ) ?? $parameters['room'] ?? '' ) );
-			if ( '' !== $room && ( ! $fill_only || '' === get_post_meta( $post_id, '_event_room', true ) ) ) {
+			// An explicitly cleared room still counts as set for fill-only imports.
+			$can_fill_room = ! $fill_only || ! metadata_exists( 'post', $post_id, '_event_room' );
+			if ( '' !== $room && $can_fill_room ) {
 				update_post_meta( $post_id, '_event_room', wp_slash( $room ) );
 			}
 			// A same-address venue match whose name adds a qualifier ("Off The
 			// Rails Outdoors" at the "Off the Rails" address) is that venue's
 			// room (#4292). It only fills an event that has no room yet.
 			$derived_room = sanitize_text_field( (string) ( $venue_resolution['room'] ?? '' ) );
-			if ( '' === $room && '' !== $derived_room && '' === get_post_meta( $post_id, '_event_room', true ) ) {
+			if ( '' === $room && '' !== $derived_room && $can_fill_room && '' === get_post_meta( $post_id, '_event_room', true ) ) {
 				update_post_meta( $post_id, '_event_room', wp_slash( $derived_room ) );
 			}
 
@@ -1837,24 +1847,26 @@ class EventUpsert extends UpsertHandler {
 		);
 	}
 
-	/** Keep a known occurrence's times when a date-only reimport has none. */
+	/** Keep a known occurrence's schedule when a reimport has no reliable start. */
 	private function preserveKnownTimes( int $post_id, array &$event_data ): void {
 		$dates = \DataMachineEvents\Core\EventDatesTable::get( $post_id );
 		if ( ! $dates || empty( $event_data['startDate'] ) ) {
 			return;
 		}
-		$start = self::composeIdentityStart( $event_data['startDate'], (string) ( $event_data['startTime'] ?? '' ) );
+		$start    = self::composeIdentityStart( $event_data['startDate'], (string) ( $event_data['startTime'] ?? '' ) );
+		$midnight = EventDuplicateStrategy::isMidnight( $start );
 		if ( self::extractDateForQuery( $start ) !== substr( $dates->start_datetime, 0, 10 )
-			|| ( preg_match( '/\d{2}:\d{2}/', $start ) && ! preg_match( '/[T ]00:00(?::00)?(?:Z|[+-]\d{2}:?\d{2})?$/', $start ) )
+			|| ( preg_match( '/\d{2}:\d{2}/', $start ) && ! $midnight )
 			|| str_ends_with( $dates->start_datetime, ' 00:00:00' ) ) {
 			return;
 		}
 
 		$event_data['startDate'] = substr( $dates->start_datetime, 0, 10 );
 		$event_data['startTime'] = substr( $dates->start_datetime, 11 );
-		// An all-day end is not evidence that an overnight show now ends earlier.
+		// Keep the known start and end together rather than splicing the end
+		// from a placeholder midnight range onto a known start.
 		$end_time = (string) ( $event_data['endTime'] ?? '' );
-		if ( '' !== (string) $dates->end_datetime && in_array( $end_time, array( '', '23:59', '23:59:59' ), true ) ) {
+		if ( '' !== (string) $dates->end_datetime && ( $midnight || in_array( $end_time, array( '', '23:59', '23:59:59' ), true ) ) ) {
 			$event_data['endDate'] = substr( $dates->end_datetime, 0, 10 );
 			$event_data['endTime'] = substr( $dates->end_datetime, 11 );
 		}

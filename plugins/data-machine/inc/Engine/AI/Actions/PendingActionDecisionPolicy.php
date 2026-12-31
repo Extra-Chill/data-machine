@@ -15,8 +15,10 @@ use AgentsAPI\AI\Approvals\WP_Agent_Resolution_Actor;
 use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Agents\AgentIdentityResolver;
+use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Workspace\WordPressWorkspaceScope;
 
+use function AgentsAPI\AI\Approvals\agents_get_approval_mode;
 use function AgentsAPI\AI\Approvals\agents_pending_action_execution_principal;
 use function AgentsAPI\AI\Approvals\agents_pending_action_model_caller;
 
@@ -34,6 +36,24 @@ final class PendingActionDecisionPolicy {
 
 	public static function register(): void {
 		add_filter( 'agents_pending_action_can_resolve', array( self::class, 'can_resolve' ), 10, 6 );
+		add_filter( 'agents_api_approval_mode', array( self::class, 'approval_mode' ), 5, 4 );
+	}
+
+	/**
+	 * Use the mode a person saved for the agent's slug: actions name Data Machine agents as `agent:<id>`.
+	 *
+	 * @param mixed                   $mode    Mode so far.
+	 * @param WP_Agent_Pending_Action $action  Action.
+	 * @param int                     $user_id Person.
+	 * @param string                  $tool    Tool the action is for.
+	 */
+	public static function approval_mode( mixed $mode, WP_Agent_Pending_Action $action, int $user_id, string $tool = '' ): mixed {
+		$name = (string) $action->get_agent();
+		if ( ! str_starts_with( $name, 'agent:' ) ) {
+			return $mode;
+		}
+		$agent = ( new Agents() )->get_agent( (int) substr( $name, strlen( 'agent:' ) ) );
+		return $agent ? agents_get_approval_mode( $user_id, (string) $agent['agent_slug'], $tool ) : $mode;
 	}
 
 	/**
@@ -47,7 +67,8 @@ final class PendingActionDecisionPolicy {
 	 * @param array<mixed>               $context  Untrusted caller context.
 	 */
 	public static function can_resolve( mixed $allowed, WP_Agent_Pending_Action $action, WP_Agent_Approval_Decision $decision, WP_Agent_Resolution_Actor $actor, array $payload = array(), array $context = array() ): bool {
-		if ( self::is_staged_by( $actor, $action ) ) {
+		// The person decided this beforehand, so it isn't the agent's decision, though it is made during its call.
+		if ( ! $actor->automatic && self::is_staged_by( $actor, $action ) ) {
 			return false;
 		}
 

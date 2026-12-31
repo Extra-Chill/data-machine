@@ -188,6 +188,7 @@ datamachine_pipeline_policy_register_test_ability( 'test/runner' );
 
 require_once __DIR__ . '/../inc/Core/Steps/FlowStepConfig.php';
 require_once __DIR__ . '/../inc/Core/Steps/FlowStepConfigFactory.php';
+require_once __DIR__ . '/../inc/Core/Steps/EphemeralPipelineStepId.php';
 require_once __DIR__ . '/../inc/Core/Steps/AI/HandlerCallLimit.php';
 require_once __DIR__ . '/../inc/Core/Steps/WorkflowConfigFactory.php';
 require_once __DIR__ . '/../inc/Core/Steps/AI/ToolPolicy/PipelineToolPolicyArgs.php';
@@ -203,6 +204,7 @@ require_once __DIR__ . '/../inc/Engine/AI/ToolSchemaNormalizer.php';
 require_once __DIR__ . '/../inc/Engine/AI/DataMachineCompletionAssertions.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/ToolManager.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/AbilityToolAdapter.php';
+require_once __DIR__ . '/../inc/Engine/AI/Tools/AutomationToolPolicy.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/Policy/DataMachineAgentToolPolicyProvider.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/Policy/DataMachineMandatoryToolPolicy.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/Policy/DataMachineToolAccessPolicy.php';
@@ -356,6 +358,24 @@ $manager              = new SnapshotPolicyToolManager();
 $tools                = resolve_policy_tools_for_test( $flow_step_config, $pipeline_step_config, $manager );
 assert_policy_equals( array(), array_keys( $tools ), 'explicit-empty enabled_tools strips every optional preset tool', $failures, $passes );
 assert_policy_equals( array(), $manager->availability_contexts, 'ephemeral policy never re-reads by synthetic pipeline step ID', $failures, $passes );
+
+echo "\n[2b] ephemeral disabled_tools overrides an explicit allowlist:\n";
+$ephemeral = WorkflowConfigFactory::buildEphemeralConfigs(
+	array(
+		'steps' => array(
+			array(
+				'step_type'      => 'ai',
+				'enabled_tools'  => array( 'alpha_tool', 'danger_tool' ),
+				'disabled_tools' => array( 'danger_tool' ),
+			),
+		),
+	)
+);
+$flow_step_config = $ephemeral['flow_config']['ephemeral_step_0'];
+$manager          = new SnapshotPolicyToolManager();
+$tools            = resolve_policy_tools_for_test( $flow_step_config, $ephemeral['pipeline_config'][ $flow_step_config['pipeline_step_id'] ], $manager );
+assert_policy_equals( array( 'alpha_tool' ), array_keys( $tools ), 'ephemeral snapshot deny removes an otherwise allowed tool', $failures, $passes );
+assert_policy_equals( array(), $manager->availability_contexts, 'ephemeral deny does not need saved tool settings', $failures, $passes );
 
 echo "\n[3] persistent explicit-empty enabled_tools denies all optional tools:\n";
 $workflow = array(

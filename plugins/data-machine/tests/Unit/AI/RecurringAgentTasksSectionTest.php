@@ -16,7 +16,7 @@ final class RecurringAgentTasksSectionTest extends TestCase {
 		$fetch                                     = self::flow( 1 );
 		$fetch['flow_config']['step']['step_type'] = 'fetch';
 		$cleanup                                   = self::flow( 2 );
-		$cleanup['flow_config']['step']['flow_step_settings']['task_type'] = 'cleanup';
+		$cleanup['flow_config']['step'] = array( 'step_type' => 'system_task', 'flow_step_settings' => array( 'task_type' => 'cleanup' ) );
 		$paused                                    = self::flow( 3 );
 		$paused['scheduling_config']['enabled']    = false;
 		$manual                                    = self::flow( 4 );
@@ -65,7 +65,7 @@ final class RecurringAgentTasksSectionTest extends TestCase {
 
 	public function test_summary_is_limited_to_first_line_and_120_characters(): void {
 		$flow = self::flow( 1 );
-		$flow['flow_config']['step']['flow_step_settings']['params']['message'] = str_repeat( 'é', 135 ) . "extra\r\nsecond line";
+		$flow['flow_config']['step']['flow_step_settings']['message'] = str_repeat( 'é', 135 ) . "extra\r\nsecond line";
 		$text = RecurringAgentTasksSection::format( array( $flow ), static fn() => 'wp', static fn() => array() );
 
 		$this->assertStringContainsString( str_repeat( 'é', 119 ) . '…', $text );
@@ -100,14 +100,11 @@ final class RecurringAgentTasksSectionTest extends TestCase {
 			'scheduling_config' => array( 'interval' => 'weekly' ),
 			'flow_config'       => array(
 				'step' => array(
-					'step_type'          => 'system_task',
+					'step_type'          => 'message',
 					'flow_step_settings' => array(
-						'task_type' => 'dispatch_message',
-						'params'    => array(
-							'connector' => 'connector',
-							'recipient' => 'recipient',
-							'message'   => 'Standing prompt',
-						),
+						'connector' => 'connector',
+						'recipient' => 'recipient',
+						'message'   => 'Standing prompt',
 					),
 				),
 			),

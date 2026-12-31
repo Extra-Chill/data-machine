@@ -21,6 +21,7 @@
 namespace DataMachine\Core\Steps\AI\Directives;
 
 use DataMachine\Core\Database\Pipelines\Pipelines;
+use DataMachine\Core\Steps\EphemeralPipelineStepId;
 use DataMachine\Engine\AI\Directives\MemoryFilesReader;
 use DataMachine\Engine\AI\Memory\MemoryPolicyResolver;
 
@@ -38,7 +39,7 @@ class PipelineMemoryFilesDirective implements \DataMachine\Engine\AI\Directives\
 	 * @return array Directive outputs.
 	 */
 	public static function get_outputs( string $provider_name, array $tools, ?string $step_id = null, array $payload = array() ): array {
-		if ( empty( $step_id ) ) {
+		if ( empty( $step_id ) || EphemeralPipelineStepId::matches( $step_id ) ) {
 			return array();
 		}
 

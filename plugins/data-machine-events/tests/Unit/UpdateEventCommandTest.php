@@ -126,6 +126,7 @@ class UpdateEventCommandTest extends WP_UnitTestCase {
 				'end-date'            => 'endDate',
 				'end-time'            => 'endTime',
 				'venue'               => 'venue',
+				'room'                => 'room',
 				'description'         => 'description',
 				'gallery'             => 'gallery',
 				'price'               => 'price',
@@ -162,6 +163,7 @@ class UpdateEventCommandTest extends WP_UnitTestCase {
 			'end-date'         => '2026-01-02',
 			'end-time'         => '23:00',
 			'venue'            => '42',
+			'room'             => '', // WP-CLI's assoc arg for --room="".
 			'description'      => 'Great show',
 			'gallery'          => '[456,457]',
 			'price'            => '$25',
@@ -186,6 +188,7 @@ class UpdateEventCommandTest extends WP_UnitTestCase {
 				'endDate'         => '2026-01-02',
 				'endTime'         => '23:00',
 				'venue'           => '42',
+				'room'            => '',
 				'description'     => 'Great show',
 				'gallery'         => array( 456, 457 ),
 				'price'           => '$25',
