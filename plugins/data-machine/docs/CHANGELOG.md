@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.319.2] - 2026-12-31
+
+### Fixed
+- let chat clients follow a message that waits for a busy agent
+
 ## [0.319.1] - 2026-12-30
 
 ### Fixed
