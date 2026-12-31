@@ -21,10 +21,11 @@ class SeparateSitesTest extends WP_UnitTestCase {
 	private array $agents = array();
 
 	public function set_up(): void {
-		parent::set_up();
+		// Skip before WordPress opens a transaction and adds its temporary-table query filter.
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Multisite test suite is not active.' );
 		}
+		parent::set_up();
 		// Making a site ends the test's transaction, so it comes before everything the test makes. Some
 		// runners start without any sites, where the first one made is the main site.
 		do {
@@ -53,6 +54,9 @@ class SeparateSitesTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down(): void {
+		if ( ! is_multisite() ) {
+			return;
+		}
 		unset( $GLOBALS['super_admins'] );
 		if ( ms_is_switched() ) {
 			restore_current_blog();

@@ -11,6 +11,7 @@
 
 namespace DataMachine\Tests\Unit\Abilities;
 
+use DataMachine\Abilities\InternalLinkingAbilities;
 use WP_REST_Request;
 use WP_UnitTestCase;
 
@@ -36,6 +37,12 @@ class EmailAbilityRestTest extends WP_UnitTestCase {
 
 	public function test_rest_visible_get_orphaned_posts_round_trip(): void {
 		$this->act_as_admin();
+
+		// The empty graph must not include the installer post or a cached audit.
+		foreach ( get_posts( array( 'post_type' => 'post', 'post_status' => 'publish', 'fields' => 'ids', 'numberposts' => -1 ) ) as $post_id ) {
+			wp_delete_post( $post_id, true );
+		}
+		delete_transient( InternalLinkingAbilities::GRAPH_TRANSIENT_KEY );
 
 		$response = $this->run_ability(
 			'get-orphaned-posts',

@@ -17,6 +17,9 @@ class VideoValidatorTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		$this->assertTrue( WP_Filesystem() );
+
 		$this->validator = new VideoValidator();
 		$this->temp_dir  = sys_get_temp_dir() . '/dm-video-test-' . uniqid();
 		mkdir( $this->temp_dir, 0755, true );
