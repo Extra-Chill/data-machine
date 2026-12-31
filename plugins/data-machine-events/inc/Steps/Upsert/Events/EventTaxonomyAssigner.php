@@ -17,6 +17,7 @@ namespace DataMachineEvents\Steps\Upsert\Events;
 use DataMachine\Core\EngineData;
 use DataMachine\Core\Selection\SelectionMode;
 use DataMachine\Core\WordPress\TaxonomyHandler;
+use DataMachine\Core\WordPress\TermAliases;
 use DataMachineEvents\Steps\Upsert\Events\Venue;
 use DataMachineEvents\Steps\Upsert\Events\Promoter;
 use DataMachineEvents\Core\VenueParameterProvider;
@@ -24,6 +25,7 @@ use DataMachineEvents\Core\Promoter_Taxonomy;
 use DataMachineEvents\Core\Venue_Taxonomy;
 use DataMachineEvents\Core\ArtistTermMatcher;
 use DataMachineEvents\Core\EventPerformers;
+use DataMachineEvents\Core\JoinedPerformerBilling;
 use DataMachineEvents\Core\VenueSourceAliases;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
 use DataMachineEvents\Core\TextNormalization;
@@ -45,14 +47,15 @@ class EventTaxonomyAssigner {
 	 *
 	 * Explicit term IDs are preserved, including in merged lineups.
 	 *
-	 * A string is treated as a billing and split with splitPerformers().
-	 * Array elements are already individual performers and are not split.
+	 * A string is treated as a billing and checked for a whole-name alias before
+	 * splitting. Array elements are already individual performers and are not split.
 	 *
-	 * Each name passes through `data_machine_events_normalize_performer_name`
-	 * (verticals add aliasing there). A name with no exact term that matches
+	 * Recorded aliases win before `data_machine_events_normalize_performer_name`
+	 * or variant matching can change the name. A name with no exact term that matches
 	 * an existing performer term by case, entities, or parenthetical alias
 	 * ("Prince Quail" vs "Claire Solomon (Prince Quail)") resolves to that
-	 * term's ID, so no duplicate is created (see ArtistTermMatcher).
+	 * term's ID, so no duplicate is created (see ArtistTermMatcher). So does a name
+	 * that differs only by "&"/"+"/"and" or by apostrophe or dash style.
 	 *
 	 * @param string|array $performers Performer names or term IDs.
 	 * @return array Normalized performer identifiers.
@@ -67,27 +70,88 @@ class EventTaxonomyAssigner {
 					return $performer;
 				}
 
+				$alias = self::findPerformerAlias( (string) $performer, $taxonomy );
+				if ( $alias ) {
+					return (int) $alias->term_id;
+				}
+
 				$name = sanitize_text_field( TextNormalization::decode_entities( (string) $performer ) );
 				$name = sanitize_text_field( EventPerformers::normalizeName( $name, $taxonomy ) );
 
 				$variant_id = ArtistTermMatcher::findVariantTermId( $name );
-				return $variant_id > 0 ? $variant_id : $name;
+				if ( $variant_id > 0 ) {
+					return $variant_id;
+				}
+
+				$name     = ArtistTermMatcher::stripCredit( $name );
+				$resolved = '' !== $taxonomy && self::canResolveSpelling() ? TaxonomyHandler::resolveSpelling( $name, $taxonomy ) : array();
+				return ! is_wp_error( $resolved ) && ! empty( $resolved['spelling_used'] ) ? (int) $resolved['term_id'] : $name;
 			},
 			$performers
 		);
 	}
 
 	/**
-	 * Split a billing string into individual performer names.
+	 * Resolve a whole-billing alias, otherwise split into performer names.
 	 *
-	 * Delegates to EventPerformers::split(): `,` and `|` by default, plus any
+	 * Delegates unaliased bills to EventPerformers::split(): `,`, `|`, and `;` by default, plus any
 	 * vertical separators added via `data_machine_events_split_performers`.
 	 *
-	 * @param string $billing Billing string, e.g. "A | B, C".
-	 * @return string[] Performer names.
+	 * @param string $billing Billing string, e.g. "A | B; C".
+	 * @param array  $other_performers Names and IDs already supplied for this event.
+	 * @return array<int, string|int> Performer names or the recorded target ID.
 	 */
-	public function splitPerformers( string $billing ): array {
+	public function splitPerformers( string $billing, array $other_performers = array() ): array {
+		$taxonomy = EventPerformers::taxonomy();
+		$alias    = self::findPerformerAlias( $billing, $taxonomy );
+		if ( $alias ) {
+			return array( (int) $alias->term_id );
+		}
+		// Test the whole string before splitting can produce stray fragments.
+		if ( JoinedPerformerBilling::isRedundant( $billing, JoinedPerformerBilling::nameKeys( $other_performers, $taxonomy ) ) ) {
+			return array();
+		}
 		return EventPerformers::split( $billing );
+	}
+
+	/** Older core versions do not match spelling variants. */
+	private static function canResolveSpelling(): bool {
+		// @phpstan-ignore function.alreadyNarrowedType (Monorepo analysis sees current core, but events can run with older core.)
+		return method_exists( TaxonomyHandler::class, 'resolveSpelling' );
+	}
+
+	/**
+	 * Resolve or create performer terms one by one, so two spellings of a new name share a term.
+	 *
+	 * Term IDs pass through. So do numeric names ("311"), which would resolve as IDs.
+	 *
+	 * @param array $performers Performer names or term IDs.
+	 * @return array|\WP_Error Identifiers for wp_set_object_terms(), or the first error.
+	 */
+	public function resolvePerformerTerms( array $performers ): array|\WP_Error {
+		if ( ! self::canResolveSpelling() ) {
+			return $performers;
+		}
+
+		$taxonomy = EventPerformers::taxonomy();
+		$terms    = array();
+		foreach ( $performers as $performer ) {
+			if ( is_numeric( $performer ) || '' === trim( (string) $performer ) ) {
+				$terms[] = $performer;
+				continue;
+			}
+			$resolved = TaxonomyHandler::resolveSpelling( (string) $performer, $taxonomy, true );
+			if ( is_wp_error( $resolved ) ) {
+				return $resolved;
+			}
+			$terms[] = (int) $resolved['term_id'];
+		}
+		return $terms;
+	}
+
+	private static function findPerformerAlias( string $name, string $taxonomy ): ?\WP_Term {
+		// Older core versions do not provide curated aliases.
+		return '' !== $taxonomy && class_exists( TermAliases::class ) ? TermAliases::find( $name, $taxonomy ) : null;
 	}
 
 	/**
@@ -96,7 +160,7 @@ class EventTaxonomyAssigner {
 	 * The payload performers are assigned whatever the flow's performer
 	 * selection is, including unset or `skip`: a billed performer is always a
 	 * performer of the event. A pre-selected term (ID, name, or slug) is added
-	 * on top. Terms are resolved by ID, name, then slug before any is created.
+	 * on top. Core resolves IDs and aliases before literal names and slugs.
 	 * Without performers or pre-selection the existing terms are left untouched.
 	 * Nothing is assigned when no performer taxonomy resolves.
 	 *
@@ -116,7 +180,7 @@ class EventTaxonomyAssigner {
 		$performers = array_values( array_filter( $performers, static fn( $performer ) => is_int( $performer ) || '' !== trim( (string) $performer ) ) );
 		$result     = null;
 		if ( ! empty( $performers ) ) {
-			$result = $taxonomy_handler->assignTaxonomy( $post_id, $taxonomy, $performers );
+			$result = $taxonomy_handler->assignTaxonomy( $post_id, $taxonomy, $performers, true );
 		}
 
 		if ( ! SelectionMode::isPreSelected( $selection ) ) {
@@ -169,22 +233,29 @@ class EventTaxonomyAssigner {
 	}
 
 	/**
-	 * Merge a source-provided lineup into normalized performers.
+	 * Merge and normalize a primary bill and source lineup in first-seen order.
 	 *
-	 * Order is preserved (existing performers first), duplicates are dropped
-	 * case-insensitively, and term IDs pass through untouched.
+	 * Check joined names before variant lookup can turn them into term IDs.
 	 *
-	 * @param array $performers Normalized performer identifiers.
-	 * @param mixed $lineup     Source lineup (array of names); anything else is ignored.
+	 * @param array|string $performers Primary names/IDs or a legacy billing string.
+	 * @param mixed        $lineup     Source lineup (array of names); anything else is ignored.
 	 * @return array Merged performer identifiers.
 	 */
-	public function mergeLineup( array $performers, $lineup ): array {
-		if ( ! is_array( $lineup ) || empty( $lineup ) ) {
-			return $performers;
+	public function mergeLineup( array|string $performers, $lineup ): array {
+		$lineup   = is_array( $lineup ) ? $lineup : array();
+		$taxonomy = EventPerformers::taxonomy();
+		if ( is_string( $performers ) ) {
+			$performers = $this->splitPerformers( $performers, $lineup );
 		}
 
+		$bill   = array_merge( $performers, $lineup );
+		$keys   = JoinedPerformerBilling::nameKeys( $bill, $taxonomy );
+		$bill   = array_filter(
+			$bill,
+			static fn( $name ) => is_numeric( $name ) || ! JoinedPerformerBilling::isRedundant( (string) $name, $keys ) || self::findPerformerAlias( (string) $name, $taxonomy )
+		);
 		$merged = array();
-		foreach ( array_merge( $performers, $this->normalizePerformers( array_values( $lineup ) ) ) as $performer ) {
+		foreach ( $this->normalizePerformers( $bill ) as $performer ) {
 			if ( is_int( $performer ) ) {
 				$merged[ 'id:' . $performer ] = $performer;
 				continue;

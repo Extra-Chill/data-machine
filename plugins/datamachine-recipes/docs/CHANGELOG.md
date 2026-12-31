@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Recipes will be documented in this file.
 
+## [1.1.8] - 2026-12-27
+
+### Fixed
+- resolve lint findings in socials, quiz, and recipes
+
 ## [1.1.7] - 2026-12-22
 
 ### Fixed

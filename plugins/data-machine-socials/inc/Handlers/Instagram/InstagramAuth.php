@@ -33,7 +33,7 @@ class InstagramAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 *
 	 * @since 0.21.1
 	 */
-	const PAGE_SUBSCRIBED_FIELDS = array( 'messages', 'messaging_postbacks', 'messaging_seen', 'message_reactions' );
+	const PAGE_SUBSCRIBED_FIELDS = array( 'messages', 'messaging_postbacks', 'message_reads', 'message_reactions' );
 
 	public function __construct() {
 		parent::__construct( 'instagram' );

@@ -18,6 +18,7 @@ use DataMachine\Core\EngineData;
 use DataMachine\Core\Steps\Publish\Handlers\PublishHandler;
 use DataMachine\Core\Steps\HandlerRegistrationTrait;
 use DataMachineSocials\Abilities\Instagram\InstagramPublishAbility;
+use DataMachineSocials\KeywordDm\MediaKeywordDmConfig;
 use Exception;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -74,7 +75,11 @@ class Instagram extends PublishHandler {
 								),
 								'keyword_dm'   => array(
 									'type'        => 'object',
-									'description' => 'Optional: opt this post into comment-keyword DMs. Fields: enabled, keywords (string or array; text or emoji), template ({url}, {title}), destination_url (defaults to the source post URL). keywords and template are required unless the site defaults set them.',
+									'description' => 'Optional: opt this post into comment-keyword DMs using flat fields (enabled, keywords, template, destination_url) or an ordered rules list. Destinations default to the source post URL.',
+									'properties'  => array(
+										'enabled' => array( 'type' => 'boolean' ),
+										'rules'   => MediaKeywordDmConfig::rules_schema(),
+									) + MediaKeywordDmConfig::flat_schema(),
 								),
 							),
 							'required'   => array( 'content' ),

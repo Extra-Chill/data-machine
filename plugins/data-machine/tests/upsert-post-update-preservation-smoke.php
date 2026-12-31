@@ -15,6 +15,9 @@
 
 namespace DataMachine\Abilities {
 	class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 		/** @var array<string,bool> */
 		public static array $caps = array();
 		public static int $user   = 3;

@@ -2,10 +2,9 @@
 /**
  * Handles Google OAuth 2.0 authentication.
  *
- * One Google credential shared across every Google handler in this plugin
- * (Sheets, Drive, future Calendar, etc.). Each handler family declares its
- * required scopes via the `datamachine_google_oauth_scopes` filter and the
- * provider unions them at consent time.
+ * Sheets and Drive share the existing site credential and scope filter.
+ * Gmail and Calendar use separately stored, user-owned named connections
+ * with explicit feature selection at consent time.
  *
  * Uses the centralized OAuth2Handler for the standard authorization-code
  * flow and keeps the Google-specific bits (offline access type, forced
@@ -18,13 +17,33 @@
 
 namespace DataMachineBusiness\OAuth\Providers;
 
+use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\HttpClient;
+use DataMachine\Core\OAuth\OAuthRedirects;
+use DataMachineBusiness\Google\Calendar;
+use DataMachineBusiness\Google\GoogleClient;
+use DataMachineBusiness\OAuth\MailCalendarConnections;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
+
+	use OAuthRedirects;
+	use MailCalendarConnections;
+
+	public const SLUG            = 'google';
+	private const LABEL          = 'Google';
+	private const AUTH_ENDPOINT  = 'https://accounts.google.com/o/oauth2/v2/auth';
+	private const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
+	private const FEATURE_SCOPES = array(
+		'mail'     => array( 'https://www.googleapis.com/auth/gmail.modify' ),
+		'calendar' => array(
+			'https://www.googleapis.com/auth/calendar.events.owned.readonly',
+			'https://www.googleapis.com/auth/calendar.freebusy',
+		),
+	);
 
 	/**
 	 * Default base scope. Handler families add their own scopes via the
@@ -36,7 +55,7 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
 
 	public function __construct() {
-		parent::__construct( 'google' );
+		parent::__construct( self::SLUG );
 	}
 
 	/**
@@ -65,7 +84,7 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 		/**
 		 * Filters the OAuth scopes requested for the unified Google provider.
 		 *
-		 * Sibling Google handlers (Sheets, Drive, future Calendar, etc.) add
+		 * Sibling handlers sharing the site connection (such as Sheets and Drive) add
 		 * their required scopes here. The provider unions and de-duplicates
 		 * them at consent time.
 		 *
@@ -205,7 +224,7 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 		}
 
 		$result = HttpClient::post(
-			'https://oauth2.googleapis.com/token',
+			self::TOKEN_ENDPOINT,
 			array(
 				'body'    => array(
 					'client_id'     => $client_id,
@@ -330,13 +349,30 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 			'state'         => $state,
 		);
 
-		return $this->oauth2->get_authorization_url( 'https://accounts.google.com/o/oauth2/v2/auth', $params );
+		return $this->oauth2->get_authorization_url( self::AUTH_ENDPOINT, $params );
 	}
 
 	/**
 	 * Handle OAuth callback from Google
 	 */
-	public function handle_oauth_callback() {
+	public function handle_oauth_callback( bool $redirect = true ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth state is validated before exchanging a code.
+		$state   = is_string( $_GET['state'] ?? null ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : '';
+		$payload = $this->oauth2->peek_state( self::SLUG, $state );
+		if ( array() !== $payload ) {
+			return $this->handle_named_callback( $redirect );
+		}
+		if ( ! current_user_can( 'manage_options' ) || PermissionHelper::get_acting_agent_id() ) {
+			$error = $this->forbidden();
+			if ( $redirect ) {
+				$this->redirect_with_error( self::SLUG, (string) $error->get_error_code() );
+			}
+			return $error;
+		}
+		return $this->handle_legacy_callback();
+	}
+
+	private function handle_legacy_callback() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth state parameter provides CSRF protection via OAuth2Handler
 		$code = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : '';
 
@@ -372,7 +408,7 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 		// Use OAuth2Handler for token exchange and callback handling
 		$this->oauth2->handle_callback(
 			'google',
-			'https://oauth2.googleapis.com/token',
+			self::TOKEN_ENDPOINT,
 			$token_params,
 			function ( $token_data ) {
 				return array(
@@ -408,5 +444,92 @@ class GoogleAuth extends \DataMachine\Core\OAuth\BaseOAuth2Provider {
 	 */
 	public function remove_account(): bool {
 		return $this->clear_account();
+	}
+
+	public function supports_user_scoped_oauth_callback(): bool {
+		return true;
+	}
+
+	public function can_handle_user_scoped_oauth_callback( array $payload ): bool {
+		// Legacy Sheets/Drive uses the site connection and must remain admin-only.
+		return array() === $payload ? current_user_can( 'manage_options' ) : parent::can_handle_user_scoped_oauth_callback( $payload );
+	}
+
+	public function begin_connection( string $name, array $features, string $email = '' ): array|\WP_Error {
+		$config = $this->get_config();
+		if ( ! self::can_connect() || ! $this->app_configured( $config ) ) {
+			return new \WP_Error( 'google_connect_unavailable', 'Configure Google OAuth in Settings and sign in as the WordPress user who will own this connection.' );
+		}
+		if ( ! self::valid_name( $name ) || empty( $features ) || array_diff( $features, array_keys( self::FEATURE_SCOPES ) )
+			|| ( '' !== $email && ! is_email( $email ) ) ) {
+			return new \WP_Error( 'google_connect_invalid', 'Provide a name, choose mail and/or calendar.' );
+		}
+		$scopes = array();
+		foreach ( array_unique( $features ) as $feature ) {
+			$scopes = array_merge( $scopes, self::FEATURE_SCOPES[ $feature ] );
+		}
+		$params                          = $this->build_auth_url_params( array(
+			'user_id' => get_current_user_id(),
+			'name'    => $name,
+			'scopes'  => $scopes,
+			'app'     => $this->app_key( $config ),
+		) );
+		$pkce                            = $this->oauth2->create_pkce( self::SLUG, $params['state'] );
+		$params['code_challenge']        = $pkce['challenge'];
+		$params['code_challenge_method'] = $pkce['method'];
+		return array(
+			'oauth_url' => self::AUTH_ENDPOINT . '?' . http_build_query( $params + array(
+				'client_id'              => $config['client_id'],
+				'scope'                  => implode( ' ', $scopes ),
+				'prompt'                 => 'consent select_account',
+				'access_type'            => 'offline',
+				'include_granted_scopes' => 'false',
+			) + ( '' === $email ? array() : array( 'login_hint' => $email ) ), '', '&', PHP_QUERY_RFC3986 ),
+		);
+	}
+
+	private function app_key( array $config ): string {
+		return hash( 'sha256', $config['client_id'] );
+	}
+
+	public function mailbox_client( array $mailbox ): GoogleClient {
+		return new GoogleClient( $this->mailbox_token( $mailbox ) );
+	}
+
+	public function calendar_reader( string $name ): Calendar|\WP_Error {
+		$token = $this->calendar_token( $name );
+		return is_wp_error( $token ) ? $token : new Calendar( new GoogleClient( $token ) );
+	}
+
+	private function app_configured( array $config ): bool {
+		return ! empty( $config['client_id'] ) && ! empty( $config['client_secret'] );
+	}
+
+	private function token_endpoint( array $config ): string {
+		unset( $config );
+		return self::TOKEN_ENDPOINT;
+	}
+
+	private function token_scope( array $scopes ): array {
+		unset( $scopes ); // Google's token endpoint takes none.
+		return array();
+	}
+
+	private function granted_scopes( string $scopes ): array {
+		return (array) preg_split( '/\s+/', $scopes );
+	}
+
+	private function connected_email( array $account, array $state ): string|\WP_Error {
+		unset( $state );
+		$profile = ( new GoogleClient( static fn(): string => $account['access_token'] ) )->request( 'GET', GoogleClient::MAIL . '/profile' );
+		if ( is_wp_error( $profile ) ) {
+			return $profile;
+		}
+		$email = $profile['emailAddress'] ?? '';
+		return is_string( $email ) && is_email( $email ) ? $email : new \WP_Error( 'google_mailbox_address_missing', 'Gmail did not return the connected mailbox address.' );
+	}
+
+	private function reconnect_error(): \WP_Error {
+		return GoogleClient::reconnect_error();
 	}
 }

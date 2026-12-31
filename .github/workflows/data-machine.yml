@@ -6,11 +6,6 @@ on:
     paths:
       - 'plugins/data-machine/**'
       - '.github/workflows/data-machine.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'plugins/data-machine/**'
-      - '.github/workflows/data-machine.yml'
   workflow_dispatch:
 
 concurrency:
@@ -42,7 +37,6 @@ jobs:
         run: php tests/path-case-audit.php
 
   homeboy-quality:
-    if: ${{ github.event_name != 'push' }}
     # The reusable CI workflow declares these scopes itself; a caller that
     # grants less fails at startup. Fork PRs still receive a read-only token.
     permissions:

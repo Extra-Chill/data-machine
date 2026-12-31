@@ -117,7 +117,7 @@ class EmailCommand extends BaseCommand {
 	public function forward( array $args, array $flags ): void {
 		$this->mailboxAbility( 'email-forward', array(
 			'auth_ref' => $this->mailboxRef( $flags, false ),
-			'uid'      => (int) $args[0],
+			'uid'      => self::messageUid( $args[0] ),
 			'to'       => $flags['to'],
 			'folder'   => $flags['folder'] ?? 'INBOX',
 			'body'     => $flags['body'] ?? '',
@@ -131,6 +131,12 @@ class EmailCommand extends BaseCommand {
 			return;
 		}
 		WP_CLI::log( (string) wp_json_encode( $result, JSON_UNESCAPED_SLASHES ) );
+	}
+
+	/** Keep legacy numeric UIDs while allowing opaque provider identifiers. */
+	private static function messageUid( string $uid ): int|string {
+		$numeric = (int) $uid;
+		return (string) $numeric === $uid && $numeric >= 0 ? $numeric : $uid;
 	}
 
 	/** Execute a datamachine email ability without reshaping its result. */
@@ -618,8 +624,8 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand read
 	 */
 	public function read( array $args, array $assoc_args ): void {
-		$uid = (int) $args[0];
-		if ( $uid <= 0 ) {
+		$uid = self::messageUid( $args[0] );
+		if ( 0 === $uid || '' === $uid ) {
 			WP_CLI::error( 'Invalid message UID.' );
 		}
 
@@ -752,8 +758,8 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand delete
 	 */
 	public function delete( array $args, array $assoc_args ): void {
-		$uid = (int) $args[0];
-		if ( $uid <= 0 ) {
+		$uid = self::messageUid( $args[0] );
+		if ( 0 === $uid || '' === $uid ) {
 			WP_CLI::error( 'Invalid message UID.' );
 		}
 
@@ -801,10 +807,10 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand move
 	 */
 	public function move( array $args, array $assoc_args ): void {
-		$uid         = (int) $args[0];
+		$uid         = self::messageUid( $args[0] );
 		$destination = $args[1] ?? '';
 
-		if ( $uid <= 0 || empty( $destination ) ) {
+		if ( 0 === $uid || '' === $uid || empty( $destination ) ) {
 			WP_CLI::error( 'Usage: wp datamachine email move <uid> <destination>' );
 		}
 
@@ -858,10 +864,10 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand flag
 	 */
 	public function flag( array $args, array $assoc_args ): void {
-		$uid  = (int) $args[0];
+		$uid  = self::messageUid( $args[0] );
 		$flag = $args[1] ?? '';
 
-		if ( $uid <= 0 || empty( $flag ) ) {
+		if ( 0 === $uid || '' === $uid || empty( $flag ) ) {
 			WP_CLI::error( 'Usage: wp datamachine email flag <uid> <flag>' );
 		}
 
@@ -1099,8 +1105,8 @@ class EmailCommand extends BaseCommand {
 	 * @subcommand unsubscribe
 	 */
 	public function unsubscribe( array $args, array $assoc_args ): void {
-		$uid = (int) $args[0];
-		if ( $uid <= 0 ) {
+		$uid = self::messageUid( $args[0] );
+		if ( 0 === $uid || '' === $uid ) {
 			WP_CLI::error( 'Invalid message UID.' );
 		}
 

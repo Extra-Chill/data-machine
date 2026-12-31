@@ -64,6 +64,7 @@ namespace DataMachine\Engine\AI {
 	}
 }
 namespace {
+	require_once __DIR__ . '/../inc/Core/Network/Network.php';
 	require __DIR__ . '/../inc/Abilities/PermissionHelper.php';
 	require __DIR__ . '/../inc/Core/Agents/AgentIdentity.php';
 	require __DIR__ . '/../inc/Core/Agents/AgentIdentityResolver.php';

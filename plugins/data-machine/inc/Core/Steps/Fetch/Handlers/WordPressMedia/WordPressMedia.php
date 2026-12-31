@@ -46,9 +46,6 @@ class WordPressMedia extends FetchHandler {
 	 * Returns all eligible items for batch fan-out.
 	 */
 	protected function executeFetch( array $config, ExecutionContext $context ): array {
-		// Build processed items list from context
-		$processed_items = $this->getProcessedItems( $context );
-
 		// Build ability input
 		$ability_input = array(
 			'file_types'             => $config['file_types'] ?? array( 'image' ),
@@ -57,7 +54,6 @@ class WordPressMedia extends FetchHandler {
 			'exclude_keywords'       => trim( $config['exclude_keywords'] ?? '' ),
 			'randomize'              => ! empty( $config['randomize_selection'] ),
 			'include_parent_content' => ! empty( $config['include_parent_content'] ),
-			'processed_items'        => $processed_items,
 		);
 
 		$ability = new FetchWordPressMediaAbility();
@@ -95,25 +91,5 @@ class WordPressMedia extends FetchHandler {
 		}
 
 		return array( 'items' => $processed_items );
-	}
-
-	/**
-	 * Get processed items for deduplication.
-	 *
-	 * @param ExecutionContext $context Execution context.
-	 * @return array Array of processed item IDs.
-	 */
-	private function getProcessedItems( ExecutionContext $context ): array {
-		if ( $context->isDirect() ) {
-			return array();
-		}
-
-		$flow_step_id = $context->getFlowStepId();
-		if ( empty( $flow_step_id ) ) {
-			return array();
-		}
-
-		$processed_items_table = new \DataMachine\Core\Database\ProcessedItems\ProcessedItems();
-		return $processed_items_table->get_processed_item_ids( $flow_step_id );
 	}
 }

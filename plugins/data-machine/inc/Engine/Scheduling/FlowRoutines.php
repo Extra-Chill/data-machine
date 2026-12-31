@@ -32,9 +32,11 @@
 namespace DataMachine\Engine\Scheduling;
 
 use AgentsAPI\AI\Routines\WP_Agent_Routine;
+use AgentsAPI\AI\Routines\WP_Agent_Routine_Cron;
 use AgentsAPI\AI\Routines\WP_Agent_Routine_Registry;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
 use DataMachine\Core\Database\Flows\Flows;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Engine\Tasks\RecurringScheduleRegistry;
 
 defined( 'ABSPATH' ) || exit;
@@ -215,7 +217,8 @@ final class FlowRoutines {
 			$current = array();
 		}
 
-		$interval = isset( $scheduling_config['interval'] ) && is_string( $scheduling_config['interval'] )
+		$scheduling_config = WebhookCredentials::restore_for_update( $scheduling_config, $current );
+		$interval          = isset( $scheduling_config['interval'] ) && is_string( $scheduling_config['interval'] )
 			? ( function_exists( 'datamachine_resolve_interval_alias' )
 				? datamachine_resolve_interval_alias( $scheduling_config['interval'] )
 				: $scheduling_config['interval'] )
@@ -369,7 +372,7 @@ final class FlowRoutines {
 			return new \WP_Error( 'flow_not_found', "Flow {$flow_id} not found", array( 'status' => 404 ) );
 		}
 
-		unset( $scheduling['enabled'] );
+		unset( $scheduling['enabled'], $scheduling['paused_reason'] );
 
 		return self::sync( $flow_id, $scheduling, true );
 	}
@@ -711,31 +714,36 @@ final class FlowRoutines {
 	}
 
 	/**
-	 * Validate a cron expression with Action Scheduler's bundled CronExpression.
+	 * Next run of a cron expression, on the clock its routine runs on.
 	 *
 	 * @param string $expression Cron expression.
+	 * @param int    $after      Unix timestamp.
+	 * @param string $timezone   Timezone the expression is read in; the site's when empty.
+	 * @return int|null Unix timestamp, or null when the expression or timezone can't be read or never matches.
 	 */
-	public static function is_valid_cron_expression( string $expression ): bool {
-		if ( ! class_exists( 'CronExpression' ) ) {
-			return false;
-		}
+	public static function next_cron_run( string $expression, int $after, string $timezone = '' ): ?int {
+		return WP_Agent_Routine_Cron::is_valid( $expression )
+			? WP_Agent_Routine_Cron::next( $expression, '' !== $timezone ? $timezone : wp_timezone_string(), $after )
+			: null;
+	}
 
-		try {
-			$cron = \CronExpression::factory( $expression );
-			$cron->getNextRunDate();
-			return true;
-		} catch ( \Exception $error ) {
-			unset( $error );
-			return false;
-		}
+	/**
+	 * Whether a cron expression can be read and has a next run.
+	 *
+	 * @param string $expression Cron expression.
+	 * @param string $timezone   Timezone the expression is read in; the site's when empty.
+	 */
+	public static function is_valid_cron_expression( string $expression, string $timezone = '' ): bool {
+		return null !== self::next_cron_run( $expression, time(), $timezone );
 	}
 
 	/**
 	 * Human-readable description of a cron expression.
 	 *
 	 * @param string $expression Cron expression.
+	 * @param string $timezone   Timezone the expression is read in; the site's when empty.
 	 */
-	public static function describe_cron_expression( string $expression ): string {
+	public static function describe_cron_expression( string $expression, string $timezone = '' ): string {
 		$shortcuts = array(
 			'@yearly'   => 'Once a year (Jan 1, midnight)',
 			'@annually' => 'Once a year (Jan 1, midnight)',
@@ -749,18 +757,8 @@ final class FlowRoutines {
 			return $shortcuts[ $expression ];
 		}
 
-		if ( ! class_exists( 'CronExpression' ) ) {
-			return $expression;
-		}
-
-		try {
-			$cron     = \CronExpression::factory( $expression );
-			$next_run = $cron->getNextRunDate();
-			return sprintf( 'Next: %s', $next_run->format( 'Y-m-d H:i:s' ) );
-		} catch ( \Exception $error ) {
-			unset( $error );
-			return $expression;
-		}
+		$next_run = self::next_cron_run( $expression, time(), $timezone );
+		return null === $next_run ? $expression : sprintf( 'Next: %s', wp_date( 'Y-m-d H:i:s T', $next_run ) );
 	}
 
 	/**
@@ -805,12 +803,16 @@ final class FlowRoutines {
 
 		if ( 'cron' === $interval || self::looks_like_cron_expression( $interval ) ) {
 			$expression = 'cron' === $interval ? (string) ( $scheduling['cron_expression'] ?? '' ) : $interval;
-			if ( '' === $expression || ! self::is_valid_cron_expression( $expression ) ) {
+			$timezone   = (string) ( $scheduling['timezone'] ?? '' );
+			if ( '' === $expression || ! self::is_valid_cron_expression( $expression, $timezone ) ) {
 				return null;
 			}
 
 			$args['expression'] = $expression;
-			$args['stagger']    = false;
+			if ( '' !== $timezone ) {
+				$args['timezone'] = $timezone;
+			}
+			$args['stagger'] = false;
 			return $args;
 		}
 

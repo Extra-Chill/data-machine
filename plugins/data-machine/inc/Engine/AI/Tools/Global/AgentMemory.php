@@ -15,8 +15,10 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use DataMachine\Engine\AI\MemoryFileRegistry;
 use DataMachine\Engine\AI\Tools\BaseTool;
 use DataMachine\Engine\AI\Tools\ToolPolicyResolver;
+use DataMachine\Core\FilesRepository\AgentMemory as AgentMemoryFile;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Abilities\PermissionHelper;
 
@@ -121,6 +123,15 @@ class AgentMemory extends BaseTool {
 			);
 		}
 
+		// An agent changes its own files. What the site shares, and what it knows about a person, is theirs to change.
+		$file = empty( $parameters['file'] ) ? 'MEMORY.md' : (string) $parameters['file'];
+		if ( PermissionHelper::in_agent_context() && MemoryFileRegistry::LAYER_AGENT !== AgentMemoryFile::resolve_layer_for( $file ) ) {
+			return $this->buildErrorResponse(
+				sprintf( 'You can read %s but not change it. Change your own files, such as MEMORY.md and SOUL.md.', $file ),
+				'agent_memory'
+			);
+		}
+
 		$ability = wp_get_ability( 'datamachine/update-agent-memory' );
 
 		if ( ! $ability ) {
@@ -136,11 +147,8 @@ class AgentMemory extends BaseTool {
 			'section'  => $section,
 			'content'  => $content,
 			'mode'     => $mode,
+			'file'     => $file,
 		);
-
-		if ( ! empty( $parameters['file'] ) ) {
-			$input['file'] = $parameters['file'];
-		}
 
 		$result = $ability->execute( $input );
 
@@ -218,7 +226,7 @@ class AgentMemory extends BaseTool {
 		return array(
 			'class'           => __CLASS__,
 			'method'          => 'handle_tool_call',
-			'description'     => 'Manage persistent agent files with section-level operations. Works on any agent file: MEMORY.md (default), SOUL.md, USER.md, etc. Stored as markdown with ## section headers. Use "list_sections" to see what exists, "get" to read content, and "update" to write. Use "append" mode to add new information without losing existing content. Use "set" mode to replace a section entirely. For session activity and temporal events, use agent_daily_memory instead.',
+			'description'     => 'Manage persistent agent files with section-level operations. Reads any agent file: MEMORY.md (default), SOUL.md, USER.md, etc. An agent can change only its own files, such as MEMORY.md and SOUL.md. Stored as markdown with ## section headers. Use "list_sections" to see what exists, "get" to read content, and "update" to write. Use "append" mode to add new information without losing existing content. Use "set" mode to replace a section entirely. For session activity and temporal events, use agent_daily_memory instead.',
 			'requires_config' => false,
 			'parameters'      => array(
 				'type'       => 'object',

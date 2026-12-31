@@ -11,6 +11,7 @@
 
 namespace DataMachine\Tests\Unit\Abilities;
 
+use DataMachine\Abilities\InternalLinkingAbilities;
 use WP_REST_Request;
 use WP_UnitTestCase;
 
@@ -37,6 +38,12 @@ class EmailAbilityRestTest extends WP_UnitTestCase {
 	public function test_rest_visible_get_orphaned_posts_round_trip(): void {
 		$this->act_as_admin();
 
+		// The empty graph must not include the installer post or a cached audit.
+		foreach ( get_posts( array( 'post_type' => 'post', 'post_status' => 'publish', 'fields' => 'ids', 'numberposts' => -1 ) ) as $post_id ) {
+			wp_delete_post( $post_id, true );
+		}
+		delete_transient( InternalLinkingAbilities::GRAPH_TRANSIENT_KEY );
+
 		$response = $this->run_ability(
 			'get-orphaned-posts',
 			array(
@@ -56,16 +63,12 @@ class EmailAbilityRestTest extends WP_UnitTestCase {
 	public function test_rest_visible_email_test_connection_resolves_to_ability(): void {
 		$this->act_as_admin();
 
-		// No mailbox is configured in the test environment, so the ability
-		// fails fast with an email_* WP_Error (HTTP 400). The assertions
-		// prove the REST route resolves to the ability and the admin passes
-		// its permission gate — anything 401/403/404 here would mean the
-		// route or the permission wiring is broken, not the mailbox.
+		// No mailbox is configured in the test environment. Reaching that error
+		// proves the REST route resolves to the ability and the admin passes
+		// its permission gate.
 		$response = $this->run_ability( 'email-test-connection', array() );
 
-		$this->assertSame( 400, $response->get_status() );
-		$data = $response->get_data();
-		$this->assertStringStartsWith( 'email_', (string) ( $data['code'] ?? '' ) );
+		$this->assertSame( 'auth_ref_unresolved', $response->get_data()['code'] ?? '' );
 	}
 
 	public function test_rest_visible_email_ability_denies_user_without_capability(): void {

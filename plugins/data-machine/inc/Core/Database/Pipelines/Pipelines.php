@@ -10,6 +10,7 @@
 namespace DataMachine\Core\Database\Pipelines;
 
 use DataMachine\Core\Database\BaseRepository;
+use DataMachine\Core\Steps\EphemeralPipelineStepId;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -671,13 +672,14 @@ class Pipelines extends BaseRepository {
 	/**
 	 * Get configuration for a specific pipeline step.
 	 *
-	 * Retrieves step configuration from pipeline config and adds pipeline_id.
+	 * Retrieves saved step configuration and adds pipeline_id. Ephemeral steps
+	 * have no saved configuration and are resolved from the run snapshot instead.
 	 *
-	 * @param string $pipeline_step_id Pipeline step ID (format: {pipeline_id}_{uuid})
-	 * @return array Step configuration with pipeline_id, or empty array on failure
+	 * @param string $pipeline_step_id Pipeline step ID (saved format: {pipeline_id}_{uuid})
+	 * @return array Step configuration with pipeline_id, or empty array if unavailable
 	 */
 	public function get_pipeline_step_config( string $pipeline_step_id ): array {
-		if ( empty( $pipeline_step_id ) ) {
+		if ( empty( $pipeline_step_id ) || EphemeralPipelineStepId::matches( $pipeline_step_id ) ) {
 			return array();
 		}
 

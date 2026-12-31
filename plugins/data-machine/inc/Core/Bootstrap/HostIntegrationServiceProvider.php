@@ -27,6 +27,7 @@ use DataMachine\Engine\AI\Actions\PendingActionDecisionPolicy;
 use DataMachine\Engine\AI\Actions\PendingActionOrigin;
 use DataMachine\Engine\AI\AgentModeRegistry;
 use DataMachine\Engine\AI\IterationBudgetRegistry;
+use DataMachine\Engine\AI\Tools\AgentSkillTool;
 use DataMachine\Engine\AI\WpAiClientCache;
 
 /**
@@ -53,9 +54,11 @@ final class HostIntegrationServiceProvider {
 		if ( did_action( 'agents_api_loaded' ) ) {
 			AgentAccessStoreAdapter::register();
 			AgentIdentityStoreAdapter::register();
+			AgentSkillTool::register();
 		} else {
 			add_action( 'agents_api_loaded', array( AgentAccessStoreAdapter::class, 'register' ) );
 			add_action( 'agents_api_loaded', array( AgentIdentityStoreAdapter::class, 'register' ) );
+			add_action( 'agents_api_loaded', array( AgentSkillTool::class, 'register' ) );
 		}
 		AgentAccessFilterBridge::register();
 		add_action( 'remove_user_from_blog', array( AgentAccess::class, 'revoke_for_site' ), 10, 2 );

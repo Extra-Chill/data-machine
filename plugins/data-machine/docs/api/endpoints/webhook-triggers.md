@@ -25,7 +25,9 @@ hand-written or expanded from a **preset** registered via the
 ## Bearer mode
 
 Generated with `wp datamachine flows webhook enable <flow_id>`. The flow gets a
-32-byte hex token. Callers present it in the `Authorization` header:
+32-byte hex token. Save it when it is first returned. Enabling again, including
+re-enabling with a stored token, reports `token_set: true` without returning
+`token`. Callers present the token in the `Authorization` header:
 
 ```bash
 curl -X POST https://example.com/wp-json/datamachine/v1/trigger/42 \
@@ -36,7 +38,17 @@ curl -X POST https://example.com/wp-json/datamachine/v1/trigger/42 \
 
 Token comparison is timing-safe via `hash_equals`. Rotate with
 `wp datamachine flows webhook regenerate <flow_id>` — the old token is
-invalidated immediately.
+invalidated immediately. Regeneration returns the new token once; update any
+callers using the old one.
+
+Flow responses that include `scheduling_config` show a `webhook_credentials`
+summary instead of credential values. `token_set` and `challenge_token_set`
+report whether the bearer and handshake tokens are stored, and
+`legacy_secret_set` reports the same for the old single-secret field.
+`secrets` and `inline_secrets` list secret IDs with a `set` flag for each.
+These flags indicate storage, not whether a stored credential is usable.
+Sending the returned scheduling config back in an update preserves the
+omitted credentials; the summary itself is not stored.
 
 ## HMAC mode — the template verifier
 
@@ -325,9 +337,15 @@ is pluggable.
 - **Constant-time comparison** via `hash_equals` in both auth modes.
 - **Generic 401 on failure** — the endpoint does not distinguish auth failure
   modes to the caller.
-- **Secret storage** — secrets live in the flow's `scheduling_config` JSON.
-  Treat flow configs as secret-bearing until a dedicated credentials table
-  lands.
+- **Secret storage** — webhook credentials use Data Machine's encrypted credential
+  format in the flow's `scheduling_config`, keyed by the WordPress auth salt.
+  Job snapshots, flow exports, bundles, and duplicates omit these credentials.
+  Changing the auth salt requires reconfiguring affected webhooks.
+- **Existing installations** — background maintenance removes legacy job copies
+  and encrypts plaintext flow credentials in batches. To advance it manually,
+  repeat `wp datamachine migrate run --id=webhooks.protect-credentials` until
+  complete, using `--url` for each site on multisite. Rotate any credentials
+  previously exposed through job output or backups; the migration cannot revoke them.
 - **Replay protection** requires `timestamp_source` and
   `tolerance_seconds > 0`. Nonce storage (reject duplicate event ids) is a
   future follow-up.

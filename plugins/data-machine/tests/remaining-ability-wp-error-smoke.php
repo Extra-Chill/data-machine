@@ -80,6 +80,8 @@ require_once __DIR__ . '/../inc/Abilities/LogAbilities.php';
 require_once __DIR__ . '/../inc/Abilities/Media/ImageGenerationAbilities.php';
 require_once __DIR__ . '/../inc/Abilities/Media/ImageTemplateAbilities.php';
 require_once __DIR__ . '/../inc/Core/AbilityResult.php';
+require_once __DIR__ . '/../inc/Core/Network/Network.php';
+require_once __DIR__ . '/../inc/Abilities/PermissionHelper.php';
 require_once __DIR__ . '/../inc/Engine/AI/Tools/BaseTool.php';
 require_once __DIR__ . '/../inc/Cli/BaseCommand.php';
 require_once __DIR__ . '/../inc/Cli/Commands/TrackedItemsCommand.php';

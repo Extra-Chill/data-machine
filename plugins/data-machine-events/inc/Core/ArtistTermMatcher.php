@@ -17,7 +17,8 @@
  *  - Incoming "A (B)" matches an existing "A" or "B".
  *
  * Parenthetical qualifiers such as "(Live)" or "(DJ Set)" are not treated as
- * alternate names. When more than one distinct term matches, nothing is
+ * alternate names. Instrument and role credits match only by the credited
+ * artist's name. When more than one distinct term matches, nothing is
  * returned and the caller falls back to its normal behavior.
  *
  * @package DataMachineEvents\Core
@@ -59,6 +60,23 @@ class ArtistTermMatcher {
 		'usa',
 	);
 
+	/** Accepted instrument and role labels; require a whole credit, not a keyword anywhere in an alias. */
+	private const CREDIT = '(?:(?:lead|rhythm|acoustic|electric|upright|double|fretless|bass|tenor|alto|soprano|baritone|backing|backup|background) )*'
+		. '(?:bass|guitars?|drums?|percussion|piano|keyboards?|keys|organ|vocals?|sax(?:ophone)?|trumpet|trombone|violin|viola|cello|flute'
+		. '|clarinet|harmonica|accordion|banjo|mandolin|synth(?:esizer)?|singer|vocalist|guitarist|bassist|drummer|percussionist|pianist|keyboardist|bandleader|conductor)';
+
+	/** Strip a trailing credit for term lookup or creation, leaving the original billing untouched. */
+	public static function stripCredit( string $name ): string {
+		if ( preg_match( '/^(.+?)\s*\(([^()]+)\)\s*$/u', $name, $parts ) ) {
+			$credit = self::CREDIT;
+			$join   = '\s*(?:,\s*(?:&|and\b)?|[&\/]|\band\b)\s*';
+			if ( preg_match( '/^' . $credit . '(?:' . $join . $credit . ')*$/u', self::key( $parts[2] ) ) ) {
+				return trim( $parts[1] );
+			}
+		}
+		return $name;
+	}
+
 	/**
 	 * Normalize a name for comparison: decoded entities, lowercase, single spaces.
 	 */
@@ -75,7 +93,7 @@ class ArtistTermMatcher {
 	 */
 	public static function parenthetical( string $name ): ?array {
 		$key = self::key( $name );
-		if ( ! preg_match( '/^(.+?)\s*\(\s*([^()]+?)\s*\)$/u', $key, $m ) ) {
+		if ( self::stripCredit( $key ) !== $key || ! preg_match( '/^(.+?)\s*\(\s*([^()]+?)\s*\)$/u', $key, $m ) ) {
 			return null;
 		}
 		$outer = trim( $m[1] );
@@ -93,8 +111,8 @@ class ArtistTermMatcher {
 	 * Whether an existing term name matches an incoming name under the rules above.
 	 */
 	public static function namesMatch( string $incoming, string $existing ): bool {
-		$incoming_key = self::key( $incoming );
-		$existing_key = self::key( $existing );
+		$incoming_key = self::stripCredit( self::key( $incoming ) );
+		$existing_key = self::stripCredit( self::key( $existing ) );
 		if ( '' === $incoming_key || '' === $existing_key ) {
 			return false;
 		}
@@ -102,8 +120,8 @@ class ArtistTermMatcher {
 			return true;
 		}
 
-		$existing_parts = self::parenthetical( $existing );
-		$incoming_parts = self::parenthetical( $incoming );
+		$existing_parts = self::parenthetical( $existing_key );
+		$incoming_parts = self::parenthetical( $incoming_key );
 
 		// Existing "A (B)" absorbs incoming plain "A" or "B".
 		if ( $existing_parts && ! $incoming_parts ) {
@@ -121,7 +139,7 @@ class ArtistTermMatcher {
 	 * is not already an exact name match the term layer will find on its own.
 	 *
 	 * @param string $name Incoming artist name.
-	 * @return int Term ID, or 0 when the name has an exact term, no match, or an ambiguous match.
+	 * @return int Term ID, or 0 to let the caller look up or create the (credit-free) name.
 	 */
 	public static function findVariantTermId( string $name ): int {
 		$name     = trim( $name );
@@ -129,7 +147,18 @@ class ArtistTermMatcher {
 		if ( '' === $name || '' === $taxonomy ) {
 			return 0;
 		}
-		if ( get_term_by( 'name', $name, $taxonomy ) ) {
+		$base = self::stripCredit( $name );
+		if ( $base !== $name ) {
+			// Prefer the plain term, but still reuse a legacy exact credited term.
+			$term = get_term_by( 'name', $base, $taxonomy );
+			if ( ! $term ) {
+				$term = get_term_by( 'name', $name, $taxonomy );
+			}
+			if ( $term ) {
+				return (int) $term->term_id;
+			}
+			$name = $base;
+		} elseif ( get_term_by( 'name', $name, $taxonomy ) ) {
 			return 0;
 		}
 

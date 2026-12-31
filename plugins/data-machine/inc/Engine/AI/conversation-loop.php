@@ -678,15 +678,23 @@ function datamachine_build_loop_tool_executor( array $tools, array $loop_payload
 				$parameters['disposition_id'] = $disposition_id;
 			}
 
-			$result = ToolExecutor::executeTool(
-				$tool_name,
-				$parameters,
-				$this->tools,
-				$tool_payload,
-				$this->mode,
-				(int) ( $tool_payload['agent_id'] ?? 0 ),
-				$client_context
-			);
+			// Pending actions a tool raises belong to the conversation this loop runs.
+			$session_id = is_string( $context['session_id'] ?? null ) ? $context['session_id'] : '';
+			$in_session = static fn( $current ) => '' !== $session_id ? $session_id : $current;
+			add_filter( 'agents_api_current_session_id', $in_session );
+			try {
+				$result = ToolExecutor::executeTool(
+					$tool_name,
+					$parameters,
+					$this->tools,
+					$tool_payload,
+					$this->mode,
+					(int) ( $tool_payload['agent_id'] ?? 0 ),
+					$client_context
+				);
+			} finally {
+				remove_filter( 'agents_api_current_session_id', $in_session );
+			}
 			if ( '' !== $disposition_id ) {
 				$result['disposition_id'] = $disposition_id;
 			}

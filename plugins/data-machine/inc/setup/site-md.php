@@ -63,8 +63,8 @@ add_action( 'datamachine_sections', 'datamachine_register_core_sections' );
  * Register the WordPress hooks that should trigger composable file
  * regeneration when SITE.md / NETWORK.md content can change.
  *
- * Plugin (de)activation is wired by ComposableFileInvalidation directly
- * because it changes the SectionRegistry itself; everything below changes
+ * Plugin updates and (de)activation are wired by ComposableFileInvalidation
+ * directly because they change the SectionRegistry itself; everything below changes
  * the data each section reads.
  *
  * @since x.y.z
@@ -74,7 +74,6 @@ add_action( 'datamachine_sections', 'datamachine_register_core_sections' );
  */
 function datamachine_register_core_invalidation_hooks( array $hooks ): array {
 	// SITE.md invalidation — site identity, structure, menus.
-	$hooks[] = 'upgrader_process_complete';
 	$hooks[] = 'switch_theme';
 	$hooks[] = 'update_option_blogname';
 	$hooks[] = 'update_option_blogdescription';
@@ -475,7 +474,8 @@ function datamachine_site_section_rest_api(): string {
 }
 
 // -----------------------------------------------------------------------------
-// NETWORK.md sections (multisite only — every callback short-circuits otherwise).
+// NETWORK.md sections (only when the sites of a network belong together — every callback
+// short-circuits otherwise, so no site's agents read about the others).
 // -----------------------------------------------------------------------------
 
 /**
@@ -486,7 +486,7 @@ function datamachine_site_section_rest_api(): string {
  * @return string
  */
 function datamachine_network_section_header(): string {
-	if ( ! is_multisite() ) {
+	if ( ! \DataMachine\Core\Network\Network::sites_work_together() ) {
 		return '';
 	}
 	return '# Network';
@@ -499,7 +499,7 @@ function datamachine_network_section_header(): string {
  * @return string
  */
 function datamachine_network_section_identity(): string {
-	if ( ! is_multisite() ) {
+	if ( ! \DataMachine\Core\Network\Network::sites_work_together() ) {
 		return '';
 	}
 
@@ -526,7 +526,7 @@ function datamachine_network_section_identity(): string {
  * @return string
  */
 function datamachine_network_section_sites(): string {
-	if ( ! is_multisite() ) {
+	if ( ! \DataMachine\Core\Network\Network::sites_work_together() ) {
 		return '';
 	}
 
@@ -561,7 +561,7 @@ function datamachine_network_section_sites(): string {
  * @return string
  */
 function datamachine_network_section_plugins(): string {
-	if ( ! is_multisite() ) {
+	if ( ! \DataMachine\Core\Network\Network::sites_work_together() ) {
 		return '';
 	}
 
@@ -616,7 +616,7 @@ function datamachine_network_section_plugins(): string {
  * @return string
  */
 function datamachine_network_section_shared_resources(): string {
-	if ( ! is_multisite() ) {
+	if ( ! \DataMachine\Core\Network\Network::sites_work_together() ) {
 		return '';
 	}
 

@@ -18,6 +18,7 @@ use DataMachineSocials\KeywordDm\DestinationResolver;
 use DataMachineSocials\KeywordDm\KeywordDmSettings;
 use DataMachineSocials\KeywordDm\KeywordDmStore;
 use DataMachineSocials\KeywordDm\MediaKeywordDmConfig;
+use DataMachineSocials\Publisher;
 use DataMachineSocials\Tasks\InstagramKeywordDmTask;
 use DataMachineSocials\Tracking\SocialShareTracker;
 use WP_UnitTestCase;
@@ -123,7 +124,7 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 				'media_id'        => self::MEDIA_ID,
 				'destination_url' => 'https://example.com/story',
 				'title'           => 'Great Show',
-				'template'        => 'Read "{title}": {url}',
+				'template'        => "Love you <3 💜\nRead \"{title}\": {url}",
 			)
 		);
 		$this->assertTrue( $enabled['success'] );
@@ -136,18 +137,18 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 		$this->assertSame( 'media_config', $result['data']['source'] );
 		$sends = $this->sends();
 		$this->assertCount( 1, $sends );
-		$this->assertSame( 'Read "Great Show": https://example.com/story', $sends[0]['body']['message']['text'] );
+		$this->assertSame( "Love you <3 💜\nRead \"Great Show\": https://example.com/story", $sends[0]['body']['message']['text'] );
 	}
 
 	public function test_media_config_falls_back_to_site_keywords_and_template(): void {
-		KeywordDmSettings::update_defaults( array( 'keywords' => array( 'INFO' ), 'template' => 'More: {url}' ) );
+		KeywordDmSettings::update_defaults( array( 'keywords' => array( 'INFO' ), 'template' => "More <3 & more:\n{url}\n" ) );
 		MediaKeywordDmConfig::save( self::MEDIA_ID, array( 'enabled' => true, 'destination_url' => 'https://example.com/a' ) );
 
 		$this->assertSame( InstagramKeywordDmAbility::SKIP_NO_KEYWORD, ( new InstagramKeywordDmAbility() )->execute( $this->comment() )['data']['reason'] );
 		$result = ( new InstagramKeywordDmAbility() )->execute( $this->comment( array( 'text' => 'info please' ) ) );
 
 		$this->assertSame( 'sent', $result['data']['status'] );
-		$this->assertSame( 'More: https://example.com/a', $this->sends()[0]['body']['message']['text'] );
+		$this->assertSame( "More <3 & more:\nhttps://example.com/a\n", $this->sends()[0]['body']['message']['text'] );
 	}
 
 	/** (c) Media not enabled sends nothing. */
@@ -449,6 +450,103 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 		$this->routes['/own_ig_id/media']         = array( 'id' => 'container_1' );
 	}
 
+	public function test_enable_replaces_flat_config_and_keeps_generated_ids_when_reordered(): void {
+		$post_id = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		$ability = new InstagramKeywordDmMediaAbility();
+		$target  = array(
+			'media_id' => self::MEDIA_ID,
+			'post_id'  => $post_id,
+		);
+		$this->assertIsArray( $ability->enable( $target + array( 'keywords' => 'LINK' ) ) );
+		$rules  = array(
+			array( 'keywords' => 'CBTM' ),
+			array(
+				'keywords'        => '❤️',
+				'destination_url' => 'https://example.com/tip',
+			),
+		);
+		$first  = $ability->enable( $target + array( 'rules' => $rules ) );
+		$config = $first['data']['config'];
+		$this->assertArrayNotHasKey( 'keywords', $config );
+		$this->assertCount( 2, $config['rules'] );
+		$this->assertWPError( $ability->enable( $target + array( 'public_reply' => false ) ) );
+		$second = $ability->enable( $target + array( 'rules' => array_reverse( $rules ) ) );
+		$this->assertSame( array_reverse( $config['rules'] ), $second['data']['config']['rules'] );
+		$this->assertSame( $second['data']['config']['rules'], $ability->listConfigs()['data']['media'][0]['rules'] );
+		$sent = ( new InstagramKeywordDmAbility() )->execute( $this->comment( array( 'text' => 'CBTM' ) ) );
+		$this->assertSame( get_permalink( $post_id ), $sent['data']['url'] );
+	}
+
+	public function test_publish_and_enable_validate_every_rule_without_writing(): void {
+		$first = array(
+			'keywords'        => 'CBTM',
+			'id'              => 'event',
+			'destination_url' => 'https://example.com/event',
+		);
+		$cases = array(
+			array( 'rules' => array() ),
+			array(
+				'rules'    => array( $first ),
+				'template' => 'Mixed fields',
+			),
+			array( 'rules' => array( $first, array( 'destination_url' => 'https://example.com/tip' ) ) ),
+			array(
+				'rules' => array(
+					$first,
+					array(
+						'keywords'        => '❤️',
+						'destination_url' => 'mailto:bad@example.com',
+					),
+				),
+			),
+			array( 'rules' => array( $first, array( 'keywords' => '❤️' ) ) ),
+			array( 'rules' => array( $first, $first ) ),
+		);
+		foreach ( $cases as $options ) {
+			$enable  = ( new InstagramKeywordDmMediaAbility() )->enable( array( 'media_id' => self::MEDIA_ID ) + $options );
+			$publish = InstagramPublishAbility::execute_publish( array(
+				'content'    => 'Comment CBTM or ❤️',
+				'image_urls' => array( 'https://example.com/flyer.jpg' ),
+				'keyword_dm' => $options,
+			) );
+			foreach ( array( $enable, $publish ) as $result ) {
+				$this->assertWPError( $result );
+				$this->assertSame( 400, $result->get_error_data()['status'] );
+			}
+		}
+		$this->assertNull( MediaKeywordDmConfig::get( self::MEDIA_ID ) );
+		$this->assertEmpty( $this->requests );
+	}
+
+	public function test_cross_post_passes_rules_through_publish_schema_and_persists_source_url_fallback(): void {
+		$this->mockPublishGraph();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$options = array(
+			'rules' => array(
+				array(
+					'id'       => 'event',
+					'keywords' => 'CBTM',
+				),
+				array(
+					'id'              => 'tip',
+					'keywords'        => '❤️',
+					'destination_url' => 'https://example.com/tip',
+				),
+			),
+		);
+		$this->assertSame( $options, Instagram::keywordDmOptions( array( 'keyword_dm' => $options ), array() ) );
+		$result = Publisher::post_to_platform(
+			'instagram',
+			array( array( 'url' => 'https://example.com/flyer.jpg' ) ),
+			'Comment CBTM or ❤️',
+			'https://example.com/event',
+			array( 'keyword_dm' => $options )
+		);
+		$this->assertTrue( $result['success'], $result['error'] ?? '' );
+		$this->assertTrue( $result['keyword_dm']['enabled'] );
+		$this->assertSame( array( 'https://example.com/event', 'https://example.com/tip' ), array_column( $result['keyword_dm']['config']['rules'], 'destination_url' ) );
+	}
+
 	/** (e) Publishing with keyword_dm persists the media-keyed config. */
 	public function test_publish_with_keyword_dm_persists_media_config(): void {
 		$this->mockPublishGraph();
@@ -571,19 +669,44 @@ class InstagramKeywordDmMediaTest extends WP_UnitTestCase {
 		$this->assertSame( 'Guide: https://example.com/source', $this->sends()[0]['body']['message']['text'] );
 	}
 
-	public function test_publish_rejects_keyword_dm_for_stories(): void {
+	public function test_publish_persists_story_keyword_dm_rules(): void {
+		$this->mockPublishGraph();
 		$result = InstagramPublishAbility::execute_publish(
 			array(
 				'content'         => 'Story',
 				'media_kind'      => 'story',
 				'story_image_url' => 'https://example.com/s.jpg',
 				'source_url'      => 'https://example.com/source',
-				'keyword_dm'      => array( 'enabled' => true ),
+				'keyword_dm'      => array( 'rules' => array( array( 'id' => 'story-link', 'keywords' => 'LINK' ) ) ),
 			)
 		);
 
+		$this->assertTrue( $result['success'] );
+		$this->assertTrue( $result['keyword_dm']['enabled'] );
+		$config = MediaKeywordDmConfig::get( self::MEDIA_ID );
+		$this->assertTrue( $config['is_story'] );
+		$this->assertSame( 'https://example.com/source', $config['rules'][0]['destination_url'] );
+	}
+
+	public function test_enable_live_story_by_id_or_url(): void {
+		$url = 'https://www.instagram.com/stories/example_account/123/';
+		$this->routes['/own_ig_id/stories?'] = array( 'data' => array( array( 'id' => '456', 'permalink' => $url ) ) );
+		$ability = new InstagramKeywordDmMediaAbility();
+		$options = array( 'destination_url' => 'https://example.com/source' );
+
+		$result = $ability->enable( array( 'media_id' => '456', 'is_story' => true ) + $options );
+		$this->assertTrue( $result['data']['config']['is_story'] );
+		$this->assertSame( $url, $result['data']['config']['permalink'] );
+		MediaKeywordDmConfig::delete( '456' );
+		$result = $ability->enable( array( 'permalink' => $url . '?igsh=share' ) + $options );
+		$this->assertSame( '456', $result['data']['media_id'] );
+		$this->assertTrue( $result['data']['config']['is_story'] );
+
+		$this->routes['/own_ig_id/stories?'] = array( 'data' => array() );
+		$result = $ability->enable( array( 'permalink' => $url ) + $options );
 		$this->assertWPError( $result );
-		$this->assertSame( 'unsupported_keyword_dm', $result->get_error_code() );
+		$this->assertSame( 'story_not_found', $result->get_error_code() );
+		$this->assertFalse( $ability->disable( array( 'permalink' => $url ) )['data']['config']['enabled'] );
 	}
 
 	public function test_handler_keyword_dm_options_are_opt_in(): void {

@@ -737,7 +737,7 @@ trait FlowStepHelpers {
 			return false;
 		}
 
-		$sanitized = wp_unslash( sanitize_textarea_field( $user_message ) );
+		$sanitized = sanitize_textarea_field( $user_message );
 
 		// Empty input clears the queue entirely (matches the pre-#1291
 		// behaviour of unsetting user_message via empty string).

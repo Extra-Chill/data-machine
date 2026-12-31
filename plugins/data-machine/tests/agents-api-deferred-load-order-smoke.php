@@ -81,6 +81,7 @@ do_action( 'plugins_loaded' );
 if ( ! did_action( 'agents_api_loaded' ) || ! function_exists( 'wp_get_agent' ) || get_file_data( dirname( __DIR__ ) . '/vendor/wordpress/agents-api/agents-api.php', array( 'version' => 'Version' ) )['version'] !== AGENTS_API_VERSION
 	|| 'bundled' !== $datamachine_agents_api_load_state['loaded'] || null !== $datamachine_agents_api_load_state['warning']
 	|| ! has_filter( 'rest_request_before_callbacks' )
+	|| ! has_filter( 'agents_api_runtime_tool_declarations', array( \DataMachine\Engine\AI\Tools\AgentSkillTool::class, 'declarations' ) )
 	|| ! \DataMachine\Engine\AI\MemoryFileRegistry::is_registered( 'SITE.md' )
 	|| ! ( apply_filters( 'wp_agent_access_store', null ) instanceof WP_Agent_Access_Store )
 	|| ! ( apply_filters( 'wp_agent_identity_store', null ) instanceof \AgentsAPI\Core\Identity\WP_Agent_Identity_Store ) ) {

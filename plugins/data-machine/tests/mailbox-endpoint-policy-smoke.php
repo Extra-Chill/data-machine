@@ -108,13 +108,9 @@ namespace {
 	$check( false !== strpos( $read( 'Core/Steps/Fetch/Handlers/Email/EmailAuth.php' ), 'MailboxEndpointPolicy::RESTRICTED => true' ), 'named mailboxes are marked restricted on resolution' );
 	$check( false !== strpos( $read( 'Abilities/Email/MailboxAbilities.php' ), 'MailboxEndpointPolicy::validate( $config )' ), 'mailbox connect validates endpoints' );
 	$check( false !== strpos( $read( 'Core/Email/MailboxTransport.php' ), "MailboxEndpointPolicy::check( \$credentials, 'smtp' )" ), 'SMTP transport checks the endpoint' );
-	$check( false !== strpos( $read( 'Abilities/Email/ForwardEmailAbility.php' ), "MailboxEndpointPolicy::check( \$config, 'imap' )" ), 'forward checks the IMAP endpoint' );
-	$check( false !== strpos( $read( 'Abilities/Fetch/FetchEmailAbility.php' ), "MailboxEndpointPolicy::check( \$resolved['credentials'], 'imap' )" ), 'fetch-email checks the IMAP endpoint' );
-	$email = $read( 'Abilities/Email/EmailAbilities.php' );
-	$check( 2 === substr_count( $email, "MailboxEndpointPolicy::check( \$credentials, 'imap' )" ), 'email abilities check the IMAP endpoint before both connections' );
-	foreach ( array( 'Abilities/Fetch/FetchEmailAbility.php', 'Abilities/Email/EmailAbilities.php' ) as $file ) {
-		$check( ! preg_match( "/'[^']*failed: ' \. \\\$?\w*imap_last_error|failed: ' \. imap_last_error\(\)/", $read( $file ) ), "{$file} never returns raw connection errors directly" );
-	}
+	$imap = $read( 'Core/Email/ImapMailboxProvider.php' );
+	$check( 1 === substr_count( $imap, '@imap_open(' ) && strpos( $imap, "MailboxEndpointPolicy::check( \$credentials, 'imap' )" ) < strpos( $imap, '@imap_open(' ) && str_contains( $imap, "MailboxEndpointPolicy::check( \$credentials, 'imap' )" ), 'the single shared IMAP connection checks the endpoint before opening' );
+	$check( str_contains( $imap, 'MailboxEndpointPolicy::connection_error( $credentials, $prefix, (string) imap_last_error() )' ), 'shared IMAP connection redacts restricted endpoint errors' );
 
 	if ( $failures ) {
 		fwrite( STDERR, "{$failures} failure(s).\n" );

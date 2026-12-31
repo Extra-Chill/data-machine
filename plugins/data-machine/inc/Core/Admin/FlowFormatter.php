@@ -12,6 +12,7 @@
 namespace DataMachine\Core\Admin;
 
 use DataMachine\Abilities\HandlerAbilities;
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Core\Steps\FlowStepConfig;
 use DataMachine\Core\Steps\Settings\SettingsDisplayService;
 
@@ -96,7 +97,7 @@ class FlowFormatter {
 		}
 		unset( $step_data );
 
-		$scheduling_config = $flow['scheduling_config'] ?? array();
+		$scheduling_config = WebhookCredentials::for_flow_read( $flow )['scheduling_config'];
 		$flow_id           = isset( $flow['flow_id'] ) ? (int) $flow['flow_id'] : null;
 
 		$last_run_at     = $latest_job['created_at'] ?? null;

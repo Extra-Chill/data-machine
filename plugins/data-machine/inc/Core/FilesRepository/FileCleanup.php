@@ -163,10 +163,10 @@ class FileCleanup {
 		$upload_dir    = wp_upload_dir();
 		$base          = trailingslashit( $upload_dir['basedir'] ) . self::REPOSITORY_DIR;
 		$cutoff_time   = time() - ( $retention_days * DAY_IN_SECONDS );
-		$matched_count = 0;
+		$matched_count = $this->walk_filled_documents( $cutoff_time, $delete );
 
 		if ( ! is_dir( $base ) ) {
-			return 0;
+			return $matched_count;
 		}
 
 		// Traverse: pipeline -> flow -> files.
@@ -239,6 +239,29 @@ class FileCleanup {
 		}
 
 		return $matched_count;
+	}
+
+	/** Count or remove private document directories created by fill-document. */
+	private function walk_filled_documents( int $cutoff_time, bool $delete ): int {
+		$base = $this->directory_manager->get_filled_documents_directory();
+		if ( str_contains( $base, '://' ) || is_link( $base ) ) {
+			return 0;
+		}
+
+		$count = 0;
+		foreach ( FilesystemHelper::glob_in( $base, '*', true ) as $directory ) {
+			if ( is_link( $directory ) || ! preg_match( '/\A[0-9a-f]{32}\z/', basename( $directory ) ) ) {
+				continue;
+			}
+			$mtime = filemtime( $directory );
+			if ( false === $mtime || $mtime >= $cutoff_time ) {
+				continue;
+			}
+			if ( ! $delete || $this->remove_directory( $directory ) ) {
+				++$count;
+			}
+		}
+		return $count;
 	}
 
 	/**

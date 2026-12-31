@@ -124,6 +124,7 @@ class ToolExecutor {
 			static fn( $value ) => is_array( $value ) && array() !== $value && ( $payload['data'] ?? null ) === $value ? '[data packets]' : $value,
 			$complete_parameters
 		);
+		$audit_parameters    = WP_Agent_Tool_Parameters::redactedParameters( $audit_parameters, $tool_def );
 		$audit_context       = self::buildToolAuditContext( $tool_name, $audit_parameters, $tool_def, $payload, $agent_id, $client_context );
 
 		if ( 'client' === (string) ( $tool_def['executor'] ?? '' ) || ! empty( $tool_def['external_executor'] ) ) {
@@ -133,6 +134,11 @@ class ToolExecutor {
 				'tool_name' => $tool_name,
 				'executor'  => 'client',
 			);
+		}
+
+		// A tool that runs its own code may leave the permission check to whoever offers it.
+		if ( ! empty( $tool_def['class'] ) && class_exists( PermissionHelper::class ) && PermissionHelper::in_agent_person_context() && ! self::personMayUse( $tool_name, $complete_parameters, $tool_def ) ) {
+			return AbilityToolAdapter::permissionRefusal( $tool_name );
 		}
 
 		// Resolve the action policy for this invocation. Tools without
@@ -164,6 +170,13 @@ class ToolExecutor {
 		}
 
 		if ( WP_Agent_Action_Policy::stagesApproval( $policy ) ) {
+			// Preview skips the executor. Do not stage a call that the person and
+			// agent could not make, or whose permission check cannot be established.
+			$is_site_ability = SiteAbilityToolPolicy::KIND === ( $tool_def['action_kind'] ?? null );
+			if ( ( $is_site_ability || ( class_exists( PermissionHelper::class ) && PermissionHelper::in_agent_person_context() ) ) && ! AbilityToolAdapter::mayStage( $complete_parameters, $tool_def ) ) {
+				return AbilityToolAdapter::permissionRefusal( $tool_name );
+			}
+
 			// Tool must declare the pending-action kind. Preview is an approval
 			// contract, not metadata we can synthesize safely at execution time.
 			if ( empty( $tool_def['action_kind'] ) ) {
@@ -193,7 +206,7 @@ class ToolExecutor {
 					array(
 						'kind'         => (string) $tool_def['action_kind'],
 						'summary'      => self::buildActionSummary( $tool_name, $complete_parameters, $tool_def ),
-						'apply_input'  => $complete_parameters,
+						'apply_input'  => $is_site_ability ? SiteAbilityToolPolicy::applyInput( $complete_parameters, $tool_def ) : $complete_parameters,
 						'preview_data' => self::buildActionPreviewData( $complete_parameters, $tool_def ),
 						'agent_id'     => $agent_id,
 						'user_id'      => self::resolveActingUserId( $payload, $client_context ),
@@ -208,17 +221,22 @@ class ToolExecutor {
 							fn( $v ) => null !== $v && '' !== $v
 						),
 						'metadata'     => array(
+							'tool'        => $tool_name,
 							'datamachine' => array(
 								'audit_context' => array_merge( $audit_context, array( 'result_status' => 'staged' ) ),
 							),
 						),
 					)
 				);
+				if ( $is_site_ability ) {
+					// The approval envelope is model-facing; only the store needs raw input.
+					unset( $staged['payload']['apply_input'] );
+				}
 				self::dispatchToolAudit( array_merge( $audit_context, array( 'result_status' => ! empty( $staged['staged'] ) ? 'staged' : 'stage_failed' ) ) );
 
 				return array_merge(
 					array(
-						'success'       => true,
+						'success'       => ! empty( $staged['staged'] ),
 						'tool_name'     => $tool_name,
 						'action_policy' => $policy,
 					),
@@ -241,7 +259,7 @@ class ToolExecutor {
 		}
 		$reservation_finalized = ! is_array( $disposition_claim );
 		try {
-			$tool_result = $core->executePreparedTool( $tool_call, $tool_def, $execution, $tool_context );
+			$tool_result = PendingActionHelper::for_tool( $tool_name, static fn(): array => $core->executePreparedTool( $tool_call, $tool_def, $execution, $tool_context ) );
 			if ( is_array( $disposition_claim ) ) {
 				$tool_result['disposition_id'] = $disposition_claim['disposition_id'];
 				$state = ! empty( $tool_result['success'] ) ? 'succeeded' : 'failed';
@@ -280,6 +298,15 @@ class ToolExecutor {
 		}
 
 		return $tool_result;
+	}
+
+	/**
+	 * Whether the person asking may use a tool that runs its own code: by its access level, which is
+	 * for administrators unless it declares one, or by the ability it names.
+	 */
+	private static function personMayUse( string $tool_name, array $parameters, array $tool_def ): bool {
+		return ( new Policy\DataMachineToolAccessPolicy() )->canAccessTool( $tool_def, $tool_name )
+			|| ( ! empty( $tool_def['ability'] ) && AbilityToolAdapter::mayStage( $parameters, $tool_def ) );
 	}
 
 	/**
@@ -732,7 +759,7 @@ class ToolExecutor {
 					'token_id'           => $principal->token_id,
 					'workspace_id'       => $principal->workspace_id,
 					'client_id'          => $principal->client_id,
-					'owner_type'         => is_array( $owner ) ? ( $owner['type'] ?? null ) : null,
+					'owner_type'         => is_array( $owner ) ? $owner['type'] : null,
 				),
 				static fn( $value ): bool => null !== $value && '' !== $value
 			);
@@ -809,7 +836,7 @@ class ToolExecutor {
 		if ( is_array( $value ) ) {
 			$redacted = array();
 			foreach ( $value as $child_key => $child_value ) {
-				$redacted[ $child_key ] = self::redactForAudit( $child_value, is_scalar( $child_key ) ? (string) $child_key : '' );
+				$redacted[ $child_key ] = self::redactForAudit( $child_value, (string) $child_key );
 			}
 			return $redacted;
 		}

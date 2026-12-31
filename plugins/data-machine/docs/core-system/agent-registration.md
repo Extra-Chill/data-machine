@@ -8,7 +8,7 @@ Declarative agent registration uses the Agents API `wp_agents_api_init` action. 
 
 Declarative registration lets extensions ship bundled agent roles such as a wiki generator, support triage agent, or content reviewer. User-created and lazily provisioned personal agents continue to use the imperative ability paths described below.
 
-The registry mirrors the `register_post_type()` / `register_taxonomy()` pattern: plugins declare roles through Agents API, and Data Machine materializes the product-owned rows and files. The public surface is `wp_register_agent()`, `wp_get_agent()`, `wp_get_agents()`, `wp_has_agent()`, `wp_unregister_agent()`, `WP_Agent`, `WP_Agents_Registry`, and `wp_agents_api_init`. Data Machine registers the default site administrator agent through the same hook.
+The registry mirrors the `register_post_type()` / `register_taxonomy()` pattern: plugins declare roles through Agents API, and Data Machine materializes the product-owned rows and files. The public surface is `wp_register_agent()`, `wp_get_agent()`, `wp_get_agents()`, `wp_has_agent()`, `wp_unregister_agent()`, `WP_Agent`, `WP_Agents_Registry`, and `wp_agents_api_init`. Data Machine registers no agents of its own: a fresh install has none until one is created, installed or registered by a plugin.
 
 ## Declaring an agent
 
@@ -91,28 +91,6 @@ Seeds apply to any filename registered via `MemoryFileRegistry::register()`. `SO
 ]
 ```
 
-## DM core dogfood
-
-Data Machine registers its default site administrator agent through the same hook:
-
-```php
-add_action( 'wp_agents_api_init', function () {
-    $default_user_id = DirectoryManager::get_default_agent_user_id();
-    $user            = get_user_by( 'id', $default_user_id );
-
-    wp_register_agent(
-        sanitize_title( $user->user_login ),
-        array(
-            'label'          => $user->display_name,
-            'description'    => 'Default site administrator agent.',
-            'owner_resolver' => fn() => $default_user_id,
-        )
-    );
-}, 10 );
-```
-
-Same API. Same hook priority as any plugin. On existing installs this is a no-op (the per-user agent already exists); on fresh installs the registry is the primary creation path for the default agent.
-
 ## When to register vs create imperatively
 
 | Scenario | Pattern |
@@ -152,21 +130,15 @@ Last registration wins at the registry level. Because reconciliation is create-i
 
 To reseed SOUL.md on an existing install, delete the file and let the scaffold ability regenerate it. To change `agent_name` or `agent_config`, use `wp datamachine agents config`, the admin UI, or `Agents::update_agent()`; those are DB-owned, user-editable fields.
 
-### 2. Suppress a default registration entirely
+### 2. Suppress a registration entirely
 
-Every DM core registration is a **named function** — callers can remove it cleanly:
+A plugin that bundles its own agent should register it from a **named function** and document the name, so site operators can remove it:
 
 ```php
-remove_action(
-    'wp_agents_api_init',
-    'datamachine_register_default_admin_agent',
-    10
-);
+remove_action( 'wp_agents_api_init', 'my_plugin_register_wiki_generator', 10 );
 ```
 
-This prevents the registration from contributing to the registry at all. Useful for deployments that want full control over which agents exist on their site.
-
-Plugins that bundle their own default registrations should follow the same convention — use a named function, document the handle in their README so site operators can suppress them.
+This prevents the registration from contributing to the registry at all. It does not delete an agent that was already created.
 
 ### 3. Change SOUL.md content on an existing agent
 

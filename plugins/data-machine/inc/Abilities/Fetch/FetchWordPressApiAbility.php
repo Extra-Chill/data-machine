@@ -222,7 +222,20 @@ class FetchWordPressApiAbility {
 			);
 		}
 
-		if ( ! is_array( $items ) || empty( $items ) ) {
+		// A list of posts is the only answer with items. Anything else is another endpoint, or an error.
+		if ( ! is_array( $items ) || ! array_is_list( $items ) ) {
+			return new \WP_Error(
+				'wordpress_api_not_a_list',
+				'The endpoint did not return a list of items',
+				array(
+					'status'       => 502,
+					'endpoint_url' => $modified_url,
+					'logs'         => $logs,
+				)
+			);
+		}
+
+		if ( empty( $items ) ) {
 			$logs[] = array(
 				'level'   => 'debug',
 				'message' => 'WordPressAPI: No items found in response.',

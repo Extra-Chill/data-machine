@@ -363,6 +363,8 @@ class OAuth2Handler {
 	 *                                          Signature: function(array $token_data): array|WP_Error
 	 * @param callable|null $storage_fn Optional callback to store account data.
 	 *                                  Signature: function(array $account_data, array $state_payload): bool
+	 * @param bool          $redirect Whether to redirect, or return control to the caller.
+	 * @param array         $transport Optional token request timeout and redirect limit.
 	 * @return bool|\WP_Error True on success, WP_Error on failure.
 	 */
 	public function handle_callback(
@@ -371,7 +373,9 @@ class OAuth2Handler {
 		array $token_params,
 		callable $account_details_fn,
 		?callable $token_transform_fn = null,
-		?callable $storage_fn = null
+		?callable $storage_fn = null,
+		bool $redirect = true,
+		array $transport = array()
 	) {
 		// Sanitize input - nonce verification handled via OAuth state parameter
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth state parameter provides CSRF protection
@@ -393,7 +397,9 @@ class OAuth2Handler {
 				)
 			);
 
-			$this->redirect_with_error( $provider_key, 'denied' );
+			if ( $redirect ) {
+				$this->redirect_with_error( $provider_key, 'denied' );
+			}
 			return new \WP_Error( 'oauth_denied', __( 'OAuth authorization denied.', 'data-machine' ) );
 		}
 
@@ -410,7 +416,9 @@ class OAuth2Handler {
 				)
 			);
 
-			$this->redirect_with_error( $provider_key, 'invalid_state' );
+			if ( $redirect ) {
+				$this->redirect_with_error( $provider_key, 'invalid_state' );
+			}
 			return new \WP_Error( 'invalid_state', __( 'Invalid OAuth state.', 'data-machine' ) );
 		}
 
@@ -430,7 +438,7 @@ class OAuth2Handler {
 		}
 
 		// Exchange authorization code for access token
-		$token_data = $this->exchange_token( $token_url, $token_params );
+		$token_data = $this->exchange_token( $token_url, $token_params, $transport );
 
 		if ( is_wp_error( $token_data ) ) {
 			do_action(
@@ -443,7 +451,9 @@ class OAuth2Handler {
 				)
 			);
 
-			$this->redirect_with_error( $provider_key, 'token_exchange_failed' );
+			if ( $redirect ) {
+				$this->redirect_with_error( $provider_key, 'token_exchange_failed' );
+			}
 			return $token_data;
 		}
 
@@ -462,7 +472,9 @@ class OAuth2Handler {
 					)
 				);
 
-				$this->redirect_with_error( $provider_key, 'token_transform_failed' );
+				if ( $redirect ) {
+					$this->redirect_with_error( $provider_key, 'token_transform_failed' );
+				}
 				return $token_data;
 			}
 		}
@@ -481,7 +493,9 @@ class OAuth2Handler {
 				)
 			);
 
-			$this->redirect_with_error( $provider_key, 'account_fetch_failed' );
+			if ( $redirect ) {
+				$this->redirect_with_error( $provider_key, 'account_fetch_failed' );
+			}
 			return $account_data;
 		}
 
@@ -514,7 +528,9 @@ class OAuth2Handler {
 				)
 			);
 
-			$this->redirect_with_error( $provider_key, 'storage_failed' );
+			if ( $redirect ) {
+				$this->redirect_with_error( $provider_key, 'storage_failed' );
+			}
 			return new \WP_Error( 'storage_failed', __( 'Failed to store account data.', 'data-machine' ) );
 		}
 
@@ -529,7 +545,9 @@ class OAuth2Handler {
 		);
 
 		// Redirect to success
-		$this->redirect_with_success( $provider_key );
+		if ( $redirect ) {
+			$this->redirect_with_success( $provider_key );
+		}
 		return true;
 	}
 
@@ -818,9 +836,10 @@ class OAuth2Handler {
 	 *
 	 * @param string $token_url Token exchange endpoint URL.
 	 * @param array  $params Token exchange parameters.
+	 * @param array  $transport Token request timeout and redirect limit.
 	 * @return array|\WP_Error Token data on success, WP_Error on failure.
 	 */
-	private function exchange_token( string $token_url, array $params ) {
+	private function exchange_token( string $token_url, array $params, array $transport ) {
 		// Extract custom headers if provided (e.g., Reddit requires Basic Auth)
 		$custom_headers = array();
 		if ( isset( $params['headers'] ) && is_array( $params['headers'] ) ) {
@@ -840,24 +859,24 @@ class OAuth2Handler {
 		$result = HttpClient::post(
 			$token_url,
 			array(
-				'body'    => $params,
-				'headers' => $headers,
-				'context' => 'OAuth2 Token Exchange',
-			)
+				'body'                      => $params,
+				'headers'                   => $headers,
+				'context'                   => 'OAuth2 Token Exchange',
+				'log_response_body_preview' => false,
+			) + array_intersect_key( $transport, array(
+				'timeout'     => true,
+				'redirection' => true,
+			) )
 		);
 
 		if ( ! $result['success'] ) {
-			return new \WP_Error( 'http_error', $result['error'] );
+			return new \WP_Error( 'http_error', __( 'OAuth token request failed.', 'data-machine' ) );
 		}
 
 		$token_data = json_decode( $result['data'], true );
 
 		if ( ! $token_data || ! isset( $token_data['access_token'] ) ) {
-			return new \WP_Error(
-				'invalid_token_response',
-				__( 'Invalid token response.', 'data-machine' ),
-				array( 'response' => $result['data'] )
-			);
+			return new \WP_Error( 'invalid_token_response', __( 'Invalid token response.', 'data-machine' ) );
 		}
 
 		return $token_data;

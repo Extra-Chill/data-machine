@@ -25,7 +25,9 @@ stuck-job recovery.
 - **Flows:** every enabled, non-manual, non-one-time flow is a routine
   `flow-<flow_id>` whose wake target is the `datamachine/run-flow` ability.
   Interval aliases resolve to seconds through `datamachine_scheduler_intervals`;
-  cron expressions pass through as routine `expression` triggers.
+  cron expressions pass through as routine `expression` triggers,
+  which run on the flow's `timezone` when `scheduling_config` has one, and
+  otherwise on the site's (Settings → General).
 - **System schedules:** each entry from the `datamachine_recurring_schedules`
   filter becomes a routine `system-<schedule_id>` targeting the
   `datamachine/dispatch-system-task` ability, which fans ticks out into DM jobs

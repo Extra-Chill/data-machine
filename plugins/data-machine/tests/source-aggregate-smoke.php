@@ -75,6 +75,9 @@ namespace {
 namespace DataMachine\Abilities {
 	if ( ! class_exists( PermissionHelper::class, false ) ) {
 		class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 			public static function can_manage(): bool {
 				return true;
 			}

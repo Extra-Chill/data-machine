@@ -65,6 +65,13 @@ if ( ! function_exists( 'datamachine_test_clear_runtime_rows' ) ) {
 			}
 			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $table ) );
 		}
+
+		// A later test can get the same IDs, and would find the files of these jobs.
+		$cleanup = new \DataMachine\Core\FilesRepository\FileCleanup();
+		$files   = ( new \DataMachine\Core\FilesRepository\DirectoryManager() )->get_public_base_directory();
+		foreach ( glob( $files . '/pipeline-*', GLOB_ONLYDIR ) as $directory ) {
+			$cleanup->delete_pipeline_directory( (int) substr( strrchr( $directory, '-' ), 1 ) );
+		}
 	}
 }
 

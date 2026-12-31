@@ -226,6 +226,9 @@ if ( ! class_exists( 'DataMachine\\Abilities\\PermissionHelper' ) ) {
 	eval(
 		'namespace DataMachine\Abilities;
 		class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 			public static function can_manage(): bool { return true; }
 		}'
 	);

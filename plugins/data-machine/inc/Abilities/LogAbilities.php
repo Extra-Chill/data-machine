@@ -249,7 +249,8 @@ class LogAbilities {
 						),
 					),
 					'execute_callback'    => array( self::class, 'readDebugLog' ),
-					'permission_callback' => fn() => PermissionHelper::can_manage(),
+					// The whole network writes to this file.
+					'permission_callback' => fn() => PermissionHelper::can_manage() && ! PermissionHelper::is_limited_to_site(),
 					'meta'                => array( 'show_in_rest' => true ),
 				)
 			);

@@ -14,6 +14,6 @@ if ( ! defined( 'WPINC' ) ) {
 }
 
 ?>
-<div class="datamachine-admin-wrap datamachine-pipelines-page">
+<div class="wrap datamachine-pipelines-page">
 	<div id="datamachine-react-root"></div>
 </div>

@@ -29,6 +29,9 @@ namespace DataMachine\Abilities {
 // PermissionHelper stub. Mirrors the public surface used by
 // datamachine_resolve_agent_id().
 class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 	private static ?int $acting_agent_id = null;
 	private static int $acting_user_id   = 0;
 

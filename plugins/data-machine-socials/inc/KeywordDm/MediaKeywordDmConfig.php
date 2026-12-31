@@ -20,6 +20,8 @@
  * - media_id, enabled, destination_url, keywords, template,
  *   public_reply (null = default), public_reply_text, title, post_id,
  *   permalink, source (`publish` | `manual`), created_at, updated_at.
+ * - Alternatively, an ordered `rules` list holds the rule fields, plus IDs;
+ *   each rule supplies its own keywords.
  *
  * @package    DataMachineSocials
  * @subpackage KeywordDm
@@ -37,8 +39,47 @@ final class MediaKeywordDmConfig {
 	/** Option holding the media_id => config map. */
 	public const OPTION = 'datamachine_socials_keyword_dm_media';
 
-	/** Fields a caller may set. */
-	private const FIELDS = array( 'enabled', 'destination_url', 'keywords', 'template', 'public_reply', 'public_reply_text', 'title', 'post_id', 'permalink', 'source' );
+	/** Fields shared by flat configs and individual rules. */
+	public const RULE_FIELDS = array( 'destination_url', 'keywords', 'template', 'public_reply', 'public_reply_text', 'title' );
+
+	private const MEDIA_FIELDS = array( 'enabled', 'post_id', 'permalink', 'source', 'is_story' );
+
+	/** Schema for the ordered rule list on all public surfaces. */
+	public static function rules_schema(): array {
+		return array(
+			'type'        => 'array',
+			'minItems'    => 1,
+			'description' => 'Ordered replacement list. Cannot be combined with flat rule fields. Each rule needs its own keywords.',
+			'items'       => array(
+				'type'       => 'object',
+				'required'   => array( 'keywords' ),
+				'properties' => array(
+					'id' => array(
+						'type'    => 'string',
+						'pattern' => '^[a-z0-9][a-z0-9_-]{0,63}$',
+					),
+				) + self::flat_schema(),
+			),
+		);
+	}
+
+	/** Schema properties for flat keyword DM fields. */
+	public static function flat_schema(): array {
+		return array(
+			'keywords'          => array(
+				'type'  => array( 'string', 'array' ),
+				'items' => array( 'type' => 'string' ),
+			),
+			'destination_url'   => array(
+				'type'   => 'string',
+				'format' => 'uri',
+			),
+			'template'          => array( 'type' => 'string' ),
+			'public_reply'      => array( 'type' => 'boolean' ),
+			'public_reply_text' => array( 'type' => 'string' ),
+			'title'             => array( 'type' => 'string' ),
+		);
+	}
 
 	/**
 	 * All stored configs keyed by media ID (raw option contents; entries are
@@ -90,35 +131,141 @@ final class MediaKeywordDmConfig {
 			'created_at' => $now,
 		);
 
-		foreach ( $patch as $key => $value ) {
-			if ( ! in_array( $key, self::FIELDS, true ) ) {
-				continue;
-			}
-			if ( null === $value ) {
-				unset( $current[ $key ] );
-				continue;
-			}
-			$current[ $key ] = self::sanitize_field( $key, $value );
+		$current = self::prepare( $patch, $current );
+		if ( is_wp_error( $current ) ) {
+			return $current;
 		}
 
 		$current['media_id']   = $media_id;
-		$current['enabled']    = ! empty( $current['enabled'] );
 		$current['updated_at'] = $now;
-
-		if ( $current['enabled'] && '' === (string) ( $current['destination_url'] ?? '' ) && empty( $current['post_id'] ) ) {
-			return new \WP_Error( 'missing_destination', 'An enabled keyword DM config needs a destination_url (or a linked post_id)', array( 'status' => 400 ) );
-		}
-		if ( $current['enabled'] ) {
-			$missing = KeywordDmSettings::missing_requirements( $current['keywords'] ?? null, $current['template'] ?? null );
-			if ( ! empty( $missing ) ) {
-				return KeywordDmSettings::missing_requirements_error( $missing );
-			}
-		}
 
 		$all[ $media_id ] = $current;
 		update_option( self::OPTION, $all, false );
 
 		return $current;
+	}
+
+	/** Merge, normalize and validate without writing. Publish uses this before creating media. */
+	public static function prepare( array $patch, array $current = array(), ?string $source_url = null ): array|\WP_Error {
+		$replace = array_key_exists( 'rules', $patch );
+		$flat    = array_intersect_key( $patch, array_flip( self::RULE_FIELDS ) );
+		if ( $flat && ( $replace || isset( $current['rules'] ) ) ) {
+			return self::invalid( 'Use rules or flat keyword DM fields, not both. To edit a rule list, replace rules in full.' );
+		}
+
+		foreach ( array_merge( self::MEDIA_FIELDS, self::RULE_FIELDS ) as $key ) {
+			if ( ! array_key_exists( $key, $patch ) ) {
+				continue;
+			}
+			if ( null === $patch[ $key ] ) {
+				unset( $current[ $key ] );
+				continue;
+			}
+			if ( 'destination_url' === $key && ! self::valid_destination( $patch[ $key ] ) ) {
+				return self::invalid( 'destination_url must be a valid http(s) URL.' );
+			}
+			$current[ $key ] = self::sanitize_field( $key, $patch[ $key ] );
+		}
+
+		$current['enabled'] = ! empty( $current['enabled'] );
+		$publishing         = null !== $source_url;
+		$fallback           = self::post_destination( (int) ( $current['post_id'] ?? 0 ) );
+		if ( '' === $fallback ) {
+			$fallback = trim( $source_url ?? '' );
+		}
+		if ( $replace || ( $current['enabled'] && isset( $current['rules'] ) ) ) {
+			$rules = self::normalize_rules( $replace ? $patch['rules'] : $current['rules'], $fallback, $publishing );
+			if ( is_wp_error( $rules ) ) {
+				return $rules;
+			}
+			$current          = array_diff_key( $current, array_flip( self::RULE_FIELDS ) );
+			$current['rules'] = $rules;
+		} elseif ( $current['enabled'] ) {
+			$url = ! empty( $current['destination_url'] ) ? $current['destination_url'] : $fallback;
+			if ( '' === $url || ( $publishing && ! self::valid_destination( $url ) ) ) {
+				return new \WP_Error( $publishing ? 'invalid_keyword_dm' : 'missing_destination', 'Keyword DM needs a valid destination_url (or a linked post permalink / publish source_url).', array( 'status' => 400 ) );
+			}
+			if ( $publishing ) {
+				$current['destination_url'] = esc_url_raw( $url );
+			}
+			$missing = KeywordDmSettings::missing_requirements( $current['keywords'] ?? null, $current['template'] ?? null );
+			if ( $missing ) {
+				return KeywordDmSettings::missing_requirements_error( $missing );
+			}
+		}
+
+		return $current;
+	}
+
+	/** Normalize rule fields and validate their effective template and destination. */
+	private static function normalize_rules( $input, string $fallback, bool $publishing ): array|\WP_Error {
+		if ( ! is_array( $input ) || ! array_is_list( $input ) || ! $input ) {
+			return self::invalid( 'rules must be a non-empty ordered list.' );
+		}
+
+		$rules = array();
+		$ids   = array();
+		foreach ( $input as $index => $raw ) {
+			$label = 'Rule ' . ( $index + 1 );
+			if ( ! is_array( $raw ) ) {
+				return self::invalid( "$label must be an object." );
+			}
+			$keywords = $raw['keywords'] ?? null;
+			if ( ! is_string( $keywords ) && ( ! is_array( $keywords ) || ! array_is_list( $keywords ) || array_filter( $keywords, 'is_string' ) !== $keywords ) ) {
+				return self::invalid( "$label needs its own keywords (text or a list of strings)." );
+			}
+			$rule = array( 'keywords' => KeywordMatcher::normalize( $keywords ) );
+			if ( ! $rule['keywords'] ) {
+				return self::invalid( "$label needs its own keywords." );
+			}
+			foreach ( array( 'destination_url', 'template', 'public_reply_text', 'title', 'public_reply' ) as $field ) {
+				if ( ! isset( $raw[ $field ] ) ) {
+					continue;
+				}
+				if ( 'public_reply' === $field ? ! is_bool( $raw[ $field ] ) : ! is_string( $raw[ $field ] ) ) {
+					return self::invalid( "$label has an invalid $field." );
+				}
+				if ( 'destination_url' === $field && ! self::valid_destination( $raw[ $field ] ) ) {
+					return self::invalid( "$label destination_url must be a valid http(s) URL." );
+				}
+				$rule[ $field ] = self::sanitize_field( $field, $raw[ $field ] );
+			}
+			$url = ! empty( $rule['destination_url'] ) ? $rule['destination_url'] : $fallback;
+			if ( '' === $url || ( $publishing && ! self::valid_destination( $url ) ) ) {
+				return self::invalid( "$label needs a valid destination_url (or a linked post permalink / publish source_url)." );
+			}
+			if ( $publishing ) {
+				$rule['destination_url'] = esc_url_raw( $url );
+			}
+			if ( KeywordDmSettings::missing_requirements( $rule['keywords'], $rule['template'] ?? null ) ) {
+				return self::invalid( "$label needs a template or a site default template." );
+			}
+
+			$identity = $rule['keywords'];
+			sort( $identity, SORT_STRING );
+			$id = $raw['id'] ?? ( 'rule-' . substr( hash( 'sha256', (string) wp_json_encode( $identity ) ), 0, 24 ) );
+			if ( ! is_string( $id ) || ! preg_match( '/^[a-z0-9][a-z0-9_-]{0,63}$/D', $id ) || isset( $ids[ $id ] ) ) {
+				return self::invalid( "$label needs a unique slug ID. Provide explicit IDs for rules with the same keywords." );
+			}
+			$ids[ $id ] = true;
+			$rule['id'] = $id;
+			$rules[]    = $rule;
+		}
+
+		return $rules;
+	}
+
+	/** Linked WordPress permalink, if available. */
+	public static function post_destination( int $post_id ): string {
+		return $post_id ? (string) get_permalink( $post_id ) : '';
+	}
+
+	private static function valid_destination( $url ): bool {
+		return is_string( $url ) && ( '' === trim( $url ) || (bool) wp_http_validate_url( trim( $url ) ) );
+	}
+
+	private static function invalid( string $message ): \WP_Error {
+		return new \WP_Error( 'invalid_keyword_dm', $message, array( 'status' => 400 ) );
 	}
 
 	/**
@@ -204,16 +351,18 @@ final class MediaKeywordDmConfig {
 	private static function sanitize_field( string $key, $value ) {
 		switch ( $key ) {
 			case 'enabled':
+			case 'is_story':
 			case 'public_reply':
 				return filter_var( $value, FILTER_VALIDATE_BOOLEAN );
 			case 'keywords':
 				return KeywordMatcher::normalize( $value );
 			case 'template':
+				return KeywordDmSettings::normalize_template( (string) $value );
 			case 'public_reply_text':
 				return trim( sanitize_textarea_field( (string) $value ) );
 			case 'destination_url':
 			case 'permalink':
-				return esc_url_raw( (string) $value );
+				return esc_url_raw( trim( (string) $value ) );
 			case 'post_id':
 				return absint( $value );
 			case 'title':

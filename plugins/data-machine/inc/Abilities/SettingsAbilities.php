@@ -95,6 +95,7 @@ class SettingsAbilities {
 						'cleanup_job_data_on_failure'    => array( 'type' => 'boolean' ),
 						'file_retention_days'            => array( 'type' => 'integer' ),
 						'alt_text_auto_generate_enabled' => array( 'type' => 'boolean' ),
+						'conversation_titles_enabled'    => array( 'type' => 'boolean' ),
 						'problem_flow_threshold'         => array( 'type' => 'integer' ),
 						'flows_per_page'                 => array( 'type' => 'integer' ),
 						'jobs_per_page'                  => array( 'type' => 'integer' ),
@@ -457,6 +458,7 @@ class SettingsAbilities {
 				'cleanup_job_data_on_failure'             => $settings['cleanup_job_data_on_failure'] ?? true,
 				'file_retention_days'                     => $settings['file_retention_days'] ?? 7,
 				'alt_text_auto_generate_enabled'          => $settings['alt_text_auto_generate_enabled'] ?? true,
+				'conversation_titles_enabled'             => $settings['conversation_titles_enabled'] ?? true,
 				'problem_flow_threshold'                  => $settings['problem_flow_threshold'] ?? 3,
 				'flows_per_page'                          => $settings['flows_per_page'] ?? 20,
 				'jobs_per_page'                           => $settings['jobs_per_page'] ?? 50,
@@ -525,6 +527,11 @@ class SettingsAbilities {
 		if ( isset( $input['alt_text_auto_generate_enabled'] ) ) {
 			$all_settings['alt_text_auto_generate_enabled'] = (bool) $input['alt_text_auto_generate_enabled'];
 			$handled_keys[]                                 = 'alt_text_auto_generate_enabled';
+		}
+
+		if ( isset( $input['conversation_titles_enabled'] ) ) {
+			$all_settings['conversation_titles_enabled'] = (bool) $input['conversation_titles_enabled'];
+			$handled_keys[]                              = 'conversation_titles_enabled';
 		}
 
 		if ( isset( $input['problem_flow_threshold'] ) ) {
@@ -869,7 +876,7 @@ class SettingsAbilities {
 
 		$fields       = array();
 		$config       = array();
-		$show_secrets = ! empty( $input['show_secrets'] ) && PermissionHelper::can_manage_settings();
+		$show_secrets = ! empty( $input['show_secrets'] ) && PermissionHelper::can_manage_settings() && ! PermissionHelper::is_limited_to_site();
 
 		if ( $requires_configuration ) {
 			$fields = apply_filters( 'datamachine_get_tool_config_fields', array(), $tool_id );

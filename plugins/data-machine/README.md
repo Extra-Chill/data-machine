@@ -68,7 +68,7 @@ One agent, three operational modes — same identity and memory, different guida
 | Mode | Purpose | Tools |
 |---------|---------|-------|
 | **Pipeline** | Automated workflow execution | Handler-specific tools scoped to the current step |
-| **System** | Background infrastructure tasks | Alt text, daily memory, image generation, internal linking, meta descriptions, retention (GitHub issues in data-machine-code extension) |
+| **System** | Background infrastructure tasks | Alt text, conversation titles, daily memory, image generation, internal linking, meta descriptions, retention (GitHub issues in data-machine-code extension) |
 
 Built-in mode guidance is injected by `AgentModeDirective` at runtime and extensions can register more modes through `AgentModeRegistry`. Configure AI provider and model per mode in Settings. Each mode falls back to the global default if no override is set.
 

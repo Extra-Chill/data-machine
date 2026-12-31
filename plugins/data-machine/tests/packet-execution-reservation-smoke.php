@@ -32,6 +32,7 @@ namespace {
 	function wp_rand( int $min, int $max ): int { unset( $max ); return $min; }
 	function do_action( string $hook, mixed ...$args ): void { unset( $hook, $args ); }
 
+	require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 	require_once __DIR__ . '/../inc/Core/EngineData.php';
 	require_once __DIR__ . '/../inc/Engine/AI/Tools/ToolExecutor.php';
 

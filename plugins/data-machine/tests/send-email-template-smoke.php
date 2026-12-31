@@ -405,6 +405,7 @@ if ( ! function_exists( 'wp_generate_uuid4' ) ) {
  * Load the abilities under test.
  * -------------------------------------------------------------------------*/
 
+require_once __DIR__ . '/fixtures/email-mailbox-provider-autoload.php';
 require_once __DIR__ . '/../inc/Abilities/AbilityRegistration.php';
 require_once __DIR__ . '/../inc/Abilities/Email/EmailMailboxPermission.php';
 require_once __DIR__ . '/../inc/Core/Email/AttachmentPathPolicy.php';

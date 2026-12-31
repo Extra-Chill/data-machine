@@ -9,6 +9,7 @@ namespace DataMachineEvents\Tasks;
 
 use DataMachine\Engine\AI\System\Tasks\SystemTask;
 use DataMachineEvents\Core\EventLineupCheck;
+use DataMachineEvents\Core\EventPerformerMaintenance;
 use DataMachineEvents\Steps\LineupReview\LineupReviewer;
 
 defined( 'ABSPATH' ) || exit;
@@ -28,6 +29,7 @@ class EventLineupCheckTask extends SystemTask {
 
 		add_filter( 'datamachine_tasks', array( __CLASS__, 'registerTask' ) );
 		add_filter( 'datamachine_recurring_schedules', array( __CLASS__, 'registerSchedule' ) );
+		add_action( 'added_term_relationship', array( EventPerformerMaintenance::class, 'resetUnusedAge' ), 10, 3 );
 		LineupReviewer::register();
 	}
 

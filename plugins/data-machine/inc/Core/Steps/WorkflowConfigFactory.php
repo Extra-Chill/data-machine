@@ -28,7 +28,7 @@ class WorkflowConfigFactory {
 
 		foreach ( $workflow['steps'] as $index => $step ) {
 			$step_id          = "ephemeral_step_{$index}";
-			$pipeline_step_id = "ephemeral_pipeline_{$index}";
+			$pipeline_step_id = EphemeralPipelineStepId::fromIndex( $index );
 
 			$flow_config[ $step_id ]              = FlowStepConfigFactory::buildFromWorkflowStep( $step, $index );
 			$pipeline_config[ $pipeline_step_id ] = self::pipelineStepFromWorkflowStep( $step, $pipeline_step_id, $index );

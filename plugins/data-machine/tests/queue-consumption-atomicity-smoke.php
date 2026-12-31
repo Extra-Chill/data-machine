@@ -29,6 +29,7 @@ if ( ! function_exists( 'do_action' ) ) {
 }
 
 require_once __DIR__ . '/../inc/Core/Database/BaseRepository.php';
+require_once __DIR__ . '/../inc/Core/Flows/WebhookCredentials.php';
 require_once __DIR__ . '/../inc/Core/Database/Flows/Flows.php';
 require_once __DIR__ . '/../inc/Abilities/Flow/FlowHelpers.php';
 require_once __DIR__ . '/../inc/Abilities/Flow/QueueAbility.php';

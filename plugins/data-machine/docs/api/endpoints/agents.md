@@ -21,13 +21,19 @@ Token values are sensitive. `create-agent-token` returns `raw_token` once; `list
 | `datamachine/list-agents` | `use_tools`, `create_own_agent`, or `manage_agents` | List agents accessible to the caller. `scope=mine` (default, owned + granted) or `scope=all` (admin only). `user_id` for admin queries, `site_id` to filter by site scope, `include_role` to enrich rows with the resolved user's role. |
 | `datamachine/get-agent` | `manage_agents` | Fetch one agent by `agent_slug` or `agent_id`, including access grants and directory info. `me: true` resolves the acting principal's own agent (agent-token context, else the user's default agent) and includes `site` metadata — replaces the retired `GET /agents/me`. |
 | `datamachine/create-agent` | `manage_agents` or `create_own_agent` | Create an agent. `agent_slug` required; `agent_name` defaults to the slug; `owner_id` defaults to the acting user (admins may pass another user); `config` and `site_scope` optional. Non-admins can only create for themselves, subject to a per-user limit. |
-| `datamachine/update-agent` | `manage_agents` | Update `agent_name` and/or `agent_config` on `agent` (slug or ID). |
+| `datamachine/update-agent` | Agent administration | Update the name, config, or `skill_policy` of `agent` (slug or ID). Set `skill_policy` to `{ "mode": "explicit", "allowed": ["skill-name"] }`; an empty selection clears shared skills without changing own skills. |
+| `datamachine/list-agent-skills` | Agent use | Return `own` skill names and descriptions and the `shared` catalog with `picked` and `available` flags. |
+| `datamachine/get-agent-skill` | Agent use | Read a skill by `name`. Returns `name`, `description`, `instructions`, and companion `files` (relative names only). |
+| `datamachine/save-agent-skill` | Agent edit | Create or replace an own skill from `name`, `description`, and `instructions`. Returns `name`. |
+| `datamachine/delete-agent-skill` | Agent edit | Remove an own skill and its files by `name`. Returns `name`. |
 | `datamachine/delete-agent` | `manage_agents` | Delete an agent and its access grants. `delete_files: true` also removes the filesystem directory. |
 | `datamachine/create-agent-token` | `manage_agents` plus admin access to the agent | Create a bearer token. `label`, `capabilities` (null = all agent capabilities), `expires_in` (seconds) optional. |
 | `datamachine/list-agent-tokens` | `manage_agents` plus operator access to the agent | List token metadata for an agent. |
 | `datamachine/revoke-agent-token` | `manage_agents` plus admin access to the agent | Revoke a token by `token_id`. The token stops working immediately. |
 
 Ability inputs are passed as `{ "input": { ... } }` in the run-request body. Errors surface as native REST errors with HTTP status codes (404 unknown agent, 400 validation, 403 access denied).
+
+Skill abilities accept `agent` (slug or ID), defaulting to the acting agent when known. Agent tool calls cannot target another agent. Saves accept lowercase hyphenated slugs up to 64 bytes, one-line descriptions up to 1,024 bytes, and Markdown instructions up to 65,536 bytes, without front matter. Replacing instructions preserves companion files.
 
 ## Retained Browser Authorization Routes
 

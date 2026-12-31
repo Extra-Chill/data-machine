@@ -39,6 +39,7 @@ class ProcessedItemsAbilities {
 		$register_callback = function () {
 			$this->registerClearProcessedItems();
 			$this->registerCheckProcessedItem();
+			$this->registerMarkItemsProcessed();
 			$this->registerHasProcessedHistory();
 			$this->registerGetProcessedAt();
 			$this->registerFindStale();
@@ -177,6 +178,54 @@ class ProcessedItemsAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeCheckProcessedItem' ),
+				'permission_callback' => array( $this, 'checkPermission' ),
+				'meta'                => array( 'show_in_rest' => true ),
+			)
+		);
+	}
+
+	/**
+	 * Register datamachine/mark-items-processed ability.
+	 */
+	private function registerMarkItemsProcessed(): void {
+		wp_register_ability(
+			'datamachine/mark-items-processed',
+			array(
+				'label'               => __( 'Mark Items Processed', 'data-machine' ),
+				'description'         => __( 'Record items as already processed by a flow step, so its runs skip them.', 'data-machine' ),
+				'category'            => 'datamachine-agent',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'required'   => array( 'flow_step_id', 'source_type', 'item_identifiers' ),
+					'properties' => array(
+						'flow_step_id'     => array(
+							'type'        => 'string',
+							'minLength'   => 1,
+							'description' => __( 'Flow step ID in format "{pipeline_step_id}_{flow_id}"', 'data-machine' ),
+						),
+						'source_type'      => array(
+							'type'        => 'string',
+							'minLength'   => 1,
+							'description' => __( 'Source type identifier (e.g., "rss", "wordpress")', 'data-machine' ),
+						),
+						'item_identifiers' => array(
+							'type'        => 'array',
+							'items'       => array(
+								'type'      => 'string',
+								'minLength' => 1,
+							),
+							'description' => __( 'Unique identifiers of the items (e.g., GUIDs, URLs, post IDs)', 'data-machine' ),
+						),
+					),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'success' => array( 'type' => 'boolean' ),
+						'marked'  => array( 'type' => 'integer' ),
+					),
+				),
+				'execute_callback'    => array( $this, 'executeMarkItemsProcessed' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
 				'meta'                => array( 'show_in_rest' => true ),
 			)
@@ -537,6 +586,28 @@ class ProcessedItemsAbilities {
 		return array(
 			'success'      => true,
 			'is_processed' => $is_processed,
+		);
+	}
+
+	/**
+	 * Execute mark-items-processed ability.
+	 *
+	 * @param array $input Input parameters.
+	 * @return array|\WP_Error Result with the number of items marked.
+	 */
+	public function executeMarkItemsProcessed( array $input ): array|\WP_Error {
+		$flow_step_id = sanitize_text_field( $input['flow_step_id'] );
+		$source_type  = sanitize_text_field( $input['source_type'] );
+		$identifiers  = array_unique( $input['item_identifiers'] );
+		foreach ( $identifiers as $identifier ) {
+			// No job processed them.
+			if ( ! $this->db_processed_items->add_processed_item( $flow_step_id, $source_type, $identifier, 0 ) ) {
+				return new \WP_Error( 'mark_processed_failed', 'Failed to mark an item as processed.', array( 'status' => 500 ) );
+			}
+		}
+		return array(
+			'success' => true,
+			'marked'  => count( $identifiers ),
 		);
 	}
 

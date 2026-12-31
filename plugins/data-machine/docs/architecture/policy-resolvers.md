@@ -58,6 +58,63 @@ Resolution concepts:
 
 Adjacent handler tools are different from optional/static tools. They come from the previous and next pipeline steps and represent the workflow's required flow plumbing. They are gathered by `AdjacentHandlerToolSource` before generic policy filtering and are protected by Data Machine's mandatory-tool policy where appropriate. A required adjacent publish/upsert handler with no callable AI tool fails before the model call; request inspection reports the same missing-handler state.
 
+### Abilities In An Agent's Policy
+
+`tool_policy.tools` may name an ability where it names tools:
+
+```php
+'tool_policy' => array( 'mode' => 'allow', 'tools' => array( 'web_fetch', 'my-plugin/get-order' ) ),
+```
+
+- When tools are registered for that ability alone, the name means those tools, with their own modes, parameters and approval rules.
+- Otherwise an allowed ability becomes a tool of that agent only, in every mode, named as WordPress names it: `wpab__my-plugin__get-order`. The ability's own permission check still applies to each call.
+- A denied ability removes every tool registered to run it, even one that also runs others.
+
+An agent without a policy doesn't get more tools from this.
+
+### Tools for Runtimes Outside WordPress
+
+Tools in the `runtime` mode are offered only by `datamachine/list-agent-tools`, not to flows. `send_message` and `list_send_targets` are two: they post in another channel or thread as the agent, and find where it can. They work only while the runtime holds one of the agent's chat turns on this site, which its integration tells Agents API through `agents_api_current_chat_claim`. The agent never sees or chooses the run.
+
+`create_automation` lets an agent propose something done on a schedule, or once at a later time, in the conversation it is answering. A run can start by reading what is new from a source. Then it asks the agent the instruction in that conversation, or, with a destination, AI follows the instruction and the result goes there, such as a new post. `list_automation_options` lists the sources, destinations and settings, which come from the site's handlers, so a plugin's handlers are offered too. It becomes a pending action that says what is read, where the result goes and whether anyone reviews it first. Someone in the conversation who may manage flows approves it, and then it's a flow that runs as that person. Posts are drafts unless the agent asks for another status, whatever the site's handler defaults say.
+
+On a network whose sites work together, both tools take a `site`, the address of another one. That site answers with its own handlers, post types, time zone and permission checks, and an approved automation is added there. It needs a destination, since a message can only be answered in the conversation it was set up in. `SiteRequest` does this with a request to the other site, because `switch_to_blog()` doesn't load that site's plugins.
+
+This is off until a network administrator turns it on, since the sites of a network can belong to different people: `wp site option update datamachine_sites_work_together 1`, or the `datamachine_sites_work_together` filter. With it on, the person asking and the agent's owner both have to be able to manage automations on the other site. Sites where they can't are neither listed nor acknowledged to exist.
+
+The same option decides whether the sites share agents and connected accounts. While it's off, someone who administers a site but not the network reaches only the agents of that site, can't change or run as one that a network administrator owns, and can't change what every site uses. Each site then has its own connected accounts, and the main site keeps the network's. Network administrators and WP-CLI are never limited.
+
+`datamachine/list-agent-tools` and `datamachine/run-agent-tool` accept an optional integer `person_id` only from an authorized local WP-CLI caller, never through REST. The WordPress user must exist and pass the same chat-access check as `agents/chat`. The list still shows the agent's saved tool policy and skill reader, not a prediction of what the person can execute.
+
+When running a tool, the person is the current WordPress user and both they and the agent owner must have the required permissions. The agent's tool and approval policies still apply. A tool that runs its own code instead of an ability needs the person to have its `access_level`, which is `admin` unless it declares one. A permission refusal returns `success: false` without staging an action; an allowed action that needs approval is raised for the person without running it. Omitting `person_id` or naming the agent owner leaves the existing execution behavior unchanged.
+
+### Changing Automations
+
+An agent whose policy names the abilities behind flows and pipelines, such as `datamachine/create-pipeline`, gets them as tools that only propose the change. `AutomationToolPolicy` makes each a pending action whose summary names the automation, its steps, settings and next two runs. Someone who may manage flows, and is in the conversation it came from, approves it. A new automation belongs to whoever approved it.
+
+- Every ability in the `datamachine-flow` and `datamachine-pipeline` categories needs approval, as do `run-flow`, `schedule-flow` and `execute-workflow`, unless it is on the class's list of those that only read. A new ability needs it by default.
+- `validate_only` doesn't skip approval.
+- An agent's own `action_policy` can still override this for a tool.
+- Only agents using these as tools are asked. Admin screens, REST, WP-CLI and code that execute the abilities are not.
+
+### The Site's Other Abilities
+
+`datamachine/list-agent-tools` includes one non-deferred, read-only `get_agent_skill` tool when the agent has an own skill or a picked shared skill that is available, even if its tool policy only allows other tools. The description lists those skills by name and description. Call it through `datamachine/run-agent-tool` with a required string `name` to read that skill as the agent.
+
+A site can have hundreds of abilities without a tool. `datamachine/list-agent-tools` with `site_abilities` lists those the agent may use as `deferred`, for a runtime that has its model search them. `datamachine/run-agent-tool` runs the same ones.
+
+| Policy | Abilities |
+|---|---|
+| None | All |
+| `deny` | All but those it denies by name or category |
+| `allow` | Those in its `categories`. The `readonly` category means every ability marked `readonly` |
+
+`agents/`, `datamachine/`, and `wp-coding-agents/` abilities are excluded from discovery. Unless an `allow` policy covers it, so is an ability with a tool the agent doesn't have.
+
+Discovered tools run directly only when the ability declares `annotations.readonly: true`. Otherwise they ask before changing anything, including when the annotation is missing. An agent's `action_policy` can override the default by tool or category. Registered tools, flows, pipelines, and handlers keep their own behavior.
+
+Each listed tool has an `approval` boolean: `true` means a call can wait for approval, not that every call will. The list uses the tool's action policy and declarations; tools that stage inside their own code can declare `stages_approval: true`. For example, `send_email` stages when called with `on_behalf_of`.
+
 ### Opt-In Tools
 
 Some tools are too powerful for default exposure but are still valid in their real modes. They declare those real modes plus `requires_opt_in`.

@@ -54,9 +54,12 @@ if ( ! function_exists( 'WP_Filesystem' ) ) {
 	}
 }
 
-require_once dirname( __DIR__ ) . '/inc/Core/FilesRepository/DirectoryManager.php';
-require_once dirname( __DIR__ ) . '/inc/Core/FilesRepository/FilesystemHelper.php';
-require_once dirname( __DIR__ ) . '/inc/Core/FilesRepository/FileCleanup.php';
+function wp_mkdir_p( string $path ): bool { return is_dir( $path ) || mkdir( $path, 0770, true ); }
+function is_multisite(): bool { return false; }
+function get_site_option( string $name, $default = false ) { return $default; }
+function apply_filters( string $name, $value ) { return $value; }
+
+require __DIR__ . '/smoke-bootstrap.php';
 
 use DataMachine\Core\FilesRepository\FileCleanup;
 
@@ -97,6 +100,7 @@ $remove_directory = static function ( string $directory ) use ( &$remove_directo
 
 $upload_dir                                      = sys_get_temp_dir() . '/datamachine-file-cleanup-' . uniqid( '', true );
 $GLOBALS['datamachine_file_cleanup_upload_dir'] = $upload_dir;
+define( 'DATAMACHINE_PRIVATE_FILES_DIR', $upload_dir . '/private' );
 
 $files_dir      = $upload_dir . '/datamachine-files/pipeline-1/flow-2/flow-2-files';
 $jobs_dir       = $upload_dir . '/datamachine-files/pipeline-1/flow-2/jobs';
