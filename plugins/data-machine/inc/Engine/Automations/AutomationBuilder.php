@@ -21,6 +21,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Network\SiteRequest;
+use DataMachine\Core\Steps\FlowStepConfig;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
@@ -241,6 +242,135 @@ final class AutomationBuilder {
 			'flow_id'  => $flow_id,
 			'next_run' => FlowRoutines::next_run( $flow_id ),
 		);
+	}
+
+	/**
+	 * Add another automation to the pipeline of one, so that they share its steps. It's a copy of that
+	 * one, except for what is given, and runs as the current user.
+	 *
+	 * @param array $input `flow_id` of the one to copy and a `name`. Optionally an `instruction`, a
+	 *                     `schedule`, and `source_settings` to change by key.
+	 */
+	public static function addAnother( array $input ): array|\WP_Error {
+		$error = static fn( string $message ): \WP_Error => new \WP_Error( 'invalid_automation', $message, array( 'status' => 400 ) );
+		$name  = trim( (string) $input['name'] );
+		$flow  = ( new Flows() )->get_flow( (int) $input['flow_id'] );
+		if ( ! $flow ) {
+			return new \WP_Error( 'flow_not_found', 'The automation to copy is gone.', array( 'status' => 404 ) );
+		}
+		// It runs as the same agent.
+		if ( ! PermissionHelper::can_manage() || ! PermissionHelper::can_access_flow( (int) $flow['flow_id'] ) ) {
+			return new \WP_Error( 'forbidden', 'You may not copy this automation.', array( 'status' => 403 ) );
+		}
+		if ( '' === $name ) {
+			return $error( 'The name is missing.' );
+		}
+
+		$scheduling = (array) ( $flow['scheduling_config'] ?? array() );
+		if ( isset( $input['schedule'] ) ) {
+			$scheduling = self::scheduling( $input['schedule'] );
+			if ( is_wp_error( $scheduling ) ) {
+				return $scheduling;
+			}
+		} elseif ( 'one_time' === ( $scheduling['interval'] ?? '' ) ) {
+			return $error( 'It needs a schedule, because the other one runs once.' );
+		}
+		$scheduling = array_intersect_key( $scheduling, array_flip( array( 'interval', 'cron_expression', 'timezone', 'timestamp' ) ) );
+
+		$changes = array();
+		foreach ( self::steps( $flow ) as $order => $step ) {
+			$is_message = 'message' === $step['step_type'];
+			if ( ! isset( $changes['work'] ) && ( $is_message || 'ai' === $step['step_type'] ) ) {
+				$instruction     = trim( (string) ( $input['instruction'] ?? '' ) );
+				$changes['work'] = array( $order, '' === $instruction ? array() : ( $is_message ? array( 'flow_step_settings' => array( 'message' => $instruction ) ) : array( 'user_message' => $instruction ) ) );
+				continue;
+			}
+			$slug = FlowStepConfig::getHandlerSlugs( $step )[0] ?? '';
+			if ( isset( $changes['source'] ) || ! isset( self::places( 'source' )[ $slug ] ) ) {
+				continue;
+			}
+			$settings = (array) ( $input['source_settings'] ?? array() );
+			$fields   = self::fields( $slug );
+			$unknown  = array_diff_key( $settings, $fields );
+			if ( $unknown ) {
+				return $error( "\"{$slug}\" has no setting " . implode( ', ', array_keys( $unknown ) ) . '.' );
+			}
+			foreach ( $settings as $key => $value ) {
+				if ( ! empty( $fields[ $key ]['required'] ) && in_array( $value, array( '', array() ), true ) ) {
+					return $error( "\"{$slug}\" needs the setting {$key}." );
+				}
+			}
+			$changes['source'] = array(
+				$order,
+				$settings ? array(
+					'handler_slug'   => $slug,
+					'handler_config' => $settings,
+				) : array(),
+			);
+		}
+		foreach ( array(
+			'work'   => 'instruction',
+			'source' => 'source_settings',
+		) as $part => $key ) {
+			if ( ! empty( $input[ $key ] ) && ! isset( $changes[ $part ] ) ) {
+				return $error( "The other automation has nothing that takes {$key}." );
+			}
+		}
+
+		// It has no schedule until all of it is as asked.
+		$added = wp_get_ability( 'datamachine/duplicate-flow' )->execute(
+			array(
+				'source_flow_id'    => (int) $flow['flow_id'],
+				'flow_name'         => $name,
+				'scheduling_config' => array( 'interval' => 'manual' ),
+			)
+		);
+		if ( is_wp_error( $added ) ) {
+			return $added;
+		}
+		$flow_id = (int) $added['flow_id'];
+		$steps   = self::steps( (array) ( new Flows() )->get_flow( $flow_id ) );
+		$result  = ( new Flows() )->update_flow( $flow_id, array( 'user_id' => get_current_user_id() ) );
+		foreach ( $changes as list( $order, $change ) ) {
+			if ( $change && true === $result ) {
+				$changed = wp_get_ability( 'datamachine/update-flow-step' )->execute( array( 'flow_step_id' => $steps[ $order ]['flow_step_id'] ) + $change );
+				$result  = is_wp_error( $changed ) ? $changed : true;
+			}
+		}
+		if ( true === $result ) {
+			$result = FlowRoutines::sync( $flow_id, $scheduling );
+		}
+		if ( true !== $result ) {
+			wp_get_ability( 'datamachine/delete-flow' )->execute( array( 'flow_id' => $flow_id ) );
+			return is_wp_error( $result ) ? $result : new \WP_Error( 'create_automation_failed', 'The automation could not be added.', array( 'status' => 500 ) );
+		}
+		return array(
+			'success'  => true,
+			'flow_id'  => $flow_id,
+			'next_run' => FlowRoutines::next_run( $flow_id ),
+		);
+	}
+
+	/** What a schedule people give is to the flow: a cron expression, or the time of a single run. */
+	private static function scheduling( string $schedule ): array|\WP_Error {
+		$once = self::once( $schedule );
+		if ( null !== $once ) {
+			return $once > time() ? array(
+				'interval'  => 'one_time',
+				'timestamp' => $once,
+			) : new \WP_Error( 'invalid_automation', sprintf( 'That time has passed. It is now %s.', wp_date( 'Y-m-d H:i' ) ), array( 'status' => 400 ) );
+		}
+		return FlowRoutines::is_valid_cron_expression( $schedule ) ? array(
+			'interval'        => 'cron',
+			'cron_expression' => $schedule,
+		) : new \WP_Error( 'invalid_automation', 'The schedule is neither a cron expression nor a date and time such as "2027-01-04 09:00".', array( 'status' => 400 ) );
+	}
+
+	/** @return array<int,array<string,mixed>> A flow's steps by when they run, which is the same in all flows of a pipeline. */
+	private static function steps( array $flow ): array {
+		$steps = array_column( array_filter( (array) ( $flow['flow_config'] ?? array() ), 'is_array' ), null, 'execution_order' );
+		ksort( $steps );
+		return $steps;
 	}
 
 	/**

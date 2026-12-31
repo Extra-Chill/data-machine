@@ -26,6 +26,7 @@ class AllAbilitiesRegisteredTest extends WP_UnitTestCase {
 		$expected = array(
 			// Flow abilities (8)
 			'datamachine/get-flows',
+			'datamachine/add-another-automation',
 			'datamachine/create-automation',
 			'datamachine/get-automation-options',
 			'datamachine/list-automations',

@@ -15,16 +15,17 @@ import {
 	TextareaControl,
 } from '@wordpress/components';
 import { useState } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import PlaceField from './PlaceField';
+import PlaceField, { Settings } from './PlaceField';
 import ScheduleField from './ScheduleField';
 import {
+	useAddAnother,
 	useAutomationOptions,
 	useCreateAutomation,
-	useInstruction,
+	useDetails,
 	useSaveAutomation,
 } from '../queries';
 
@@ -84,6 +85,15 @@ const Instruction = ( props ) => (
 		rows={ 6 }
 		{ ...props }
 	/>
+);
+
+const SeveralInstructions = () => (
+	<p>
+		{ __(
+			'It takes turns with several instructions. Use Edit steps to change them.',
+			'data-machine'
+		) }
+	</p>
 );
 
 /**
@@ -211,15 +221,16 @@ export const AddAutomation = ( { sites, onAdded, onClose } ) => {
  */
 export const EditAutomation = ( { item: { site, automation }, onClose } ) => {
 	const [ initial ] = useState( automation );
-	const saved = useInstruction( site, initial );
+	const saved = useDetails( site, initial );
 	const save = useSaveAutomation();
 	const [ name, setName ] = useState( initial.flow_name );
 	const [ written, setWritten ] = useState();
 	const [ schedule, setSchedule ] = useState( initial.schedule );
-	const instruction = written ?? saved.data;
+	const known = saved.data?.instruction;
+	const instruction = written ?? known;
 	const changes = {
 		...( name.trim() !== initial.flow_name && { name: name.trim() } ),
-		...( instruction && instruction !== saved.data && { instruction } ),
+		...( instruction && instruction !== known && { instruction } ),
 		...( schedule !== initial.schedule && { schedule } ),
 	};
 	return (
@@ -245,19 +256,122 @@ export const EditAutomation = ( { item: { site, automation }, onClose } ) => {
 					{ saved.error.message }
 				</Notice>
 			) }
-			{ saved.data === null && (
-				<p>
-					{ __(
-						'It takes turns with several instructions. Use Edit steps to change them.',
-						'data-machine'
-					) }
-				</p>
-			) }
-			{ typeof instruction === 'string' && (
+			{ initial.work && known === null && <SeveralInstructions /> }
+			{ initial.work && typeof instruction === 'string' && (
 				<Instruction value={ instruction } onChange={ setWritten } />
 			) }
 			{ initial.schedule !== 'webhook' && (
 				<ScheduleField initial={ initial.schedule } onChange={ setSchedule } />
+			) }
+		</FormModal>
+	);
+};
+
+/**
+ * Adds an automation like another, with which it shares its pipeline.
+ *
+ * @param {Object}   props                 Component props.
+ * @param {Object}   props.item            Row of the list.
+ * @param {string}   props.item.site       Address of the site it's on.
+ * @param {Object}   props.item.automation Automation to copy.
+ * @param {Function} props.onAdded         Gets the name of the new one.
+ * @param {Function} props.onClose         Closes the form.
+ */
+export const AddAnother = ( { item: { site, automation }, onAdded, onClose } ) => {
+	const [ initial ] = useState( automation );
+	const saved = useDetails( site, initial );
+	const add = useAddAnother();
+	const [ name, setName ] = useState( '' );
+	const [ written, setWritten ] = useState();
+	// The time of a single run doesn't fit another.
+	const copied = initial.schedule === 'one_time' ? undefined : initial.schedule;
+	const [ schedule, setSchedule ] = useState( copied ?? '0 9 * * *' );
+	const [ settings, setSettings ] = useState( {} );
+	const known = saved.data?.instruction;
+	const instruction = written ?? known;
+	return (
+		<FormModal
+			title={ sprintf(
+				/* translators: %s: an automation's name. */
+				__( 'Add another like %s', 'data-machine' ),
+				initial.flow_name
+			) }
+			submitLabel={ __( 'Add automation', 'data-machine' ) }
+			canSubmit={
+				!! name.trim() &&
+				!! saved.data &&
+				( written === undefined || !! written.trim() ) &&
+				!! schedule
+			}
+			mutation={ add }
+			onClose={ onClose }
+			onSubmit={ () =>
+				add.mutate(
+					{
+						site,
+						input: {
+							flow_id: initial.flow_id,
+							name: name.trim(),
+							...( instruction && instruction !== known && { instruction } ),
+							...( schedule !== copied && { schedule } ),
+							...( Object.keys( settings ).length > 0 && { source_settings: settings } ),
+						},
+					},
+					{
+						onSuccess: () => {
+							onAdded( name.trim() );
+							onClose();
+						},
+					}
+				)
+			}
+		>
+			<p>
+				{ __(
+					'Both use the same steps: changing those in Edit steps changes both. What you see here is only for the new one.',
+					'data-machine'
+				) }
+			</p>
+			<Name value={ name } onChange={ setName } />
+			{ saved.isPending && <Spinner /> }
+			{ saved.error && (
+				<Notice status="error" isDismissible={ false }>
+					{ saved.error.message }
+				</Notice>
+			) }
+			{ saved.data && initial.source && (
+				<div>
+					<strong>
+						{ sprintf(
+							/* translators: %s: what an automation reads, like "RSS Feed". */
+							__( 'Reads %s', 'data-machine' ),
+							initial.source.name
+						) }
+					</strong>
+					<Settings
+						site={ site }
+						place={ {
+							type: initial.source.type,
+							settings: { ...saved.data.settings, ...settings },
+						} }
+						onChange={ ( { settings: next } ) =>
+							setSettings(
+								Object.fromEntries(
+									Object.entries( next ).filter(
+										( [ key, value ] ) => value !== saved.data.settings[ key ]
+									)
+								)
+							)
+						}
+					/>
+				</div>
+			) }
+			{ initial.work && known === null && <SeveralInstructions /> }
+			{ initial.work && typeof instruction === 'string' && (
+				<Instruction value={ instruction } onChange={ setWritten } />
+			) }
+			{ copied !== 'webhook' && (
+				<ScheduleField initial={ copied } onChange={ setSchedule } />
 			) }
 		</FormModal>
 	);

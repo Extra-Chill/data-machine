@@ -85,7 +85,13 @@ const Setting = ( { setting, value, onChange, onSearch } ) => {
 	);
 };
 
-const Settings = ( { site, place, onChange } ) => {
+/**
+ * @param {Object}   props          Component props.
+ * @param {string}   props.site     Address of the site it's on.
+ * @param {Object}   props.place    A `type` and its `settings`.
+ * @param {Function} props.onChange Gets the same.
+ */
+export const Settings = ( { site, place, onChange } ) => {
 	const [ search, setSearch ] = useState( '' );
 	const [ showsAll, setShowsAll ] = useState( false );
 	const { data, error, isPending } = usePlaceSettings( site, place.type, search );

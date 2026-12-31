@@ -18,7 +18,7 @@ import Pagination from '@shared/components/Pagination';
 /**
  * Internal dependencies
  */
-import { AddAutomation, EditAutomation } from './components/AutomationForm';
+import { AddAnother, AddAutomation, EditAutomation } from './components/AutomationForm';
 import AutomationRow from './components/AutomationRow';
 import { describeWork } from './describe';
 import { useAutomations, useChangeAutomation } from './queries';
@@ -85,6 +85,7 @@ const AutomationsApp = () => {
 	const [ deleting, setDeleting ] = useState();
 	const [ editing, setEditing ] = useState();
 	const [ adding, setAdding ] = useState( false );
+	const [ copying, setCopying ] = useState();
 	const [ added, setAdded ] = useState();
 	const items = useMemo( () => toItems( sites ?? [] ), [ sites ] );
 
@@ -233,6 +234,7 @@ const AutomationsApp = () => {
 												} )
 											}
 											onEdit={ () => setEditing( item ) }
+											onAddAnother={ () => setCopying( item ) }
 											onDelete={ () => setDeleting( item ) }
 										/>
 									) ) }
@@ -258,6 +260,13 @@ const AutomationsApp = () => {
 					sites={ sites.filter( ( listed ) => ! listed.error ) }
 					onAdded={ setAdded }
 					onClose={ () => setAdding( false ) }
+				/>
+			) }
+			{ copying && (
+				<AddAnother
+					item={ copying }
+					onAdded={ setAdded }
+					onClose={ () => setCopying( undefined ) }
 				/>
 			) }
 			{ editing && (

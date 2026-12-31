@@ -9,6 +9,7 @@ namespace DataMachine\Abilities\Flow;
 
 use DataMachine\Abilities\AbilityRegistration;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Network\Network;
 use DataMachine\Engine\Automations\AutomationBuilder;
 
 defined( 'ABSPATH' ) || exit;
@@ -71,6 +72,42 @@ final class AutomationAbilities {
 			)
 		);
 		wp_register_ability(
+			'datamachine/add-another-automation',
+			array(
+				'label'               => 'Add Another Automation',
+				'description'         => 'Add an automation like one there is. It shares the steps of that one\'s pipeline, and copies its instruction, settings and schedule, except for what is given here. It runs as the current user.',
+				'category'            => 'datamachine-flow',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'required'   => array( 'flow_id', 'name' ),
+					'properties' => array(
+						'flow_id'         => array(
+							'type'        => 'integer',
+							'description' => 'Automation to copy.',
+						),
+						'name'            => $text( 'Name of the new one.' ),
+						'instruction'     => $text( 'What to do each time.' ),
+						'schedule'        => $text( 'When it runs, in the site\'s time zone: a cron expression with five fields, or a date and time such as "2027-01-04 09:00" for a single run.' ),
+						'source_settings' => array(
+							'type'        => 'object',
+							'description' => 'Settings of what it reads to change, by their keys.',
+						),
+					),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'success'  => array( 'type' => 'boolean' ),
+						'flow_id'  => array( 'type' => 'integer' ),
+						'next_run' => array( 'anyOf' => array( array( 'type' => 'string' ), array( 'type' => 'null' ) ) ),
+					),
+				),
+				'execute_callback'    => array( AutomationBuilder::class, 'addAnother' ),
+				'permission_callback' => array( PermissionHelper::class, 'can_manage' ),
+				'meta'                => array( 'show_in_rest' => true ),
+			)
+		);
+		wp_register_ability(
 			'datamachine/get-automation-options',
 			array(
 				'label'               => 'Get Automation Options',
@@ -113,7 +150,8 @@ final class AutomationAbilities {
 			return $options;
 		}
 		unset( $options['other_sites'] );
-		$listed = wp_get_ability( 'datamachine/list-agents' )->execute( array() );
+		// Sites that work together share their agents, also those made on one of them.
+		$listed = wp_get_ability( 'datamachine/list-agents' )->execute( Network::sites_work_together() ? array( 'site_id' => 0 ) : array() );
 		return $options + array(
 			'agents' => is_wp_error( $listed ) ? array() : array_map(
 				static fn( array $agent ): array => array(

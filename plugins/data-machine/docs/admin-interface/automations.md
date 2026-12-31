@@ -9,6 +9,8 @@ The first page of the Data Machine menu lists what runs by itself. An automation
 
 **Add automation** asks for a name, an instruction and a schedule, and optionally what to read first and where the result goes. Without a destination, the agent gets the instruction in a new conversation each time. Posts are drafts unless the person chooses otherwise. **Edit** changes the name, the instruction and the schedule.
 
+**Add another like this** adds a flow to the same pipeline, so both use the same steps. The person names it and can change what it reads, its instruction and its schedule. The rest is copied.
+
 On a network whose sites work together it lists every site where the user may manage automations, and changes are made on the site the automation is on. See [policy resolvers](../architecture/policy-resolvers.md).
 
 The page uses `datamachine/list-automations`, and `datamachine/run-on-site` for everything else, including `datamachine/get-automation-options` and `datamachine/create-automation`. Those two share their checks with the `create_automation` tool of agents, in `inc/Engine/Automations/AutomationBuilder.php`. Its source is in `inc/Core/Admin/Pages/Automations/`.
