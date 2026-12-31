@@ -49,6 +49,7 @@ final class AbilityServiceProvider {
 		new \DataMachine\Abilities\File\FlowFileAbilities();
 		new \DataMachine\Abilities\File\ScaffoldAbilities();
 		new \DataMachine\Abilities\Flow\GetFlowsAbility();
+		new \DataMachine\Abilities\Flow\AutomationAbilities();
 		new \DataMachine\Abilities\Flow\NetworkAutomationAbilities();
 		new \DataMachine\Abilities\Flow\CreateFlowAbility();
 		new \DataMachine\Abilities\Flow\UpdateFlowAbility();
