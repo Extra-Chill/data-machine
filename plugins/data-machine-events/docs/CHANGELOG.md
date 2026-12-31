@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.122.1] - 2026-12-31
+
+### Fixed
+- private events on calendar readers, isolated caches
+
 ## [0.122.0] - 2026-12-31
 
 ### Added
