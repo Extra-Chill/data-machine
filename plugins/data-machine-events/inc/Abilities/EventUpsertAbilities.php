@@ -120,6 +120,10 @@ class EventUpsertAbilities {
 			if ( is_wp_error( $reminders ) ) {
 				return $reminders;
 			}
+			$allowed = EventReminders::authorize( $reminders );
+			if ( is_wp_error( $allowed ) ) {
+				return $allowed;
+			}
 		}
 
 		$venue_error = $this->validateVenueIdentity( $event, $source, $source_id );

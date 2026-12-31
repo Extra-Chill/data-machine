@@ -173,6 +173,52 @@ class EventRemindersTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_an_editor_can_remove_reminders_but_not_send_messages_through_them(): void {
+		$created  = $this->upsert( 'editor', '2031-08-28', '19:00', array( self::REMINDER ) );
+		$event_id = $created['event_id'];
+		$ability  = new EventReminderAbilities();
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertTrue( current_user_can( 'edit_others_posts' ) );
+		$other = array_merge( self::REMINDER, array( 'recipient' => 'thread-456' ) );
+
+		$set = $ability->executeSet(
+			array(
+				'event_id'  => $event_id,
+				'reminders' => array( $other ),
+			)
+		);
+		$this->assertWPError( $set );
+		$this->assertSame( 'reminder_forbidden', $set->get_error_code() );
+
+		$before = (int) wp_count_posts( Event_Post_Type::POST_TYPE )->publish;
+		$upsert = ( new EventUpsertAbilities() )->executeUpsertEvent(
+			array(
+				'source'    => 'event-reminders-test',
+				'source_id' => 'editor-new-' . $this->suffix,
+				'event'     => array(
+					'title'     => 'Editor Event ' . $this->suffix,
+					'startDate' => '2031-08-29',
+				),
+				'reminders' => array( $other ),
+			)
+		);
+		$this->assertWPError( $upsert );
+		$this->assertSame( 'reminder_forbidden', $upsert->get_error_code() );
+		$this->assertSame( $before, (int) wp_count_posts( Event_Post_Type::POST_TYPE )->publish, 'Nothing is written.' );
+		$this->assertSame( array( 'thread-123' ), array_column( EventReminders::upcoming( $event_id ), 'recipient' ) );
+
+		$cleared = $ability->executeSet(
+			array(
+				'event_id'  => $event_id,
+				'reminders' => array(),
+			)
+		);
+		$this->assertIsArray( $cleared );
+		$this->assertSame( array(), EventReminders::upcoming( $event_id ) );
+		$this->assertNull( ( new Flows() )->get_flow( $created['reminders'][0]['flow_id'] ) );
+	}
+
 	public function test_a_finished_reminder_run_deletes_its_flow(): void {
 		$created = $this->upsert( 'finished', '2031-08-14', '19:00', array( self::REMINDER ) );
 		$flow_id = $created['reminders'][0]['flow_id'];

@@ -182,6 +182,38 @@ final class EventReminders {
 	}
 
 	/**
+	 * Whether the current user may send the messages these reminders ask for.
+	 *
+	 * Reminders go out later with the permissions of the agent that owns their
+	 * flow, so whoever sets one needs to be allowed to send it themselves.
+	 * Being able to edit events is not enough. Removing reminders is.
+	 *
+	 * @param array $reminders Normalized reminder specs.
+	 * @return true|\WP_Error
+	 */
+	public static function authorize( array $reminders ): true|\WP_Error {
+		if ( array() === $reminders || PermissionHelper::is_trusted_runtime() ) {
+			return true;
+		}
+
+		$ability = wp_get_ability( 'agents/dispatch-message' );
+		foreach ( $reminders as $reminder ) {
+			$allowed = $ability ? $ability->check_permissions(
+				array(
+					'connector' => $reminder['connector'],
+					'recipient' => $reminder['recipient'],
+					'message'   => __( 'Event reminder', 'data-machine-events' ),
+				)
+			) : false;
+			if ( true !== $allowed ) {
+				return new \WP_Error( 'reminder_forbidden', 'You may not send messages to this recipient, so you cannot set a reminder for it.', array( 'status' => 403 ) );
+			}
+		}
+
+		return true;
+	}
+
+	/**
 	 * Reconcile an event's reminder flows with what it should have now.
 	 *
 	 * Idempotent: flows whose reminder still matches are left alone, so a

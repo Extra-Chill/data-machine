@@ -180,7 +180,15 @@ class EventReminderAbilities {
 			return new \WP_Error( 'event_not_found', 'Event not found.', array( 'status' => 404 ) );
 		}
 
-		$reminders = EventReminders::set( $event_id, is_array( $input['reminders'] ?? null ) ? $input['reminders'] : array() );
+		$reminders = EventReminders::normalize( is_array( $input['reminders'] ?? null ) ? $input['reminders'] : array() );
+		if ( is_wp_error( $reminders ) ) {
+			return $reminders;
+		}
+		$allowed = EventReminders::authorize( $reminders );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+		$reminders = EventReminders::set( $event_id, $reminders );
 		if ( is_wp_error( $reminders ) ) {
 			return $reminders;
 		}
