@@ -69,6 +69,7 @@ final class NetworkAutomationAbilities {
 								'properties' => array(
 									'site'        => array( 'type' => 'string' ),
 									'name'        => array( 'type' => 'string' ),
+									'editor'      => array( 'type' => 'string' ),
 									'automations' => array( 'type' => 'array' ),
 									'error'       => array( 'type' => 'string' ),
 								),
@@ -166,6 +167,8 @@ final class NetworkAutomationAbilities {
 		return is_wp_error( $flows ) ? $flows : array(
 			'site'        => SiteRequest::address( home_url() ),
 			'name'        => html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+			// The page that edits the steps of each.
+			'editor'      => admin_url( 'admin.php?page=datamachine-pipelines' ),
 			'automations' => $flows['flows'],
 		);
 	}

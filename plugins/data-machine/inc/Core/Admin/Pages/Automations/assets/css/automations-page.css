@@ -1,0 +1,119 @@
+.datamachine-automations .wp-heading-inline {
+	margin-inline-end: 8px;
+}
+
+.datamachine-automations-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--datamachine-spacing-xs);
+	margin-block: var(--datamachine-spacing-sm);
+}
+
+.datamachine-automations-filters .subsubsub {
+	margin: 0;
+	margin-inline-end: auto;
+}
+
+.datamachine-automations-filters .subsubsub li + li::before {
+	padding-inline: 6px;
+	content: "|";
+}
+
+.datamachine-automations-filters .button-link {
+	text-decoration: none;
+}
+
+.datamachine-automations-filters .current {
+	color: var(--datamachine-text-primary);
+	font-weight: 600;
+}
+
+.datamachine-automations-filters .components-search-control {
+	width: 260px;
+}
+
+.datamachine-automations-table {
+	overflow-x: auto;
+}
+
+.datamachine-automations-table td {
+	vertical-align: middle;
+}
+
+.datamachine-automations-table .column-primary {
+	min-width: 180px;
+	width: 28%;
+}
+
+.datamachine-automations-does {
+	max-width: 280px;
+}
+
+.datamachine-automations-note {
+	display: block;
+	overflow: hidden;
+	color: var(--datamachine-text-secondary);
+	font-size: 12px;
+	text-overflow: ellipsis;
+}
+
+.datamachine-automations-note.datamachine-status--error {
+	color: var(--datamachine-color-error);
+}
+
+.datamachine-automations-does .datamachine-automations-note {
+	white-space: nowrap;
+}
+
+.datamachine-automations-actions {
+	white-space: nowrap;
+	text-align: end;
+}
+
+.datamachine-automations-actions > * {
+	display: inline-block;
+	vertical-align: middle;
+}
+
+.datamachine-automations-loading,
+.datamachine-automations-empty {
+	padding: var(--datamachine-spacing-xl);
+	border: 1px solid var(--datamachine-border-1);
+	background: #fff;
+	text-align: center;
+}
+
+@media screen and (max-width: 782px) {
+	.datamachine-automations-filters .components-search-control {
+		width: 100%;
+	}
+
+	.datamachine-automations-table thead {
+		display: none;
+	}
+
+	.datamachine-automations-table tr {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		padding-block: var(--datamachine-spacing-xs);
+	}
+
+	.datamachine-automations-table td {
+		grid-column: 1;
+		width: auto;
+		max-width: none;
+		padding-block: 2px;
+	}
+
+	.datamachine-automations-table .datamachine-automations-actions {
+		grid-area: 1 / 2;
+	}
+}
+
+/* The dialog is outside the page's own element. */
+.datamachine-modal-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--datamachine-spacing-xs);
+}
