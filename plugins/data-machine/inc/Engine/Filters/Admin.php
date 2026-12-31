@@ -123,7 +123,23 @@ function datamachine_register_admin_menu() {
 				datamachine_render_admin_page_content( $page_config, $slug );
 			}
 		);
+		if ( isset( $page_config['opened_from'], $registered_pages[ $page_config['opened_from'] ] ) ) {
+			datamachine_hide_from_menu( 'datamachine-' . $first_slug, 'datamachine-' . $slug, 'datamachine-' . $page_config['opened_from'] );
+		}
 	}
+}
+
+/**
+ * Leave a page out of the menu. It keeps its address, and shows as the page that links to it.
+ *
+ * @param string $parent      Slug of the top-level menu.
+ * @param string $slug        Slug of the page.
+ * @param string $opened_from Slug of the page that links to it.
+ */
+function datamachine_hide_from_menu( string $parent, string $slug, string $opened_from ): void {
+	// By then WordPress has checked who may open the page, and has its title.
+	add_action( 'admin_head', static fn() => remove_submenu_page( $parent, $slug ) );
+	add_filter( 'submenu_file', static fn( $file ) => ( $GLOBALS['plugin_page'] ?? '' ) === $slug ? $opened_from : $file );
 }
 
 /**

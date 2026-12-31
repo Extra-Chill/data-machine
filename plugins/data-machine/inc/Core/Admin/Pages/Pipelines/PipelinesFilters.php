@@ -33,6 +33,8 @@ function datamachine_register_pipelines_admin_page_filters() {
 				'menu_title' => __( 'Pipelines', 'data-machine' ),
 				'capability' => 'datamachine_manage_flows',
 				'position'   => 10,
+				// Automations links to it, for what its own form can't do.
+				'opened_from' => 'automations',
 				'templates'  => __DIR__ . '/templates/',
 				'assets'     => array(
 					'css' => array(
@@ -66,6 +68,7 @@ function datamachine_register_pipelines_admin_page_filters() {
 							'localize'  => array(
 								'object' => 'dataMachineConfig',
 								'data'   => array(
+									'automationsUrl'  => admin_url( 'admin.php?page=datamachine-automations' ),
 									'restNamespace' => 'datamachine/v1',
 									'restNonce'     => wp_create_nonce( 'wp_rest' ),
 									'maxUploadSize' => wp_max_upload_size(),

@@ -49,9 +49,9 @@ const LastRun = ( { automation: { is_running: running, last_run: last, last_run_
 	);
 };
 
-const AutomationRow = ( { item, showSite, change, onChange, onDelete } ) => {
-	const { automation, siteName, editUrl } = item;
-	const { flow_name: name, group, enabled, next_run: next } = automation;
+const AutomationRow = ( { item, showSite, change, onChange, onEdit, onDelete } ) => {
+	const { automation, group, siteName, editUrl } = item;
+	const { flow_name: name, enabled, next_run: next } = automation;
 	const isBusy = change?.isPending;
 	const isOn =
 		isBusy && [ 'pause', 'resume' ].includes( change.variables.change )
@@ -134,6 +134,9 @@ const AutomationRow = ( { item, showSite, change, onChange, onDelete } ) => {
 										onClick={ choose( () => onChange( 'run' ) ) }
 									>
 										{ __( 'Run now', 'data-machine' ) }
+									</MenuItem>
+									<MenuItem disabled={ isBusy } onClick={ choose( onEdit ) }>
+										{ __( 'Edit', 'data-machine' ) }
 									</MenuItem>
 									{ editUrl && (
 										<MenuItem href={ editUrl }>{ __( 'Edit steps', 'data-machine' ) }</MenuItem>
