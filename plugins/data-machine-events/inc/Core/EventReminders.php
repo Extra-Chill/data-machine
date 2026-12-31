@@ -22,7 +22,9 @@
 
 namespace DataMachineEvents\Core;
 
+use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\Database\Pipelines\Pipelines;
@@ -516,7 +518,8 @@ final class EventReminders {
 			return $pipeline_id;
 		}
 
-		$created = PermissionHelper::run_as_system(
+		$created = self::run_as_agent(
+			$agent_id,
 			static fn() => $create->execute(
 				array(
 					'pipeline_id'       => $pipeline_id,
@@ -547,7 +550,8 @@ final class EventReminders {
 			return new \WP_Error( 'reminder_flow_create_failed', (string) ( $created['error'] ?? 'The reminder flow could not be created.' ) );
 		}
 
-		$scheduled = PermissionHelper::run_as_system(
+		$scheduled = self::run_as_agent(
+			$agent_id,
 			static fn() => $schedule->execute(
 				array(
 					'flow_id'               => $flow_id,
@@ -582,7 +586,8 @@ final class EventReminders {
 			return new \WP_Error( 'reminder_abilities_unavailable', 'Data Machine pipeline abilities are not available.' );
 		}
 
-		$created     = PermissionHelper::run_as_system(
+		$created     = self::run_as_agent(
+			$agent_id,
 			static fn() => $ability->execute(
 				array(
 					'pipeline_name' => 'Event reminders',
@@ -616,7 +621,46 @@ final class EventReminders {
 			return;
 		}
 
-		PermissionHelper::run_as_system( static fn() => $ability->execute( array( 'flow_id' => $flow_id ) ) );
+		// The flow's own agent, which may no longer be the site's system agent.
+		$flow = ( new Flows() )->get_flow( $flow_id );
+		if ( null === $flow ) {
+			return;
+		}
+
+		$deleted = self::run_as_agent( (int) ( $flow['agent_id'] ?? 0 ), static fn() => $ability->execute( array( 'flow_id' => $flow_id ) ) );
+		if ( is_wp_error( $deleted ) ) {
+			do_action(
+				'datamachine_log',
+				'error',
+				'Event reminder flow could not be deleted',
+				array(
+					'flow_id' => $flow_id,
+					'error'   => $deleted->get_error_message(),
+					'code'    => $deleted->get_error_code(),
+				)
+			);
+		}
+	}
+
+	/**
+	 * Manage reminder flows with the permissions of the agent that owns them.
+	 *
+	 * Reminders are also saved by imports and background jobs, which have no
+	 * logged-in user. The agent's owner can manage its flows on any network,
+	 * including one whose sites are kept apart.
+	 *
+	 * @param int      $agent_id Agent that owns the flow.
+	 * @param callable $callback Work to run.
+	 * @return mixed Callback return value.
+	 */
+	private static function run_as_agent( int $agent_id, callable $callback ) {
+		$agent    = $agent_id > 0 ? ( new Agents() )->get_agent( $agent_id ) : null;
+		$owner_id = (int) ( $agent['owner_id'] ?? 0 );
+		if ( $owner_id <= 0 ) {
+			return PermissionHelper::run_as_system( $callback );
+		}
+
+		return PermissionHelper::run_as_agent_context( $agent_id, $owner_id, $callback, WP_Agent_Execution_Principal::REQUEST_CONTEXT_RUNTIME );
 	}
 
 	/**
