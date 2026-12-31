@@ -331,6 +331,8 @@ class FlowAbilitiesTest extends WP_UnitTestCase {
 		$offered  = $options->execute( array() );
 		$this->assertContains( 'rss', array_column( $offered['sources'], 'type' ) );
 		$this->assertContains( array( 'id' => $agent_id, 'name' => 'Baker' ), $offered['agents'] );
+		( new \DataMachine\Core\Database\Agents\Agents() )->create_if_missing( 'local', 'Local', get_current_user_id(), array(), get_current_blog_id() );
+		$this->assertSame( 'Local', $options->execute( array() )['agents'][0]['name'], 'Of this site, though it was made later.' );
 		$this->assertSame( 'draft', $options->execute( array( 'type' => 'wordpress_publish' ) )['settings']->post_status['default'] );
 
 		$create = static fn( array $input ): mixed => wp_get_ability( 'datamachine/create-automation' )->execute( $input + array( 'name' => 'Bread news', 'instruction' => 'Write a post.', 'schedule' => '0 9 * * 1', 'agent_id' => $agent_id ) );

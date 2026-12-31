@@ -152,13 +152,21 @@ final class AutomationAbilities {
 		unset( $options['other_sites'] );
 		// Sites that work together share their agents, also those made on one of them.
 		$listed = wp_get_ability( 'datamachine/list-agents' )->execute( Network::sites_work_together() ? array( 'site_id' => 0 ) : array() );
+		$agents = is_wp_error( $listed ) ? array() : $listed['agents'];
+		// This site's own come first, then those of the whole network, then those of other sites.
+		$rank = static fn( array $agent ): int => match ( $agent['site_scope'] ) {
+			get_current_blog_id() => 0,
+			null                  => 1,
+			default               => 2,
+		};
+		usort( $agents, static fn( array $a, array $b ): int => $rank( $a ) <=> $rank( $b ) );
 		return $options + array(
-			'agents' => is_wp_error( $listed ) ? array() : array_map(
+			'agents' => array_map(
 				static fn( array $agent ): array => array(
 					'id'   => (int) $agent['agent_id'],
 					'name' => (string) $agent['agent_name'],
-				),
-				$listed['agents']
+				) + ( 2 === $rank( $agent ) ? array( 'site' => html_entity_decode( (string) get_blog_option( $agent['site_scope'], 'blogname' ), ENT_QUOTES ) ) : array() ),
+				$agents
 			),
 		);
 	}
