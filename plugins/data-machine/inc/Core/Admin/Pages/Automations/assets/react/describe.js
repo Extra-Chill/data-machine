@@ -91,6 +91,38 @@ const describeDays = ( day, weekday ) => {
 	);
 };
 
+const describeTime = ( hour, minute ) =>
+	new Intl.DateTimeFormat( locale, { timeStyle: 'short', timeZone: 'UTC' } ).format(
+		Date.UTC( 1970, 0, 4, Number( hour ), Number( minute ) )
+	);
+
+// Nothing for one that takes more words than it saves.
+const describeCron = ( [ minute, hour, day, month, weekday ] ) => {
+	if ( month !== '*' ) {
+		return undefined;
+	}
+	const everyDay = day === '*' && weekday === '*';
+	if ( everyDay && hour === '*' && ( minute === '*' || step( minute ) ) ) {
+		return minutes( step( minute ) || 1 );
+	}
+	if ( ! isNumber( minute ) ) {
+		return undefined;
+	}
+	if ( everyDay && ( hour === '*' || step( hour ) ) ) {
+		return hours( step( hour ) || 1 );
+	}
+	const on = isNumber( hour ) && describeDays( day, weekday );
+	return (
+		on &&
+		sprintf(
+			/* translators: 1: days, like "Every Monday". 2: a time, like "9:00 AM". */
+			__( '%1$s at %2$s', 'data-machine' ),
+			on,
+			describeTime( hour, minute )
+		)
+	);
+};
+
 /**
  * How often an automation runs. Its clock is the site's.
  *
@@ -101,33 +133,8 @@ export const describeSchedule = ( schedule ) => {
 	if ( named ) {
 		return named();
 	}
-	const [ minute, hour, day, month, weekday, more ] = schedule.trim().split( /\s+/ );
-	if ( ! weekday || more || month !== '*' ) {
-		return schedule;
-	}
-	if ( day === '*' && weekday === '*' && hour === '*' ) {
-		if ( minute === '*' || step( minute ) ) {
-			return minutes( step( minute ) || 1 );
-		}
-		return isNumber( minute ) ? hours( 1 ) : schedule;
-	}
-	if ( ! isNumber( minute ) ) {
-		return schedule;
-	}
-	if ( day === '*' && weekday === '*' && step( hour ) ) {
-		return hours( step( hour ) );
-	}
-	const on = isNumber( hour ) && describeDays( day, weekday );
-	return on
-		? sprintf(
-				/* translators: 1: days, like "Every Monday". 2: a time, like "9:00 AM". */
-				__( '%1$s at %2$s', 'data-machine' ),
-				on,
-				new Intl.DateTimeFormat( locale, { timeStyle: 'short', timeZone: 'UTC' } ).format(
-					Date.UTC( 1970, 0, 4, Number( hour ), Number( minute ) )
-				)
-		  )
-		: schedule;
+	const fields = schedule.trim().split( /\s+/ );
+	return ( fields.length === 5 && describeCron( fields ) ) || schedule;
 };
 
 /**

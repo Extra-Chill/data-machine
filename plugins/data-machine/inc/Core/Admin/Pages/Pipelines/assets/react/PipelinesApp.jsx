@@ -346,6 +346,7 @@ export default function PipelinesApp() {
 	return (
 		<div className="datamachine-pipelines-layout">
 			<div className="datamachine-pipelines-main">
+				<h1>{ __( 'Pipelines', 'data-machine' ) }</h1>
 				{ /* Header with Add Pipeline and Import/Export */ }
 				<div className="datamachine-header--flex-space-between">
 					<Button
