@@ -235,7 +235,7 @@ class AgentAbilities {
 							),
 							'site_id'      => array(
 								'type'        => 'integer',
-								'description' => 'Filter by site_scope. Matches the exact site OR network-wide (NULL) agents. Defaults to current blog.',
+								'description' => 'Filter by site_scope. Matches the exact site OR network-wide (NULL) agents. Defaults to current blog. 0 for the agents of every site.',
 							),
 							'include_role' => array(
 								'type'        => 'boolean',
@@ -1151,7 +1151,7 @@ class AgentAbilities {
 		// ---- Resolve candidate rows --------------------------------------
 		if ( 'all' === $scope ) {
 			// Admin firehose: all agents on the requested site.
-			$candidates = $agents_repo->get_all( array( 'site_id' => $site_id ) );
+			$candidates = $agents_repo->get_all( $site_id > 0 ? array( 'site_id' => $site_id ) : array() );
 		} else {
 			if ( $target_user_id <= 0 ) {
 				return array(
@@ -1179,7 +1179,7 @@ class AgentAbilities {
 					$candidates,
 					static function ( $row ) use ( $site_id ) {
 						$scope_value = $row['site_scope'] ?? null;
-						return null === $scope_value || (int) $scope_value === $site_id;
+						return $site_id <= 0 || null === $scope_value || (int) $scope_value === $site_id;
 					}
 				)
 			);

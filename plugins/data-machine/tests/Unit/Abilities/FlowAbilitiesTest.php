@@ -341,6 +341,17 @@ class FlowAbilitiesTest extends WP_UnitTestCase {
 		$post = $steps[2]['handler_configs']['wordpress_publish'];
 		$this->assertSame( array( 'draft', $bread ), array( $post['post_status'], (int) $post['taxonomy_category_selection'] ) );
 
+		$another = static fn( array $input ): mixed => wp_get_ability( 'datamachine/add-another-automation' )->execute( $input + array( 'flow_id' => $added['flow_id'] ) );
+		$oven    = $another( array( 'name' => 'Oven news', 'source_settings' => array( 'feed_url' => 'https://example.org/ovens/' ) ) );
+		$flows   = array_map( static fn( int $id ): array => wp_get_ability( 'datamachine/get-flows' )->execute( array( 'flow_id' => $id ) )['flows'][0], array( $added['flow_id'], $oven['flow_id'] ) );
+		$this->assertSame( $flows[0]['pipeline_id'], $flows[1]['pipeline_id'] );
+		$this->assertSame( '0 9 * * 1', $flows[1]['scheduling_config']['cron_expression'] );
+		$this->assertNotNull( $oven['next_run'] );
+		$steps = array_values( $flows[1]['flow_config'] );
+		$this->assertSame( array( 'https://example.org/ovens/', 'Write a post.', $bread ), array( $steps[0]['handler_configs']['rss']['feed_url'], $steps[1]['prompt_queue'][0]['prompt'], (int) $steps[2]['handler_configs']['wordpress_publish']['taxonomy_category_selection'] ) );
+		$this->assertSame( 'https://example.com/feed/', array_values( $flows[0]['flow_config'] )[0]['handler_configs']['rss']['feed_url'] );
+		$this->assertWPError( $another( array( 'name' => 'Broken', 'source_settings' => array( 'feed_url' => '' ) ) ) );
+
 		$this->assertSame( 'invalid_settings', $create( array( 'source' => array( 'type' => 'rss', 'settings' => array() ) ) )->get_error_code() );
 		$this->assertSame( 'invalid_automation', $create( array( 'schedule' => '2020-01-01 09:00' ) )->get_error_code() );
 	}

@@ -136,18 +136,19 @@ final class AutomationToolPolicy {
 	private static function summary( string $ability, array $input ): string {
 		$name = (string) ( $input['flow_config']['flow_name'] ?? $input['flow_name'] ?? $input['pipeline_name'] ?? $input['name'] ?? $input['new_name'] ?? '' );
 		$what = array(
-			'datamachine/create-automation'    => 'Add the automation',
-			'datamachine/create-pipeline'      => 'Add the automation',
-			'datamachine/create-flow'          => 'Add the automation',
-			'datamachine/update-flow'          => 'Change the automation',
-			'datamachine/update-flow-step'     => 'Change the automation',
-			'datamachine/configure-flow-steps' => 'Change automations',
-			'datamachine/delete-flow'          => 'Delete the automation',
-			'datamachine/pause-flow'           => 'Pause the automation',
-			'datamachine/resume-flow'          => 'Resume the automation',
-			'datamachine/run-flow'             => 'Run the automation now',
-			'datamachine/schedule-flow'        => 'Schedule the automation',
-			'datamachine/execute-workflow'     => 'Run these steps now',
+			'datamachine/add-another-automation' => 'Add the automation',
+			'datamachine/create-automation'      => 'Add the automation',
+			'datamachine/create-pipeline'        => 'Add the automation',
+			'datamachine/create-flow'            => 'Add the automation',
+			'datamachine/update-flow'            => 'Change the automation',
+			'datamachine/update-flow-step'       => 'Change the automation',
+			'datamachine/configure-flow-steps'   => 'Change automations',
+			'datamachine/delete-flow'            => 'Delete the automation',
+			'datamachine/pause-flow'             => 'Pause the automation',
+			'datamachine/resume-flow'            => 'Resume the automation',
+			'datamachine/run-flow'               => 'Run the automation now',
+			'datamachine/schedule-flow'          => 'Schedule the automation',
+			'datamachine/execute-workflow'       => 'Run these steps now',
 		)[ $ability ] ?? wp_get_ability( $ability )->get_label();
 
 		$known   = self::storedName( $input );

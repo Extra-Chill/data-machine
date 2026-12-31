@@ -92,6 +92,15 @@ export const useCreateAutomation = () => {
 	} );
 };
 
+/** Adds an automation that shares the steps of another. */
+export const useAddAnother = () => {
+	const queryClient = useQueryClient();
+	return useMutation( {
+		mutationFn: ( { site, input } ) => runOn( site, 'add-another-automation', input ),
+		onSuccess: () => queryClient.invalidateQueries( { queryKey: KEY } ),
+	} );
+};
+
 const readFlow = async ( site, id ) => {
 	const [ flow ] = ( await runOn( site, 'get-flows', { flow_id: id } ) ).flows ?? [];
 	if ( ! flow ) {
@@ -101,25 +110,34 @@ const readFlow = async ( site, id ) => {
 };
 
 /**
- * What an automation is asked to do each time, or null when it takes turns with several.
+ * The `instruction` of an automation, or null when it takes turns with several, and the `settings`
+ * of what it reads.
  *
  * @param {string} site               Address of the site it's on.
  * @param {Object} automation         Automation.
  * @param {number} automation.flow_id Its ID.
  * @param {Object} automation.work    The step that asks it.
+ * @param {Object} automation.source  What it reads.
  */
-export const useInstruction = ( site, { flow_id: id, work } ) =>
+export const useDetails = ( site, { flow_id: id, work, source } ) =>
 	useQuery( {
-		queryKey: [ 'automation-instruction', site, id ],
+		queryKey: [ 'automation-details', site, id ],
 		queryFn: async () => {
-			const step = ( await readFlow( site, id ) ).flow_config?.[ work.step_id ] ?? {};
-			if ( work.type === 'message' ) {
-				return step.flow_step_settings?.message ?? '';
-			}
+			const steps = ( await readFlow( site, id ) ).flow_config ?? {};
+			const step = steps[ work?.step_id ] ?? {};
 			const prompts = step.prompt_queue ?? [];
-			return prompts.length > 1 ? null : prompts[ 0 ]?.prompt ?? '';
+			const written =
+				work?.type === 'message'
+					? step.flow_step_settings?.message ?? ''
+					: prompts[ 0 ]?.prompt ?? '';
+			const reads = Object.values( steps ).find( ( { handler_slugs: types } ) =>
+				types?.includes( source?.type )
+			);
+			return {
+				instruction: prompts.length > 1 ? null : written,
+				settings: reads?.handler_configs?.[ source.type ] ?? {},
+			};
 		},
-		enabled: !! work,
 		staleTime: 0,
 		gcTime: 0,
 		refetchOnWindowFocus: false,

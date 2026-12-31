@@ -398,10 +398,10 @@ trait FlowHelpers {
 	}
 
 	/**
-	 * Get an interval-only scheduling config for copied flows.
+	 * Get only when a flow runs, for copied flows.
 	 *
 	 * @param array $scheduling_config Source scheduling config.
-	 * @return array Interval-only config.
+	 * @return array Interval, with its expression and time zone for a cron one.
 	 */
 	protected function getIntervalOnlySchedulingConfig( array $scheduling_config ): array {
 		$interval = $scheduling_config['interval'] ?? 'manual';
@@ -410,7 +410,15 @@ trait FlowHelpers {
 			$interval = 'manual';
 		}
 
-		return array( 'interval' => $interval );
+		// A cron schedule is its expression and the clock it runs on.
+		$when = 'cron' === $interval ? array_intersect_key(
+			$scheduling_config,
+			array(
+				'cron_expression' => true,
+				'timezone'        => true,
+			)
+		) : array();
+		return array( 'interval' => $interval ) + $when;
 	}
 
 	/**

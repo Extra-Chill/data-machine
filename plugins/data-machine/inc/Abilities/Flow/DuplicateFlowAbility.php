@@ -51,7 +51,7 @@ class DuplicateFlowAbility {
 							),
 							'scheduling_config'     => array(
 								'type'        => 'object',
-								'description' => __( 'Scheduling config (defaults to source interval)', 'data-machine' ),
+								'description' => __( 'Scheduling config (defaults to when the source runs)', 'data-machine' ),
 							),
 							'step_config_overrides' => array(
 								'type'        => 'object',
