@@ -197,7 +197,17 @@ export const AddAutomation = ( { sites, onAdded, onClose } ) => {
 							__nextHasNoMarginBottom
 							label={ __( 'Agent', 'data-machine' ) }
 							value={ String( agentId ) }
-							options={ agents.map( ( { id, name: label } ) => ( { value: String( id ), label } ) ) }
+							options={ agents.map( ( { id, name: label, site: home } ) => ( {
+								value: String( id ),
+								label: home
+									? sprintf(
+											/* translators: 1: an agent's name. 2: the name of the site it belongs to. */
+											__( '%1$s (from %2$s)', 'data-machine' ),
+											label,
+											home
+									  )
+									: label,
+							} ) ) }
 							onChange={ ( id ) => setAgent( Number( id ) ) }
 						/>
 					) }
