@@ -14,6 +14,7 @@ namespace DataMachineEvents\Blocks\EventDetails;
 
 use DataMachineEvents\Blocks\Calendar\Cache\CalendarCache;
 use DataMachineEvents\Core\EventDatesTable;
+use DataMachineEvents\Core\EventVisibility;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\Venue_Taxonomy;
 
@@ -39,8 +40,10 @@ class ProseSections {
 		}
 
 		$generation = CalendarCache::get_generation();
-		$storage    = 'data-machine-events-prose-' . $post_id . '_' . $generation;
-		$cached     = get_transient( $storage );
+		$scope      = EventVisibility::cache_scope();
+		// Partition by readable statuses so an owner's private rows never reach anonymous renders.
+		$storage = 'data-machine-events-prose-' . $post_id . '_' . $generation . ( '' === $scope ? '' : '_' . $scope );
+		$cached  = get_transient( $storage );
 		if ( is_string( $cached ) ) {
 			return $cached;
 		}
@@ -53,7 +56,8 @@ class ProseSections {
 		 * Filter the ordered map of prose section keys to rendered HTML.
 		 *
 		 * Callbacks must escape their own markup. The map is filtered only on a
-		 * cache miss, so sections should not depend on the current visitor.
+		 * cache miss, and the cache is shared by every visitor who can read the same post
+		 * statuses, so sections may depend on that but on nothing else about the visitor.
 		 * Return an empty string for a section that has nothing to render.
 		 *
 		 * @param array<string,string> $sections Section HTML keyed by section name.
@@ -152,7 +156,7 @@ class ProseSections {
 	}
 
 	/**
-	 * Query at most two recent events at the venue and link to published rows.
+	 * Query at most two recent events at the venue and link to rows the visitor can read.
 	 */
 	private static function recent_event_links( int $post_id, int $venue_term_id ): string {
 		if ( $venue_term_id < 1 || ! function_exists( 'data_machine_events_query_events' ) ) {
@@ -167,13 +171,15 @@ class ProseSections {
 				'per_page'    => self::VENUE_PAST_LIMIT,
 				'fields'      => 'ids',
 				'order'       => 'DESC',
+				'status'      => EventVisibility::readable_status_arg(),
 			)
 		);
 
-		$links = array();
+		$links    = array();
+		$statuses = EventVisibility::readable_statuses();
 		foreach ( $result['posts'] ?? array() as $event_id ) {
 			$post = get_post( (int) $event_id );
-			if ( ! $post instanceof \WP_Post || 'publish' !== $post->post_status ) {
+			if ( ! $post instanceof \WP_Post || ! in_array( $post->post_status, $statuses, true ) ) {
 				continue;
 			}
 
