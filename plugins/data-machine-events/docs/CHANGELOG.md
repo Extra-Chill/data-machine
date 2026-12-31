@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.124.0] - 2026-12-31
+
+### Added
+- event reminders as scheduled dispatch_message flows
+
 ## [0.123.0] - 2026-12-31
 
 ### Added
