@@ -275,6 +275,7 @@ trait FlowHelpers {
 		$overview   = array(
 			'flow_id'         => $flow_id,
 			'flow_name'       => (string) ( $flow['flow_name'] ?? '' ),
+			'pipeline_id'     => (int) ( $flow['pipeline_id'] ?? 0 ),
 			'group'           => (string) ( $groups[ $flow['pipeline_id'] ?? 0 ] ?? '' ),
 			// Whether it runs as someone, such as whoever approved it, rather than as the site.
 			'owned'           => (int) ( $flow['user_id'] ?? 0 ) > 0,
