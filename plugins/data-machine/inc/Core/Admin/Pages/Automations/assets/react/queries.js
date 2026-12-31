@@ -18,12 +18,24 @@ const run = async ( ability, input ) => {
 	return result;
 };
 
-/** Every automation the user may manage, each with the site it's on. */
-export const useAutomations = () =>
+/**
+ * Every automation the user may manage, each with the site it's on.
+ *
+ * @param {Object} started The change the user made last. One they ran is followed until it ends: in a
+ *                         long list something else always runs.
+ */
+export const useAutomations = ( started ) =>
 	useQuery( {
 		queryKey: KEY,
 		queryFn: async () => ( await run( 'list-automations', {} ) ).sites,
 		staleTime: 30_000,
+		refetchInterval: ( { state } ) =>
+			started?.change === 'run' &&
+			state.data
+				?.find( ( { site } ) => site === started.site )
+				?.automations.find( ( { flow_id: id } ) => id === started.id )?.is_running
+				? 5_000
+				: false,
 		retry: false,
 	} );
 

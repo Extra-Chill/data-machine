@@ -66,8 +66,8 @@ const toItems = ( sites ) =>
 		);
 
 const AutomationsApp = () => {
-	const { data: sites, isPending, error, refetch } = useAutomations();
 	const change = useChangeAutomation();
+	const { data: sites, isPending, error, refetch } = useAutomations( change.variables );
 	const [ filter, setFilter ] = useState( 'all' );
 	const [ site, setSite ] = useState( '' );
 	const [ search, setSearch ] = useState( '' );

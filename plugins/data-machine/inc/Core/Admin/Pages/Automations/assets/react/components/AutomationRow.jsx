@@ -88,7 +88,13 @@ const AutomationRow = ( { item, showSite, change, onChange, onDelete } ) => {
 				) }
 			</td>
 			<td>
-				<LastRun automation={ automation } />
+				<LastRun
+					automation={
+						isBusy && change.variables.change === 'run'
+							? { ...automation, is_running: true }
+							: automation
+					}
+				/>
 			</td>
 			<td className="datamachine-automations-actions">
 				<ToggleControl
