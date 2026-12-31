@@ -126,7 +126,8 @@ final class KeywordDmSettings {
 		if ( empty( $overrides ) ) {
 			delete_post_meta( $post_id, self::POST_META_KEY );
 		} else {
-			update_post_meta( $post_id, self::POST_META_KEY, $overrides );
+			// The metadata API unslashes on write; preserve literal backslashes.
+			update_post_meta( $post_id, self::POST_META_KEY, wp_slash( $overrides ) );
 		}
 
 		return $overrides;
@@ -171,13 +172,29 @@ final class KeywordDmSettings {
 	public static function render( string $template, string $url, string $title = '' ): string {
 		$title = trim( wp_strip_all_tags( html_entity_decode( $title, ENT_QUOTES, 'UTF-8' ) ) );
 
-		if ( '' === $title ) {
-			// Drop the placeholder plus wrapping quotes/brackets and tidy the leftover spacing.
-			$template = preg_replace( '/\s*["“\'(\[]?\{title\}["”\')\]]?\s*([:\-–—]\s*)?/u', ' ', $template );
+		// Restore hearts escaped by the old textarea sanitizer, before inserting URLs.
+		// Don't decode other entities: they may be literal text or part of an inline link.
+		$template = (string) preg_replace( '~https?://\S+(*SKIP)(*F)|&lt;3~i', '<3', wp_check_invalid_utf8( $template ) );
+
+		if ( '' === $title && str_contains( $template, '{title}' ) ) {
+			// Drop the placeholder plus wrapping quotes/brackets. Only tidy its own spacing.
+			$template = (string) preg_replace_callback(
+				'/[ \t]*["“\'(\[]?\{title\}["”\')\]]?[ \t]*([:\-–—][ \t]*)?/u',
+				static function ( array $matches ) use ( $template ): string {
+					list( $text, $offset ) = $matches[0];
+					$before                = $offset > 0 ? $template[ $offset - 1 ] : '';
+					$after                 = $template[ $offset + strlen( $text ) ] ?? '';
+					return '' === $before || '' === $after || str_contains( "\r\n", $before ) || str_contains( "\r\n.,!?:;", $after ) ? '' : ' ';
+				},
+				$template,
+				-1,
+				$count,
+				PREG_OFFSET_CAPTURE
+			);
 		}
 
 		$rendered = strtr(
-			(string) $template,
+			$template,
 			array(
 				'{url}'   => $url,
 				'{title}' => $title,
@@ -185,14 +202,12 @@ final class KeywordDmSettings {
 		);
 
 		// If the template forgot {url}, append it so the DM is never useless.
-		if ( '' !== $url && ! str_contains( (string) $template, '{url}' ) ) {
-			$rendered = rtrim( $rendered ) . ' ' . $url;
+		if ( '' !== $url && ! str_contains( $template, '{url}' ) ) {
+			$separator = '' !== $rendered && rtrim( $rendered ) === $rendered ? ' ' : '';
+			$rendered .= $separator . $url;
 		}
 
-		$rendered = preg_replace( '/[ \t]{2,}/', ' ', $rendered );
-		$rendered = preg_replace( '/ +([.,!?:;])/', '$1', $rendered );
-
-		return trim( (string) $rendered );
+		return $rendered;
 	}
 
 	/**
@@ -227,7 +242,7 @@ final class KeywordDmSettings {
 		return self::missing_from(
 			array(
 				'keywords' => KeywordMatcher::normalize( $keywords ?? array() ),
-				'template' => trim( sanitize_textarea_field( (string) $template ) ),
+				'template' => self::normalize_template( (string) $template ),
 			),
 			self::get_defaults()
 		);
@@ -289,6 +304,12 @@ final class KeywordDmSettings {
 		return $missing;
 	}
 
+	/** Keep plain text as written, except that blank templates still fall back. */
+	public static function normalize_template( string $template ): string {
+		$template = wp_check_invalid_utf8( $template );
+		return '' === trim( $template ) ? '' : $template;
+	}
+
 	/**
 	 * Sanitize one settings field.
 	 *
@@ -305,6 +326,7 @@ final class KeywordDmSettings {
 			case 'keywords':
 				return KeywordMatcher::normalize( $value );
 			case 'template':
+				return self::normalize_template( (string) $value );
 			case 'public_reply_text':
 				return trim( sanitize_textarea_field( (string) $value ) );
 			case 'poll_interval':

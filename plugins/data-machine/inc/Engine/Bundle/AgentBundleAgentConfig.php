@@ -39,8 +39,12 @@ final class AgentBundleAgentConfig {
 	public static function export_payload( array $config, string $profile ): array {
 		$config = AgentConfigFactory::normalize( $config );
 
-		return 'backup' === $profile
-			? AgentConfigArtifactProjector::backup_payload( $config )
-			: AgentConfigArtifactProjector::tracked_payload( $config );
+		if ( 'backup' === $profile ) {
+			return AgentConfigArtifactProjector::backup_payload( $config );
+		}
+
+		$payload = AgentConfigArtifactProjector::tracked_payload( $config );
+
+		return 'move' === $profile ? AuthRefHandlerConfig::strip_secrets_for_export( $payload ) : $payload;
 	}
 }

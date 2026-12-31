@@ -14,6 +14,9 @@ class VideoMetadataTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		$this->assertTrue( WP_Filesystem() );
+
 		VideoMetadata::reset_cache();
 	}
 

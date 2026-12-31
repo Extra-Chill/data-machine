@@ -31,6 +31,8 @@
 
 namespace DataMachine\Api;
 
+use DataMachine\Core\Flows\WebhookCredentials;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -50,15 +52,15 @@ class WebhookAuthResolver {
 	 * @param array $scheduling_config
 	 * @return array{mode:string, verifier:?array, token:?string, challenge:?array}
 	 */
-	public static function resolve( array $scheduling_config ): array {
+	public static function resolve( array $scheduling_config, bool $include_challenge = true ): array {
 		$mode      = $scheduling_config['webhook_auth_mode'] ?? 'bearer';
-		$challenge = self::resolve_challenge( $scheduling_config );
+		$challenge = $include_challenge ? self::resolve_challenge( $scheduling_config ) : null;
 
 		if ( 'bearer' === $mode ) {
 			return array(
 				'mode'      => 'bearer',
 				'verifier'  => null,
-				'token'     => (string) ( $scheduling_config['webhook_token'] ?? '' ),
+				'token'     => WebhookCredentials::decrypt( $scheduling_config['webhook_token'] ?? '' ),
 				'challenge' => $challenge,
 			);
 		}
@@ -79,6 +81,13 @@ class WebhookAuthResolver {
 			$verifier['secrets'] = $scheduling_config['webhook_secrets'];
 		}
 
+		if ( isset( $verifier['secrets'] ) ) {
+			$verifier['secrets'] = WebhookCredentials::decrypt_roster( $verifier['secrets'] );
+			if ( null === $verifier['secrets'] ) {
+				$verifier = null;
+			}
+		}
+
 		return array(
 			'mode'      => $verifier['mode'] ?? $mode,
 			'verifier'  => $verifier,
@@ -97,7 +106,7 @@ class WebhookAuthResolver {
 	 * @param array $scheduling_config
 	 * @return array{mode_param:string, mode_value:string, token_param:string, challenge_param:string, verify_token:string}|null
 	 */
-	public static function resolve_challenge( array $scheduling_config ): ?array {
+	public static function resolve_challenge( array $scheduling_config, bool $check_only = false ): ?array {
 		$auth   = $scheduling_config['webhook_auth'] ?? null;
 		$config = is_array( $auth ) ? ( $auth['challenge'] ?? null ) : null;
 		if ( ! is_array( $config ) ) {
@@ -113,8 +122,9 @@ class WebhookAuthResolver {
 			$values[ $key ] = (string) $value;
 		}
 
-		$token = $scheduling_config['webhook_challenge_token'] ?? '';
-		if ( ! is_scalar( $token ) || '' === (string) $token ) {
+		$stored = $scheduling_config['webhook_challenge_token'] ?? '';
+		$token  = $check_only ? ( is_string( $stored ) && '' !== $stored ? '[configured]' : '' ) : WebhookCredentials::decrypt( $stored );
+		if ( null === $token || '' === $token ) {
 			return null;
 		}
 
@@ -123,7 +133,7 @@ class WebhookAuthResolver {
 			'mode_value'      => $values['mode_value'],
 			'token_param'     => $values['token_param'],
 			'challenge_param' => $values['challenge_param'],
-			'verify_token'    => (string) $token,
+			'verify_token'    => $token,
 		);
 	}
 

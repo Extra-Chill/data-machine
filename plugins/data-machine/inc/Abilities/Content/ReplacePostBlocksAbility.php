@@ -115,10 +115,14 @@ class ReplacePostBlocksAbility {
 			return $can_edit;
 		}
 
-		return self::execute_with_pending_authorization( $input );
+		return self::execute_with_pending_authorization( $input, true );
 	}
 
-	private static function execute_with_pending_authorization( array $input ): array|\WP_Error {
+	/**
+	 * @param array $input    Ability input.
+	 * @param bool  $approved Whether this applies a staged edit. Only apply_approved() sets this.
+	 */
+	private static function execute_with_pending_authorization( array $input, bool $approved = false ): array|\WP_Error {
 		// Resolve the target blog. On multisite the post may live on another
 		// site than the one this request landed on; switch to it so the post
 		// read and the eventual apply target the right post. blog_id rides
@@ -135,7 +139,7 @@ class ReplacePostBlocksAbility {
 		}
 
 		try {
-			return self::execute_in_context( $input, $ctx );
+			return self::execute_in_context( $input, $ctx, $approved );
 		} finally {
 			BlogContext::leave( $ctx );
 		}
@@ -144,11 +148,12 @@ class ReplacePostBlocksAbility {
 	/**
 	 * Execute the replacement within the (already-resolved) blog context.
 	 *
-	 * @param array           $input Ability input.
-	 * @param array|\WP_Error $ctx   Blog context token from BlogContext::enter().
+	 * @param array           $input    Ability input.
+	 * @param array|\WP_Error $ctx      Blog context token from BlogContext::enter().
+	 * @param bool            $approved Whether this applies a staged edit.
 	 * @return array
 	 */
-	private static function execute_in_context( array $input, $ctx ): array|\WP_Error {
+	private static function execute_in_context( array $input, $ctx, bool $approved ): array|\WP_Error {
 		$post_id      = absint( $input['post_id'] ?? 0 );
 		$blog_id      = absint( $input['blog_id'] ?? 0 );
 		$replacements = $input['replacements'] ?? array();
@@ -182,9 +187,17 @@ class ReplacePostBlocksAbility {
 			);
 		}
 
-		$blocks       = parse_blocks( $block_content );
-		$total_blocks = count( $blocks );
-		$changes      = array();
+		$blocks          = parse_blocks( $block_content );
+		$original_blocks = $blocks;
+		$total_blocks    = count( $blocks );
+		$changes         = array();
+
+		if ( $approved ) {
+			$changed = StagedBlocks::verify( $blocks, $replacements, (array) ( $input['original_blocks'] ?? array() ) );
+			if ( null !== $changed ) {
+				return $changed;
+			}
+		}
 
 		foreach ( $replacements as $replacement ) {
 			$block_index = $replacement['block_index'] ?? null;
@@ -272,6 +285,10 @@ class ReplacePostBlocksAbility {
 		if ( $preview ) {
 			$action_id = PendingActionHelper::generate_id();
 
+			// Stage only the operations that worked, so approval applies all or nothing.
+			$replacements = array_values( array_intersect_key( array_values( $replacements ), $successful ) );
+			$originals    = StagedBlocks::originals( $original_blocks, $replacements );
+
 			// Build per-block diff data for the frontend.
 			$diffs = array();
 			foreach ( $successful as $change ) {
@@ -293,21 +310,23 @@ class ReplacePostBlocksAbility {
 				)
 			);
 
+			$title = '' !== $post->post_title ? $post->post_title : sprintf( '#%d', $post_id );
 			// Stage on the ORIGIN (calling) blog — see EditPostBlocksAbility for
 			// the full rationale: the per-blog pending-action store must hold
 			// the action where the accept/resolve turn will look for it.
 			$envelope = BlogContext::run_on_origin(
 				$ctx,
-				static function () use ( $action_id, $post_id, $replacements, $blog_id, $diff ) {
+				static function () use ( $action_id, $post_id, $replacements, $originals, $blog_id, $diff, $title ) {
 					return PendingActionHelper::stage(
 						array(
 							'action_id'    => $action_id,
 							'kind'         => 'replace_post_blocks',
-							'summary'      => sprintf( 'Preview block replacements on post #%d.', $post_id ),
+							'summary'      => sprintf( 'Edit “%s”', $title ),
 							'apply_input'  => BlogContext::with_blog_id(
 								array(
-									'post_id'      => $post_id,
-									'replacements' => $replacements,
+									'post_id'         => $post_id,
+									'replacements'    => $replacements,
+									'original_blocks' => $originals,
 								),
 								$blog_id
 							),

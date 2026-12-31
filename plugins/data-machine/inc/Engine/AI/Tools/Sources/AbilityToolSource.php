@@ -79,7 +79,7 @@ final class AbilityToolSource {
 			);
 		}
 
-		$declared = $this->declarationsFromContext( $args );
+		$declared = self::declarationsFromContext( $args );
 		$declared = apply_filters( 'datamachine_ability_tool_projections', $declared, $args );
 		if ( ! is_array( $declared ) ) {
 			foreach ( $diagnostic_tool_names as $tool_name ) {
@@ -170,7 +170,7 @@ final class AbilityToolSource {
 	 * @param array $args Full resolution arguments.
 	 * @return array<string,array<string,mixed>> Declarations keyed by model-facing tool name.
 	 */
-	private function declarationsFromContext( array $args ): array {
+	public static function declarationsFromContext( array $args ): array {
 		$sets = array( $args['ability_tools'] ?? null );
 
 		$engine_data = is_array( $args['engine_data'] ?? null ) ? $args['engine_data'] : array();

@@ -248,6 +248,13 @@ namespace {
         }
     }
 
+	if ( ! function_exists( 'get_terms' ) ) {
+		function get_terms( array $args ): array {
+			unset( $args );
+			return array();
+		}
+	}
+
     if ( ! function_exists( 'get_term_by' ) ) {
         function get_term_by( string $field, $value, string $taxonomy ) {
             unset( $field, $value, $taxonomy );
@@ -373,6 +380,7 @@ namespace {
     require_once dirname( __DIR__ ) . '/inc/Core/WordPress/WordPressPublishHelper.php';
     require_once dirname( __DIR__ ) . '/inc/Core/Selection/SelectionMode.php';
     require_once dirname( __DIR__ ) . '/inc/Core/WordPress/TaxonomyHandler.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/WordPress/TermAliases.php';
     require_once dirname( __DIR__ ) . '/inc/Abilities/AbilityRegistration.php';
     require_once dirname( __DIR__ ) . '/inc/Abilities/Taxonomy/ResolveTermAbility.php';
     require_once dirname( __DIR__ ) . '/inc/Abilities/Publish/PublishWordPressAbility.php';

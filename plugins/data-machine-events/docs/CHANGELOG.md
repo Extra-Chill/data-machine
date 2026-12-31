@@ -2,6 +2,69 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.121.2] - 2026-12-30
+
+### Fixed
+- reconcile placeholder midnight imports
+
+## [0.121.1] - 2026-12-30
+
+### Fixed
+- keep performer names containing "<3" whole
+
+## [0.121.0] - 2026-12-30
+
+### Added
+- maintain performer terms in the daily lineup check
+
+### Fixed
+- split semicolon-separated performer bills
+
+## [0.120.3] - 2026-12-29
+
+### Fixed
+- skip redundant joined artist terms on import
+
+## [0.120.2] - 2026-12-29
+
+### Fixed
+- reuse performer terms that differ only by connector, apostrophe or dash
+
+## [0.120.1] - 2026-12-29
+
+### Fixed
+- separate performer credits from artist names
+
+## [0.120.0] - 2026-12-28
+
+### Added
+- merge duplicate terms with an explicit apply step
+
+## [0.119.1] - 2026-12-27
+
+### Fixed
+- drop the country suffix from venue cities
+
+## [0.119.0] - 2026-12-27
+
+### Added
+- support curated term aliases
+
+## [0.118.0] - 2026-12-27
+
+### Added
+- allow room edits through update-event
+
+## [0.117.4] - 2026-12-27
+
+### Fixed
+- match venues by non-US street address
+
+## [0.117.3] - 2026-12-25
+
+### Fixed
+- report failed venue overlap queries instead of an open date
+
 ## [0.117.2] - 2026-12-24
 
 ### Fixed

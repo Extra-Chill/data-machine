@@ -774,9 +774,8 @@ class TaskScheduler {
 
 		// Decode engine_data JSON for each job.
 		foreach ( $results as &$row ) {
-			$row['engine_data'] = ! empty( $row['engine_data'] )
-				? json_decode( $row['engine_data'], true )
-				: array();
+			$engine             = json_decode( (string) ( $row['engine_data'] ?? '' ), true );
+			$row['engine_data'] = is_array( $engine ) ? \DataMachine\Core\Flows\WebhookCredentials::strip_from_job( $engine ) : array();
 		}
 
 		return $results;

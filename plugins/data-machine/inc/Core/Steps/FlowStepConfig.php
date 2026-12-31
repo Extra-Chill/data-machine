@@ -37,6 +37,10 @@ class FlowStepConfig {
 			'uses_handler'  => false,
 			'multi_handler' => false,
 		),
+		'message'      => array(
+			'uses_handler'  => false,
+			'multi_handler' => false,
+		),
 		'fetch'        => array(
 			'uses_handler'  => true,
 			'multi_handler' => false,

@@ -46,14 +46,10 @@ class Files extends FetchHandler {
 	protected function executeFetch( array $config, ExecutionContext $context ): array {
 		$uploaded_files = $config['uploaded_files'] ?? array();
 
-		// Build processed items array from context
-		$processed_items = $this->getProcessedItems( $context );
-
 		// Delegate to ability
 		$ability_input = array(
-			'uploaded_files'  => $uploaded_files,
-			'file_context'    => $context->getFileContext(),
-			'processed_items' => $processed_items,
+			'uploaded_files' => $uploaded_files,
+			'file_context'   => $context->getFileContext(),
 		);
 
 		$ability = new FetchFilesAbility();
@@ -91,25 +87,5 @@ class Files extends FetchHandler {
 		}
 
 		return array( 'items' => $processed_items );
-	}
-
-	/**
-	 * Get processed items for deduplication.
-	 *
-	 * @param ExecutionContext $context Execution context.
-	 * @return array Array of processed item IDs.
-	 */
-	private function getProcessedItems( ExecutionContext $context ): array {
-		if ( $context->isDirect() ) {
-			return array();
-		}
-
-		$flow_step_id = $context->getFlowStepId();
-		if ( empty( $flow_step_id ) ) {
-			return array();
-		}
-
-		$processed_items_table = new \DataMachine\Core\Database\ProcessedItems\ProcessedItems();
-		return $processed_items_table->get_processed_item_ids( $flow_step_id );
 	}
 }

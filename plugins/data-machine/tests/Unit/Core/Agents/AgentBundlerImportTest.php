@@ -28,6 +28,7 @@ use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Store_Capabilities;
 use AgentsAPI\Core\FilesRepository\WP_Agent_Memory_Write_Result;
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Abilities\AgentAbilities;
 use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\ActionScheduler\GroupRegistrar;
 use DataMachine\Core\Database\Agents\AgentAccess;
@@ -668,6 +669,90 @@ class AgentBundlerImportTest extends WP_UnitTestCase {
 		);
 		$this->assertTrue( (bool) ( $search['success'] ?? false ), 'Daily memory tool searches imported daily memory.' );
 		$this->assertSame( 1, $search['data']['match_count'] ?? 0 );
+	}
+
+	public function test_a_flow_keeps_its_schedule_across_export_and_import(): void {
+		$bundle                                  = $this->fixture_bundle( 'scheduled-bot' );
+		$bundle['flows'][0]['scheduling_config'] = array( 'interval' => 'daily' );
+		$bundle['flows'][]                       = array(
+			'flow_name'         => 'Paused Flow',
+			'portable_slug'     => 'paused-flow',
+			'scheduling_config' => array(
+				'interval' => '0 9 * * *',
+				'timezone' => 'Europe/Paris',
+				'enabled'  => false,
+			),
+		) + $bundle['flows'][0];
+		$this->assertTrue( (bool) $this->bundler->import( $bundle, null, $this->owner_id )['success'] );
+
+		$export = $this->bundler->export_directory_object( 'scheduled-bot', array( 'profile' => 'move' ) );
+		$moved  = AgentBundleArrayAdapter::to_array_bundle( $export['directory'] );
+		$this->assertTrue( (bool) $this->bundler->import( $moved, 'moved-bot', $this->owner_id )['success'] );
+
+		$agent     = $this->agents_repo->get_by_slug( 'moved-bot' );
+		$schedules = array();
+		foreach ( $this->flows_repo->get_all_flows( null, (int) $agent['agent_id'] ) as $flow ) {
+			$config                              = $flow['scheduling_config'];
+			$schedules[ $flow['portable_slug'] ] = array( $config['interval'], $config['timezone'] ?? null, $config['enabled'] );
+		}
+		ksort( $schedules );
+		$this->assertSame(
+			array(
+				'paused-flow'      => array( '0 9 * * *', 'Europe/Paris', false ),
+				'static-site-flow' => array( 'daily', null, true ),
+			),
+			$schedules
+		);
+	}
+
+	public function test_an_inline_export_imports_after_crossing_as_json(): void {
+		$bundle = $this->fixture_bundle( 'inline-bot' );
+		$this->assertTrue( (bool) $this->bundler->import( $bundle, null, $this->owner_id )['success'] );
+
+		$export = AgentAbilities::exportAgent( array( 'agent' => 'inline-bot', 'profile' => 'move', 'format' => 'inline' ) );
+		$result = AgentAbilities::importAgent(
+			array(
+				'bundle' => json_decode( wp_json_encode( $export['bundle'] ), true ),
+				'slug'   => 'inline-copy',
+			)
+		);
+
+		$this->assertTrue( $result['success'] );
+		$copy = $this->agents_repo->get_by_slug( 'inline-copy' );
+		$this->assertCount( count( $bundle['flows'] ), $this->flows_repo->get_all_flows( null, (int) $copy['agent_id'] ) );
+		$this->assertWPError( AgentAbilities::exportAgent( array( 'agent' => 'inline-bot', 'profile' => 'backup', 'format' => 'inline' ) ) );
+	}
+
+	public function test_move_export_carries_memory_and_no_credentials(): void {
+		$store                     = new DailyMemoryImportFakeStore();
+		$this->memory_store_filter = static fn() => $store;
+		add_filter( 'wp_agent_memory_store', $this->memory_store_filter, 10, 0 );
+
+		$bundle                                    = $this->fixture_bundle( 'moving-bot' );
+		$bundle['agent']['agent_config']           = array(
+			'default_model' => 'gpt-6-luna',
+			'api_key'       => 'config-secret',
+		);
+		$bundle['files']['daily/2026/12/27.md']    = 'Shipped the export.';
+		$step                                      = array_key_first( $bundle['flows'][0]['flow_config'] );
+		$bundle['flows'][0]['flow_config'][ $step ] = array_merge(
+			$bundle['flows'][0]['flow_config'][ $step ],
+			array(
+				'handler_slugs'   => array( 'email' ),
+				'handler_configs' => array( 'email' => array( 'access_token' => 'handler-secret' ) ),
+			)
+		);
+		$this->assertTrue( (bool) $this->bundler->import( $bundle, null, $this->owner_id )['success'] );
+
+		foreach ( array( 'share' => false, 'move' => true, 'backup' => true ) as $profile => $remembers ) {
+			$export = $this->bundler->export_directory_object( 'moving-bot', array( 'profile' => $profile ) );
+			$moved  = AgentBundleArrayAdapter::to_array_bundle( $export['directory'] );
+			$this->assertSame( $remembers ? 'Shipped the export.' : null, $moved['files']['daily/2026/12/27.md'] ?? null, $profile );
+			if ( 'move' === $profile ) {
+				$this->assertSame( 'gpt-6-luna', $moved['agent']['agent_config']['default_model'] ?? null );
+				$this->assertStringNotContainsString( '-secret', (string) wp_json_encode( $moved ) );
+			}
+		}
 	}
 
 	public function test_upgrade_materializes_authored_soul_without_clobbering_learned_memory(): void {

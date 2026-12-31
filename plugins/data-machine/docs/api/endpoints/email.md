@@ -15,7 +15,7 @@ Content-Type: application/json
 
 Each ability's permission callback requires Data Machine manage permission (`PermissionHelper::can( 'use_tools' )` or `PermissionHelper::can_manage()`, meaning `manage_flows`, `manage_settings`, or `manage_agents`; administrators pass through the `manage_options` fallback). Agent tokens are additionally scoped per ability and category by the global `wp_ability_permission_result` filter. The core ability runner also requires `show_in_rest` and a valid REST nonce for cookie-authenticated callers.
 
-Inbox operations require a configured `email_imap` auth provider; missing IMAP credentials return an `email_*` error with HTTP 400.
+Inbox operations use the `email_imap` auth namespace for both IMAP/SMTP and plugin-backed mailboxes. Ownership and operation grants are checked before the mailbox implementation is resolved.
 
 ## Response Envelope
 
@@ -23,14 +23,19 @@ The ability runner returns the ability's output directly (no `{success, data}` w
 
 ## Email Abilities
 
-Message operations take `auth_ref`, a non-secret mailbox handle such as `email_imap:work` or `email_imap:personal`. Legacy operations default to `email_imap:default`; forwarding requires an explicit authorized inbox. Mailbox management operates on the current user/agent rather than accepting an arbitrary owner ID.
+Message operations take `auth_ref`, a non-secret mailbox handle such as `email_imap:work` or `email_imap:personal`. Legacy operations default to `email_imap:default`; forwarding requires an explicit authorized inbox. Mailbox management operates on the current user/agent rather than accepting an arbitrary owner ID. Pass `metadata.uid` from the fetch result back as `uid`: IMAP UIDs are numeric, and other implementations can return opaque strings. This is separate from the RFC Message-ID used for reply threading (`in_reply_to`).
 
 | Ability slug | Purpose |
 | --- | --- |
 | `datamachine/send-email` | Send an email (`to`, `subject`, `body` or `template`, optional `context`, `cc`, `bcc`, `from_name`, `from_email`, `reply_to`, `content_type`, `attachments`, `on_behalf_of`). Subject supports `{month}`, `{year}`, `{site_name}`, and `{date}` placeholders. |
 | `datamachine/send-email-queued` | Queue an email for delivery via Action Scheduler (`send_at`, `priority`, optional `correlation`). See [Queued email result](#queued-email-result). |
 | `datamachine/fetch-email` | Fetch messages (`folder`, `search_criteria`, `max_messages`, `offset`, `headers_only`, `mark_as_read`, `download_attachments`) or read one by `uid`. |
-| `datamachine/email-reply` | Reply with threading headers (`in_reply_to`, optional `references`). |
+| `datamachine/email-reply` | Send a reply with threading headers (`in_reply_to`, optional `references`). |
+| `datamachine/email-save-draft` | Save a new message or threaded reply in the mailbox's Drafts folder without sending. |
+| `datamachine/email-list-labels` | List labels available for the mailbox or source `folder`. |
+| `datamachine/email-create-label` | Create a named `label` without applying it to any message. |
+| `datamachine/email-label` | `add` or `remove` a `label` on one message by `uid` and `folder`. |
+| `datamachine/email-batch-label` | `add` or `remove` a `label` on messages matching `search` in `folder` (up to `max`, default and cap 100). |
 | `datamachine/email-delete` | Delete one message by `uid`. |
 | `datamachine/email-move` | Move one message to `destination` folder. |
 | `datamachine/email-flag` | Set or clear an IMAP `flag` (`Seen`, `Flagged`, ...) with `action` `set`/`clear`. |
@@ -44,6 +49,14 @@ Message operations take `auth_ref`, a non-secret mailbox handle such as `email_i
 | `datamachine/email-mailbox-connect` | Connect or update one inbox (`name`, `credentials`) owned by the current principal. |
 | `datamachine/email-mailbox-grant` | Delegate explicit `operations` on an owned inbox to `agent_id`. |
 | `datamachine/email-forward` | Forward an original message by `uid` from `auth_ref` to `to`, with optional `folder` and introductory `body`. Includes every attachment and an `original.eml` copy. |
+
+## Drafts and labels
+
+Call `email-save-draft` with `auth_ref`, `to`, `subject`, and `body`. Optional inputs include `cc`, `bcc`, `content_type` (`text/html` by default, or `text/plain`), and `attachments` (allowed local paths, as with sending). For a threaded reply, pass the original's `metadata.message_id` as `in_reply_to` and, if available, its `references` header chain. The response includes `uid` and `folder`. Review, edit, and send the draft from your normal mail app. If saving reports a partial draft or an unknown UID, check Drafts before retrying.
+
+For IMAP, the default discovery checks for `Drafts`, `INBOX.Drafts`, and `INBOX/Drafts`. Set the mailbox credential `drafts_folder` to the exact folder your mail app uses when it differs. IMAP labels are folder-scoped keywords. Use a letter or digit first and up to 63 ASCII letters, digits, dots, underscores, or hyphens. IMAP has no label list, so listing and creating labels return an error; add a label to a message by name without creating it first. Changes require a server and folder that accept writable keywords; unsupported changes return an error. Batch updates can stop after a provider error, leaving earlier changes in place.
+
+For delegated inboxes, saving uses the existing `draft` grant, listing uses `read`, and creating or changing labels uses `organize` (plus `search` for a batch). In the agent's existing tool allowlist, allow `datamachine/email-save-draft` and the label abilities it needs. To keep delivery human-only, leave out `datamachine/send-email`, `datamachine/send-email-queued`, `datamachine/email-reply`, `datamachine/email-forward`, and the unsubscribe abilities, which can also generate mail. A tool allowlist does not change the mailbox grants or direct API token scopes.
 
 ## Sending as the site
 
@@ -133,6 +146,23 @@ Forwarding traverses nested MIME parts, preserves HTML and inline images, sends 
 SMTP delivery uses a fresh PHPMailer instance, avoiding cross-inbox credential leakage through WordPress's global mailer.
 
 Verification: `WORDPRESS_PATH=/path/to/wordpress php tests/email-multi-inbox-forward-smoke.php` exercises two inboxes, actual credential encryption, principal/delegation boundaries, recursive attachments, actual PHPMailer MIME serialization, sender-specific SMTP authentication, and duplicate suppression against deterministic peers.
+
+## Registering a mailbox provider
+
+Use the `datamachine_email_mailbox_providers` filter to add factories keyed by a provider slug. The selected factory receives the authorized mailbox envelope (`ref`, `owner` with `type` and `id`, and the stored account under `credentials`). It must return a `DataMachine\Core\Email\MailboxProvider` scoped to that account, or a `WP_Error`. Factories are not invoked by permission checks or mailbox discovery. If the selected factory is unavailable, the operation fails with `email_mailbox_provider_unavailable` rather than falling back to IMAP or site mail.
+
+```php
+add_filter( 'datamachine_email_mailbox_providers', static function ( array $factories ): array {
+    $factories['my-connector'] = static function ( array $mailbox ) {
+        return MyMailbox::from_connection( $mailbox['credentials']['connection_id'], $mailbox['owner'] );
+    };
+    return $factories;
+} );
+```
+
+The connector plugin handles sign-in and checks ownership of its connection when provisioning the mailbox. From trusted server code, call `EmailAuth::save_named_account( $name, $account, $owner_type, $owner_id )` using `DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth`. Use the existing named-mailbox rules and store `mailbox_provider` (the factory key), `email` (the mailbox identity), optional `display_name`, and a non-secret reference such as `connection_id` to the plugin's connected account. Keep connection secrets in the connector's own credential storage. The resulting selector is still `email_imap:<name>` and uses the existing `email-mailbox-grant` ability. `email-mailbox-connect` remains the IMAP/SMTP setup path; existing accounts without a `mailbox_provider` need no changes.
+
+Implementations receive the existing operation inputs and return their usual success payload or `WP_Error`. For `fetch`, `uid: 0` means list/search mode; otherwise return the requested message. Respect `headers_only`, `mark_as_read` and `download_attachments`, and return pagination in `data` with `items`, `count`, `total_matches`, `offset` and `has_more`. For batch-capable mutations, the explicit `$batch` argument selects `search` and `max` instead of `uid`; do not infer the mode from extra input keys. Use only the documented flags and treat `Deleted` as the delete operation. `send` receives validated local attachment paths and delivery options (`content_type`, `cc`, `bcc`, `headers`); `reply` receives the same threading headers as the ability and a `save_sent_copy` hint. Both must send as the connected account, not an input-supplied sender. `saveDraft` receives composed message fields, validated attachments, and optional threading headers, writes only to Drafts, and returns `success`, `uid`, and `folder`. Label methods return `labels` (names), `label` (created name), or `labeled_count` (processed messages), respectively, alongside `success`; return a descriptive `WP_Error` if the operation is unsupported. `forward` is responsible for preserving attachments and the original message and preventing duplicate delivery. Implementations should keep provider secrets out of all returned data and errors.
 
 ## Search Strings
 

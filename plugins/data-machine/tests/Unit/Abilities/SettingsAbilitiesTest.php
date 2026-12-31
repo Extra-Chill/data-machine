@@ -90,6 +90,7 @@ class SettingsAbilitiesTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'cleanup_job_data_on_failure', $settings );
 		$this->assertArrayHasKey( 'file_retention_days', $settings );
 		$this->assertArrayHasKey( 'alt_text_auto_generate_enabled', $settings );
+		$this->assertTrue( $settings['conversation_titles_enabled'] );
 		$this->assertArrayHasKey( 'problem_flow_threshold', $settings );
 		$this->assertArrayHasKey( 'flows_per_page', $settings );
 		$this->assertArrayHasKey( 'jobs_per_page', $settings );

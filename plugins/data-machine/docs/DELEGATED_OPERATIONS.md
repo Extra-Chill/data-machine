@@ -160,9 +160,12 @@ action. An executing operation cannot claim safe cancellation.
 
 The bounded operation envelope is stored separately from executable workflow
 state. The hourly `engine_data` sweep removes known runtime-only fields from
-successful jobs once they are more than an hour past completion and terminal
-accounting has finished. It preserves workflow inspection and diagnostic fields;
-failed and cancelled snapshots are kept until whole-row retention. The frozen
+successful jobs created within the last two days (GMT), once they are more than
+an hour past completion and terminal accounting has finished. Older successful
+jobs keep any remaining working state until completed-job row retention deletes
+them (30 days by default), including jobs the sweep missed during an outage.
+The sweep preserves workflow inspection and diagnostic fields; failed and
+cancelled snapshots are kept until whole-row retention. The frozen
 authorization context and validated canonical result are unaffected. Canonical
 capture is a replayable terminal core accounting stage; a failed envelope write
 prevents that stage from advancing.

@@ -4,8 +4,9 @@
  *
  * Supplies Data Machine's per-blog queue tuning to Agents API's Action
  * Scheduler runner policy. Agents API owns every queue-runner/reaper filter,
- * the async dispatch outside wp-admin and the transient claim-deadlock retry;
- * Data Machine only provides the base values and opts into both features.
+ * the async dispatch outside wp-admin, the transient claim-deadlock retry and
+ * the early recovery of claims whose process has died; Data Machine only
+ * provides the base values and opts into those features.
  *
  * Settings (PluginSettings `queue_tuning`):
  * - concurrent_batches: Number of batches that can run simultaneously (default: 3)
@@ -45,6 +46,7 @@ function datamachine_queue_runner_policy( array $policy, int $blog_id ): array {
 
 	$policy['async_dispatch_outside_admin']    = $tables_ready;
 	$policy['retry_transient_claim_deadlocks'] = $tables_ready;
+	$policy['recover_dead_process_claims']     = $tables_ready;
 
 	return $policy;
 }
@@ -69,7 +71,7 @@ function datamachine_queue_schema_ready( int $blog_id, bool $refresh = false ): 
 /**
  * Keep Action Scheduler off an incomplete custom-table schema.
  *
- * Runs before Agents API's priority-20 runner-feature pass, which sees both
+ * Runs before Agents API's priority-20 runner-feature pass, which sees all
  * features disabled for this blog and therefore leaves the queue alone.
  */
 function datamachine_guard_incomplete_queue_schema(): void {

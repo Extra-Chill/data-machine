@@ -16,7 +16,7 @@ import {
 	lazy,
 	Suspense,
 } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { Spinner, Notice, Button } from '@wordpress/components';
 /**
  * Internal dependencies
@@ -26,7 +26,7 @@ import {
 	usePipeline,
 	useCreatePipeline,
 } from './queries/pipelines';
-import { useFlows } from './queries/flows';
+import { useFlow, useFlows } from './queries/flows';
 /**
  * External dependencies
  */
@@ -38,6 +38,9 @@ import { MODAL_TYPES } from './utils/constants';
 import { isSameId } from './utils/ids';
 
 const ModalManager = lazy( () => import( './components/shared/ModalManager' ) );
+
+// The Automations page links to one flow, in a pipeline that can have hundreds.
+const linked = new URLSearchParams( window.location.search );
 
 const getErrorMessage = ( error ) => {
 	if ( ! error ) {
@@ -64,6 +67,13 @@ export default function PipelinesApp() {
 	// Check if Zustand has finished hydrating from localStorage
 	const hasHydrated = useUIStore.persist.hasHydrated();
 
+	const [ onlyFlowId, setOnlyFlowId ] = useState( linked.get( 'flow' ) );
+	useEffect( () => {
+		if ( linked.get( 'pipeline' ) ) {
+			setSelectedPipelineId( linked.get( 'pipeline' ) );
+		}
+	}, [ setSelectedPipelineId ] );
+
 	// Flows pagination state
 	const [ flowsPage, setFlowsPage ] = useState( 1 );
 
@@ -79,6 +89,10 @@ export default function PipelinesApp() {
 		error: pipelinesError,
 	} = usePipelines();
 	const flowsPerPage = window.dataMachineConfig?.flowsPerPage ?? 20;
+	const { data: linkedFlow } = useFlow( onlyFlowId );
+	const onlyFlow = isSameId( linkedFlow?.pipeline_id, selectedPipelineId )
+		? linkedFlow
+		: null;
 
 	const {
 		data: flowsData,
@@ -286,10 +300,32 @@ export default function PipelinesApp() {
 			<>
 				<PipelineSelector />
 
+				{ onlyFlow && (
+					<Notice
+						status="info"
+						isDismissible={ false }
+						actions={ [
+							{
+								label: __( 'Show all its flows', 'data-machine' ),
+								onClick: () => setOnlyFlowId( null ),
+							},
+						] }
+					>
+						{ sprintf(
+							/* translators: %s: a flow's name. */
+							__(
+								'Showing only %s. Its pipeline’s steps are shared with all flows of that pipeline.',
+								'data-machine'
+							),
+							onlyFlow.flow_name
+						) }
+					</Notice>
+				) }
+
 				<PipelineCard
 					pipeline={ displayPipeline }
-					flows={ flows }
-					flowsTotal={ flowsTotal }
+					flows={ onlyFlow ? [ onlyFlow ] : flows }
+					flowsTotal={ onlyFlow ? 1 : flowsTotal }
 					flowsPage={ flowsPage }
 					flowsPerPage={ flowsPerPage }
 					onFlowsPageChange={ setFlowsPage }
@@ -310,6 +346,7 @@ export default function PipelinesApp() {
 	return (
 		<div className="datamachine-pipelines-layout">
 			<div className="datamachine-pipelines-main">
+				<h1>{ __( 'Pipelines', 'data-machine' ) }</h1>
 				{ /* Header with Add Pipeline and Import/Export */ }
 				<div className="datamachine-header--flex-space-between">
 					<Button

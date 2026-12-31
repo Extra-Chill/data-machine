@@ -17,6 +17,7 @@
 namespace DataMachine\Abilities\Flow;
 
 use DataMachine\Abilities\PermissionHelper;
+use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
@@ -37,7 +38,7 @@ class ResumeFlowAbility {
 				'datamachine/resume-flow',
 				array(
 					'label'               => __( 'Resume Flow', 'data-machine' ),
-					'description'         => __( 'Resume one or more paused flows. Re-registers schedules.', 'data-machine' ),
+					'description'         => __( 'Resume one or more paused flows. Re-registers schedules. A flow whose owner left the site gets whoever resumes it as its owner.', 'data-machine' ),
 					'category'            => 'datamachine-flow',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -122,8 +123,22 @@ class ResumeFlowAbility {
 				continue;
 			}
 
+			// Whoever resumes a flow whose owner left takes it over.
+			if ( Flows::has_owner_left( $flow ) ) {
+				$new_owner = PermissionHelper::acting_user_id();
+				if ( ! Flows::is_on_site( $new_owner ) || ! $this->db_flows->update_flow( $fid, array( 'user_id' => $new_owner ) ) ) {
+					++$errors;
+					$details[] = array(
+						'flow_id' => $fid,
+						'status'  => 'resume_error',
+						'error'   => 'The owner of this flow is no longer on this site. Someone on the site has to resume it, and becomes its owner.',
+					);
+					continue;
+				}
+			}
+
 			// Commit resumed intent and reconcile under the shared schedule lease.
-			unset( $scheduling['enabled'] );
+			unset( $scheduling['enabled'], $scheduling['paused_reason'] );
 			$result = FlowRoutines::sync( $fid, $scheduling, true );
 			if ( is_wp_error( $result ) ) {
 				++$errors;

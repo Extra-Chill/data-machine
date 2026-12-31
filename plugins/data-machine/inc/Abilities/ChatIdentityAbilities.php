@@ -267,7 +267,8 @@ class ChatIdentityAbilities {
 	}
 
 	public static function checkPermission(): bool {
-		if ( current_user_can( 'manage_options' ) ) {
+		// Links say which of the network's users a chat account is, and act as that user.
+		if ( current_user_can( 'manage_options' ) && ! PermissionHelper::is_limited_to_site() ) {
 			return true;
 		}
 

@@ -10,6 +10,8 @@ Data Machine Business provides the Google Analytics (GA4) integration that previ
 | AI tool | `google_analytics` |
 | WP-CLI | `wp datamachine analytics ga <action>` |
 
+The ability is available to Data Machine managers and users with the read-only `datamachine_view_analytics` capability. This capability does not grant access to the revenue abilities.
+
 There is no REST route; the ability is not exposed over REST. Use the AI tool, the WP-CLI command, or `wp_get_ability( 'datamachine/google-analytics' )` from PHP.
 
 ## Configuration Adoption

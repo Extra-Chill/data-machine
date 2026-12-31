@@ -14,12 +14,15 @@ namespace DataMachine\Abilities;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Agents\AgentBundler;
 use DataMachine\Core\Agents\AgentIdentityResolver;
+use DataMachine\Core\Agents\AgentSkills;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\Database\Agents\AgentAccess;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use DataMachine\Core\FilesRepository\FilesystemHelper;
+use DataMachine\Engine\Agents\AgentSubagentGraph;
 use DataMachine\Engine\Bundle\AgentBundleDirectory;
 use DataMachine\Engine\Bundle\AgentBundleAbilityService;
+use DataMachine\Engine\Bundle\AgentBundleArrayAdapter;
 use DataMachine\Engine\Bundle\AgentBundleArtifactRebase;
 use DataMachine\Engine\Bundle\AgentBundleRunner;
 use DataMachine\Engine\Bundle\BundleSource;
@@ -111,11 +114,13 @@ class AgentAbilities {
 		}
 
 		$register_callback = function () {
+			AgentSkillAbilities::register( self::registerAbility( ... ) );
+
 			self::registerAbility(
 				'datamachine/export-agent',
 				array(
 					'label'               => 'Export Agent',
-					'description'         => 'Export an agent as a portable bundle directory or ZIP archive.',
+					'description'         => 'Export an agent as a portable bundle: a directory, a ZIP archive, or the bundle itself in the result.',
 					'category'            => 'datamachine-agent',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -134,8 +139,8 @@ class AgentAbilities {
 							),
 							'profile'      => array(
 								'type'        => 'string',
-								'enum'        => array( 'share', 'backup', 'fork' ),
-								'description' => 'Export profile. Defaults to share.',
+								'enum'        => array( 'share', 'move', 'backup', 'fork' ),
+								'description' => 'What the bundle carries. share: identity, config, pipelines and flows. move: share plus memory, daily memory and the owner\'s USER.md, without saved credentials. backup: move plus saved credentials. fork: share without handler settings. Defaults to share.',
 							),
 							'destination'  => array(
 								'type'        => 'string',
@@ -143,8 +148,8 @@ class AgentAbilities {
 							),
 							'format'       => array(
 								'type'        => 'string',
-								'enum'        => array( 'directory', 'zip' ),
-								'description' => 'Output format. Defaults to directory.',
+								'enum'        => array( 'directory', 'zip', 'inline' ),
+								'description' => 'Output format. inline returns the bundle in the result, as datamachine/import-agent accepts it, and writes no file; it is not available for the backup profile, which carries saved credentials. Defaults to directory.',
 							),
 							'reproducible' => array(
 								'type'        => 'boolean',
@@ -158,6 +163,7 @@ class AgentAbilities {
 							'success'      => array( 'type' => 'boolean' ),
 							'path'         => array( 'type' => 'string' ),
 							'format'       => array( 'type' => 'string' ),
+							'bundle'       => array( 'type' => 'object' ),
 							'profile'      => array( 'type' => 'string' ),
 							'manifest'     => array( 'type' => 'object' ),
 							'agent_id'     => array( 'type' => 'integer' ),
@@ -729,7 +735,7 @@ class AgentAbilities {
 				'datamachine/update-agent',
 				array(
 					'label'               => 'Update Agent',
-					'description'         => 'Update an agent\'s mutable fields (name, config)',
+					'description'         => 'Update an agent’s name, configuration, tool limits or shared skill selection. Returns the updated agent.',
 					'category'            => 'datamachine-agent',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -753,6 +759,40 @@ class AgentAbilities {
 							'agent_config' => array(
 								'type'        => 'object',
 								'description' => 'New agent configuration (replaces existing config).',
+							),
+							'skill_policy' => array(
+								'type'                 => 'object',
+								'description'          => 'Shared skill selection: mode explicit and a list of allowed skill slugs. An empty object or allowed list clears it.',
+								'additionalProperties' => false,
+								'properties'           => array(
+									'mode'    => array(
+										'type' => 'string',
+										'enum' => array( 'explicit' ),
+									),
+									'allowed' => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+								),
+							),
+							'tool_policy'  => array(
+								'type'                 => 'object',
+								'description'          => 'Tools the agent may use: allow only, or deny, the named tools and categories. An empty object removes the limits. The rest of its configuration is kept.',
+								'additionalProperties' => false,
+								'properties'           => array(
+									'mode'       => array(
+										'type' => 'string',
+										'enum' => array( 'allow', 'deny' ),
+									),
+									'tools'      => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+									'categories' => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+								),
 							),
 							'human_facing' => array(
 								'type'        => 'boolean',
@@ -1059,6 +1099,10 @@ class AgentAbilities {
 		$requested_user_id = isset( $input['user_id'] ) ? (int) $input['user_id'] : 0;
 		$site_id           = isset( $input['site_id'] ) ? (int) $input['site_id'] : get_current_blog_id();
 		$include_role      = ! empty( $input['include_role'] );
+		$is_limited        = PermissionHelper::is_limited_to_site();
+		if ( $is_limited ) {
+			$site_id = get_current_blog_id();
+		}
 
 		if ( ! in_array( $scope, array( 'mine', 'all' ), true ) ) {
 			return new \WP_Error(
@@ -1149,7 +1193,8 @@ class AgentAbilities {
 		// `user_id`, this gate is skipped — the admin permission check above
 		// is authoritative and we must not accidentally filter out agents
 		// the target user can actually access.
-		if ( 'mine' === $scope && $target_user_id === $caller_id ) {
+		// Someone who administers only this site is held to it for every listing.
+		if ( $is_limited || ( 'mine' === $scope && $target_user_id === $caller_id ) ) {
 			$candidates = array_values(
 				array_filter(
 					$candidates,
@@ -1673,7 +1718,11 @@ class AgentAbilities {
 			'files'     => (int) ( $summary['files'] ?? 0 ),
 		);
 
-		$result['agent_id']      = (int) ( $summary['agent_id'] ?? 0 );
+		$agent_id = (int) ( $summary['agent_id'] ?? 0 );
+		if ( ! $existing && $agent_id > 0 && PermissionHelper::is_limited_to_site() ) {
+			( new Agents() )->update_agent( $agent_id, array( 'site_scope' => get_current_blog_id() ) );
+		}
+		$result['agent_id']      = $agent_id;
 		$result['agent_slug']    = (string) ( $summary['agent_slug'] ?? $slug );
 		$result['imported']      = $imported;
 		$result['auth_warnings'] = $auth_warnings;
@@ -1702,7 +1751,14 @@ class AgentAbilities {
 
 	/** @return array<string,mixed> */
 	public static function projectAgentGraph( array $input ): array {
-		return \DataMachine\Engine\Agents\PersistedAgentGraphProjector::project( (string) ( $input['slug'] ?? '' ) );
+		$slug = (string) ( $input['slug'] ?? '' );
+		if ( PermissionHelper::is_limited_to_site() ) {
+			$agent = ( new Agents() )->get_by_slug( sanitize_title( $slug ) );
+			if ( $agent && ! PermissionHelper::can_access_agent( (int) $agent['agent_id'], 'admin' ) ) {
+				$slug = '';
+			}
+		}
+		return \DataMachine\Engine\Agents\PersistedAgentGraphProjector::project( $slug );
 	}
 
 	/**
@@ -2431,7 +2487,12 @@ class AgentAbilities {
 		// Self-service creation: non-admins can only create agents for themselves.
 		$is_admin = self::canAdministerAgents();
 
-		if ( ! $is_admin ) {
+		if ( ! $is_admin && PermissionHelper::is_limited_to_site() && PermissionHelper::can_wp_capability( 'manage_options' ) ) {
+			// They administer this site, not the network: any number of agents, all of them their
+			// own. An agent runs with its owner's permissions, so naming another would borrow those.
+			$owner_id   = PermissionHelper::acting_user_id();
+			$site_scope = get_current_blog_id();
+		} elseif ( ! $is_admin ) {
 			// Force owner to the acting user — non-admins cannot create agents for others.
 			$owner_id = PermissionHelper::acting_user_id();
 
@@ -2866,10 +2927,51 @@ class AgentAbilities {
 			$update['agent_config'] = array_merge( is_array( $config ) ? $config : array(), array( 'human_facing' => (bool) $input['human_facing'] ) );
 		}
 
+		if ( isset( $update['agent_config'] ) || array_key_exists( 'skill_policy', $input ) ) {
+			$config   = $update['agent_config'] ?? $agent['agent_config'];
+			$stored   = (array) ( $agent['agent_config']['datamachine_subagent'] ?? array() );
+			$metadata = (array) ( $config['datamachine_subagent'] ?? array() );
+			if ( array_key_exists( 'skill_policy', $input ) || ( array_key_exists( 'agent_config', $input ) && array_key_exists( 'skill_policy', $metadata ) ) ) {
+				if ( ! self::canAdministerTargetAgent( $input ) ) {
+					return new \WP_Error( 'agent_skill_policy_denied', 'Agent administration is required to change the shared skill selection.', array( 'status' => 403 ) );
+				}
+				$policy = AgentSkills::normalize_policy( array_key_exists( 'skill_policy', $input ) ? $input['skill_policy'] : $metadata['skill_policy'] );
+				if ( is_wp_error( $policy ) ) {
+					return $policy;
+				}
+				$stored['skill_policy'] = $policy;
+			}
+			// Only the skill service and bundle installer own the file index.
+			unset( $metadata['skills'], $metadata['skill_policy'], $config['skill_policy'] );
+			$metadata = array_intersect_key( $stored, array_flip( array( 'skills', 'skill_policy' ) ) ) + $metadata;
+			if ( $metadata || isset( $config['datamachine_subagent'] ) ) {
+				$config['datamachine_subagent'] = $metadata;
+			}
+			$update['agent_config'] = $config;
+		}
+
+		if ( array_key_exists( 'tool_policy', $input ) ) {
+			try {
+				$policy = AgentSubagentGraph::normalize_tool_policy( $input['tool_policy'] );
+			} catch ( BundleValidationException $error ) {
+				return new \WP_Error( 'invalid_agent_tool_policy', $error->getMessage(), array( 'status' => 400 ) );
+			}
+			$config = $update['agent_config'] ?? $agent['agent_config'] ?? array();
+			unset( $config['tool_policy'], $config['datamachine_subagent']['tool_policy'] );
+			if ( $policy ) {
+				$config['tool_policy'] = $policy;
+				// Exports read this copy.
+				if ( isset( $config['datamachine_subagent'] ) ) {
+					$config['datamachine_subagent']['tool_policy'] = $policy;
+				}
+			}
+			$update['agent_config'] = $config;
+		}
+
 		if ( empty( $update ) ) {
 			return new \WP_Error(
 				'invalid_agent_update',
-				'No fields to update. Provide agent_name, agent_config or human_facing.',
+				'No fields to update. Provide agent_name, agent_config, human_facing, tool_policy or skill_policy.',
 				array(
 					'status'   => 400,
 					'agent_id' => $agent_id,
@@ -3018,7 +3120,7 @@ class AgentAbilities {
 
 		$agents_repo = new Agents();
 		$agent       = $agents_repo->get_agent( $agent_id );
-		if ( ! $agent ) {
+		if ( ! $agent || ( PermissionHelper::is_limited_to_site() && ! PermissionHelper::can_access_agent( $agent_id, 'admin' ) ) ) {
 			return new \WP_Error(
 				'agent_not_found',
 				sprintf( 'Agent ID %d not found.', $agent_id ),
@@ -3033,10 +3135,10 @@ class AgentAbilities {
 		if ( 'dir' === $format ) {
 			$format = 'directory';
 		}
-		if ( ! in_array( $format, array( 'directory', 'zip' ), true ) ) {
+		if ( ! in_array( $format, array( 'directory', 'zip', 'inline' ), true ) ) {
 			return new \WP_Error(
 				'invalid_agent_export_format',
-				'format must be directory or zip.',
+				'format must be directory, zip, or inline.',
 				array(
 					'status'   => 400,
 					'agent_id' => $agent_id,
@@ -3046,14 +3148,25 @@ class AgentAbilities {
 		}
 
 		$profile = (string) ( $input['profile'] ?? 'share' );
-		if ( ! in_array( $profile, array( 'share', 'backup', 'fork' ), true ) ) {
+		if ( ! in_array( $profile, array( 'share', 'move', 'backup', 'fork' ), true ) ) {
 			return new \WP_Error(
 				'invalid_agent_export_profile',
-				'profile must be share, backup, or fork.',
+				'profile must be share, move, backup, or fork.',
 				array(
 					'status'   => 400,
 					'agent_id' => $agent_id,
 					'profile'  => $profile,
+				)
+			);
+		}
+
+		if ( 'inline' === $format && 'backup' === $profile ) {
+			return new \WP_Error(
+				'invalid_agent_export_format',
+				'The backup profile carries saved credentials, so it is only written to a file.',
+				array(
+					'status'   => 400,
+					'agent_id' => $agent_id,
 				)
 			);
 		}
@@ -3086,6 +3199,19 @@ class AgentAbilities {
 			);
 		}
 
+		$result = array(
+			'success'      => true,
+			'agent_id'     => $agent_id,
+			'agent_slug'   => $agent_slug,
+			'profile'      => $profile,
+			'format'       => $format,
+			'reproducible' => $reproducible,
+			'manifest'     => $manifest,
+		);
+		if ( 'inline' === $format ) {
+			return $result + array( 'bundle' => AgentBundleArrayAdapter::to_array_bundle( $directory ) );
+		}
+
 		try {
 			if ( 'directory' === $format ) {
 				$directory->write( $destination );
@@ -3104,16 +3230,7 @@ class AgentAbilities {
 			);
 		}
 
-		return array(
-			'success'      => true,
-			'agent_id'     => $agent_id,
-			'agent_slug'   => $agent_slug,
-			'profile'      => $profile,
-			'format'       => $format,
-			'reproducible' => $reproducible,
-			'path'         => $written_path,
-			'manifest'     => $manifest,
-		);
+		return $result + array( 'path' => $written_path );
 	}
 
 	private static function writeBundleZip( AgentBundleDirectory $directory, string $zip_path, string $agent_slug, bool $reproducible = false ): string {
@@ -3368,8 +3485,8 @@ class AgentAbilities {
 	/**
 	 * Delete an agent.
 	 *
-	 * Removes the agent record and access grants. Does NOT delete
-	 * the filesystem directory (use --delete-files for that).
+	 * Removes the agent record and access grants, and pauses its flows. Does
+	 * NOT delete the filesystem directory (use --delete-files for that).
 	 *
 	 * @param array $input { agent_slug or agent_id, delete_files? }.
 	 * @return array Result.
@@ -3419,6 +3536,23 @@ class AgentAbilities {
 			);
 		}
 
+		// A flow without its agent must not keep running. Paused, it can still be moved or deleted.
+		foreach ( ( new \DataMachine\Core\Database\Flows\Flows() )->get_all_flows( null, $agent_id ) as $flow ) {
+			$paused = \DataMachine\Engine\Scheduling\FlowRoutines::pause( (int) $flow['flow_id'] );
+			if ( is_wp_error( $paused ) ) {
+				do_action(
+					'datamachine_log',
+					'error',
+					'Could not pause the flow of a deleted agent',
+					array(
+						'flow_id'  => (int) $flow['flow_id'],
+						'agent_id' => $agent_id,
+						'error'    => $paused->get_error_message(),
+					)
+				);
+			}
+		}
+
 		// Optionally delete files.
 		$files_deleted = false;
 		if ( ! empty( $input['delete_files'] ) ) {
@@ -3448,6 +3582,9 @@ class AgentAbilities {
 		 * @param string $slug     Agent slug.
 		 */
 		do_action( 'datamachine_agent_deleted', $agent_id, $slug );
+
+		// Agents API then removes the agent from its channels and conversations.
+		do_action( 'wp_agent_deleted', $slug ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Agents API's hook.
 
 		return array(
 			'success'       => true,

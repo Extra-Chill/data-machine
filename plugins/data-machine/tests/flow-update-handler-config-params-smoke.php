@@ -142,7 +142,7 @@ use DataMachine\Core\Steps\SystemTask\SystemTaskSettings;
 echo "\n[1] nested-array params is preserved verbatim:\n";
 
 $raw = array(
-	'task_type' => 'dispatch_message',
+	'task_type' => 'agent_call',
 	'params' => array(
 		'connector' => 'example-connector',
 		'recipient' => 'example-recipient',
@@ -173,7 +173,7 @@ smoke_assert_equals(
 echo "\n[2] JSON-string params is decoded into a nested array:\n";
 
 $raw_json_string = array(
-	'task_type' => 'dispatch_message',
+	'task_type' => 'agent_call',
 	'params' => '{"connector":"json-connector","recipient":"json-recipient","message":"from json"}',
 );
 
@@ -197,26 +197,26 @@ echo "\n[3] params is never a scalar string (regression guard for SystemTaskStep
 
 $cases = array(
 	'nested array'  => array(
-		'task_type' => 'dispatch_message',
+		'task_type' => 'agent_call',
 		'params' => array( 'a' => 1, 'b' => 2 ),
 	),
 	'JSON string'   => array(
-		'task_type' => 'dispatch_message',
+		'task_type' => 'agent_call',
 		'params' => '{"a":1,"b":2}',
 	),
 	'missing key'   => array(
-		'task_type' => 'dispatch_message',
+		'task_type' => 'agent_call',
 	),
 	'empty array'   => array(
-		'task_type' => 'dispatch_message',
+		'task_type' => 'agent_call',
 		'params' => array(),
 	),
 	'invalid JSON'  => array(
-		'task_type' => 'dispatch_message',
+		'task_type' => 'agent_call',
 		'params' => 'not-json-at-all',
 	),
 	'empty string'  => array(
-		'task_type' => 'dispatch_message',
+		'task_type' => 'agent_call',
 		'params' => '',
 	),
 );
@@ -231,7 +231,7 @@ foreach ( $cases as $key => $input ) {
 	// The whole point: array_merge() must not fatal on this value.
 	$merged = null;
 	try {
-		$merged = array_merge( $result['params'], array( 'task_type' => 'dispatch_message' ) );
+		$merged = array_merge( $result['params'], array( 'task_type' => 'agent_call' ) );
 	} catch ( \TypeError $e ) {
 		// Pinned regression: pre-fix, this threw "Argument #1 must be of type array, string given".
 		$merged = $e->getMessage();

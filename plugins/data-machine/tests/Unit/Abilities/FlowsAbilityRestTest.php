@@ -11,6 +11,8 @@
 
 namespace DataMachine\Tests\Unit\Abilities;
 
+use DataMachine\Core\Auth\CredentialCipher;
+use DataMachine\Core\Database\Flows\Flows;
 use WP_REST_Request;
 use WP_UnitTestCase;
 
@@ -99,6 +101,70 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 
 		$gone = $this->run_ability( 'get-flows', array( 'flow_id' => $context['flow_id'] ) );
 		$this->assertSame( array(), $gone['flows'] );
+	}
+
+	public function test_flow_reads_report_webhook_credential_presence_without_values(): void {
+		global $wpdb;
+
+		$this->act_as_admin();
+		$context = $this->create_flow_with_ai_step();
+		$flow_id = $context['flow_id'];
+		$repo    = new Flows();
+		$config  = array(
+			'interval'                => 'manual',
+			'webhook_token'           => 'fixture-bearer-value',
+			'webhook_challenge_token' => 'fixture-handshake-value',
+			'webhook_secrets'         => array(
+				array( 'id' => 'current', 'value' => 'fixture-roster-value' ),
+				array( 'id' => 'empty', 'value' => '' ),
+			),
+			'webhook_auth'            => array(
+				'mode'    => 'hmac',
+				'secrets' => array( 'legacy' => 'fixture-inline-value' ),
+			),
+		);
+		$expected = array(
+			'token_set'           => true,
+			'challenge_token_set' => true,
+			'legacy_secret_set'   => false,
+			'secrets'             => array( array( 'id' => 'current', 'set' => true ), array( 'id' => 'empty', 'set' => false ) ),
+			'inline_secrets'      => array( array( 'id' => 'legacy', 'set' => true ) ),
+		);
+		$this->assertTrue( $repo->update_flow_scheduling( $flow_id, $config ) );
+		$this->assertStringStartsWith( CredentialCipher::ENCRYPTION_PREFIX, $repo->get_flow_scheduling( $flow_id )['webhook_token'] );
+
+		foreach ( array( false, true ) as $legacy ) {
+			if ( $legacy ) {
+				$wpdb->update( $repo->get_table_name(), array( 'scheduling_config' => wp_json_encode( $config ) ), array( 'flow_id' => $flow_id ) );
+				$this->assertSame( $config, $repo->get_flow_scheduling( $flow_id ) );
+			}
+
+			$input    = array( 'flow_id' => $flow_id );
+			$full     = wp_get_ability( 'datamachine/get-flows' )->execute( $input );
+			$list     = $this->run_ability( 'get-flows', $input + array( 'output_mode' => 'list' ) );
+			$pipeline = $this->run_ability( 'get-pipelines', array( 'pipeline_id' => $context['pipeline_id'], 'include_flows' => true ) );
+			$updated  = $this->run_ability( 'update-flow', $input + array( 'scheduling_config' => $list['flows'][0]['scheduling_config'] ) );
+			foreach ( array( $full['flows'][0], $list['flows'][0], $pipeline['pipelines'][0]['flows'][0], $updated['flow_data'] ) as $flow ) {
+				$json = wp_json_encode( $flow );
+				$this->assertStringNotContainsString( 'fixture-bearer-value', $json );
+				$this->assertStringNotContainsString( 'fixture-handshake-value', $json );
+				$this->assertStringNotContainsString( 'fixture-roster-value', $json );
+				$this->assertStringNotContainsString( 'fixture-inline-value', $json );
+				$this->assertStringNotContainsString( CredentialCipher::ENCRYPTION_PREFIX, $json );
+				$this->assertSame( $expected, $flow['scheduling_config']['webhook_credentials'] );
+			}
+			$this->assertArrayNotHasKey( 'webhook_credentials', $repo->get_flow_scheduling( $flow_id ) );
+
+			if ( ! $legacy ) {
+				// Force a scheduling write too, rather than only exercising the no-op guard.
+				$stored            = $repo->get_flow_scheduling( $flow_id );
+				$stored['enabled'] = false;
+				$edited            = $list['flows'][0]['scheduling_config'];
+				$edited['enabled'] = false;
+				$this->run_ability( 'update-flow', $input + array( 'scheduling_config' => $edited ) );
+				$this->assertEquals( $stored, $repo->get_flow_scheduling( $flow_id ) );
+			}
+		}
 	}
 
 	public function test_rest_visible_flow_steps_read_and_update(): void {

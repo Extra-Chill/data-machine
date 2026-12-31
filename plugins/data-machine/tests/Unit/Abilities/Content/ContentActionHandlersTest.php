@@ -194,6 +194,92 @@ class ContentActionHandlersTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Rewritten paragraph.', get_post( $this->post_id )->post_content );
 	}
 
+	/**
+	 * Each operation also fits the block that ends up at its index, so only the
+	 * saved original can tell the blocks apart.
+	 *
+	 * @return array<string,array{class-string,string,array}>
+	 */
+	public static function staged_block_changes(): array {
+		$replace = static fn( int $index ): array => array(
+			'block_index' => $index,
+			'new_content' => '<p>Rewritten.</p>',
+		);
+		$edit    = static fn( int $index ): array => array(
+			'block_index' => $index,
+			'find'        => 'paragraph',
+			'replace'     => 'rewrite',
+		);
+
+		return array(
+			'replace'                 => array( ReplacePostBlocksAbility::class, 'replacements', array( $replace( 1 ) ) ),
+			'replace, one unaffected' => array( ReplacePostBlocksAbility::class, 'replacements', array( $replace( 0 ), $replace( 1 ) ) ),
+			'edit'                    => array( EditPostBlocksAbility::class, 'edits', array( $edit( 1 ) ) ),
+			'edit, one unaffected'    => array( EditPostBlocksAbility::class, 'edits', array( $edit( 0 ), $edit( 1 ) ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider staged_block_changes
+	 */
+	public function test_approval_is_refused_when_a_block_was_inserted_above( string $ability, string $key, array $operations ): void {
+		$first    = '<!-- wp:paragraph --><p>First paragraph.</p><!-- /wp:paragraph -->';
+		$second   = '<!-- wp:paragraph --><p>Second paragraph.</p><!-- /wp:paragraph -->';
+		$inserted = '<!-- wp:paragraph --><p>Inserted paragraph.</p><!-- /wp:paragraph -->';
+		wp_update_post( array(
+			'ID'           => $this->post_id,
+			'post_content' => $first . $second,
+		) );
+
+		$staged = $ability::execute( array(
+			'post_id' => $this->post_id,
+			$key      => $operations,
+			'preview' => true,
+		) );
+		$this->assertNotWPError( $staged );
+
+		wp_update_post( array(
+			'ID'           => $this->post_id,
+			'post_content' => $first . $inserted . $second,
+		) );
+
+		$resolution = agents_resolve_pending_action( array(
+			'action_id' => $staged['action_id'],
+			'decision'  => 'accepted',
+		) );
+
+		$this->assertSame( $first . $inserted . $second, get_post( $this->post_id )->post_content );
+		$this->assertWPError( $resolution );
+		$this->assertStringContainsString( 'Block 1 does not match the original', $resolution->get_error_message() );
+		$this->assertSame( 'failed', $this->stored( $staged['action_id'] )->get_status() );
+	}
+
+	/**
+	 * @dataProvider staged_block_changes
+	 */
+	public function test_approval_applies_every_operation_when_the_blocks_are_unchanged( string $ability, string $key, array $operations ): void {
+		$content = '<!-- wp:paragraph --><p>First paragraph.</p><!-- /wp:paragraph --><!-- wp:paragraph --><p>Second paragraph.</p><!-- /wp:paragraph -->';
+		wp_update_post( array(
+			'ID'           => $this->post_id,
+			'post_content' => $content,
+		) );
+
+		$staged = $ability::execute( array(
+			'post_id' => $this->post_id,
+			$key      => $operations,
+			'preview' => true,
+		) );
+		$this->assertNotWPError( $staged );
+
+		$resolution = agents_resolve_pending_action( array(
+			'action_id' => $staged['action_id'],
+			'decision'  => 'accepted',
+		) );
+
+		$this->assertNotWPError( $resolution );
+		$this->assertSame( count( $operations ), preg_match_all( '/rewrit/i', get_post( $this->post_id )->post_content ) );
+	}
+
 	public function test_insert_content_preview_stages_and_resolves(): void {
 		$result = InsertContentAbility::execute(
 			array(

@@ -6,7 +6,7 @@
 
 Fires once per request when the Agents API registry is first consumed. Plugins declare agent roles inside this callback; Data Machine reconciles declarations against the `datamachine_agents` table on `init` priority 15.
 
-Data Machine uses the same API to register the default site administrator agent. Registrations are collected statically; the first definition remains registered when a later callback attempts the same slug.
+Data Machine registers no agents of its own. Registrations are collected statically; the first definition remains registered when a later callback attempts the same slug.
 
 **Since:** 0.99.0
 

@@ -10,6 +10,8 @@ const path = require( 'path' );
 module.exports = {
 	...defaultConfig,
 	entry: {
+		'automations-react':
+			'./inc/Core/Admin/Pages/Automations/assets/react/index.jsx',
 		'pipelines-react':
 			'./inc/Core/Admin/Pages/Pipelines/assets/react/index.jsx',
 		'logs-react': './inc/Core/Admin/Pages/Logs/assets/react/index.jsx',

@@ -15,6 +15,9 @@ namespace AgentsAPI\AI {
 
 namespace DataMachine\Abilities {
 	class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 		public static ?int $agent_id = null;
 		public static int $user_id = 0;
 

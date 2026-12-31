@@ -22,6 +22,7 @@
 
 namespace DataMachine\Engine\AI\Tools;
 
+use DataMachine\Engine\AI\Tools\Sources\AbilityToolSource;
 use DataMachine\Engine\AI\Tools\Policy\DataMachineAgentToolPolicyProvider;
 use DataMachine\Engine\AI\Tools\Policy\DataMachineMandatoryToolPolicy;
 use DataMachine\Engine\AI\Tools\Policy\DataMachineToolAccessPolicy;
@@ -29,6 +30,12 @@ use DataMachine\Engine\AI\Tools\Policy\DataMachineToolAccessPolicy;
 defined( 'ABSPATH' ) || exit;
 
 class ToolPolicyResolver {
+
+	/** In a policy's categories: every ability of the site marked as only reading, for `siteAbilities()`. */
+	public const READONLY_CATEGORY = 'readonly';
+
+	/** Namespaces of what runs the agents themselves, which `siteAbilities()` leaves out. */
+	private const PLUMBING = array( 'agents', 'datamachine', 'wp-coding-agents' );
 
 	/**
 	 * Agent mode presets define which tool pools are available.
@@ -118,10 +125,13 @@ class ToolPolicyResolver {
 		$is_interactive = ! empty( $args['interactive'] );
 
 		$agent_policy = $agent_id > 0 ? $this->getAgentToolPolicy( $agent_id ) : null;
-		$args         = $this->withAgentPolicyAllowOnly( $args, $agent_policy );
+		$args['modes'] = $modes;
+		if ( null !== $agent_policy ) {
+			list( $agent_policy, $args ) = $this->withAgentPolicyAbilities( $agent_policy, $args );
+		}
+		$args = $this->withAgentPolicyAllowOnly( $args, $agent_policy );
 
 		// 1. Gather tools from Data Machine-owned sources.
-		$args['modes'] = $modes;
 		$source_trace  = $this->tool_source_registry->gatherTrace( $modes, $args );
 		$tools         = $this->filterRuntimeToolsByPolicyOptIn( $source_trace['tools'], $args, $agent_policy );
 		$gathered_tools = $tools;
@@ -455,6 +465,138 @@ class ToolPolicyResolver {
 		}
 
 		return $tools;
+	}
+
+	/**
+	 * Turn the abilities an agent's policy names into the tools that run them.
+	 *
+	 * A policy may name an ability (`plugin/ability`) where it names tools. That means the tools
+	 * already registered for it, which keep their own modes, parameters and approval rules. An
+	 * allowed ability nobody registered a tool for becomes a tool of this agent only.
+	 *
+	 * @param array $agent_policy Persisted agent tool policy.
+	 * @param array $args         Resolution args, with normalized modes.
+	 * @return array{0: array, 1: array} The policy with tool names only, and the args.
+	 */
+	private function withAgentPolicyAbilities( array $agent_policy, array $args ): array {
+		$names     = $this->policy_filter->string_list( $agent_policy['tools'] );
+		$abilities = array_filter( $names, static fn( string $name ): bool => str_contains( $name, '/' ) );
+		if ( empty( $abilities ) ) {
+			return array( $agent_policy, $args );
+		}
+
+		$is_allow   = \WP_Agent_Tool_Policy::MODE_ALLOW === $agent_policy['mode'];
+		$registered = $this->registeredTools( $args );
+
+		$tool_names = array_diff( $names, $abilities );
+		foreach ( $abilities as $ability ) {
+			$existing = array_keys(
+				array_filter(
+					$registered,
+					static function ( array $tool ) use ( $ability, $is_allow ): bool {
+						$runs = self::abilitiesRunBy( $tool );
+
+						// Allowing one ability doesn't allow a tool that also runs others. Denying it does remove that tool.
+						return in_array( $ability, $runs, true ) && ( ! $is_allow || 1 === count( $runs ) );
+					}
+				)
+			);
+			if ( empty( $existing ) && $is_allow ) {
+				$existing = array( self::abilityToolName( $ability ) );
+
+				$args['ability_tools'][ $existing[0] ] = array(
+					'ability' => $ability,
+					'modes'   => $args['modes'],
+				);
+			}
+			array_push( $tool_names, ...$existing );
+		}
+		$agent_policy['tools'] = array_values( array_unique( $tool_names ) );
+
+		return array( $agent_policy, $args );
+	}
+
+	/**
+	 * Every tool registered on the site, whoever may use it.
+	 *
+	 * @param array $args Resolution args.
+	 * @return array<string,array<string,mixed>> Tool declarations by name.
+	 */
+	private function registeredTools( array $args ): array {
+		return array_filter(
+			array_merge(
+				$this->tool_manager->get_raw_tools(),
+				(array) apply_filters( 'datamachine_ability_tool_projections', AbilityToolSource::declarationsFromContext( $args ), $args )
+			),
+			'is_array'
+		);
+	}
+
+	/**
+	 * The abilities a tool runs.
+	 *
+	 * @param array $tool Tool declaration.
+	 * @return string[] Ability names.
+	 */
+	private static function abilitiesRunBy( array $tool ): array {
+		return array_unique(
+			array_merge(
+				array_filter( array( $tool['ability'] ?? '', $tool['execution_ability'] ?? '' ) ),
+				array_values( (array) ( $tool['ability_map'] ?? array() ) ),
+				array_values( (array) ( $tool['abilities'] ?? array() ) )
+			)
+		);
+	}
+
+	/**
+	 * The abilities of the site's plugins an agent may use beyond its tools.
+	 *
+	 * Without a policy or with a `deny` one, that is every ability the policy doesn't deny. An ability
+	 * that has a tool the agent isn't given stays out, so the tool's own rules can't be gone around.
+	 * With an `allow` policy, it is those the policy's categories match.
+	 *
+	 * @param int                               $agent_id Agent ID.
+	 * @param array<string,array<string,mixed>> $own      The agent's tools.
+	 * @return array<string,array<string,mixed>> Tool declarations by name.
+	 */
+	public function siteAbilities( int $agent_id, array $own ): array {
+		$policy     = $this->getAgentToolPolicy( $agent_id );
+		$allows     = \WP_Agent_Tool_Policy::MODE_ALLOW === ( $policy['mode'] ?? '' );
+		$categories = $this->policy_filter->string_list( $policy['categories'] ?? array() );
+		$denied     = $allows ? array() : $this->policy_filter->string_list( $policy['tools'] ?? array() );
+		if ( $allows && empty( $categories ) ) {
+			return array();
+		}
+
+		$has_tool = array_merge( array(), ...array_values( array_map( array( self::class, 'abilitiesRunBy' ), $allows ? $own : $own + $this->registeredTools( array() ) ) ) );
+		$registry = \WP_Abilities_Registry::get_instance();
+		$tools    = array();
+		foreach ( wp_get_abilities() as $ability ) {
+			$slug    = $ability->get_name();
+			$name    = self::abilityToolName( $slug );
+			$matches = in_array( $ability->get_category(), $categories, true )
+				|| ( in_array( self::READONLY_CATEGORY, $categories, true ) && true === ( $ability->get_meta()['annotations']['readonly'] ?? null ) )
+				|| array_intersect( array( $slug, $name ), $denied );
+			if ( $matches !== $allows || in_array( $slug, $has_tool, true ) || in_array( strtok( $slug, '/' ), self::PLUMBING, true ) ) {
+				continue;
+			}
+			$tools[ $name ] = SiteAbilityToolPolicy::declaration( AbilityToolAdapter::declaration( $name, array( 'ability' => $slug ), $registry ) );
+		}
+
+		return array_filter( $tools );
+	}
+
+	/**
+	 * The model-facing name of an ability: WordPress's own, within the 64 characters providers accept.
+	 *
+	 * @param string $ability Ability name.
+	 * @return string Tool name.
+	 */
+	private static function abilityToolName( string $ability ): string {
+		// @phpstan-ignore class.notFound (WordPress 7.0 core class missing from the stubs)
+		$name = \WP_AI_Client_Ability_Function_Resolver::ability_name_to_function_name( $ability );
+
+		return strlen( $name ) <= 64 ? $name : substr( $name, 0, 55 ) . '_' . substr( md5( $ability ), 0, 8 );
 	}
 
 	/**

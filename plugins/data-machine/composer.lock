@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "17008e7a63eb736e7ebca53253ff5462",
+    "content-hash": "713ac5203e269c43d585ebe92e01a3ec",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
@@ -820,16 +820,16 @@
         },
         {
             "name": "wordpress/agents-api",
-            "version": "v0.61.0",
+            "version": "v0.101.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/agents-api.git",
-                "reference": "7e2c7179df279e027a8c37c3af31079625d21409"
+                "reference": "6268d0d56afbddecc3c6c9418955883bfb36f1b2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/7e2c7179df279e027a8c37c3af31079625d21409",
-                "reference": "7e2c7179df279e027a8c37c3af31079625d21409",
+                "url": "https://api.github.com/repos/Automattic/agents-api/zipball/6268d0d56afbddecc3c6c9418955883bfb36f1b2",
+                "reference": "6268d0d56afbddecc3c6c9418955883bfb36f1b2",
                 "shasum": ""
             },
             "require": {
@@ -840,7 +840,8 @@
             },
             "require-dev": {
                 "phpstan/phpstan": "^2.0",
-                "szepeviktor/phpstan-wordpress": "^2.0"
+                "szepeviktor/phpstan-wordpress": "^2.0",
+                "woocommerce/action-scheduler": "^4.0"
             },
             "suggest": {
                 "woocommerce/action-scheduler": "Required to actually run cron-triggered workflows. The substrate detects Action Scheduler at runtime and no-ops cleanly when absent; install this package (or any plugin that ships it, like WooCommerce) to enable scheduled workflow runs."
@@ -890,7 +891,10 @@
                     "php tests/default-access-store-smoke.php",
                     "php tests/agents-conversation-session-abilities-smoke.php",
                     "php tests/agents-channel-abilities-smoke.php",
+                    "php tests/agents-organization-abilities-smoke.php",
+                    "php tests/agents-send-message-smoke.php",
                     "php tests/agents-invite-abilities-smoke.php",
+                    "php tests/agents-upload-file-ability-smoke.php",
                     "php tests/response-router-smoke.php",
                     "php tests/conversation-session-authz-smoke.php",
                     "php tests/conversation-session-store-contract-smoke.php",
@@ -993,6 +997,7 @@
                     "php tests/workflow-branch-concurrency-gate-smoke.php",
                     "php tests/action-scheduler-runner-policy-smoke.php",
                     "php tests/action-scheduler-runner-features-smoke.php",
+                    "php tests/action-scheduler-claim-recovery-smoke.php",
                     "php tests/workflow-scoped-drain-smoke.php",
                     "php tests/workflow-run-awaiter-smoke.php",
                     "php tests/workflow-request-controller-smoke.php",
@@ -1008,6 +1013,7 @@
                     "php tests/workflow-lifecycle-smoke.php",
                     "php tests/agents-workflow-ability-smoke.php",
                     "php tests/routine-smoke.php",
+                    "php tests/routine-cron-smoke.php",
                     "php tests/routines-durability-smoke.php",
                     "php tests/routine-ability-target-smoke.php",
                     "php tests/routines-backend-contract-smoke.php",
@@ -1029,7 +1035,7 @@
                 "issues": "https://github.com/Automattic/agents-api/issues",
                 "source": "https://github.com/Automattic/agents-api"
             },
-            "time": "2026-12-24T21:14:06+00:00"
+            "time": "2026-12-31T20:49:03+00:00"
         }
     ],
     "packages-dev": [],
@@ -1045,5 +1051,5 @@
     "platform-overrides": {
         "php": "8.3.0"
     },
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

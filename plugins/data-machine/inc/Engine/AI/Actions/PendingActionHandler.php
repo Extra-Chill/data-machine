@@ -22,14 +22,14 @@ defined( 'ABSPATH' ) || exit;
  */
 final class PendingActionHandler implements WP_Agent_Pending_Action_Handler {
 
-	/** @var callable(array<string,mixed>,WP_Agent_Pending_Action):mixed */
+	/** @var callable(array<string,mixed>,WP_Agent_Pending_Action,string):mixed */
 	private $apply;
 
 	/** @var (callable(WP_Agent_Pending_Action,WP_Agent_Approval_Decision):bool)|null */
 	private $can_resolve;
 
 	/**
-	 * @param callable      $apply       Receives the approved input and the action.
+	 * @param callable      $apply       Receives the approved input, the action, and the resolver principal.
 	 * @param callable|null $can_resolve Receives the action and the decision. Returns whether the caller may make it. Null adds no check.
 	 */
 	public function __construct( callable $apply, ?callable $can_resolve = null ) {
@@ -56,6 +56,6 @@ final class PendingActionHandler implements WP_Agent_Pending_Action_Handler {
 			return new \WP_Error( 'datamachine_pending_action_not_approved', 'This operation needs an unused approval for exactly this input.', array( 'status' => 403 ) );
 		}
 
-		return ( $this->apply )( $input, $action );
+		return ( $this->apply )( $input, $action, $receipt->resolver );
 	}
 }

@@ -10,6 +10,7 @@
 
 namespace DataMachine\Abilities\Flow;
 
+use DataMachine\Core\Flows\WebhookCredentials;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
@@ -224,7 +225,7 @@ class DuplicateFlowAbility {
 			'source_flow_id'     => $source_flow_id,
 			'source_pipeline_id' => $source_pipeline_id,
 			'target_pipeline_id' => $target_pipeline_id,
-			'flow_data'          => $new_flow,
+			'flow_data'          => $new_flow ? WebhookCredentials::for_flow_read( $new_flow ) : null,
 			'flow_step_ids'      => array_keys( $new_flow_config ),
 			'scheduling'         => $scheduling_config['interval'] ?? 'manual',
 		);

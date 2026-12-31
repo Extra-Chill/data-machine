@@ -204,6 +204,9 @@ namespace {
 		namespace DataMachine\Abilities;
 
 		class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 			public static array $context = array();
 
 			public static function set_agent_context( int $agent_id, int $owner_id, array $scope, ?int $token_id = null ): void {

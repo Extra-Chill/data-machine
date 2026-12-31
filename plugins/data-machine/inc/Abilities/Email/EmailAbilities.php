@@ -6,7 +6,7 @@
  * Registers abilities for inbox management: reply, delete, move, flag.
  *
  * Send and Fetch abilities are registered separately in their respective files.
- * This class covers the remaining CRUD operations that require an IMAP connection.
+ * This class covers the remaining mailbox management operations.
  *
  * @package DataMachine\Abilities\Email
  */
@@ -14,8 +14,7 @@
 namespace DataMachine\Abilities\Email;
 
 use DataMachine\Abilities\AbilityRegistration;
-use DataMachine\Core\Email\MailboxEndpointPolicy;
-use DataMachine\Core\Email\MailboxTransport;
+use DataMachine\Core\Email\MailboxProvider;
 use DataMachine\Core\Steps\Fetch\Handlers\Email\EmailAuth;
 
 defined( 'ABSPATH' ) || exit;
@@ -23,9 +22,9 @@ defined( 'ABSPATH' ) || exit;
 class EmailAbilities {
 
 	use EmailAbilitiesPermissions;
+	use EmailDraftsAndLabels;
 
 	private static bool $registered = false;
-	private ?array $activeMailbox   = null;
 
 	public function __construct() {
 		if ( self::$registered ) {
@@ -38,6 +37,8 @@ class EmailAbilities {
 
 	private function registerAbilities(): void {
 		$register_callback = function () {
+			$this->registerDraftAndLabelAbilities();
+
 			// Reply to an email.
 			$this->registerAbility(
 				'datamachine/email-reply',
@@ -93,7 +94,7 @@ class EmailAbilities {
 					'category'         => 'datamachine-email',
 					'input_schema'     => self::inboxSchema( array( 'uid' ), array(
 						'uid' => array(
-							'type'        => 'integer',
+							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
 							'description' => __( 'Message UID to delete', 'data-machine' ),
 						),
 					) ),
@@ -112,12 +113,12 @@ class EmailAbilities {
 					'category'         => 'datamachine-email',
 					'input_schema'     => self::inboxSchema( array( 'uid', 'destination' ), array(
 						'uid'         => array(
-							'type'        => 'integer',
+							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
 							'description' => __( 'Message UID to move', 'data-machine' ),
 						),
 						'destination' => array(
 							'type'        => 'string',
-							'description' => __( 'Target folder (e.g., Archive, Trash, [Gmail]/All Mail)', 'data-machine' ),
+							'description' => __( 'Target folder (e.g., Archive, Trash)', 'data-machine' ),
 						),
 					) ),
 					'output_schema'    => self::resultSchema(),
@@ -135,7 +136,7 @@ class EmailAbilities {
 					'category'         => 'datamachine-email',
 					'input_schema'     => self::inboxSchema( array( 'uid', 'flag' ), array(
 						'uid'    => array(
-							'type'        => 'integer',
+							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
 							'description' => __( 'Message UID', 'data-machine' ),
 						),
 						'flag'   => array(
@@ -168,7 +169,7 @@ class EmailAbilities {
 						),
 						'destination' => array(
 							'type'        => 'string',
-							'description' => __( 'Target folder (e.g., [Gmail]/GitHub, Archive)', 'data-machine' ),
+							'description' => __( 'Target folder (e.g., Archive)', 'data-machine' ),
 						),
 						'max'         => self::maximumProperty( 500, __( 'Maximum messages to move (safety limit)', 'data-machine' ) ),
 					) ),
@@ -239,7 +240,7 @@ class EmailAbilities {
 					'category'         => 'datamachine-email',
 					'input_schema'     => self::inboxSchema( array( 'uid' ), array(
 						'uid' => array(
-							'type'        => 'integer',
+							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'integer' ) ),
 							'description' => __( 'Message UID to unsubscribe from', 'data-machine' ),
 						),
 					) ),
@@ -340,11 +341,11 @@ class EmailAbilities {
 	}
 
 	/** Attach operation-specific permissions and shared REST visibility. */
-	private function registerAbility( string $name, string $permission_callback, array $definition ): void {
+	private function registerAbility( string $name, string|\Closure $permission_callback, array $definition ): void {
 		wp_register_ability( $name, array_merge(
 			$definition,
 			array(
-				'permission_callback' => array( $this, $permission_callback ),
+				'permission_callback' => is_string( $permission_callback ) ? array( $this, $permission_callback ) : $permission_callback,
 				'meta'                => array( 'show_in_rest' => true ),
 			)
 		) );
@@ -430,754 +431,91 @@ class EmailAbilities {
 		if ( is_wp_error( $mailbox ) ) {
 			return $mailbox;
 		}
+		$address    = strtolower( trim( EmailAuth::mailbox_address( $mailbox['credentials'] ) ) );
+		$recipients = array_map( 'strtolower', array_merge( $to, $cc_list ) );
+		$to_mailbox = is_email( $address ) && in_array( $address, $recipients, true );
 		if ( null !== $principal ) {
-			if ( $this->isConfiguredMailboxRecipient( $to, $cc_list ) ) {
+			if ( $to_mailbox ) {
 				return new \WP_Error( 'email_reply_mailbox_sender' );
 			}
 			$headers[] = 'Auto-Submitted: auto-replied';
 		}
-		$headers[] = 'From: ' . $mailbox['credentials']['imap_user'];
-
-		if ( ! empty( $mailbox['credentials']['smtp_host'] ) ) {
-			$delivery = MailboxTransport::send( $mailbox['credentials'], $to, $input['subject'], $input['body'], array(), array(
-				'content_type'   => $content_type,
-				'cc'             => $input['cc'] ?? '',
-				'In-Reply-To'    => $input['in_reply_to'] ?? '',
-				'References'     => $references,
-				'Auto-Submitted' => null !== $principal ? 'auto-replied' : '',
-			) );
-			if ( is_wp_error( $delivery ) ) {
-				return $delivery;
-			}
-			$sent = true;
-		} else {
-			$sent = wp_mail( $to, $input['subject'], $input['body'], $headers );
+		$headers[] = 'From: ' . EmailAuth::mailbox_address( $mailbox['credentials'] );
+		$provider  = EmailAuth::mailbox_provider( $mailbox );
+		if ( is_wp_error( $provider ) ) {
+			return $provider;
 		}
 
-		if ( $sent ) {
-			if ( ! $this->isConfiguredMailboxRecipient( $to, $cc_list ) ) {
-				$this->saveToSentFolder( $to, $input['subject'], $input['body'], $headers, $input, $principal );
-			}
-
-			return array(
-				'success' => true,
-				'message' => 'Reply sent to ' . implode( ', ', $to ),
-				'logs'    => array(),
-			);
+		$delivery = $provider->reply( $to, $input['subject'], $input['body'], array(
+			'content_type'   => $content_type,
+			'cc'             => $input['cc'] ?? '',
+			'In-Reply-To'    => $input['in_reply_to'] ?? '',
+			'References'     => $references,
+			'Auto-Submitted' => null !== $principal ? 'auto-replied' : '',
+			'headers'        => $headers,
+			'save_sent_copy' => ! $to_mailbox,
+		) );
+		if ( is_wp_error( $delivery ) ) {
+			return $delivery;
 		}
 
-		global $phpmailer;
-		$error = 'wp_mail() returned false';
-		if ( isset( $phpmailer ) && $phpmailer instanceof \PHPMailer\PHPMailer\PHPMailer ) {
-			$error = $phpmailer->ErrorInfo ? $phpmailer->ErrorInfo : $error;
-		}
-
-		return new \WP_Error( 'email_reply_failed', $error, array( 'status' => 400 ) );
+		return array(
+			'success' => true,
+			'message' => 'Reply sent to ' . implode( ', ', $to ),
+			'logs'    => array(),
+		);
 	}
 
-	/**
-	 * Delete an email from the IMAP server.
-	 */
 	public function executeDelete( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, 'delete' );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
-		$uid = (int) $input['uid'];
-		imap_delete( $connection, (string) $uid, FT_UID );
-		imap_expunge( $connection );
-		imap_close( $connection );
-
-		return array(
-			'success' => true,
-			'message' => sprintf( 'Message UID %d deleted', $uid ),
-		);
+		$provider = $this->resolveProvider( $input, 'delete' );
+		return is_wp_error( $provider ) ? $provider : $provider->delete( $input, false );
 	}
 
-	/**
-	 * Move an email to a different folder.
-	 */
 	public function executeMove( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'organize', 'delete' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
-		$uid         = (int) $input['uid'];
-		$destination = $input['destination'];
-
-		$moved = imap_mail_move( $connection, (string) $uid, $destination, CP_UID );
-		if ( ! $moved ) {
-			$error = (string) imap_last_error();
-			imap_close( $connection );
-			$message = MailboxEndpointPolicy::is_restricted( $this->activeMailbox['credentials'] ?? array() ) ? 'Move failed. Check the destination folder.' : 'Move failed: ' . $error;
-			return new \WP_Error( 'email_move_failed', $message, array( 'status' => 400 ) );
-		}
-
-		imap_expunge( $connection );
-		imap_close( $connection );
-
-		return array(
-			'success' => true,
-			'message' => sprintf( 'Message UID %d moved to %s', $uid, $destination ),
-		);
+		$provider = $this->resolveProvider( $input, array( 'organize', 'delete' ) );
+		return is_wp_error( $provider ) ? $provider : $provider->move( $input, false );
 	}
 
-	/**
-	 * Set or clear a flag on an email.
-	 */
 	public function executeFlag( array $input ): array|\WP_Error {
-		$operation  = 'deleted' === strtolower( (string) ( $input['flag'] ?? '' ) ) ? 'delete' : 'organize';
-		$connection = $this->connect( $input, $operation );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
-		$uid  = (int) $input['uid'];
-		$flag = '\\' . ucfirst( strtolower( $input['flag'] ) );
-
-		$valid_flags = array( '\\Seen', '\\Flagged', '\\Answered', '\\Deleted', '\\Draft' );
-		if ( ! in_array( $flag, $valid_flags, true ) ) {
-			imap_close( $connection );
-			return new \WP_Error( 'invalid_email_flag', 'Invalid flag. Valid flags: Seen, Flagged, Answered, Deleted, Draft', array( 'status' => 400 ) );
-		}
-
-		$action = $input['action'] ?? 'set';
-		if ( 'clear' === $action ) {
-			$result = imap_clearflag_full( $connection, (string) $uid, $flag, ST_UID );
-		} else {
-			$result = imap_setflag_full( $connection, (string) $uid, $flag, ST_UID );
-		}
-
-		imap_close( $connection );
-
-		if ( ! $result ) {
-			return new \WP_Error( 'email_flag_failed', 'Failed to ' . $action . ' flag ' . $flag, array( 'status' => 400 ) );
-		}
-
-		return array(
-			'success' => true,
-			'message' => sprintf( 'Flag %s %s on UID %d', $flag, 'clear' === $action ? 'cleared' : 'set', $uid ),
-		);
+		$operation = 'deleted' === strtolower( (string) ( $input['flag'] ?? '' ) ) ? 'delete' : 'organize';
+		$provider  = $this->resolveProvider( $input, $operation );
+		return is_wp_error( $provider ) ? $provider : $provider->flag( $input, false );
 	}
 
-	/**
-	 * Test the IMAP connection with stored credentials.
-	 */
-	public function executeTestConnection( array $input ): array|\WP_Error {
-		if ( ! function_exists( 'imap_open' ) ) {
-			return new \WP_Error( 'email_imap_unavailable', 'PHP IMAP extension is not installed', array( 'status' => 400 ) );
-		}
-
-		$resolved = $this->resolveMailbox( $input, 'read' );
-		if ( is_wp_error( $resolved ) ) {
-			return $resolved;
-		}
-		$credentials = $resolved['credentials'];
-		$endpoint    = MailboxEndpointPolicy::check( $credentials, 'imap' );
-		if ( is_wp_error( $endpoint ) ) {
-			return $endpoint;
-		}
-
-		$mailbox = $this->buildMailboxString(
-			$credentials['imap_host'],
-			(int) ( $credentials['imap_port'] ?? 993 ),
-			$credentials['imap_encryption'] ?? 'ssl',
-			'INBOX'
-		);
-
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		$connection = @imap_open( $mailbox, $credentials['imap_user'], $credentials['imap_password'] );
-
-		if ( false === $connection ) {
-			return new \WP_Error( 'email_imap_connection_failed', MailboxEndpointPolicy::connection_error( $credentials, 'Connection failed: ', (string) imap_last_error() ), array( 'status' => 400 ) );
-		}
-
-		$check = imap_check( $connection );
-		$info  = array(
-			'mailbox'   => $resolved['ref'],
-			'messages'  => $check->Nmsgs ?? 0,
-			'recent'    => $check->Recent ?? 0,
-			'connected' => true,
-		);
-
-		// List available folders.
-		$folders     = imap_list( $connection, $this->buildMailboxString( $credentials['imap_host'], (int) ( $credentials['imap_port'] ?? 993 ), $credentials['imap_encryption'] ?? 'ssl', '' ), '*' );
-		$folder_list = array();
-		if ( is_array( $folders ) ) {
-			$prefix = $this->buildMailboxString( $credentials['imap_host'], (int) ( $credentials['imap_port'] ?? 993 ), $credentials['imap_encryption'] ?? 'ssl', '' );
-			foreach ( $folders as $folder ) {
-				$decoded_folder = imap_utf7_decode( $folder );
-				$folder_list[]  = str_replace( $prefix, '', false === $decoded_folder ? $folder : $decoded_folder );
-			}
-		}
-		$info['folders'] = $folder_list;
-
-		imap_close( $connection );
-
-		return array(
-			'success'      => true,
-			'message'      => sprintf( 'Connected to %s — %d messages in INBOX', $resolved['ref'], $info['messages'] ),
-			'mailbox_info' => $info,
-		);
-	}
-
-	/**
-	 * Unsubscribe from a mailing list using List-Unsubscribe headers.
-	 *
-	 * Priority order:
-	 * 1. List-Unsubscribe-Post + URL → HTTP POST (RFC 8058 one-click)
-	 * 2. URL without Post header → HTTP POST attempt, fall back to GET
-	 * 3. mailto: → send email via wp_mail()
-	 */
 	public function executeUnsubscribe( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'unsubscribe', 'read' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
-		$uid = (int) $input['uid'];
-
-		// Fetch raw headers.
-		$raw_headers = imap_fetchheader( $connection, $uid, FT_UID );
-		if ( empty( $raw_headers ) ) {
-			imap_close( $connection );
-			return new \WP_Error( 'email_headers_fetch_failed', 'Could not fetch message headers', array( 'status' => 400 ) );
-		}
-
-		$parsed = $this->parseUnsubscribeHeaders( $raw_headers );
-		imap_close( $connection );
-
-		if ( empty( $parsed['urls'] ) && empty( $parsed['mailto'] ) ) {
-			return new \WP_Error( 'email_unsubscribe_header_not_found', 'No List-Unsubscribe header found in this message', array( 'status' => 400 ) );
-		}
-
-		// Try One-Click POST first (RFC 8058).
-		$result = null;
-		if ( $parsed['has_one_click'] && ! empty( $parsed['urls'] ) ) {
-			$url    = $parsed['urls'][0];
-			$result = $this->executeOneClickUnsubscribe( $url );
-			if ( ! is_wp_error( $result ) ) {
-				return $result;
-			}
-			// Fall through to other methods if POST failed.
-		}
-
-		// Try URL GET/POST.
-		if ( ! empty( $parsed['urls'] ) ) {
-			foreach ( $parsed['urls'] as $url ) {
-				$result = $this->executeUrlUnsubscribe( $url );
-				if ( ! is_wp_error( $result ) ) {
-					return $result;
-				}
-			}
-		}
-
-		// Try mailto.
-		if ( ! empty( $parsed['mailto'] ) ) {
-			$result = $this->executeMailtoUnsubscribe( $parsed['mailto'] );
-			if ( ! is_wp_error( $result ) ) {
-				return $result;
-			}
-		}
-
-		return $result ?? new \WP_Error( 'email_unsubscribe_no_method', 'No usable unsubscribe method was found', array( 'status' => 400 ) );
+		$provider = $this->resolveProvider( $input, array( 'unsubscribe', 'read' ) );
+		return is_wp_error( $provider ) ? $provider : $provider->unsubscribe( $input, false );
 	}
 
-	/**
-	 * Batch unsubscribe: search → unsubscribe from unique senders.
-	 *
-	 * Deduplicates by sender — if you have 100 emails from linkedin.com,
-	 * it only unsubscribes once using the most recent message's headers.
-	 */
-	public function executeBatchUnsubscribe( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'unsubscribe', 'read', 'search' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
-		$search = $input['search'];
-		$max    = (int) ( $input['max'] ?? 20 );
-
-		$uids = imap_search( $connection, $search, SE_UID );
-		if ( false === $uids || empty( $uids ) ) {
-			imap_close( $connection );
-			return array(
-				'success'      => true,
-				'message'      => 'No messages matching search criteria',
-				'results'      => array(),
-				'unsubscribed' => 0,
-				'failed'       => 0,
-				'no_header'    => 0,
-			);
-		}
-
-		// Most recent first — we want the newest unsubscribe link per sender.
-		$uids = array_reverse( $uids );
-
-		// Deduplicate by sender — one unsubscribe per unique From address.
-		$seen_senders = array();
-		$to_process   = array();
-
-		foreach ( $uids as $uid ) {
-			if ( count( $to_process ) >= $max ) {
-				break;
-			}
-
-			$msgno = imap_msgno( $connection, $uid );
-			if ( 0 === $msgno ) {
-				continue;
-			}
-
-			$header = imap_headerinfo( $connection, $msgno );
-			if ( false === $header || empty( $header->from ) ) {
-				continue;
-			}
-
-			$from   = $header->from[0];
-			$sender = $from->mailbox . '@' . $from->host;
-
-			if ( isset( $seen_senders[ $sender ] ) ) {
-				continue;
-			}
-
-			$seen_senders[ $sender ] = true;
-
-			// Fetch unsubscribe headers.
-			$raw    = imap_fetchheader( $connection, $uid, FT_UID );
-			$parsed = $this->parseUnsubscribeHeaders( false === $raw ? '' : $raw );
-
-			$to_process[] = array(
-				'uid'    => $uid,
-				'sender' => $sender,
-				'parsed' => $parsed,
-			);
-		}
-
-		imap_close( $connection );
-
-		// Now execute unsubscribes (connection closed — these are HTTP/mailto).
-		$results      = array();
-		$unsubscribed = 0;
-		$failed       = 0;
-		$no_header    = 0;
-
-		foreach ( $to_process as $item ) {
-			$parsed = $item['parsed'];
-
-			// Per-sender outcomes remain part of the batch success payload.
-			$has_method = ! empty( $parsed['urls'] ) || ! empty( $parsed['mailto'] );
-			if ( ! $has_method ) {
-				$results[] = array(
-					'sender'  => $item['sender'],
-					'success' => $has_method,
-					'reason'  => 'no List-Unsubscribe header',
-				);
-				++$no_header;
-				continue;
-			}
-
-			$result = null;
-
-			// Try One-Click POST first.
-			if ( $parsed['has_one_click'] && ! empty( $parsed['urls'] ) ) {
-				$result = $this->executeOneClickUnsubscribe( $parsed['urls'][0] );
-			}
-
-			// Fall back to URL.
-			if ( ( ! $result || is_wp_error( $result ) ) && ! empty( $parsed['urls'] ) ) {
-				$result = $this->executeUrlUnsubscribe( $parsed['urls'][0] );
-			}
-
-			// Fall back to mailto.
-			if ( ( ! $result || is_wp_error( $result ) ) && ! empty( $parsed['mailto'] ) ) {
-				$result = $this->executeMailtoUnsubscribe( $parsed['mailto'] );
-			}
-
-			if ( $result && ! is_wp_error( $result ) ) {
-				$results[] = array(
-					'sender'  => $item['sender'],
-					'success' => true,
-					'method'  => $result['method'] ?? 'unknown',
-				);
-				++$unsubscribed;
-			} else {
-				$results[] = array(
-					'sender'  => $item['sender'],
-					'success' => null !== $result && ! is_wp_error( $result ),
-					'reason'  => is_wp_error( $result ) ? $result->get_error_message() : 'all methods failed',
-				);
-				++$failed;
-			}
-		}
-
-		return array(
-			'success'      => true,
-			'message'      => sprintf(
-				'Processed %d senders: %d unsubscribed, %d failed, %d had no header',
-				count( $to_process ),
-				$unsubscribed,
-				$failed,
-				$no_header
-			),
-			'results'      => $results,
-			'unsubscribed' => $unsubscribed,
-			'failed'       => $failed,
-			'no_header'    => $no_header,
-		);
-	}
-
-	/**
-	 * Parse List-Unsubscribe and List-Unsubscribe-Post headers.
-	 *
-	 * @param string $raw_headers Raw email headers.
-	 * @return array Parsed data with urls, mailto, has_one_click.
-	 */
-	private function parseUnsubscribeHeaders( string $raw_headers ): array {
-		$unsub_header = '';
-		$post_header  = '';
-		$collecting   = '';
-
-		foreach ( explode( "\n", $raw_headers ) as $line ) {
-			// Continuation line.
-			if ( $collecting && preg_match( '/^\s/', $line ) ) {
-				if ( 'unsub' === $collecting ) {
-					$unsub_header .= ' ' . trim( $line );
-				}
-				if ( 'post' === $collecting ) {
-					$post_header .= ' ' . trim( $line );
-				}
-				continue;
-			}
-			$collecting = '';
-
-			if ( stripos( $line, 'List-Unsubscribe:' ) === 0 ) {
-				$unsub_header = trim( substr( $line, 17 ) );
-				$collecting   = 'unsub';
-			}
-			if ( stripos( $line, 'List-Unsubscribe-Post:' ) === 0 ) {
-				$post_header = trim( substr( $line, 22 ) );
-				$collecting  = 'post';
-			}
-		}
-
-		// Decode MIME-encoded headers.
-		if ( ! empty( $unsub_header ) ) {
-			$unsub_header = imap_utf8( $unsub_header );
-		}
-
-		// Extract URLs and mailto from angle brackets.
-		$urls   = array();
-		$mailto = '';
-
-		if ( preg_match_all( '/<([^>]+)>/', $unsub_header, $matches ) ) {
-			foreach ( $matches[1] as $value ) {
-				if ( strpos( $value, 'mailto:' ) === 0 ) {
-					$mailto = $value;
-				} elseif ( filter_var( $value, FILTER_VALIDATE_URL ) ) {
-					$urls[] = $value;
-				}
-			}
-		}
-
-		$has_one_click = false !== stripos( $post_header, 'List-Unsubscribe=One-Click' );
-
-		return array(
-			'urls'          => $urls,
-			'mailto'        => $mailto,
-			'has_one_click' => $has_one_click,
-			'raw'           => $unsub_header,
-		);
-	}
-
-	/**
-	 * RFC 8058 One-Click unsubscribe via HTTP POST.
-	 */
-	private function executeOneClickUnsubscribe( string $url ): array|\WP_Error {
-		$response = wp_remote_post( $url, array(
-			'body'    => 'List-Unsubscribe=One-Click',
-			'headers' => array( 'Content-Type' => 'application/x-www-form-urlencoded' ),
-			'timeout' => 15,
-		) );
-
-		if ( is_wp_error( $response ) ) {
-			return new \WP_Error( 'email_unsubscribe_post_failed', 'POST failed: ' . $response->get_error_message(), array( 'status' => 502 ) );
-		}
-
-		$code = wp_remote_retrieve_response_code( $response );
-
-		// 2xx = success. Some return 200, others 204.
-		if ( $code >= 200 && $code < 300 ) {
-			return array(
-				'success' => true,
-				'message' => 'Unsubscribed via One-Click POST (HTTP ' . $code . ')',
-				'method'  => 'one-click-post',
-			);
-		}
-
-		return new \WP_Error( 'email_unsubscribe_post_http_error', 'One-Click POST returned HTTP ' . $code, array( 'status' => 502 ) );
-	}
-
-	/**
-	 * Unsubscribe via URL (GET request).
-	 */
-	private function executeUrlUnsubscribe( string $url ): array|\WP_Error {
-		$response = wp_remote_get( $url, array(
-			'timeout'   => 15,
-			'sslverify' => true,
-		) );
-
-		if ( is_wp_error( $response ) ) {
-			return new \WP_Error( 'email_unsubscribe_get_failed', 'GET failed: ' . $response->get_error_message(), array( 'status' => 502 ) );
-		}
-
-		$code = wp_remote_retrieve_response_code( $response );
-
-		if ( $code >= 200 && $code < 400 ) {
-			return array(
-				'success' => true,
-				'message' => 'Unsubscribe request sent (HTTP ' . $code . ')',
-				'method'  => 'url-get',
-			);
-		}
-
-		return new \WP_Error( 'email_unsubscribe_get_http_error', 'URL request returned HTTP ' . $code, array( 'status' => 502 ) );
-	}
-
-	/**
-	 * Unsubscribe via mailto: — send an email.
-	 */
-	private function executeMailtoUnsubscribe( string $mailto_uri ): array|\WP_Error {
-		// Parse mailto:address?subject=...
-		$parts   = wp_parse_url( $mailto_uri );
-		$address = str_replace( 'mailto:', '', $parts['path'] ?? '' );
-
-		if ( empty( $address ) || ! is_email( $address ) ) {
-			return new \WP_Error( 'email_unsubscribe_invalid_mailto', 'Invalid mailto address: ' . $mailto_uri, array( 'status' => 400 ) );
-		}
-
-		$subject = '';
-		if ( ! empty( $parts['query'] ) ) {
-			parse_str( $parts['query'], $query );
-			$subject = $query['subject'] ?? 'unsubscribe';
-		}
-		if ( ! is_string( $subject ) || '' === $subject ) {
-			$subject = 'unsubscribe';
-		}
-
-		$headers     = array();
-		$credentials = $this->activeMailbox['credentials'] ?? array();
-		$identity    = (string) ( $credentials['imap_user'] ?? '' );
-		if ( is_email( $identity ) ) {
-			$headers[] = 'From: ' . $identity;
-			$headers[] = 'Reply-To: ' . $identity;
-		}
-		$sent = wp_mail( $address, $subject, 'unsubscribe', $headers );
-
-		if ( $sent ) {
-			return array(
-				'success' => true,
-				'message' => 'Unsubscribe email sent to ' . $address,
-				'method'  => 'mailto',
-			);
-		}
-
-		return new \WP_Error( 'email_unsubscribe_mail_failed', 'Failed to send unsubscribe email', array( 'status' => 500 ) );
-	}
-
-	/**
-	 * Batch move: search → move all matches to destination.
-	 */
-	public function executeBatchMove( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'organize', 'delete', 'search' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
-		$search      = $input['search'];
-		$destination = $input['destination'];
-		$max         = (int) ( $input['max'] ?? 500 );
-
-		$uids = imap_search( $connection, $search, SE_UID );
-		if ( false === $uids || empty( $uids ) ) {
-			imap_close( $connection );
-			return array(
-				'success'       => true,
-				'message'       => 'No messages matching search criteria',
-				'moved_count'   => 0,
-				'total_matches' => 0,
-			);
-		}
-
-		$total   = count( $uids );
-		$to_move = array_slice( $uids, 0, $max );
-		$moved   = 0;
-
-		// Use comma-separated UID range for batch operation (much faster than per-message).
-		$uid_set = implode( ',', $to_move );
-		$result  = imap_mail_move( $connection, $uid_set, $destination, CP_UID );
-
-		if ( $result ) {
-			$moved = count( $to_move );
-			imap_expunge( $connection );
-		}
-
-		imap_close( $connection );
-
-		$message = sprintf( 'Moved %d messages to %s', $moved, $destination );
-		if ( $total > $max ) {
-			$message .= sprintf( ' (%d more remain — run again to continue)', $total - $max );
-		}
-
-		return array(
-			'success'       => true,
-			'message'       => $message,
-			'moved_count'   => $moved,
-			'total_matches' => $total,
-		);
-	}
-
-	/**
-	 * Batch flag: search → set/clear flag on all matches.
-	 */
-	public function executeBatchFlag( array $input ): array|\WP_Error {
-		$operation  = 'deleted' === strtolower( (string) ( $input['flag'] ?? '' ) ) ? 'delete' : 'organize';
-		$connection = $this->connect( $input, array( $operation, 'search' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
-		$search = $input['search'];
-		$flag   = '\\' . ucfirst( strtolower( $input['flag'] ) );
-		$action = $input['action'] ?? 'set';
-		$max    = (int) ( $input['max'] ?? 500 );
-
-		$valid_flags = array( '\\Seen', '\\Flagged', '\\Answered', '\\Deleted', '\\Draft' );
-		if ( ! in_array( $flag, $valid_flags, true ) ) {
-			imap_close( $connection );
-			return new \WP_Error( 'invalid_email_flag', 'Invalid flag. Valid: Seen, Flagged, Answered, Deleted, Draft', array( 'status' => 400 ) );
-		}
-
-		$uids = imap_search( $connection, $search, SE_UID );
-		if ( false === $uids || empty( $uids ) ) {
-			imap_close( $connection );
-			return array(
-				'success'       => true,
-				'message'       => 'No messages matching search criteria',
-				'flagged_count' => 0,
-				'total_matches' => 0,
-			);
-		}
-
-		$total   = count( $uids );
-		$to_flag = array_slice( $uids, 0, $max );
-		$uid_set = implode( ',', $to_flag );
-
-		if ( 'clear' === $action ) {
-			imap_clearflag_full( $connection, $uid_set, $flag, ST_UID );
-		} else {
-			imap_setflag_full( $connection, $uid_set, $flag, ST_UID );
-		}
-
-		imap_close( $connection );
-
-		$verb    = 'clear' === $action ? 'cleared' : 'set';
-		$message = sprintf( '%s %s on %d messages', ucfirst( $verb ), $flag, count( $to_flag ) );
-		if ( $total > $max ) {
-			$message .= sprintf( ' (%d more remain)', $total - $max );
-		}
-
-		return array(
-			'success'       => true,
-			'message'       => $message,
-			'flagged_count' => count( $to_flag ),
-			'total_matches' => $total,
-		);
-	}
-
-	/**
-	 * Batch delete: search → delete all matches.
-	 */
 	public function executeBatchDelete( array $input ): array|\WP_Error {
-		$connection = $this->connect( $input, array( 'delete', 'search' ) );
-		if ( is_wp_error( $connection ) ) {
-			return $connection;
-		}
-
-		$search = $input['search'];
-		$max    = (int) ( $input['max'] ?? 100 );
-
-		$uids = imap_search( $connection, $search, SE_UID );
-		if ( false === $uids || empty( $uids ) ) {
-			imap_close( $connection );
-			return array(
-				'success'       => true,
-				'message'       => 'No messages matching search criteria',
-				'deleted_count' => 0,
-				'total_matches' => 0,
-			);
-		}
-
-		$total     = count( $uids );
-		$to_delete = array_slice( $uids, 0, $max );
-		$uid_set   = implode( ',', $to_delete );
-
-		imap_delete( $connection, $uid_set, FT_UID );
-		imap_expunge( $connection );
-		imap_close( $connection );
-
-		$message = sprintf( 'Deleted %d messages', count( $to_delete ) );
-		if ( $total > $max ) {
-			$message .= sprintf( ' (%d more remain — run again to continue)', $total - $max );
-		}
-
-		return array(
-			'success'       => true,
-			'message'       => $message,
-			'deleted_count' => count( $to_delete ),
-			'total_matches' => $total,
-		);
+		$provider = $this->resolveProvider( $input, array( 'delete', 'search' ) );
+		return is_wp_error( $provider ) ? $provider : $provider->delete( $input, true );
 	}
 
-	/**
-	 * Open an IMAP connection using stored credentials.
-	 *
-	 * @param array  $input Input containing auth_ref and folder.
-	 * @param string|array $operation Required mailbox operation(s).
-	 * @param array|null   $principal Trusted source principal for publication replies.
-	 * @return \IMAP\Connection|\WP_Error IMAP connection or error.
-	 */
-	private function connect( array $input, string|array $operation, ?array $principal = null ) {
-		if ( ! function_exists( 'imap_open' ) ) {
-			return new \WP_Error( 'email_imap_unavailable', 'PHP IMAP extension is not installed', array( 'status' => 400 ) );
-		}
+	public function executeBatchMove( array $input ): array|\WP_Error {
+		$provider = $this->resolveProvider( $input, array( 'organize', 'delete', 'search' ) );
+		return is_wp_error( $provider ) ? $provider : $provider->move( $input, true );
+	}
 
-		$mailbox = $this->resolveMailbox( $input, $operation, $principal );
-		if ( is_wp_error( $mailbox ) ) {
-			return $mailbox;
-		}
-		$credentials = $mailbox['credentials'];
-		$endpoint    = MailboxEndpointPolicy::check( $credentials, 'imap' );
-		if ( is_wp_error( $endpoint ) ) {
-			return $endpoint;
-		}
+	public function executeBatchFlag( array $input ): array|\WP_Error {
+		$operation = 'deleted' === strtolower( (string) ( $input['flag'] ?? '' ) ) ? 'delete' : 'organize';
+		$provider  = $this->resolveProvider( $input, array( $operation, 'search' ) );
+		return is_wp_error( $provider ) ? $provider : $provider->flag( $input, true );
+	}
 
-		$mailbox = $this->buildMailboxString(
-			$credentials['imap_host'],
-			(int) ( $credentials['imap_port'] ?? 993 ),
-			$credentials['imap_encryption'] ?? 'ssl',
-			$input['folder'] ?? 'INBOX'
-		);
+	public function executeBatchUnsubscribe( array $input ): array|\WP_Error {
+		$provider = $this->resolveProvider( $input, array( 'unsubscribe', 'read', 'search' ) );
+		return is_wp_error( $provider ) ? $provider : $provider->unsubscribe( $input, true );
+	}
 
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		$connection = @imap_open( $mailbox, $credentials['imap_user'], $credentials['imap_password'] );
+	public function executeTestConnection( array $input ): array|\WP_Error {
+		$provider = $this->resolveProvider( $input, 'read' );
+		return is_wp_error( $provider ) ? $provider : $provider->testConnection();
+	}
 
-		if ( false === $connection ) {
-			return new \WP_Error( 'email_imap_connection_failed', MailboxEndpointPolicy::connection_error( $credentials, 'IMAP connection failed: ', (string) imap_last_error() ), array( 'status' => 400 ) );
-		}
-
-		return $connection;
+	private function resolveProvider( array $input, string|array $operations ): MailboxProvider|\WP_Error {
+		$mailbox = $this->resolveMailbox( $input, $operations );
+		return is_wp_error( $mailbox ) ? $mailbox : EmailAuth::mailbox_provider( $mailbox );
 	}
 
 	/**
@@ -1191,6 +529,9 @@ class EmailAbilities {
 	}
 
 	private function resolveMailbox( array $input, string|array $operation, ?array $principal = null ): array|\WP_Error {
+		if ( null === $principal && ! $this->hasMailboxToolsPermission() ) {
+			return new \WP_Error( 'email_mailbox_forbidden', 'Mailbox access is not authorized.', array( 'status' => 403 ) );
+		}
 		$auth = $this->getAuthProvider();
 		if ( null !== $principal && ! $auth ) {
 			// A publish transition can run without loading the pipeline handlers.
@@ -1205,131 +546,6 @@ class EmailAbilities {
 			: ( method_exists( $auth, 'resolve_mailbox_for_principal' )
 				? $auth->resolve_mailbox_for_principal( $ref, $operation, $principal )
 				: new \WP_Error( 'email_imap_not_configured' ) );
-		if ( ! is_wp_error( $mailbox ) ) {
-			$this->activeMailbox = $mailbox;
-		}
 		return $mailbox;
-	}
-
-	/**
-	 * Check whether the configured mailbox will receive the sent message.
-	 *
-	 * @param array $to Valid To addresses.
-	 * @param array $cc Valid Cc addresses.
-	 */
-	private function isConfiguredMailboxRecipient( array $to, array $cc ): bool {
-		$credentials = $this->activeMailbox['credentials'] ?? null;
-		if ( ! is_array( $credentials ) ) {
-			$auth = $this->getAuthProvider();
-			if ( $auth && method_exists( $auth, 'getUser' ) ) {
-				$credentials = array( 'imap_user' => $auth->getUser() );
-			}
-		}
-		if ( ! is_array( $credentials ) ) {
-			return false;
-		}
-
-		$mailbox = strtolower( trim( (string) ( $credentials['imap_user'] ?? '' ) ) );
-		if ( ! is_email( $mailbox ) ) {
-			return false;
-		}
-
-		$recipients = array_map(
-			static fn ( string $address ): string => strtolower( trim( $address ) ),
-			array_merge( $to, $cc )
-		);
-
-		return in_array( $mailbox, $recipients, true );
-	}
-
-	/**
-	 * Build IMAP mailbox connection string.
-	 */
-	private function buildMailboxString( string $host, int $port, string $encryption, string $folder ): string {
-		$flags = match ( $encryption ) {
-			'ssl'   => '/imap/ssl/validate-cert',
-			'tls'   => '/imap/tls/validate-cert',
-			default => '/imap/notls',
-		};
-
-		return sprintf( '{%s:%d%s}%s', $host, $port, $flags, $folder );
-	}
-
-	/**
-	 * Save a sent message to the IMAP Sent folder.
-	 *
-	 * After wp_mail() sends via SMTP, the message only exists on the recipient's
-	 * server. This appends a copy to the sender's Sent folder so it appears in
-	 * their email client (e.g. Gmail thread view).
-	 *
-	 * @param array  $to      Recipient addresses.
-	 * @param string $subject Email subject.
-	 * @param string $body    Email body.
-	 * @param array  $headers Email headers (Content-Type, In-Reply-To, References, etc.).
-	 * @param array  $input   Original reply input containing the mailbox reference.
-	 * @param array|null $principal Trusted source principal for publication replies.
-	 */
-	private function saveToSentFolder( array $to, string $subject, string $body, array $headers, array $input, ?array $principal = null ): void {
-		// Determine the Sent folder name. Gmail uses "[Gmail]/Sent Mail".
-		$sent_folder = '[Gmail]/Sent Mail';
-
-		$input['folder'] = $sent_folder;
-		$connection      = $this->connect( $input, 'reply', $principal );
-		if ( is_wp_error( $connection ) ) {
-			// Non-Gmail server or folder not found — try common alternatives.
-			foreach ( array( 'Sent', 'Sent Items', 'INBOX.Sent' ) as $fallback ) {
-				$input['folder'] = $fallback;
-				$connection      = $this->connect( $input, 'reply', $principal );
-				if ( ! is_wp_error( $connection ) ) {
-					$sent_folder = $fallback;
-					break;
-				}
-			}
-
-			// If still no connection, silently skip — sending succeeded, saving is best-effort.
-			if ( is_wp_error( $connection ) ) {
-				return;
-			}
-		}
-
-		$credentials = $this->activeMailbox['credentials'] ?? null;
-		if ( is_array( $credentials ) ) {
-			$from = $credentials['imap_user'];
-		} else {
-			// Derive a sane fallback From address from the WordPress site itself
-			// rather than hardcoding any specific domain.
-			$host = wp_parse_url( home_url(), PHP_URL_HOST );
-			$from = $host ? 'wordpress@' . $host : get_bloginfo( 'admin_email' );
-		}
-
-		$to_str = implode( ', ', $to );
-		$date   = gmdate( 'r' );
-
-		// Build the RFC822 message.
-		$message  = "From: {$from}\r\n";
-		$message .= "To: {$to_str}\r\n";
-		$message .= "Subject: {$subject}\r\n";
-		$message .= "Date: {$date}\r\n";
-
-		foreach ( $headers as $header ) {
-			if ( 0 === stripos( $header, 'From:' ) ) {
-				continue;
-			}
-			$message .= $header . "\r\n";
-		}
-
-		$message .= "MIME-Version: 1.0\r\n";
-		$message .= "\r\n";
-		$message .= $body;
-
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		@imap_append( $connection, $this->buildMailboxString(
-			$credentials['imap_host'],
-			(int) ( $credentials['imap_port'] ?? 993 ),
-			$credentials['imap_encryption'] ?? 'ssl',
-			$sent_folder
-		), $message, '\\Seen' );
-
-		imap_close( $connection );
 	}
 }

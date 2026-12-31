@@ -11,9 +11,15 @@ permissions:
 # up by the next. Only data-machine claims GitHub's "Latest" release
 # (`github.release_latest` in each homeboy.json), so
 # releases/latest/download/data-machine.zip keeps pointing at core.
+#
+# The hourly run releases data-machine when Agents API has a newer release, through
+# `dependency_stack` in its homeboy.json. It names the plugin because the run for all
+# plugins skips those without commits of their own.
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '41 * * * *'
   workflow_dispatch:
     inputs:
       dry-run:
@@ -47,8 +53,8 @@ jobs:
     with:
       # Run the composite action from the same pinned revision as the workflow.
       action-ref: f703ee36a8cfbe77cf94ece5cb02a05c04f2ec94
-      components: ${{ inputs.component == '' && 'all' || '' }}
-      component: ${{ inputs.component }}
+      components: ${{ inputs.component == '' && github.event_name != 'schedule' && 'all' || '' }}
+      component: ${{ github.event_name == 'schedule' && 'plugins/data-machine' || inputs.component }}
       node-version: '24'
       args: ${{ inputs.component && inputs.bump && format('--bump {0} --force-lower-bump', inputs.bump) || '' }}
       dry-run: ${{ inputs.dry-run || false }}

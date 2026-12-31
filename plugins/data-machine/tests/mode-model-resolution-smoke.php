@@ -45,6 +45,13 @@ namespace {
 		}
 	}
 
+	if ( ! function_exists( 'apply_filters' ) ) {
+		function apply_filters( string $hook, mixed $value, mixed ...$args ): mixed {
+			$callback = $GLOBALS['datamachine_mode_model_filters'][ $hook ] ?? null;
+			return $callback ? $callback( $value, ...$args ) : $value;
+		}
+	}
+
 	require_once __DIR__ . '/../inc/Core/NetworkSettings.php';
 	require_once __DIR__ . '/../inc/Core/PluginSettings.php';
 
@@ -129,6 +136,35 @@ namespace {
 		array( 'provider' => 'openai', 'model' => 'gpt-5.5-analysis' ),
 		PluginSettings::resolveModelForAgentModes( 7, array( 'analysis', 'pipeline' ), 'pipeline' ),
 		'complete behavior mode still wins when intentionally configured'
+	);
+
+	// A host default fills in only when nothing was chosen, for the mode that runs.
+	$GLOBALS['datamachine_mode_model_filters']['datamachine_default_model'] = static fn( array $default, string $mode ): array => array( 'provider' => 'host', 'model' => $mode );
+	Agents::$agents[7]['agent_config']['mode_models']['analysis']['model'] = '';
+	PluginSettings::clearCache();
+
+	$assert_same(
+		array( 'provider' => 'openai', 'model' => 'gpt-5.4-mini' ),
+		PluginSettings::resolveModelForAgentModes( 7, array( 'analysis', 'pipeline' ), 'pipeline' ),
+		'host default does not hide a model chosen for a later mode'
+	);
+	$assert_same(
+		array( 'provider' => 'host', 'model' => 'system' ),
+		PluginSettings::resolveModelForAgentMode( 7, 'system' ),
+		'host default fills in a mode nobody configured'
+	);
+	$assert_same(
+		array( 'provider' => 'host', 'model' => 'system' ),
+		PluginSettings::resolveModelForAgentModes( 7, array( 'analysis' ), 'system' ),
+		'host default is asked for the execution mode'
+	);
+
+	$GLOBALS['datamachine_mode_model_options']['datamachine_settings']['default_provider'] = 'openai';
+	PluginSettings::clearCache();
+	$assert_same(
+		array( 'provider' => 'openai', 'model' => '' ),
+		PluginSettings::resolveModelForAgentMode( 7, 'system' ),
+		'host default does not complete a half-set site choice'
 	);
 
 	echo "\n{$passes} passed, {$fails} failed\n";

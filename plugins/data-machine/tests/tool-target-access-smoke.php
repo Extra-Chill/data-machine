@@ -12,6 +12,9 @@
 
 namespace DataMachine\Abilities {
 	class PermissionHelper {
+		public static function is_limited_to_site(): bool {
+			return false;
+		}
 		public static bool $allowed = true;
 		public static function can_wp_capability( string $capability, ...$args ): bool {
 			unset( $capability, $args );
@@ -51,6 +54,10 @@ namespace DataMachine\Engine\AI\Actions {
 	class PendingActionHelper {
 		public static function generate_id(): string {
 			return 'act_1';
+		}
+		public static function for_tool( string $tool, callable $run ): mixed {
+			unset( $tool );
+			return $run();
 		}
 		public static function stage( array $args ): array {
 			return array( 'staged' => true, 'action_id' => $args['action_id'] );

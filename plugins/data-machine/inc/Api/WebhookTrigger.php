@@ -315,11 +315,11 @@ class WebhookTrigger {
 			);
 		}
 
-		$resolved  = WebhookAuthResolver::resolve( $scheduling_config );
+		$resolved  = WebhookAuthResolver::resolve( $scheduling_config, false );
 		$auth_mode = $resolved['mode'];
 
 		if ( 'bearer' === $auth_mode ) {
-			$auth_error = self::authenticate_bearer( $flow_id, $scheduling_config, $request );
+			$auth_error = self::authenticate_bearer( $flow_id, $resolved['token'], $request );
 		} else {
 			$auth_error = self::authenticate_via_verifier( $flow_id, $resolved, $request );
 		}
@@ -452,11 +452,11 @@ class WebhookTrigger {
 	 * Authenticate a webhook request using a per-flow Bearer token.
 	 *
 	 * @param int              $flow_id          Flow ID.
-	 * @param array            $scheduling_config Flow scheduling config.
+	 * @param string|null      $stored_token     Resolved bearer token.
 	 * @param \WP_REST_Request $request          REST request object.
 	 * @return \WP_Error|null WP_Error on failure, null on success.
 	 */
-	private static function authenticate_bearer( int $flow_id, array $scheduling_config, \WP_REST_Request $request ): ?\WP_Error {
+	private static function authenticate_bearer( int $flow_id, ?string $stored_token, \WP_REST_Request $request ): ?\WP_Error {
 		$auth_header = $request->get_header( 'authorization' );
 		$token       = self::extract_bearer_token( $auth_header );
 
@@ -496,8 +496,6 @@ class WebhookTrigger {
 				array( 'status' => 401 )
 			);
 		}
-
-		$stored_token = $scheduling_config['webhook_token'] ?? '';
 
 		if ( empty( $stored_token ) ) {
 			do_action(

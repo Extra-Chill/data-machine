@@ -21,6 +21,18 @@ if ( ! function_exists( 'add_filter' ) ) {
 	}
 }
 
+if ( ! function_exists( 'remove_filter' ) ) {
+	function remove_filter( string $hook, callable $callback, int $priority = 10 ): bool {
+		foreach ( $GLOBALS['datamachine_runner_request_filters'][ $hook ][ $priority ] ?? array() as $index => $entry ) {
+			if ( $entry[0] === $callback ) {
+				unset( $GLOBALS['datamachine_runner_request_filters'][ $hook ][ $priority ][ $index ] );
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 if ( ! function_exists( 'apply_filters' ) ) {
 	function apply_filters( string $hook, $value, ...$args ) {
 		if ( empty( $GLOBALS['datamachine_runner_request_filters'][ $hook ] ) ) {

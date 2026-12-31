@@ -193,6 +193,7 @@ namespace {
 	require_once __DIR__ . '/../vendor/wordpress/agents-api/src/Workflows/register-agents-workflow-abilities.php';
 	require_once __DIR__ . '/../vendor/wordpress/agents-api/src/Workflows/register-reconcile-workflow-branch.php';
 	require_once __DIR__ . '/../inc/Core/JobStatus.php';
+	require_once __DIR__ . '/../inc/Core/Network/Network.php';
 	require_once __DIR__ . '/../inc/Abilities/PermissionHelper.php';
 	require_once __DIR__ . '/../inc/Core/AgentsApiWorkflowJobRecorder.php';
 	// Referenced only for its STEP_TYPE constant (DataMachineWorkflowRuntime's

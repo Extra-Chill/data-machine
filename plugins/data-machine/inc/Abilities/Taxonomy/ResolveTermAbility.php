@@ -12,13 +12,21 @@ namespace DataMachine\Abilities\Taxonomy;
 
 use DataMachine\Abilities\PermissionHelper;
 
+use DataMachine\Core\Similarity\SimilarityEngine;
 use DataMachine\Core\WordPress\TaxonomyHandler;
+use DataMachine\Core\WordPress\TermAliases;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 class ResolveTermAbility {
+
+	/** Most terms read for one spelling lookup. */
+	private const SPELLING_CANDIDATE_LIMIT = 200;
+
+	/** A standalone "&", "+" or "and" with a word on both sides. */
+	private const CONNECTOR = '(?<=\S )(?:&|\+|and)(?= \S)';
 
 	public function __construct( bool $register = true ) {
 		if ( $register ) {
@@ -32,30 +40,38 @@ class ResolveTermAbility {
 				'datamachine/resolve-term',
 				array(
 					'label'               => __( 'Resolve Term', 'data-machine' ),
-					'description'         => __( 'Find or create a taxonomy term by ID, name, or slug. Single source of truth for term resolution.', 'data-machine' ),
+					'description'         => __( 'Find or create a taxonomy term by ID, recorded alias, name, or slug. Single source of truth for term resolution.', 'data-machine' ),
 					'category'            => 'datamachine-taxonomy',
 					'input_schema'        => array(
 						'type'       => 'object',
 						'properties' => array(
-							'identifier' => array(
-								'type'        => 'string',
-								'description' => __( 'Term identifier - can be numeric ID, name, or slug', 'data-machine' ),
+							'identifier'     => array(
+								'anyOf'       => array(
+									array( 'type' => 'integer' ),
+									array( 'type' => 'string' ),
+								),
+								'description' => __( 'Term ID, name, recorded alias, or slug', 'data-machine' ),
 							),
-							'taxonomy'   => array(
+							'taxonomy'       => array(
 								'type'        => 'string',
 								'description' => __( 'Taxonomy name (category, post_tag, etc.)', 'data-machine' ),
 							),
-							'create'     => array(
+							'create'         => array(
 								'type'        => 'boolean',
 								'default'     => false,
 								'description' => __( 'Create term if not found', 'data-machine' ),
 							),
-							'fuzzy'      => array(
+							'fuzzy'          => array(
 								'type'        => 'boolean',
 								'default'     => false,
 								'description' => __( 'Also match an existing term by normalized name (case/punctuation/article-insensitive) before creating. Catches variants like "Tyler, the Creator" vs "Tyler the Creator". Default false (exact name/slug only).', 'data-machine' ),
 							),
-							'args'       => array(
+							'match_spelling' => array(
+								'type'        => 'boolean',
+								'default'     => false,
+								'description' => __( 'Before creating, reuse the only existing term whose name differs just by "&", "+" or "and" between words, or by apostrophe or dash style. Default false.', 'data-machine' ),
+							),
+							'args'           => array(
 								'type'        => 'object',
 								'description' => __( 'Optional arguments forwarded to wp_insert_term() on the create path. Ignored when an existing term is matched.', 'data-machine' ),
 								'properties'  => array(
@@ -73,7 +89,7 @@ class ResolveTermAbility {
 									),
 									'alias_of'    => array(
 										'type'        => 'string',
-										'description' => __( 'Slug of an existing term that the new term should alias.', 'data-machine' ),
+										'description' => __( 'WordPress term_group input on creation (an existing slug); does not record a resolution alias.', 'data-machine' ),
 									),
 								),
 							),
@@ -83,13 +99,15 @@ class ResolveTermAbility {
 					'output_schema'       => array(
 						'type'       => 'object',
 						'properties' => array(
-							'success'  => array( 'type' => 'boolean' ),
-							'term_id'  => array( 'type' => 'integer' ),
-							'name'     => array( 'type' => 'string' ),
-							'slug'     => array( 'type' => 'string' ),
-							'taxonomy' => array( 'type' => 'string' ),
-							'created'  => array( 'type' => 'boolean' ),
-							'error'    => array( 'type' => 'string' ),
+							'success'       => array( 'type' => 'boolean' ),
+							'term_id'       => array( 'type' => 'integer' ),
+							'name'          => array( 'type' => 'string' ),
+							'slug'          => array( 'type' => 'string' ),
+							'taxonomy'      => array( 'type' => 'string' ),
+							'created'       => array( 'type' => 'boolean' ),
+							'alias_used'    => array( 'type' => 'boolean' ),
+							'spelling_used' => array( 'type' => 'boolean' ),
+							'error'         => array( 'type' => 'string' ),
 						),
 					),
 					'execute_callback'    => array( $this, 'execute' ),
@@ -107,18 +125,24 @@ class ResolveTermAbility {
 	 *
 	 * Resolution order:
 	 * 1. If numeric, try get_term() by ID
-	 * 2. Try get_term_by('name')
-	 * 3. Try get_term_by('slug')
-	 * 4. If create=true and not found, create via wp_insert_term()
+	 * 2. Try a recorded alias, unless resolving literally.
+	 * 3. Try exact name, then slug, then optional spelling match, then optional fuzzy name.
+	 * 4. If create=true and not found, create via wp_insert_term().
 	 *
 	 * @param array $input Input with identifier, taxonomy, create flag, optional args.
 	 * @return array|\WP_Error Success with term data or failure.
 	 */
 	public function execute( array $input ): array|\WP_Error {
+		return $this->resolve_input( $input, true );
+	}
+
+	private function resolve_input( array $input, bool $follow_aliases ): array|\WP_Error {
+		$id_only    = is_int( $input['identifier'] ?? null );
 		$identifier = trim( (string) ( $input['identifier'] ?? '' ) );
 		$taxonomy   = trim( (string) ( $input['taxonomy'] ?? '' ) );
 		$create     = (bool) ( $input['create'] ?? false );
 		$fuzzy      = (bool) ( $input['fuzzy'] ?? false );
+		$spelling   = (bool) ( $input['match_spelling'] ?? false );
 		$term_args  = is_array( $input['args'] ?? null ) ? $input['args'] : array();
 
 		// Validate inputs.
@@ -146,7 +170,18 @@ class ResolveTermAbility {
 			}
 		}
 
-		// 2. Try by name (exact match).
+		if ( $id_only ) {
+			return $this->error_response( 'term_not_found', "Term '{$identifier}' not found in taxonomy '{$taxonomy}'", 404 );
+		}
+
+		if ( $follow_aliases ) {
+			$term = TermAliases::find( $identifier, $taxonomy );
+			if ( $term ) {
+				return $this->success_response( $term, false, true );
+			}
+		}
+
+		// Try by name (exact match).
 		$term = get_term_by( 'name', $identifier, $taxonomy );
 		if ( $term ) {
 			return $this->success_response( $term, false );
@@ -158,7 +193,15 @@ class ResolveTermAbility {
 			return $this->success_response( $term, false );
 		}
 
-		// 4. Opt-in: try by normalized name (case/punctuation/article-insensitive).
+		// 4. Opt-in: try spellings that differ only by connector, apostrophe or dash.
+		if ( $spelling ) {
+			$term = $this->find_by_spelling( $identifier, $taxonomy );
+			if ( $term ) {
+				return $this->success_response( $term, false, false, true );
+			}
+		}
+
+		// 5. Opt-in: try by normalized name (case/punctuation/article-insensitive).
 		// Catches variants exact name/slug matching misses, e.g.
 		// "Tyler, the Creator" = "Tyler the Creator", "Beyoncé" = "Beyonce".
 		if ( $fuzzy ) {
@@ -168,7 +211,7 @@ class ResolveTermAbility {
 			}
 		}
 
-		// 5. Not found - create if requested.
+		// 6. Not found - create if requested.
 		if ( $create ) {
 			$insert_args = $this->normalize_term_args( $term_args );
 			$result      = wp_insert_term( $identifier, $taxonomy, $insert_args );
@@ -221,6 +264,76 @@ class ResolveTermAbility {
 		}
 
 		return $clean;
+	}
+
+	/**
+	 * Find the only term whose name differs by connector, apostrophe or dash style.
+	 *
+	 * The varying spots become wildcards in a LIKE on the indexed name column, and
+	 * the length limit drops longer names that merely fit the pattern. The full
+	 * taxonomy is never loaded. Several matches, or too many candidates to be sure
+	 * there is just one, count as no match.
+	 *
+	 * @param string $identifier Term name to search for.
+	 * @param string $taxonomy   Taxonomy name.
+	 * @return \WP_Term|null Matching term, or null.
+	 */
+	private function find_by_spelling( string $identifier, string $taxonomy ): ?\WP_Term {
+		/** @var \wpdb $wpdb */
+		global $wpdb;
+
+		$name = self::normalize_spelling( $identifier );
+		// Core stores "&", "<" and ">" as entities, so they are wildcards as well.
+		$parts = preg_split( '/' . self::CONNECTOR . "|['&<>-]/iu", $name );
+		if ( ! is_array( $parts ) || count( $parts ) < 2 ) {
+			return null; // No spot where the spelling could differ.
+		}
+
+		$rows = (array) $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The term APIs cannot search by pattern, and a term created moments ago must be found.
+			$wpdb->prepare(
+				'SELECT t.term_id, t.name FROM %i t
+				INNER JOIN %i tt ON tt.term_id = t.term_id
+				WHERE tt.taxonomy = %s AND t.name LIKE %s AND LENGTH( t.name ) <= %d LIMIT %d',
+				$wpdb->terms,
+				$wpdb->term_taxonomy,
+				$taxonomy,
+				implode( '%', array_map( array( $wpdb, 'esc_like' ), $parts ) ),
+				strlen( $name ) + 6 * ( count( $parts ) - 1 ), // A spot grows by at most 6 bytes, as "&#8217;".
+				self::SPELLING_CANDIDATE_LIMIT + 1
+			)
+		);
+		if ( count( $rows ) > self::SPELLING_CANDIDATE_LIMIT ) {
+			return null;
+		}
+
+		$key     = mb_strtolower( $name, 'UTF-8' );
+		$matches = array_values( array_filter( $rows, static fn( $row ): bool => mb_strtolower( self::normalize_spelling( $row->name ), 'UTF-8' ) === $key ) );
+		$term    = 1 === count( $matches ) ? get_term( (int) $matches[0]->term_id, $taxonomy ) : null;
+		if ( ! $term instanceof \WP_Term ) {
+			return null;
+		}
+
+		do_action(
+			'datamachine_log',
+			'info',
+			'Term matched via spelling variant',
+			array(
+				'taxonomy'     => $taxonomy,
+				'input_name'   => $identifier,
+				'matched_name' => $term->name,
+				'matched_id'   => $term->term_id,
+			)
+		);
+		return $term;
+	}
+
+	/** Write connectors, apostrophes, dashes and spaces one way; everything else stays. */
+	private static function normalize_spelling( string $name ): string {
+		$name = html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$name = str_replace( "\u{2212}", '-', SimilarityEngine::normalizeDashes( $name ) );
+		$name = (string) preg_replace( '/[`\x{B4}\x{2018}\x{2019}\x{201B}\x{2BB}\x{2BC}\x{2032}\x{FF07}]/u', "'", $name );
+		$name = trim( (string) preg_replace( '/\s+/u', ' ', $name ) );
+		return (string) preg_replace( '/' . self::CONNECTOR . '/iu', 'and', $name );
 	}
 
 	/**
@@ -324,16 +437,20 @@ class ResolveTermAbility {
 	 *
 	 * @param \WP_Term $term    Resolved term.
 	 * @param bool     $created Whether term was created.
+	 * @param bool     $alias_used    Whether a recorded alias matched.
+	 * @param bool     $spelling_used Whether a spelling variant matched.
 	 * @return array
 	 */
-	private function success_response( \WP_Term $term, bool $created ): array {
+	private function success_response( \WP_Term $term, bool $created, bool $alias_used = false, bool $spelling_used = false ): array {
 		return array(
-			'success'  => true,
-			'term_id'  => $term->term_id,
-			'name'     => $term->name,
-			'slug'     => $term->slug,
-			'taxonomy' => $term->taxonomy,
-			'created'  => $created,
+			'success'       => true,
+			'term_id'       => $term->term_id,
+			'name'          => $term->name,
+			'slug'          => $term->slug,
+			'taxonomy'      => $term->taxonomy,
+			'created'       => $created,
+			'alias_used'    => $alias_used,
+			'spelling_used' => $spelling_used,
 		);
 	}
 
@@ -363,26 +480,28 @@ class ResolveTermAbility {
 	 *
 	 * This is the method all internal code should call.
 	 *
-	 * @param string $identifier Term identifier (ID, name, or slug).
+	 * @param int|string $identifier Term identifier (ID, name, or slug).
 	 * @param string $taxonomy   Taxonomy name.
 	 * @param bool   $create     Create if not found.
 	 * @param array  $args       Optional wp_insert_term() args, forwarded only on the create path.
 	 *                           Whitelisted keys: description, parent, slug, alias_of.
 	 * @param bool   $fuzzy      Also match by normalized name before creating. Default false.
+	 * @param bool   $follow_aliases Whether to follow recorded aliases. Mutations must opt out.
+	 * @param bool   $match_spelling Also match a name that differs only by "&"/"+"/"and" or by apostrophe or dash style. Default false.
 	 * @return array|\WP_Error Result with success, term data, or error.
 	 */
-	public static function resolve( string $identifier, string $taxonomy, bool $create = false, array $args = array(), bool $fuzzy = false ): array|\WP_Error {
+	public static function resolve( int|string $identifier, string $taxonomy, bool $create = false, array $args = array(), bool $fuzzy = false, bool $follow_aliases = true, bool $match_spelling = false ): array|\WP_Error {
 		$instance = new self( false );
-		$result   = $instance->execute(
+		return $instance->resolve_input(
 			array(
-				'identifier' => $identifier,
-				'taxonomy'   => $taxonomy,
-				'create'     => $create,
-				'args'       => $args,
-				'fuzzy'      => $fuzzy,
-			)
+				'identifier'     => $identifier,
+				'taxonomy'       => $taxonomy,
+				'create'         => $create,
+				'args'           => $args,
+				'fuzzy'          => $fuzzy,
+				'match_spelling' => $match_spelling,
+			),
+			$follow_aliases
 		);
-
-		return $result;
 	}
 }

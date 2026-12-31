@@ -109,9 +109,14 @@ class StepLifecycleHandler {
 				if ( empty( $packet_claims ) ) {
 					continue;
 				}
+				// One result can finish several items, but an explicit disposition names exactly one.
 				if ( 1 !== count( $packet_claims ) ) {
-					$result['success'] = false;
-					return $result;
+					if ( isset( $metadata['packet_disposition'] ) || array_diff_key( $packet_claims, $current ) ) {
+						$result['success'] = false;
+						return $result;
+					}
+					$resolved = array_fill_keys( array_keys( $packet_claims ), 'succeeded' ) + $resolved;
+					continue;
 				}
 				$disposition_id = (string) array_key_first( $packet_claims );
 				$supplied_id    = (string) ( $metadata[ ProcessedItems::DISPOSITION_ID_METADATA_KEY ] ?? $metadata['disposition_id'] ?? '' );

@@ -140,7 +140,11 @@ class PrivateFilesBackendDrainTest extends WP_UnitTestCase {
 		}
 
 		$this->assertSame( 1, $locked );
-		$this->assertSame( PrivateFilesConflictDedupeMigration::ID, $order[0], 'dedupe runs before the drain' );
+		$dedupe_position = array_search( PrivateFilesConflictDedupeMigration::ID, $order, true );
+		$drain_position  = array_search( PrivateFilesBackendDrainMigration::ID, $order, true );
+		$this->assertNotFalse( $dedupe_position, 'dedupe ran' );
+		$this->assertNotFalse( $drain_position, 'the drain ran' );
+		$this->assertLessThan( $drain_position, $dedupe_position, 'dedupe runs before the drain' );
 		$this->assertGreaterThanOrEqual( 6, $batches, 'the rows drained across many bounded batches' );
 		$this->assertSame( 'all_complete', MigrationRunner::runNext( 15, true )['code'] );
 		$this->assertTrue( MigrationRunner::isRecordedComplete( $drain ) );

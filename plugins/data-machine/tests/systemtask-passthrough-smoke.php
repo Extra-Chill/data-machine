@@ -392,9 +392,7 @@ $entries  = glob( $task_dir . '/*.php' );
 $opted_in = array();
 foreach ( $entries as $file ) {
 	$base = basename( $file );
-	// DispatchMessageTask opts into pipeline context to resolve {{...}}
-	// placeholders from upstream DataPackets (data-machine#3924).
-	if ( in_array( $base, array( 'SystemTask.php', 'AgentCallTask.php', 'DispatchMessageTask.php' ), true ) ) {
+	if ( in_array( $base, array( 'SystemTask.php', 'AgentCallTask.php' ), true ) ) {
 		continue;
 	}
 	$src = (string) file_get_contents( $file );
@@ -406,7 +404,7 @@ foreach ( $entries as $file ) {
 	}
 }
 assert_passthrough(
-	'Only AgentCallTask and DispatchMessageTask opt into passthrough today',
+	'Only AgentCallTask opts into passthrough today',
 	array() === $opted_in
 );
 

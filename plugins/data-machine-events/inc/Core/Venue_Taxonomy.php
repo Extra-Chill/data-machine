@@ -346,8 +346,20 @@ class Venue_Taxonomy {
 
 	public static function register() {
 		self::register_venue_taxonomy();
+		add_filter( 'datamachine_term_merge_blockers', array( self::class, 'block_generic_merge' ), 10, 2 );
 
 		self::init_admin_hooks();
+	}
+
+	/** Venues require the events-specific merge workflow. */
+	public static function block_generic_merge( array $blockers, \WP_Term $source ): array {
+		if ( 'venue' === $source->taxonomy ) {
+			$blockers[] = array(
+				'code'    => 'venue_merge_required',
+				'message' => __( 'Use wp data-machine-events check merge-duplicate-venues for duplicate venues, or merge-venue-as-room for rooms.', 'data-machine-events' ),
+			);
+		}
+		return $blockers;
 	}
 
 	private static function register_venue_taxonomy() {
@@ -938,8 +950,10 @@ class Venue_Taxonomy {
 	 * @param array  $venue_data Venue metadata.
 	 * Curated source aliases (#878) are checked first: an editor has declared
 	 * that this source's venue is a specific term, so neither the source's
-	 * address nor its name gets a vote. `matched_via` reports which rule
-	 * produced a match (`source_alias`, `address`, or `name`; '' otherwise)
+	 * address nor its name gets a vote. A name that is really the non-US
+	 * street address of one venue is checked next (`street_name`).
+	 * `matched_via` reports which rule produced a match (`source_alias`,
+	 * `street_name`, `address`, `proximity`, or `name`; '' otherwise)
 	 * while `match_status` keeps its existing values for callers.
 	 *
 	 * An address match also carries `room`: the qualifier the incoming name
@@ -969,6 +983,18 @@ class Venue_Taxonomy {
 				'matched_via'          => 'source_alias',
 				'conflicting_term_ids' => array(),
 				'venue_name'           => $alias_match->name,
+			);
+		}
+
+		$street_match = VenueStreetName::find_venue( $venue_name, $venue_data );
+		if ( $street_match ) {
+			return array(
+				'term'                 => $street_match,
+				'term_id'              => (int) $street_match->term_id,
+				'match_status'         => 'matched',
+				'matched_via'          => 'street_name',
+				'conflicting_term_ids' => array(),
+				'venue_name'           => $street_match->name,
 			);
 		}
 
@@ -2474,11 +2500,13 @@ class Venue_Taxonomy {
 
 	/**
 	 * Split a US city value that carries its state ("Los Angeles, CA",
-	 * "Los Angeles, California") into city and state (#4421).
+	 * "Los Angeles, California") into city and state (#4421), and drop a
+	 * country suffix ("Athens, Greece") that the country field owns.
 	 *
 	 * The suffix is split only when it names a US state, DC, or territory,
 	 * the country is empty or US, and any supplied state agrees with it.
-	 * An empty state is filled from the suffix. Anything else is returned
+	 * An empty state is filled from the suffix. A country suffix is dropped
+	 * under the rules of city_country_suffix(). Anything else is returned
 	 * unchanged.
 	 *
 	 * @param string $city    City value.
@@ -2494,6 +2522,13 @@ class Venue_Taxonomy {
 
 		if ( ! preg_match( '/^\s*([^,]+?)\s*,\s*([^,]+?)\s*$/u', $city, $parts ) ) {
 			return $unchanged;
+		}
+
+		if ( '' !== self::city_country_suffix( $city, $country ) ) {
+			return array(
+				'city'  => $parts[1],
+				'state' => $state,
+			);
 		}
 
 		if ( '' !== trim( $country ) && 'us' !== self::normalize_geographic_value( $country, 'country' ) ) {
@@ -2516,10 +2551,45 @@ class Venue_Taxonomy {
 	}
 
 	/**
+	 * Country named at the end of a "City, Country" value, or ''.
+	 *
+	 * Two-letter suffixes other than UK and US are ignored because they can be
+	 * a state or province ("Paris, IN"). A US state name wins over a country
+	 * of the same name unless the country field says otherwise, and a suffix
+	 * that contradicts the supplied country is not treated as a country.
+	 *
+	 * @param string $city    City value.
+	 * @param string $country Country value, when supplied.
+	 * @return string Country as written in the city value, or ''.
+	 */
+	private static function city_country_suffix( string $city, string $country = '' ): string {
+		if ( ! preg_match( '/^\s*[^,]+?\s*,\s*([^,]+?)\s*$/u', $city, $parts ) ) {
+			return '';
+		}
+
+		$suffix = $parts[1];
+		if ( 2 === strlen( $suffix ) && ! in_array( strtoupper( $suffix ), array( 'UK', 'US' ), true ) ) {
+			return '';
+		}
+
+		$embedded = VenueTimezoneResolver::normalizeCountry( $suffix );
+		if ( '' === $embedded ) {
+			return '';
+		}
+
+		if ( '' !== trim( $country ) ) {
+			return self::normalize_geographic_value( $country, 'country' ) === strtolower( $embedded ) ? $suffix : '';
+		}
+
+		$state = self::normalize_geographic_value( $suffix, 'state' );
+		return isset( self::$us_state_names[ strtoupper( $state ) ] ) ? '' : $suffix;
+	}
+
+	/**
 	 * Apply split_city_state() to a venue data array.
 	 *
-	 * A state is filled from the city only when the city is verified source
-	 * data; an unverified city never supplies a state.
+	 * A state or country is filled from the city only when the city is verified
+	 * source data; an unverified city never supplies either.
 	 *
 	 * @param array<string, mixed> $venue_data Venue data.
 	 * @return array<string, mixed>
@@ -2529,12 +2599,17 @@ class Venue_Taxonomy {
 			return $venue_data;
 		}
 
-		$state = (string) ( $venue_data['state'] ?? '' );
-		$split = self::split_city_state( $venue_data['city'], $state, (string) ( $venue_data['country'] ?? '' ) );
+		$state          = (string) ( $venue_data['state'] ?? '' );
+		$country        = (string) ( $venue_data['country'] ?? '' );
+		$country_suffix = self::city_country_suffix( $venue_data['city'], $country );
+		$split          = self::split_city_state( $venue_data['city'], $state, $country );
 
 		$venue_data['city'] = $split['city'];
 		if ( '' === trim( $state ) && '' !== $split['state'] && ! self::is_unverified_field( $venue_data, 'city' ) ) {
 			$venue_data['state'] = $split['state'];
+		}
+		if ( '' === trim( $country ) && '' !== $country_suffix && ! self::is_unverified_field( $venue_data, 'city' ) ) {
+			$venue_data['country'] = $country_suffix;
 		}
 
 		return $venue_data;

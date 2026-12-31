@@ -38,6 +38,15 @@ namespace {
 		return $default;
 	}
 
+	function wp_next_scheduled( string $hook ): bool {
+		return in_array( $hook, $GLOBALS['scheduled_events'] ?? array(), true );
+	}
+
+	function wp_schedule_single_event( int $timestamp, string $hook ): bool {
+		$GLOBALS['scheduled_events'][] = $hook;
+		return true;
+	}
+
 	require_once __DIR__ . '/agents-api-smoke-helpers.php';
 	agents_api_smoke_require_module();
 	require_once dirname( __DIR__ ) . '/inc/Core/ActionScheduler/GroupRegistrar.php';
@@ -67,6 +76,14 @@ namespace {
 
 	if ( ! isset( $sections['auto-generated-marker'], $sections['datamachine'], $sections['recurring-agent-tasks-1'], $sections['multisite'] ) || 1 !== did_action( 'datamachine_sections' ) ) {
 		throw new \RuntimeException( 'Late registration must add core AGENTS.md sections without replaying the lazy action.' );
+	}
+
+	// The updating request mixes old classes with new files, so the rebuild waits for a later one.
+	do_action( 'upgrader_process_complete' );
+	do_action( 'upgrader_process_complete' );
+	$events = $GLOBALS['scheduled_events'] ?? array();
+	if ( 1 !== count( $events ) || ! in_array( array( ComposableFileInvalidation::class, 'regenerate' ), $GLOBALS['__agents_api_smoke_actions'][ $events[0] ][10] ?? array(), true ) || in_array( array( ComposableFileInvalidation::class, 'regenerate' ), $GLOBALS['__agents_api_smoke_actions']['upgrader_process_complete'][10] ?? array(), true ) ) {
+		throw new \RuntimeException( 'An update must queue one regeneration in a later request.' );
 	}
 
 	do_action( 'wp_loaded' );
@@ -108,6 +125,7 @@ namespace {
 	}
 
 	require_once dirname( __DIR__ ) . '/inc/Core/Database/BaseRepository.php';
+	require_once dirname( __DIR__ ) . '/inc/Core/Flows/WebhookCredentials.php';
 	require_once dirname( __DIR__ ) . '/inc/Core/Database/Flows/Flows.php';
 	$wpdb = new wpdb();
 	// Clear the queue to verify a flow change independently schedules regeneration.

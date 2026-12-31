@@ -12,6 +12,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
  * Internal dependencies
  */
 import {
+	fetchFlow,
 	fetchFlows,
 	createFlow,
 	updateFlowTitle,
@@ -148,6 +149,21 @@ export const useFlows = ( pipelineId, { page = 1, perPage = 20 } = {} ) => {
 			};
 		},
 		enabled: !! cachedPipelineId,
+	} );
+};
+
+export const useFlow = ( flowId ) => {
+	const cachedFlowId = normalizeId( flowId );
+	return useQuery( {
+		queryKey: [ 'flows', 'single', cachedFlowId ],
+		queryFn: async () => {
+			const response = await fetchFlow( flowId );
+			if ( ! response.success ) {
+				throw getFetchError( response, 'Failed to fetch the flow' );
+			}
+			return response.data;
+		},
+		enabled: !! cachedFlowId,
 	} );
 };
 
