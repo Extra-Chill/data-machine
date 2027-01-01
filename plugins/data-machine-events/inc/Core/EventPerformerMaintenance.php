@@ -240,22 +240,28 @@ final class EventPerformerMaintenance {
 	private function scanPublished( int $cursor, string $step, int $limit, string $settled_before, float $deadline ): int {
 		global $wpdb;
 
-		// A leak needs a billed act and at least two unnamed artists.
-		$min_artists = 'leaks' === $step ? 3 : 0;
-		$ids         = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded maintenance cursor.
-			$wpdb->prepare(
-				"SELECT p.ID FROM {$wpdb->posts} p WHERE p.post_type = %s AND p.post_status = 'publish' AND p.ID > %d AND p.post_modified_gmt <= %s
-				AND ( 0 = %d OR %d <= ( SELECT COUNT(*) FROM {$wpdb->term_relationships} tr INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tr.object_id = p.ID AND tt.taxonomy = %s ) )
-				ORDER BY p.ID LIMIT %d",
+		if ( 'leaks' === $step ) {
+			// A leak needs a billed act and at least two unnamed artists.
+			$query = $wpdb->prepare(
+				"SELECT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->term_relationships} tr ON tr.object_id = p.ID INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+				WHERE p.post_type = %s AND p.post_status = 'publish' AND p.ID > %d AND p.post_modified_gmt <= %s AND tt.taxonomy = %s
+				GROUP BY p.ID HAVING COUNT(*) >= 3 ORDER BY p.ID LIMIT %d",
 				Event_Post_Type::POST_TYPE,
 				$cursor,
 				$settled_before,
-				$min_artists,
-				$min_artists,
 				$this->taxonomy,
 				$limit
-			)
-		);
+			);
+		} else {
+			$query = $wpdb->prepare(
+				"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_status = 'publish' AND ID > %d AND post_modified_gmt <= %s ORDER BY ID LIMIT %d",
+				Event_Post_Type::POST_TYPE,
+				$cursor,
+				$settled_before,
+				$limit
+			);
+		}
+		$ids = $wpdb->get_col( $query ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Bounded maintenance cursor, prepared above.
 		if ( $wpdb->last_error ) {
 			++$this->result['failed'];
 			return $cursor;
