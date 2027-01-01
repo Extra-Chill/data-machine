@@ -231,7 +231,7 @@ final class EventPerformerMaintenance {
 			$progress['leak_key'] = $leak_key;
 		}
 		if ( 'off' !== $leak_key[1] && microtime( true ) < $deadline ) {
-			$progress['leaks'] = $this->scanPublished( $progress['leaks'] ?? 0, 'leaks', min( 1000, $this->limit( 'leak_limit', 250 ) ), $settled_before, $deadline );
+			$progress['leaks'] = $this->scanPublished( $progress['leaks'] ?? 0, 'leaks', min( 5000, $this->limit( 'leak_limit', 250 ) ), $settled_before, $deadline );
 		}
 		return $progress;
 	}
@@ -240,12 +240,19 @@ final class EventPerformerMaintenance {
 	private function scanPublished( int $cursor, string $step, int $limit, string $settled_before, float $deadline ): int {
 		global $wpdb;
 
-		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded maintenance cursor.
+		// A leak needs a billed act and at least two unnamed artists.
+		$min_artists = 'leaks' === $step ? 3 : 0;
+		$ids         = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded maintenance cursor.
 			$wpdb->prepare(
-				"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_status = 'publish' AND ID > %d AND post_modified_gmt <= %s ORDER BY ID LIMIT %d",
+				"SELECT p.ID FROM {$wpdb->posts} p WHERE p.post_type = %s AND p.post_status = 'publish' AND p.ID > %d AND p.post_modified_gmt <= %s
+				AND ( 0 = %d OR %d <= ( SELECT COUNT(*) FROM {$wpdb->term_relationships} tr INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tr.object_id = p.ID AND tt.taxonomy = %s ) )
+				ORDER BY p.ID LIMIT %d",
 				Event_Post_Type::POST_TYPE,
 				$cursor,
 				$settled_before,
+				$min_artists,
+				$min_artists,
+				$this->taxonomy,
 				$limit
 			)
 		);

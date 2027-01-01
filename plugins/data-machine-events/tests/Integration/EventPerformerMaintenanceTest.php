@@ -286,7 +286,7 @@ class EventPerformerMaintenanceTest extends WP_UnitTestCase {
 			$kept[] = $this->leak_event( array( $this->term( 'Singular ' . $i ) ), array( $single ), 'Single Venue ' . $i );
 			$kept[] = $this->leak_event( array( $this->term( 'Busy ' . $i ) ), $busy, 'Busy Venue ' . $i );
 		}
-		for ( $i = 0; $i < 47; ++$i ) {
+		for ( $i = 0; $i < 197; ++$i ) {
 			$this->event( array( $busy[0] ), 'draft' );
 		}
 		$this->modes = array( 'leaks' => 'apply' );
@@ -294,6 +294,37 @@ class EventPerformerMaintenanceTest extends WP_UnitTestCase {
 		foreach ( $kept as $id ) {
 			$this->assertGreaterThan( 1, count( $this->bill( $id ) ) );
 		}
+	}
+
+	public function test_co_leaks_remove_a_group_left_on_two_unrelated_bills_only(): void {
+		$names = array( 'Ember Canal', 'Frost Ledger', 'Gilded Moth', 'Harbor Static', 'Iris Engine' );
+		$group = array_map( $this->term( ... ), $names );
+		$small = array_map( $this->term( ... ), array( 'Jade Relay', 'Kelp Radio', 'Lunar Attic', 'Moss Signal' ) );
+		$tour  = array_map( $this->term( ... ), array( 'Nettle Row', 'Oak Siren', 'Pine Meter', 'Reed Vault', 'Sable Gate' ) );
+		$first = $this->leak_event( array( $this->term( 'Thistle King' ) ), $group, 'Umber Hall' );
+		$other = $this->leak_event( array( $this->term( 'Vesper Coil' ) ), $group, 'Willow Room' );
+		// Four shared artists on two bills are not enough.
+		$kept = array(
+			$this->leak_event( array( $this->term( 'Xenon Lake' ) ), $small, 'Yarrow Club' ),
+			$this->leak_event( array( $this->term( 'Zephyr Mill' ) ), $small, 'Acorn Stage' ),
+		);
+		// A package tour shares its headliner at every stop.
+		$headliner = $this->term( 'Basalt Choir' );
+		$kept[]    = $this->leak_event( array( $headliner ), $tour, 'Cedar Arena' );
+		$kept[]    = $this->leak_event( array( $headliner ), $tour, 'Dune Arena' );
+		$before    = array_map( $this->bill( ... ), $kept );
+
+		$this->modes = array( 'leaks' => 'report' );
+		$report = $this->run_check();
+		$this->assertSame( 10, $report['planned']['leak_removed'] );
+		$this->assertSame( array( 'co_leaked_group' ), array_values( array_unique( array_column( $report['listing'], 'reason' ) ) ) );
+		$this->assertSame( array( $other ), $report['listing'][0]['evidence_events'] );
+
+		$this->modes = array( 'leaks' => 'apply' );
+		$this->assertSame( 10, $this->run_check()['applied']['leak_removed'] );
+		$this->assertSame( array( 'Thistle King' ), $this->bill( $first ) );
+		$this->assertSame( array( 'Vesper Coil' ), $this->bill( $other ) );
+		$this->assertSame( $before, array_map( $this->bill( ... ), $kept ) );
 	}
 
 	public function test_fragments_are_off_then_reported_and_applied_with_undo(): void {

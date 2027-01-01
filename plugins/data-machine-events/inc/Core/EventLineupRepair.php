@@ -38,6 +38,12 @@ class EventLineupRepair {
 	private const MAX_LEAK_ARTISTS = 50;
 	private const MAX_LEAK_VENUES  = 4;
 
+	/** Most relationships read per candidate; popular artists leak too. */
+	private const MAX_LEAK_RELATIONSHIPS = 200;
+
+	/** Unnamed artists that two unrelated bills must share when only two bills remain. */
+	private const MIN_LEAK_GROUP = 5;
+
 	public const ACTION_REMOVE  = 'remove';
 	public const ACTION_KEEP    = 'keep';
 	public const ACTION_UNCLEAR = 'unclear';
@@ -357,6 +363,29 @@ class EventLineupRepair {
 				}
 			}
 		}
+
+		// An earlier repair may have left the group on two bills only. Several
+		// artists that both bills carry and neither names are as strong as a
+		// pair on four bills.
+		$shared = array();
+		foreach ( $peers as $id => $bills ) {
+			foreach ( array_keys( $bills ) as $other_id ) {
+				$shared[ $other_id ][] = $id;
+			}
+		}
+		foreach ( $shared as $other_id => $ids ) {
+			if ( count( $ids ) < self::MIN_LEAK_GROUP ) {
+				continue;
+			}
+			foreach ( $ids as $id ) {
+				$rows[ $id ] ??= array(
+					'artist_id'       => $id,
+					'reason'          => 'co_leaked_group',
+					'peer_artist_id'  => $ids[0] === $id ? $ids[1] : $ids[0],
+					'evidence_events' => array( $other_id ),
+				);
+			}
+		}
 		return array_values( $rows );
 	}
 
@@ -377,10 +406,10 @@ class EventLineupRepair {
 				'SELECT object_id FROM %i WHERE term_taxonomy_id = %d ORDER BY object_id LIMIT %d',
 				$wpdb->term_relationships,
 				$tt_id,
-				self::SHARED_STRAY_SCAN_LIMIT + 1
+				self::MAX_LEAK_RELATIONSHIPS + 1
 			)
 		);
-		return '' === $wpdb->last_error && count( $ids ) <= self::SHARED_STRAY_SCAN_LIMIT ? array_map( 'intval', $ids ) : null;
+		return '' === $wpdb->last_error && count( $ids ) <= self::MAX_LEAK_RELATIONSHIPS ? array_map( 'intval', $ids ) : null;
 	}
 
 	/** Read the explicit bill and conservative negatives used by the archive rule. */

@@ -156,7 +156,8 @@ starts its scan independently of the preview. `fragment_limit` (default 250)
 is the maximum number of events scanned per run.
 
 The `leaks` step walks settled published events by ID with its own cursor and
-`leak_limit` (default 250, maximum 1,000 events per run). It does not need a
+`leak_limit` (default 250, maximum 5,000 events per run, counting only events
+with three or more artists). It does not need a
 lineup-growth record. The event must have an explicit performer field, with
 every billed act resolving to a distinct attached artist. An artist named in
 the title, text, billing, or stored creating-job lineup is not a candidate.
@@ -165,16 +166,18 @@ If that source lookup is inconclusive, the event is skipped.
 An unnamed artist needs a second unnamed artist that occurs with it on at
 least three other eligible bills. All four bills must have different headliners,
 no billed acts in common, and distinguishable venues. A listing that names the
-candidate with the target headliner blocks removal. Festivals (by title or event
+candidate with the target headliner blocks removal. Five or more unnamed
+artists shared with a single other eligible, unrelated bill are also enough,
+because an earlier repair may have left a group on two events only. Festivals (by title or event
 type), multi-day events, human-owned events, and events with failed or protecting
 term checks are skipped. A site with a separate festival taxonomy should use a
 [term check](#checking-other-taxonomies) to protect those listings. Restore
 exempts the returned relationships from later leak scans.
 
 Events with more than 50 artists or four venue terms, and artists with more
-than 50 relationships, are left alone rather than drawing conclusions from
+than 200 relationships, are left alone rather than drawing conclusions from
 partial results. Preview rows include the event and artist, the other artist
-in the pair, and the IDs of the three supporting events. Switching to `apply`
+in the pair or group, and the IDs of the supporting events. Switching to `apply`
 restarts the cursor and recomputes evidence from live data. Apply plans each
 page before writing so repairs on that page do not erase one another's
 witnesses. Repairs can reduce the evidence available to later pages; those
