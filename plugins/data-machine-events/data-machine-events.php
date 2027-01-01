@@ -210,6 +210,7 @@ class DATAMACHINE_Events {
 		$this->register_post_types();
 		// Record human edits so imports only fill empty fields (#3910).
 		\DataMachineEvents\Core\EventOwnership::register();
+		add_action( 'deleted_term_relationships', array( \DataMachineEvents\Core\EventLineupGrowth::class, 'on_relationships_deleted' ), 10, 3 );
 		// Keep rewrite rules and caches in step with the private calendar setting (#4340).
 		\DataMachineEvents\Core\PrivateCalendar::register();
 		// Keep reminder flows in step with event dates, status and deletion (#4322).

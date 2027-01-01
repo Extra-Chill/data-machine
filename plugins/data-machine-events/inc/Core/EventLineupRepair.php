@@ -16,6 +16,7 @@
 
 namespace DataMachineEvents\Core;
 
+use DataMachine\Core\WordPress\TermAliases;
 use DataMachineEvents\Blocks\Calendar\Grouping\MultiDayResolver;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 
@@ -30,6 +31,8 @@ class EventLineupRepair {
 
 	/** Applied repairs, oldest first; each holds the ordered term IDs before and after. */
 	public const RECORD_META_KEY = '_datamachine_event_lineup_repair';
+
+	private const RESTORED_FRAGMENTS_META_KEY = '_datamachine_event_restored_fragments';
 
 	public const ACTION_REMOVE  = 'remove';
 	public const ACTION_KEEP    = 'keep';
@@ -150,6 +153,85 @@ class EventLineupRepair {
 		return $result;
 	}
 
+	/** Find omissions from a complete bill, only among this exact source's additions. */
+	public function withdrawn_artists( int $event_id, string $identity, int $flow_id, array $confirmed, array $bill ): array {
+		if ( '' === $identity || ! $bill ) {
+			return array();
+		}
+		$current = $this->assigner->orderedPerformerIds( $event_id )['ids'];
+		if ( array_diff( $bill, $current ) ) {
+			return array();
+		}
+		$growth    = EventLineupGrowth::by_artist( $event_id, true );
+		$withdrawn = array();
+		foreach ( array_diff( $current, $confirmed ) as $id ) {
+			$entry = $growth[ $id ] ?? array();
+			if ( ( $entry['identity'] ?? '' ) === $identity && $flow_id === $entry['flow_id'] ) {
+				$withdrawn[] = $id;
+			}
+		}
+		return $withdrawn && '' === $this->skip_reason( $event_id ) ? $withdrawn : array();
+	}
+
+	/**
+	 * A fragment must cross a boundary in an explicit event-details bill.
+	 * Resolve every bill entry literally to a distinct attached term first.
+	 * An overlap within one name cannot distinguish a fragment from a real act.
+	 *
+	 * @return int[] Redundant artist relationships on this event only.
+	 */
+	public function billing_fragments( int $event_id ): array {
+		if ( 'publish' !== get_post_status( $event_id ) || '' !== $this->fixed_skip_reason( $event_id ) ) {
+			return array();
+		}
+		$bill = array();
+		foreach ( parse_blocks( $this->field( $event_id, 'post_content' ) ) as $block ) {
+			if ( Event_Post_Type::EVENT_DETAILS_BLOCK_NAME === $block['blockName'] ) {
+				$raw = $block['attrs']['performer'] ?? '';
+				if ( $bill || ! is_string( $raw ) || '' === trim( $raw ) ) {
+					return array();
+				}
+				$bill = EventPerformers::split( $raw );
+			}
+		}
+		if ( count( $bill ) < 2 || count( $bill ) > 50 || '' !== $this->skip_reason( $event_id ) ) {
+			return array();
+		}
+
+		$taxonomy = EventPerformers::taxonomy();
+		$by_name  = array();
+		foreach ( $this->assigner->orderedPerformerIds( $event_id )['ids'] as $id ) {
+			$term = get_term( $id, $taxonomy );
+			if ( ! $term instanceof \WP_Term ) {
+				return array();
+			}
+			$by_name[ JoinedPerformerBilling::key( $term->name ) ][] = $term;
+		}
+		$kept = array();
+		foreach ( $bill as $act ) {
+			$key = JoinedPerformerBilling::key( $act );
+			if ( isset( $kept[ $key ] ) || 1 !== count( $by_name[ $key ] ?? array() ) ) {
+				return array();
+			}
+			$kept[ $key ] = true;
+		}
+
+		$title     = JoinedPerformerBilling::key( $this->field( $event_id, 'post_title' ) );
+		$restored  = (array) get_post_meta( $event_id, self::RESTORED_FRAGMENTS_META_KEY, true );
+		$fragments = array();
+		foreach ( array_diff_key( $by_name, $kept ) as $key => $terms ) {
+			if ( 1 !== count( $terms ) || $this->contains( $title, (string) $key ) || ! JoinedPerformerBilling::crossesBoundary( (string) $key, array_keys( $kept ) ) ) {
+				continue;
+			}
+			$term = $terms[0];
+			if ( in_array( $term->term_id, $restored, true ) || ( class_exists( TermAliases::class ) && ( TermAliases::get( $taxonomy, $term->term_id ) || TermAliases::find( $term->name, $taxonomy ) ) ) ) {
+				continue;
+			}
+			$fragments[] = $term->term_id;
+		}
+		return $fragments;
+	}
+
 	/**
 	 * Remove artists from an event, recording the old order for restore().
 	 *
@@ -157,9 +239,10 @@ class EventLineupRepair {
 	 *
 	 * @param int   $event_id   Event post ID.
 	 * @param int[] $artist_ids Artist term IDs.
+	 * @param bool  $fragments Whether this was a fragment repair (also exempt on restore).
 	 * @return bool Whether exactly these artists were removed.
 	 */
-	public function remove_artists( int $event_id, array $artist_ids ): bool {
+	public function remove_artists( int $event_id, array $artist_ids, bool $fragments = false ): bool {
 		$taxonomy = EventPerformers::taxonomy();
 		$previous = $this->assigner->orderedPerformerIds( $event_id )['ids'];
 		$after    = array_values( array_diff( $previous, $artist_ids ) );
@@ -175,6 +258,7 @@ class EventLineupRepair {
 			'previous'   => $previous,
 			'after'      => $after,
 			'applied_at' => gmdate( 'c' ),
+			'fragments'  => $fragments,
 		);
 		// No removal without a stored way back.
 		if ( ! update_post_meta( $event_id, self::RECORD_META_KEY, array_slice( array_merge( $records, array( $entry ) ), -self::MAX_RECORDS ) ) ) {
@@ -269,7 +353,12 @@ class EventLineupRepair {
 				continue;
 			}
 			$this->save_records( $event_id, $records );
-			EventLineupGrowth::forget( $event_id, array_diff( $entry['previous'], $entry['after'] ) );
+			$restored = array_diff( $entry['previous'], $entry['after'] );
+			EventLineupGrowth::forget( $event_id, $restored );
+			if ( ! empty( $entry['fragments'] ) ) {
+				$excluded = get_post_meta( $event_id, self::RESTORED_FRAGMENTS_META_KEY, true );
+				update_post_meta( $event_id, self::RESTORED_FRAGMENTS_META_KEY, array_values( array_unique( array_merge( is_array( $excluded ) ? $excluded : array(), $restored ) ) ) );
+			}
 			$results[ $event_id ] = 'restored';
 		}
 		return $results;
@@ -945,7 +1034,7 @@ class EventLineupRepair {
 	 * Stored repairs of an event, oldest first.
 	 *
 	 * @param int $event_id Event post ID.
-	 * @return array<int, array{taxonomy:string, previous:int[], after:int[], applied_at:string}>
+	 * @return array<int, array{taxonomy:string, previous:int[], after:int[], applied_at:string, fragments?:bool}>
 	 */
 	private function records( int $event_id ): array {
 		$records = get_post_meta( $event_id, self::RECORD_META_KEY, true );

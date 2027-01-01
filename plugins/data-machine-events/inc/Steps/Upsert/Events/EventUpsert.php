@@ -32,6 +32,7 @@ use DataMachineEvents\Steps\EventImport\JunkPayloadFilter;
 use DataMachineEvents\Blocks\Calendar\Cache\CacheInvalidator;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventLineupGrowth;
+use DataMachineEvents\Core\EventLineupRepair;
 use DataMachineEvents\Core\EventPerformers;
 use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\EventRevisions;
@@ -494,6 +495,7 @@ class EventUpsert extends UpsertHandler {
 			if ( $order_error ) {
 				return $this->lifecycleErrorResponse( $order_error, $title );
 			}
+			EventLineupGrowth::protect_shared( $existing_post_id, $set_performers, '', 0 );
 			do_action( 'datamachine_event_taxonomy_processed', $existing_post_id );
 			return $this->successResponse( array(
 				'post_id'  => $existing_post_id,
@@ -867,7 +869,10 @@ class EventUpsert extends UpsertHandler {
 
 			$engine_data_array = $engine->all();
 			// Normalize the actual generic-pass input, including its engine fallback.
-			$performers          = $this->resolvePerformerBilling( $parameters, $engine, (string) ( $event_data['performer'] ?? '' ) );
+			$performers    = $this->resolvePerformerBilling( $parameters, $engine, (string) ( $event_data['performer'] ?? '' ) );
+			$is_own_source = '' !== $source_identity && ! $fill_only && ( 'created' === $action || $primary_identity === $source_identity );
+			// An inferred or supplemented bill can add terms, but is not evidence of a withdrawal.
+			$source_bill         = $is_own_source && $performers && $performers === $this->resolvePerformerBilling( array(), $engine, (string) ( $engine->get( 'performer' ) ?? '' ) );
 			$performer_selection = 'skip';
 			if ( '' !== $performer_taxonomy ) {
 				$selection_key       = EventPerformers::selectionKey();
@@ -938,9 +943,28 @@ class EventUpsert extends UpsertHandler {
 				return $this->lifecycleErrorResponse( $order_error, $title );
 			}
 
-			if ( 'created' !== $action ) {
-				$is_own_source = '' !== $source_identity && $primary_identity === $source_identity;
-				$this->recordLineupGrowth( $post_id, $prior_performers['ids'], $retained_terms, $parameters, $engine, $is_own_source );
+			$flow_id   = (int) ( $engine->getJobContext()['flow_id'] ?? 0 );
+			$bill_ids  = ! empty( $performer_result['success'] ) ? ( $performer_result['term_ids'] ?? array() ) : array();
+			$selected  = $performer_result['selected_id'] ?? 0;
+			$origin    = $is_own_source ? $source_identity : '';
+			$confirmed = array_merge( $bill_ids, $selected ? array( $selected ) : array() );
+			EventLineupGrowth::protect_shared( $post_id, array_intersect( $prior_performers['ids'], $bill_ids ), $origin, $flow_id );
+			if ( $selected ) {
+				EventLineupGrowth::protect_shared( $post_id, array( $selected ), '', 0 );
+			}
+			if ( $source_bill && ! empty( $performer_result['complete_bill'] ) && 'created' !== $action ) {
+				$repair = new EventLineupRepair();
+				$stale  = $repair->withdrawn_artists( $post_id, $origin, $flow_id, $confirmed, $bill_ids );
+				if ( $stale ) {
+					if ( $repair->remove_artists( $post_id, $stale ) ) {
+						EventLineupGrowth::forget( $post_id, $stale );
+					} else {
+						$warnings[] = 'Event upsert could not remove withdrawn performers.';
+					}
+				}
+			}
+			if ( 'created' !== $action || '' !== $origin ) {
+				$this->recordLineupGrowth( $post_id, $prior_performers['ids'], $retained_terms, $parameters, $engine, $origin, $source_bill && ! empty( $performer_result['complete_bill'] ) ? array_diff( $bill_ids, array( $selected ) ) : array(), 'created' === $action );
 			}
 
 			do_action( 'datamachine_event_taxonomy_processed', $post_id );
@@ -1010,7 +1034,7 @@ class EventUpsert extends UpsertHandler {
 	}
 
 	/**
-	 * Record the artists this import added to an existing event.
+	 * Record the artists this import added to an event.
 	 *
 	 * Bookkeeping for the daily lineup check (#4541): a failure is logged and
 	 * never changes the import or its result.
@@ -1020,25 +1044,31 @@ class EventUpsert extends UpsertHandler {
 	 * @param array<string, int[]> $prior_terms   Term IDs before the import by taxonomy.
 	 * @param array                $parameters    Event parameters.
 	 * @param EngineData           $engine        Engine data.
-	 * @param bool                 $is_own_source Whether the event's own source ran this import.
+	 * @param string               $identity      Proven primary source identity, or empty.
+	 * @param int[]                $billed        Added IDs attributable to the bill, not configuration.
+	 * @param bool                 $initial       Whether this import created the event.
 	 */
-	private function recordLineupGrowth( int $post_id, array $prior_artists, array $prior_terms, array $parameters, EngineData $engine, bool $is_own_source ): void {
+	private function recordLineupGrowth( int $post_id, array $prior_artists, array $prior_terms, array $parameters, EngineData $engine, string $identity, array $billed, bool $initial ): void {
 		try {
 			$added = array_diff( $this->taxonomy_assigner->orderedPerformerIds( $post_id )['ids'], $prior_artists );
 			if ( ! $added && ! $this->hasAddedTerms( $post_id, $prior_terms ) ) {
 				return;
 			}
-			$lineup = $is_own_source ? EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ) : array();
-			EventLineupGrowth::record(
-				$post_id,
-				$added,
-				array(
-					'source'  => sanitize_text_field( (string) ( $parameters['source'] ?? '' ) ),
-					'flow_id' => (int) ( $engine->getJobContext()['flow_id'] ?? 0 ),
-					'job_id'  => (int) ( $parameters['job_id'] ?? 0 ),
-					'lineup'  => implode( ' | ', array_filter( $lineup, 'is_string' ) ),
-				)
+			$lineup     = '' !== $identity ? EventPerformers::fromPayload( EventPerformers::enginePayload( $engine ) ) : array();
+			$owned      = '' !== $identity && ! EventOwnership::isHumanOwned( $post_id ) ? array_intersect( $added, $billed ) : array();
+			$provenance = array(
+				'source'  => sanitize_text_field( (string) ( $parameters['source'] ?? '' ) ),
+				'flow_id' => (int) ( $engine->getJobContext()['flow_id'] ?? 0 ),
+				'job_id'  => (int) ( $parameters['job_id'] ?? 0 ),
+				'lineup'  => implode( ' | ', array_filter( $lineup, 'is_string' ) ),
+				'initial' => $initial,
 			);
+			if ( $owned ) {
+				EventLineupGrowth::record( $post_id, $owned, $provenance + array( 'identity' => $identity ) );
+			}
+			if ( ! $owned || array_diff( $added, $owned ) ) {
+				EventLineupGrowth::record( $post_id, array_diff( $added, $owned ), $provenance );
+			}
 		} catch ( \Throwable $throwable ) {
 			do_action(
 				'datamachine_log',

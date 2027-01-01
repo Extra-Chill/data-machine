@@ -343,7 +343,7 @@ class EventLineupCheck {
 	 */
 	private function protecting_taxonomies( int $event_id ): ?array {
 		// Without additions, or on an event that is skipped anyway, the lineup is not checked.
-		if ( ! EventLineupGrowth::entries( $event_id ) || '' !== $this->repair->fixed_skip_reason( $event_id ) ) {
+		if ( ! EventLineupGrowth::has_later_additions( $event_id ) || '' !== $this->repair->fixed_skip_reason( $event_id ) ) {
 			return array();
 		}
 		return $this->repair->protecting_taxonomies( $event_id );
@@ -389,7 +389,7 @@ class EventLineupCheck {
 		foreach ( array_chunk( $ids, 500 ) as $chunk ) {
 			update_meta_cache( 'post', $chunk );
 			foreach ( $chunk as $other_id ) {
-				if ( EventLineupGrowth::entries( $other_id ) ) {
+				if ( EventLineupGrowth::has_later_additions( $other_id ) ) {
 					$related[] = $other_id;
 				}
 			}

@@ -12,6 +12,7 @@ use DataMachine\Core\WordPress\TermAliases;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventLineupCheck;
 use DataMachineEvents\Core\EventLineupGrowth;
+use DataMachineEvents\Core\EventLineupRepair;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventPerformerMaintenance;
 use DataMachineEvents\Core\TextNormalization;
@@ -144,6 +145,52 @@ class EventPerformerMaintenanceTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'One; Two' ), $this->bill( $event ) );
 		$this->assertNull( term_exists( 'One', self::TAXONOMY ) );
 		$this->assertSame( array(), get_term_meta( $unused ) );
+	}
+
+	private function set_billing( int $id, string $billing ): void {
+		wp_update_post( array(
+			'ID'           => $id,
+			'post_content' => wp_slash( '<!-- wp:' . Event_Post_Type::EVENT_DETAILS_BLOCK_NAME . ' ' . wp_json_encode( array( 'performer' => $billing ) ) . ' /-->' ),
+		) );
+	}
+
+	public function test_fragments_are_off_then_reported_and_applied_with_undo(): void {
+		$first    = $this->term( 'Orchid Vale' );
+		$second   = $this->term( 'Copper Lark' );
+		$third    = $this->term( 'Dusk Semaphore' );
+		$fragment = $this->term( 'Vale Copper' );
+		$joined   = $this->term( 'Orchid Vale with Special Guest Copper Lark' );
+		$trio     = $this->term( 'Orchid Vale Trio' );
+		$skips    = $this->term( 'Orchid Vale Dusk Semaphore' );
+		$event    = $this->event( array( $first, $fragment, $second, $joined, $third, $trio, $skips ) );
+		$own_show = $this->event( array( $first, $second, $fragment ) );
+		$unknown  = $this->event( array( $first, $second, $fragment ) );
+		$partial  = $this->event( array( $first, $second, $fragment ) );
+		$human    = $this->event( array( $first, $second, $fragment ) );
+		$this->set_billing( $event, 'Orchid Vale | Copper Lark | Dusk Semaphore' );
+		$this->set_billing( $own_show, 'Vale Copper' );
+		$this->set_billing( $partial, 'Orchid Vale | Copper Lark | Missing Act' );
+		$this->set_billing( $human, 'Orchid Vale | Copper Lark' );
+		EventOwnership::markHumanOwned( $human, 1 );
+		$before = $this->bill( $event );
+
+		$this->assertSame( array(), $this->run_check() );
+		$this->modes = array( 'fragments' => 'report' );
+		$report = $this->run_check();
+		$this->assertSame( 2, $report['planned']['fragment_removed'] );
+		$this->assertSame( array( $event, $event ), array_column( $report['listing'], 'event_id' ) );
+		$this->assertSame( $before, $this->bill( $event ) );
+		$this->assertSame( '', get_post_meta( $event, EventLineupRepair::RECORD_META_KEY, true ) );
+
+		$this->modes = array( 'fragments' => 'apply' );
+		$this->assertSame( 2, $this->run_check()['applied']['fragment_removed'] );
+		$this->assertSame( array( 'Orchid Vale', 'Copper Lark', 'Dusk Semaphore', 'Orchid Vale Trio', 'Orchid Vale Dusk Semaphore' ), $this->bill( $event ) );
+		foreach ( array( $own_show, $unknown, $partial, $human ) as $kept ) {
+			$this->assertContains( 'Vale Copper', $this->bill( $kept ) );
+		}
+		$this->assertSame( array( $event => 'restored' ), ( new EventLineupRepair() )->restore( array( $event ) ) );
+		$this->assertSame( $before, $this->bill( $event ) );
+		$this->assertSame( 0, $this->run_check()['applied']['fragment_removed'] );
 	}
 
 	public function test_entity_terminators_do_not_split_stored_performer_names(): void {
