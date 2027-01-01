@@ -156,8 +156,8 @@ starts its scan independently of the preview. `fragment_limit` (default 250)
 is the maximum number of events scanned per run.
 
 The `leaks` step walks settled published events by ID with its own cursor and
-`leak_limit` (default 250, maximum 5,000 events per run, counting only events
-with three or more artists). It does not need a
+`leak_limit` (default 250, maximum 25,000 events per run); events
+with fewer than three artists are passed over quickly. It does not need a
 lineup-growth record. The event must have an explicit performer field, with
 every billed act resolving to a distinct attached artist. An artist named in
 the title, text, billing, or stored creating-job lineup is not a candidate.

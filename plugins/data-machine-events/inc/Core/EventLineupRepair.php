@@ -290,6 +290,10 @@ class EventLineupRepair {
 	 * @return array<int, array{artist_id:int, reason:string, peer_artist_id:int, evidence_events:int[]}>
 	 */
 	public function leaked_artists( int $event_id, string $settled_before, float $deadline ): array {
+		// A leak needs a billed act and two unnamed artists; most events have fewer.
+		if ( count( $this->bounded_event_terms( $event_id, EventPerformers::taxonomy(), self::MAX_LEAK_ARTISTS ) ) < 3 ) {
+			return array();
+		}
 		$event = $this->leak_bill( $event_id, $settled_before );
 		if ( count( $event['candidates'] ?? array() ) < 2 ) {
 			return array();
