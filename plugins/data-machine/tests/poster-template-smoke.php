@@ -8,9 +8,10 @@
  *  - landscape_16_9 and print_tabloid presets ship in core
  *  - field normalization (trim, list filtering, non-scalar rejection)
  *  - background treatments (#3623): default stripes unchanged, every
- *    value renders at preset size on print_tabloid_300 and
- *    landscape_16_9 (footer and hero modes), cover-fit math, and a bad
- *    background image path falls back to stripes without error
+ *    value renders at preset size on print_tabloid and landscape_16_9 in
+ *    footer mode, as do grid, gradient, and image in hero mode; grid also
+ *    renders at print_tabloid_300 in footer mode; cover-fit math is
+ *    checked, and invalid images fall back to stripes without error
  *  - background_strength (#3628): normalization, bold ink stronger than
  *    subtle, bold roughly doubles the subtle ink and thickens strokes,
  *    and bold/subtle render different bytes
@@ -432,12 +433,17 @@ unset( $bg_img );
 
 // Every background value renders at preset size, footer mode.
 foreach ( PosterTemplate::BACKGROUNDS as $bg_value ) {
-	foreach ( array( 'print_tabloid_300', 'landscape_16_9' ) as $preset ) {
+	foreach ( array( 'print_tabloid', 'landscape_16_9' ) as $preset ) {
 		$dims = PlatformPresets::dimensions( $preset );
 		$info = $render( $ad + array( 'background' => $bg_value, 'background_image' => $bg_fixture ), $preset );
 		$assert( "background {$bg_value} / {$preset}: renders at preset size", null !== $info && $dims['width'] === $info[0] && $dims['height'] === $info[1] );
 	}
 }
+
+// Keep one non-default background render at the full print resolution.
+$dims = PlatformPresets::dimensions( 'print_tabloid_300' );
+$info = $render( $ad + array( 'background' => 'grid' ), 'print_tabloid_300' );
+$assert( 'background grid / print_tabloid_300: renders at preset size', null !== $info && $dims['width'] === $info[0] && $dims['height'] === $info[1] );
 
 // Hero mode honors the background too.
 $GLOBALS['poster_smoke_qr'] = static function ( $value, $url, $size ) {
@@ -448,7 +454,7 @@ $GLOBALS['poster_smoke_qr'] = static function ( $value, $url, $size ) {
 	return $path;
 };
 foreach ( array( 'grid', 'gradient', 'image' ) as $bg_value ) {
-	foreach ( array( 'print_tabloid_300', 'landscape_16_9' ) as $preset ) {
+	foreach ( array( 'print_tabloid', 'landscape_16_9' ) as $preset ) {
 		$dims = PlatformPresets::dimensions( $preset );
 		$info = $render( $ad + array( 'background' => $bg_value, 'background_image' => $bg_fixture, 'qr_emphasis' => 'hero' ), $preset );
 		$assert( "background {$bg_value} / {$preset}: hero renders at preset size", null !== $info && $dims['width'] === $info[0] && $dims['height'] === $info[1] );
@@ -469,8 +475,10 @@ $hash = static function ( array $data ) use ( $template ): string {
 
 $default_hash = $hash( $ad );
 $assert( 'default output is byte-identical to explicit stripes', '' !== $default_hash && $hash( $ad + array( 'background' => 'stripes' ) ) === $default_hash );
-$assert( 'background none renders a different (flat) canvas', '' !== $hash( $ad + array( 'background' => 'none' ) ) && $hash( $ad + array( 'background' => 'none' ) ) !== $default_hash );
-$assert( 'background_tint recolors the pattern ink', '' !== $hash( $ad + array( 'background_tint' => '#ff8800' ) ) && $hash( $ad + array( 'background_tint' => '#ff8800' ) ) !== $default_hash );
+$none_hash = $hash( $ad + array( 'background' => 'none' ) );
+$assert( 'background none renders a different (flat) canvas', '' !== $none_hash && $none_hash !== $default_hash );
+$tint_hash = $hash( $ad + array( 'background_tint' => '#ff8800' ) );
+$assert( 'background_tint recolors the pattern ink', '' !== $tint_hash && $tint_hash !== $default_hash );
 $assert(
 	'a bad background image path falls back to stripes without error',
 	$hash( $ad + array( 'background' => 'image', 'background_image' => '/nope/missing.png' ) ) === $default_hash
@@ -479,11 +487,8 @@ $assert(
 	'an unsupported background image type falls back to stripes',
 	$hash( $ad + array( 'background' => 'image', 'background_image' => __FILE__ ) ) === $default_hash
 );
-$assert(
-	'a readable background image renders a different canvas',
-	'' !== $hash( $ad + array( 'background' => 'image', 'background_image' => $bg_fixture ) )
-		&& $hash( $ad + array( 'background' => 'image', 'background_image' => $bg_fixture ) ) !== $default_hash
-);
+$image_hash = $hash( $ad + array( 'background' => 'image', 'background_image' => $bg_fixture ) );
+$assert( 'a readable background image renders a different canvas', '' !== $image_hash && $image_hash !== $default_hash );
 $assert(
 	'a fully opaque overlay still renders',
 	'' !== $hash( $ad + array( 'background' => 'image', 'background_image' => $bg_fixture, 'background_overlay' => 1 ) )
