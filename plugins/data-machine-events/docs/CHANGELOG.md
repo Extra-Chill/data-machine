@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.125.0] - 2027-01-01
+
+### Added
+- find groups of artists leaked from unrelated events
+
 ## [0.124.1] - 2027-01-01
 
 ### Fixed
