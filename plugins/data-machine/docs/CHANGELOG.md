@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.322.1] - 2027-01-01
+
+### Changed
+- render poster backgrounds at the smaller print size in the smoke test
+
 ## [0.322.0] - 2026-12-31
 
 ### Added
