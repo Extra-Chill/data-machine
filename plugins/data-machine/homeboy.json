@@ -1332,6 +1332,19 @@
       "policy": {
         "breaking": "commit-markers"
       }
+    },
+    {
+      "upstream": "php-transformer",
+      "downstream": "data-machine",
+      "package": "automattic/blocks-engine-php-transformer",
+      "update": "composer require automattic/blocks-engine-php-transformer --no-interaction",
+      "source": {
+        "repo": "https://github.com/Automattic/blocks-engine.git",
+        "prefix": "php-transformer"
+      },
+      "policy": {
+        "breaking": "commit-markers"
+      }
     }
   ]
 }
