@@ -33,6 +33,16 @@ class EventLineupRepair {
 	public const RECORD_META_KEY = '_datamachine_event_lineup_repair';
 
 	private const RESTORED_FRAGMENTS_META_KEY = '_datamachine_event_restored_fragments';
+	private const RESTORED_LEAKS_META_KEY     = '_datamachine_event_restored_leaks';
+
+	private const MAX_LEAK_ARTISTS = 50;
+	private const MAX_LEAK_VENUES  = 4;
+
+	/** Most relationships read per candidate; popular artists leak too. */
+	private const MAX_LEAK_RELATIONSHIPS = 200;
+
+	/** Unnamed artists that two unrelated bills must share when only two bills remain. */
+	private const MIN_LEAK_GROUP = 5;
 
 	public const ACTION_REMOVE  = 'remove';
 	public const ACTION_KEEP    = 'keep';
@@ -184,47 +194,14 @@ class EventLineupRepair {
 		if ( 'publish' !== get_post_status( $event_id ) || '' !== $this->fixed_skip_reason( $event_id ) ) {
 			return array();
 		}
-		$bill = array();
-		foreach ( parse_blocks( $this->field( $event_id, 'post_content' ) ) as $block ) {
-			if ( Event_Post_Type::EVENT_DETAILS_BLOCK_NAME === $block['blockName'] ) {
-				$raw = $block['attrs']['performer'] ?? '';
-				if ( $bill || ! is_string( $raw ) || '' === trim( $raw ) ) {
-					return array();
-				}
-				$bill = EventPerformers::split( $raw );
-			}
-		}
-		if ( count( $bill ) < 2 || count( $bill ) > 50 || '' !== $this->skip_reason( $event_id ) ) {
+		$details = $this->explicit_details( $event_id );
+		$bill    = $this->attached_bill( $details, $this->assigner->orderedPerformerIds( $event_id )['ids'] );
+		if ( count( $bill['kept'] ) < 2 || '' !== $this->skip_reason( $event_id ) ) {
 			return array();
 		}
-
-		$taxonomy = EventPerformers::taxonomy();
-		$by_name  = array();
-		foreach ( $this->assigner->orderedPerformerIds( $event_id )['ids'] as $id ) {
-			$term = get_term( $id, $taxonomy );
-			if ( ! $term instanceof \WP_Term ) {
-				return array();
-			}
-			$by_name[ JoinedPerformerBilling::key( $term->name ) ][] = $term;
-		}
-		// Billings often add punctuation that the stored name lacks ("Act!!!").
-		$unpunctuated = array();
-		foreach ( array_keys( $by_name ) as $key ) {
-			$unpunctuated[ rtrim( (string) $key, '!?. ' ) ][] = (string) $key;
-		}
-		$kept = array();
-		foreach ( $bill as $act ) {
-			$key = JoinedPerformerBilling::key( $act );
-			if ( ! isset( $by_name[ $key ] ) ) {
-				$similar = $unpunctuated[ rtrim( $key, '!?. ' ) ] ?? array();
-				$key     = 1 === count( $similar ) ? $similar[0] : $key;
-			}
-			if ( isset( $kept[ $key ] ) || 1 !== count( $by_name[ $key ] ?? array() ) ) {
-				return array();
-			}
-			$kept[ $key ] = $by_name[ $key ][0]->term_id;
-		}
-
+		$taxonomy  = EventPerformers::taxonomy();
+		$by_name   = $bill['by_name'];
+		$kept      = $bill['kept'];
 		$title     = JoinedPerformerBilling::key( $this->field( $event_id, 'post_title' ) );
 		$restored  = (array) get_post_meta( $event_id, self::RESTORED_FRAGMENTS_META_KEY, true );
 		$fragments = array();
@@ -242,6 +219,296 @@ class EventLineupRepair {
 			$fragments[] = $term->term_id;
 		}
 		return $fragments;
+	}
+
+	/** Read only an unambiguous, explicit event-details block. */
+	private function explicit_details( int $event_id ): array {
+		$details = null;
+		$blocks  = parse_blocks( $this->field( $event_id, 'post_content' ) );
+		while ( $blocks ) {
+			$block = array_pop( $blocks );
+			array_push( $blocks, ...$block['innerBlocks'] );
+			if ( Event_Post_Type::EVENT_DETAILS_BLOCK_NAME === $block['blockName'] ) {
+				if ( null !== $details ) {
+					return array();
+				}
+				$details = $block['attrs'];
+			}
+		}
+		return $details ?? array();
+	}
+
+	/** Resolve each explicit act to a distinct attached term without creating terms. */
+	private function attached_bill( array $details, array $artist_ids ): array {
+		$empty = array(
+			'kept'    => array(),
+			'by_name' => array(),
+		);
+		$raw   = $details['performer'] ?? '';
+		$bill  = is_string( $raw ) ? EventPerformers::split( $raw ) : array();
+		if ( ! $bill || count( $bill ) > 50 || count( $bill ) > count( $artist_ids ) ) {
+			return $empty;
+		}
+		$taxonomy = EventPerformers::taxonomy();
+		$by_name  = array();
+		foreach ( $artist_ids as $id ) {
+			$term = get_term( $id, $taxonomy );
+			if ( ! $term instanceof \WP_Term ) {
+				return $empty;
+			}
+			$by_name[ JoinedPerformerBilling::key( $term->name ) ][] = $term;
+		}
+		// Billings often add punctuation that the stored name lacks ("Act!!!").
+		$unpunctuated = array();
+		foreach ( array_keys( $by_name ) as $key ) {
+			$unpunctuated[ rtrim( (string) $key, '!?. ' ) ][] = (string) $key;
+		}
+		$kept = array();
+		foreach ( $bill as $act ) {
+			$key = JoinedPerformerBilling::key( $act );
+			if ( ! isset( $by_name[ $key ] ) ) {
+				$similar = $unpunctuated[ rtrim( $key, '!?. ' ) ] ?? array();
+				$key     = 1 === count( $similar ) ? $similar[0] : $key;
+			}
+			if ( '' === $key || isset( $kept[ $key ] ) || 1 !== count( $by_name[ $key ] ?? array() ) ) {
+				return $empty;
+			}
+			$kept[ $key ] = $by_name[ $key ][0]->term_id;
+		}
+
+		return array(
+			'kept'    => $kept,
+			'by_name' => $by_name,
+		);
+	}
+
+	/**
+	 * Find co-leaked pairs on explicitly billed events. Each pair needs three
+	 * other eligible bills where both artists are unnamed, all pairwise unrelated.
+	 * Missing, excessive or ambiguous evidence never supports a removal.
+	 *
+	 * @return array<int, array{artist_id:int, reason:string, peer_artist_id:int, evidence_events:int[]}>
+	 */
+	public function leaked_artists( int $event_id, string $settled_before, float $deadline ): array {
+		// A leak needs a billed act and two unnamed artists; most events have fewer.
+		if ( count( $this->bounded_event_terms( $event_id, EventPerformers::taxonomy(), self::MAX_LEAK_ARTISTS ) ) < 3 ) {
+			return array();
+		}
+		$event = $this->leak_bill( $event_id, $settled_before );
+		if ( count( $event['candidates'] ?? array() ) < 2 ) {
+			return array();
+		}
+
+		$peers  = array();
+		$others = array();
+		foreach ( $event['candidates'] as $id => $term ) {
+			if ( microtime( true ) >= $deadline ) {
+				return array();
+			}
+			$ids = $this->leak_relationships( $term->term_taxonomy_id );
+			if ( null === $ids ) {
+				continue;
+			}
+			$name = $this->artist_name( $id );
+			foreach ( $ids as $other_id ) {
+				if ( microtime( true ) >= $deadline ) {
+					return array();
+				}
+				if ( $other_id === $event_id || Event_Post_Type::POST_TYPE !== get_post_type( $other_id ) || 'publish' !== get_post_status( $other_id ) ) {
+					continue;
+				}
+				// A published listing that bills both may be another date of a tour.
+				if ( $this->names_own_artist( $other_id, $event['headliner'] ) && $this->may_name_artist( $other_id, $name ) ) {
+					unset( $peers[ $id ] );
+					break;
+				}
+				$others[ $other_id ] ??= $this->leak_bill( $other_id, $settled_before );
+				if ( isset( $others[ $other_id ]['candidates'][ $id ] ) && $this->leak_bills_differ( $event, $others[ $other_id ] ) ) {
+					$peers[ $id ][ $other_id ] = $others[ $other_id ];
+				}
+			}
+		}
+
+		$rows = array();
+		foreach ( $peers as $id => $bills ) {
+			foreach ( $peers as $peer_id => $peer_bills ) {
+				if ( $peer_id <= $id || ( isset( $rows[ $id ] ) && isset( $rows[ $peer_id ] ) ) ) {
+					continue;
+				}
+				if ( microtime( true ) >= $deadline ) {
+					return array();
+				}
+				$common = array_intersect_key( $bills, $peer_bills );
+				if ( count( $common ) < self::SHARED_STRAY_MIN_EVENTS ) {
+					continue;
+				}
+				$witnesses = array();
+				foreach ( $common as $other_id => $bill ) {
+					foreach ( $witnesses as $witness ) {
+						if ( ! $this->leak_bills_differ( $bill, $witness ) ) {
+							continue 2;
+						}
+					}
+					$witnesses[ $other_id ] = $bill;
+					if ( count( $witnesses ) >= self::SHARED_STRAY_MIN_EVENTS ) {
+						foreach ( array(
+							$id      => $peer_id,
+							$peer_id => $id,
+						) as $artist => $partner ) {
+							$rows[ $artist ] ??= array(
+								'artist_id'       => $artist,
+								'reason'          => 'co_leaked_pair',
+								'peer_artist_id'  => $partner,
+								'evidence_events' => array_keys( $witnesses ),
+							);
+						}
+						break;
+					}
+				}
+			}
+		}
+
+		// An earlier repair may have left the group on two bills only. Several
+		// artists that both bills carry and neither names are as strong as a
+		// pair on four bills.
+		$shared = array();
+		foreach ( $peers as $id => $bills ) {
+			foreach ( array_keys( $bills ) as $other_id ) {
+				$shared[ $other_id ][] = $id;
+			}
+		}
+		foreach ( $shared as $other_id => $ids ) {
+			if ( count( $ids ) < self::MIN_LEAK_GROUP ) {
+				continue;
+			}
+			foreach ( $ids as $id ) {
+				$rows[ $id ] ??= array(
+					'artist_id'       => $id,
+					'reason'          => 'co_leaked_group',
+					'peer_artist_id'  => $ids[0] === $id ? $ids[1] : $ids[0],
+					'evidence_events' => array( $other_id ),
+				);
+			}
+		}
+		return array_values( $rows );
+	}
+
+	/** Recheck the target after planning the page, before recording the undo and writing. */
+	public function apply_leak_repair( int $event_id, array $rows, string $settled_before ): bool {
+		$this->forget_events();
+		$bill = $this->leak_bill( $event_id, $settled_before );
+		$ids  = array_column( $rows, 'artist_id' );
+		return count( $ids ) >= 2 && ! array_diff( $ids, array_keys( $bill['candidates'] ?? array() ) )
+			&& $this->remove_artists( $event_id, $ids, leaks: true );
+	}
+
+	/** Read the actual relationships via the term-taxonomy index, including drafts. */
+	private function leak_relationships( int $tt_id ): ?array {
+		global $wpdb;
+		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded index lookup; overflow cannot prove an absence.
+			$wpdb->prepare(
+				'SELECT object_id FROM %i WHERE term_taxonomy_id = %d ORDER BY object_id LIMIT %d',
+				$wpdb->term_relationships,
+				$tt_id,
+				self::MAX_LEAK_RELATIONSHIPS + 1
+			)
+		);
+		return '' === $wpdb->last_error && count( $ids ) <= self::MAX_LEAK_RELATIONSHIPS ? array_map( 'intval', $ids ) : null;
+	}
+
+	/** Read the explicit bill and conservative negatives used by the archive rule. */
+	private function leak_bill( int $event_id, string $settled_before ): array {
+		if ( 'publish' !== get_post_status( $event_id ) || $this->field( $event_id, 'post_modified_gmt' ) > $settled_before || '' !== $this->fixed_skip_reason( $event_id ) ) {
+			return array();
+		}
+		$details    = $this->explicit_details( $event_id );
+		$event_type = $details['eventType'] ?? '';
+		if ( empty( $details['performer'] ) || ( is_string( $event_type ) && 'festival' === strtolower( $event_type ) )
+			|| preg_match( '/\b(?:festivals?|fest)\b/', $this->normalize( $this->field( $event_id, 'post_title' ) ) )
+			|| $this->has_festival_type( $event_id ) ) {
+			return array();
+		}
+		$ids  = $this->bounded_event_terms( $event_id, EventPerformers::taxonomy(), self::MAX_LEAK_ARTISTS );
+		$bill = $this->attached_bill( $details, $ids );
+		if ( ! $bill['kept'] || count( $ids ) - count( $bill['kept'] ) < 2 || '' !== $this->skip_reason( $event_id ) ) {
+			return array();
+		}
+		$dates = $this->dates( $event_id, $details );
+		$start = $details['startDate'] ?? '';
+		$end   = $details['endDate'] ?? '';
+		$time  = $details['endTime'] ?? '';
+		if ( ! $dates || $dates['start'] !== $dates['end'] || count( (array) ( $details['occurrenceDates'] ?? array() ) ) > 1
+			|| ( $end && $start !== $end && ( ! is_string( $end ) || ! is_string( $start ) || ! is_string( $time )
+				|| ! MultiDayResolver::is_same_night_end( $start, $end, $time ) ) ) ) {
+			return array();
+		}
+		$venues    = $this->bounded_event_terms( $event_id, 'venue', self::MAX_LEAK_VENUES );
+		$headliner = $this->artist_name( reset( $bill['kept'] ) );
+		if ( ! $venues || '' === $headliner || null === $this->source_lineup( $event_id ) ) {
+			return array();
+		}
+
+		$restored   = (array) get_post_meta( $event_id, self::RESTORED_LEAKS_META_KEY, true );
+		$candidates = array();
+		foreach ( array_diff_key( $bill['by_name'], $bill['kept'] ) as $terms ) {
+			$term = $terms[0];
+			$id   = $term->term_id;
+			if ( 1 !== count( $terms ) || in_array( $id, $restored, true ) || $this->names_own_artist( $event_id, $this->artist_name( $id ) )
+				|| ( class_exists( TermAliases::class ) && array() !== TermAliases::get( $term->taxonomy, $id ) ) ) {
+				continue;
+			}
+			$candidates[ $id ] = $term;
+		}
+		return array(
+			'id'         => $event_id,
+			'headliner'  => $headliner,
+			'venues'     => $venues,
+			'kept'       => $bill['kept'],
+			'candidates' => $candidates,
+		);
+	}
+
+	/** Check all assigned event types, not just the first type used in JSON-LD. */
+	private function has_festival_type( int $event_id ): bool {
+		$taxonomy = Event_Type_Taxonomy::TAXONOMY;
+		if ( ! taxonomy_exists( $taxonomy ) ) {
+			return false;
+		}
+		$terms = wp_get_post_terms( $event_id, $taxonomy, array( 'number' => 11 ) );
+		if ( is_wp_error( $terms ) || count( $terms ) > 10 ) {
+			return true;
+		}
+		foreach ( $terms as $term ) {
+			if ( 'festival' === $term->slug || 'Festival' === get_term_meta( $term->term_id, Event_Type_Taxonomy::SCHEMA_TYPE_META_KEY, true ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Distinct bills must also fail to name each other's headliner. */
+	private function leak_bills_differ( array $first, array $second ): bool {
+		return $first['headliner'] !== $second['headliner']
+			&& ! array_intersect( $first['kept'], $second['kept'] )
+			&& ! $this->names_own_artist( $first['id'], $second['headliner'] )
+			&& ! $this->names_own_artist( $second['id'], $first['headliner'] )
+			&& $this->different_venue_ids( $first['venues'], $second['venues'] );
+	}
+
+	/** Overflow and database errors make the event ineligible. */
+	private function bounded_event_terms( int $id, string $taxonomy, int $limit ): array {
+		global $wpdb;
+		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read at most the per-event cap plus one.
+			$wpdb->prepare(
+				'SELECT tt.term_id FROM %i tr INNER JOIN %i tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tr.object_id = %d AND tt.taxonomy = %s LIMIT %d',
+				$wpdb->term_relationships,
+				$wpdb->term_taxonomy,
+				$id,
+				$taxonomy,
+				$limit + 1
+			)
+		);
+		return '' === $wpdb->last_error && count( $ids ) <= $limit ? array_map( 'intval', $ids ) : array();
 	}
 
 	/**
@@ -272,9 +539,10 @@ class EventLineupRepair {
 	 * @param int   $event_id   Event post ID.
 	 * @param int[] $artist_ids Artist term IDs.
 	 * @param bool  $fragments Whether this was a fragment repair (also exempt on restore).
+	 * @param bool  $leaks     Whether this was a co-leaked pair repair (also exempt on restore).
 	 * @return bool Whether exactly these artists were removed.
 	 */
-	public function remove_artists( int $event_id, array $artist_ids, bool $fragments = false ): bool {
+	public function remove_artists( int $event_id, array $artist_ids, bool $fragments = false, bool $leaks = false ): bool {
 		$taxonomy = EventPerformers::taxonomy();
 		$previous = $this->assigner->orderedPerformerIds( $event_id )['ids'];
 		$after    = array_values( array_diff( $previous, $artist_ids ) );
@@ -291,6 +559,7 @@ class EventLineupRepair {
 			'after'      => $after,
 			'applied_at' => gmdate( 'c' ),
 			'fragments'  => $fragments,
+			'leaks'      => $leaks,
 		);
 		// No removal without a stored way back.
 		if ( ! update_post_meta( $event_id, self::RECORD_META_KEY, array_slice( array_merge( $records, array( $entry ) ), -self::MAX_RECORDS ) ) ) {
@@ -387,9 +656,14 @@ class EventLineupRepair {
 			$this->save_records( $event_id, $records );
 			$restored = array_diff( $entry['previous'], $entry['after'] );
 			EventLineupGrowth::forget( $event_id, $restored );
-			if ( ! empty( $entry['fragments'] ) ) {
-				$excluded = get_post_meta( $event_id, self::RESTORED_FRAGMENTS_META_KEY, true );
-				update_post_meta( $event_id, self::RESTORED_FRAGMENTS_META_KEY, array_values( array_unique( array_merge( is_array( $excluded ) ? $excluded : array(), $restored ) ) ) );
+			foreach ( array(
+				'fragments' => self::RESTORED_FRAGMENTS_META_KEY,
+				'leaks'     => self::RESTORED_LEAKS_META_KEY,
+			) as $kind => $key ) {
+				if ( ! empty( $entry[ $kind ] ) ) {
+					$excluded = get_post_meta( $event_id, $key, true );
+					update_post_meta( $event_id, $key, array_values( array_unique( array_merge( is_array( $excluded ) ? $excluded : array(), $restored ) ) ) );
+				}
 			}
 			$results[ $event_id ] = 'restored';
 		}
@@ -939,10 +1213,11 @@ class EventLineupRepair {
 	/**
 	 * First and last date of an event, and its listed days when it has them.
 	 *
-	 * @param int $event_id Event post ID.
+	 * @param int        $event_id Event post ID.
+	 * @param array|null $details  Already parsed event-details attributes, when available.
 	 * @return array{start:string, end:string, days:string[]}|null
 	 */
-	private function dates( int $event_id ): ?array {
+	private function dates( int $event_id, ?array $details = null ): ?array {
 		$row = EventDatesTable::get( $event_id );
 		if ( ! $row ) {
 			return null;
@@ -953,13 +1228,15 @@ class EventLineupRepair {
 		if ( $end < $start || MultiDayResolver::is_same_night_end( $start, $end, substr( (string) $row->end_datetime, 11 ) ) ) {
 			$end = $start;
 		}
-		$days = array();
-		foreach ( parse_blocks( $this->field( $event_id, 'post_content' ) ) as $block ) {
-			if ( Event_Post_Type::EVENT_DETAILS_BLOCK_NAME === $block['blockName'] ) {
-				$days = array_values( array_filter( (array) ( $block['attrs']['occurrenceDates'] ?? array() ), 'is_string' ) );
-				break;
+		if ( null === $details ) {
+			foreach ( parse_blocks( $this->field( $event_id, 'post_content' ) ) as $block ) {
+				if ( Event_Post_Type::EVENT_DETAILS_BLOCK_NAME === $block['blockName'] ) {
+					$details = $block['attrs'];
+					break;
+				}
 			}
 		}
+		$days = array_values( array_filter( (array) ( $details['occurrenceDates'] ?? array() ), 'is_string' ) );
 		return array(
 			'start' => $days ? min( $start, min( $days ) ) : $start,
 			'end'   => $days ? max( $end, max( $days ) ) : $end,
@@ -977,8 +1254,10 @@ class EventLineupRepair {
 	 * @param int $other_id Other event post ID.
 	 */
 	private function venues_differ( int $event_id, int $other_id ): bool {
-		$first  = $this->term_ids( $event_id, 'venue' );
-		$second = $this->term_ids( $other_id, 'venue' );
+		return $this->different_venue_ids( $this->term_ids( $event_id, 'venue' ), $this->term_ids( $other_id, 'venue' ) );
+	}
+
+	private function different_venue_ids( array $first, array $second ): bool {
 		if ( ! $first || ! $second || array_intersect( $first, $second ) ) {
 			return false;
 		}
@@ -1066,7 +1345,7 @@ class EventLineupRepair {
 	 * Stored repairs of an event, oldest first.
 	 *
 	 * @param int $event_id Event post ID.
-	 * @return array<int, array{taxonomy:string, previous:int[], after:int[], applied_at:string, fragments?:bool}>
+	 * @return array<int, array{taxonomy:string, previous:int[], after:int[], applied_at:string, fragments?:bool, leaks?:bool}>
 	 */
 	private function records( int $event_id ): array {
 		$records = get_post_meta( $event_id, self::RECORD_META_KEY, true );

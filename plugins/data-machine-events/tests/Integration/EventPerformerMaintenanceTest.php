@@ -8,13 +8,17 @@
 namespace DataMachineEvents\Tests\Integration;
 
 use DataMachine\Core\Database\Flows\Flows;
+use DataMachine\Core\Database\Jobs\Jobs;
 use DataMachine\Core\WordPress\TermAliases;
 use DataMachineEvents\Core\Event_Post_Type;
+use DataMachineEvents\Core\Event_Type_Taxonomy;
+use DataMachineEvents\Core\EventDatesTable;
 use DataMachineEvents\Core\EventLineupCheck;
 use DataMachineEvents\Core\EventLineupGrowth;
 use DataMachineEvents\Core\EventLineupRepair;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Core\EventPerformerMaintenance;
+use DataMachineEvents\Core\EventTermCheck;
 use DataMachineEvents\Core\TextNormalization;
 use DataMachineEvents\Steps\Upsert\Events\EventTaxonomyAssigner;
 use WP_UnitTestCase;
@@ -147,11 +151,180 @@ class EventPerformerMaintenanceTest extends WP_UnitTestCase {
 		$this->assertSame( array(), get_term_meta( $unused ) );
 	}
 
-	private function set_billing( int $id, string $billing ): void {
+	private function set_billing( int $id, string $billing, array $details = array() ): void {
 		wp_update_post( array(
 			'ID'           => $id,
-			'post_content' => wp_slash( '<!-- wp:' . Event_Post_Type::EVENT_DETAILS_BLOCK_NAME . ' ' . wp_json_encode( array( 'performer' => $billing ) ) . ' /-->' ),
+			'post_content' => wp_slash( '<!-- wp:' . Event_Post_Type::EVENT_DETAILS_BLOCK_NAME . ' ' . wp_json_encode( array( 'performer' => $billing ) + $details ) . ' /-->' ),
 		) );
+	}
+
+	private function leak_event( array $acts, array $extras, string $venue, string $title = '' ): int {
+		$id = $this->event( array_merge( $acts, $extras ) );
+		$names = array_map( static fn( int $term_id ): string => get_term( $term_id )->name, $acts );
+		wp_update_post( array( 'ID' => $id, 'post_title' => $title ?: $names[0] ) );
+		$this->set_billing( $id, implode( ' | ', $names ) );
+		$this->assertNotWPError( wp_set_object_terms( $id, $venue, 'venue' ) );
+		EventDatesTable::upsert( $id, '2031-06-04 20:00:00', '2031-06-04 23:00:00', 'publish' );
+		return $id;
+	}
+
+	public function test_co_leaks_on_old_bills_are_reported_then_applied_in_billing_order(): void {
+		$leak = array_map( $this->term( ... ), array( 'Bramble Transit', 'Mica Parade', 'Quartz Echo' ) );
+		$solo = $this->term( 'VĒLORA' );
+		$opener = $this->term( 'Aster Weather' );
+		$band = $this->term( 'The Lantern Revue' );
+		$crew = array();
+		for ( $i = 1; $i <= 12; ++$i ) {
+			$crew[] = $this->term( 'Cipher Act ' . $i );
+		}
+		$solo_show = $this->leak_event( array( $solo ), array_merge( $leak, array( $opener ) ), 'Paper Room' );
+		$band_show = $this->leak_event( array( $band ), $leak, 'Copper Hall' );
+		$crew_leak = array_map( $this->term( ... ), array( 'Tern Assembly', 'Winter Loom' ) );
+		$crew_show = $this->leak_event( $crew, $crew_leak, 'Signal Loft' );
+		$events = array( $solo_show, $band_show );
+		foreach ( array( 'Rain Loom', 'Kite Sundial' ) as $headliner ) {
+			$events[] = $this->leak_event( array( $this->term( $headliner ) ), $leak, $headliner . ' Theatre' );
+		}
+		foreach ( array( 'Bóreal Constellation', 'Silver Funnel', 'Tide Projector' ) as $headliner ) {
+			$this->leak_event( array( $this->term( $headliner ) ), $crew_leak, $headliner . ' Stage' );
+		}
+		$before = $this->bill( $solo_show );
+
+		$this->assertSame( array(), $this->run_check() );
+		$this->modes = array( 'leaks' => 'report' );
+		$this->limits = array( 'leak_limit' => 1 );
+		$report = $this->run_check();
+		$this->assertSame( 0, EventLineupCheck::summary()['last_run']['checked'] );
+		$this->assertSame( 3, $report['planned']['leak_removed'] );
+		$this->assertSame( array( $solo_show, $solo_show, $solo_show ), array_column( $report['listing'], 'event_id' ) );
+		$this->assertSame( array_slice( $events, 1 ), $report['listing'][0]['evidence_events'] );
+		$this->assertSame( 'co_leaked_pair', $report['listing'][0]['reason'] );
+		$this->assertSame( $before, $this->bill( $solo_show ) );
+		$this->assertSame( '', get_post_meta( $solo_show, EventLineupRepair::RECORD_META_KEY, true ) );
+		$this->assertSame( $band_show, $this->run_check()['listing'][0]['event_id'] );
+
+		$this->modes = array( 'leaks' => 'apply' );
+		$this->limits = array();
+		$this->assertSame( 20, $this->run_check()['applied']['leak_removed'] );
+		$this->assertSame( array( 'VĒLORA', 'Aster Weather' ), $this->bill( $solo_show ) );
+		$this->assertSame( array( 'The Lantern Revue' ), $this->bill( $band_show ) );
+		$this->assertSame( array_map( static fn( int $id ): string => get_term( $id )->name, $crew ), $this->bill( $crew_show ) );
+		$this->assertSame( array( $solo_show => 'restored' ), ( new EventLineupRepair() )->restore( array( $solo_show ) ) );
+		$this->assertSame( $before, $this->bill( $solo_show ) );
+		// Reintroduce the witnesses: the restored relationships still stay put.
+		foreach ( array_slice( $events, 1 ) as $id ) {
+			$this->assertNotWPError( wp_add_object_terms( $id, $leak, self::TAXONOMY ) );
+		}
+		$this->assertSame( 0, $this->run_check()['applied']['leak_removed'] );
+		$this->assertSame( $before, $this->bill( $solo_show ) );
+	}
+
+	public function test_co_leaks_keep_protected_and_incomplete_bills_and_artists_named_by_the_source(): void {
+		$leak = array_map( $this->term( ... ), array( 'Juniper Code', 'Amber Circuit' ) );
+		$shows = array();
+		foreach ( array( 'Violet Quill', 'Ink Caravan', 'Nova Clock', 'Fable Torch', 'Pebble Kite', 'Salt Orchard', 'Indigo Beacon', 'Mint Compass', 'Paper Prism' ) as $headliner ) {
+			$shows[] = $this->leak_event( array( $this->term( $headliner ) ), $leak, $headliner . ' Hall' );
+		}
+		$festival = $this->leak_event( array( $this->term( 'Birch Chorus' ) ), $leak, 'River Stage', 'Brightwater Fest' );
+		$typed_festival = $this->leak_event( array( $this->term( 'Grove Works' ) ), $leak, 'Grove Stage' );
+		$this->assertNotWPError( wp_set_object_terms( $typed_festival, 'Festival', Event_Type_Taxonomy::TAXONOMY ) );
+		$this->set_billing( $shows[0], 'Violet Quill', array( 'eventType' => 'Festival' ) );
+		$this->set_billing( $shows[1], 'Ink Caravan | Unattached Act' );
+		$this->set_billing( $shows[2], '' );
+		EventDatesTable::upsert( $shows[3], '2031-06-04 20:00:00', '2031-06-06 23:00:00', 'publish' );
+		EventOwnership::markHumanOwned( $shows[4], 1 );
+		register_taxonomy( 'maintenance_series', Event_Post_Type::POST_TYPE );
+		wp_set_object_terms( $shows[5], 'Showcase', 'maintenance_series' );
+		add_filter( 'data_machine_events_term_checks', static fn() => array( new class implements EventTermCheck {
+			public function taxonomy(): string {
+				return 'maintenance_series';
+			}
+			public function removable( array $event_ids ): array {
+				return array();
+			}
+			public function apply( array $rows ): array {
+				return array( 'removed' => 0, 'failed' => array() );
+			}
+			public function suspicious( int $event_id, array $removable ): array {
+				return array();
+			}
+			public function protects_lineup( int $event_id ): bool {
+				return has_term( '', $this->taxonomy(), $event_id );
+			}
+		} ) );
+		$job = new Jobs();
+		$job_id = (int) $job->create_job( array( 'pipeline_id' => 1, 'flow_id' => 175 ) );
+		$this->assertGreaterThan( 0, $job_id );
+		$this->assertTrue( $job->store_engine_data( $job_id, array( 'event_id' => $shows[6], 'performer' => 'Juniper Code' ) ) );
+		update_post_meta( $shows[6], '_datamachine_post_flow_id', 175 );
+		wp_update_post( array(
+			'ID'           => $shows[7],
+			'post_content' => wp_slash( get_post_field( 'post_content', $shows[7], 'raw' ) . '<p>With Juniper Code.</p>' ),
+		) );
+		wp_update_post( array( 'ID' => $shows[8], 'post_title' => 'Paper Prism with Juniper Code' ) );
+		for ( $i = 1; $i <= 4; ++$i ) {
+			$this->leak_event( array( $this->term( 'Witness ' . $i ) ), $leak, 'Witness Stage ' . $i );
+		}
+
+		$this->modes = array( 'leaks' => 'apply' );
+		$this->assertSame( 8, $this->run_check()['applied']['leak_removed'] );
+		foreach ( array_merge( $shows, array( $festival, $typed_festival ) ) as $id ) {
+			$this->assertContains( 'Juniper Code', $this->bill( $id ) );
+			$this->assertContains( 'Amber Circuit', $this->bill( $id ) );
+		}
+		unregister_taxonomy( 'maintenance_series' );
+	}
+
+	public function test_co_leaks_need_a_pair_on_unrelated_bills_and_skip_overflow(): void {
+		$headliner = $this->term( 'Polar Telegraph' );
+		$package = array_map( $this->term( ... ), array( 'Cinder Window', 'Plum Atlas' ) );
+		$single = $this->term( 'Spruce Radio' );
+		$busy = array_map( $this->term( ... ), array( 'Lilac Loom', 'Velvet Code' ) );
+		$kept = array();
+		for ( $i = 1; $i <= 4; ++$i ) {
+			$kept[] = $this->leak_event( array( $headliner ), $package, 'Tour Venue ' . $i );
+			$kept[] = $this->leak_event( array( $this->term( 'Singular ' . $i ) ), array( $single ), 'Single Venue ' . $i );
+			$kept[] = $this->leak_event( array( $this->term( 'Busy ' . $i ) ), $busy, 'Busy Venue ' . $i );
+		}
+		for ( $i = 0; $i < 197; ++$i ) {
+			$this->event( array( $busy[0] ), 'draft' );
+		}
+		$this->modes = array( 'leaks' => 'apply' );
+		$this->assertSame( 0, $this->run_check()['applied']['leak_removed'] );
+		foreach ( $kept as $id ) {
+			$this->assertGreaterThan( 1, count( $this->bill( $id ) ) );
+		}
+	}
+
+	public function test_co_leaks_remove_a_group_left_on_two_unrelated_bills_only(): void {
+		$names = array( 'Ember Canal', 'Frost Ledger', 'Gilded Moth', 'Harbor Static', 'Iris Engine' );
+		$group = array_map( $this->term( ... ), $names );
+		$small = array_map( $this->term( ... ), array( 'Jade Relay', 'Kelp Radio', 'Lunar Attic', 'Moss Signal' ) );
+		$tour  = array_map( $this->term( ... ), array( 'Nettle Row', 'Oak Siren', 'Pine Meter', 'Reed Vault', 'Sable Gate' ) );
+		$first = $this->leak_event( array( $this->term( 'Thistle King' ) ), $group, 'Umber Hall' );
+		$other = $this->leak_event( array( $this->term( 'Vesper Coil' ) ), $group, 'Willow Room' );
+		// Four shared artists on two bills are not enough.
+		$kept = array(
+			$this->leak_event( array( $this->term( 'Xenon Lake' ) ), $small, 'Yarrow Club' ),
+			$this->leak_event( array( $this->term( 'Zephyr Mill' ) ), $small, 'Acorn Stage' ),
+		);
+		// A package tour shares its headliner at every stop.
+		$headliner = $this->term( 'Basalt Choir' );
+		$kept[]    = $this->leak_event( array( $headliner ), $tour, 'Cedar Arena' );
+		$kept[]    = $this->leak_event( array( $headliner ), $tour, 'Dune Arena' );
+		$before    = array_map( $this->bill( ... ), $kept );
+
+		$this->modes = array( 'leaks' => 'report' );
+		$report = $this->run_check();
+		$this->assertSame( 10, $report['planned']['leak_removed'] );
+		$this->assertSame( array( 'co_leaked_group' ), array_values( array_unique( array_column( $report['listing'], 'reason' ) ) ) );
+		$this->assertSame( array( $other ), $report['listing'][0]['evidence_events'] );
+
+		$this->modes = array( 'leaks' => 'apply' );
+		$this->assertSame( 10, $this->run_check()['applied']['leak_removed'] );
+		$this->assertSame( array( 'Thistle King' ), $this->bill( $first ) );
+		$this->assertSame( array( 'Vesper Coil' ), $this->bill( $other ) );
+		$this->assertSame( $before, array_map( $this->bill( ... ), $kept ) );
 	}
 
 	public function test_fragments_are_off_then_reported_and_applied_with_undo(): void {

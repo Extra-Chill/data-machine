@@ -23,7 +23,7 @@ Older growth records describe the import that added a term, but the source
 label and flow do not prove the exact upstream event. No ownership is inferred
 from those records, the post's primary source, or its current terms. Legacy
 artists without exact provenance stay attached on re-import. The optional
-fragment check below uses independent billing evidence, not source ownership.
+fragment and leak checks below use independent billing evidence, not source ownership.
 
 ## What is checked
 
@@ -118,7 +118,7 @@ Each of them is checked this way once per run.
 
 Each run continues where the last one stopped, also after a crash. The
 first run starts with the changes of the last day; older events are checked once
-they change, unless the optional performer archive pass is enabled.
+they change, unless an optional performer maintenance scan covers them.
 
 ## Performer maintenance
 
@@ -131,6 +131,7 @@ add_filter( 'datamachine_events_performer_maintenance_modes', static fn() => arr
     'merge'   => 'report', // Retire empty joined terms into the first act.
     'unused'  => 'report', // Mark unused terms or delete after the grace period.
     'fragments' => 'report', // Find redundant relationships on existing events.
+    'leaks'   => 'report', // Find groups of unnamed artists on unrelated bills.
 ) );
 ```
 
@@ -154,7 +155,35 @@ the event relationship, never the performer term or its other shows. Use
 starts its scan independently of the preview. `fragment_limit` (default 250)
 is the maximum number of events scanned per run.
 
-The archive, unused, and fragment scans wrap around when they reach the end. To tune each
+The `leaks` step walks settled published events by ID with its own cursor and
+`leak_limit` (default 250, maximum 25,000 events per run); events
+with fewer than three artists are passed over quickly. It does not need a
+lineup-growth record. The event must have an explicit performer field, with
+every billed act resolving to a distinct attached artist. An artist named in
+the title, text, billing, or stored creating-job lineup is not a candidate.
+If that source lookup is inconclusive, the event is skipped.
+
+An unnamed artist needs a second unnamed artist that occurs with it on at
+least three other eligible bills. All four bills must have different headliners,
+no billed acts in common, and distinguishable venues. A listing that names the
+candidate with the target headliner blocks removal. Five or more unnamed
+artists shared with a single other eligible, unrelated bill are also enough,
+because an earlier repair may have left a group on two events only. Festivals (by title or event
+type), multi-day events, human-owned events, and events with failed or protecting
+term checks are skipped. A site with a separate festival taxonomy should use a
+[term check](#checking-other-taxonomies) to protect those listings. Restore
+exempts the returned relationships from later leak scans.
+
+Events with more than 50 artists or four venue terms, and artists with more
+than 200 relationships, are left alone rather than drawing conclusions from
+partial results. Preview rows include the event and artist, the other artist
+in the pair or group, and the IDs of the supporting events. Switching to `apply`
+restarts the cursor and recomputes evidence from live data. Apply plans each
+page before writing so repairs on that page do not erase one another's
+witnesses. Repairs can reduce the evidence available to later pages; those
+uncertain relationships stay attached.
+
+The archive, unused, fragment, and leak scans wrap around at the end. To tune each
 run, filter `datamachine_events_performer_maintenance_limits`: `scan_limit`
 (default 5,000 performer terms), `archive_limit` (100 candidate event links),
 `merge_limit` (25 retirement attempts), and `unused_limit` (100 orphan candidates).

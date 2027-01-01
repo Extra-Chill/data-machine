@@ -60,7 +60,7 @@ class EventCreatingJobs {
 			return null;
 		}
 		$in_flow = $this->find_in_flow( $event_id, $created );
-		return $in_flow ? $in_flow : $this->find_in_any_flow( $event_id, $created );
+		return array() === $in_flow ? $this->find_in_any_flow( $event_id, $created ) : $in_flow;
 	}
 
 	/**
@@ -68,9 +68,9 @@ class EventCreatingJobs {
 	 *
 	 * @param int $event_id Event post ID.
 	 * @param int $created  Unix time the event was created.
-	 * @return array<int, array<string, mixed>> Empty when the flow has no such job.
+	 * @return array<int, array<string, mixed>>|null Empty when no job matches; null on error or overflow.
 	 */
-	private function find_in_flow( int $event_id, int $created ): array {
+	private function find_in_flow( int $event_id, int $created ): ?array {
 		$flow_id = (int) get_post_meta( $event_id, self::FLOW_META_KEY, true );
 		if ( $flow_id <= 0 ) {
 			return array();
@@ -79,16 +79,17 @@ class EventCreatingJobs {
 		$rows = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The jobs API has no lookup by event; callers cache the result.
 			$wpdb->prepare(
 				// flow_id is a string column; comparing it with a number would not use its index.
-				'SELECT engine_data FROM %i WHERE flow_id = %s AND created_at BETWEEN %s AND %s AND engine_data LIKE %s',
+				'SELECT engine_data FROM %i WHERE flow_id = %s AND created_at BETWEEN %s AND %s AND engine_data LIKE %s LIMIT %d',
 				$this->table(),
 				(string) $flow_id,
 				$this->first_start( $created ),
 				$this->last_start( $created ),
 				// Stored JSON may have a space after the colon; decode() compares the exact ID.
-				'%' . $wpdb->esc_like( '"event_id":' ) . '%' . $event_id . '%'
+				'%' . $wpdb->esc_like( '"event_id":' ) . '%' . $event_id . '%',
+				self::DEFAULT_SCAN_LIMIT + 1
 			)
 		);
-		return $this->decode( $rows, $event_id );
+		return '' === $wpdb->last_error && count( $rows ) <= self::DEFAULT_SCAN_LIMIT ? $this->decode( $rows, $event_id ) : null;
 	}
 
 	/**

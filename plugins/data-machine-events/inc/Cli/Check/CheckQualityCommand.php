@@ -271,7 +271,10 @@ class CheckQualityCommand {
 				'event_id'    => '',
 				'target_id'   => '',
 				'replacement' => $row['target_name'] ?? '',
-			), $maintenance['listing'] ), array( 'action', 'term_id', 'term_name', 'event_id', 'target_id', 'replacement' ) );
+				'evidence'    => isset( $row['peer_artist_id'], $row['evidence_events'] )
+					? sprintf( 'With term %d on events %s', $row['peer_artist_id'], implode( ', ', $row['evidence_events'] ) )
+					: '',
+			), $maintenance['listing'] ), array( 'action', 'term_id', 'term_name', 'event_id', 'target_id', 'replacement', 'evidence' ) );
 		}
 		if ( ! $run['caught_up'] ) {
 			\WP_CLI::log( 'The last run stopped at its limit. The next run continues from there.' );
