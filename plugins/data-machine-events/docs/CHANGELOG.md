@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.124.1] - 2027-01-01
+
+### Fixed
+- stop re-imports piling up wrong artists on events
+
 ## [0.124.0] - 2026-12-31
 
 ### Added
