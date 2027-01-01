@@ -38,20 +38,20 @@ interface FetchVenuesParams {
 /**
  * Fetch venues from the REST API.
  *
- * This is a public endpoint (permission_callback: __return_true) so we
- * intentionally do NOT send X-WP-Nonce. Sending a stale nonce causes
- * WordPress to return 403 (rest_cookie_invalid_nonce) even on public
- * routes — this happens on client-side navigation where the nonce
- * from the original page render goes stale.
+ * On a public calendar the endpoint is open and the block renders no
+ * nonce, so none is sent: a stale nonce from a cached page would make
+ * WordPress return 403 (rest_cookie_invalid_nonce) even on public routes.
+ * A private calendar renders a nonce so the reader's cookie auth reaches
+ * the endpoint; those pages are never publicly cached.
  *
  * @param restUrl Base REST URL (e.g. /wp-json/datamachine/v1/events/venues).
- * @param _nonce  Deprecated — kept for API compatibility but no longer sent.
+ * @param nonce   REST nonce, rendered only on private calendars.
  * @param params  Optional filter parameters.
  * @return Promise resolving to the venue list response.
  */
 export async function fetchVenues(
 	restUrl: string,
-	_nonce: string,
+	nonce: string,
 	params: FetchVenuesParams = {}
 ): Promise< VenueListResponse > {
 	const url = new URL( restUrl, window.location.origin );
@@ -93,8 +93,12 @@ export async function fetchVenues(
 		url.searchParams.set( 'scope_token', params.scopeToken );
 	}
 
+	const headers: Record< string, string > = { Accept: 'application/json' };
+	if ( nonce ) {
+		headers[ 'X-WP-Nonce' ] = nonce;
+	}
 	const response = await fetch( url.toString(), {
-		headers: { Accept: 'application/json' },
+		headers,
 		signal: params.signal,
 	} );
 

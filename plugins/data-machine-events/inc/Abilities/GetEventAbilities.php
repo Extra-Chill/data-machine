@@ -32,7 +32,7 @@ class GetEventAbilities {
 			'data-machine-events/get-event',
 			array(
 				'label'               => __( 'Get Event', 'data-machine-events' ),
-				'description'         => __( 'Get a published event by ID, using the calendar occurrence contract.', 'data-machine-events' ),
+				'description'         => __( 'Get a published event, or a private event the current user can read, by ID, using the calendar occurrence contract.', 'data-machine-events' ),
 				'category'            => 'datamachine-events-events',
 				'input_schema'        => array(
 					'type'       => 'object',
@@ -78,7 +78,7 @@ class GetEventAbilities {
 			return $this->notFound();
 		}
 		$post = get_post( $event_id );
-		if ( ! $post || 'data_machine_events' !== $post->post_type || 'publish' !== $post->post_status || '' !== $post->post_password ) {
+		if ( ! $post || 'data_machine_events' !== $post->post_type || '' !== $post->post_password || ! $this->isReadable( $post ) ) {
 			return $this->notFound();
 		}
 
@@ -148,6 +148,15 @@ class GetEventAbilities {
 				wp_reset_postdata();
 			}
 		}
+	}
+
+	/** Published events are public; private events require read_post for the current user. */
+	private function isReadable( \WP_Post $post ): bool {
+		if ( 'publish' === $post->post_status ) {
+			return true;
+		}
+
+		return 'private' === $post->post_status && current_user_can( 'read_post', $post->ID );
 	}
 
 	private function notFound(): \WP_Error {

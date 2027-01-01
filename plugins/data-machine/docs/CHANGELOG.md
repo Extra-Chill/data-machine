@@ -2,6 +2,27 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.322.1] - 2027-01-01
+
+### Changed
+- render poster backgrounds at the smaller print size in the smoke test
+
+## [0.322.0] - 2026-12-31
+
+### Added
+- add another automation like one there is
+
+## [0.321.1] - 2026-12-31
+
+### Changed
+- Update wordpress/agents-api to 0.101.4
+  - cap streams waiting for queued replies
+
+## [0.321.0] - 2026-12-31
+
+### Added
+- add and edit automations with a form
+
 ## [0.320.1] - 2026-12-31
 
 ### Changed

@@ -103,7 +103,7 @@ class Event_Post_Type {
 			'taxonomies'            => array(),
 		);
 
-		register_post_type( self::POST_TYPE, $args );
+		register_post_type( self::POST_TYPE, PrivateCalendar::post_type_args( $args ) );
 		register_post_meta(
 			self::POST_TYPE,
 			'_event_room',

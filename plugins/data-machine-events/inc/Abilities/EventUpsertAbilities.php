@@ -11,6 +11,8 @@ use DataMachine\Core\EngineData;
 use DataMachineEvents\Core\DuplicateDetection\EventIdentity;
 use DataMachineEvents\Core\EventTermContributions;
 use DataMachineEvents\Core\Event_Type_Taxonomy;
+use DataMachineEvents\Core\EventReminders;
+use DataMachineEvents\Core\PrivateCalendar;
 use DataMachineEvents\Steps\Upsert\Events\EventUpsert;
 
 defined( 'ABSPATH' ) || exit;
@@ -111,6 +113,19 @@ class EventUpsertAbilities {
 			}
 		}
 
+		// Validate reminders before writing anything, so bad input never half-applies.
+		$reminders = null;
+		if ( array_key_exists( 'reminders', $input ) ) {
+			$reminders = EventReminders::normalize( is_array( $input['reminders'] ) ? $input['reminders'] : array( $input['reminders'] ) );
+			if ( is_wp_error( $reminders ) ) {
+				return $reminders;
+			}
+			$allowed = EventReminders::authorize( $reminders );
+			if ( is_wp_error( $allowed ) ) {
+				return $allowed;
+			}
+		}
+
 		$venue_error = $this->validateVenueIdentity( $event, $source, $source_id );
 		if ( $venue_error ) {
 			return $venue_error;
@@ -124,7 +139,7 @@ class EventUpsertAbilities {
 		}
 
 		$config = array(
-			'post_status'    => sanitize_key( (string) ( $input['post_status'] ?? 'publish' ) ),
+			'post_status'    => sanitize_key( (string) ( $input['post_status'] ?? PrivateCalendar::default_create_status() ) ),
 			'post_author'    => absint( $input['post_author'] ?? 0 ),
 			'include_images' => false,
 		);
@@ -177,7 +192,17 @@ class EventUpsertAbilities {
 			);
 		}
 
-		$post_id     = (int) $result['data']['post_id'];
+		$post_id = (int) $result['data']['post_id'];
+
+		// Omitted reminders leave the event's reminders alone; an unchanged
+		// list is a no-op, so re-running the same upsert never duplicates them.
+		if ( null !== $reminders ) {
+			$reminders = EventReminders::set( $post_id, $reminders );
+			if ( is_wp_error( $reminders ) ) {
+				return $reminders;
+			}
+		}
+
 		$venue_terms = wp_get_object_terms( $post_id, 'venue' );
 		$venue_term  = ! is_wp_error( $venue_terms ) && ! empty( $venue_terms ) ? $venue_terms[0] : null;
 		$post        = get_post( $post_id );
@@ -187,7 +212,7 @@ class EventUpsertAbilities {
 			return $fingerprint;
 		}
 
-		return array(
+		$response = array(
 			'success'     => true,
 			'event_id'    => $post_id,
 			'event_url'   => (string) ( $result['data']['post_url'] ?? get_permalink( $post_id ) ),
@@ -207,6 +232,12 @@ class EventUpsertAbilities {
 				'venue_id'       => $venue_term instanceof \WP_Term ? (int) $venue_term->term_id : 0,
 			),
 		);
+
+		if ( null !== $reminders ) {
+			$response['reminders'] = EventReminders::upcoming( $post_id, EventReminders::MAX_REMINDERS );
+		}
+
+		return $response;
 	}
 
 	/**
@@ -272,9 +303,9 @@ class EventUpsertAbilities {
 					'description' => 'Stable item ID within the source namespace.',
 				),
 				'post_status'       => array(
-					'type'    => 'string',
-					'enum'    => array( 'draft', 'publish', 'pending', 'private' ),
-					'default' => 'publish',
+					'type'        => 'string',
+					'enum'        => array( 'draft', 'publish', 'pending', 'private' ),
+					'description' => 'Defaults to publish, or private when the site has a private calendar. A private calendar stores publish as private.',
 				),
 				'post_author'       => array(
 					'type'    => 'integer',
@@ -290,6 +321,7 @@ class EventUpsertAbilities {
 					'minimum'     => 1,
 					'description' => 'Existing canonical event candidate to adopt for this source identity.',
 				),
+				'reminders'         => EventReminderAbilities::reminderSchema(),
 				'event'             => array(
 					'type'       => 'object',
 					'required'   => array( 'title', 'startDate' ),
@@ -453,6 +485,10 @@ class EventUpsertAbilities {
 						'venue'          => array( 'type' => 'string' ),
 						'venue_id'       => array( 'type' => 'integer' ),
 					),
+				),
+				'reminders'   => array(
+					'type'        => 'array',
+					'description' => 'Scheduled reminders, returned when the request set reminders.',
 				),
 			),
 		);

@@ -388,8 +388,8 @@ class GenericHtmlEventsExtractor extends BaseExtractor {
 			}
 		}
 
-		// Strip day name prefix (Mon, Tue, etc.).
-		$date_str = preg_replace( '/^[A-Za-z]{2,3}\s+/', '', $date_str );
+		// Trust the calendar date over a weekday label, which strtotime may roll forward.
+		$date_str = preg_replace( '/^(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?),?\s+/i', '', $date_str );
 
 		$has_year = (bool) preg_match( '/\b(?:19|20)\d{2}\b|\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/', $date_str );
 		$ts       = strtotime( $date_str );

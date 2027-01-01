@@ -183,6 +183,11 @@ class EventTaxonomyAssigner {
 			$result = $taxonomy_handler->assignTaxonomy( $post_id, $taxonomy, $performers, true );
 		}
 
+		if ( null !== $result ) {
+			// Resolved IDs alone do not prove that every billed name was accepted.
+			$result['complete_bill'] = ! empty( $result['success'] ) && empty( $result['errors'] )
+				&& ( $result['terms'] ?? null ) === $performers && count( $performers ) === count( $result['term_ids'] ?? array() );
+		}
 		if ( ! SelectionMode::isPreSelected( $selection ) ) {
 			return $result;
 		}
@@ -200,11 +205,11 @@ class EventTaxonomyAssigner {
 			);
 		}
 
-		return $result ?? array(
+		return array( 'selected_id' => (int) $term->term_id ) + ( $result ?? array(
 			'success'  => true,
 			'taxonomy' => $taxonomy,
 			'terms'    => array( $term->name ),
-		);
+		) );
 	}
 
 	/**

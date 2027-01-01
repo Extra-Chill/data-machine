@@ -5,10 +5,14 @@ The first page of the Data Machine menu lists what runs by itself. An automation
 - **Each row** says what the automation reads and where the result goes, its schedule, its next run and how the last one went. A pipeline's name is shown as the group its flows belong to.
 - **Order:** those whose last run failed, then those that run as a person, then the rest.
 - **Filters:** all, failed and paused, by site, and a search of names, groups, sources, destinations and web addresses.
-- **Actions:** pause or resume, run now, edit steps and delete.
+- **Actions:** pause or resume, run now, edit, edit steps and delete.
+
+**Add automation** asks for a name, an instruction and a schedule, and optionally what to read first and where the result goes. Without a destination, the agent gets the instruction in a new conversation each time. Posts are drafts unless the person chooses otherwise. **Edit** changes the name, the instruction and the schedule.
+
+**Add another like this** adds a flow to the same pipeline, so both use the same steps. The person names it and can change what it reads, its instruction and its schedule. The rest is copied.
 
 On a network whose sites work together it lists every site where the user may manage automations, and changes are made on the site the automation is on. See [policy resolvers](../architecture/policy-resolvers.md).
 
-The page uses two abilities, `datamachine/list-automations` and `datamachine/run-on-site`. Its source is in `inc/Core/Admin/Pages/Automations/`.
+The page uses `datamachine/list-automations`, and `datamachine/run-on-site` for everything else, including `datamachine/get-automation-options` and `datamachine/create-automation`. Those two share their checks with the `create_automation` tool of agents, in `inc/Engine/Automations/AutomationBuilder.php`. Its source is in `inc/Core/Admin/Pages/Automations/`.
 
-"Edit steps" opens the [Pipelines page](pipeline-builder.md) of that site with `pipeline` and `flow` in the address. It then shows only that flow, since a pipeline can have hundreds.
+The [Pipelines page](pipeline-builder.md) is not in the menu. "Build one from steps" opens it, and "Edit steps" opens it for one automation on its own site, with `pipeline` and `flow` in the address. It then shows only that flow, since a pipeline can have hundreds.

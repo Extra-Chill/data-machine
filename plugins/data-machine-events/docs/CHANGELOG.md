@@ -2,6 +2,36 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.125.0] - 2027-01-01
+
+### Added
+- find groups of artists leaked from unrelated events
+
+## [0.124.1] - 2027-01-01
+
+### Fixed
+- stop re-imports piling up wrong artists on events
+
+## [0.124.0] - 2026-12-31
+
+### Added
+- event reminders as scheduled dispatch_message flows
+
+## [0.123.0] - 2026-12-31
+
+### Added
+- per-site private calendar setting
+
+## [0.122.1] - 2026-12-31
+
+### Fixed
+- private events on calendar readers, isolated caches
+
+## [0.122.0] - 2026-12-31
+
+### Added
+- support private post status in event abilities
+
 ## [0.121.2] - 2026-12-30
 
 ### Fixed

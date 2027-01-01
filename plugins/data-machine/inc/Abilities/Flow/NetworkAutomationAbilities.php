@@ -22,6 +22,9 @@ final class NetworkAutomationAbilities {
 
 	/** What run-on-site may run there. */
 	private const ABILITIES = array(
+		'datamachine/add-another-automation',
+		'datamachine/create-automation',
+		'datamachine/get-automation-options',
 		'datamachine/get-flows',
 		'datamachine/pause-flow',
 		'datamachine/resume-flow',

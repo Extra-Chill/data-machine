@@ -11,6 +11,7 @@ use DataMachineEvents\Api\Controllers\EventIcs;
 use DataMachineEvents\Api\Controllers\Filters;
 use DataMachineEvents\Api\Controllers\Geocoding;
 use DataMachineEvents\Api\Controllers\VenueMap;
+use DataMachineEvents\Core\PrivateCalendar;
 
 /**
  * Register REST API routes for Data Machine Events
@@ -25,7 +26,7 @@ function register_routes() {
 		array(
 			'methods'             => 'GET',
 			'callback'            => array( $calendar, 'calendar' ),
-			'permission_callback' => '__return_true',
+			'permission_callback' => array( PrivateCalendar::class, 'rest_permission' ),
 			'args'                => array(
 				'event_search'      => array(
 					'type'              => 'string',
@@ -151,7 +152,7 @@ function register_routes() {
 		array(
 			'methods'             => 'GET',
 			'callback'            => array( $venue_map, 'list_venues' ),
-			'permission_callback' => '__return_true',
+			'permission_callback' => array( PrivateCalendar::class, 'rest_permission' ),
 			'args'                => array(
 				'lat'         => array(
 					'type'              => 'number',
@@ -215,7 +216,7 @@ function register_routes() {
 		array(
 			'methods'             => 'GET',
 			'callback'            => array( $filters, 'get' ),
-			'permission_callback' => '__return_true',
+			'permission_callback' => array( PrivateCalendar::class, 'rest_permission' ),
 			'args'                => array(
 				'active'           => array(
 					'type'              => 'object',
@@ -305,7 +306,7 @@ function register_routes() {
 		array(
 			'methods'             => 'GET',
 			'callback'            => array( $event_ics, 'download' ),
-			'permission_callback' => '__return_true',
+			'permission_callback' => array( PrivateCalendar::class, 'rest_permission' ),
 			'args'                => array(
 				'id' => array(
 					'type'              => 'integer',

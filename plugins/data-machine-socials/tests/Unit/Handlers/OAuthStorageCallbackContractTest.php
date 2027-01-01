@@ -31,7 +31,9 @@ class CapturingOAuth2Handler extends OAuth2Handler {
 		array $token_params,
 		callable $account_details_fn,
 		?callable $token_transform_fn = null,
-		?callable $storage_fn = null
+		?callable $storage_fn = null,
+		bool $redirect = true,
+		array $transport = array()
 	) {
 		$this->storage_fn = $storage_fn;
 		return true;

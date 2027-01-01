@@ -322,6 +322,40 @@ class FlowAbilitiesTest extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey('next_run', $first_flow);
 	}
 
+	public function test_an_automation_is_added_by_what_it_does(): void {
+		$bread    = self::factory()->category->create( array( 'name' => 'Bread' ) );
+		$agent_id = ( new \DataMachine\Core\Database\Agents\Agents() )->create_if_missing( 'baker', 'Baker', get_current_user_id() );
+		// An earlier test can have read the choices, before this category was one.
+		\DataMachine\Abilities\HandlerAbilities::clearCache();
+		$options  = wp_get_ability( 'datamachine/get-automation-options' );
+		$offered  = $options->execute( array() );
+		$this->assertContains( 'rss', array_column( $offered['sources'], 'type' ) );
+		$this->assertContains( array( 'id' => $agent_id, 'name' => 'Baker' ), $offered['agents'] );
+		$this->assertSame( 'draft', $options->execute( array( 'type' => 'wordpress_publish' ) )['settings']->post_status['default'] );
+
+		$create = static fn( array $input ): mixed => wp_get_ability( 'datamachine/create-automation' )->execute( $input + array( 'name' => 'Bread news', 'instruction' => 'Write a post.', 'schedule' => '0 9 * * 1', 'agent_id' => $agent_id ) );
+		// Forms send a term's ID as text.
+		$added = $create( array( 'source' => array( 'type' => 'rss', 'settings' => array( 'feed_url' => 'https://example.com/feed/' ) ), 'destination' => array( 'type' => 'wordpress_publish', 'settings' => array( 'taxonomy_category_selection' => (string) $bread ) ) ) );
+		$steps = array_values( wp_get_ability( 'datamachine/get-flows' )->execute( array( 'flow_id' => $added['flow_id'] ) )['flows'][0]['flow_config'] );
+		$this->assertSame( array( 'fetch', 'ai', 'publish' ), array_column( $steps, 'step_type' ) );
+		$post = $steps[2]['handler_configs']['wordpress_publish'];
+		$this->assertSame( array( 'draft', $bread ), array( $post['post_status'], (int) $post['taxonomy_category_selection'] ) );
+
+		$another = static fn( array $input ): mixed => wp_get_ability( 'datamachine/add-another-automation' )->execute( $input + array( 'flow_id' => $added['flow_id'] ) );
+		$oven    = $another( array( 'name' => 'Oven news', 'source_settings' => array( 'feed_url' => 'https://example.org/ovens/' ) ) );
+		$flows   = array_map( static fn( int $id ): array => wp_get_ability( 'datamachine/get-flows' )->execute( array( 'flow_id' => $id ) )['flows'][0], array( $added['flow_id'], $oven['flow_id'] ) );
+		$this->assertSame( $flows[0]['pipeline_id'], $flows[1]['pipeline_id'] );
+		$this->assertSame( '0 9 * * 1', $flows[1]['scheduling_config']['cron_expression'] );
+		$this->assertNotNull( $oven['next_run'] );
+		$steps = array_values( $flows[1]['flow_config'] );
+		$this->assertSame( array( 'https://example.org/ovens/', 'Write a post.', $bread ), array( $steps[0]['handler_configs']['rss']['feed_url'], $steps[1]['prompt_queue'][0]['prompt'], (int) $steps[2]['handler_configs']['wordpress_publish']['taxonomy_category_selection'] ) );
+		$this->assertSame( 'https://example.com/feed/', array_values( $flows[0]['flow_config'] )[0]['handler_configs']['rss']['feed_url'] );
+		$this->assertWPError( $another( array( 'name' => 'Broken', 'source_settings' => array( 'feed_url' => '' ) ) ) );
+
+		$this->assertSame( 'invalid_settings', $create( array( 'source' => array( 'type' => 'rss', 'settings' => array() ) ) )->get_error_code() );
+		$this->assertSame( 'invalid_automation', $create( array( 'schedule' => '2020-01-01 09:00' ) )->get_error_code() );
+	}
+
 	public function test_overview_says_what_each_automation_does(): void {
 		$added = wp_get_ability( 'datamachine/create-pipeline' )->execute( array(
 			'pipeline_name' => 'Festival news',

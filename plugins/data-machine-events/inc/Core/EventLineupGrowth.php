@@ -1,11 +1,9 @@
 <?php
 /**
- * Records which artists imports added to an event after it was created.
+ * Records which artists imports added to an event.
  *
- * Imports only ever add artists to an existing event, so a wrong match leaves
- * artists behind that nothing else can trace (#4541). The record says which
- * artists came later, when, and from which source, flow, and job. Automatic
- * repairs are limited to artists in this record.
+ * Later additions are evidence for the daily lineup check (#4541). New records
+ * can also identify the exact source event responsible for a relationship.
  *
  * @package DataMachineEvents\Core
  */
@@ -44,6 +42,8 @@ class EventLineupGrowth {
 	 * @param int[] $added    Artist term IDs, in billing order.
 	 * @param array $origin   `source`, `flow_id`, `job_id`, and `lineup`: the names in the
 	 *                        source data when the event's own source ran the import, else ''.
+	 *                        `identity` and `initial` distinguish proven source contributions
+	 *                        and the bill recorded on creation.
 	 */
 	public static function record( int $event_id, array $added, array $origin ): void {
 		$added = array_slice( array_values( array_unique( array_map( 'intval', $added ) ) ), 0, self::MAX_ARTISTS );
@@ -56,17 +56,21 @@ class EventLineupGrowth {
 				'flow_id'  => (int) ( $origin['flow_id'] ?? 0 ),
 				'job_id'   => (int) ( $origin['job_id'] ?? 0 ),
 				'lineup'   => mb_substr( (string) ( $origin['lineup'] ?? '' ), 0, self::MAX_LINEUP_LENGTH ),
+				'identity' => (string) ( $origin['identity'] ?? '' ),
+				'initial'  => ! empty( $origin['initial'] ),
 			);
 			update_post_meta( $event_id, self::META_KEY, wp_slash( array_slice( $entries, -self::MAX_ENTRIES ) ) );
 		}
-		update_post_meta( $event_id, self::CHANGED_META_KEY, gmdate( 'Y-m-d H:i:s' ) );
+		if ( empty( $origin['initial'] ) ) {
+			update_post_meta( $event_id, self::CHANGED_META_KEY, gmdate( 'Y-m-d H:i:s' ) );
+		}
 	}
 
 	/**
 	 * Recorded additions of an event, oldest first.
 	 *
 	 * @param int $event_id Event post ID.
-	 * @return array<int, array{artists:int[], added_at:string, source:string, flow_id:int, job_id:int, lineup:string}>
+	 * @return array<int, array{artists:int[], added_at:string, source:string, flow_id:int, job_id:int, lineup:string, identity?:string, initial?:bool}>
 	 */
 	public static function entries( int $event_id ): array {
 		$entries = get_post_meta( $event_id, self::META_KEY, true );
@@ -77,16 +81,61 @@ class EventLineupGrowth {
 	 * Every recorded artist, with its latest addition.
 	 *
 	 * @param int $event_id Event post ID.
-	 * @return array<int, array{artists:int[], added_at:string, source:string, flow_id:int, job_id:int, lineup:string}> Keyed by artist term ID.
+	 * @param bool $include_initial Include artists imported on creation.
+	 * @return array<int, array{artists:int[], added_at:string, source:string, flow_id:int, job_id:int, lineup:string, identity?:string, initial?:bool}> Keyed by artist term ID.
 	 */
-	public static function by_artist( int $event_id ): array {
+	public static function by_artist( int $event_id, bool $include_initial = false ): array {
 		$artists = array();
 		foreach ( self::entries( $event_id ) as $entry ) {
+			if ( ! $include_initial && ! empty( $entry['initial'] ) ) {
+				continue;
+			}
 			foreach ( $entry['artists'] as $artist_id ) {
 				$artists[ $artist_id ] = $entry;
 			}
 		}
 		return $artists;
+	}
+
+	/** Whether there are later additions for the existing daily leaked-lineup checks. */
+	public static function has_later_additions( int $event_id ): bool {
+		foreach ( self::entries( $event_id ) as $entry ) {
+			if ( empty( $entry['initial'] ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Do not transfer source ownership to a later relationship reusing the same term ID. */
+	public static function on_relationships_deleted( int $event_id, array $tt_ids, string $taxonomy ): void {
+		if ( EventOwnership::inPipelineWrite() || ! EventPerformers::isTaxonomy( $taxonomy ) || Event_Post_Type::POST_TYPE !== get_post_type( $event_id ) ) {
+			return;
+		}
+		$owned  = self::by_artist( $event_id, true );
+		$forget = array();
+		foreach ( $tt_ids as $tt_id ) {
+			$term = get_term_by( 'term_taxonomy_id', (int) $tt_id, $taxonomy );
+			if ( $term && ! empty( $owned[ $term->term_id ]['identity'] ) ) {
+				$forget[] = $term->term_id;
+			}
+		}
+		if ( $forget ) {
+			self::forget( $event_id, $forget );
+		}
+	}
+
+	/** A confirming import never claims a term that was already on the event. */
+	public static function protect_shared( int $event_id, array $ids, string $identity, int $flow_id ): void {
+		$forget = array();
+		foreach ( array_intersect_key( self::by_artist( $event_id, true ), array_flip( $ids ) ) as $id => $entry ) {
+			if ( ! empty( $entry['identity'] ) && ( $identity !== $entry['identity'] || $flow_id !== $entry['flow_id'] ) ) {
+				$forget[] = $id;
+			}
+		}
+		if ( $forget ) {
+			self::forget( $event_id, $forget );
+		}
 	}
 
 	/**

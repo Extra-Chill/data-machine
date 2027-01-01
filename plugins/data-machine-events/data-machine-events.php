@@ -4,7 +4,7 @@
  * Plugin Name: Data Machine Events
  * Plugin URI: https://chubes.net
  * Description: WordPress events plugin with block-first architecture. Features AI-driven event creation via Data Machine integration, Event Details blocks for data storage, Calendar blocks for display, and venue taxonomy management.
- * Version: 0.121.2
+ * Version: 0.125.0
  * Author: Chris Huber
  * Author URI: https://chubes.net
  * License: GPL v2 or later
@@ -29,7 +29,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 if ( file_exists( __DIR__ . '/vendor/autoload.php' ) ) {
 	require_once __DIR__ . '/vendor/autoload.php';
 }
-define( 'DATA_MACHINE_EVENTS_VERSION', '0.121.2' );
+define( 'DATA_MACHINE_EVENTS_VERSION', '0.125.0' );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_FILE', __FILE__ );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DATA_MACHINE_EVENTS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -210,6 +210,11 @@ class DATAMACHINE_Events {
 		$this->register_post_types();
 		// Record human edits so imports only fill empty fields (#3910).
 		\DataMachineEvents\Core\EventOwnership::register();
+		add_action( 'deleted_term_relationships', array( \DataMachineEvents\Core\EventLineupGrowth::class, 'on_relationships_deleted' ), 10, 3 );
+		// Keep rewrite rules and caches in step with the private calendar setting (#4340).
+		\DataMachineEvents\Core\PrivateCalendar::register();
+		// Keep reminder flows in step with event dates, status and deletion (#4322).
+		\DataMachineEvents\Core\EventReminders::register();
 		// Recompute ticket dedup keys once after the #4264 key change (batched on Action Scheduler).
 		\DataMachineEvents\Core\TicketUrlKeyMigration::register();
 		add_action( 'init', array( $this, 'register_taxonomies' ), 20 );
@@ -375,6 +380,7 @@ class DATAMACHINE_Events {
 		new \DataMachineEvents\Abilities\EventHealthAbilities();
 		new \DataMachineEvents\Abilities\EventUpdateAbilities();
 		new \DataMachineEvents\Abilities\EventUpsertAbilities();
+		new \DataMachineEvents\Abilities\EventReminderAbilities();
 		new \DataMachineEvents\Abilities\MoveEventAbilities();
 		new \DataMachineEvents\Abilities\DeleteEventAbilities();
 		new \DataMachineEvents\Abilities\BatchTimeFixAbilities();

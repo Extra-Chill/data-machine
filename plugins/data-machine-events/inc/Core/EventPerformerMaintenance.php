@@ -23,6 +23,8 @@ final class EventPerformerMaintenance {
 		'placeholder_removed' => 'Placeholder Performer Links Removed',
 		'billing_split'       => 'Joined Performer Links Split',
 		'joined_merged'       => 'Joined Performer Terms Retired',
+		'fragment_removed'    => 'Redundant Billing Fragment Links Removed',
+		'leak_removed'        => 'Co-leaked Performer Links Removed',
 		'unused_marked'       => 'Unused Performer Terms First Seen',
 		'unused_deleted'      => 'Unused Performer Terms Deleted',
 	);
@@ -47,10 +49,12 @@ final class EventPerformerMaintenance {
 		);
 		/** Each step accepts 'off', 'report', or 'apply'. Unknown values are off. */
 		$this->modes = (array) apply_filters( 'datamachine_events_performer_maintenance_modes', array(
-			'changed' => 'off',
-			'archive' => 'off',
-			'merge'   => 'off',
-			'unused'  => 'off',
+			'changed'   => 'off',
+			'archive'   => 'off',
+			'merge'     => 'off',
+			'unused'    => 'off',
+			'fragments' => 'off',
+			'leaks'     => 'off',
 		) );
 	}
 
@@ -61,7 +65,7 @@ final class EventPerformerMaintenance {
 
 	public function active(): bool {
 		return '' !== $this->taxonomy && ! TaxonomyHandler::shouldSkipTaxonomy( $this->taxonomy ) && class_exists( TermMerge::class ) && class_exists( TermMergeReferences::class )
-			&& array_intersect( array( 'report', 'apply' ), array_map( $this->mode( ... ), array( 'changed', 'archive', 'merge', 'unused' ) ) );
+			&& array_intersect( array( 'report', 'apply' ), array_map( $this->mode( ... ), array( 'changed', 'archive', 'merge', 'unused', 'fragments', 'leaks' ) ) );
 	}
 
 	public function totals(): array {
@@ -204,7 +208,8 @@ final class EventPerformerMaintenance {
 		// A preview must not move the starting point of the later apply pass.
 		$key = array( $this->taxonomy, $archive, $merge, $unused );
 		if ( ( $progress['key'] ?? null ) !== $key ) {
-			$progress = array( 'key' => $key );
+			unset( $progress['archive'], $progress['unused'] );
+			$progress['key'] = $key;
 		}
 		if ( 'off' !== $archive || 'off' !== $merge ) {
 			$progress['archive'] = $this->scanArchive( $progress['archive'] ?? array( 0, 0 ), $archive, $merge, $settled_before, $deadline );
@@ -212,7 +217,98 @@ final class EventPerformerMaintenance {
 		if ( 'off' !== $unused ) {
 			$progress['unused'] = $this->scanUnused( $progress['unused'] ?? 0, $unused, $now, $deadline );
 		}
+		$fragment_key = array( $this->taxonomy, $this->mode( 'fragments' ) );
+		if ( ( $progress['fragment_key'] ?? null ) !== $fragment_key ) {
+			unset( $progress['fragments'] );
+			$progress['fragment_key'] = $fragment_key;
+		}
+		if ( 'off' !== $fragment_key[1] ) {
+			$progress['fragments'] = $this->scanPublished( $progress['fragments'] ?? 0, 'fragments', $this->limit( 'fragment_limit', 250 ), $settled_before, $deadline );
+		}
+		$leak_key = array( $this->taxonomy, $this->mode( 'leaks' ) );
+		if ( ( $progress['leak_key'] ?? null ) !== $leak_key ) {
+			unset( $progress['leaks'] );
+			$progress['leak_key'] = $leak_key;
+		}
+		if ( 'off' !== $leak_key[1] && microtime( true ) < $deadline ) {
+			$progress['leaks'] = $this->scanPublished( $progress['leaks'] ?? 0, 'leaks', min( 25000, $this->limit( 'leak_limit', 250 ) ), $settled_before, $deadline );
+		}
 		return $progress;
+	}
+
+	/** Walk existing events, including ones older than the daily change cursor. */
+	private function scanPublished( int $cursor, string $step, int $limit, string $settled_before, float $deadline ): int {
+		global $wpdb;
+
+		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded maintenance cursor.
+			$wpdb->prepare(
+				"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_status = 'publish' AND ID > %d AND post_modified_gmt <= %s ORDER BY ID LIMIT %d",
+				Event_Post_Type::POST_TYPE,
+				$cursor,
+				$settled_before,
+				$limit
+			)
+		);
+		if ( $wpdb->last_error ) {
+			++$this->result['failed'];
+			return $cursor;
+		}
+		$repair = new EventLineupRepair();
+		$mode   = $this->mode( $step );
+		if ( 'leaks' === $step ) {
+			// Plan the whole bounded page before writing; a repair must not erase
+			// evidence for another event on the same page.
+			$plans = array();
+			foreach ( $ids as $id ) {
+				if ( microtime( true ) >= $deadline ) {
+					break;
+				}
+				$repair->forget_events();
+				$rows = $repair->leaked_artists( (int) $id, $settled_before, $deadline );
+				if ( microtime( true ) >= $deadline ) {
+					break;
+				}
+				$plans[ (int) $id ] = $rows;
+			}
+			foreach ( $plans as $id => $rows ) {
+				if ( microtime( true ) >= $deadline ) {
+					return $cursor;
+				}
+				$cursor = $id;
+				if ( $rows && 'apply' === $mode && ! $repair->apply_leak_repair( $id, $rows, $settled_before ) ) {
+					++$this->result['failed'];
+					continue;
+				}
+				foreach ( $rows as $row ) {
+					$term = get_term( $row['artist_id'], $this->taxonomy );
+					if ( $term instanceof WP_Term ) {
+						$this->record( $mode, 'leak_removed', $term, array( 'event_id' => $id ) + $row );
+					}
+				}
+			}
+			return count( $plans ) === count( $ids ) && count( $ids ) < $limit ? 0 : $cursor;
+		}
+		foreach ( $ids as $id ) {
+			if ( microtime( true ) >= $deadline ) {
+				return $cursor;
+			}
+			$cursor    = (int) $id;
+			$fragments = $repair->billing_fragments( $cursor );
+			if ( ! $fragments ) {
+				continue;
+			}
+			if ( 'apply' === $mode && ! $repair->remove_artists( $cursor, $fragments, true ) ) {
+				++$this->result['failed'];
+				continue;
+			}
+			foreach ( $fragments as $fragment ) {
+				$term = get_term( $fragment, $this->taxonomy );
+				if ( $term instanceof WP_Term ) {
+					$this->record( $mode, 'fragment_removed', $term, array( 'event_id' => $cursor ) );
+				}
+			}
+		}
+		return count( $ids ) < $limit ? 0 : $cursor;
 	}
 
 	private function scanArchive( array $cursor, string $archive, string $merge, string $settled_before, float $deadline ): array {

@@ -347,6 +347,11 @@ export default function PipelinesApp() {
 		<div className="datamachine-pipelines-layout">
 			<div className="datamachine-pipelines-main">
 				<h1>{ __( 'Pipelines', 'data-machine' ) }</h1>
+				<p>
+					<a href={ window.dataMachineConfig?.automationsUrl }>
+						{ __( '← Automations', 'data-machine' ) }
+					</a>
+				</p>
 				{ /* Header with Add Pipeline and Import/Export */ }
 				<div className="datamachine-header--flex-space-between">
 					<Button
