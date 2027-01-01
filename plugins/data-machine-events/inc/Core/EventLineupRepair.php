@@ -207,13 +207,22 @@ class EventLineupRepair {
 			}
 			$by_name[ JoinedPerformerBilling::key( $term->name ) ][] = $term;
 		}
+		// Billings often add punctuation that the stored name lacks ("Act!!!").
+		$unpunctuated = array();
+		foreach ( array_keys( $by_name ) as $key ) {
+			$unpunctuated[ rtrim( (string) $key, '!?. ' ) ][] = (string) $key;
+		}
 		$kept = array();
 		foreach ( $bill as $act ) {
 			$key = JoinedPerformerBilling::key( $act );
+			if ( ! isset( $by_name[ $key ] ) ) {
+				$similar = $unpunctuated[ rtrim( $key, '!?. ' ) ] ?? array();
+				$key     = 1 === count( $similar ) ? $similar[0] : $key;
+			}
 			if ( isset( $kept[ $key ] ) || 1 !== count( $by_name[ $key ] ?? array() ) ) {
 				return array();
 			}
-			$kept[ $key ] = true;
+			$kept[ $key ] = $by_name[ $key ][0]->term_id;
 		}
 
 		$title     = JoinedPerformerBilling::key( $this->field( $event_id, 'post_title' ) );
@@ -227,9 +236,32 @@ class EventLineupRepair {
 			if ( in_array( $term->term_id, $restored, true ) || ( class_exists( TermAliases::class ) && ( TermAliases::get( $taxonomy, $term->term_id ) || TermAliases::find( $term->name, $taxonomy ) ) ) ) {
 				continue;
 			}
+			if ( $this->performs_without( $term->term_id, $event_id, array_values( $kept ), $taxonomy ) ) {
+				continue;
+			}
 			$fragments[] = $term->term_id;
 		}
 		return $fragments;
+	}
+
+	/**
+	 * Whether an artist has another published event with none of these acts.
+	 *
+	 * Such an artist is a real act. A billing that was split inside its name
+	 * ("North and South" into "North" and "South") must not remove it.
+	 */
+	private function performs_without( int $artist_id, int $event_id, array $act_ids, string $taxonomy ): bool {
+		$others = get_objects_in_term( $artist_id, $taxonomy );
+		if ( is_wp_error( $others ) ) {
+			return true;
+		}
+		foreach ( array_diff( array_map( 'intval', $others ), array( $event_id ) ) as $other_id ) {
+			if ( Event_Post_Type::POST_TYPE === get_post_type( $other_id ) && 'publish' === get_post_status( $other_id )
+				&& ! array_intersect( $act_ids, $this->assigner->orderedPerformerIds( $other_id )['ids'] ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

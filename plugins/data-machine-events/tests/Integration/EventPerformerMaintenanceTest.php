@@ -193,6 +193,26 @@ class EventPerformerMaintenanceTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->run_check()['applied']['fragment_removed'] );
 	}
 
+	public function test_fragments_keep_a_real_act_whose_name_was_split_by_the_billing(): void {
+		$whole = $this->term( 'North and South' );
+		$event = $this->event( array( $this->term( 'North' ), $this->term( 'South' ), $whole ) );
+		$this->event( array( $whole ) );
+		$this->set_billing( $event, 'North | South' );
+
+		$this->modes = array( 'fragments' => 'apply' );
+		$this->assertSame( 0, $this->run_check()['applied']['fragment_removed'] );
+		$this->assertContains( 'North and South', $this->bill( $event ) );
+	}
+
+	public function test_fragments_match_billed_names_without_trailing_punctuation(): void {
+		$event = $this->event( array( $this->term( 'Orchid Vale' ), $this->term( 'Copper Lark' ), $this->term( 'Vale Copper Lark' ) ) );
+		$this->set_billing( $event, 'Orchid Vale | Copper Lark!!!' );
+
+		$this->modes = array( 'fragments' => 'apply' );
+		$this->assertSame( 1, $this->run_check()['applied']['fragment_removed'] );
+		$this->assertSame( array( 'Orchid Vale', 'Copper Lark' ), $this->bill( $event ) );
+	}
+
 	public function test_entity_terminators_do_not_split_stored_performer_names(): void {
 		$single = array( 'Nola!&lt;3', 'The &lt;3', 'Edge &lt;3' );
 		$bills  = array( 'WOLF; Sunny Side Down', 'A &amp; B; C', 'Heart &lt;3; Opener' );

@@ -146,7 +146,8 @@ The `fragments` step walks published events independently of the daily change
 cursor. Every name in the event-details performer field must resolve literally
 (using spelling normalization) to a distinct, attached term. A candidate must
 span a boundary between adjacent billed names, with no extra text other than a
-billing separator. A substring of just one act is not evidence. The pass skips
+billing separator. A substring of just one act is not evidence, and an artist
+with another published event that has none of the billed acts is kept. The pass skips
 human-owned and protected events, preserves curated aliases, and removes only
 the event relationship, never the performer term or its other shows. Use
 `report` first to inspect the event/term pairs, then `apply` to write; apply
