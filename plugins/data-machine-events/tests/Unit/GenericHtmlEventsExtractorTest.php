@@ -79,6 +79,17 @@ class GenericHtmlEventsExtractorTest extends WP_UnitTestCase {
 		$this->assertSame( 'https://venue.example.com/events/illuman-80s/', $events[0]['source_url'] );
 	}
 
+	public function test_calendar_date_takes_precedence_over_weekday_label(): void {
+		$method = ( new ReflectionClass( $this->extractor ) )->getMethod( 'parseDateField' );
+		$method->setAccessible( true );
+
+		// August 14, 2099 is a Friday; a stale Saturday label must not shift it.
+		$event = array();
+		$method->invokeArgs( $this->extractor, array( &$event, 'Saturday, August 14th, 2099' ) );
+
+		$this->assertSame( '2099-08-14', $event['startDate'] );
+	}
+
 	public function test_omitted_year_rolls_january_into_next_year_from_december(): void {
 		$method = ( new ReflectionClass( $this->extractor ) )->getMethod( 'inferYearForMonth' );
 		$method->setAccessible( true );

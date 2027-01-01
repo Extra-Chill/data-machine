@@ -10,6 +10,7 @@ namespace DataMachineEvents\Tests\Unit;
 use DataMachineEvents\Core\Event_Post_Type;
 use DataMachineEvents\Core\EventLineupCheck;
 use DataMachineEvents\Core\EventLineupGrowth;
+use DataMachineEvents\Core\EventLineupRepair;
 use DataMachineEvents\Core\EventOwnership;
 use DataMachineEvents\Steps\LineupReview\LineupReviewer;
 
@@ -60,15 +61,16 @@ class EventLineupGrowthTest extends EventUpsertTestCase {
 		return $id;
 	}
 
-	public function test_only_updates_that_add_artists_are_recorded(): void {
+	public function test_initial_artists_are_not_considered_late_growth(): void {
 		$id = $this->import( array( 'Cedar Foxes' ), 'source-a' )['data']['post_id'];
-		$this->assertSame( array(), EventLineupGrowth::entries( $id ) );
+		$this->assertTrue( EventLineupGrowth::entries( $id )[0]['initial'] );
+		$this->assertSame( array(), EventLineupGrowth::by_artist( $id ) );
 		$this->import( array( 'Cedar Foxes' ), 'source-a', array( 'event_id' => $id ) );
-		$this->assertSame( array(), EventLineupGrowth::entries( $id ) );
+		$this->assertSame( array(), EventLineupGrowth::by_artist( $id ) );
 
 		$this->import_other_source( $id );
 
-		$entries = EventLineupGrowth::entries( $id );
+		$entries = array_values( EventLineupGrowth::by_artist( $id ) );
 		$this->assertCount( 1, $entries );
 		$this->assertSame( array( (int) get_term_by( 'name', 'Maple Owls', 'artist' )->term_id ), $entries[0]['artists'] );
 		$this->assertSame( 'source-b', $entries[0]['source'] );
@@ -100,7 +102,7 @@ class EventLineupGrowthTest extends EventUpsertTestCase {
 		$this->invoke_upsert( $event, $config );
 		unregister_taxonomy( 'example_series' );
 		$this->assertNotSame( '', get_post_meta( $id, EventLineupGrowth::CHANGED_META_KEY, true ) );
-		$this->assertSame( array(), EventLineupGrowth::entries( $id ) );
+		$this->assertSame( array(), EventLineupGrowth::by_artist( $id ) );
 	}
 
 	public function test_record_is_bounded(): void {
@@ -129,7 +131,50 @@ class EventLineupGrowthTest extends EventUpsertTestCase {
 		$this->assertTrue( $result['success'] );
 		$this->assertSame( 'updated', $result['data']['action'] );
 		$this->assertEqualsCanonicalizing( array( 'Cedar Foxes', 'Maple Owls' ), $this->artists( $id ) );
-		$this->assertSame( array(), EventLineupGrowth::entries( $id ) );
+		$this->assertSame( array(), EventLineupGrowth::by_artist( $id ) );
+	}
+
+	public function test_same_source_withdraws_only_its_proven_artists_and_can_be_undone(): void {
+		$id = $this->import( array( 'Cedar Foxes', 'Birch Wrens', 'Quartz Elk' ), 'source-a' )['data']['post_id'];
+		$this->import_other_source( $id );
+		// A secondary feed independently confirms Quartz Elk.
+		$this->import( array( 'Quartz Elk' ), 'source-b', array( 'event_id' => $id ) );
+		wp_set_object_terms( $id, array( 'Copper Hare', 'Garnet Lynx' ), 'artist', true );
+		$legacy = (int) get_term_by( 'name', 'Copper Hare', 'artist' )->term_id;
+		EventLineupGrowth::record( $id, array( $legacy ), array( 'source' => 'source-a' ) );
+
+		$result = $this->import( array( 'Cedar Foxes' ), 'source-a', array( 'event_id' => $id ) );
+		$this->assertTrue( $result['success'] );
+		$this->assertEqualsCanonicalizing( array( 'Cedar Foxes', 'Copper Hare', 'Garnet Lynx', 'Maple Owls', 'Quartz Elk' ), $this->artists( $id ) );
+		$repair = new EventLineupRepair();
+		$this->assertSame( array( $id => 'restored' ), $repair->restore( array( $id ) ) );
+		$this->import( array( 'Cedar Foxes' ), 'source-a', array( 'event_id' => $id ) );
+		$this->assertContains( 'Birch Wrens', $this->artists( $id ) );
+	}
+
+	public function test_incomplete_assignment_and_human_ownership_prevent_withdrawals(): void {
+		$id = $this->import( array( 'Cedar Foxes', 'Birch Wrens' ), 'source-a' )['data']['post_id'];
+		$filter = static fn( $terms, $taxonomy ) => 'artist' === $taxonomy ? array() : $terms;
+		add_filter( 'datamachine_taxonomy_assign_value', $filter, 10, 2 );
+		$this->import( array( 'Cedar Foxes' ), 'source-a', array( 'event_id' => $id ) );
+		remove_filter( 'datamachine_taxonomy_assign_value', $filter, 10 );
+		$this->assertContains( 'Birch Wrens', $this->artists( $id ) );
+
+		EventOwnership::markHumanOwned( $id, get_current_user_id() );
+		$this->import( array( 'Cedar Foxes' ), 'source-a', array( 'event_id' => $id ) );
+		$this->assertContains( 'Birch Wrens', $this->artists( $id ) );
+	}
+
+	public function test_missing_billing_and_manually_reattached_terms_are_not_withdrawals(): void {
+		$id = $this->import( array( 'Cedar Foxes', 'Birch Wrens' ), 'source-a' )['data']['post_id'];
+		$this->import( array( '' ), 'source-a', array( 'event_id' => $id ) );
+		$this->assertContains( 'Birch Wrens', $this->artists( $id ) );
+
+		$term = (int) get_term_by( 'name', 'Birch Wrens', 'artist' )->term_id;
+		$this->assertTrue( wp_remove_object_terms( $id, $term, 'artist' ) );
+		$this->assertNotWPError( wp_set_object_terms( $id, array( $term ), 'artist', true ) );
+		$this->import( array( 'Cedar Foxes' ), 'source-a', array( 'event_id' => $id ) );
+		$this->assertContains( 'Birch Wrens', $this->artists( $id ) );
 	}
 
 	public function test_growth_with_unnamed_artists_is_flagged(): void {
@@ -145,7 +190,7 @@ class EventLineupGrowthTest extends EventUpsertTestCase {
 	public function test_normal_lineup_update_is_not_flagged(): void {
 		$id = $this->import( array( 'Cedar Foxes' ), 'source-a' )['data']['post_id'];
 		$this->import( array( 'Cedar Foxes', 'Birch Wrens' ), 'source-a', array( 'event_id' => $id ) );
-		$this->assertCount( 1, EventLineupGrowth::entries( $id ) );
+		$this->assertCount( 1, EventLineupGrowth::by_artist( $id ) );
 
 		$totals = ( new EventLineupCheck() )->run( time() + HOUR_IN_SECONDS );
 		$this->assertSame( 0, $totals['flagged'] );

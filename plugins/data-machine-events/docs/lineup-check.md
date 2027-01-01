@@ -7,15 +7,23 @@ unclear artists for an agent. No person has to act on the results.
 
 ## What imports record
 
-When an import adds artists to an existing event, the event stores which ones,
-when, and the source, flow ID and job ID, in
-`_datamachine_event_lineup_growth`. The last 20 additions are kept. If the
-event's own source ran the import, the names in its source data are stored too.
-Recording runs after the event is saved. If it fails, a warning is logged and
-the import result stays the same.
+When an import adds artists, the event stores which ones, when, and the
+source, flow ID and job ID in `_datamachine_event_lineup_growth`. The last 20
+entries are kept. New records distinguish the initial bill from later additions;
+the existing leaked-lineup check still only uses later additions.
 
-Only recorded artists can be removed automatically. Artists from an event's
-creation, and additions made before this feature, are never touched.
+A full re-import with a nonempty, successfully resolved bill can withdraw an
+artist that was previously added by the exact primary source event and flow.
+It cannot claim an existing artist by listing it. When another feed confirms
+an artist or the flow explicitly selects it, the artist loses its exclusive
+source provenance. Human-owned events, events protected by term checks, and
+fill-only imports are not eligible for withdrawals.
+
+Older growth records describe the import that added a term, but the source
+label and flow do not prove the exact upstream event. No ownership is inferred
+from those records, the post's primary source, or its current terms. Legacy
+artists without exact provenance stay attached on re-import. The optional
+fragment check below uses independent billing evidence, not source ownership.
 
 ## What is checked
 
@@ -114,7 +122,7 @@ they change, unless the optional performer archive pass is enabled.
 
 ## Performer maintenance
 
-All four steps are off by default. To preview them, add a filter on the site:
+All steps are off by default. To preview them, add a filter on the site:
 
 ```php
 add_filter( 'datamachine_events_performer_maintenance_modes', static fn() => array(
@@ -122,6 +130,7 @@ add_filter( 'datamachine_events_performer_maintenance_modes', static fn() => arr
     'archive' => 'report', // Page through old performer terms and their events.
     'merge'   => 'report', // Retire empty joined terms into the first act.
     'unused'  => 'report', // Mark unused terms or delete after the grace period.
+    'fragments' => 'report', // Find redundant relationships on existing events.
 ) );
 ```
 
@@ -133,7 +142,19 @@ performer maintenance; it does not disable existing lineup checks and repairs.
 
 Archive repair splits only on semicolons outside parentheses. Commas and plus
 signs are preserved within each act; the repair does not change import splitting.
-The archive and unused scans wrap around when they reach the end. To tune each
+The `fragments` step walks published events independently of the daily change
+cursor. Every name in the event-details performer field must resolve literally
+(using spelling normalization) to a distinct, attached term. A candidate must
+span a boundary between adjacent billed names, with no extra text other than a
+billing separator. A substring of just one act is not evidence, and an artist
+with another published event that has none of the billed acts is kept. The pass skips
+human-owned and protected events, preserves curated aliases, and removes only
+the event relationship, never the performer term or its other shows. Use
+`report` first to inspect the event/term pairs, then `apply` to write; apply
+starts its scan independently of the preview. `fragment_limit` (default 250)
+is the maximum number of events scanned per run.
+
+The archive, unused, and fragment scans wrap around when they reach the end. To tune each
 run, filter `datamachine_events_performer_maintenance_limits`: `scan_limit`
 (default 5,000 performer terms), `archive_limit` (100 candidate event links),
 `merge_limit` (25 retirement attempts), and `unused_limit` (100 orphan candidates).

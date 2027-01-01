@@ -72,8 +72,38 @@ final class JoinedPerformerBilling {
 		return isset( $multi_cover[0] );
 	}
 
+	/** Whether the whole fragment spans at least one boundary of the ordered bill. */
+	public static function crossesBoundary( string $fragment, array $bill ): bool {
+		if ( strlen( $fragment ) > 300 || count( $bill ) > 50 ) {
+			return false;
+		}
+		$separator = '(?:\s+(?:with special guests?|with|and|featuring|feat\.|ft\.|x|b2b|vs)\s+|\s*[,;\/|+&]\s*|\s+)';
+		foreach ( $bill as $start => $name ) {
+			$words = explode( ' ', (string) $name );
+			while ( $words ) {
+				$suffix = preg_quote( implode( ' ', $words ), '~' );
+				array_shift( $words );
+				if ( ! preg_match( '~^' . $suffix . $separator . '(.+)$~u', $fragment, $match ) ) {
+					continue;
+				}
+				$remaining = $match[1];
+				for ( $next = $start + 1; isset( $bill[ $next ] ); ++$next ) {
+					$act = (string) $bill[ $next ];
+					if ( $act === $remaining || str_starts_with( $act, $remaining . ' ' ) ) {
+						return true;
+					}
+					if ( ! preg_match( '~^' . preg_quote( $act, '~' ) . $separator . '(.+)$~u', $remaining, $match ) ) {
+						break;
+					}
+					$remaining = $match[1];
+				}
+			}
+		}
+		return false;
+	}
+
 	/** Match the spelling key used by core's ResolveTermAbility::normalize_spelling(). */
-	private static function key( string $name ): string {
+	public static function key( string $name ): string {
 		$name = html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		$name = str_replace( "\u{2212}", '-', SimilarityEngine::normalizeDashes( $name ) );
 		$name = (string) preg_replace( '/[`\x{B4}\x{2018}\x{2019}\x{201B}\x{2BB}\x{2BC}\x{2032}\x{FF07}]/u', "'", $name );
