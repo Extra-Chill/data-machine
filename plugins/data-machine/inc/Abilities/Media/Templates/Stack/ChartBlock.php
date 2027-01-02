@@ -123,9 +123,9 @@ final class ChartBlock {
 		$values   = array();
 		// Dates and other numbered labels read fine with some skipped, but not shortened.
 		// Names are the reverse: each one identifies its own bar.
-		$numbered = count( $labels ) === count( preg_grep( '/\d/', $labels ) );
+		$numbered = array() === preg_grep( '/^\D*$/', $labels );
 		$widest   = max( array_map( static fn( string $label ): int => $r->measure_text_width( $label, $size, 'body' ), $labels ) );
-		$stride   = max( 1, (int) ceil( ( min( $widest + 1, ( $numbered ? 7 : 2.2 ) * $size ) + .45 * $size ) / $slot ) );
+		$stride   = max( 1, (int) ceil( ( max( 2.2 * $size, $numbered ? min( $widest + 1, 7 * $size ) : 0 ) + .45 * $size ) / $slot ) );
 		foreach ( $groups as $i => $group ) {
 			$center = $left + ( $i + .5 ) * $slot;
 			if ( 0 === $i % $stride ) {
