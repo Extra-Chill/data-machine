@@ -2,6 +2,11 @@
 
 All notable changes to Data Machine Events will be documented in this file.
 
+## [0.125.1] - 2027-01-02
+
+### Fixed
+- read the year of a show from its weekday
+
 ## [0.125.0] - 2027-01-01
 
 ### Added
