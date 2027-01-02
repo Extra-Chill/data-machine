@@ -67,7 +67,8 @@ height overflow itself does not mark blocks as dropped. The CLI prints warnings.
   `color` on a row adds a dot. With `segments`, the input keys are `label` and
   `value`, with optional `color`. Numeric columns are right-aligned by default;
   `align` can be `left`, `center`, or `right`. `weight` apportions width (default
-  1). Use `bold: true` or `bold_column: "<key>"` for emphasis. `total: true` adds
+  1), after every column has room for its text; text is shortened only when the
+  whole table is too narrow. Use `bold: true` or `bold_column: "<key>"` for emphasis. `total: true` adds
   a total row (or pass a string to set its label); reserve the first column for
   the label. A column with `share_of: "value"` computes each row's fraction of
   the raw sum of `value`. Zero denominators and missing numbers display `—`.

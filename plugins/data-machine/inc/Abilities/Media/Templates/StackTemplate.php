@@ -408,7 +408,8 @@ class StackTemplate implements TemplateInterface {
 		} elseif ( 'columns' === $b['type'] ) {
 			foreach ( $b['groups'] ?? array() as $group ) {
 				$left = $x + $group['x'];
-				$r->with_clip( $left, $y, $left + $group['width'] - 1, $y + $b['height'] - 1, function () use ( $r, $group, $left, $y ): void {
+				// Clip sideways only; the card or canvas bounds the bottom, where descenders hang.
+				$r->with_clip( $left, $y, $left + $group['width'] - 1, $r->get_height() - 1, function () use ( $r, $group, $left, $y ): void {
 					$this->draw_group( $r, $group['children'], $left, $y );
 				} );
 			}
@@ -468,7 +469,8 @@ class StackTemplate implements TemplateInterface {
 			}
 		} );
 		$pad = $b['pad'];
-		$r->with_clip( $x + $pad, $y + $pad, $x + $b['width'] - $pad - 1, $y + $b['height'] - $pad - 1, function () use ( $r, $b, $x, $y, $pad ): void {
+		// Descenders on the last line hang into the bottom padding.
+		$r->with_clip( $x + $pad, $y + $pad, $x + $b['width'] - $pad - 1, $y + $b['height'] - 2, function () use ( $r, $b, $x, $y, $pad ): void {
 			$this->draw_group( $r, $b['children'], $x + $pad, $y + $pad );
 		} );
 	}

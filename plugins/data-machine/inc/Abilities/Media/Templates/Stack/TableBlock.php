@@ -27,16 +27,10 @@ final class TableBlock {
 		$gap        = min( (int) round( 12 * $scale ), intdiv( $width, 2 * count( $columns ) ) );
 		$space      = $width - ( count( $columns ) - 1 ) * $gap;
 		$weights    = array_map( static fn( $col ) => max( .01, min( 100, DataStyle::number( $col['weight'] ?? 1 ) ?? 1 ) ), $columns );
-		$weight     = array_sum( $weights );
-		$offset     = 0.0;
 		$totals     = array();
 		$dot        = max( 1, (int) round( 4 * $scale ) );
 		$with_dots  = (bool) array_filter( array_column( $rows, 'color' ), 'is_string' );
 		foreach ( $columns as $i => &$col ) {
-			$col['x']            = (int) round( $offset ) + $i * $gap;
-			$end                 = $offset + $space * $weights[ $i ] / $weight;
-			$col['width']        = (int) round( $end ) - (int) round( $offset );
-			$offset              = $end;
 			$key                 = DataStyle::text( $col['key'] ?? $i );
 			$source              = DataStyle::text( $col['share_of'] ?? $key );
 			$values              = array_filter( array_map( static fn( $row ) => DataStyle::number( $row[ $source ] ?? null ), $rows ), static fn( $value ) => null !== $value );
@@ -51,8 +45,9 @@ final class TableBlock {
 		}
 		unset( $col );
 
-		$lines = array();
-		$kinds = array_merge( array( 'header' ), array_fill( 0, count( $rows ), 'body' ), empty( $b['total'] ) ? array() : array( 'total' ) );
+		$lines   = array();
+		$natural = array_fill( 0, count( $columns ), 0 );
+		$kinds   = array_merge( array( 'header' ), array_fill( 0, count( $rows ), 'body' ), empty( $b['total'] ) ? array() : array( 'total' ) );
 		foreach ( $kinds as $line => $kind ) {
 			$row       = $rows[ $line - 1 ] ?? array();
 			$cells     = array();
@@ -79,16 +74,10 @@ final class TableBlock {
 				} else {
 					$text = DataStyle::text( $raw ?? '—' );
 				}
-				$indent     = 0 === $i && $with_dots && 'body' === $kind ? min( $col['width'], $dot * 4 ) : 0;
-				$cell_width = max( 0, $col['width'] - $indent - 2 );
-				$text       = DataStyle::truncate( $r, $text, $size, $font, $cell_width );
-				$free       = $cell_width - $r->measure_text_width( $text, $size, $font );
-				$x          = $col['x'] + $indent + 1 + match ( $col['align'] ?? ( $numeric && $i > 0 ? 'right' : 'left' ) ) {
-					'right' => $free,
-					'center' => intdiv( $free, 2 ),
-					default => 0,
-				};
-				$cells[] = compact( 'x', 'text', 'font', 'value' );
+				$indent        = 0 === $i && $with_dots && 'body' === $kind ? $dot * 4 : 0;
+				$align         = $col['align'] ?? ( $numeric && $i > 0 ? 'right' : 'left' );
+				$natural[ $i ] = max( $natural[ $i ], $indent + 2 + $r->measure_text_width( $text, $size, $font ) );
+				$cells[]       = compact( 'text', 'font', 'value', 'indent', 'align' );
 			}
 			$lines[] = array(
 				'kind'  => $kind,
@@ -96,6 +85,25 @@ final class TableBlock {
 				'dot'   => $dot_color,
 			);
 		}
+
+		$widths = self::column_widths( $natural, $weights, $space );
+		foreach ( $lines as &$line ) {
+			$left = 0;
+			foreach ( $line['cells'] as $i => &$cell ) {
+				$indent       = min( $widths[ $i ], $cell['indent'] );
+				$cell_width   = max( 0, $widths[ $i ] - $indent - 2 );
+				$cell['text'] = DataStyle::truncate( $r, $cell['text'], $size, $cell['font'], $cell_width );
+				$free         = $cell_width - $r->measure_text_width( $cell['text'], $size, $cell['font'] );
+				$cell['x']    = $left + $indent + 1 + match ( $cell['align'] ) {
+					'right' => $free,
+					'center' => intdiv( $free, 2 ),
+					default => 0,
+				};
+				$left += $widths[ $i ] + $gap;
+			}
+			unset( $cell );
+		}
+		unset( $line );
 
 		return array(
 			'height'     => count( $lines ) * $row_height,
@@ -108,6 +116,39 @@ final class TableBlock {
 			'muted'      => $b['muted_color'] ?? ( $dark ? 'report_muted_dark' : 'text_muted' ),
 			'rule'       => $b['rule_color'] ?? ( $dark ? 'report_rule_dark' : 'report_rule' ),
 		);
+	}
+
+	/**
+	 * Share the width by weight, but give a column its full content width first
+	 * when its share is too narrow. Text is cut only when the table cannot fit.
+	 *
+	 * @param int[]   $natural Content widths.
+	 * @param float[] $weights Column weights.
+	 * @param int     $space   Width shared by the columns, without gaps.
+	 * @return int[] Column widths.
+	 */
+	private static function column_widths( array $natural, array $weights, int $space ): array {
+		$needed = array_sum( $natural );
+		if ( $needed >= $space ) {
+			return array_map( static fn( $width ) => (int) floor( $width * $space / $needed ), $natural );
+		}
+		$widths = array();
+		do {
+			$open   = array_diff_key( $weights, $widths );
+			$spare  = $space - array_sum( $widths );
+			$weight = array_sum( $open );
+			$narrow = array_filter( $open, static fn( $share, $i ) => $spare * $share / $weight < $natural[ $i ], ARRAY_FILTER_USE_BOTH );
+			foreach ( $narrow as $i => $share ) {
+				$widths[ $i ] = $natural[ $i ];
+			}
+		} while ( $narrow );
+		$offset = 0.0;
+		foreach ( $open as $i => $share ) {
+			$end          = $offset + $spare * $share / $weight;
+			$widths[ $i ] = (int) round( $end ) - (int) round( $offset );
+			$offset       = $end;
+		}
+		return $widths;
 	}
 
 	public static function draw( GDRenderer $r, DataStyle $style, array $box, int $x, int $y ): void {

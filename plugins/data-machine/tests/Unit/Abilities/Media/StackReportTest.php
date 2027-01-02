@@ -188,4 +188,67 @@ class StackReportTest extends TestCase {
 		$this->assertFileIsReadable( $renderer->get_font( 'heading' ) );
 		$this->assertNotSame( $renderer->get_font( 'body' ), $renderer->get_font( 'heading' ) );
 	}
+
+	public function test_table_cuts_text_only_when_the_columns_cannot_fit(): void {
+		$renderer = ( new GDRenderer() )->create_canvas( 1080, 600 );
+		$labels   = function ( int $size ) use ( $renderer ): array {
+			$table = ( new StackTemplate() )->plan_layout( $renderer, array(
+				'blocks' => array(
+					array(
+						'type'    => 'table',
+						'size'    => $size,
+						'columns' => array( array( 'key' => 'label' ), array( 'key' => 'a' ), array( 'key' => 'b' ), array( 'key' => 'c' ) ),
+						'rows'    => array(
+							array(
+								'label' => 'A category name wider than a quarter',
+								'a'     => 1,
+								'b'     => 2,
+								'c'     => 3,
+							),
+						),
+					),
+				),
+			) )[0];
+			$right = $table['rows'][1]['cells'][3];
+			$this->assertLessThanOrEqual( $table['width'], $right['x'] + $renderer->measure_text_width( $right['text'], $table['size'], $right['font'] ) );
+			return array_column( $table['rows'][1]['cells'], 'text' );
+		};
+		$this->assertSame( array( 'A category name wider than a quarter', '1', '2', '3' ), $labels( 32 ) );
+		$this->assertStringEndsWith( '…', $labels( 80 )[0] );
+	}
+
+	public function test_card_keeps_descenders_on_its_last_line(): void {
+		$paths = ( new StackTemplate() )->render( array(
+			'width'   => 1080,
+			'height'  => 'auto',
+			'padding' => 0,
+			'blocks'  => array(
+				array(
+					'type'       => 'card',
+					'padding'    => 40,
+					'background' => '#000000',
+					'blocks'     => array(
+						array(
+							'type'        => 'text',
+							'text'        => 'gyp',
+							'size'        => 100,
+							'line_height' => 1,
+							'color'       => '#ffffff',
+						),
+					),
+				),
+			),
+		), new GDRenderer() );
+		try {
+			$image = imagecreatefrompng( $paths[0] );
+			$below = 0;
+			// The text box ends 40px above the bottom; descenders reach past it.
+			for ( $x = 40; $x < 400; ++$x ) {
+				$below = max( $below, imagecolorat( $image, $x, imagesy( $image ) - 32 ) & 0xFF );
+			}
+			$this->assertGreaterThan( 200, $below );
+		} finally {
+			wp_delete_file( $paths[0] );
+		}
+	}
 }
