@@ -225,6 +225,7 @@ class ImageTemplateAbilities {
 			// Not a REST resource, but a deliberate tool for MCP clients:
 			// the render_images permission is a real user boundary.
 			'meta'                => array(
+				'annotations'  => array( 'readonly' => true ),
 				'show_in_rest' => false,
 				'mcp'          => array( 'public' => true ),
 			),

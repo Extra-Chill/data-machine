@@ -97,11 +97,6 @@ class FetchEmailAbility {
 								'default'     => false,
 								'description' => __( 'Fetch headers only (fast list mode — no body parsing)', 'data-machine' ),
 							),
-							'mark_as_read'         => array(
-								'type'        => 'boolean',
-								'default'     => false,
-								'description' => __( 'Mark fetched messages as read', 'data-machine' ),
-							),
 							'download_attachments' => array(
 								'type'        => 'boolean',
 								'default'     => false,
@@ -129,7 +124,10 @@ class FetchEmailAbility {
 					),
 					'execute_callback'    => array( $this, 'execute' ),
 					'permission_callback' => array( $this, 'checkPermission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 		};
@@ -145,6 +143,7 @@ class FetchEmailAbility {
 	 */
 	public function checkPermission( $input = null ): bool {
 		$normalized = is_array( $input ) ? $input : array();
+		unset( $normalized['mark_as_read'] );
 		return $this->authorizeMailboxRef( $input, $this->mailboxOperations( $this->normalizeConfig( $normalized ) ) );
 	}
 
@@ -171,6 +170,8 @@ class FetchEmailAbility {
 	 * @return array|\WP_Error Result with items or an error.
 	 */
 	public function execute( array $input ): array|\WP_Error {
+		// The ability only reads. `email-flag` marks a message as read; flows do it through the context below.
+		unset( $input['mark_as_read'] );
 		return $this->executeWithContext( $input, array() );
 	}
 

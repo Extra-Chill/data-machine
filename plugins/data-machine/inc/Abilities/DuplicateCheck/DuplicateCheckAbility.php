@@ -114,7 +114,9 @@ class DuplicateCheckAbility {
 				),
 				'execute_callback'    => array( $this, 'executeCheckDuplicate' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}
@@ -255,7 +257,10 @@ class DuplicateCheckAbility {
 				),
 				'execute_callback'    => array( $this, 'executeTitlesMatch' ),
 				'permission_callback' => '__return_true',
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}

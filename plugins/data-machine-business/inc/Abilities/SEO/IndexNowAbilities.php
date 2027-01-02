@@ -285,7 +285,10 @@ class IndexNowAbilities {
 				),
 				'execute_callback'    => array( $this, 'execute_status' ),
 				'permission_callback' => fn() => PermissionHelper::can_manage(),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -339,7 +342,10 @@ class IndexNowAbilities {
 				),
 				'execute_callback'    => array( $this, 'execute_verify_key' ),
 				'permission_callback' => fn() => PermissionHelper::can_manage(),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}

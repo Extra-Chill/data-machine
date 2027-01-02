@@ -55,7 +55,10 @@ class RevenueLedgerAbilities {
 				'output_schema'       => self::queryOutputSchema(),
 				'execute_callback'    => array( self::class, 'query' ),
 				'permission_callback' => fn() => PermissionHelper::can_manage(),
-				'meta'                => array( 'show_in_rest' => false ),
+				'meta'                => array(
+					'show_in_rest' => false,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			) );
 		} );
 		self::$registered = true;

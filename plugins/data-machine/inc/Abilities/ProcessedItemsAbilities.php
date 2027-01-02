@@ -95,7 +95,10 @@ class ProcessedItemsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeReportStaleDeferrals' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -136,7 +139,10 @@ class ProcessedItemsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeClearProcessedItems' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -179,7 +185,10 @@ class ProcessedItemsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeCheckProcessedItem' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -227,7 +236,10 @@ class ProcessedItemsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeMarkItemsProcessed' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -262,7 +274,10 @@ class ProcessedItemsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeHasProcessedHistory' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -308,7 +323,10 @@ class ProcessedItemsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetProcessedAt' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -366,7 +384,10 @@ class ProcessedItemsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeFindStale' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -419,7 +440,10 @@ class ProcessedItemsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeFindNeverProcessed' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}

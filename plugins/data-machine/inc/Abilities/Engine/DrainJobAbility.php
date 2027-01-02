@@ -86,8 +86,9 @@ class DrainJobAbility {
 					'execute_callback'    => array( $this, 'execute' ),
 					'permission_callback' => array( $this, 'checkPermission' ),
 					'meta'                => array(
-						'show_in_rest' => false,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => false,
+						'annotations'          => array(
 							'readonly'    => false,
 							'destructive' => false,
 							'idempotent'  => false,

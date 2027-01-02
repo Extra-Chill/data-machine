@@ -80,7 +80,10 @@ final class MailboxAbilities {
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( $this, $callback ),
 					'permission_callback' => array( $this, 'checkPermission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => 'listMailboxes' === $callback ),
+					),
 				) );
 			}
 		} );

@@ -73,7 +73,10 @@ class LocalSearchAbilities {
 					'execute_callback'    => array( $this, 'executeLocalSearch' ),
 					/* Results are published posts only, so any logged-in reader may search. */
 					'permission_callback' => fn() => PermissionHelper::can( 'search_content' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 		};

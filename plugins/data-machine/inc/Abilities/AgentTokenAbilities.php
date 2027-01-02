@@ -81,7 +81,10 @@ class AgentTokenAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeCreateToken' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -117,7 +120,10 @@ class AgentTokenAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeRevokeToken' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -149,7 +155,10 @@ class AgentTokenAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeListTokens' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}

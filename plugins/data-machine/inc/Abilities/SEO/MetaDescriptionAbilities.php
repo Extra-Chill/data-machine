@@ -112,7 +112,10 @@ class MetaDescriptionAbilities {
 					),
 					'execute_callback'    => array( self::class, 'diagnoseMetaDescriptions' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 		};

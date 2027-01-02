@@ -86,7 +86,10 @@ class SystemAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeHealthCheck' ),
 				'permission_callback' => fn() => PermissionHelper::can_manage(),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -613,7 +616,10 @@ class SystemAbilities {
 				),
 				'execute_callback'    => array( __CLASS__, 'runTask' ),
 				'permission_callback' => fn() => PermissionHelper::can_manage(),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}

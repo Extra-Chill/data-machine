@@ -115,7 +115,10 @@ class BrokenImageReferenceAbilities {
 					),
 					'execute_callback'    => array( self::class, 'diagnoseBrokenImageReferences' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 		};

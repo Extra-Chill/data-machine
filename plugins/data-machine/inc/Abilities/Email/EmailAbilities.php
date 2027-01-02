@@ -346,7 +346,7 @@ class EmailAbilities {
 			$definition,
 			array(
 				'permission_callback' => is_string( $permission_callback ) ? array( $this, $permission_callback ) : $permission_callback,
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array( 'show_in_rest' => true ) + ( $definition['meta'] ?? array() ),
 			)
 		) );
 	}

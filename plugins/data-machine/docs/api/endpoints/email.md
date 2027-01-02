@@ -29,7 +29,7 @@ Message operations take `auth_ref`, a non-secret mailbox handle such as `email_i
 | --- | --- |
 | `datamachine/send-email` | Send an email (`to`, `subject`, `body` or `template`, optional `context`, `cc`, `bcc`, `from_name`, `from_email`, `reply_to`, `content_type`, `attachments`, `on_behalf_of`). Subject supports `{month}`, `{year}`, `{site_name}`, and `{date}` placeholders. |
 | `datamachine/send-email-queued` | Queue an email for delivery via Action Scheduler (`send_at`, `priority`, optional `correlation`). See [Queued email result](#queued-email-result). |
-| `datamachine/fetch-email` | Fetch messages (`folder`, `search_criteria`, `max_messages`, `offset`, `headers_only`, `mark_as_read`, `download_attachments`) or read one by `uid`. |
+| `datamachine/fetch-email` | Fetch messages (`folder`, `search_criteria`, `max_messages`, `offset`, `headers_only`, `download_attachments`) or read one by `uid`. Changes nothing in the mailbox; mark messages as read with `email-flag`. Over REST, use GET. |
 | `datamachine/email-reply` | Send a reply with threading headers (`in_reply_to`, optional `references`). |
 | `datamachine/email-save-draft` | Save a new message or threaded reply in the mailbox's Drafts folder without sending. |
 | `datamachine/email-list-labels` | List labels available for the mailbox or source `folder`. |

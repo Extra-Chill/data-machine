@@ -34,9 +34,6 @@ class ToolPolicyResolver {
 	/** In a policy's categories: every ability of the site marked as only reading, for `siteAbilities()`. */
 	public const READONLY_CATEGORY = 'readonly';
 
-	/** Namespaces of what runs the agents themselves, which `siteAbilities()` leaves out. */
-	private const PLUMBING = array( 'agents', 'datamachine', 'wp-coding-agents' );
-
 	/**
 	 * Agent mode presets define which tool pools are available.
 	 */
@@ -574,10 +571,15 @@ class ToolPolicyResolver {
 		foreach ( wp_get_abilities() as $ability ) {
 			$slug    = $ability->get_name();
 			$name    = self::abilityToolName( $slug );
+			$meta    = $ability->get_meta();
+			// Agents API and the coding agents integration don't mark theirs yet.
+			if ( true === ( $meta['datamachine_internal'] ?? false ) || str_starts_with( $slug, 'agents/' ) || str_starts_with( $slug, 'wp-coding-agents/' ) ) {
+				continue;
+			}
 			$matches = in_array( $ability->get_category(), $categories, true )
-				|| ( in_array( self::READONLY_CATEGORY, $categories, true ) && true === ( $ability->get_meta()['annotations']['readonly'] ?? null ) )
+				|| ( in_array( self::READONLY_CATEGORY, $categories, true ) && ( true === ( $meta['annotations']['readonly'] ?? null ) || AutomationToolPolicy::only_reads( $slug ) ) )
 				|| array_intersect( array( $slug, $name ), $denied );
-			if ( $matches !== $allows || in_array( $slug, $has_tool, true ) || in_array( strtok( $slug, '/' ), self::PLUMBING, true ) ) {
+			if ( $matches !== $allows || in_array( $slug, $has_tool, true ) ) {
 				continue;
 			}
 			$tools[ $name ] = SiteAbilityToolPolicy::declaration( AbilityToolAdapter::declaration( $name, array( 'ability' => $slug ), $registry ) );

@@ -103,7 +103,10 @@ class AltTextAbilities {
 					),
 					'execute_callback'    => array( self::class, 'diagnoseAltText' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 		};

@@ -209,7 +209,9 @@ class QueueAbility {
 				),
 				'execute_callback'    => array( $this, 'executeQueueList' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}
@@ -551,7 +553,9 @@ class QueueAbility {
 				),
 				'execute_callback'    => array( $this, 'executeConfigPatchList' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}

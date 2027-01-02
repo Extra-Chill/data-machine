@@ -39,10 +39,10 @@ final class CalendarAbilities {
 				'minimum' => 1,
 			),
 			'grant'      => array( 'type' => 'boolean' ),
-		) + $provider, array( ConnectionOwner::class, 'can_connect' ), array( $this, 'grant' ) );
+		) + $provider, array( ConnectionOwner::class, 'can_connect' ), array( $this, 'grant' ), false );
 	}
 
-	private function register_ability( string $slug, string $label, string $description, array $required, array $properties, callable $permission, callable $execute ): void {
+	private function register_ability( string $slug, string $label, string $description, array $required, array $properties, callable $permission, callable $execute, bool $only_reads = true ): void {
 		wp_register_ability( 'datamachine/' . $slug, array(
 			'label'               => $label,
 			'description'         => $description,
@@ -56,7 +56,10 @@ final class CalendarAbilities {
 			'output_schema'       => array( 'type' => 'object' ),
 			'permission_callback' => $permission,
 			'execute_callback'    => $execute,
-			'meta'                => array( 'show_in_rest' => true ),
+			'meta'                => array(
+				'show_in_rest' => true,
+				'annotations'  => array( 'readonly' => $only_reads ),
+			),
 		) );
 	}
 

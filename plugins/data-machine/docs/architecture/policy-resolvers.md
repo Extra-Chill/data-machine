@@ -107,11 +107,11 @@ A site can have hundreds of abilities without a tool. `datamachine/list-agent-to
 |---|---|
 | None | All |
 | `deny` | All but those it denies by name or category |
-| `allow` | Those in its `categories`. The `readonly` category means every ability marked `readonly` |
+| `allow` | Those in its `categories`. The `readonly` category means every ability marked `readonly`, and those that read automations |
 
-`agents/`, `datamachine/`, and `wp-coding-agents/` abilities are excluded from discovery. Unless an `allow` policy covers it, so is an ability with a tool the agent doesn't have.
+Discovery skips abilities registered with `meta.datamachine_internal: true`, such as agent, token, job, chat, credential and tracking management. Business integrations, content, email, documents, calendars and automations are eligible. The `agents/` and `wp-coding-agents/` prefixes remain excluded until those packages mark theirs. Unless an `allow` policy covers it, discovery also skips an ability with a tool the agent doesn't have.
 
-Discovered tools run directly only when the ability declares `annotations.readonly: true`. Otherwise they ask before changing anything, including when the annotation is missing. An agent's `action_policy` can override the default by tool or category. Registered tools, flows, pipelines, and handlers keep their own behavior.
+Discovered tools run directly by default only when the ability declares WordPress's `meta.annotations.readonly: true`. WordPress then serves it over REST with GET instead of POST, so mark an existing ability only when nothing calls it with POST. Otherwise they ask before changing anything, including when the annotation is missing. An agent's `action_policy` can override the default by tool or category. Registered tools, flows, pipelines, and handlers keep their own behavior.
 
 Each listed tool has an `approval` boolean: `true` means a call can wait for approval, not that every call will. The list uses the tool's action policy and declarations; tools that stage inside their own code can declare `stages_approval: true`. For example, `send_email` stages when called with `on_behalf_of`.
 
