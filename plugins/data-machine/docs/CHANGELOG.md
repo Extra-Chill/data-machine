@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.324.1] - 2027-01-02
+
+### Changed
+- Update automattic/blocks-engine-php-transformer to 0.69.7
+
+### Fixed
+- report chat lookup failures separately from access denials
+
 ## [0.324.0] - 2027-01-02
 
 ### Added
