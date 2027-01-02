@@ -20,6 +20,7 @@ use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
 use DataMachine\Engine\AI\Actions\PendingActionHandler;
+use DataMachine\Engine\Automations\AutomationBuilder;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 
 defined( 'ABSPATH' ) || exit;
@@ -113,8 +114,7 @@ final class AutomationToolPolicy {
 		if ( '' === $session ) {
 			return true;
 		}
-		$conversation = wp_get_ability( 'agents/get-conversation-session' );
-		return $conversation && ! is_wp_error( $conversation->execute( array( 'session_id' => $session ) ) );
+		return AutomationBuilder::canAccessSession( $session );
 	}
 
 	private static function needsApproval( string $ability, string $category ): bool {
@@ -134,6 +134,15 @@ final class AutomationToolPolicy {
 	 * @param array  $input   Its input.
 	 */
 	private static function summary( string $ability, array $input ): string {
+		if ( 'datamachine/update-automation' === $ability ) {
+			return AutomationBuilder::updateSummary( $input );
+		}
+		if ( 'datamachine/create-automation' === $ability ) {
+			$proposal = AutomationBuilder::propose( $input );
+			if ( ! is_wp_error( $proposal ) ) {
+				return $proposal['summary'];
+			}
+		}
 		$name = (string) ( $input['flow_config']['flow_name'] ?? $input['flow_name'] ?? $input['pipeline_name'] ?? $input['name'] ?? $input['new_name'] ?? '' );
 		$what = array(
 			'datamachine/add-another-automation' => 'Add the automation',

@@ -46,7 +46,7 @@ class WordPress extends FetchHandler {
 	 *
 	 * Delegates to GetWordPressPostAbility (URL/single mode) or QueryWordPressPostsAbility (query mode).
 	 */
-	protected function executeFetch( array $config, ExecutionContext $context ): array {
+	protected function executeFetch( array $config, ExecutionContext $context ): array|\WP_Error {
 		$source_url = sanitize_url( $config['source_url'] ?? '' );
 
 		// URL-specific access - use GetWordPressPostAbility
@@ -61,7 +61,7 @@ class WordPress extends FetchHandler {
 	/**
 	 * Fetch single post by URL using GetWordPressPostAbility.
 	 */
-	private function fetch_single_post( string $source_url, ExecutionContext $context ): array {
+	private function fetch_single_post( string $source_url, ExecutionContext $context ): array|\WP_Error {
 		$ability_input = array(
 			'source_url'        => $source_url,
 			'include_file_info' => true,
@@ -72,7 +72,7 @@ class WordPress extends FetchHandler {
 
 		if ( is_wp_error( $result ) ) {
 			$context->log( 'error', 'WordPress fetch single post failed: ' . $result->get_error_message() );
-			return array();
+			return $result;
 		}
 
 		// Log ability logs
@@ -157,7 +157,7 @@ class WordPress extends FetchHandler {
 			'search'            => trim( $config['search'] ?? '' ),
 			'exclude_keywords'  => trim( $config['exclude_keywords'] ?? '' ),
 			'randomize'         => ! empty( $config['randomize_selection'] ),
-			'posts_per_page'    => 10,
+			'posts_per_page'    => $context->isDirect() && 0 === ( $config['max_items'] ?? null ) ? -1 : 10,
 			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- Handler-level taxonomy filters are passed to QueryWordPressPostsAbility intentionally.
 			'tax_query'         => $tax_query,
 			'include_file_info' => true,
