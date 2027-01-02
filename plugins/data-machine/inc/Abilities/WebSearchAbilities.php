@@ -140,7 +140,7 @@ class WebSearchAbilities {
 				'meta'                => array(
 					'show_in_rest' => true,
 					'annotations'  => array(
-						'readonly'   => false,
+						'readonly'   => true,
 						'idempotent' => true,
 					),
 				),
