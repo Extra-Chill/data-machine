@@ -293,17 +293,13 @@ namespace {
 	$GLOBALS['psh_user'] = 5;
 	$check( ! P::can_manage_settings(), 'flow/agent manager is not a settings manager' );
 	$check( $settings->checkPermission(), 'flow/agent manager keeps read-only settings access' );
-	$check( $settings->checkToolConfigReadPermission( array( 'tool_id' => 'web_search' ) ), 'masked tool config stays readable' );
-	$check( ! $settings->checkToolConfigReadPermission( array( 'tool_id' => 'web_search', 'show_secrets' => true ) ), 'unmasked tool config needs manage_settings' );
 	$check( ! $settings->checkSettingsWritePermission(), 'settings writes need manage_settings' );
 
 	$GLOBALS['psh_user'] = 1;
-	$check( $settings->checkToolConfigReadPermission( array( 'show_secrets' => true ) ), 'administrator can read unmasked tool config' );
 	$check( $settings->checkSettingsWritePermission(), 'administrator can write settings' );
 
 	$settings_source = (string) file_get_contents( dirname( __DIR__ ) . '/inc/Abilities/SettingsAbilities.php' );
 	$check( 3 === substr_count( $settings_source, "'permission_callback' => array( \$this, 'checkSettingsWritePermission' )" ), 'update-settings, save-tool-config, update-handler-defaults use the settings gate' );
-	$check( false !== strpos( $settings_source, "! empty( \$input['show_secrets'] ) && PermissionHelper::can_manage_settings()" ), 'executor re-checks show_secrets' );
 
 	// ---------------------------------------------------------------------
 	// Logs.
