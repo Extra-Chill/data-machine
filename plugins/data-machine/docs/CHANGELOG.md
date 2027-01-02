@@ -2,6 +2,16 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.326.1] - 2027-01-02
+
+### Changed
+- Update wordpress/agents-api to 0.107.0
+  - save a run's rename event as the conversation title
+  - let a working agent take new messages before its run ends
+
+### Fixed
+- stop printing saved secrets
+
 ## [0.326.0] - 2027-01-02
 
 ### Added
