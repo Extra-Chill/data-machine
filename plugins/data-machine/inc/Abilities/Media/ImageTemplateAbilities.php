@@ -112,7 +112,7 @@ class ImageTemplateAbilities {
 					),
 					'data'        => array(
 						'type'        => 'object',
-						'description' => 'Structured data matching the template fields. stack accepts background (hex/token), padding (1080px base), align (center|left), blocks: ordered text (text/font/color/size/fit/max_size/wrap/line_height/align), image (path or attachment_id/width/max_height), qr (url/size/card_color/quiet_modules), row (text/image items, gap), list (items/style/marker_color/font/color/size), divider (width/thickness/color), spacer (height/flex). Every block accepts gap_before. Widths are fractions or base px; QR size is a fraction.',
+						'description' => 'Structured data matching the template fields. For stack, pass background, padding, align, width (output pixels), height (output pixels or auto), and ordered blocks. Blocks include text, image, qr, row (justify:between and valign:baseline), list, divider, spacer, card (nested blocks), columns (equal-width groups), chart (raw series), table (raw rows or segments), and share_bar (raw segments). See the list-image-templates ability for fields and docs/api/stack-image-template.md for the block reference.',
 					),
 					'brand'       => BrandTokens::override_schema(),
 					'preset'      => array(

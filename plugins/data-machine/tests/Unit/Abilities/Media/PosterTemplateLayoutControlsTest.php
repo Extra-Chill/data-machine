@@ -65,9 +65,6 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 
 	class PosterTemplateLayoutControlsTest extends TestCase {
 
-		/** GDRenderer's system fallback font; measurement needs a real font. */
-		private const SYSTEM_FALLBACK_FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
-
 		/** instagram_feed_portrait canvas. */
 		private const WIDTH  = 1080;
 		private const HEIGHT = 1350;
@@ -87,11 +84,10 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 
 		protected function setUp(): void {
 			parent::setUp();
-			if ( ! function_exists( 'imagecreatetruecolor' ) || ! function_exists( 'imagettftext' ) ) {
+			// Some GD builds report FreeType support but fail the actual call.
+			$font = ( new GDRenderer() )->get_font( 'display' );
+			if ( ! function_exists( 'imagettfbbox' ) || false === @imagettfbbox( 12, 0, $font, 'Example' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Capability probe may warn on builds without working FreeType.
 				$this->markTestSkipped( 'GD with FreeType is required for poster layout measurement.' );
-			}
-			if ( ! is_readable( self::SYSTEM_FALLBACK_FONT ) ) {
-				$this->markTestSkipped( 'System DejaVu Sans font not present in this environment.' );
 			}
 		}
 

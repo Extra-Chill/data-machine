@@ -116,7 +116,6 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 		}
 
 		public function test_poster_renders_with_overridden_background(): void {
-			$this->require_render_font();
 			$path = \DataMachine\Abilities\Media\BrandTokens::with_overrides(
 				array( 'colors' => array( 'background_dark' => '#123456' ) ),
 				fn() => $this->render( array( 'title' => 'Example', 'background' => 'none' ), 'instagram_feed_portrait' )
@@ -129,9 +128,6 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 
 		/** Trim-safe margin on 300dpi print presets: 0.25" = 75px. */
 		private const SAFE_MARGIN = 75;
-
-		/** GDRenderer's system fallback font; render tests need a real font. */
-		private const SYSTEM_FALLBACK_FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
 
 		/**
 		 * Deterministic brand colors so pure black and pure white appear in
@@ -301,7 +297,6 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 		 * them (see portrait_print_presets()).
 		 */
 		public function test_plan_hero_fit_reports_dropped_fields(): void {
-			$this->require_render_font();
 			$fields = PosterTemplate::normalize_fields(
 				self::SIGN_DATA + array(
 					'banner_text' => 'FREE · ALL AGES · DOORS 7PM',
@@ -336,21 +331,9 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 		// ── Rendered pixels ────────────────────────────────────────────
 
 		/**
-		 * Text measurement needs a font GD can open; without one PHPUnit
-		 * turns imagettfbbox()'s warning into an error. Same skip policy as
-		 * GDRendererGlyphFallbackTest.
-		 */
-		private function require_render_font(): void {
-			if ( ! is_readable( self::SYSTEM_FALLBACK_FONT ) ) {
-				$this->markTestSkipped( 'System DejaVu Sans font not present in this environment.' );
-			}
-		}
-
-		/**
 		 * @dataProvider portrait_print_presets
 		 */
 		public function test_hero_qr_dominates_portrait_print_presets( string $preset ): void {
-			$this->require_render_font();
 			$sizes = array();
 			$this->stub_qr_provider( $sizes );
 
@@ -410,7 +393,6 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 		}
 
 		public function test_hero_qr_takes_one_side_of_landscape_canvases(): void {
-			$this->require_render_font();
 			$sizes = array();
 			$this->stub_qr_provider( $sizes );
 
@@ -432,7 +414,6 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 		}
 
 		public function test_hero_omits_qr_cleanly_without_a_provider(): void {
-			$this->require_render_font();
 			$GLOBALS['dm_poster_hero_qr_provider'] = null;
 
 			$dims = PlatformPresets::dimensions( 'print_pocket_flyer' );
@@ -455,7 +436,6 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 				'omitting qr_emphasis and passing footer normalize identically'
 			);
 
-			$this->require_render_font();
 			$sizes = array();
 			$this->stub_qr_provider( $sizes );
 
@@ -475,7 +455,6 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 			$this->assertSame( 42, PosterTemplate::normalize_fields( array( 'qr_logo' => 42 ) )['qr_logo'] );
 			$this->assertSame( 'https://example.com/logo.png', PosterTemplate::normalize_fields( array( 'qr_logo' => 'https://example.com/logo.png' ) )['qr_logo'] );
 
-			$this->require_render_font();
 			$logos = array();
 			$GLOBALS['dm_poster_hero_qr_provider'] = static function ( $value, $url, $size, $logo = 'missing' ) use ( &$logos ) {
 				$logos[] = $logo;

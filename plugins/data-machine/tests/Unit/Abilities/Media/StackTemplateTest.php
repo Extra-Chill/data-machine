@@ -167,6 +167,11 @@ namespace DataMachine\Tests\Unit\Abilities\Media {
 
 		public function test_list_item_colors_render_without_leaking_to_other_items(): void {
 			$r = new GDRenderer();
+			// Some GD builds report FreeType support but fail the actual call.
+			if ( ! function_exists( 'imagettfbbox' ) || false === @imagettfbbox( 12, 0, $r->get_font( 'body' ), 'Example' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Capability probe may warn on builds without working FreeType.
+				$this->markTestSkipped( 'GD with FreeType is required for text pixel assertions.' );
+			}
+
 			$t = new StackTemplate();
 			$data = array(
 				'background' => '#000000',

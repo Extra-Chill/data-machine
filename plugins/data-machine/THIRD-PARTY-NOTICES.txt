@@ -37,3 +37,7 @@ The compiled JavaScript includes these direct production packages or consumes th
 Transitive permissive browser dependencies use MIT, ISC, BSD, Apache-2.0, or Unicode licenses as recorded per package in `package-lock.json`. GPL dependencies are listed explicitly above and are compatible with Data Machine's GPL-2.0-or-later license.
 
 Data Machine source: https://github.com/Extra-Chill/data-machine
+
+## Image Template Fonts
+
+Liberation Sans Regular and Bold are bundled under the SIL Open Font License 1.1. See `assets/fonts/LiberationSans-LICENSE.txt` for copyright and license terms.

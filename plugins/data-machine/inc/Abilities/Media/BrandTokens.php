@@ -31,18 +31,22 @@ class BrandTokens {
 	 */
 	private const DEFAULTS = array(
 		'colors'            => array(
-			'background'      => '#ffffff',
-			'background_dark' => '#0f0f0f',
-			'surface'         => '#f1f5f9',
-			'accent'          => '#53940b',
-			'accent_hover'    => '#3d6b08',
-			'accent_2'        => '#36454f',
-			'accent_3'        => '#00c8e3',
-			'text_primary'    => '#000000',
-			'text_muted'      => '#6b7280',
-			'text_inverse'    => '#ffffff',
-			'header_bg'       => '#000000',
-			'border'          => '#dddddd',
+			'background'          => '#ffffff',
+			'background_dark'     => '#0f0f0f',
+			'surface'             => '#f1f5f9',
+			'accent'              => '#53940b',
+			'accent_hover'        => '#3d6b08',
+			'accent_2'            => '#36454f',
+			'accent_3'            => '#00c8e3',
+			'text_primary'        => '#000000',
+			'text_muted'          => '#6b7280',
+			'text_inverse'        => '#ffffff',
+			'header_bg'           => '#000000',
+			'border'              => '#dddddd',
+			'report_surface_dark' => '#151e2d',
+			'report_rule_dark'    => '#2b394e',
+			'report_muted_dark'   => '#a5b5cb',
+			'report_rule'         => '#cdd8e5',
 		),
 		'fonts'             => array(
 			// Absolute paths to .ttf files. GD cannot use .woff2 — themes
@@ -289,7 +293,7 @@ class BrandTokens {
 	 * Convenience accessor for a single font path.
 	 *
 	 * Returns null when the theme has not supplied a font for the given
-	 * role. Templates should treat null as "fall back to system default".
+	 * role. Templates should treat null as "fall back to the bundled font".
 	 *
 	 * @param string $font_key    Key within the `fonts` array.
 	 * @param string $template_id Template identifier.

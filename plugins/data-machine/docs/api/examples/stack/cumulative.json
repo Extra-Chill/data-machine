@@ -1,0 +1,132 @@
+{
+  "width": 900,
+  "height": "auto",
+  "padding": 48,
+  "align": "left",
+  "background": "#0c1321",
+  "blocks": [
+    {
+      "type": "text",
+      "text": "FINANCE  /  PERIOD REPORT",
+      "size": 15,
+      "font": "heading",
+      "color": "#78a7ff"
+    },
+    {
+      "type": "card",
+      "padding": 36,
+      "gap_before": 22,
+      "blocks": [
+        {
+          "type": "row",
+          "justify": "between",
+          "valign": "baseline",
+          "gap_before": 0,
+          "items": [
+            {
+              "type": "text",
+              "text": "Cumulative revenue",
+              "size": 27,
+              "font": "heading",
+              "color": "text_inverse"
+            },
+            {
+              "type": "text",
+              "text": "APR 1 – MAY 24, 2026",
+              "size": 15,
+              "font": "heading",
+              "color": "report_muted_dark"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "valign": "baseline",
+          "gap": 22,
+          "gap_before": 30,
+          "items": [
+            {
+              "type": "text",
+              "text": "$45,000",
+              "size": 68,
+              "font": "heading",
+              "color": "text_inverse"
+            },
+            {
+              "type": "text",
+              "text": "gross revenue",
+              "size": 19,
+              "font": "body",
+              "color": "report_muted_dark"
+            }
+          ]
+        },
+        {
+          "type": "share_bar",
+          "height": 19,
+          "gap_before": 24,
+          "segments": [
+            {
+              "label": "Subscriptions",
+              "value": 30250,
+              "color": "#78a7ff"
+            },
+            {
+              "label": "One-time",
+              "value": 14750,
+              "color": "#58dec1"
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "gap_before": 26,
+          "row_height": 48,
+          "size": 19,
+          "segments": [
+            {
+              "label": "Subscriptions",
+              "value": 30250,
+              "color": "#78a7ff"
+            },
+            {
+              "label": "One-time",
+              "value": 14750,
+              "color": "#58dec1"
+            }
+          ],
+          "columns": [
+            {
+              "key": "label",
+              "label": "Category",
+              "weight": 2
+            },
+            {
+              "key": "value",
+              "label": "Amount",
+              "format": "currency",
+              "decimals": 0,
+              "bold": true,
+              "weight": 1.25
+            },
+            {
+              "key": "share",
+              "label": "Share",
+              "share_of": "value",
+              "decimals": 1
+            }
+          ],
+          "total": true
+        },
+        {
+          "type": "text",
+          "text": "Share is calculated from unrounded amounts.",
+          "size": 15,
+          "font": "body",
+          "color": "report_muted_dark",
+          "gap_before": 22
+        }
+      ]
+    }
+  ]
+}

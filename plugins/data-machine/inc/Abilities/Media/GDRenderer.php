@@ -28,15 +28,10 @@ class GDRenderer {
 	private const DEFAULT_LINE_HEIGHT = 1.4;
 
 	/**
-	 * System-wide fallback font. Used both when a requested font file
-	 * cannot be resolved at all (register_font()) and per-character when
-	 * a resolved font's `cmap` table has no real glyph for a specific
-	 * codepoint (draw_text()). DejaVu Sans has broad Unicode coverage and
-	 * is the font already relied on elsewhere in this class, so reusing
-	 * it here keeps the fallback story to a single font instead of
-	 * introducing a second dependency.
+	 * Bundled defaults; the regular face is also used for missing brand glyphs.
 	 */
-	private const SYSTEM_FALLBACK_FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+	private const FALLBACK_REGULAR = __DIR__ . '/../../../assets/fonts/LiberationSans-Regular.ttf';
+	private const FALLBACK_BOLD    = __DIR__ . '/../../../assets/fonts/LiberationSans-Bold.ttf';
 
 	/**
 	 * Current GD image resource.
@@ -99,9 +94,10 @@ class GDRenderer {
 	 *
 	 * @param int|string $width_or_preset Width in pixels, or a PlatformPresets name.
 	 * @param int        $height          Height in pixels (ignored if preset used).
+	 * @param int|null   $dpi             Default resolution for explicit dimensions.
 	 * @return self
 	 */
-	public function create_canvas( int|string $width_or_preset, int $height = 0 ): self {
+	public function create_canvas( int|string $width_or_preset, int $height = 0, ?int $dpi = null ): self {
 		if ( is_string( $width_or_preset ) ) {
 			$dims = PlatformPresets::get( $width_or_preset );
 			if ( ! $dims ) {
@@ -118,7 +114,7 @@ class GDRenderer {
 		} else {
 			$this->width      = $width_or_preset;
 			$this->height     = $height;
-			$this->preset_dpi = null;
+			$this->preset_dpi = $dpi;
 		}
 
 		$this->image  = imagecreatetruecolor( $this->width, $this->height );
@@ -270,6 +266,46 @@ class GDRenderer {
 		return $this;
 	}
 
+	/** Paint vector details above output resolution without resampling text or child images. */
+	public function supersample( int $x, int $y, int $width, int $height, callable $paint ): void {
+		if ( ! $this->image ) {
+			return;
+		}
+		// A fixed-height stack may overflow. Don't allocate scratch for off-canvas pixels.
+		$width  = min( $width, $this->width - $x );
+		$height = min( $height, $this->height - $y );
+		if ( $width < 1 || $height < 1 ) {
+			return;
+		}
+		// Bound scratch memory for unusually large panels.
+		$scale = $width * $height <= 1500000 ? 3 : ( $width * $height <= 3000000 ? 2 : 1 );
+		$layer = ( new self() )->create_canvas( $width * $scale, $height * $scale );
+		if ( ! $layer->image ) {
+			return;
+		}
+		imagecopyresized( $layer->image, $this->image, 0, 0, $x, $y, $layer->width, $layer->height, $width, $height );
+		$paint( $layer, $scale );
+		imagecopyresampled( $this->image, $layer->image, $x, $y, 0, 0, $width, $height, $layer->width, $layer->height );
+	}
+
+	/** Paint within inclusive bounds and restore the previous clip on exit. */
+	public function with_clip( int $left, int $top, int $right, int $bottom, callable $paint ): void {
+		if ( ! $this->image ) {
+			return;
+		}
+		$previous = imagegetclip( $this->image );
+		$bounds   = array( max( $previous[0], $left ), max( $previous[1], $top ), min( $previous[2], $right ), min( $previous[3], $bottom ) );
+		if ( $bounds[0] > $bounds[2] || $bounds[1] > $bounds[3] ) {
+			return;
+		}
+		imagesetclip( $this->image, ...$bounds );
+		try {
+			$paint();
+		} finally {
+			imagesetclip( $this->image, ...$previous );
+		}
+	}
+
 	// -------------------------------------------------------------------------
 	// Fonts
 	// -------------------------------------------------------------------------
@@ -280,7 +316,7 @@ class GDRenderer {
 	 * Resolves the font path from common locations:
 	 * 1. Explicit absolute path (if file exists)
 	 * 2. Active theme's assets/fonts/ directory
-	 * 3. System fallback (DejaVu Sans)
+	 * 3. Bundled Liberation Sans (bold for heading/display)
 	 *
 	 * @param string $name     Font name for reference (e.g. 'header', 'body').
 	 * @param string $path_or_filename Absolute path or filename to look for in theme fonts.
@@ -288,43 +324,36 @@ class GDRenderer {
 	 */
 	public function register_font( string $name, string $path_or_filename ): string {
 		// Absolute path provided.
-		if ( str_starts_with( $path_or_filename, '/' ) && file_exists( $path_or_filename ) ) {
+		if ( str_starts_with( $path_or_filename, '/' ) && is_file( $path_or_filename ) && is_readable( $path_or_filename ) ) {
 			$this->fonts[ $name ] = $path_or_filename;
 			return $path_or_filename;
 		}
 
-		// Look in active theme fonts directory.
-		$theme_path = get_template_directory() . '/assets/fonts/' . $path_or_filename;
-		if ( file_exists( $theme_path ) ) {
-			$this->fonts[ $name ] = $theme_path;
-			return $theme_path;
+		if ( '' !== $path_or_filename ) {
+			$theme_path = get_template_directory() . '/assets/fonts/' . $path_or_filename;
+			if ( is_file( $theme_path ) && is_readable( $theme_path ) ) {
+				$this->fonts[ $name ] = $theme_path;
+				return $theme_path;
+			}
+			do_action( 'datamachine_log', 'warning', sprintf( 'GDRenderer: Font "%s" not found at "%s", using bundled fallback', $name, $path_or_filename ) );
 		}
 
-		// System fallback.
-		$fallback             = self::SYSTEM_FALLBACK_FONT;
-		$this->fonts[ $name ] = $fallback;
-
-		do_action(
-			'datamachine_log',
-			'warning',
-			sprintf( 'GDRenderer: Font "%s" not found at "%s", using system fallback', $name, $path_or_filename ),
-			array(
-				'font_name' => $name,
-				'requested' => $path_or_filename,
-			)
-		);
-
-		return $fallback;
+		$this->fonts[ $name ] = self::fallback_font( $name );
+		return $this->fonts[ $name ];
 	}
 
 	/**
 	 * Get a registered font path.
 	 *
 	 * @param string $name Font name.
-	 * @return string Font path (falls back to system font if not registered).
+	 * @return string Font path (falls back to a bundled font if not registered).
 	 */
 	public function get_font( string $name ): string {
-		return $this->fonts[ $name ] ?? self::SYSTEM_FALLBACK_FONT;
+		return $this->fonts[ $name ] ?? self::fallback_font( $name );
+	}
+
+	private static function fallback_font( string $name ): string {
+		return in_array( $name, array( 'heading', 'display' ), true ) ? self::FALLBACK_BOLD : self::FALLBACK_REGULAR;
 	}
 
 	// -------------------------------------------------------------------------
@@ -336,7 +365,7 @@ class GDRenderer {
 	 *
 	 * Splits the text into runs based on whether the requested font has a
 	 * real glyph for each character (see has_glyph_coverage()). Characters
-	 * the font can't render fall through to the system fallback font
+	 * the font can't render fall through to the bundled fallback font
 	 * instead of drawing that font's `.notdef` placeholder glyph. No
 	 * character list is involved — coverage is read directly from each
 	 * font's `cmap` table, so this applies uniformly to accented Latin,
@@ -403,8 +432,7 @@ class GDRenderer {
 	 *         tagged with the font path that should render it.
 	 */
 	private function split_by_glyph_coverage( string $text, string $font_path ): array {
-		// The system fallback font has nothing further to fall back to.
-		if ( self::SYSTEM_FALLBACK_FONT === $font_path ) {
+		if ( in_array( $font_path, array( self::FALLBACK_REGULAR, self::FALLBACK_BOLD ), true ) ) {
 			return array(
 				array(
 					'text' => $text,
@@ -430,7 +458,7 @@ class GDRenderer {
 
 			$runs[]                 = array(
 				'text' => $current,
-				'font' => $current_needs_fallback ? self::SYSTEM_FALLBACK_FONT : $font_path,
+				'font' => $current_needs_fallback ? self::FALLBACK_REGULAR : $font_path,
 			);
 			$current                = $char;
 			$current_needs_fallback = $needs_fallback;
@@ -439,7 +467,7 @@ class GDRenderer {
 		if ( '' !== $current ) {
 			$runs[] = array(
 				'text' => $current,
-				'font' => $current_needs_fallback ? self::SYSTEM_FALLBACK_FONT : $font_path,
+				'font' => $current_needs_fallback ? self::FALLBACK_REGULAR : $font_path,
 			);
 		}
 
@@ -840,8 +868,11 @@ class GDRenderer {
 	 * @return int Width in pixels.
 	 */
 	public function measure_text_width( string $text, int $font_size, string $font_name ): int {
-		$bbox = imagettfbbox( $font_size, 0, $this->get_font( $font_name ), $text );
-		return abs( $bbox[4] - $bbox[0] );
+		$width = 0;
+		foreach ( $this->split_by_glyph_coverage( $text, $this->get_font( $font_name ) ) as $run ) {
+			$width += $this->bbox_width( imagettfbbox( $font_size, 0, $run['font'], $run['text'] ) );
+		}
+		return $width;
 	}
 
 	/**
