@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.49.0] - 2027-01-02
+
+### Added
+- render analytics dashboards with stack blocks
+
 ## [0.48.0] - 2026-12-30
 
 ### Added
