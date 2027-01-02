@@ -59,6 +59,14 @@ class BaseExtractorTest extends WP_UnitTestCase {
 		$this->assertSame( '2026-12-31', $this->inferDate( 'December', '31', $now ) );
 	}
 
+	public function test_infer_date_from_month_day_handles_year_boundary_and_leap_days(): void {
+		$this->assertSame( '2026-12-31', $this->inferDate( 'Dec', '31', new \DateTimeImmutable( '2027-01-02' ) ) );
+		$this->assertSame( '2027-12-31', $this->inferDate( 'Dec', '31', new \DateTimeImmutable( '2027-01-15' ) ) );
+		$this->assertSame( '2028-02-29', $this->inferDate( 'Feb', '29', new \DateTimeImmutable( '2027-12-31' ) ) );
+		$this->assertSame( '', $this->inferDate( 'Feb', '29', new \DateTimeImmutable( '2028-03-15' ) ) );
+		$this->assertSame( '', $this->inferDate( 'Apr', '31', new \DateTimeImmutable( '2027-04-01' ) ) );
+	}
+
 	/**
 	 * Invoke the protected inferDateFromMonthDay() with an injected "now"
 	 * so expectations are deterministic.

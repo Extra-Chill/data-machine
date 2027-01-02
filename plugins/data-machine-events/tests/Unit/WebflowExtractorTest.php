@@ -59,12 +59,17 @@ class WebflowExtractorTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->extractor->extract( $html, 'https://venue.example.test/' ) );
 	}
 
-	private function expectedInferredDate( string $month_day ): string {
-		$year = (int) gmdate( 'Y' );
-		if ( strtotime( $year . '-' . $month_day ) < strtotime( '-7 days' ) ) {
-			++$year;
-		}
+	public function test_yearless_dates_keep_recent_past_dates(): void {
+		$date   = ( new \DateTimeImmutable( 'today' ) )->modify( '-10 days' );
+		$html   = '<html data-wf-site="fixture"><body><div class="w-dyn-item"><h3>Paper Comet</h3><p>' . $date->format( 'F j' ) . '</p></div></body></html>';
+		$events = $this->extractor->extract( $html, 'https://venue.example.test/' );
 
-		return $year . '-' . $month_day;
+		$this->assertSame( array( $date->format( 'Y-m-d' ) ), array_column( $events, 'startDate' ) );
+	}
+
+	private function expectedInferredDate( string $month_day ): string {
+		$today = new \DateTimeImmutable( 'today' );
+		$date  = new \DateTimeImmutable( $today->format( 'Y' ) . '-' . $month_day );
+		return ( $date < $today->modify( '-14 days' ) ? $date->modify( '+1 year' ) : $date )->format( 'Y-m-d' );
 	}
 }

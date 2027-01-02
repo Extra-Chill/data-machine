@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DateTime.RestrictedFunctions.date_date -- Existing callback contracts, trusted identifiers, and renderer boundaries are reviewed and intentional.
 /**
  * Music Item extractor.
  *
@@ -32,12 +31,12 @@ class MusicItemExtractor extends BaseExtractor {
 		if ( empty( $event_nodes ) ) {
 			return array();
 		}
-		$page_venue   = PageVenueExtractor::extract( $html, $source_url );
-		$current_year = (int) date( 'Y' );
-		$events       = array();
+		$page_venue = PageVenueExtractor::extract( $html, $source_url );
+		$now        = new \DateTimeImmutable( 'now' );
+		$events     = array();
 
 		foreach ( $event_nodes as $event_node ) {
-			$normalized = $this->normalizeEvent( $xpath, $event_node, $current_year, $source_url );
+			$normalized = $this->normalizeEvent( $xpath, $event_node, $now, $source_url );
 			if ( ! empty( $normalized['title'] ) ) {
 				$normalized = $this->mergePageVenueData( $normalized, $page_venue );
 				$events[]   = $normalized;
@@ -56,13 +55,13 @@ class MusicItemExtractor extends BaseExtractor {
 	/**
 	 * Normalize music item event node to standardized format.
 	 */
-	private function normalizeEvent( \DOMXPath $xpath, \DOMElement $node, int $year, string $source_url ): array {
+	private function normalizeEvent( \DOMXPath $xpath, \DOMElement $node, \DateTimeImmutable $now, string $source_url ): array {
 		$event = array(
 			'title'       => $this->extractArtist( $xpath, $node ),
 			'description' => $this->extractDescription( $xpath, $node ),
 		);
 
-		$this->parseDate( $event, $xpath, $node, $year );
+		$this->parseDate( $event, $xpath, $node, $now );
 		$this->parseTime( $event, $xpath, $node );
 		$this->parseImage( $event, $xpath, $node, $source_url );
 		$this->parseVideoUrl( $event, $xpath, $node );
@@ -99,7 +98,7 @@ class MusicItemExtractor extends BaseExtractor {
 	 *
 	 * Format: "Friday, January 9" (day of week, month, day - no year)
 	 */
-	private function parseDate( array &$event, \DOMXPath $xpath, \DOMElement $node, int $year ): void {
+	private function parseDate( array &$event, \DOMXPath $xpath, \DOMElement $node, \DateTimeImmutable $now ): void {
 		$date_node = $this->queryFirstElement( $xpath, ".//*[contains(@class, 'music__date')]", $node );
 		if ( ! $date_node ) {
 			return;
@@ -120,20 +119,9 @@ class MusicItemExtractor extends BaseExtractor {
 		}
 
 		if ( preg_match( '/(\w+),?\s+(\w+)\s+(\d{1,2})/', $date_text, $matches ) ) {
-			$month = $matches[2];
-			$day   = $matches[3];
-
-			$date_string = "{$month} {$day}, {$year}";
-			$timestamp   = strtotime( $date_string );
-
-			if ( false !== $timestamp ) {
-				if ( $timestamp < strtotime( '-1 day' ) ) {
-					$next_year = strtotime( "{$month} {$day}, " . ( $year + 1 ) );
-					if ( false !== $next_year ) {
-						$timestamp = $next_year;
-					}
-				}
-				$event['startDate'] = date( 'Y-m-d', $timestamp );
+			$date = $this->inferDateFromWeekday( $matches[1], $matches[2], $matches[3], $now );
+			if ( '' !== $date ) {
+				$event['startDate'] = $date;
 			}
 		}
 	}

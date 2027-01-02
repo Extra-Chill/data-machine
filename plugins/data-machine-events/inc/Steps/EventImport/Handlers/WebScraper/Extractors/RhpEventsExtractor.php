@@ -1,5 +1,5 @@
 <?php
-// phpcs:disable WordPress.DateTime.RestrictedFunctions.date_date,Squiz.PHP.CommentedOutCode.Found -- Existing callback contracts, trusted identifiers, and renderer boundaries are reviewed and intentional.
+// phpcs:disable Squiz.PHP.CommentedOutCode.Found -- Existing callback contracts, trusted identifiers, and renderer boundaries are reviewed and intentional.
 /**
  * RHP Events extractor.
  *
@@ -21,6 +21,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 class RhpEventsExtractor extends BaseExtractor {
 
 	public const VENUE_QUERY_PARAM = 'rhp_venue';
+
+	public function __construct( private ?\DateTimeImmutable $now = null ) {}
 
 	/** @return string[]|null Requested slugs, or null when no filter is configured. */
 	public static function venueFilterFromUrl( string $url ): ?array {
@@ -49,12 +51,12 @@ class RhpEventsExtractor extends BaseExtractor {
 
 		$page_venue = PageVenueExtractor::extract( $html, $source_url );
 
-		$current_year = $this->detectYear( $xpath );
+		$now          = $this->now ?? new \DateTimeImmutable( 'now' );
 		$venue_filter = self::venueFilterFromUrl( $source_url );
 		$events       = array();
 
 		foreach ( $event_nodes as $event_node ) {
-			$normalized = $this->normalizeEvent( $xpath, $event_node, $current_year, $source_url );
+			$normalized = $this->normalizeEvent( $xpath, $event_node, $now, $source_url );
 			if ( null !== $venue_filter && ( ! isset( $normalized['venueSlug'] ) || ! in_array( $normalized['venueSlug'], $venue_filter, true ) ) ) {
 				continue;
 			}
@@ -79,32 +81,15 @@ class RhpEventsExtractor extends BaseExtractor {
 	}
 
 	/**
-	 * Detect year from month separator or use current year.
-	 *
-	 * RHP Events displays month separators like "December 2025" which include the year.
-	 */
-	private function detectYear( \DOMXPath $xpath ): int {
-		$month_separators = $this->queryElements( $xpath, "//*[contains(@class, 'rhp-events-list-separator-month')]" );
-
-		foreach ( $month_separators as $separator ) {
-			$text = trim( $separator->textContent );
-			if ( preg_match( '/\b(20\d{2})\b/', $text, $matches ) ) {
-				return (int) $matches[1];
-			}
-		}
-		return (int) date( 'Y' );
-	}
-
-	/**
 	 * Normalize RHP event node to standardized format.
 	 */
-	private function normalizeEvent( \DOMXPath $xpath, \DOMElement $node, int $year, string $source_url ): array {
+	private function normalizeEvent( \DOMXPath $xpath, \DOMElement $node, \DateTimeImmutable $now, string $source_url ): array {
 		$event = array(
 			'title'       => $this->extractTitle( $xpath, $node ),
 			'description' => '', // RHP list view doesn't include descriptions
 		);
 
-		$this->parseDate( $event, $xpath, $node, $year );
+		$this->parseDate( $event, $xpath, $node, $now );
 		$this->parseTime( $event, $xpath, $node );
 		$this->parseVenue( $event, $xpath, $node );
 		$this->parsePrice( $event, $xpath, $node );
@@ -140,30 +125,17 @@ class RhpEventsExtractor extends BaseExtractor {
 	 *
 	 * RHP displays dates like "Fri, Dec 26" without year.
 	 */
-	private function parseDate( array &$event, \DOMXPath $xpath, \DOMElement $node, int $year ): void {
+	private function parseDate( array &$event, \DOMXPath $xpath, \DOMElement $node, \DateTimeImmutable $now ): void {
 		$date_node = $this->queryFirstElement( $xpath, ".//*[contains(@class, 'singleEventDate')]", $node );
 		if ( ! $date_node ) {
 			return;
 		}
 
 		$date_text = trim( $date_node->textContent );
-		// Pattern: "Fri, Dec 26" or "Sat, Dec 27"
-		if ( preg_match( '/\w+,?\s*(\w+)\s+(\d{1,2})/', $date_text, $matches ) ) {
-			$month = $matches[1];
-			$day   = $matches[2];
-
-			$date_string = "{$month} {$day}, {$year}";
-			$timestamp   = strtotime( $date_string );
-
-			if ( false !== $timestamp ) {
-				// If the parsed date is in the past, try next year
-				if ( $timestamp < strtotime( '-1 day' ) ) {
-					$next_year = strtotime( "{$month} {$day}, " . ( $year + 1 ) );
-					if ( false !== $next_year ) {
-						$timestamp = $next_year;
-					}
-				}
-				$event['startDate'] = date( 'Y-m-d', $timestamp );
+		if ( preg_match( '/^(?:([a-z]+)(?:,\s*|\s+))?([a-z]+)\s+(\d{1,2})\b/i', $date_text, $matches ) ) {
+			$date = $this->inferDateFromWeekday( $matches[1], $matches[2], $matches[3], $now );
+			if ( '' !== $date ) {
+				$event['startDate'] = $date;
 			}
 		}
 	}

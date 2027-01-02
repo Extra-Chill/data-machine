@@ -64,11 +64,11 @@ class WebflowExtractor extends BaseExtractor {
 			return array();
 		}
 
-		$events       = array();
-		$current_year = (int) gmdate( 'Y' );
+		$events = array();
+		$now    = new \DateTimeImmutable( 'now' );
 
 		foreach ( $items as $item_html ) {
-			$event = $this->parseItem( $item_html, $source_url, $current_year );
+			$event = $this->parseItem( $item_html, $source_url, $now );
 			if ( ! empty( $event['title'] ) && ! empty( $event['startDate'] ) ) {
 				$events[] = $event;
 			}
@@ -116,14 +116,14 @@ class WebflowExtractor extends BaseExtractor {
 	 *
 	 * Uses heuristic field detection since Webflow class names vary per template.
 	 *
-	 * @param string $item_html HTML content of one w-dyn-item.
-	 * @param string $source_url Source URL for resolving relative links.
-	 * @param int    $current_year Current year for date resolution.
+	 * @param string             $item_html  HTML content of one w-dyn-item.
+	 * @param string             $source_url Source URL for resolving relative links.
+	 * @param \DateTimeImmutable $now        Reference date for year inference.
 	 * @return array Normalized event data.
 	 */
-	private function parseItem( string $item_html, string $source_url, int $current_year ): array {
+	private function parseItem( string $item_html, string $source_url, \DateTimeImmutable $now ): array {
 		$title     = $this->findTitle( $item_html );
-		$date_info = $this->findDate( $item_html, $current_year );
+		$date_info = $this->findDate( $item_html, $now );
 		$time_info = $this->findTime( $item_html );
 		$ticket    = $this->findTicketUrl( $item_html, $source_url );
 		$image     = $this->findImage( $item_html, $source_url );
@@ -213,22 +213,20 @@ class WebflowExtractor extends BaseExtractor {
 	/**
 	 * Find the event date.
 	 *
-	 * @param string $html Item HTML.
-	 * @param int    $current_year Current year.
+	 * @param string             $html Item HTML.
+	 * @param \DateTimeImmutable $now  Reference date for year inference.
 	 * @return array{date: string} With YYYY-MM-DD format.
 	 */
-	private function findDate( string $html, int $current_year ): array {
+	private function findDate( string $html, \DateTimeImmutable $now ): array {
 		$month_str = '';
 		$day       = 0;
-		$year      = $current_year;
-		$has_year  = false;
+		$year      = null;
 
 		if ( preg_match( self::NUMERIC_DATE_PATTERN, $html, $numeric ) ) {
-			$month    = (int) $numeric[1];
-			$day      = (int) $numeric[2];
-			$year     = (int) $numeric[3];
-			$year     = $year < 100 ? 2000 + $year : $year;
-			$has_year = true;
+			$month = (int) $numeric[1];
+			$day   = (int) $numeric[2];
+			$year  = (int) $numeric[3];
+			$year  = $year < 100 ? 2000 + $year : $year;
 
 			if ( ! checkdate( $month, $day, $year ) ) {
 				return array( 'date' => '' );
@@ -266,8 +264,7 @@ class WebflowExtractor extends BaseExtractor {
 
 		// Check if a year is present.
 		if ( preg_match( self::YEAR_PATTERN, $html, $ym ) ) {
-			$year     = (int) $ym[1];
-			$has_year = true;
+			$year = (int) $ym[1];
 		}
 
 		$month_map = array(
@@ -309,17 +306,20 @@ class WebflowExtractor extends BaseExtractor {
 		);
 
 		$month = $month_map[ strtolower( $month_str ) ] ?? 0;
-		if ( 0 === $month || ! checkdate( $month, $day, $year ) ) {
+		if ( 0 === $month ) {
 			return array( 'date' => '' );
 		}
-
-		// If the date is in the past (e.g., Jan event viewed in Nov), assume next year.
-		$date_str = sprintf( '%04d-%02d-%02d', $year, $month, $day );
-		if ( ! $has_year && strtotime( $date_str ) < strtotime( '-7 days' ) ) {
-			$date_str = sprintf( '%04d-%02d-%02d', $year + 1, $month, $day );
+		if ( null !== $year ) {
+			return array( 'date' => checkdate( $month, $day, $year ) ? sprintf( '%04d-%02d-%02d', $year, $month, $day ) : '' );
 		}
 
-		return array( 'date' => $date_str );
+		// Convert localized names to the English month expected by the shared helper.
+		$month_start = gmmktime( 0, 0, 0, $month, 1, 2000 );
+		if ( false === $month_start ) {
+			return array( 'date' => '' );
+		}
+		$month_name = gmdate( 'F', $month_start );
+		return array( 'date' => $this->inferDateFromMonthDay( $month_name, (string) $day, $now ) );
 	}
 
 	/**
