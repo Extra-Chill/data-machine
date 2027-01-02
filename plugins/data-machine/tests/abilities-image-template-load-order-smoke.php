@@ -137,6 +137,7 @@ $assert(
 );
 
 require_once $plugin_root . '/inc/Abilities/Media/BrandTokens.php';
+require_once $plugin_root . '/inc/Abilities/Media/ChartAbility.php';
 require_once $plugin_root . '/inc/Abilities/Media/ImageTemplateAbilities.php';
 
 $reset = static function (): void {

@@ -88,13 +88,14 @@ final class ChartBlock {
 		$height     = max( 15 * $size, (int) round( (float) ( $b['height'] ?? 235 ) * $scale ) );
 		$top        = 2 * $size;
 		$bottom     = $height - ( $min < 0 ? 4 : 3 ) * $size;
-		$ticks      = self::ticks( $min, $max );
+		$decimals   = isset( $b['decimals'] ) ? (int) $b['decimals'] : null;
+		$ticks      = self::ticks( $min, $max, 0 === $decimals ? 1.0 : 0.0 );
 		$axis_min   = $ticks[0];
 		$axis_max   = $ticks[ count( $ticks ) - 1 ];
 		$project    = static fn( float $value ): int => $bottom - (int) round( ( $value - $axis_min ) / ( $axis_max - $axis_min ) * ( $bottom - $top ) );
 		$format     = $b['format'] ?? 'number';
 		$currency   = $b['currency'] ?? '$';
-		$format_val = static fn( float $value ): string => DataStyle::format( $value, $format, $currency, isset( $b['decimals'] ) ? (int) $b['decimals'] : null );
+		$format_val = static fn( float $value ): string => DataStyle::format( $value, $format, $currency, $decimals );
 		$axis       = array();
 		$left       = 0;
 		foreach ( $ticks as $tick ) {
@@ -123,16 +124,38 @@ final class ChartBlock {
 		$values   = array();
 		// Dates and other numbered labels read fine with some skipped, but not shortened.
 		// Names are the reverse: each one identifies its own bar.
-		$numbered = array() === preg_grep( '/^\D*$/', $labels );
-		$widest   = max( array_map( static fn( string $label ): int => $r->measure_text_width( $label, $size, 'body' ), $labels ) );
-		$stride   = max( 1, (int) ceil( ( max( 2.2 * $size, $numbered ? min( $widest, 7 * $size ) : 0 ) + .45 * $size ) / $slot ) );
+		$numbered  = array() === preg_grep( '/^\D*$/', $labels );
+		$widest    = max( array_map( static fn( string $label ): int => $r->measure_text_width( $label, $size, 'body' ), $labels ) );
+		$stride    = max( 1, (int) ceil( ( max( 2.2 * $size, $numbered ? $widest : 0 ) + .45 * $size ) / $slot ) );
+		$label_end = -$size;
+		$label_y   = $bottom + (int) ceil( ( $min < 0 ? 2.6 : 1.7 ) * $size );
+		$wrap      = ! $numbered && ! empty( $b['wrap_labels'] ) && $stride <= 1 && $widest > $slot - .45 * $size;
+		$x_size    = $wrap ? max( 1, (int) round( .9 * $size ) ) : $size;
+		$height   += $wrap ? (int) ceil( 1.3 * $size ) : 0;
 		foreach ( $groups as $i => $group ) {
 			$center = $left + ( $i + .5 ) * $slot;
 			if ( 0 === $i % $stride ) {
 				$limit = (int) floor( min( $stride * $slot - .45 * $size, 2 * $center - 2, 2 * ( $width - $center ) - 2 ) );
-				$label = self::label( $r, $labels[ $i ], $center, $bottom + (int) ceil( ( $min < 0 ? 2.6 : 1.45 ) * $size ), $size, 'body', $limit );
-				if ( '' !== $label['text'] ) {
-					$x_labels[] = $label;
+				if ( $numbered ) {
+					// Shift edge labels inward rather than cutting a date in half.
+					$extent = $r->measure_text_width( $labels[ $i ], $size, 'body' );
+					$x      = (int) round( max( 0, min( $center - $extent / 2, $width - $extent - 1 ) ) );
+					if ( $extent < $width && $x >= $label_end + .45 * $size ) {
+						$x_labels[] = array(
+							'text'     => $labels[ $i ],
+							'x'        => $x,
+							'baseline' => $label_y,
+						);
+						$label_end  = $x + $extent;
+					}
+				} else {
+					$lines = $wrap ? $r->wrap_text( $labels[ $i ], $x_size, 'body', max( 1, $limit ) ) : array( $labels[ $i ] );
+					if ( count( $lines ) > 2 ) {
+						$lines = array( $lines[0], implode( ' ', array_slice( $lines, 1 ) ) );
+					}
+					foreach ( $lines as $line => $text ) {
+						$x_labels[] = self::label( $r, $text, $center, $label_y + (int) ceil( $line * 1.3 * $size ), $x_size, 'body', $limit );
+					}
 				}
 			}
 			foreach ( $group['points'] as $j => $point ) {
@@ -177,7 +200,7 @@ final class ChartBlock {
 		}
 		// Label every value or none: a partly labeled chart hides its widest values, often the peaks.
 		$value_size = $size;
-		$value_slot = $stacked || 'line' === $kind ? $slot : $bar_slot;
+		$value_slot = $stacked || 'line' === $kind || 1 === count( $series ) ? $slot : $bar_slot;
 		$value_min  = (int) ceil( .7 * $size );
 		$candidates = $values;
 		do {
@@ -185,7 +208,7 @@ final class ChartBlock {
 		} while ( null === $values && --$value_size >= $value_min );
 		$values = $values ?? array();
 		$legend = self::legend( $r, $series, $estimated, $width, $height, $size );
-		return compact( 'bars', 'points', 'axis', 'left', 'right', 'x_labels', 'values', 'value_size', 'legend', 'size' ) + array(
+		return compact( 'bars', 'points', 'axis', 'left', 'right', 'x_labels', 'values', 'value_size', 'legend', 'size', 'x_size' ) + array(
 			'height'      => $legend ? end( $legend )['baseline'] + (int) ceil( .45 * $size ) : $height,
 			'plot_height' => $height,
 			'color'       => $b['color'] ?? ( $dark ? 'text_inverse' : 'text_primary' ),
@@ -193,11 +216,13 @@ final class ChartBlock {
 			'rule'        => $b['rule_color'] ?? ( $dark ? 'report_rule_dark' : 'report_rule' ),
 			'stripe'      => $dark ? array( 16, 24, 39 ) : array( 255, 255, 255 ),
 			'stroke'      => max( 1, (int) round( 2 * $scale ) ),
+			// Markers closer together than this would hide the line.
+			'markers'     => $slot >= 12 * $scale,
 		);
 	}
 
 	/** Generate up to six intervals at a rounded 1/2/2.5/5/10 step. */
-	private static function ticks( float $min, float $max ): array {
+	private static function ticks( float $min, float $max, float $minimum_step ): array {
 		$max  = $min === $max ? 1.0 : $max;
 		$span = ( $max - $min ) / 5;
 		$unit = pow( 10, floor( log10( $span ) ) );
@@ -208,6 +233,7 @@ final class ChartBlock {
 				break;
 			}
 		}
+		$step  = max( $minimum_step, $step );
 		$ticks = array();
 		for ( $i = (int) floor( $min / $step ), $last = (int) ceil( $max / $step ); $i <= $last; ++$i ) {
 			$ticks[] = $i * $step;
@@ -284,7 +310,7 @@ final class ChartBlock {
 			self::draw_marks( $layer, $style, $b, $s );
 		} );
 		foreach ( $b['x_labels'] as $label ) {
-			$r->draw_text( $label['text'], $size, $x + $label['x'], $y + $label['baseline'], $muted, 'body' );
+			$r->draw_text( $label['text'], $b['x_size'], $x + $label['x'], $y + $label['baseline'], $muted, 'body' );
 		}
 		foreach ( $b['values'] as $label ) {
 			$r->draw_text( $label['text'], $b['value_size'], $x + $label['x'], $y + $label['baseline'], $style->color( $r, $b['color'] ), 'heading' );
@@ -326,7 +352,10 @@ final class ChartBlock {
 					$r->draw_line( $previous['x'] * $s, $previous['y'] * $s, $point['x'] * $s, $point['y'] * $s, $style->color( $r, $point['color'] ), $b['stroke'] * $s );
 				}
 			}
-			foreach ( $series as $point ) {
+			foreach ( $series as $i => $point ) {
+				if ( ! $b['markers'] && ! $point['estimated'] && ( isset( $series[ $i - 1 ] ) || isset( $series[ $i + 1 ] ) ) ) {
+					continue;
+				}
 				$x = $point['x'] * $s;
 				$y = $point['y'] * $s;
 				$d = ( $b['stroke'] + ( $point['estimated'] ? 3 : 1 ) ) * $s;
