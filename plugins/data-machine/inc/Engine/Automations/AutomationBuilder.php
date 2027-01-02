@@ -576,9 +576,10 @@ final class AutomationBuilder {
 		// The new source starts at zero; retain relative order of the other steps.
 		$order = 0;
 		foreach ( $ordered as $step ) {
-			$step_id                               = $step['flow_step_id'];
-			$config[ $step_id ]['execution_order'] = $order;
-			$pipeline_config[ $step['pipeline_step_id'] ]['execution_order'] = $order++;
+			$config[ $step['flow_step_id'] ]['execution_order'] = $order;
+
+			$pipeline_config[ $step['pipeline_step_id'] ]['execution_order'] = $order;
+			++$order;
 		}
 		return $pipeline_config;
 	}

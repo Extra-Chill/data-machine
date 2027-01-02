@@ -84,6 +84,9 @@ class AutomationAbilitiesTest extends WP_UnitTestCase {
 		add_filter( 'agents_api_enable_default_conversation_store', array( $this, 'table_store' ) );
 		try {
 			\AgentsAPI\Core\Database\Chat\agents_api_install_conversation_tables();
+			// The store is there once an agent is registered, which happens when a request starts.
+			\WP_Agents_Registry::reset_for_tests();
+			\WP_Agents_Registry::init();
 			$session = wp_get_ability( 'agents/create-conversation-session' )->execute( array() );
 			$this->assertNotWPError( $session );
 			$input = array( 'session_id' => $session['session']['session_id'] );

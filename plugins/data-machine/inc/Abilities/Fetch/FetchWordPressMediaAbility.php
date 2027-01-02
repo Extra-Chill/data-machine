@@ -204,6 +204,9 @@ class FetchWordPressMediaAbility {
 		$is_manager     = PermissionHelper::can_manage();
 
 		foreach ( $posts as $post ) {
+			if ( ! $post instanceof \WP_Post ) {
+				continue;
+			}
 			$post_id = (string) $post->ID;
 
 			if ( in_array( $post_id, $processed_items, true ) ) {
