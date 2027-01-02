@@ -38,7 +38,10 @@ class UndoJobsAbility {
 						'output_schema'       => array( 'type' => 'object' ),
 						'execute_callback'    => array( $this, 'execute' ),
 						'permission_callback' => array( $this, 'checkPermission' ),
-						'meta'                => array( 'show_in_rest' => true ),
+						'meta'                => array(
+							'show_in_rest'         => true,
+							'datamachine_internal' => true,
+						),
 					)
 				);
 			}

@@ -257,6 +257,7 @@ class AuthCommand extends BaseCommand {
 	 * View or save API configuration for a handler.
 	 *
 	 * Without --<field>=<value> flags, shows the current config and required fields.
+	 * Saved secrets are always masked.
 	 * With flags, saves the provided configuration values.
 	 *
 	 * ## OPTIONS
@@ -267,9 +268,6 @@ class AuthCommand extends BaseCommand {
 	 * [--<field>=<value>]
 	 * : Configuration values to save (e.g. --client-id=abc --client-secret=xyz).
 	 *
-	 * [--show-secrets]
-	 * : Show full secret values instead of masking them.
-	 *
 	 * ## EXAMPLES
 	 *
 	 *     # View current config and required fields
@@ -277,9 +275,6 @@ class AuthCommand extends BaseCommand {
 	 *
 	 *     # Save API credentials
 	 *     wp datamachine auth config twitter --client-id=abc123 --client-secret=xyz789
-	 *
-	 *     # Show unmasked secret values
-	 *     wp datamachine auth config twitter --show-secrets
 	 *
 	 * @subcommand config
 	 */
@@ -310,11 +305,16 @@ class AuthCommand extends BaseCommand {
 			return;
 		}
 
+		// A removed flag. Without this, it would be saved as a field.
+		if ( isset( $assoc_args['show-secrets'] ) ) {
+			WP_CLI::error( 'Saved secrets can no longer be shown. To change one, save it again.' );
+			return;
+		}
+
 		// Strip non-config flags from assoc_args.
-		$show_secrets = isset( $assoc_args['show-secrets'] );
 		$config_input = array_diff_key(
 			$assoc_args,
-			array_flip( array( 'format', 'fields', 'show-secrets' ) )
+			array_flip( array( 'format', 'fields' ) )
 		);
 
 		// If config values were provided, save them.
@@ -324,7 +324,7 @@ class AuthCommand extends BaseCommand {
 		}
 
 		// Otherwise, display current config.
-		$this->showConfig( $handler_slug, $provider, $config_fields, $show_secrets );
+		$this->showConfig( $handler_slug, $provider, $config_fields );
 	}
 
 	/**
@@ -930,9 +930,8 @@ class AuthCommand extends BaseCommand {
 	 * @param string $handler_slug Handler slug.
 	 * @param object $provider     Auth provider instance.
 	 * @param array  $config_fields Config field definitions.
-	 * @param bool   $show_secrets  Whether to show unmasked secrets.
 	 */
-	private function showConfig( string $handler_slug, object $provider, array $config_fields, bool $show_secrets ): void {
+	private function showConfig( string $handler_slug, object $provider, array $config_fields ): void {
 		$current_config = array();
 
 		if ( method_exists( $provider, 'get_config' ) ) {
@@ -952,19 +951,12 @@ class AuthCommand extends BaseCommand {
 			if ( null !== $error ) {
 				$display_value = $error->get_error_message();
 			} elseif ( ! empty( $value ) ) {
-				$display_value = ( $is_secret && ! $show_secrets )
-					? $this->maskValue( $value )
-					: $value;
+				$display_value = $is_secret ? $this->maskValue( $value ) : $value;
 			} else {
 				$display_value = WP_CLI::colorize( '%y(not set)%n' );
 			}
 
 			WP_CLI::log( sprintf( '  %s%s: %s', $label, $required, $display_value ) );
-		}
-
-		if ( ! $show_secrets ) {
-			WP_CLI::log( '' );
-			WP_CLI::log( 'Use --show-secrets to reveal masked values.' );
 		}
 
 		WP_CLI::log( '' );

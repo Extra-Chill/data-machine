@@ -39,6 +39,7 @@ class GetFlowsAbility {
 					'category'            => 'datamachine-flow',
 					'input_schema'        => array(
 						'type'       => 'object',
+						'default'    => array(),
 						'properties' => array(
 							'flow_id'      => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
@@ -97,7 +98,9 @@ class GetFlowsAbility {
 					),
 					'execute_callback'    => array( $this, 'execute' ),
 					'permission_callback' => array( $this, 'checkPermission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+					),
 				)
 			);
 		};

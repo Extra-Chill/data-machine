@@ -580,8 +580,8 @@ wp datamachine auth revoke google --yes
 # Revoke a user's credentials
 wp datamachine auth revoke google --target-user=42 --yes
 
-# View or save API config
-wp datamachine auth config google --show-secrets
+# View or save API config. Saved secrets are always masked.
+wp datamachine auth config google
 wp datamachine auth config reddit --client-id=xxx --client-secret=xxx
 ```
 

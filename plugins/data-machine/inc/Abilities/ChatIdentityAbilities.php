@@ -74,7 +74,10 @@ class ChatIdentityAbilities {
 				),
 				'execute_callback'    => array( self::class, 'link' ),
 				'permission_callback' => array( self::class, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => false ),
+				'meta'                => array(
+					'show_in_rest'         => false,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -107,7 +110,10 @@ class ChatIdentityAbilities {
 				),
 				'execute_callback'    => array( self::class, 'unlink' ),
 				'permission_callback' => array( self::class, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => false ),
+				'meta'                => array(
+					'show_in_rest'         => false,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -141,7 +147,10 @@ class ChatIdentityAbilities {
 				),
 				'execute_callback'    => array( self::class, 'listLinks' ),
 				'permission_callback' => array( self::class, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => false ),
+				'meta'                => array(
+					'show_in_rest'         => false,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -199,7 +208,10 @@ class ChatIdentityAbilities {
 				),
 				'execute_callback'    => array( self::class, 'resolve' ),
 				'permission_callback' => array( self::class, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => false ),
+				'meta'                => array(
+					'show_in_rest'         => false,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -243,7 +255,10 @@ class ChatIdentityAbilities {
 				),
 				'execute_callback'    => array( self::class, 'runAgentAbility' ),
 				'permission_callback' => array( self::class, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => false ),
+				'meta'                => array(
+					'show_in_rest'         => false,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}

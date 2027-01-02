@@ -62,6 +62,7 @@ class SettingsAbilities {
 				'category'            => 'datamachine-settings',
 				'input_schema'        => array(
 					'type'       => 'object',
+					'default'    => array(),
 					'properties' => array(),
 				),
 				'output_schema'       => array(
@@ -77,7 +78,9 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetSettings' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}
@@ -182,6 +185,7 @@ class SettingsAbilities {
 				'category'            => 'datamachine-settings',
 				'input_schema'        => array(
 					'type'       => 'object',
+					'default'    => array(),
 					'properties' => array(),
 				),
 				'output_schema'       => array(
@@ -194,7 +198,9 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetSchedulingIntervals' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}
@@ -209,6 +215,7 @@ class SettingsAbilities {
 				'input_schema'        => array(
 					'type'       => 'object',
 					'properties' => array(),
+					'default'    => array(),
 				),
 				'output_schema'       => array(
 					'type'       => 'object',
@@ -222,7 +229,10 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetAiProviders' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -236,6 +246,7 @@ class SettingsAbilities {
 				'category'            => 'datamachine-settings',
 				'input_schema'        => array(
 					'type'       => 'object',
+					'default'    => array(),
 					'properties' => array(
 						'mode' => array(
 							'type'        => 'string',
@@ -252,7 +263,10 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeListTools' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -268,14 +282,9 @@ class SettingsAbilities {
 					'type'       => 'object',
 					'required'   => array( 'tool_id' ),
 					'properties' => array(
-						'tool_id'      => array(
+						'tool_id' => array(
 							'type'        => 'string',
 							'description' => __( 'Tool identifier', 'data-machine' ),
-						),
-						'show_secrets' => array(
-							'type'        => 'boolean',
-							'default'     => false,
-							'description' => __( 'Return unmasked configuration values. Requires settings management permission.', 'data-machine' ),
 						),
 					),
 				),
@@ -294,8 +303,11 @@ class SettingsAbilities {
 					),
 				),
 				'execute_callback'    => array( $this, 'executeGetToolConfig' ),
-				'permission_callback' => array( $this, 'checkToolConfigReadPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'permission_callback' => array( $this, 'checkPermission' ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -332,7 +344,10 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeSaveToolConfig' ),
 				'permission_callback' => array( $this, 'checkSettingsWritePermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -358,7 +373,9 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetHandlerDefaults' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}
@@ -413,21 +430,6 @@ class SettingsAbilities {
 	 */
 	public function checkSettingsWritePermission(): bool {
 		return PermissionHelper::can_manage_settings();
-	}
-
-	/**
-	 * Masked tool config is readable by managers; unmasked values require the
-	 * settings capability.
-	 *
-	 * @param mixed $input Optional ability input.
-	 * @return bool
-	 */
-	public function checkToolConfigReadPermission( $input = null ): bool {
-		if ( is_array( $input ) && ! empty( $input['show_secrets'] ) ) {
-			return PermissionHelper::can_manage_settings();
-		}
-
-		return PermissionHelper::can_manage();
 	}
 
 	public function executeGetSettings( array $input ): array {
@@ -874,9 +876,8 @@ class SettingsAbilities {
 		$requires_configuration = $tool_manager->requires_configuration( $tool_id );
 		$is_configured          = $tool_manager->is_tool_configured( $tool_id );
 
-		$fields       = array();
-		$config       = array();
-		$show_secrets = ! empty( $input['show_secrets'] ) && PermissionHelper::can_manage_settings() && ! PermissionHelper::is_limited_to_site();
+		$fields = array();
+		$config = array();
 
 		if ( $requires_configuration ) {
 			$fields = apply_filters( 'datamachine_get_tool_config_fields', array(), $tool_id );
@@ -895,7 +896,7 @@ class SettingsAbilities {
 				}
 
 				$field_type = $field['type'] ?? '';
-				if ( ! $show_secrets && in_array( $field_type, array( 'password', 'secret' ), true ) && ! empty( $config[ $field_key ] ) ) {
+				if ( in_array( $field_type, array( 'password', 'secret' ), true ) && ! empty( $config[ $field_key ] ) ) {
 					$value = (string) $config[ $field_key ];
 					if ( strlen( $value ) > 12 ) {
 						$config[ $field_key ] = substr( $value, 0, 4 ) . '****************' . substr( $value, -4 );

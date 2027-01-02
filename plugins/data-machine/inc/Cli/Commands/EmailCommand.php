@@ -480,7 +480,6 @@ class EmailCommand extends BaseCommand {
 			'max_messages'         => (int) ( $assoc_args['max'] ?? 10 ),
 			'offset'               => (int) ( $assoc_args['offset'] ?? 0 ),
 			'headers_only'         => isset( $assoc_args['headers-only'] ),
-			'mark_as_read'         => isset( $assoc_args['mark-read'] ),
 			'download_attachments' => $download,
 		);
 
@@ -497,6 +496,20 @@ class EmailCommand extends BaseCommand {
 		if ( empty( $items ) ) {
 			WP_CLI::success( 'No messages found.' );
 			return;
+		}
+
+		foreach ( isset( $assoc_args['mark-read'] ) ? $items : array() as $item ) {
+			$flagged = $this->runAbility( 'email-flag', array(
+				'auth_ref' => $input['auth_ref'],
+				'folder'   => $input['folder'],
+				'uid'      => $item['metadata']['uid'],
+				'flag'     => 'Seen',
+				'action'   => 'set',
+			) );
+			if ( is_wp_error( $flagged ) ) {
+				WP_CLI::warning( $flagged->get_error_message() );
+				break;
+			}
 		}
 
 		// Flatten items for table display.

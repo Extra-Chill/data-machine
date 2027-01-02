@@ -299,7 +299,7 @@ class SettingsAbilitiesTest extends WP_UnitTestCase {
 		$this->assertEquals( 'manual', $first_interval['value'] );
 	}
 
-	public function test_tool_config_secrets_are_masked_unless_explicitly_requested(): void {
+	public function test_tool_config_secrets_are_always_masked(): void {
 		$tools = static function ( $tools ) {
 			$tools['cli_secret_test'] = array( 'label' => 'CLI secret test', 'requires_config' => true );
 			return $tools;
@@ -314,10 +314,8 @@ class SettingsAbilitiesTest extends WP_UnitTestCase {
 		add_filter( 'datamachine_get_tool_config_fields', $fields, 10, 2 );
 		add_filter( 'datamachine_get_tool_config', $config, 10, 2 );
 		try {
-			$masked = $this->settings_abilities->executeGetToolConfig( array( 'tool_id' => 'cli_secret_test' ) );
-			$this->assertNotSame( 'private-credential-value', $masked['config']['api_key'] );
-			$revealed = $this->settings_abilities->executeGetToolConfig( array( 'tool_id' => 'cli_secret_test', 'show_secrets' => true ) );
-			$this->assertSame( 'private-credential-value', $revealed['config']['api_key'] );
+			$result = $this->settings_abilities->executeGetToolConfig( array( 'tool_id' => 'cli_secret_test', 'show_secrets' => true ) );
+			$this->assertNotSame( 'private-credential-value', $result['config']['api_key'] );
 		} finally {
 			remove_filter( 'datamachine_tools', $tools );
 			remove_filter( 'datamachine_get_tool_config_fields', $fields );

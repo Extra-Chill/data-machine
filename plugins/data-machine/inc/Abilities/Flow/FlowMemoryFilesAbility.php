@@ -61,7 +61,9 @@ class FlowMemoryFilesAbility {
 				),
 				'execute_callback'    => array( $this, 'executeGet' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}

@@ -139,18 +139,19 @@ final class QuickBooksEntries {
 	}
 
 	public function can_propose( ?array $input = null ): bool {
-		$agent_id = PermissionHelper::get_acting_agent_id();
-		return $agent_id > 0 && PermissionHelper::can( 'use_tools' ) && ( null === $input || ( is_string( $input['company'] ?? null ) && null !== $this->auth->entry_access( $input['company'], $agent_id ) ) );
+		$agent_id = (int) PermissionHelper::get_acting_agent_id();
+		$allowed  = $agent_id > 0 ? PermissionHelper::can( 'use_tools' ) : QuickBooksAuth::can_manage_companies() && current_user_can( 'manage_options' );
+		return $allowed && ( null === $input || ( is_string( $input['company'] ?? null ) && null !== $this->auth->entry_access( $input['company'], $agent_id ) ) );
 	}
 
 	public function propose( array $input ): array|\WP_Error {
 		if ( ! $this->can_propose( $input ) ) {
-			return new \WP_Error( 'quickbooks_access_forbidden', __( 'This agent needs access to the QuickBooks company.', 'data-machine-business' ), array( 'status' => 403 ) );
+			return new \WP_Error( 'quickbooks_access_forbidden', __( 'You need access to this QuickBooks company.', 'data-machine-business' ), array( 'status' => 403 ) );
 		}
-		$agent_id = PermissionHelper::get_acting_agent_id();
+		$agent_id = (int) PermissionHelper::get_acting_agent_id();
 		$access   = $this->auth->entry_access( $input['company'], $agent_id );
 		if ( null === $access ) {
-			return new \WP_Error( 'quickbooks_access_forbidden', __( 'This agent needs access to the QuickBooks company.', 'data-machine-business' ), array( 'status' => 403 ) );
+			return new \WP_Error( 'quickbooks_access_forbidden', __( 'You need access to this QuickBooks company.', 'data-machine-business' ), array( 'status' => 403 ) );
 		}
 		$items = EntryBatch::prepare( is_array( $input['entries'] ?? null ) ? $input['entries'] : array() );
 		if ( is_wp_error( $items ) ) {

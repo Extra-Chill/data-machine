@@ -64,7 +64,7 @@ class ToolsCommand extends BaseCommand {
 	}
 
 	/**
-	 * View or save tool configuration. Secrets are masked by default.
+	 * View or save tool configuration. Saved secrets are always masked.
 	 *
 	 * ## OPTIONS
 	 *
@@ -74,9 +74,6 @@ class ToolsCommand extends BaseCommand {
 	 * [--<field>=<value>]
 	 * : Save a configuration field. Use - to read its value from STDIN.
 	 *   Field names accept underscores or hyphens. All - fields use the same input.
-	 *
-	 * [--show-secrets]
-	 * : Reveal full secret values.
 	 *
 	 * [--format=<format>]
 	 * : Output format.
@@ -91,7 +88,7 @@ class ToolsCommand extends BaseCommand {
 	 *
 	 *     wp datamachine tools config web_search
 	 *     echo "$KEY" | wp datamachine tools config web_search --exa_api_key=-
-	 *     wp datamachine tools config web_search --show-secrets --format=json
+	 *     wp datamachine tools config web_search --format=json
 	 */
 	public function config( array $args, array $assoc_args ): void {
 		if ( empty( $args[0] ) ) {
@@ -100,21 +97,14 @@ class ToolsCommand extends BaseCommand {
 		}
 
 		$tool_id = $args[0];
-		// Raw values are requested only for --show-secrets. Otherwise the ability's
-		// own masking applies, and the CLI also masks key/token-named fields.
-		$result = $this->executeAbility(
-			'datamachine/get-tool-config',
-			array(
-				'tool_id'      => $tool_id,
-				'show_secrets' => isset( $assoc_args['show-secrets'] ),
-			)
-		);
+		// The ability masks secret fields. The CLI also masks key/token-named ones.
+		$result = $this->executeAbility( 'datamachine/get-tool-config', array( 'tool_id' => $tool_id ) );
 		if ( null === $result ) {
 			return;
 		}
 
 		$fields = $result['fields'] ?? array();
-		$input  = array_diff_key( $assoc_args, array_flip( array( 'show-secrets', 'format' ) ) );
+		$input  = array_diff_key( $assoc_args, array_flip( array( 'format' ) ) );
 		$config = array();
 		foreach ( $input as $key => $value ) {
 			$name = array_key_exists( $key, $fields ) ? $key : str_replace( '-', '_', $key );
@@ -158,7 +148,7 @@ class ToolsCommand extends BaseCommand {
 			foreach ( array( 'secret', 'password', 'token', 'key' ) as $pattern ) {
 				$secret = $secret || str_contains( strtolower( $name ), $pattern );
 			}
-			if ( $is_set && $secret && ! isset( $assoc_args['show-secrets'] ) ) {
+			if ( $is_set && $secret ) {
 				$value  = (string) $value;
 				$length = strlen( $value );
 				$value  = $length <= 4 ? str_repeat( '*', $length ) : str_repeat( '*', $length - 4 ) . substr( $value, -4 );
