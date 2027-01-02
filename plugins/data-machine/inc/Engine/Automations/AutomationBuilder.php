@@ -571,7 +571,7 @@ final class AutomationBuilder {
 			$new_config      = WorkflowConfigFactory::buildPersistentFlowConfig( $workflow, $pipeline_id, (int) $flow['flow_id'], $new_steps );
 			$config          = $new_config + $config;
 			$pipeline_config = $new_steps + $pipeline_config;
-			array_unshift( $ordered, reset( $new_config ) );
+			$ordered         = array_merge( array_values( $new_config ), $ordered );
 		}
 		// The new source starts at zero; retain relative order of the other steps.
 		$order = 0;
