@@ -16,7 +16,7 @@ import { executeAbility } from '@shared/utils/api';
  * @return {Promise<Object>} Paginated log entries.
  */
 export const fetchLogs = ( params = {} ) =>
-	executeAbility( 'read-logs', params, { method: 'GET' } );
+	executeAbility( 'read-logs', params );
 
 /**
  * Fetch log metadata (counts, time range, level distribution).
@@ -24,7 +24,7 @@ export const fetchLogs = ( params = {} ) =>
  * @return {Promise<Object>} Log metadata.
  */
 export const fetchLogMetadata = ( params = {} ) =>
-	executeAbility( 'get-log-metadata', params, { method: 'GET' } );
+	executeAbility( 'get-log-metadata', params );
 
 /**
  * Clear log entries.

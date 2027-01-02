@@ -21,16 +21,10 @@ class SystemProvidersToolsAbilityRestTest extends WP_UnitTestCase {
 		wp_set_current_user( $user_id );
 	}
 
-	private function run_ability( string $slug, array $input = array(), string $method = 'POST' ): array {
-		$request = new WP_REST_Request( $method, '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
-		if ( 'GET' === $method ) {
-			if ( $input ) {
-				$request->set_query_params( array( 'input' => $input ) );
-			}
-		} else {
-			$request->set_header( 'content-type', 'application/json' );
-			$request->set_body( wp_json_encode( array( 'input' => (object) $input ) ) );
-		}
+	private function run_ability( string $slug, array $input = array() ): array {
+		$request = new WP_REST_Request( 'POST', '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body( wp_json_encode( array( 'input' => (object) $input ) ) );
 
 		$response = rest_do_request( $request );
 
@@ -42,7 +36,7 @@ class SystemProvidersToolsAbilityRestTest extends WP_UnitTestCase {
 	public function test_system_task_list_and_prompt_round_trip(): void {
 		$this->act_as_admin();
 
-		$tasks = $this->run_ability( 'list-system-tasks', array(), 'GET' );
+		$tasks = $this->run_ability( 'list-system-tasks' );
 		$this->assertTrue( $tasks['success'] );
 		$this->assertIsArray( $tasks['tasks'] );
 		foreach ( $tasks['tasks'] as $task ) {
@@ -51,7 +45,7 @@ class SystemProvidersToolsAbilityRestTest extends WP_UnitTestCase {
 			$this->assertArrayHasKey( 'run_count', $task );
 		}
 
-		$prompts = $this->run_ability( 'list-system-task-prompts', array(), 'GET' );
+		$prompts = $this->run_ability( 'list-system-task-prompts' );
 		$this->assertTrue( $prompts['success'] );
 		$this->assertIsArray( $prompts['prompts'] );
 
@@ -103,14 +97,14 @@ class SystemProvidersToolsAbilityRestTest extends WP_UnitTestCase {
 	public function test_providers_and_tools_are_rest_visible(): void {
 		$this->act_as_admin();
 
-		$providers = $this->run_ability( 'get-ai-providers', array(), 'GET' );
+		$providers = $this->run_ability( 'get-ai-providers' );
 		$this->assertTrue( $providers['success'] );
 		$this->assertArrayHasKey( 'providers', $providers );
 		$this->assertArrayHasKey( 'defaults', $providers );
 		$this->assertArrayHasKey( 'modes', $providers );
 		$this->assertArrayHasKey( 'mode_models', $providers );
 
-		$tools = $this->run_ability( 'list-tools', array( 'mode' => 'pipeline' ), 'GET' );
+		$tools = $this->run_ability( 'list-tools', array( 'mode' => 'pipeline' ) );
 		$this->assertTrue( $tools['success'] );
 		$this->assertArrayHasKey( 'tools', $tools );
 	}
@@ -118,7 +112,7 @@ class SystemProvidersToolsAbilityRestTest extends WP_UnitTestCase {
 	public function test_auth_provider_list_is_rest_visible(): void {
 		$this->act_as_admin();
 
-		$providers = $this->run_ability( 'list-auth-providers', array(), 'GET' );
+		$providers = $this->run_ability( 'list-auth-providers' );
 		$this->assertTrue( $providers['success'] );
 		$this->assertIsArray( $providers['providers'] );
 	}

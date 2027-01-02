@@ -53,7 +53,7 @@ export const fetchJobs = async ( {
 		input.status = status;
 	}
 
-	const result = await executeAbility( 'get-jobs', input, { method: 'GET' } );
+	const result = await executeAbility( 'get-jobs', input );
 
 	if ( ! result.success ) {
 		return result;
@@ -78,7 +78,7 @@ export const fetchChildJobs = async ( parentJobId ) => {
 		order: 'ASC',
 		per_page: 100,
 		offset: 0,
-	}, { method: 'GET' } );
+	} );
 
 	if ( ! result.success ) {
 		return result;
@@ -126,7 +126,7 @@ export const fetchPipelines = async () => {
 		output_mode: 'list',
 		include_flows: false,
 		per_page: 100,
-	}, { method: 'GET' } );
+	} );
 
 	if ( ! result.success ) {
 		return result;
@@ -151,7 +151,7 @@ export const fetchFlowsForPipeline = async ( pipelineId ) => {
 		output_mode: 'list',
 		per_page: 100,
 		...( selectedAgentId ? { agent_id: selectedAgentId } : {} ),
-	}, { method: 'GET' } );
+	} );
 
 	if ( ! result.success ) {
 		return result;

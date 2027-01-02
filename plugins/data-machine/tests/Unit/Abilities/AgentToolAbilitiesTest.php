@@ -251,7 +251,7 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 				foreach ( array( 'datamachine/list-agents', 'datamachine/list-agent-tokens', 'agents/resolve-pending-action' ) as $internal ) {
 					$this->assertArrayNotHasKey( $internal, $deferred, $case );
 				}
-				foreach ( array( 'datamachine/fetch-rss' => true, 'datamachine/fetch-email' => false, 'datamachine/get-flows' => true ) as $slug => $readonly ) {
+				foreach ( array( 'datamachine/fetch-email' => true, 'datamachine/email-save-draft' => false, 'datamachine/get-flows' => true ) as $slug => $readonly ) {
 					$visible = match ( $case ) {
 						'names only'     => false,
 						'readonly'       => $readonly,

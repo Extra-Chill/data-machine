@@ -80,7 +80,6 @@ class SettingsAbilities {
 				'permission_callback' => array( $this, 'checkPermission' ),
 				'meta'                => array(
 					'show_in_rest' => true,
-					'annotations'  => array( 'readonly' => true ),
 				),
 			)
 		);
@@ -201,7 +200,6 @@ class SettingsAbilities {
 				'permission_callback' => array( $this, 'checkPermission' ),
 				'meta'                => array(
 					'show_in_rest' => true,
-					'annotations'  => array( 'readonly' => true ),
 				),
 			)
 		);
@@ -234,7 +232,6 @@ class SettingsAbilities {
 				'meta'                => array(
 					'show_in_rest'         => true,
 					'datamachine_internal' => true,
-					'annotations'          => array( 'readonly' => true ),
 				),
 			)
 		);
@@ -269,7 +266,6 @@ class SettingsAbilities {
 				'meta'                => array(
 					'show_in_rest'         => true,
 					'datamachine_internal' => true,
-					'annotations'          => array( 'readonly' => true ),
 				),
 			)
 		);
@@ -316,7 +312,6 @@ class SettingsAbilities {
 				'meta'                => array(
 					'show_in_rest'         => true,
 					'datamachine_internal' => true,
-					'annotations'          => array( 'readonly' => true ),
 				),
 			)
 		);

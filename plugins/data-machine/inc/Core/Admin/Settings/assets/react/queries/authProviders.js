@@ -26,7 +26,7 @@ export const useAuthProviders = ( options = {} ) => {
 	return useQuery( {
 		queryKey: AUTH_PROVIDERS_KEY,
 		queryFn: async () => {
-			const response = await executeAbility( 'list-auth-providers', {}, { method: 'GET' } );
+			const response = await executeAbility( 'list-auth-providers' );
 			if ( ! response.success ) {
 				throw new Error(
 					response.message || 'Failed to fetch auth providers'

@@ -33,7 +33,7 @@ const useSystemTasks = () =>
 	useQuery( {
 		queryKey: SYSTEM_TASKS_KEY,
 		queryFn: async () => {
-			const result = await executeAbility( 'list-system-tasks', {}, { method: 'GET' } );
+			const result = await executeAbility( 'list-system-tasks' );
 			if ( ! result.success ) {
 				throw new Error(
 					result.message || 'Failed to fetch system tasks'

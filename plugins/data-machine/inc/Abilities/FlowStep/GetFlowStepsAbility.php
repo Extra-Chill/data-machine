@@ -57,7 +57,6 @@ class GetFlowStepsAbility {
 					'permission_callback' => array( $this, 'checkPermission' ),
 					'meta'                => array(
 						'show_in_rest' => true,
-						'annotations'  => array( 'readonly' => true ),
 					),
 				)
 			);

@@ -22,7 +22,7 @@ import { addQueryArgs } from '@wordpress/url';
  * @return {Promise<Object>} Result with the agents array in `data`.
  */
 export const fetchAgents = async () => {
-	const result = await executeAbility( 'list-agents', {}, { method: 'GET' } );
+	const result = await executeAbility( 'list-agents' );
 
 	if ( ! result.success ) {
 		return result;

@@ -23,7 +23,7 @@ export const useToolConfig = ( toolId, enabled = true ) => {
 		queryFn: async () => {
 			const response = await executeAbility( 'get-tool-config', {
 				tool_id: toolId,
-			}, { method: 'GET' } );
+			} );
 			if ( ! response.success ) {
 				throw new Error(
 					response.message || 'Failed to fetch tool configuration'

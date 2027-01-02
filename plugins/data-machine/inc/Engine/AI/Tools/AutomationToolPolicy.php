@@ -6,6 +6,9 @@
  * of their abilities as a tool only proposes the change. This applies to agents: people, WP-CLI and
  * code that execute the abilities are not asked.
  *
+ * The abilities themselves are not annotated, because WordPress picks the HTTP method of an
+ * ability's REST route from its annotations.
+ *
  * @package DataMachine\Engine\AI\Tools
  */
 
@@ -29,8 +32,29 @@ final class AutomationToolPolicy {
 	/** Abilities of other categories that start an automation. */
 	private const RUNS = array( 'datamachine/run-flow', 'datamachine/schedule-flow', 'datamachine/execute-workflow' );
 
+	private const READS = array(
+		'datamachine/get-automation-options',
+		'datamachine/get-flow-steps',
+		'datamachine/get-flows',
+		'datamachine/get-handler-config-fields',
+		'datamachine/get-handler-detail',
+		'datamachine/get-handlers',
+		'datamachine/get-pipeline-steps',
+		'datamachine/get-pipelines',
+		'datamachine/get-step-types',
+		'datamachine/list-automations',
+		'datamachine/queue-list',
+		'datamachine/validate-handler',
+		'datamachine/validate-step-type',
+	);
+
 	/** Created for the agent that proposed it, unless that names another. */
 	private const CREATES = array( 'datamachine/create-automation', 'datamachine/create-flow', 'datamachine/create-pipeline' );
+
+	/** Whether an ability about automations changes nothing, which its REST method keeps it from saying itself. */
+	public static function only_reads( string $ability ): bool {
+		return in_array( $ability, self::READS, true );
+	}
 
 	public static function register(): void {
 		add_filter( 'wp_agent_pending_action_handlers', array( self::class, 'handlers' ) );
@@ -41,11 +65,13 @@ final class AutomationToolPolicy {
 	 *
 	 * @param string $ability  Ability name.
 	 * @param string $category Ability category.
-	 * @param array  $annotations WordPress ability annotations.
 	 * @return array<string,mixed> Tool declaration fields.
 	 */
-	public static function declaration( string $ability, string $category, array $annotations ): array {
-		if ( ! self::needsApproval( $ability, $category, $annotations ) ) {
+	public static function declaration( string $ability, string $category ): array {
+		if ( self::only_reads( $ability ) ) {
+			return array( 'annotations' => array( 'readonly' => true ) );
+		}
+		if ( ! self::needsApproval( $ability, $category ) ) {
 			return array();
 		}
 		return array(
@@ -59,7 +85,7 @@ final class AutomationToolPolicy {
 	public static function handlers( array $handlers ): array {
 		foreach ( wp_get_abilities() as $ability ) {
 			$name = $ability->get_name();
-			if ( ! self::needsApproval( $name, $ability->get_category(), $ability->get_meta()['annotations'] ?? array() ) ) {
+			if ( ! self::needsApproval( $name, $ability->get_category() ) ) {
 				continue;
 			}
 			$handlers[ self::kind( $name ) ] = new PendingActionHandler(
@@ -96,9 +122,9 @@ final class AutomationToolPolicy {
 		return $conversation && ! is_wp_error( $conversation->execute( array( 'session_id' => $session ) ) );
 	}
 
-	private static function needsApproval( string $ability, string $category, array $annotations ): bool {
+	private static function needsApproval( string $ability, string $category ): bool {
 		return str_starts_with( $ability, 'datamachine/' )
-			&& true !== ( $annotations['readonly'] ?? null )
+			&& ! self::only_reads( $ability )
 			&& ( in_array( $category, self::CATEGORIES, true ) || in_array( $ability, self::RUNS, true ) );
 	}
 

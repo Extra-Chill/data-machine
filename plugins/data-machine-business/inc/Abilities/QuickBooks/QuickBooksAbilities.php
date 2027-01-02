@@ -77,7 +77,10 @@ final class QuickBooksAbilities {
 			'output_schema'       => array( 'type' => 'object' ),
 			'permission_callback' => array( $this, 'can_read' ),
 			'execute_callback'    => array( $this, 'read' ),
-			'meta'                => array( 'show_in_rest' => true ),
+			'meta'                => array(
+				'show_in_rest' => true,
+				'annotations'  => array( 'readonly' => true ),
+			),
 		) );
 		wp_register_ability( 'datamachine/quickbooks-companies', array(
 			'label'               => __( 'List QuickBooks companies', 'data-machine-business' ),

@@ -21,7 +21,7 @@ export const useProviders = () =>
 	useQuery( {
 		queryKey: PROVIDERS_KEY,
 		queryFn: async () => {
-			const result = await executeAbility( 'get-ai-providers', {}, { method: 'GET' } );
+			const result = await executeAbility( 'get-ai-providers' );
 			return result.success
 				? {
 						providers: result.providers || {},

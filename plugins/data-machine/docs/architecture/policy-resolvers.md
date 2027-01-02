@@ -92,7 +92,7 @@ When running a tool, the person is the current WordPress user and both they and 
 
 An agent whose policy names the abilities behind flows and pipelines, such as `datamachine/create-pipeline`, gets them as tools that only propose the change. `AutomationToolPolicy` makes each a pending action whose summary names the automation, its steps, settings and next two runs. Someone who may manage flows, and is in the conversation it came from, approves it. A new automation belongs to whoever approved it.
 
-- Every ability in the `datamachine-flow` and `datamachine-pipeline` categories needs approval, as do `run-flow`, `schedule-flow` and `execute-workflow`, unless its ability declares `meta.annotations.readonly: true`. A new ability needs it by default.
+- Every ability in the `datamachine-flow` and `datamachine-pipeline` categories needs approval, as do `run-flow`, `schedule-flow` and `execute-workflow`, unless it is on the class's list of those that only read. A new ability needs it by default.
 - `validate_only` doesn't skip approval.
 - An agent's own `action_policy` can still override this for a tool.
 - Only agents using these as tools are asked. Admin screens, REST, WP-CLI and code that execute the abilities are not.
@@ -107,11 +107,11 @@ A site can have hundreds of abilities without a tool. `datamachine/list-agent-to
 |---|---|
 | None | All |
 | `deny` | All but those it denies by name or category |
-| `allow` | Those in its `categories`. The `readonly` category means every ability marked `readonly` |
+| `allow` | Those in its `categories`. The `readonly` category means every ability marked `readonly`, and those that read automations |
 
-Discovery skips abilities registered with `meta.datamachine_internal: true`, such as agent, token, job, chat, credential and tracking management. Business integrations, content, email, documents, calendars and automations are eligible. The `agents/` prefix remains excluded for now because Agents API registers those abilities separately. Unless an `allow` policy covers it, discovery also skips an ability with a tool the agent doesn't have.
+Discovery skips abilities registered with `meta.datamachine_internal: true`, such as agent, token, job, chat, credential and tracking management. Business integrations, content, email, documents, calendars and automations are eligible. The `agents/` and `wp-coding-agents/` prefixes remain excluded until those packages mark theirs. Unless an `allow` policy covers it, discovery also skips an ability with a tool the agent doesn't have.
 
-Discovered tools run directly by default only when the ability declares WordPress's `meta.annotations.readonly: true`. REST clients must use GET with `input` in the query for abilities newly marked read-only; write abilities still use POST. Otherwise they ask before changing anything, including when the annotation is missing. An agent's `action_policy` can override the default by tool or category. Registered tools, flows, pipelines, and handlers keep their own behavior.
+Discovered tools run directly by default only when the ability declares WordPress's `meta.annotations.readonly: true`. WordPress then serves it over REST with GET instead of POST, so mark an existing ability only when nothing calls it with POST. Otherwise they ask before changing anything, including when the annotation is missing. An agent's `action_policy` can override the default by tool or category. Registered tools, flows, pipelines, and handlers keep their own behavior.
 
 Each listed tool has an `approval` boolean: `true` means a call can wait for approval, not that every call will. The list uses the tool's action policy and declarations; tools that stage inside their own code can declare `stages_approval: true`. For example, `send_email` stages when called with `on_behalf_of`.
 

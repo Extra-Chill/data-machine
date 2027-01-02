@@ -22,7 +22,7 @@ export const useAgents = () =>
 	useQuery( {
 		queryKey: AGENTS_KEY,
 		queryFn: async () => {
-			const result = await executeAbility( 'list-agents', {}, { method: 'GET' } );
+			const result = await executeAbility( 'list-agents' );
 			if ( ! result.success ) {
 				throw new Error(
 					result.message || 'Failed to fetch agents'

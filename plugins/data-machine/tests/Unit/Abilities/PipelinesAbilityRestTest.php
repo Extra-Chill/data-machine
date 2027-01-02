@@ -27,14 +27,10 @@ class PipelinesAbilityRestTest extends WP_UnitTestCase {
 		wp_set_current_user( $user_id );
 	}
 
-	private function run_ability( string $slug, array $input, string $method = 'POST' ): array {
-		$request = new WP_REST_Request( $method, '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
-		if ( 'GET' === $method ) {
-			$request->set_query_params( array( 'input' => $input ) );
-		} else {
-			$request->set_header( 'content-type', 'application/json' );
-			$request->set_body( wp_json_encode( array( 'input' => $input ) ) );
-		}
+	private function run_ability( string $slug, array $input ): array {
+		$request = new WP_REST_Request( 'POST', '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body( wp_json_encode( array( 'input' => $input ) ) );
 
 		$response = rest_do_request( $request );
 
@@ -53,8 +49,7 @@ class PipelinesAbilityRestTest extends WP_UnitTestCase {
 				'output_mode'   => 'list',
 				'include_flows' => false,
 				'per_page'      => 100,
-			),
-			'GET'
+			)
 		);
 
 		$this->assertTrue( $result['success'] );
@@ -93,7 +88,7 @@ class PipelinesAbilityRestTest extends WP_UnitTestCase {
 		$this->act_as_admin();
 
 		$created = $this->run_ability( 'create-pipeline', array( 'pipeline_name' => 'Ability Export Me' ) );
-		$result  = $this->run_ability( 'export-pipelines', array( 'pipeline_ids' => array( (int) $created['pipeline_id'] ) ), 'GET' );
+		$result  = $this->run_ability( 'export-pipelines', array( 'pipeline_ids' => array( (int) $created['pipeline_id'] ) ) );
 
 		$this->assertTrue( $result['success'] );
 		$this->assertIsString( $result['data'] );
@@ -107,7 +102,7 @@ class PipelinesAbilityRestTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( $created['pipeline_id'] );
 		$pipeline_id = (int) $created['pipeline_id'];
 
-		$empty = $this->run_ability( 'get-pipeline-memory-files', array( 'pipeline_id' => $pipeline_id ), 'GET' );
+		$empty = $this->run_ability( 'get-pipeline-memory-files', array( 'pipeline_id' => $pipeline_id ) );
 		$this->assertSame( array(), $empty['memory_files'] );
 
 		$updated = $this->run_ability(
@@ -122,7 +117,7 @@ class PipelinesAbilityRestTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'notes.md', 'style.md' ), $updated['memory_files'] );
 		$this->assertSame(
 			array( 'notes.md', 'style.md' ),
-			$this->run_ability( 'get-pipeline-memory-files', array( 'pipeline_id' => $pipeline_id ), 'GET' )['memory_files']
+			$this->run_ability( 'get-pipeline-memory-files', array( 'pipeline_id' => $pipeline_id ) )['memory_files']
 		);
 	}
 

@@ -150,7 +150,6 @@ class ChatIdentityAbilities {
 				'meta'                => array(
 					'show_in_rest'         => false,
 					'datamachine_internal' => true,
-					'annotations'          => array( 'readonly' => true ),
 				),
 			)
 		);
@@ -212,7 +211,6 @@ class ChatIdentityAbilities {
 				'meta'                => array(
 					'show_in_rest'         => false,
 					'datamachine_internal' => true,
-					'annotations'          => array( 'readonly' => true ),
 				),
 			)
 		);

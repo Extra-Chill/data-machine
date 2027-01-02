@@ -193,7 +193,7 @@ namespace {
 	new W();
 	$definition = $GLOBALS['ws_abilities']['datamachine/web-search'] ?? array();
 	ws_check( 'Web Search' === ( $definition['label'] ?? '' ) && true === $definition['meta']['show_in_rest'], 'ability registered for REST/MCP' );
-	ws_check( false === $definition['meta']['annotations']['readonly'], 'paid search is not readonly' );
+	ws_check( true === $definition['meta']['annotations']['readonly'], 'ability is readonly' );
 	ws_check( array( 'query' ) === $definition['input_schema']['required'], 'query is required' );
 	foreach ( array( 'query', 'num_results', 'include_domains', 'exclude_domains', 'start_published_date', 'include_text', 'provider', 'provider_options' ) as $key ) {
 		ws_check( isset( $definition['input_schema']['properties'][ $key ] ), "input schema has {$key}" );

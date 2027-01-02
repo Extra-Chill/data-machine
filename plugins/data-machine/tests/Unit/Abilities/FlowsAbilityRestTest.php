@@ -23,14 +23,10 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 		wp_set_current_user( $user_id );
 	}
 
-	private function run_ability( string $slug, array $input, string $method = 'POST' ): array {
-		$request = new WP_REST_Request( $method, '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
-		if ( 'GET' === $method ) {
-			$request->set_query_params( array( 'input' => $input ) );
-		} else {
-			$request->set_header( 'content-type', 'application/json' );
-			$request->set_body( wp_json_encode( array( 'input' => $input ) ) );
-		}
+	private function run_ability( string $slug, array $input ): array {
+		$request = new WP_REST_Request( 'POST', '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body( wp_json_encode( array( 'input' => $input ) ) );
 
 		$response = rest_do_request( $request );
 
@@ -86,7 +82,7 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 
 		$context = $this->create_flow_with_ai_step();
 
-		$single = $this->run_ability( 'get-flows', array( 'flow_id' => $context['flow_id'] ), 'GET' );
+		$single = $this->run_ability( 'get-flows', array( 'flow_id' => $context['flow_id'] ) );
 		$this->assertTrue( $single['success'] );
 		$this->assertSame( $context['flow_id'], (int) $single['flows'][0]['flow_id'] );
 
@@ -103,7 +99,7 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 		$deleted = $this->run_ability( 'delete-flow', array( 'flow_id' => $context['flow_id'] ) );
 		$this->assertTrue( $deleted['success'] );
 
-		$gone = $this->run_ability( 'get-flows', array( 'flow_id' => $context['flow_id'] ), 'GET' );
+		$gone = $this->run_ability( 'get-flows', array( 'flow_id' => $context['flow_id'] ) );
 		$this->assertSame( array(), $gone['flows'] );
 	}
 
@@ -145,8 +141,8 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 
 			$input    = array( 'flow_id' => $flow_id );
 			$full     = wp_get_ability( 'datamachine/get-flows' )->execute( $input );
-			$list     = $this->run_ability( 'get-flows', $input + array( 'output_mode' => 'list' ), 'GET' );
-			$pipeline = $this->run_ability( 'get-pipelines', array( 'pipeline_id' => $context['pipeline_id'], 'include_flows' => true ), 'GET' );
+			$list     = $this->run_ability( 'get-flows', $input + array( 'output_mode' => 'list' ) );
+			$pipeline = $this->run_ability( 'get-pipelines', array( 'pipeline_id' => $context['pipeline_id'], 'include_flows' => true ) );
 			$updated  = $this->run_ability( 'update-flow', $input + array( 'scheduling_config' => $list['flows'][0]['scheduling_config'] ) );
 			foreach ( array( $full['flows'][0], $list['flows'][0], $pipeline['pipelines'][0]['flows'][0], $updated['flow_data'] ) as $flow ) {
 				$json = wp_json_encode( $flow );
@@ -176,7 +172,7 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 
 		$context = $this->create_flow_with_ai_step();
 
-		$steps = $this->run_ability( 'get-flow-steps', array( 'flow_id' => $context['flow_id'] ), 'GET' );
+		$steps = $this->run_ability( 'get-flow-steps', array( 'flow_id' => $context['flow_id'] ) );
 		$this->assertTrue( $steps['success'] );
 		$this->assertContains( $context['flow_step_id'], array_column( $steps['steps'], 'flow_step_id' ) );
 
@@ -189,7 +185,7 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 		);
 		$this->assertTrue( $updated['success'] );
 
-		$reread = $this->run_ability( 'get-flow-steps', array( 'flow_step_id' => $context['flow_step_id'] ), 'GET' );
+		$reread = $this->run_ability( 'get-flow-steps', array( 'flow_step_id' => $context['flow_step_id'] ) );
 		$this->assertTrue( $reread['success'] );
 		// user_message is persisted as the single static prompt_queue entry (#1291).
 		$this->assertSame( 'static', $reread['steps'][0]['queue_mode'] );
@@ -212,7 +208,7 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 		$this->assertTrue( $added['success'] );
 		$this->assertSame( 1, $added['queue_length'] );
 
-		$listed = $this->run_ability( 'queue-list', $queue, 'GET' );
+		$listed = $this->run_ability( 'queue-list', $queue );
 		$this->assertTrue( $listed['success'] );
 		$this->assertSame( 1, $listed['count'] );
 		$this->assertSame( 'Ability queue prompt', $listed['queue'][0]['prompt'] );
@@ -237,7 +233,7 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 
 		$context = $this->create_flow_with_ai_step();
 
-		$empty = $this->run_ability( 'get-flow-memory-files', array( 'flow_id' => $context['flow_id'] ), 'GET' );
+		$empty = $this->run_ability( 'get-flow-memory-files', array( 'flow_id' => $context['flow_id'] ) );
 		$this->assertSame( array(), $empty['memory_files'] );
 
 		$updated = $this->run_ability(
@@ -252,7 +248,7 @@ class FlowsAbilityRestTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'notes.md', 'style.md' ), $updated['memory_files'] );
 		$this->assertSame(
 			array( 'notes.md', 'style.md' ),
-			$this->run_ability( 'get-flow-memory-files', array( 'flow_id' => $context['flow_id'] ), 'GET' )['memory_files']
+			$this->run_ability( 'get-flow-memory-files', array( 'flow_id' => $context['flow_id'] ) )['memory_files']
 		);
 	}
 

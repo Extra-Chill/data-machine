@@ -83,7 +83,6 @@ class TrackedItemsAbilities {
 				'meta'                => array(
 					'show_in_rest'         => true,
 					'datamachine_internal' => true,
-					'annotations'          => array( 'readonly' => true ),
 				),
 			)
 		);
@@ -109,7 +108,6 @@ class TrackedItemsAbilities {
 				'meta'                => array(
 					'show_in_rest'         => true,
 					'datamachine_internal' => true,
-					'annotations'          => array( 'readonly' => true ),
 				),
 			)
 		);
@@ -129,7 +127,6 @@ class TrackedItemsAbilities {
 				'meta'                => array(
 					'show_in_rest'         => true,
 					'datamachine_internal' => true,
-					'annotations'          => array( 'readonly' => true ),
 				),
 			)
 		);

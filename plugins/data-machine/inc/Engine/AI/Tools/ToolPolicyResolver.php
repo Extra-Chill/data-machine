@@ -572,12 +572,12 @@ class ToolPolicyResolver {
 			$slug    = $ability->get_name();
 			$name    = self::abilityToolName( $slug );
 			$meta    = $ability->get_meta();
-			// Agents API registers its own abilities and does not yet mark them here.
-			if ( true === ( $meta['datamachine_internal'] ?? false ) || str_starts_with( $slug, 'agents/' ) ) {
+			// Agents API and the coding agents integration don't mark theirs yet.
+			if ( true === ( $meta['datamachine_internal'] ?? false ) || str_starts_with( $slug, 'agents/' ) || str_starts_with( $slug, 'wp-coding-agents/' ) ) {
 				continue;
 			}
 			$matches = in_array( $ability->get_category(), $categories, true )
-				|| ( in_array( self::READONLY_CATEGORY, $categories, true ) && true === ( $meta['annotations']['readonly'] ?? null ) )
+				|| ( in_array( self::READONLY_CATEGORY, $categories, true ) && ( true === ( $meta['annotations']['readonly'] ?? null ) || AutomationToolPolicy::only_reads( $slug ) ) )
 				|| array_intersect( array( $slug, $name ), $denied );
 			if ( $matches !== $allows || in_array( $slug, $has_tool, true ) ) {
 				continue;
