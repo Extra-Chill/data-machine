@@ -2,6 +2,13 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.324.2] - 2027-01-02
+
+### Changed
+- Update wordpress/agents-api to 0.105.0
+  - add per-agent site response defaults
+- Update automattic/blocks-engine-php-transformer to 0.69.9
+
 ## [0.324.1] - 2027-01-02
 
 ### Changed
