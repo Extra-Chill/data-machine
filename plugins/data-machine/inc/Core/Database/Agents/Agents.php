@@ -248,7 +248,7 @@ class Agents extends BaseRepository {
 		return $this->read_agent_row( $this->wpdb->prepare( 'SELECT * FROM %i WHERE agent_slug = %s ORDER BY agent_id ASC LIMIT 1', $this->table_name, $agent_slug ), $check_error );
 	}
 
-	private function read_agent_row( string $sql, bool $check_error ): array|false|null {
+	private function read_agent_row( $sql, bool $check_error ): array|false|null {
 		$row = $this->read_row( $sql, $check_error );
 		if ( false === $row || empty( $row ) ) {
 			return false === $row ? false : null;

@@ -96,11 +96,11 @@ abstract class BaseRepository {
 	/**
 	 * Fetch a row while distinguishing a failed SELECT from an empty result.
 	 *
-	 * @param string $sql Prepared SELECT statement.
+	 * @param string|null $sql Prepared SELECT statement, as returned by wpdb::prepare().
 	 * @param bool   $check_error Whether to distinguish failure from a missing row.
 	 * @return array|false|null Row, false on checked read failure, or null if not found.
 	 */
-	protected function read_row( string $sql, bool $check_error ): array|false|null {
+	protected function read_row( $sql, bool $check_error ): array|false|null {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Callers supply prepared SELECT statements and need current results.
 		if ( ! $check_error ) {
 			return $this->wpdb->get_row( $sql, ARRAY_A );
