@@ -2,6 +2,16 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.324.0] - 2027-01-02
+
+### Added
+- render analytics dashboards with stack blocks
+
+### Changed
+- Update wordpress/agents-api to 0.104.0
+  - let agents answer follow-ups without another mention
+- Update automattic/blocks-engine-php-transformer to 0.69.6
+
 ## [0.323.0] - 2027-01-02
 
 ### Added
