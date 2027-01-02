@@ -78,7 +78,10 @@ height overflow itself does not mark blocks as dropped. The CLI prints warnings.
   Bars are grouped by default; stacks grow separately above and below zero,
   with net totals as value labels. A single line point gets a marker. Estimated
   bars and line markers are striped and keyed in the legend. Axes use rounded
-  intervals; labels can be shortened or omitted when space is tight. Series
+  intervals; when labels are crowded, dates
+  and other numbered labels are skipped at even intervals, and names are shortened. Value labels shrink to
+  fit, and are all left out when they cannot. An empty series `label` leaves the
+  series out of the legend. Series
   without a color use a palette chosen for the nearest panel/background.
 - **Number formatting:** table and chart use `number` (default), `currency`
   (`$45,000.00`), `percent` (a fraction such as `0.25` becomes `25%`), or

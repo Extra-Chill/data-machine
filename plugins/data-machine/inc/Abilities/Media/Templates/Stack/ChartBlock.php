@@ -121,8 +121,11 @@ final class ChartBlock {
 		$bars     = array();
 		$points   = array();
 		$values   = array();
-		// Thin dense tick labels and reserve an exclusive width around each selected tick.
-		$stride = max( 1, (int) ceil( 2.6 * $size / $slot ) );
+		// Dates and other numbered labels read fine with some skipped, but not shortened.
+		// Names are the reverse: each one identifies its own bar.
+		$numbered = array() === preg_grep( '/^\D*$/', $labels );
+		$widest   = max( array_map( static fn( string $label ): int => $r->measure_text_width( $label, $size, 'body' ), $labels ) );
+		$stride   = max( 1, (int) ceil( ( max( 2.2 * $size, $numbered ? min( $widest, 7 * $size ) : 0 ) + .45 * $size ) / $slot ) );
 		foreach ( $groups as $i => $group ) {
 			$center = $left + ( $i + .5 ) * $slot;
 			if ( 0 === $i % $stride ) {
@@ -153,17 +156,36 @@ final class ChartBlock {
 					);
 				}
 				if ( ! $stacked ) {
-					self::value_label( $r, $values, $format_val( $point['value'] ), $cx, $py, $point['value'] < 0, $size, $width, 'line' === $kind ? $slot : $bar_slot );
+					$values[] = array(
+						'text'   => $format_val( $point['value'] ),
+						'center' => $cx,
+						'y'      => $py,
+						'below'  => $point['value'] < 0,
+					);
 				}
 			}
 			if ( $stacked && $group['points'] ) {
 				$net      = $group['positive'] + $group['negative'];
 				$negative = $group['positive'] <= 0 && $net < 0;
-				self::value_label( $r, $values, $format_val( $net ), $center, $project( $negative ? $group['negative'] : $group['positive'] ), $negative, $size, $width, $slot );
+				$values[] = array(
+					'text'   => $format_val( $net ),
+					'center' => $center,
+					'y'      => $project( $negative ? $group['negative'] : $group['positive'] ),
+					'below'  => $negative,
+				);
 			}
 		}
+		// Label every value or none: a partly labeled chart hides its widest values, often the peaks.
+		$value_size = $size;
+		$value_slot = $stacked || 'line' === $kind ? $slot : $bar_slot;
+		$value_min  = (int) ceil( .7 * $size );
+		$candidates = $values;
+		do {
+			$values = self::value_labels( $r, $candidates, $value_size, $width, $value_slot );
+		} while ( null === $values && --$value_size >= $value_min );
+		$values = $values ?? array();
 		$legend = self::legend( $r, $series, $estimated, $width, $height, $size );
-		return compact( 'bars', 'points', 'axis', 'left', 'right', 'x_labels', 'values', 'legend', 'size' ) + array(
+		return compact( 'bars', 'points', 'axis', 'left', 'right', 'x_labels', 'values', 'value_size', 'legend', 'size' ) + array(
 			'height'      => $legend ? end( $legend )['baseline'] + (int) ceil( .45 * $size ) : $height,
 			'plot_height' => $height,
 			'color'       => $b['color'] ?? ( $dark ? 'text_inverse' : 'text_primary' ),
@@ -200,20 +222,25 @@ final class ChartBlock {
 		return compact( 'text', 'width', 'x', 'baseline' );
 	}
 
-	private static function value_label( GDRenderer $r, array &$labels, string $text, float $center, int $y, bool $below, int $size, int $width, float $slot ): void {
-		$baseline = $y + ( $below ? (int) ceil( 1.12 * $size ) : - (int) ceil( .43 * $size ) );
-		$extent   = $r->measure_text_width( $text, $size, 'heading' );
-		$limit    = (int) floor( min( $slot - .15 * $size, 2 * $center - 2, 2 * ( $width - $center ) - 2 ) );
-		if ( $extent > $limit ) {
-			return;
-		}
-		$label = self::label( $r, $text, $center, $baseline, $size, 'heading', $limit );
-		foreach ( $labels as $other ) {
-			if ( abs( $other['baseline'] - $baseline ) < 1.3 * $size && $other['x'] < $label['x'] + $label['width'] + 2 && $label['x'] < $other['x'] + $other['width'] + 2 ) {
-				return;
+	/** Place all value labels at one size, or return null when any of them does not fit. */
+	private static function value_labels( GDRenderer $r, array $values, int $size, int $width, float $slot ): ?array {
+		$labels = array();
+		foreach ( $values as $value ) {
+			$center   = $value['center'];
+			$baseline = $value['y'] + ( $value['below'] ? (int) ceil( 1.12 * $size ) : - (int) ceil( .43 * $size ) );
+			$limit    = (int) floor( min( $slot - .15 * $size, 2 * $center - 2, 2 * ( $width - $center ) - 2 ) );
+			if ( $r->measure_text_width( $value['text'], $size, 'heading' ) > $limit ) {
+				return null;
 			}
+			$label = self::label( $r, $value['text'], $center, $baseline, $size, 'heading', $limit );
+			foreach ( $labels as $other ) {
+				if ( abs( $other['baseline'] - $baseline ) < 1.3 * $size && $other['x'] < $label['x'] + $label['width'] + 2 && $label['x'] < $other['x'] + $other['width'] + 2 ) {
+					return null;
+				}
+			}
+			$labels[] = $label;
 		}
-		$labels[] = $label;
+		return $labels;
 	}
 
 	private static function legend( GDRenderer $r, array $series, bool $estimated, int $width, int $height, int $size ): array {
@@ -260,7 +287,7 @@ final class ChartBlock {
 			$r->draw_text( $label['text'], $size, $x + $label['x'], $y + $label['baseline'], $muted, 'body' );
 		}
 		foreach ( $b['values'] as $label ) {
-			$r->draw_text( $label['text'], $size, $x + $label['x'], $y + $label['baseline'], $style->color( $r, $b['color'] ), 'heading' );
+			$r->draw_text( $label['text'], $b['value_size'], $x + $label['x'], $y + $label['baseline'], $style->color( $r, $b['color'] ), 'heading' );
 		}
 		foreach ( $b['legend'] as $entry ) {
 			$dim = max( 1, (int) round( .65 * $size ) );

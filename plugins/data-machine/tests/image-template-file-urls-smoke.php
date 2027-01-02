@@ -159,6 +159,11 @@ $result = $render( array( $paths[0] ), array( 'output' => 'cached_file', 'cache'
 $assert( 'cached mode still uses cached_urls without file_urls', is_array( $result ) && array( 'https://example.test/uploads/og/fixture.png' ) === $result['cached_urls'] && ! isset( $result['file_urls'] ) );
 $assert( 'cached mode bypasses repository publishing', $copies === $wp_filesystem->copies && is_file( $root . '/uploads/og/fixture.png' ) );
 
+$copies = $wp_filesystem->copies;
+$result = $render( array( $paths[1] ), array( 'output' => 'private' ) );
+$assert( 'private mode returns the local path and publishes nothing', is_array( $result ) && array( $paths[1] ) === $result['file_paths'] && ! isset( $result['file_urls'] ) && $copies === $wp_filesystem->copies );
+$assert( 'private files are readable only by their owner', 0600 === ( fileperms( $paths[1] ) & 0777 ) );
+
 $definition = new ReflectionMethod( ImageTemplateAbilities::class, 'render_image_template_definition' );
 $schema     = $definition->invoke( null )['output_schema']['properties'];
 $assert( 'output schema declares an array of URL strings', 'array' === ( $schema['file_urls']['type'] ?? '' ) && 'string' === ( $schema['file_urls']['items']['type'] ?? '' ) );
