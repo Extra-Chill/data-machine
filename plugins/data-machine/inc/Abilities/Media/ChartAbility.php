@@ -60,13 +60,19 @@ final class ChartAbility {
 							'values' => array(
 								'type'  => 'array',
 								'items' => array(
-									'type'        => array( 'number', 'null', 'object' ),
-									'required'    => array( 'value', 'estimated' ),
-									'properties'  => array(
-										'value'     => array( 'type' => 'number' ),
-										'estimated' => array(
-											'type' => 'boolean',
-											'enum' => array( true ),
+									'anyOf'       => array(
+										array( 'type' => 'number' ),
+										array( 'type' => 'null' ),
+										array(
+											'type'       => 'object',
+											'required'   => array( 'value', 'estimated' ),
+											'properties' => array(
+												'value' => array( 'type' => 'number' ),
+												'estimated' => array(
+													'type' => 'boolean',
+													'enum' => array( true ),
+												),
+											),
 										),
 									),
 									'description' => 'A number, null for a gap, or { value, estimated: true } for an estimate.',
@@ -112,7 +118,7 @@ final class ChartAbility {
 		$labels = array_values( $input['labels'] ?? array() );
 		$series = array_values( $input['series'] ?? array() );
 		$count  = count( $labels );
-		if ( ! $count || ! array_filter( array_map( 'trim', $labels ), 'strlen' ) ) {
+		if ( '' === trim( implode( '', $labels ) ) ) {
 			return self::invalid( 'Chart labels are required.' );
 		}
 		$type = $input['type'] ?? 'bar';
@@ -171,6 +177,9 @@ final class ChartAbility {
 				return $labels;
 			}
 			$dates[] = (int) strtotime( $parts[0] . ' UTC' );
+		}
+		if ( ! $dates ) {
+			return $labels;
 		}
 		$format = max( $dates ) - min( $dates ) >= 365 * DAY_IN_SECONDS ? 'M j, Y' : 'M j';
 		return array_map( static fn( int $date ): string => gmdate( $format, $date ), $dates );

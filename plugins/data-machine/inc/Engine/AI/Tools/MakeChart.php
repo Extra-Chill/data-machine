@@ -2,10 +2,10 @@
 /**
  * Local chart delivery for external runtimes and native agent chat.
  *
- * @package DataMachine\Engine\AI\Tools\Global
+ * @package DataMachine\Engine\AI\Tools
  */
 
-namespace DataMachine\Engine\AI\Tools\Global;
+namespace DataMachine\Engine\AI\Tools;
 
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Executor;
 use AgentsAPI\AI\Tools\WP_Agent_Tool_Result;
@@ -15,8 +15,6 @@ use DataMachine\Abilities\Media\ChartAbility;
 use DataMachine\Abilities\Media\Templates\Stack\DataStyle;
 use DataMachine\Abilities\PermissionHelper;
 use DataMachine\Core\Database\Agents\Agents;
-use DataMachine\Engine\AI\Tools\BaseTool;
-use DataMachine\Engine\AI\Tools\ToolPolicyResolver;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -176,7 +174,7 @@ final class MakeChart extends BaseTool implements WP_Agent_Tool_Executor {
 		if ( '' === $url ) {
 			return $this->buildErrorResponse( 'Chart rendering returned no image URL.', self::NAME );
 		}
-		$names = array_filter( array_map( static fn( array $series ): string => DataStyle::text( $series['label'] ?? '' ), $parameters['series'] ), 'strlen' );
+		$names = array_filter( array_map( static fn( array $series ): string => DataStyle::text( $series['label'] ?? '' ), $parameters['series'] ), static fn( string $name ): bool => '' !== $name );
 		$kind  = $parameters['type'] ?? 'bar';
 		$alt   = ChartAbility::title( $parameters ) . ': ' . $kind . ' chart of ' . ( $names ? implode( ', ', $names ) : 'values' ) . ' by category';
 		$alt   = str_replace( array( '\\', '[', ']' ), array( '\\\\', '\\[', '\\]' ), $alt );

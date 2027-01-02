@@ -11,7 +11,7 @@ use AgentsAPI\AI\Tools\WP_Agent_Tool_Declaration;
 use AgentsAPI\AI\WP_Agent_Execution_Principal;
 use DataMachine\Abilities\Media\ChartAbility;
 use DataMachine\Abilities\Media\GDRenderer;
-use DataMachine\Engine\AI\Tools\Global\MakeChart;
+use DataMachine\Engine\AI\Tools\MakeChart;
 use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\DirectoryManager;
 use WP_UnitTestCase;
