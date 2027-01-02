@@ -98,6 +98,10 @@ class ChatIdentityLinks {
 		}
 
 		$holders = self::find_user_ids( $platform, $actor_id );
+		if ( is_wp_error( $holders ) ) {
+			return $holders;
+		}
+
 		foreach ( $holders as $holder ) {
 			if ( $holder !== $user_id ) {
 				return new \WP_Error( 'chat_identity_conflict', 'That actor is already linked to another user on this platform.', array( 'status' => 409 ) );
@@ -174,9 +178,9 @@ class ChatIdentityLinks {
 	 *
 	 * @param string $platform Platform name.
 	 * @param string $actor_id External actor ID.
-	 * @return int User ID, 0 when not linked.
+	 * @return int|\WP_Error User ID, 0 when not linked, or an error if the lookup fails.
 	 */
-	public static function resolve_user_id( string $platform, string $actor_id ): int {
+	public static function resolve_user_id( string $platform, string $actor_id ): int|\WP_Error {
 		$platform = self::normalize_platform( $platform );
 		$actor_id = self::normalize_actor_id( $actor_id );
 		if ( '' === $platform || '' === $actor_id ) {
@@ -184,6 +188,9 @@ class ChatIdentityLinks {
 		}
 
 		$holders = self::find_user_ids( $platform, $actor_id );
+		if ( is_wp_error( $holders ) ) {
+			return $holders;
+		}
 
 		return 1 === count( $holders ) ? $holders[0] : 0;
 	}
@@ -259,13 +266,13 @@ class ChatIdentityLinks {
 	 *
 	 * @param string $platform Normalized platform slug.
 	 * @param string $actor_id Normalized actor ID.
-	 * @return int[] User IDs.
+	 * @return int[]|\WP_Error User IDs or a read failure.
 	 */
-	private static function find_user_ids( string $platform, string $actor_id ): array {
+	private static function find_user_ids( string $platform, string $actor_id ): array|\WP_Error {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Exact-match identity lookup must see links written in this request.
-		$ids = $wpdb->get_col(
+		$read = $wpdb->query(
 			$wpdb->prepare(
 				"SELECT DISTINCT user_id FROM {$wpdb->usermeta} WHERE meta_key = %s AND meta_value = %s ORDER BY user_id ASC LIMIT 2",
 				self::meta_key( $platform ),
@@ -273,6 +280,10 @@ class ChatIdentityLinks {
 			)
 		);
 
-		return array_values( array_map( 'intval', $ids ) );
+		if ( false === $read ) {
+			return new \WP_Error( 'chat_identity_lookup_failed', 'Could not look up chat identity links.', array( 'status' => 503 ) );
+		}
+
+		return array_values( array_map( 'intval', $wpdb->get_col() ) );
 	}
 }

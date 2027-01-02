@@ -303,7 +303,7 @@ class ChatIdentityAbilities {
 		);
 	}
 
-	public static function resolve( array $input ): array {
+	public static function resolve( array $input ): array|\WP_Error {
 		return ( new ChatPersonResolver() )->resolve(
 			(string) ( $input['agent_slug'] ?? '' ),
 			(string) ( $input['platform'] ?? '' ),
@@ -332,11 +332,15 @@ class ChatIdentityAbilities {
 			);
 		}
 
-		$access   = ( new ChatPersonResolver() )->resolve_access(
+		$access = ( new ChatPersonResolver() )->resolve_access(
 			(string) ( $input['agent_slug'] ?? '' ),
 			(string) ( $input['platform'] ?? '' ),
 			(string) ( $input['actor_id'] ?? '' )
 		);
+		if ( is_wp_error( $access ) ) {
+			return $access;
+		}
+
 		$identity = $access['identity'];
 		if ( null === $identity ) {
 			return new \WP_Error(

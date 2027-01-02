@@ -145,6 +145,71 @@ class RunChatAgentAbilityTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->probe_calls );
 	}
 
+	/** @dataProvider failed_lookup_reads */
+	public function test_failed_lookup_reads_return_service_unavailable( string $ability, string $read, string $actor = 'operator' ): void {
+		global $wpdb;
+
+		$prefixes = array(
+			'identity' => "SELECT DISTINCT user_id FROM {$wpdb->usermeta} WHERE meta_key =",
+			'agent'    => "SELECT * FROM `{$wpdb->base_prefix}datamachine_agents` WHERE agent_slug =",
+			'agent_id' => "SELECT * FROM `{$wpdb->base_prefix}datamachine_agents` WHERE agent_id =",
+			'grant'    => "SELECT * FROM `{$wpdb->base_prefix}datamachine_agent_access` WHERE agent_id =",
+		);
+		$matched  = false;
+		$fail     = static function ( string $sql ) use ( $prefixes, $read, &$matched ): string {
+			if ( str_starts_with( $sql, $prefixes[ $read ] ) ) {
+				$matched = true;
+				return 'SELECT * FROM datamachine_test_missing_lookup_table';
+			}
+			return $sql;
+		};
+
+		$input = array(
+			'agent_slug' => 'agent_id' === $read ? (string) $this->agent_id : self::SLUG,
+			'platform'   => self::PLATFORM,
+			'actor_id'   => $actor,
+		);
+		if ( 'run-chat-agent-ability' === $ability ) {
+			$input['ability'] = self::PROBE;
+			$input['input']   = array( 'value' => 'x' );
+		} elseif ( 'link-chat-identity' === $ability ) {
+			$input = array(
+				'platform' => self::PLATFORM,
+				'actor_id' => $actor,
+				'user_id'  => $this->owner_id,
+			);
+		}
+
+		$previous = $wpdb->suppress_errors( true );
+		add_filter( 'query', $fail );
+		try {
+			$result = wp_get_ability( "datamachine/{$ability}" )->execute( $input );
+		} finally {
+			remove_filter( 'query', $fail );
+			$wpdb->suppress_errors( $previous );
+		}
+
+		$this->assertTrue( $matched, 'The intended lookup query ran.' );
+		$this->assert_error( 'link-chat-identity' === $ability ? 'chat_identity_lookup_failed' : 'chat_person_lookup_failed', $result );
+		$this->assertSame( 503, $result->get_error_data()['status'] );
+		$this->assertSame( array(), $this->probe_calls );
+		$this->assertSame( array(), get_user_meta( $this->owner_id, ChatIdentityLinks::meta_key( self::PLATFORM ), false ) );
+	}
+
+	public static function failed_lookup_reads(): array {
+		return array(
+			'resolve identity'      => array( 'resolve-chat-person', 'identity' ),
+			'resolve agent'         => array( 'resolve-chat-person', 'agent' ),
+			'resolve grant'         => array( 'resolve-chat-person', 'grant' ),
+			'run identity'          => array( 'run-chat-agent-ability', 'identity' ),
+			'run agent'             => array( 'run-chat-agent-ability', 'agent' ),
+			'run grant'             => array( 'run-chat-agent-ability', 'grant' ),
+			'agent without speaker' => array( 'resolve-chat-person', 'agent', '' ),
+			'numeric agent ID'      => array( 'resolve-chat-person', 'agent_id' ),
+			'link holder'           => array( 'link-chat-identity', 'identity' ),
+		);
+	}
+
 	public function test_access_filter_can_withhold_but_not_grant_operator_access(): void {
 		add_filter( 'datamachine_can_access_agent', '__return_true' );
 		$this->assert_error( 'operator_access_required', $this->run_ability( 'viewer' ) );

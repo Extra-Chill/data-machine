@@ -7,6 +7,10 @@ A chat bridge connects a chat platform to an agent. It calls two abilities, as a
 
 Neither is shown in REST or offered to agents as a tool.
 
+If an identity, agent or access-grant database read fails, either ability returns `WP_Error` with code `chat_person_lookup_failed` and status `503`. No actor is admitted and no delegated ability runs. Treat this as a failed verification that can be retried, not as a denial to cache. Genuine denials retain their existing reasons.
+
+`datamachine/link-chat-identity` also refuses to write when it cannot check whether the actor is already linked, returning `chat_identity_lookup_failed` (`503`).
+
 ## Run an ability as the agent
 
 | Input | Meaning |

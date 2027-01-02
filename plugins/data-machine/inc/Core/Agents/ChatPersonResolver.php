@@ -22,6 +22,7 @@
 namespace DataMachine\Core\Agents;
 
 use DataMachine\Core\Database\Agents\AgentAccess;
+use DataMachine\Core\Database\Agents\Agents;
 use DataMachine\Core\FilesRepository\AgentMemory;
 use DataMachine\Engine\AI\MemoryFileRegistry;
 
@@ -89,9 +90,9 @@ class ChatPersonResolver {
 	 * @param string $actor_id   External actor ID on that platform. Empty when the
 	 *                           event has no speaker.
 	 * @param string $event      Event name; 'turn' selects the speaker's personal layers.
-	 * @return array{allowed: bool, user_id: int, role: string, sections: array, reason: string}
+	 * @return array{allowed: bool, user_id: int, role: string, sections: array, reason: string}|\WP_Error
 	 */
-	public function resolve( string $agent_slug, string $platform, string $actor_id, string $event = '' ): array {
+	public function resolve( string $agent_slug, string $platform, string $actor_id, string $event = '' ): array|\WP_Error {
 		$is_turn = self::EVENT_TURN === $event;
 
 		if ( '' === trim( $actor_id ) ) {
@@ -99,6 +100,9 @@ class ChatPersonResolver {
 		}
 
 		$access = $this->resolve_access( $agent_slug, $platform, $actor_id );
+		if ( is_wp_error( $access ) ) {
+			return $access;
+		}
 		if ( null === $access['identity'] ) {
 			return self::denied( $access['user_id'], $access['reason'] );
 		}
@@ -137,9 +141,9 @@ class ChatPersonResolver {
 	 * @param string $agent_slug Agent slug.
 	 * @param string $platform   Chat platform name (data, not interpreted).
 	 * @param string $actor_id   External actor ID on that platform.
-	 * @return array{identity: ?AgentIdentity, user_id: int, role: string, reason: string} `identity` is null when access is denied.
+	 * @return array{identity: ?AgentIdentity, user_id: int, role: string, reason: string}|\WP_Error `identity` is null when access is denied.
 	 */
-	public function resolve_access( string $agent_slug, string $platform, string $actor_id ): array {
+	public function resolve_access( string $agent_slug, string $platform, string $actor_id ): array|\WP_Error {
 		$result = array(
 			'identity' => null,
 			'user_id'  => 0,
@@ -152,21 +156,29 @@ class ChatPersonResolver {
 			return $result;
 		}
 
-		$result['user_id'] = ChatIdentityLinks::resolve_user_id( $platform, $actor_id );
-		if ( $result['user_id'] <= 0 ) {
-			$result['user_id'] = 0;
-			$result['reason']  = 'actor_not_linked';
+		$user_id = ChatIdentityLinks::resolve_user_id( $platform, $actor_id );
+		if ( is_wp_error( $user_id ) ) {
+			return self::lookup_failed();
+		}
+		if ( $user_id <= 0 ) {
+			$result['reason'] = 'actor_not_linked';
 			return $result;
 		}
+		$result['user_id'] = $user_id;
 
-		try {
-			$identity = ( new AgentIdentityResolver() )->resolve_agent_identity( $agent_slug );
-		} catch ( \InvalidArgumentException $e ) {
+		$identity = $this->lookup_agent( $agent_slug );
+		if ( is_wp_error( $identity ) ) {
+			return $identity;
+		}
+		if ( null === $identity ) {
 			$result['reason'] = 'agent_not_found';
 			return $result;
 		}
 
-		$role = $this->resolve_role( $identity, $result['user_id'] );
+		$role = $this->resolve_role( $identity, $user_id );
+		if ( is_wp_error( $role ) ) {
+			return $role;
+		}
 		if ( null === $role ) {
 			$result['reason'] = 'access_denied';
 			return $result;
@@ -186,12 +198,14 @@ class ChatPersonResolver {
 	 * layers are never read on this path.
 	 *
 	 * @param string $agent_slug Agent slug.
-	 * @return array{allowed: bool, user_id: int, role: string, sections: array, reason: string}
+	 * @return array{allowed: bool, user_id: int, role: string, sections: array, reason: string}|\WP_Error
 	 */
-	private function resolve_agent_context( string $agent_slug ): array {
-		try {
-			$identity = ( new AgentIdentityResolver() )->resolve_agent_identity( $agent_slug );
-		} catch ( \InvalidArgumentException $e ) {
+	private function resolve_agent_context( string $agent_slug ): array|\WP_Error {
+		$identity = $this->lookup_agent( $agent_slug );
+		if ( is_wp_error( $identity ) ) {
+			return $identity;
+		}
+		if ( null === $identity ) {
 			return self::denied( 0, 'agent_not_found' );
 		}
 
@@ -199,6 +213,31 @@ class ChatPersonResolver {
 		$result['sections'] = $this->build_sections( $identity, 0, false );
 
 		return $result;
+	}
+
+	/** Resolve an agent without collapsing a failed read into a missing agent. */
+	private function lookup_agent( string $agent_slug ): AgentIdentity|\WP_Error|null {
+		$agents = new Agents();
+		if ( is_numeric( $agent_slug ) ) {
+			$row = $agents->read_agent( (int) $agent_slug );
+		} else {
+			$slug = AgentIdentityResolver::normalize_agent_slug( $agent_slug );
+			$row  = '' === $slug ? null : $agents->read_by_slug( $slug );
+		}
+
+		if ( false === $row ) {
+			return self::lookup_failed();
+		}
+
+		try {
+			return null === $row ? null : AgentIdentity::from_row( $row );
+		} catch ( \InvalidArgumentException $e ) {
+			return null;
+		}
+	}
+
+	private static function lookup_failed(): \WP_Error {
+		return new \WP_Error( 'chat_person_lookup_failed', 'Could not verify chat actor access. Try again later.', array( 'status' => 503 ) );
 	}
 
 	/**
@@ -210,12 +249,16 @@ class ChatPersonResolver {
 	 *
 	 * @param AgentIdentity $identity Agent identity.
 	 * @param int           $user_id  WordPress user ID.
-	 * @return string|null Role (admin|operator|viewer), null when denied.
+	 * @return string|\WP_Error|null Role (admin|operator|viewer), null when denied, or an error on read failure.
 	 */
-	private function resolve_role( AgentIdentity $identity, int $user_id ): ?string {
+	private function resolve_role( AgentIdentity $identity, int $user_id ): string|\WP_Error|null {
 		$is_admin = $user_id === $identity->owner_id || user_can( $user_id, 'manage_options' );
 
-		$grant      = ( new AgentAccess() )->get_access( (string) $identity->agent_id, $user_id );
+		$grant = ( new AgentAccess() )->read_access( (string) $identity->agent_id, $user_id );
+		if ( false === $grant ) {
+			return self::lookup_failed();
+		}
+
 		$has_grant  = $grant instanceof \WP_Agent_Access_Grant && $grant->role_meets( 'viewer' );
 		$can_access = $is_admin || $has_grant;
 

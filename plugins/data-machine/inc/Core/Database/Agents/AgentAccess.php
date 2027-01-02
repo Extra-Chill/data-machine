@@ -391,18 +391,25 @@ class AgentAccess extends BaseRepository {
 	 * @return \WP_Agent_Access_Grant|null Access grant or null.
 	 */
 	public function get_access( string $agent_id, int $user_id, ?string $workspace_id = null ): ?\WP_Agent_Access_Grant {
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
-		$row = $this->wpdb->get_row(
+		$grant = $this->read_access( $agent_id, $user_id, false );
+		return false === $grant ? null : $grant;
+	}
+
+	/** @return \WP_Agent_Access_Grant|false|null Grant, false on checked read failure, or null if absent. */
+	public function read_access( string $agent_id, int $user_id, bool $check_error = true ): \WP_Agent_Access_Grant|false|null {
+		$row = $this->read_row(
 			$this->wpdb->prepare(
 				'SELECT * FROM %i WHERE agent_id = %d AND user_id = %d',
 				$this->table_name,
 				(int) $agent_id,
 				$user_id
 			),
-			ARRAY_A
+			$check_error
 		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 
+		if ( false === $row ) {
+			return false;
+		}
 		return $row ? self::grant_from_row( $row ) : null;
 	}
 
