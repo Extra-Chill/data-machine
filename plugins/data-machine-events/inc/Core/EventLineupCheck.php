@@ -42,7 +42,6 @@ class EventLineupCheck {
 
 	private const RECENT_RUNS   = 7;
 	private const FLOW_MAX_AGE  = 60 * DAY_IN_SECONDS;
-	private const CHUNK         = 50;
 	private const TIME_LIMIT    = 120;
 	private const FLOW_META_KEY = '_datamachine_post_flow_id';
 
@@ -123,7 +122,10 @@ class EventLineupCheck {
 
 		$deadline = microtime( true ) + self::TIME_LIMIT;
 		$timeout  = false;
-		foreach ( array_chunk( $events, self::CHUNK ) as $chunk ) {
+		foreach ( array_chunk( $events, EventScanCache::CHUNK ) as $index => $chunk ) {
+			if ( $index > 0 ) {
+				EventScanCache::flush();
+			}
 			$ids = array_values( array_unique( array_column( $chunk, 'ID' ) ) ); // An event listed twice must not count twice.
 			_prime_post_caches( $ids );
 			$this->repair->forget_events(); // Keeps the text cache as small as one chunk.
@@ -386,7 +388,10 @@ class EventLineupCheck {
 		rsort( $ids );
 
 		$related = array();
-		foreach ( array_chunk( $ids, 500 ) as $chunk ) {
+		foreach ( array_chunk( $ids, EventScanCache::CHUNK ) as $index => $chunk ) {
+			if ( $index > 0 ) {
+				EventScanCache::flush();
+			}
 			update_meta_cache( 'post', $chunk );
 			foreach ( $chunk as $other_id ) {
 				if ( EventLineupGrowth::has_later_additions( $other_id ) ) {

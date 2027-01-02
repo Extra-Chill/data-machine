@@ -259,9 +259,12 @@ final class EventPerformerMaintenance {
 			// Plan the whole bounded page before writing; a repair must not erase
 			// evidence for another event on the same page.
 			$plans = array();
-			foreach ( $ids as $id ) {
+			foreach ( $ids as $index => $id ) {
 				if ( microtime( true ) >= $deadline ) {
 					break;
+				}
+				if ( $index > 0 && 0 === $index % EventScanCache::CHUNK ) {
+					EventScanCache::flush();
 				}
 				$repair->forget_events();
 				$rows = $repair->leaked_artists( (int) $id, $settled_before, $deadline );
@@ -270,10 +273,15 @@ final class EventPerformerMaintenance {
 				}
 				$plans[ (int) $id ] = $rows;
 			}
+			$processed = 0;
 			foreach ( $plans as $id => $rows ) {
 				if ( microtime( true ) >= $deadline ) {
 					return $cursor;
 				}
+				if ( 0 === $processed % EventScanCache::CHUNK ) {
+					EventScanCache::flush();
+				}
+				++$processed;
 				$cursor = $id;
 				if ( $rows && 'apply' === $mode && ! $repair->apply_leak_repair( $id, $rows, $settled_before ) ) {
 					++$this->result['failed'];
@@ -288,9 +296,13 @@ final class EventPerformerMaintenance {
 			}
 			return count( $plans ) === count( $ids ) && count( $ids ) < $limit ? 0 : $cursor;
 		}
-		foreach ( $ids as $id ) {
+		foreach ( $ids as $index => $id ) {
 			if ( microtime( true ) >= $deadline ) {
 				return $cursor;
+			}
+			if ( $index > 0 && 0 === $index % EventScanCache::CHUNK ) {
+				EventScanCache::flush();
+				$repair->forget_events();
 			}
 			$cursor    = (int) $id;
 			$fragments = $repair->billing_fragments( $cursor );
@@ -312,12 +324,18 @@ final class EventPerformerMaintenance {
 	}
 
 	private function scanArchive( array $cursor, string $archive, string $merge, string $settled_before, float $deadline ): array {
-		$limit  = $this->limit( 'scan_limit', 5000 );
-		$budget = $this->limit( 'archive_limit', 100 );
-		$merges = $this->limit( 'merge_limit', 25 );
-		$terms  = $this->termIds( $cursor[0] - ( $cursor[1] > 0 ? 1 : 0 ), $limit, false );
-		_prime_term_caches( $terms, false );
-		foreach ( $terms as $id ) {
+		$limit     = $this->limit( 'scan_limit', 5000 );
+		$budget    = $this->limit( 'archive_limit', 100 );
+		$merges    = $this->limit( 'merge_limit', 25 );
+		$terms     = $this->termIds( $cursor[0] - ( $cursor[1] > 0 ? 1 : 0 ), $limit, false );
+		$processed = 0;
+		foreach ( $terms as $index => $id ) {
+			if ( 0 === $index % EventScanCache::CHUNK ) {
+				if ( $index > 0 ) {
+					EventScanCache::flush();
+				}
+				_prime_term_caches( array_slice( $terms, (int) $index, EventScanCache::CHUNK ), false );
+			}
 			if ( microtime( true ) >= $deadline ) {
 				return $cursor;
 			}
@@ -336,6 +354,10 @@ final class EventPerformerMaintenance {
 				foreach ( $rows as $event_id ) {
 					if ( ! $budget || microtime( true ) >= $deadline ) {
 						return $cursor;
+					}
+					++$processed;
+					if ( 0 === $processed % EventScanCache::CHUNK ) {
+						EventScanCache::flush();
 					}
 					--$budget;
 					if ( ! isset( $this->visited[ $event_id ] ) || $archive !== $this->mode( 'changed' ) ) {
@@ -427,9 +449,12 @@ final class EventPerformerMaintenance {
 	private function scanUnused( int $cursor, string $mode, int $now, float $deadline ): int {
 		$limit = $this->limit( 'unused_limit', 100 );
 		$ids   = $this->termIds( $cursor, $limit, true );
-		foreach ( $ids as $id ) {
+		foreach ( $ids as $index => $id ) {
 			if ( microtime( true ) >= $deadline ) {
 				return $cursor;
+			}
+			if ( $index > 0 && 0 === $index % EventScanCache::CHUNK ) {
+				EventScanCache::flush();
 			}
 			$cursor = $id;
 			$term   = get_term( $id, $this->taxonomy );
