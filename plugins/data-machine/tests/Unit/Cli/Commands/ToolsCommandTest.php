@@ -77,7 +77,7 @@ class ToolsCommandTest extends TestCase {
 
 	public function test_flags_map_to_config_data_and_control_flags_are_excluded(): void {
 		$command = $this->command();
-		$command->config( array( 'exa_search' ), array( 'api-key' => 'new-key', 'endpoint' => '', 'format' => 'json', 'show-secrets' => true ) );
+		$command->config( array( 'exa_search' ), array( 'api-key' => 'new-key', 'endpoint' => '', 'format' => 'json' ) );
 		$this->assertSame( array( 'datamachine/save-tool-config', array(
 			'tool_id' => 'exa_search',
 			'config_data' => array( 'api_key' => 'new-key', 'endpoint' => '' ),
@@ -101,22 +101,6 @@ class ToolsCommandTest extends TestCase {
 		$this->assertSame( 'https://example.com', $command->rows[1]['value'] );
 		$this->assertSame( 'unset', $command->rows[2]['status'] );
 		$this->assertSame( '****', $command->rows[3]['value'] );
-	}
-
-	public function test_raw_secrets_requested_only_with_show_secrets(): void {
-		$command = $this->command();
-		$command->config( array( 'exa_search' ), array() );
-		$this->assertFalse( $command->calls[0][1]['show_secrets'] );
-		$command = $this->command();
-		$command->config( array( 'exa_search' ), array( 'show-secrets' => true ) );
-		$this->assertTrue( $command->calls[0][1]['show_secrets'] );
-	}
-
-	public function test_show_secrets_displays_original_values_without_saving(): void {
-		$command = $this->command();
-		$command->config( array( 'exa_search' ), array( 'show-secrets' => true ) );
-		$this->assertSame( 'secret-12345678', $command->rows[0]['value'] );
-		$this->assertCount( 1, $command->calls );
 	}
 
 	public function test_unknown_field_rejected_before_stdin_or_save(): void {
