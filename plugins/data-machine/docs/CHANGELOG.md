@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.324.3] - 2027-01-02
+
+### Changed
+- Update automattic/blocks-engine-php-transformer to 0.70.0
+
+### Fixed
+- keep dense chart labels readable and allow private renders
+
 ## [0.324.2] - 2027-01-02
 
 ### Changed
