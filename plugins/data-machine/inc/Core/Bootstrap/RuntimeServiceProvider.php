@@ -82,6 +82,7 @@ final class RuntimeServiceProvider {
 		new \DataMachine\Engine\AI\Tools\Global\WebSearch();
 		new \DataMachine\Engine\AI\Tools\Global\ConsultAgent();
 		new \DataMachine\Engine\AI\Tools\Global\SendMessage();
+		\DataMachine\Engine\AI\Tools\MakeChart::register();
 		new \DataMachine\Engine\AI\Tools\Global\CreateAutomation();
 		new \DataMachine\Engine\AI\Tools\Global\PageEditTools();
 		\DataMachine\Core\Network\SiteRequest::register();

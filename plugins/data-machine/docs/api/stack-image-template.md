@@ -1,6 +1,6 @@
 # Stack image template
 
-Use `datamachine/render-image-template` with `template_id: "stack"`, or:
+For a standalone chart, use [`datamachine/render-chart` or the `make_chart` bot tool](render-chart.md). For a custom layout, use `datamachine/render-image-template` with `template_id: "stack"`, or:
 
 ```sh
 wp datamachine image render --template_id=stack --preset=print_pocket_flyer --data='{"background":"#182028","blocks":[{"type":"text","text":"Get involved","font":"heading","size":80,"fit":true},{"type":"qr","url":"https://example.org/join","size":0.45,"gap_before":24},{"type":"list","items":["Scan the code","Choose a project","Invite a friend"],"style":"numbered","size":36,"gap_before":24}]}'
@@ -80,7 +80,8 @@ height overflow itself does not mark blocks as dropped. The CLI prints warnings.
   bars and line markers are striped and keyed in the legend. Axes use rounded
   intervals; when labels are crowded, dates
   and other numbered labels are skipped at even intervals, and names are shortened. Value labels shrink to
-  fit, and are all left out when they cannot. An empty series `label` leaves the
+  fit, and are all left out when they cannot. Set `wrap_labels: true` to give long category names a
+  second line when space allows. An empty series `label` leaves the
   series out of the legend. Series
   without a color use a palette chosen for the nearest panel/background.
 - **Number formatting:** table and chart use `number` (default), `currency`

@@ -91,8 +91,10 @@ class ImageTemplateAbilities {
 	 * @return array<string, array<string, mixed>>
 	 */
 	private static function get_ability_definitions(): array {
+		$renderer = self::render_image_template_definition();
 		return AbilityRegistration::with_lazy_runtime( array(
-			'datamachine/render-image-template' => self::render_image_template_definition(),
+			'datamachine/render-image-template' => $renderer,
+			ChartAbility::NAME                  => ChartAbility::definition( $renderer ),
 			'datamachine/list-image-templates'  => self::list_image_templates_definition(),
 		) );
 	}

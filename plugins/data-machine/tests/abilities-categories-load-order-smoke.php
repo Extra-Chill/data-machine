@@ -218,6 +218,7 @@ $reset();
 require_once $plugin_root . '/inc/Abilities/AbilityRegistration.php';
 require_once $plugin_root . '/inc/Abilities/AgentAbilities.php';
 require_once $plugin_root . '/inc/Abilities/Media/BrandTokens.php';
+require_once $plugin_root . '/inc/Abilities/Media/ChartAbility.php';
 require_once $plugin_root . '/inc/Abilities/Media/ImageTemplateAbilities.php';
 require_once $plugin_root . '/inc/Abilities/Email/EmailMailboxPermission.php';
 require_once $plugin_root . '/inc/Abilities/Publish/SendEmailAbility.php';

@@ -136,6 +136,7 @@ namespace {
 	require_once dirname( __DIR__ ) . '/inc/Abilities/AgentSkillAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/AgentAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Media/BrandTokens.php';
+	require_once dirname( __DIR__ ) . '/inc/Abilities/Media/ChartAbility.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Media/ImageTemplateAbilities.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Email/EmailMailboxPermission.php';
 	require_once dirname( __DIR__ ) . '/inc/Abilities/Publish/SendEmailAbility.php';
@@ -159,7 +160,7 @@ namespace {
 	\DataMachine\Core\Bootstrap\AbilityServiceProvider::register_lightweight();
 	do_action( 'wp_abilities_api_init' );
 
-	foreach ( array( 'datamachine/list-agents', 'datamachine/run-agent-bundle', 'datamachine/render-image-template', 'datamachine/send-email', 'datamachine/send-email-queued' ) as $ability_name ) {
+	foreach ( array( 'datamachine/list-agents', 'datamachine/run-agent-bundle', 'datamachine/render-image-template', 'datamachine/render-chart', 'datamachine/send-email', 'datamachine/send-email-queued' ) as $ability_name ) {
 		$assert( "lightweight provider resolves {$ability_name}", datamachine_smoke_has_registered_ability( $ability_name ) );
 	}
 	$assert( 'lightweight provider does not activate full runtime', 0 === $runtime_activations );
