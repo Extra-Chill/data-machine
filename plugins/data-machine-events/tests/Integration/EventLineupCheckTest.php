@@ -177,6 +177,28 @@ class EventLineupCheckTest extends WP_UnitTestCase {
 		return ( new EventLineupCheck() )->run( time() + HOUR_IN_SECONDS );
 	}
 
+	public function test_runtime_cache_drops_earlier_changed_events(): void {
+		if ( wp_using_ext_object_cache() || ! wp_cache_supports( 'flush_runtime' ) ) {
+			$this->markTestSkipped( 'Requires the default runtime-only object cache.' );
+		}
+		$ids = self::factory()->post->create_many( 51, array(
+			'post_type'   => Event_Post_Type::POST_TYPE,
+			'post_status' => 'publish',
+		) );
+		$last    = end( $ids );
+		$changed = get_post_field( 'post_modified_gmt', $last );
+		wp_cache_flush_runtime();
+
+		$run = $this->check();
+		$this->assertSame( 51, $run['checked'] );
+		$this->assertSame( 0, $run['flagged'] );
+		$this->assertSame( 0, $run['failed'] );
+		$this->assertTrue( $run['caught_up'] );
+		$this->assertSame( array( 'changed_at' => $changed, 'id' => $last ), get_option( EventLineupCheck::STATE_OPTION )['cursor'] );
+		$this->assertFalse( wp_cache_get( $ids[0], 'posts' ) );
+		$this->assertNotFalse( wp_cache_get( $last, 'posts' ) );
+	}
+
 	/** Everything a fix must not change. */
 	private function snapshot( int $id ): array {
 		$post = get_post( $id );

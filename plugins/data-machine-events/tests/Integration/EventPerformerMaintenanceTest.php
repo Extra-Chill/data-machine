@@ -366,6 +366,31 @@ class EventPerformerMaintenanceTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->run_check()['applied']['fragment_removed'] );
 	}
 
+	public function test_runtime_cache_drops_earlier_fragment_events(): void {
+		if ( wp_using_ext_object_cache() || ! wp_cache_supports( 'flush_runtime' ) ) {
+			$this->markTestSkipped( 'Requires the default runtime-only object cache.' );
+		}
+		$terms = array_map( $this->term( ... ), array( 'Orchid Vale', 'Copper Lark', 'Vale Copper' ) );
+		$first = $this->event( $terms );
+		$this->set_billing( $first, 'Orchid Vale | Copper Lark' );
+		$ids = self::factory()->post->create_many( 50, array(
+			'post_type'   => Event_Post_Type::POST_TYPE,
+			'post_status' => 'publish',
+		) );
+		$last = end( $ids );
+		$this->modes  = array( 'fragments' => 'report' );
+		$this->limits = array( 'fragment_limit' => 51 );
+		wp_cache_flush_runtime();
+
+		$maintenance = new EventPerformerMaintenance();
+		$progress    = $maintenance->sweep( array(), $this->now, gmdate( 'Y-m-d H:i:s', $this->now ), microtime( true ) + 30 );
+		$this->assertSame( $last, $progress['fragments'] );
+		$this->assertSame( 1, $maintenance->totals()['planned']['fragment_removed'] );
+		$this->assertSame( 0, $maintenance->totals()['failed'] );
+		$this->assertFalse( wp_cache_get( $first, 'posts' ) );
+		$this->assertNotFalse( wp_cache_get( $last, 'posts' ) );
+	}
+
 	public function test_fragments_keep_a_real_act_whose_name_was_split_by_the_billing(): void {
 		$whole = $this->term( 'North and South' );
 		$event = $this->event( array( $this->term( 'North' ), $this->term( 'South' ), $whole ) );
