@@ -260,4 +260,25 @@ class StackReportTest extends TestCase {
 			wp_delete_file( $paths[0] );
 		}
 	}
+
+	public function test_dense_chart_keeps_dates_whole_and_labels_every_value_or_none(): void {
+		$this->require_text_rendering();
+		$renderer = ( new GDRenderer() )->create_canvas( 1080, 900 );
+		$chart    = static fn( int $days, int $peak ): array => ( new StackTemplate() )->plan_layout( $renderer, array(
+			'blocks' => array(
+				array(
+					'type'   => 'chart',
+					'size'   => 15,
+					'labels' => array_map( static fn( int $day ): string => "Dec $day", range( 10, 9 + $days ) ),
+					'series' => array( array( 'values' => array_merge( array_fill( 0, $days - 1, 542 ), array( $peak ) ) ) ),
+				),
+			),
+		) )[0];
+
+		$fits = $chart( 14, 1334 );
+		$this->assertSame( array( 'Dec 10', 'Dec 12', 'Dec 14', 'Dec 16', 'Dec 18', 'Dec 20', 'Dec 22' ), array_column( $fits['x_labels'], 'text' ) );
+		$this->assertCount( 14, $fits['values'] );
+		$this->assertSame( '1,334', $fits['values'][13]['text'] );
+		$this->assertSame( array(), $chart( 14, 1334567890 )['values'] );
+	}
 }

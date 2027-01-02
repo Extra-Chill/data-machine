@@ -136,8 +136,8 @@ class ImageTemplateAbilities {
 					),
 					'output'      => array(
 						'type'        => 'string',
-						'description' => 'Output destination: "files" returns file paths and public file_urls (default; temporary renders are copied to the file repository), "cached_file" stores the rendered file under uploads/<bucket>/<key>.<ext> and returns a stable public URL — ideal for OG images and other long-lived public artifacts that should not pollute the media library.',
-						'enum'        => array( 'files', 'cached_file' ),
+						'description' => 'Output destination: "files" returns file paths and public file_urls (default; temporary renders are copied to the file repository), "private" returns only local file_paths readable by their owner and publishes nothing — use it for internal data and delete the files when done, "cached_file" stores the rendered file under uploads/<bucket>/<key>.<ext> and returns a stable public URL — ideal for OG images and other long-lived public artifacts that should not pollute the media library.',
+						'enum'        => array( 'files', 'private', 'cached_file' ),
 						'default'     => 'files',
 					),
 					'cache'       => array(
@@ -302,7 +302,7 @@ class ImageTemplateAbilities {
 			$options['preset'] = $preset;
 		}
 
-		if ( ! empty( $context ) ) {
+		if ( ! empty( $context ) && 'private' !== $output ) {
 			$options['context'] = $context;
 		}
 
@@ -329,6 +329,25 @@ class ImageTemplateAbilities {
 		$warnings = method_exists( $template, 'get_warnings' )
 			? array_values( array_map( 'strval', (array) $template->get_warnings() ) )
 			: array();
+
+		if ( 'private' === $output ) {
+			foreach ( $file_paths as $file_path ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- A local temp file, not a site file.
+				if ( ! chmod( $file_path, 0600 ) ) {
+					array_map( 'wp_delete_file', $file_paths );
+					return new \WP_Error( 'template_storage_failed', 'Failed to protect rendered template output.', array( 'status' => 500 ) );
+				}
+			}
+
+			return array(
+				'success'        => true,
+				'file_paths'     => $file_paths,
+				'template_id'    => $template_id,
+				'dropped_fields' => $dropped_fields,
+				'warnings'       => $warnings,
+				'message'        => sprintf( 'Generated %d image(s) using template "%s"', count( $file_paths ), $template_id ),
+			);
+		}
 
 		// Keep local paths intact for in-process callers; publish temp renders
 		// through the existing repository for remote callers.
