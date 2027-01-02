@@ -87,28 +87,17 @@ class Agents extends BaseRepository {
 	 * @return array|null Agent row or null if not found.
 	 */
 	public function get_agent( int $agent_id ): ?array {
+		$row = $this->read_agent( $agent_id, false );
+		return is_array( $row ) ? $row : null;
+	}
+
+	/** @return array|false|null Agent row, false on checked read failure, or null if not found. */
+	public function read_agent( int $agent_id, bool $check_error = true ): array|false|null {
 		if ( $agent_id <= 0 ) {
 			return null;
 		}
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
-		$row = $this->wpdb->get_row(
-			$this->wpdb->prepare(
-				'SELECT * FROM %i WHERE agent_id = %d',
-				$this->table_name,
-				$agent_id
-			),
-			ARRAY_A
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
-
-		if ( ! $row ) {
-			return null;
-		}
-
-		$row['agent_config'] = self::decode_agent_config( $row['agent_config'] ?? null );
-
-		return $row;
+		return $this->read_agent_row( $this->wpdb->prepare( 'SELECT * FROM %i WHERE agent_id = %d', $this->table_name, $agent_id ), $check_error );
 	}
 
 	/**
@@ -250,19 +239,19 @@ class Agents extends BaseRepository {
 	 * @return array|null
 	 */
 	public function get_by_slug( string $agent_slug ): ?array {
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
-		$row = $this->wpdb->get_row(
-			$this->wpdb->prepare(
-				'SELECT * FROM %i WHERE agent_slug = %s ORDER BY agent_id ASC LIMIT 1',
-				$this->table_name,
-				$agent_slug
-			),
-			ARRAY_A
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
+		$row = $this->read_by_slug( $agent_slug, false );
+		return is_array( $row ) ? $row : null;
+	}
 
-		if ( ! $row ) {
-			return null;
+	/** @return array|false|null Agent row, false on checked read failure, or null if not found. */
+	public function read_by_slug( string $agent_slug, bool $check_error = true ): array|false|null {
+		return $this->read_agent_row( $this->wpdb->prepare( 'SELECT * FROM %i WHERE agent_slug = %s ORDER BY agent_id ASC LIMIT 1', $this->table_name, $agent_slug ), $check_error );
+	}
+
+	private function read_agent_row( string $sql, bool $check_error ): array|false|null {
+		$row = $this->read_row( $sql, $check_error );
+		if ( false === $row || empty( $row ) ) {
+			return false === $row ? false : null;
 		}
 
 		$row['agent_config'] = self::decode_agent_config( $row['agent_config'] ?? null );

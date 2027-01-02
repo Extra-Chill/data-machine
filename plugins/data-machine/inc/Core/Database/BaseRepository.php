@@ -94,6 +94,28 @@ abstract class BaseRepository {
 	}
 
 	/**
+	 * Fetch a row while distinguishing a failed SELECT from an empty result.
+	 *
+	 * @param string $sql Prepared SELECT statement.
+	 * @param bool   $check_error Whether to distinguish failure from a missing row.
+	 * @return array|false|null Row, false on checked read failure, or null if not found.
+	 */
+	protected function read_row( string $sql, bool $check_error ): array|false|null {
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Callers supply prepared SELECT statements and need current results.
+		if ( ! $check_error ) {
+			return $this->wpdb->get_row( $sql, ARRAY_A );
+		}
+
+		if ( false === $this->wpdb->query( $sql ) ) {
+			return false;
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
+
+		// Read the row from this query's result without issuing another query.
+		return isset( $this->wpdb->last_result[0] ) ? get_object_vars( $this->wpdb->last_result[0] ) : null;
+	}
+
+	/**
 	 * Delete a single row by primary key column.
 	 *
 	 * @param string     $id_column Column name.
