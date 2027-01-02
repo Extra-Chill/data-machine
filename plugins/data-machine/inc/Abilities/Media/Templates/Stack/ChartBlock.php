@@ -125,7 +125,7 @@ final class ChartBlock {
 		// Names are the reverse: each one identifies its own bar.
 		$numbered = array() === preg_grep( '/^\D*$/', $labels );
 		$widest   = max( array_map( static fn( string $label ): int => $r->measure_text_width( $label, $size, 'body' ), $labels ) );
-		$stride   = max( 1, (int) ceil( ( max( 2.2 * $size, $numbered ? min( $widest + 1, 7 * $size ) : 0 ) + .45 * $size ) / $slot ) );
+		$stride   = max( 1, (int) ceil( ( max( 2.2 * $size, $numbered ? min( $widest, 7 * $size ) : 0 ) + .45 * $size ) / $slot ) );
 		foreach ( $groups as $i => $group ) {
 			$center = $left + ( $i + .5 ) * $slot;
 			if ( 0 === $i % $stride ) {
