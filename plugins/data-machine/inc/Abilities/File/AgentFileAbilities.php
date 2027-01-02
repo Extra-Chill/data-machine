@@ -63,6 +63,7 @@ class AgentFileAbilities {
 				'category'            => 'datamachine-memory',
 				'input_schema'        => array(
 					'type'       => 'object',
+					'default'    => array(),
 					'properties' => array(
 						'user_id' => array(
 							'type'        => 'integer',
@@ -81,7 +82,11 @@ class AgentFileAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeListAgentFiles' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+					'annotations'          => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -118,7 +123,11 @@ class AgentFileAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetAgentFile' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+					'annotations'          => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -165,7 +174,10 @@ class AgentFileAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeWriteAgentFile' ),
 				'permission_callback' => array( $this, 'checkWritePermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -202,7 +214,10 @@ class AgentFileAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeDeleteAgentFile' ),
 				'permission_callback' => array( $this, 'checkWritePermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -251,7 +266,10 @@ class AgentFileAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeUploadAgentFile' ),
 				'permission_callback' => array( $this, 'checkWritePermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}

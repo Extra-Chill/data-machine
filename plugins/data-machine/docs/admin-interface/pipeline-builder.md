@@ -64,8 +64,8 @@ List mode requests `output_mode=list` with `include_flows=false`; selected pipel
 
 | Operation | Client function | Endpoint |
 | --- | --- | --- |
-| List flows for pipeline | `fetchFlows(pipelineId, { page, perPage, outputMode })` | `POST /wp-abilities/v1/abilities/datamachine/get-flows/run` with `input.pipeline_id` |
-| Fetch one flow | `fetchFlow(flowId)` | `POST /wp-abilities/v1/abilities/datamachine/get-flows/run` with `input.flow_id` |
+| List flows for pipeline | `fetchFlows(pipelineId, { page, perPage, outputMode })` | `GET /wp-abilities/v1/abilities/datamachine/get-flows/run` with `input[pipeline_id]` in the query |
+| Fetch one flow | `fetchFlow(flowId)` | `GET /wp-abilities/v1/abilities/datamachine/get-flows/run` with `input[flow_id]` in the query |
 | Create flow | `createFlow(pipelineId, flowName)` | `POST /wp-abilities/v1/abilities/datamachine/create-flow/run` with `input.pipeline_id`, `input.flow_name` |
 | Rename flow | `updateFlowTitle(flowId, name)` | `POST /wp-abilities/v1/abilities/datamachine/update-flow/run` with `input.flow_name`, then `get-flows` for the fresh record |
 | Delete flow | `deleteFlow(flowId)` | `POST /wp-abilities/v1/abilities/datamachine/delete-flow/run` with `input.flow_id` |

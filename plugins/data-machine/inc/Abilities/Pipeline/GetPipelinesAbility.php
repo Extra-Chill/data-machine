@@ -36,6 +36,7 @@ class GetPipelinesAbility {
 					'category'            => 'datamachine-pipeline',
 					'input_schema'        => array(
 						'type'       => 'object',
+						'default'    => array(),
 						'properties' => array(
 							'pipeline_id'   => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
@@ -93,7 +94,10 @@ class GetPipelinesAbility {
 					),
 					'execute_callback'    => array( $this, 'execute' ),
 					'permission_callback' => array( $this, 'checkPermission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 		};

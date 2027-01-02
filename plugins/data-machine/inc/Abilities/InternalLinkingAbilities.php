@@ -204,7 +204,10 @@ class InternalLinkingAbilities {
 					),
 					'execute_callback'    => array( self::class, 'diagnoseInternalLinks' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 
@@ -368,7 +371,10 @@ class InternalLinkingAbilities {
 					),
 					'execute_callback'    => array( self::class, 'getBacklinks' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 

@@ -82,7 +82,10 @@ class FlowFileAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeListFlowFiles' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -118,7 +121,10 @@ class FlowFileAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetFlowFile' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}

@@ -100,8 +100,9 @@ class AgentToolAbilities {
 				'execute_callback'    => array( self::class, 'listTools' ),
 				'permission_callback' => array( self::class, 'canUse' ),
 				'meta'                => array(
-					'show_in_rest' => true,
-					'annotations'  => array( 'readonly' => true ),
+					'datamachine_internal' => true,
+					'show_in_rest'         => true,
+					'annotations'          => array( 'readonly' => true ),
 				),
 			)
 		);
@@ -132,7 +133,10 @@ class AgentToolAbilities {
 				'output_schema'       => array( 'type' => 'object' ),
 				'execute_callback'    => array( self::class, 'runTool' ),
 				'permission_callback' => array( self::class, 'canUse' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}

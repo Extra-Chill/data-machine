@@ -58,7 +58,7 @@ export const fetchPipelines = async (
 			pipeline_id: pipelineId,
 			output_mode: outputMode,
 			include_flows: includeFlows,
-		} );
+		}, { method: 'GET' } );
 
 		if ( ! result.success ) {
 			return result;
@@ -94,7 +94,7 @@ export const fetchPipelines = async (
 	const result = await executeAbility( 'get-pipelines', {
 		...input,
 		...getAgentPayload(),
-	} );
+	}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -166,9 +166,11 @@ export const addPipelineStep = async ( pipelineId, stepType ) => {
 	}
 
 	const pipelineStepId = result.pipeline_step_id;
-	const stepsResult = await executeAbility( 'get-pipeline-steps', {
-		pipeline_step_id: pipelineStepId,
-	} );
+	const stepsResult = await executeAbility(
+		'get-pipeline-steps',
+		{ pipeline_step_id: pipelineStepId },
+		{ method: 'GET' }
+	);
 	const stepData = stepsResult.success
 		? ( stepsResult.data?.steps ?? stepsResult.steps ?? [] ).find(
 				( step ) => step.pipeline_step_id === pipelineStepId
@@ -260,7 +262,7 @@ export const fetchFlows = async (
 		offset,
 		output_mode: outputMode,
 		...getAgentPayload(),
-	} );
+	}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -279,7 +281,7 @@ export const fetchFlows = async (
  * @return {Promise<Object>} Flow data
  */
 export const fetchFlow = async ( flowId ) => {
-	const result = await executeAbility( 'get-flows', { flow_id: flowId } );
+	const result = await executeAbility( 'get-flows', { flow_id: flowId }, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -333,7 +335,7 @@ const updateFlowRecord = async ( flowId, patch ) => {
 		return result;
 	}
 
-	const flowResult = await executeAbility( 'get-flows', { flow_id: flowId } );
+	const flowResult = await executeAbility( 'get-flows', { flow_id: flowId }, { method: 'GET' } );
 	const flow = flowResult.success ? ( flowResult.flows?.[ 0 ] ?? null ) : null;
 
 	if ( ! flow ) {
@@ -422,7 +424,7 @@ export const updateFlowHandler = async (
 
 	const stepsResult = await executeAbility( 'get-flow-steps', {
 		flow_step_id: flowStepId,
-	} );
+	}, { method: 'GET' } );
 	const step = stepsResult.success
 		? ( stepsResult.steps?.[ 0 ] ?? null )
 		: null;
@@ -494,7 +496,7 @@ export const removeFlowHandler = async ( flowStepId, handlerSlug ) => {
  * @return {Promise<Object>} Array of scheduling intervals
  */
 export const getSchedulingIntervals = async () => {
-	const result = await executeAbility( 'get-scheduling-intervals' );
+	const result = await executeAbility( 'get-scheduling-intervals', {}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -533,7 +535,7 @@ export const updateFlowSchedule = async ( flowId, schedulingConfig ) => {
 export const exportPipelines = async ( pipelineIds ) => {
 	return await executeAbility( 'export-pipelines', {
 		pipeline_ids: pipelineIds,
-	} );
+	}, { method: 'GET' } );
 };
 
 /**
@@ -565,9 +567,7 @@ export const importPipelines = async ( csvContent ) => {
  * @return {Promise<Object>} Array of context files
  */
 export const fetchContextFiles = async ( pipelineId ) => {
-	return await executeAbility( 'list-flow-files', {
-		pipeline_id: pipelineId,
-	} );
+	return await executeAbility( 'list-flow-files', { pipeline_id: pipelineId }, { method: 'GET' } );
 };
 
 /**
@@ -608,7 +608,7 @@ export const deleteContextFile = async ( filename ) => {
 export const fetchPipelineMemoryFiles = async ( pipelineId ) => {
 	const result = await executeAbility( 'get-pipeline-memory-files', {
 		pipeline_id: pipelineId,
-	} );
+	}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -643,7 +643,7 @@ export const updatePipelineMemoryFiles = async ( pipelineId, memoryFiles ) => {
 export const fetchFlowMemoryFiles = async ( flowId ) => {
 	const result = await executeAbility( 'get-flow-memory-files', {
 		flow_id: flowId,
-	} );
+	}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -678,7 +678,7 @@ export const fetchAgentFiles = async () => {
 	const { selectedAgentId } = useAgentStore.getState();
 	const result = await executeAbility( 'list-agent-files', {
 		...( selectedAgentId ? { agent_id: selectedAgentId } : {} ),
-	} );
+	}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -699,7 +699,7 @@ export const fetchAgentFiles = async () => {
 export const fetchHandlerDetails = async ( handlerSlug ) => {
 	return await executeAbility( 'get-handler-detail', {
 		handler_slug: handlerSlug,
-	} );
+	}, { method: 'GET' } );
 };
 
 /**
@@ -708,7 +708,7 @@ export const fetchHandlerDetails = async ( handlerSlug ) => {
  * @return {Promise<Object>} Step types configuration
  */
 export const getStepTypes = async () => {
-	const result = await executeAbility( 'get-step-types' );
+	const result = await executeAbility( 'get-step-types', {}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -729,7 +729,7 @@ export const getStepTypes = async () => {
 export const getTools = async ( context = null ) => {
 	const result = await executeAbility(
 		'list-tools',
-		context ? { mode: context } : {}
+		context ? { mode: context } : {}, { method: 'GET' }
 	);
 	if ( ! result.success ) {
 		return result;
@@ -747,7 +747,7 @@ export const getTools = async ( context = null ) => {
  * @return {Promise<Object>} Handlers configuration
  */
 export const getHandlers = async ( stepType = null ) => {
-	const result = await executeAbility( 'get-handlers', stepType ? { step_type: stepType } : {} );
+	const result = await executeAbility( 'get-handlers', stepType ? { step_type: stepType } : {}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -774,7 +774,7 @@ export const fetchFlowQueue = async ( flowId, flowStepId ) => {
 	return await executeAbility( 'queue-list', {
 		flow_id: flowId,
 		flow_step_id: flowStepId,
-	} );
+	}, { method: 'GET' } );
 };
 
 /**

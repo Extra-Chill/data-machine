@@ -210,31 +210,33 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 
 	public function test_what_else_the_sites_plugins_offer_an_agent_follows_its_policy(): void {
 		$registry = WP_Abilities_Registry::get_instance();
-		foreach ( array( 'shop/list-orders' => true, 'shop/refund-order' => false ) as $name => $readonly ) {
+		foreach ( array( 'shop/list-orders' => true, 'datamachine/test-refund-order' => false ) as $name => $readonly ) {
 			$registry->register(
 				$name,
 				array(
 					'label'               => $name,
 					'description'         => $name,
 					'category'            => 'datamachine-agent',
-					'execute_callback'    => static fn(): array => array( 'ran' => $name ),
+					'execute_callback'    => static fn(): array => $readonly ? array( 'ran' => $name ) : throw new \RuntimeException( 'A discovered write must wait for approval.' ),
 					'permission_callback' => '__return_true',
 					'meta'                => array( 'annotations' => array( 'readonly' => $readonly ) ),
 				)
 			);
 		}
 		$list   = 'wpab__shop__list-orders';
-		$refund = 'wpab__shop__refund-order';
+		$refund = 'wpab__datamachine__test-refund-order';
 		$cases  = array(
 			'no policy'     => array( null, array( $list, $refund ) ),
 			'readonly'      => array( array( 'mode' => 'allow', 'categories' => array( 'readonly' ) ), array( $list ) ),
 			'names only'    => array( array( 'mode' => 'allow', 'tools' => array( 'agent_memory' ) ), array() ),
-			'denied by name' => array( array( 'mode' => 'deny', 'tools' => array( 'shop/refund-order' ) ), array( $list ) ),
+			'denied by name' => array( array( 'mode' => 'deny', 'tools' => array( 'datamachine/test-refund-order' ) ), array( $list ) ),
 			'denied by tool' => array( array( 'mode' => 'deny', 'tools' => array( 'refund' ) ), array( $list ) ),
 			'denied reading' => array( array( 'mode' => 'deny', 'categories' => array( 'readonly' ) ), array( $refund ) ),
 		);
 		$input   = array( 'agent_slug' => 'reviewer' );
-		$project = static fn( array $tools ): array => $tools + array( 'refund' => array( 'ability' => 'shop/refund-order', 'modes' => array( 'pipeline' ) ) );
+		$catalog = wp_get_ability( 'datamachine/list-agent-tools' );
+		$run     = wp_get_ability( 'datamachine/run-agent-tool' );
+		$project = static fn( array $tools ): array => $tools + array( 'refund' => array( 'ability' => 'datamachine/test-refund-order', 'modes' => array( 'pipeline' ) ) );
 		try {
 			foreach ( $cases as $case => list( $policy, $expected ) ) {
 				remove_filter( 'datamachine_ability_tool_projections', $project );
@@ -242,20 +244,39 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 					add_filter( 'datamachine_ability_tool_projections', $project );
 				}
 				( new Agents() )->update_agent( $this->agent_id, array( 'agent_config' => array_filter( array( 'tool_policy' => $policy ) ) ) );
-				$tools = AgentToolAbilities::listTools( $input + array( 'site_abilities' => true ) )['tools'];
-				$shop  = array_filter( $tools, static fn( array $tool ): bool => $tool['deferred'] && str_starts_with( $tool['ability'], 'shop/' ) );
-				$this->assertSame( $expected, array_column( $shop, 'name' ), $case );
-				$this->assertEmpty( preg_grep( '#^(agents|datamachine|wp-coding-agents)/#', array_column( array_filter( $tools, static fn( array $tool ): bool => $tool['deferred'] ), 'ability' ) ), $case );
+				$tools = $catalog->execute( $input + array( 'site_abilities' => true ) )['tools'];
+				$shop  = array_filter( $tools, static fn( array $tool ): bool => $tool['deferred'] && in_array( $tool['ability'], array( 'shop/list-orders', 'datamachine/test-refund-order' ), true ) );
+				$this->assertEqualsCanonicalizing( $expected, array_column( $shop, 'name' ), $case );
+				$deferred = array_column( array_filter( $tools, static fn( array $tool ): bool => $tool['deferred'] ), null, 'ability' );
+				foreach ( array( 'datamachine/list-agents', 'datamachine/list-agent-tokens', 'agents/resolve-pending-action' ) as $internal ) {
+					$this->assertArrayNotHasKey( $internal, $deferred, $case );
+				}
+				foreach ( array( 'datamachine/fetch-rss' => true, 'datamachine/fetch-email' => false, 'datamachine/get-flows' => true ) as $slug => $readonly ) {
+					$visible = match ( $case ) {
+						'names only'     => false,
+						'readonly'       => $readonly,
+						'denied reading' => ! $readonly,
+						default          => true,
+					};
+					$this->assertSame( $visible, isset( $deferred[ $slug ] ), "$case: $slug" );
+					if ( $visible ) {
+						$this->assertSame( $readonly, $deferred[ $slug ]['readonly'], $slug );
+						$this->assertSame( ! $readonly, $deferred[ $slug ]['approval'], $slug );
+					}
+				}
 				$this->assertNotContains( $list, array_column( AgentToolAbilities::listTools( $input )['tools'], 'name' ), $case );
 				foreach ( array( $list, $refund ) as $tool ) {
-					$result = AgentToolAbilities::runTool( $input + array( 'tool' => $tool ) );
+					$result = $run->execute( $input + array( 'tool' => $tool ) );
 					$this->assertSame( in_array( $tool, $expected, true ), ! is_wp_error( $result ) && $result['success'], "$case: $tool" );
+					if ( $refund === $tool && in_array( $tool, $expected, true ) ) {
+						$this->assertTrue( $result['staged'] ?? false, wp_json_encode( $result ) );
+					}
 				}
 			}
 		} finally {
 			remove_filter( 'datamachine_ability_tool_projections', $project );
 			$registry->unregister( 'shop/list-orders' );
-			$registry->unregister( 'shop/refund-order' );
+			$registry->unregister( 'datamachine/test-refund-order' );
 		}
 	}
 
@@ -523,7 +544,7 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 			foreach ( array( 'wpab__shop__list-orders', 'get_post_blocks' ) as $name ) {
 				$this->assertFalse( $flags[ $name ] ?? null, $name );
 			}
-			$this->assertArrayNotHasKey( 'wpab__wp-coding-agents__internal', $flags );
+			$this->assertArrayNotHasKey( 'wpab__shop__internal', $flags );
 		} );
 	}
 
@@ -539,7 +560,7 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 
 	private function with_shop_abilities( array &$changes, callable $test, ?callable $permission = null ): void {
 		$registry = WP_Abilities_Registry::get_instance();
-		$names    = array( 'shop/refund-order', 'shop/cancel-order', 'shop/list-orders', 'wp-coding-agents/internal' );
+		$names    = array( 'shop/refund-order', 'shop/cancel-order', 'shop/list-orders', 'shop/internal' );
 		foreach ( $names as $name ) {
 			$registry->register(
 				$name,
@@ -556,7 +577,7 @@ class AgentToolAbilitiesTest extends WP_UnitTestCase {
 						$changes[] = array( $name, get_current_user_id(), $input );
 						return array( 'ran' => $name );
 					},
-					'meta'                => 'shop/list-orders' === $name ? array( 'annotations' => array( 'readonly' => true ) ) : array( 'sensitive_parameters' => array( 'reference' ) ),
+					'meta'                => 'shop/list-orders' === $name ? array( 'annotations' => array( 'readonly' => true ) ) : array( 'sensitive_parameters' => array( 'reference' ), 'datamachine_internal' => 'shop/internal' === $name ),
 				)
 			);
 		}

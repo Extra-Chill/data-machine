@@ -86,7 +86,10 @@ class ImageOptimizationAbilities {
 					),
 					'execute_callback'    => array( self::class, 'diagnoseImages' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 

@@ -22,7 +22,7 @@ export const useSystemTaskPrompts = () =>
 	useQuery( {
 		queryKey: PROMPTS_KEY,
 		queryFn: async () => {
-			const result = await executeAbility( 'list-system-task-prompts' );
+			const result = await executeAbility( 'list-system-task-prompts', {}, { method: 'GET' } );
 			if ( ! result.success ) {
 				throw new Error(
 					result.message || 'Failed to fetch task prompts'

@@ -174,7 +174,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'exportAgent' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'manage_agents' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -211,7 +214,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'renameAgent' ),
 					'permission_callback' => array( self::class, 'canRenameAgent' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -223,6 +229,7 @@ class AgentAbilities {
 					'category'            => 'datamachine-agent',
 					'input_schema'        => array(
 						'type'       => 'object',
+						'default'    => array(),
 						'properties' => array(
 							'scope'        => array(
 								'type'        => 'string',
@@ -269,7 +276,11 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'listAgents' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'use_tools' ) || PermissionHelper::can( 'create_own_agent' ) || PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 
@@ -301,7 +312,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'getActiveAgent' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'use_tools' ) || PermissionHelper::can( 'create_own_agent' ) || PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -337,7 +351,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'setActiveAgent' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'use_tools' ) || PermissionHelper::can( 'create_own_agent' ) || PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -389,7 +406,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'createAgent' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage() || PermissionHelper::can( 'create_own_agent' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -452,7 +472,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'importAgent' ),
 					'permission_callback' => array( self::class, 'canImportAgent' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -470,8 +493,9 @@ class AgentAbilities {
 					'execute_callback'    => array( self::class, 'listAgentBundles' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => true,
+						'annotations'          => array(
 							'readonly'   => true,
 							'idempotent' => true,
 						),
@@ -494,8 +518,9 @@ class AgentAbilities {
 					'execute_callback'    => array( self::class, 'projectAgentGraph' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'manage_agents' ),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => true,
+						'annotations'          => array(
 							'readonly'   => true,
 							'idempotent' => true,
 						),
@@ -514,8 +539,9 @@ class AgentAbilities {
 					'execute_callback'    => array( self::class, 'inspectAgentBundle' ),
 					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => true,
+						'annotations'          => array(
 							'readonly'   => true,
 							'idempotent' => true,
 						),
@@ -534,8 +560,9 @@ class AgentAbilities {
 					'execute_callback'    => array( self::class, 'validateAgentBundle' ),
 					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => true,
+						'annotations'          => array(
 							'readonly'   => true,
 							'idempotent' => true,
 						),
@@ -563,8 +590,9 @@ class AgentAbilities {
 					'execute_callback'    => array( self::class, 'getAgentBundleStatus' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => true,
+						'annotations'          => array(
 							'readonly'   => true,
 							'idempotent' => true,
 						),
@@ -583,8 +611,9 @@ class AgentAbilities {
 					'execute_callback'    => array( self::class, 'planAgentBundleUpgrade' ),
 					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => true,
+						'annotations'          => array(
 							'readonly'   => true,
 							'idempotent' => true,
 						),
@@ -603,8 +632,9 @@ class AgentAbilities {
 					'execute_callback'    => array( self::class, 'rebaseAgentBundleArtifacts' ),
 					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => true,
+						'annotations'          => array(
 							'readonly'   => true,
 							'idempotent' => true,
 						),
@@ -622,7 +652,10 @@ class AgentAbilities {
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'applyAgentBundleUpgrade' ),
 					'permission_callback' => array( self::class, 'canAdministerAgents' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -636,7 +669,10 @@ class AgentAbilities {
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'adoptAgentBundle' ),
 					'permission_callback' => array( self::class, 'canAdministerAgents' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -656,7 +692,10 @@ class AgentAbilities {
 					'output_schema'       => array( 'type' => 'object' ),
 					'execute_callback'    => array( self::class, 'resolveAgentBundleUpgradeAction' ),
 					'permission_callback' => array( self::class, 'canAdministerAgents' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -671,8 +710,9 @@ class AgentAbilities {
 					'execute_callback'    => array( self::class, 'runAgentBundle' ),
 					'permission_callback' => array( self::class, 'canAdministerAgents' ),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => true,
+						'annotations'          => array(
 							'readonly'    => false,
 							'destructive' => false,
 							'idempotent'  => false,
@@ -722,8 +762,9 @@ class AgentAbilities {
 					'execute_callback'    => array( self::class, 'getAgent' ),
 					'permission_callback' => array( self::class, 'canReadAgent' ),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'annotations'  => array(
+						'datamachine_internal' => true,
+						'show_in_rest'         => true,
+						'annotations'          => array(
 							'readonly'   => true,
 							'idempotent' => true,
 						),
@@ -810,7 +851,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'updateAgent' ),
 					'permission_callback' => array( self::class, 'canAdministerTargetAgent' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -854,7 +898,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'deleteAgent' ),
 					'permission_callback' => array( self::class, 'canAdministerTargetAgent' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -888,7 +935,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'pruneAgents' ),
 					'permission_callback' => array( self::class, 'canAdministerAgents' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -931,7 +981,10 @@ class AgentAbilities {
 					),
 					'execute_callback'    => array( self::class, 'grantAgentAudienceAccess' ),
 					'permission_callback' => array( self::class, 'canAdministerTargetAgent' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 		};

@@ -220,7 +220,10 @@ class AuthAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetAuthStatus' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -252,7 +255,10 @@ class AuthAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeDisconnectAuth' ),
 				'permission_callback' => array( $this, 'canManageSiteAccounts' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -292,7 +298,10 @@ class AuthAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeRevokeAuthForUser' ),
 				'permission_callback' => array( $this, 'canRevokeUserAccount' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -329,7 +338,10 @@ class AuthAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeSaveAuthConfig' ),
 				'permission_callback' => array( $this, 'canSaveAuthConfig' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -365,7 +377,10 @@ class AuthAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeSetAuthToken' ),
 				'permission_callback' => array( $this, 'canSetAuthToken' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -398,7 +413,10 @@ class AuthAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeRefreshAuth' ),
 				'permission_callback' => array( $this, 'canManageSiteAccounts' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -413,6 +431,7 @@ class AuthAbilities {
 				'input_schema'        => array(
 					'type'       => 'object',
 					'properties' => array(),
+					'default'    => array(),
 				),
 				'output_schema'       => array(
 					'type'       => 'object',
@@ -423,7 +442,11 @@ class AuthAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeListProviders' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+					'annotations'          => array( 'readonly' => true ),
+				),
 			)
 		);
 	}

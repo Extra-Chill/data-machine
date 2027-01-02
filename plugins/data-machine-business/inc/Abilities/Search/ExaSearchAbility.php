@@ -96,7 +96,7 @@ class ExaSearchAbility {
 						'provider'    => self::PROVIDER,
 					),
 					'annotations'  => array(
-						'readonly'   => true,
+						'readonly'   => false,
 						'idempotent' => true,
 					),
 				),

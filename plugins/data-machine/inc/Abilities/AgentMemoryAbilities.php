@@ -83,7 +83,11 @@ class AgentMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'getMemory' ),
 					'permission_callback' => array( self::class, 'checkMemoryPermission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 
@@ -135,7 +139,10 @@ class AgentMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'updateMemory' ),
 					'permission_callback' => array( self::class, 'checkMemoryPermission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -202,7 +209,10 @@ class AgentMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'writeSelfMemory' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'use_tools' ) || PermissionHelper::can( 'create_own_agent' ) || PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -262,7 +272,11 @@ class AgentMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'searchMemory' ),
 					'permission_callback' => array( self::class, 'checkMemoryPermission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 
@@ -304,7 +318,11 @@ class AgentMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'listSections' ),
 					'permission_callback' => array( self::class, 'checkMemoryPermission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 		};

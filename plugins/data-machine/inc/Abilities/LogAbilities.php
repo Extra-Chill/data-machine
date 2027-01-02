@@ -64,7 +64,10 @@ class LogAbilities {
 					),
 					'execute_callback'    => array( self::class, 'write' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -94,7 +97,10 @@ class LogAbilities {
 					'execute_callback'    => array( self::class, 'clear' ),
 					// Deleting logs is a settings-level operation; view_logs only reads.
 					'permission_callback' => fn() => PermissionHelper::can_manage_settings(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -106,6 +112,7 @@ class LogAbilities {
 					'category'            => 'datamachine-logging',
 					'input_schema'        => array(
 						'type'       => 'object',
+						'default'    => array(),
 						'properties' => array(
 							'agent_id'    => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
@@ -165,7 +172,11 @@ class LogAbilities {
 					// permission so log-page viewers keep access (#3456);
 					// non-admin viewers are scoped to agents they can access.
 					'permission_callback' => array( self::class, 'canReadLogs' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 
@@ -177,6 +188,7 @@ class LogAbilities {
 					'category'            => 'datamachine-logging',
 					'input_schema'        => array(
 						'type'       => 'object',
+						'default'    => array(),
 						'properties' => array(
 							'agent_id' => array(
 								'anyOf'       => array( array( 'type' => 'integer' ), array( 'type' => 'null' ) ),
@@ -199,7 +211,11 @@ class LogAbilities {
 					// permission so log-page viewers keep access (#3456);
 					// non-admin viewers are scoped to agents they can access.
 					'permission_callback' => array( self::class, 'canReadLogs' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 
@@ -251,7 +267,11 @@ class LogAbilities {
 					'execute_callback'    => array( self::class, 'readDebugLog' ),
 					// The whole network writes to this file.
 					'permission_callback' => fn() => PermissionHelper::can_manage() && ! PermissionHelper::is_limited_to_site(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 		};

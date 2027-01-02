@@ -24,7 +24,7 @@ const getAgentParams = () => {
 export const listAgentFiles = async () => {
 	const result = await executeAbility(
 		'list-agent-files',
-		getAgentParams()
+		getAgentParams(), { method: 'GET' }
 	);
 
 	if ( ! result.success ) {
@@ -41,7 +41,7 @@ export const getAgentFile = async ( filename ) => {
 	const result = await executeAbility( 'get-agent-file', {
 		filename,
 		...getAgentParams(),
-	} );
+	}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;
@@ -73,7 +73,7 @@ export const deleteAgentFile = async ( filename ) => {
 export const listDailyFiles = async () => {
 	const result = await executeAbility(
 		'daily-memory-list',
-		getAgentParams()
+		getAgentParams(), { method: 'GET' }
 	);
 
 	if ( ! result.success ) {
@@ -90,7 +90,7 @@ export const getDailyFile = async ( year, month, day ) => {
 	const result = await executeAbility( 'daily-memory-read', {
 		date: `${ year }-${ month }-${ day }`,
 		...getAgentParams(),
-	} );
+	}, { method: 'GET' } );
 
 	if ( ! result.success ) {
 		return result;

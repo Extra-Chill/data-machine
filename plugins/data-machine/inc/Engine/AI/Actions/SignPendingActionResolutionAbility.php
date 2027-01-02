@@ -75,7 +75,10 @@ final class SignPendingActionResolutionAbility {
 					'output_schema'       => self::output_schema(),
 					'execute_callback'    => array( self::class, 'execute_for_caller' ),
 					'permission_callback' => array( self::class, 'check_permission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 		};

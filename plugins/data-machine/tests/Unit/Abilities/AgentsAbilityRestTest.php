@@ -97,7 +97,7 @@ class AgentsAbilityRestTest extends WP_UnitTestCase {
 		$this->assertSame( 'Renamed Bot', $updated['agent']['agent_name'] );
 		$this->assertSame( 'Updated by ability test', $updated['agent']['agent_config']['description'] );
 
-		$listed = $this->run_ability( 'list-agents', array( 'include_role' => true ) );
+		$listed = $this->run_ability( 'list-agents', array( 'include_role' => true ), 'GET' );
 		$this->assertTrue( $listed['success'] );
 		$this->assertNotEmpty( $listed['agents'] );
 		$mine = null;
@@ -151,7 +151,7 @@ class AgentsAbilityRestTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( $token['token_prefix'] );
 		$token_id = (int) $token['token_id'];
 
-		$listed = $this->run_ability( 'list-agent-tokens', array( 'agent_id' => $agent_id ) );
+		$listed = $this->run_ability( 'list-agent-tokens', array( 'agent_id' => $agent_id ), 'GET' );
 		$this->assertTrue( $listed['success'] );
 		$this->assertCount( 1, $listed['tokens'] );
 		$this->assertSame( 'ability-rest-client', $listed['tokens'][0]['label'] );

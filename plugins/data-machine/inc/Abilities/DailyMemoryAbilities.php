@@ -243,7 +243,11 @@ class DailyMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'readDaily' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'daily_memory' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 
@@ -286,7 +290,10 @@ class DailyMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'writeDaily' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'daily_memory' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 
@@ -318,7 +325,11 @@ class DailyMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'listDaily' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'daily_memory' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 
@@ -373,7 +384,11 @@ class DailyMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'searchDaily' ),
 					'permission_callback' => fn() => PermissionHelper::can( 'daily_memory' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => true ),
+					),
 				)
 			);
 
@@ -406,7 +421,10 @@ class DailyMemoryAbilities {
 					),
 					'execute_callback'    => array( self::class, 'deleteDaily' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 		};

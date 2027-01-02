@@ -123,7 +123,10 @@ final class AutomationAbilities {
 				),
 				'execute_callback'    => array( self::class, 'options' ),
 				'permission_callback' => array( PermissionHelper::class, 'can_manage' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}

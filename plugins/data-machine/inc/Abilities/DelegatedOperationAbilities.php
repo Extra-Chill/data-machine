@@ -75,7 +75,10 @@ final class DelegatedOperationAbilities {
 				'output_schema'       => $output,
 				'execute_callback'    => fn( array $input ) => $this->operationResult( $this->service->submit( $input ) ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 
@@ -100,7 +103,10 @@ final class DelegatedOperationAbilities {
 					'output_schema'       => $output,
 					'execute_callback'    => fn( array $input ) => $this->operationResult( $this->service->$method( $input ) ),
 					'permission_callback' => array( $this, 'checkPermission' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest'         => true,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 		}

@@ -21,7 +21,7 @@ export const useSettings = () =>
 	useQuery( {
 		queryKey: SETTINGS_KEY,
 		queryFn: async () => {
-			const result = await executeAbility( 'get-settings' );
+			const result = await executeAbility( 'get-settings', {}, { method: 'GET' } );
 			if ( ! result.success ) {
 				throw new Error( result.message || 'Failed to fetch settings' );
 			}

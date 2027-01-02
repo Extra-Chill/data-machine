@@ -890,7 +890,7 @@ wp datamachine external show chubes.net/chubes-bot
 
 # Test or call the remote site with the stored token
 wp datamachine external test chubes.net/chubes-bot
-wp datamachine external call chubes.net/chubes-bot POST /wp-json/wp-abilities/v1/abilities/datamachine/list-agent-files/run --body='{"input":{}}'
+wp datamachine external call chubes.net/chubes-bot GET /wp-json/wp-abilities/v1/abilities/datamachine/list-agent-files/run
 wp datamachine external call chubes.net/chubes-bot POST /wp-json/wp-abilities/v1/abilities/agents/chat/run --body='{"input":{"message":"hello"}}'
 
 # Remove a connection

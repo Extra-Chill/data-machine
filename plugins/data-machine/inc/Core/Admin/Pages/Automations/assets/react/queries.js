@@ -14,8 +14,8 @@ import { executeAbility } from '@shared/utils/api';
 
 const KEY = [ 'automations' ];
 
-const run = async ( ability, input ) => {
-	const result = await executeAbility( ability, input );
+const run = async ( ability, input, options ) => {
+	const result = await executeAbility( ability, input, options );
 	if ( ! result.success ) {
 		throw new Error( result.message );
 	}
@@ -34,7 +34,7 @@ const runOn = ( site, ability, input ) =>
 export const useAutomations = ( started ) =>
 	useQuery( {
 		queryKey: KEY,
-		queryFn: async () => ( await run( 'list-automations', {} ) ).sites,
+		queryFn: async () => ( await run( 'list-automations', {}, { method: 'GET' } ) ).sites,
 		staleTime: 30_000,
 		refetchInterval: ( { state } ) =>
 			started?.change === 'run' &&

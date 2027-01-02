@@ -102,7 +102,7 @@ final class AbilityToolAdapter {
 			unset( $tool['execution_ability'] );
 		}
 
-		$tool = array_replace( $tool, AutomationToolPolicy::declaration( $ability_slug, $tool['ability_category'] ) );
+		$tool = array_replace( $tool, AutomationToolPolicy::declaration( $ability_slug, $tool['ability_category'], $annotations ) );
 
 		foreach ( self::OVERRIDE_KEYS as $key ) {
 			if ( array_key_exists( $key, $declaration ) ) {

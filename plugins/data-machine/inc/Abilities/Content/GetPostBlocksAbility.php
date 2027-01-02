@@ -86,7 +86,10 @@ class GetPostBlocksAbility {
 					),
 					'execute_callback'    => array( self::class, 'execute' ),
 					'permission_callback' => array( PostBlocksPermission::class, 'check' ),
-					'meta'                => array( 'show_in_rest' => true ),
+					'meta'                => array(
+						'show_in_rest' => true,
+						'annotations'  => array( 'readonly' => true ),
+					),
 				)
 			);
 		};

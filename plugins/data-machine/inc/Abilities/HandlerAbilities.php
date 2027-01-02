@@ -94,6 +94,7 @@ class HandlerAbilities {
 				'category'            => 'datamachine-pipeline',
 				'input_schema'        => array(
 					'type'       => 'object',
+					'default'    => array(),
 					'properties' => array(
 						'handler_slug' => array(
 							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'null' ) ),
@@ -122,7 +123,10 @@ class HandlerAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetHandlers' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -158,7 +162,10 @@ class HandlerAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeValidateHandler' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -191,7 +198,10 @@ class HandlerAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetHandlerConfigFields' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -227,7 +237,10 @@ class HandlerAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeApplyHandlerDefaults' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -258,7 +271,10 @@ class HandlerAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetHandlerSiteDefaults' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}

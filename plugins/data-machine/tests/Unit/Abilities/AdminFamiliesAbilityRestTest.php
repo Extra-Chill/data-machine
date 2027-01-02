@@ -21,10 +21,14 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 		wp_set_current_user( $user_id );
 	}
 
-	private function run_ability( string $slug, array $input = array() ): array {
-		$request = new WP_REST_Request( 'POST', '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
-		$request->set_header( 'content-type', 'application/json' );
-		$request->set_body( wp_json_encode( array( 'input' => $input ) ) );
+	private function run_ability( string $slug, array $input = array(), string $method = 'POST' ): array {
+		$request = new WP_REST_Request( $method, '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
+		if ( 'GET' === $method ) {
+			$request->set_query_params( array( 'input' => $input ) );
+		} else {
+			$request->set_header( 'content-type', 'application/json' );
+			$request->set_body( wp_json_encode( array( 'input' => $input ) ) );
+		}
 
 		$response = rest_do_request( $request );
 
@@ -33,10 +37,14 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 		return $response->get_data();
 	}
 
-	private function run_ability_status( string $slug, array $input = array() ): int {
-		$request = new WP_REST_Request( 'POST', '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
-		$request->set_header( 'content-type', 'application/json' );
-		$request->set_body( wp_json_encode( array( 'input' => $input ) ) );
+	private function run_ability_status( string $slug, array $input = array(), string $method = 'POST' ): int {
+		$request = new WP_REST_Request( $method, '/wp-abilities/v1/abilities/datamachine/' . $slug . '/run' );
+		if ( 'GET' === $method ) {
+			$request->set_query_params( array( 'input' => $input ) );
+		} else {
+			$request->set_header( 'content-type', 'application/json' );
+			$request->set_body( wp_json_encode( array( 'input' => $input ) ) );
+		}
 
 		return rest_do_request( $request )->get_status();
 	}
@@ -52,7 +60,8 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 				'per_page'      => 50,
 				'offset'        => 0,
 				'hide_children' => true,
-			)
+			),
+			'GET'
 		);
 		$this->assertTrue( $jobs['success'] );
 		$this->assertArrayHasKey( 'jobs', $jobs );
@@ -63,7 +72,7 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 
 		// A missing job_id resolves through the ability as an empty result;
 		// the wrapper's 404 mapping was retired with the route.
-		$missing = $this->run_ability( 'get-jobs', array( 'job_id' => 999999 ) );
+		$missing = $this->run_ability( 'get-jobs', array( 'job_id' => 999999 ), 'GET' );
 		$this->assertTrue( $missing['success'] );
 		$this->assertSame( array(), $missing['jobs'] );
 
@@ -98,7 +107,8 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 			array(
 				'per_page' => 10,
 				'page'     => 1,
-			)
+			),
+			'GET'
 		);
 		$this->assertTrue( $logs['success'] );
 		$this->assertArrayHasKey( 'items', $logs );
@@ -106,7 +116,7 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'page', $logs );
 		$this->assertArrayHasKey( 'pages', $logs );
 
-		$metadata = $this->run_ability( 'get-log-metadata' );
+		$metadata = $this->run_ability( 'get-log-metadata', array(), 'GET' );
 		$this->assertTrue( $metadata['success'] );
 		$this->assertArrayHasKey( 'total_entries', $metadata );
 		$this->assertArrayHasKey( 'level_counts', $metadata );
@@ -119,7 +129,7 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 	public function test_rest_visible_settings_read_and_update(): void {
 		$this->act_as_admin();
 
-		$settings = $this->run_ability( 'get-settings' );
+		$settings = $this->run_ability( 'get-settings', array(), 'GET' );
 		$this->assertTrue( $settings['success'] );
 		$this->assertArrayHasKey( 'settings', $settings );
 		$this->assertArrayHasKey( 'defaults', $settings );
@@ -130,13 +140,13 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 			array( 'jobs_per_page' => 25 )
 		);
 		$this->assertTrue( $updated['success'] );
-		$this->assertSame( 25, (int) $this->run_ability( 'get-settings' )['settings']['jobs_per_page'] );
+		$this->assertSame( 25, (int) $this->run_ability( 'get-settings', array(), 'GET' )['settings']['jobs_per_page'] );
 	}
 
 	public function test_rest_visible_scheduling_intervals_tool_config_and_handler_defaults(): void {
 		$this->act_as_admin();
 
-		$intervals = $this->run_ability( 'get-scheduling-intervals' );
+		$intervals = $this->run_ability( 'get-scheduling-intervals', array(), 'GET' );
 		$this->assertTrue( $intervals['success'] );
 		$this->assertNotEmpty( $intervals['intervals'] );
 		$this->assertArrayHasKey( 'value', $intervals['intervals'][0] );
@@ -147,13 +157,13 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'defaults', $defaults );
 
 		// Unknown tool surfaces as 404 through the core runner.
-		$this->assertSame( 404, $this->run_ability_status( 'get-tool-config', array( 'tool_id' => 'nonexistent_tool' ) ) );
+		$this->assertSame( 404, $this->run_ability_status( 'get-tool-config', array( 'tool_id' => 'nonexistent_tool' ), 'GET' ) );
 	}
 
 	public function test_rest_visible_step_types_round_trip(): void {
 		$this->act_as_admin();
 
-		$step_types = $this->run_ability( 'get-step-types' );
+		$step_types = $this->run_ability( 'get-step-types', array(), 'GET' );
 		$this->assertTrue( $step_types['success'] );
 		$this->assertNotEmpty( $step_types['step_types'] );
 		$this->assertArrayHasKey( 'ai', $step_types['step_types'] );
@@ -173,7 +183,7 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 		add_filter( 'datamachine_handlers', $add_handler, 10, 2 );
 		\DataMachine\Abilities\HandlerAbilities::clearCache();
 
-		$handlers = $this->run_ability( 'get-handlers' );
+		$handlers = $this->run_ability( 'get-handlers', array(), 'GET' );
 		$this->assertTrue( $handlers['success'] );
 		$this->assertArrayHasKey( 'admin_families_minimal', $handlers['handlers'] );
 
@@ -190,7 +200,7 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 	public function test_rest_visible_handler_detail_and_unknown_handler(): void {
 		$this->act_as_admin();
 
-		$this->assertSame( 404, $this->run_ability_status( 'get-handler-detail', array( 'handler_slug' => 'admin_families_missing' ) ) );
+		$this->assertSame( 404, $this->run_ability_status( 'get-handler-detail', array( 'handler_slug' => 'admin_families_missing' ), 'GET' ) );
 
 		$add_handler = static function ( array $handlers ): array {
 			$handlers['admin_families_detail'] = array(
@@ -203,7 +213,7 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 		add_filter( 'datamachine_handlers', $add_handler, 10, 2 );
 		\DataMachine\Abilities\HandlerAbilities::clearCache();
 
-		$detail = $this->run_ability( 'get-handler-detail', array( 'handler_slug' => 'admin_families_detail' ) );
+		$detail = $this->run_ability( 'get-handler-detail', array( 'handler_slug' => 'admin_families_detail' ), 'GET' );
 		$this->assertTrue( $detail['success'] );
 		$this->assertSame( 'admin_families_detail', $detail['slug'] );
 		$this->assertSame( 'Admin Families Detail', $detail['info']['label'] );
@@ -220,7 +230,7 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 	public function test_rest_visible_agent_files_round_trip(): void {
 		$this->act_as_admin();
 
-		$listing = $this->run_ability( 'list-agent-files' );
+		$listing = $this->run_ability( 'list-agent-files', array(), 'GET' );
 		$this->assertTrue( $listing['success'] );
 		$this->assertArrayHasKey( 'files', $listing );
 		$this->assertIsArray( $listing['files'] );
@@ -235,13 +245,13 @@ class AdminFamiliesAbilityRestTest extends WP_UnitTestCase {
 		);
 		$this->assertTrue( $written['success'] );
 
-		$read = $this->run_ability( 'get-agent-file', array( 'filename' => $filename ) );
+		$read = $this->run_ability( 'get-agent-file', array( 'filename' => $filename ), 'GET' );
 		$this->assertTrue( $read['success'] );
 		$this->assertSame( 'Admin families test content', $read['file']['content'] );
 
 		$deleted = $this->run_ability( 'delete-agent-file', array( 'filename' => $filename ) );
 		$this->assertTrue( $deleted['success'] );
 
-		$this->assertSame( 404, $this->run_ability_status( 'get-agent-file', array( 'filename' => $filename ) ) );
+		$this->assertSame( 404, $this->run_ability_status( 'get-agent-file', array( 'filename' => $filename ), 'GET' ) );
 	}
 }

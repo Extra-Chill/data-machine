@@ -61,6 +61,7 @@ class StepTypeAbilities {
 				'category'            => 'datamachine-pipeline',
 				'input_schema'        => array(
 					'type'       => 'object',
+					'default'    => array(),
 					'properties' => array(
 						'step_type_slug' => array(
 							'anyOf'       => array( array( 'type' => 'string' ), array( 'type' => 'null' ) ),
@@ -79,7 +80,10 @@ class StepTypeAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetStepTypes' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -111,7 +115,10 @@ class StepTypeAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeValidateStepType' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
