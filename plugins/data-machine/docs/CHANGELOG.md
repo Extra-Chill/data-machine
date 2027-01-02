@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.325.0] - 2027-01-02
+
+### Added
+- add a simple chart ability and a make_chart tool for bots
+
+### Changed
+- Update automattic/blocks-engine-php-transformer to 0.70.2
+
 ## [0.324.3] - 2027-01-02
 
 ### Changed
