@@ -85,7 +85,10 @@ class CloudflareTurnstileAbilities {
 				),
 				'execute_callback'    => array( self::class, 'execute_list_widgets' ),
 				'permission_callback' => fn() => PermissionHelper::can_manage(),
-				'meta'                => array( 'show_in_rest' => false ),
+				'meta'                => array(
+					'show_in_rest' => false,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}
@@ -117,7 +120,10 @@ class CloudflareTurnstileAbilities {
 				),
 				'execute_callback'    => array( self::class, 'execute_get_widget' ),
 				'permission_callback' => fn() => PermissionHelper::can_manage(),
-				'meta'                => array( 'show_in_rest' => false ),
+				'meta'                => array(
+					'show_in_rest' => false,
+					'annotations'  => array( 'readonly' => true ),
+				),
 			)
 		);
 	}

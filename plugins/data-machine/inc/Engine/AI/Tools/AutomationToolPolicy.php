@@ -51,6 +51,11 @@ final class AutomationToolPolicy {
 	/** Created for the agent that proposed it, unless that names another. */
 	private const CREATES = array( 'datamachine/create-automation', 'datamachine/create-flow', 'datamachine/create-pipeline' );
 
+	/** Whether an ability about automations changes nothing, which its REST method keeps it from saying itself. */
+	public static function only_reads( string $ability ): bool {
+		return in_array( $ability, self::READS, true );
+	}
+
 	public static function register(): void {
 		add_filter( 'wp_agent_pending_action_handlers', array( self::class, 'handlers' ) );
 	}
@@ -63,7 +68,7 @@ final class AutomationToolPolicy {
 	 * @return array<string,mixed> Tool declaration fields.
 	 */
 	public static function declaration( string $ability, string $category ): array {
-		if ( in_array( $ability, self::READS, true ) ) {
+		if ( self::only_reads( $ability ) ) {
 			return array( 'annotations' => array( 'readonly' => true ) );
 		}
 		if ( ! self::needsApproval( $ability, $category ) ) {
@@ -119,7 +124,7 @@ final class AutomationToolPolicy {
 
 	private static function needsApproval( string $ability, string $category ): bool {
 		return str_starts_with( $ability, 'datamachine/' )
-			&& ! in_array( $ability, self::READS, true )
+			&& ! self::only_reads( $ability )
 			&& ( in_array( $category, self::CATEGORIES, true ) || in_array( $ability, self::RUNS, true ) );
 	}
 

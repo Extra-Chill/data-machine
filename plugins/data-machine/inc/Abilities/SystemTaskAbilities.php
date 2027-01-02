@@ -68,7 +68,10 @@ class SystemTaskAbilities {
 				),
 				'execute_callback'    => array( self::class, 'listTasks' ),
 				'permission_callback' => array( self::class, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -94,7 +97,10 @@ class SystemTaskAbilities {
 				),
 				'execute_callback'    => array( self::class, 'listPrompts' ),
 				'permission_callback' => array( self::class, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -118,7 +124,10 @@ class SystemTaskAbilities {
 				),
 				'execute_callback'    => array( self::class, 'setPrompt' ),
 				'permission_callback' => array( self::class, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -142,7 +151,10 @@ class SystemTaskAbilities {
 				),
 				'execute_callback'    => array( self::class, 'resetPrompt' ),
 				'permission_callback' => array( self::class, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}

@@ -93,6 +93,7 @@ trait EmailDraftsAndLabels {
 				'input_schema'     => $schema,
 				'output_schema'    => self::resultSchema( $result ),
 				'execute_callback' => array( $this, $callback ),
+				'meta'             => array( 'annotations' => array( 'readonly' => 'executeListLabels' === $callback ) ),
 			) );
 		}
 	}

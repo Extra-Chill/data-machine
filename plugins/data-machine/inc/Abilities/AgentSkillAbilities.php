@@ -87,8 +87,10 @@ final class AgentSkillAbilities {
 					},
 					'execute_callback'    => static fn( array $input ) => self::execute( $operation, $input ),
 					'meta'                => array(
-						'show_in_rest' => true,
-						'mcp'          => array( 'public' => true ),
+						'show_in_rest'         => true,
+						'mcp'                  => array( 'public' => true ),
+						'datamachine_internal' => true,
+						'annotations'          => array( 'readonly' => in_array( $operation, array( 'get', 'list' ), true ) ),
 					),
 				)
 			);

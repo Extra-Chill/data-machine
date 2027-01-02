@@ -27,8 +27,8 @@ spl_autoload_register( static function ( string $class ): void {
 } );
 
 // Standalone WordPress host shims; pending actions run against the real table store in SQLite.
-function get_current_user_id(): int { return 1; }
-function is_user_logged_in(): bool { return true; }
+function get_current_user_id(): int { return $GLOBALS['current_user_id'] ?? 1; }
+function is_user_logged_in(): bool { return get_current_user_id() > 0; }
 function user_can( $id, $cap ): bool { return 1 === $id && 'manage_options' === $cap; }
 function current_user_can( $cap ): bool { return user_can( get_current_user_id(), $cap ); }
 function wp_is_serving_rest_request(): bool { return true; }
@@ -218,4 +218,16 @@ check( ! is_wp_error( run_ability( 'datamachine/quickbooks-grant', array_replace
 $before = count( $GLOBALS['requests'] );
 $revoked = run_ability( 'agents/resolve-pending-action', array( 'action_id' => $pending['action_id'], 'decision' => 'accepted' ) );
 check( array( 'quickbooks_access_changed' ) === array_values( array_unique( array_column( $revoked['result']['failed'], 'code' ) ) ) && $before === count( $GLOBALS['requests'] ), 'revoked access stops posting even after staging' );
+$GLOBALS['current_user_id'] = 2;
+check( is_wp_error( $propose() ), 'a signed-in non-administrator cannot propose without an agent' );
+$GLOBALS['current_user_id'] = 0;
+check( is_wp_error( $propose() ), 'an anonymous caller cannot propose' );
+unset( $GLOBALS['current_user_id'] );
+check( is_wp_error( $propose( '99999' ) ), 'even an administrator needs a connected company' );
+$admin = $propose();
+check( ! empty( $admin['staged'] ) && $posts === $GLOBALS['posts'], 'an administrator without an agent stages a proposal without posting' );
+$action = \DataMachine\Engine\AI\Actions\PendingActionHelper::store()->get( $admin['action_id'] );
+check( null === $action->get_agent() && 'user:1' === $action->get_creator(), 'the admin proposal belongs to the human, not an agent' );
+$approved = run_ability( 'agents/resolve-pending-action', array( 'action_id' => $admin['action_id'], 'decision' => 'accepted' ) );
+check( 2 === count( $approved['result']['posted'] ?? array() ), 'the existing approval handler posts the admin proposal' );
 echo "QuickBooks entries smoke passed.\n";

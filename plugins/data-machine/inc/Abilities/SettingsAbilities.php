@@ -62,6 +62,7 @@ class SettingsAbilities {
 				'category'            => 'datamachine-settings',
 				'input_schema'        => array(
 					'type'       => 'object',
+					'default'    => array(),
 					'properties' => array(),
 				),
 				'output_schema'       => array(
@@ -77,7 +78,9 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetSettings' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}
@@ -182,6 +185,7 @@ class SettingsAbilities {
 				'category'            => 'datamachine-settings',
 				'input_schema'        => array(
 					'type'       => 'object',
+					'default'    => array(),
 					'properties' => array(),
 				),
 				'output_schema'       => array(
@@ -194,7 +198,9 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetSchedulingIntervals' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}
@@ -209,6 +215,7 @@ class SettingsAbilities {
 				'input_schema'        => array(
 					'type'       => 'object',
 					'properties' => array(),
+					'default'    => array(),
 				),
 				'output_schema'       => array(
 					'type'       => 'object',
@@ -222,7 +229,10 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetAiProviders' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -236,6 +246,7 @@ class SettingsAbilities {
 				'category'            => 'datamachine-settings',
 				'input_schema'        => array(
 					'type'       => 'object',
+					'default'    => array(),
 					'properties' => array(
 						'mode' => array(
 							'type'        => 'string',
@@ -252,7 +263,10 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeListTools' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -290,7 +304,10 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetToolConfig' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -327,7 +344,10 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeSaveToolConfig' ),
 				'permission_callback' => array( $this, 'checkSettingsWritePermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -353,7 +373,9 @@ class SettingsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeGetHandlerDefaults' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}

@@ -56,6 +56,7 @@ final class ReconcileTerminalAccountingAbility {
 						),
 						'execute_callback'    => array( $this, 'execute' ),
 						'permission_callback' => static fn(): bool => PermissionHelper::can( 'manage_settings' ),
+						'meta'                => array( 'datamachine_internal' => true ),
 					)
 				);
 			}

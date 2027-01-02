@@ -386,7 +386,10 @@ class SystemAgentServiceProvider {
 					),
 					'execute_callback'    => array( self::class, 'dispatchSchedule' ),
 					'permission_callback' => fn() => PermissionHelper::can_manage(),
-					'meta'                => array( 'show_in_rest' => false ),
+					'meta'                => array(
+						'show_in_rest'         => false,
+						'datamachine_internal' => true,
+					),
 				)
 			);
 		};

@@ -2,6 +2,16 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.326.0] - 2027-01-02
+
+### Added
+- use ability metadata for Data Machine site discovery
+
+### Changed
+- Update wordpress/agents-api to 0.105.1
+  - let people rename threads in native channels
+- Update automattic/blocks-engine-php-transformer to 0.72.1
+
 ## [0.325.1] - 2027-01-02
 
 ### Changed

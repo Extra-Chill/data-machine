@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 Homeboy maintains this file from conventional commits at release time —
 do not edit by hand.
 
+## [0.50.0] - 2027-01-02
+
+### Added
+- use ability metadata for Data Machine site discovery
+
 ## [0.49.1] - 2026-12-30
 
 ### Fixed

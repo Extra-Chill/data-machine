@@ -107,7 +107,9 @@ class ImportExportAbility {
 				),
 				'execute_callback'    => array( $this, 'executeExport' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest' => true,
+				),
 			)
 		);
 	}

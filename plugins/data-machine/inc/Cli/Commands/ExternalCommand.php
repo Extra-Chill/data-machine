@@ -94,14 +94,13 @@ class ExternalCommand extends BaseCommand {
 
 			// Agent tokens only authenticate Data Machine routes, so probe the
 			// list-agent-files ability rather than a core endpoint.
-			$response = wp_remote_post(
+			$response = wp_remote_get(
 				sprintf( 'https://%s/wp-json/wp-abilities/v1/abilities/datamachine/list-agent-files/run', $site ),
 				array(
 					'headers' => array(
 						'Authorization' => 'Bearer ' . $token,
-						'Content-Type'  => 'application/json',
+						'Accept'        => 'application/json',
 					),
-					'body'    => (string) wp_json_encode( array( 'input' => new \stdClass() ) ),
 					'timeout' => 15,
 				)
 			);
@@ -285,12 +284,9 @@ class ExternalCommand extends BaseCommand {
 		$memory = RemoteAgentClient::request(
 			$site,
 			$agent_slug,
-			'POST',
+			'GET',
 			'/wp-json/wp-abilities/v1/abilities/datamachine/list-agent-files/run',
-			array(
-				'body'    => array( 'input' => new \stdClass() ),
-				'timeout' => 15,
-			)
+			array( 'timeout' => 15 )
 		);
 
 		if ( ! $memory['success'] ) {
@@ -438,8 +434,7 @@ class ExternalCommand extends BaseCommand {
 	 * ## EXAMPLES
 	 *
 	 *     # List the remote agent's memory files
-	 *     wp datamachine external call remote.example/content-agent POST /wp-json/wp-abilities/v1/abilities/datamachine/list-agent-files/run \\
-	 *         --body='{"input":{}}'
+	 *     wp datamachine external call remote.example/content-agent GET /wp-json/wp-abilities/v1/abilities/datamachine/list-agent-files/run
 	 *
 	 *     # Trigger a flow on the peer site
 	 *     wp datamachine external call remote.example/content-agent POST /wp-json/datamachine/v1/trigger/42 \

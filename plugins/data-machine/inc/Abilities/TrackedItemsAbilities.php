@@ -54,7 +54,10 @@ class TrackedItemsAbilities {
 				'output_schema'       => self::item_output_schema(),
 				'execute_callback'    => array( $this, 'executeUpsertTrackedItem' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -77,7 +80,10 @@ class TrackedItemsAbilities {
 				'output_schema'       => self::item_output_schema(),
 				'execute_callback'    => array( $this, 'executeGetTrackedItem' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -99,7 +105,10 @@ class TrackedItemsAbilities {
 				),
 				'execute_callback'    => array( $this, 'executeListTrackedItems' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
@@ -115,7 +124,10 @@ class TrackedItemsAbilities {
 				'output_schema'       => array( 'type' => 'object' ),
 				'execute_callback'    => array( $this, 'executeTrackedItemsSummary' ),
 				'permission_callback' => array( $this, 'checkPermission' ),
-				'meta'                => array( 'show_in_rest' => true ),
+				'meta'                => array(
+					'show_in_rest'         => true,
+					'datamachine_internal' => true,
+				),
 			)
 		);
 	}
