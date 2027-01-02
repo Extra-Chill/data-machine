@@ -43,7 +43,7 @@ class Files extends FetchHandler {
 	 * Delegates to FetchFilesAbility for core logic.
 	 * Returns all eligible items for batch fan-out.
 	 */
-	protected function executeFetch( array $config, ExecutionContext $context ): array {
+	protected function executeFetch( array $config, ExecutionContext $context ): array|\WP_Error {
 		$uploaded_files = $config['uploaded_files'] ?? array();
 
 		// Delegate to ability
@@ -57,7 +57,7 @@ class Files extends FetchHandler {
 
 		if ( is_wp_error( $result ) ) {
 			$context->log( 'error', 'Files fetch failed: ' . $result->get_error_message() );
-			return array();
+			return $result;
 		}
 
 		// Log ability logs

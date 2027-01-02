@@ -45,10 +45,11 @@ class WordPressMedia extends FetchHandler {
 	 * Delegates to FetchWordPressMediaAbility for core functionality.
 	 * Returns all eligible items for batch fan-out.
 	 */
-	protected function executeFetch( array $config, ExecutionContext $context ): array {
+	protected function executeFetch( array $config, ExecutionContext $context ): array|\WP_Error {
 		// Build ability input
 		$ability_input = array(
 			'file_types'             => $config['file_types'] ?? array( 'image' ),
+			'posts_per_page'         => $context->isDirect() && 0 === ( $config['max_items'] ?? null ) ? -1 : 10,
 			'timeframe_limit'        => $config['timeframe_limit'] ?? 'all_time',
 			'search'                 => trim( $config['search'] ?? '' ),
 			'exclude_keywords'       => trim( $config['exclude_keywords'] ?? '' ),
@@ -61,7 +62,7 @@ class WordPressMedia extends FetchHandler {
 
 		if ( is_wp_error( $result ) ) {
 			$context->log( 'error', 'WordPressMedia fetch failed: ' . $result->get_error_message() );
-			return array();
+			return $result;
 		}
 
 		// Log ability logs

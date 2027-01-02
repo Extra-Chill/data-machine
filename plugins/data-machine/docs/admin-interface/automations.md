@@ -15,4 +15,11 @@ On a network whose sites work together it lists every site where the user may ma
 
 The page uses `datamachine/list-automations`, and `datamachine/run-on-site` for everything else, including `datamachine/get-automation-options` and `datamachine/create-automation`. Those two share their checks with the `create_automation` tool of agents, in `inc/Engine/Automations/AutomationBuilder.php`. Its source is in `inc/Core/Admin/Pages/Automations/`.
 
+### Automation abilities
+
+- `datamachine/create-automation` accepts `start_from_now: true` to mark the items returned by the initial source read as seen before the automation can run. It is off by default: by default the first run can include existing items. If the initial read fails, nothing is created. Agent approvals say whether existing items will be skipped.
+- Set `paused: true` to create without starting the schedule. When there is no destination, set `session_id` to deliver into a conversation you can access instead of starting a new one.
+- `datamachine/update-automation` takes `flow_id` and any of `name`, `instruction`, `schedule`, or `source`. It preserves the flow ID, owner, history, and omitted settings. Pass `source: null` to remove an unshared source step. On a shared pipeline you can change source settings, but not add or remove the step or change its step type. When the source changes, items that are already there count as seen, except those it still had to send. If the source can't be read, nothing changes. Agent requests to update an automation go through the existing approval flow.
+- `datamachine/get-automation-options` returns a boolean `ready` for each source and destination. It indicates whether the option can be chosen with its current setup, not whether a particular configuration will fetch or deliver successfully.
+
 The [Pipelines page](pipeline-builder.md) is not in the menu. "Build one from steps" opens it, and "Edit steps" opens it for one automation on its own site, with `pipeline` and `flow` in the address. It then shows only that flow, since a pipeline can have hundreds.

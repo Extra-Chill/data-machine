@@ -30,6 +30,7 @@ class AllAbilitiesRegisteredTest extends WP_UnitTestCase {
 			'datamachine/create-automation',
 			'datamachine/get-automation-options',
 			'datamachine/list-automations',
+			'datamachine/update-automation',
 			'datamachine/run-on-site',
 			'datamachine/create-flow',
 			'datamachine/delete-flow',

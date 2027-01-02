@@ -378,6 +378,28 @@ class MessageStepTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $flows() );
 	}
 
+	public function test_an_automation_answers_only_in_a_conversation_its_owner_can_open(): void {
+		$this->create_ledger();
+		$session = $this->run_ability( 'agents/create-conversation-session', array( 'agent' => 'ledger' ) )['session']['session_id'];
+		$input   = fn( string $slug ): array => array(
+			'name'        => 'Digest',
+			'instruction' => 'Sum it up.',
+			'schedule'    => '0 9 * * 1',
+			'agent_id'    => ( new \DataMachine\Core\Database\Agents\Agents() )->create_if_missing( $slug, $slug, get_current_user_id() ),
+			'session_id'  => $session,
+		);
+		$flow = $this->run_ability( 'datamachine/create-automation', $input( 'ledger' ) )['flow_id'];
+		$this->assertSame( $session, current( ( new Flows() )->get_flow( $flow )['flow_config'] )['flow_step_settings']['session_id'] );
+
+		$outsider = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $outsider );
+		$refused = wp_get_ability( 'datamachine/create-automation' )->execute( $input( 'theirs' ) );
+		self::delete_user( $outsider );
+		wp_set_current_user( $this->user_id );
+		$this->assertWPError( $refused );
+		$this->assertSame( 'conversation_forbidden', $refused->get_error_code() );
+	}
+
 	public static function messages(): array {
 		$found = "Late fees\nhttps://example.com/1/\nThey go up in May.";
 		$out   = array( 'connector' => 'example', 'recipient' => 'room-42' );

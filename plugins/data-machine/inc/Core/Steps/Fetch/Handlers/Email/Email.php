@@ -53,7 +53,8 @@ class Email extends FetchHandler {
 	 * @return array|\WP_Error Array with 'items' key containing fetched messages, or why the mailbox could not be read.
 	 */
 	protected function executeFetch( array $config, ExecutionContext $context ): array|\WP_Error {
-		// Build search criteria from config.
+		// An unlimited dry run is used to establish an automation's baseline.
+		$baseline        = $context->isDirect() && 0 === ( $config['max_items'] ?? null );
 		$search_criteria = $this->buildSearchCriteria( $config );
 
 		// Build ability input.
@@ -61,11 +62,11 @@ class Email extends FetchHandler {
 			'auth_ref'             => $config['auth_ref'] ?? 'email_imap:default',
 			'folder'               => $config['folder'] ?? 'INBOX',
 			'search_criteria'      => $search_criteria,
-			'max_messages'         => (int) ( $config['max_messages'] ?? 10 ),
+			'max_messages'         => $baseline ? PHP_INT_MAX : (int) ( $config['max_messages'] ?? 10 ),
 			'search'               => (string) ( $config['search'] ?? '' ),
 			'exclude_keywords'     => (string) ( $config['exclude_keywords'] ?? '' ),
-			'mark_as_read'         => ! empty( $config['mark_as_read'] ),
-			'download_attachments' => ! empty( $config['download_attachments'] ),
+			'mark_as_read'         => ! $baseline && ! empty( $config['mark_as_read'] ),
+			'download_attachments' => ! $baseline && ! empty( $config['download_attachments'] ),
 		);
 
 		// Delegate to ability.
@@ -96,6 +97,9 @@ class Email extends FetchHandler {
 			}
 		}
 
+		if ( $baseline && ! empty( $result['data']['has_more'] ) ) {
+			return new \WP_Error( 'incomplete_mailbox_read', 'The mailbox read was incomplete. Narrow the source filters before starting from now.' );
+		}
 		$items = $result['data']['items'] ?? array();
 		if ( empty( $items ) ) {
 			return array();

@@ -153,7 +153,7 @@ class FetchWordPressMediaAbility {
 			'post_type'              => 'attachment',
 			'post_status'            => 'inherit',
 			'post_parent__not_in'    => array( 0 ),
-			'posts_per_page'         => 10,
+			'posts_per_page'         => (int) ( $input['posts_per_page'] ?? 10 ),
 			'orderby'                => $orderby,
 			'order'                  => $order,
 			'no_found_rows'          => true,
@@ -204,6 +204,9 @@ class FetchWordPressMediaAbility {
 		$is_manager     = PermissionHelper::can_manage();
 
 		foreach ( $posts as $post ) {
+			if ( is_int( $post ) ) {
+				continue;
+			}
 			$post_id = (string) $post->ID;
 
 			if ( in_array( $post_id, $processed_items, true ) ) {

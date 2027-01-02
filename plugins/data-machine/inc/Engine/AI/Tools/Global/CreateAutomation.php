@@ -70,7 +70,12 @@ class CreateAutomation extends BaseTool {
 					'name'        => self::text( 'Short name people recognize the automation by.' ),
 					'instruction' => self::text( 'What to do each time, complete enough to act on without the rest of this conversation.' ),
 					'schedule'    => self::text( sprintf( 'When it runs: a five-field cron expression in the time zone of the site it runs on (here: %s), such as "0 9 * * 1" for every Monday at 9:00. For a single run, a date and time there instead: "2027-01-04 09:00".', wp_timezone_string() ) ),
-					'source'      => $place( 'What to read first.' ),
+					'source'         => $place( 'What to read first.' ),
+					'start_from_now' => array(
+						'type'        => 'boolean',
+						'default'     => false,
+						'description' => 'Skip items already available from the source when this automation is added.',
+					),
 					'destination' => $place( 'Where the result goes. Posts are saved as drafts unless the post_status setting says otherwise.' ),
 				) + self::siteParameter( 'It needs a destination there.' ),
 			),

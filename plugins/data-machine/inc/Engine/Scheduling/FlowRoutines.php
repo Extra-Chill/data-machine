@@ -341,6 +341,20 @@ final class FlowRoutines {
 		self::cancel_one_time( $flow_id );
 	}
 
+	/** Restore the request's routine registration after a schedule transaction rolls back. */
+	public static function restore_runtime( int $flow_id ): void {
+		if ( ! self::available() ) {
+			return;
+		}
+		$flow = ( new Flows() )->get_flow( $flow_id );
+		$args = $flow ? self::flow_routine_args( $flow_id, $flow['scheduling_config'], $flow['flow_name'] ) : null;
+		if ( null === $args ) {
+			self::unregister_routine( self::routine_id( $flow_id ) );
+		} else {
+			WP_Agent_Routine_Registry::register( self::routine_id( $flow_id ), $args );
+		}
+	}
+
 	/**
 	 * Pause a flow's routine without losing the persisted schedule definition.
 	 *
