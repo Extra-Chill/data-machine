@@ -53,8 +53,9 @@ class AutomationAbilitiesTest extends WP_UnitTestCase {
 		$this->assertFalse( ( new Flows() )->get_flow( $now['flow_id'] )['scheduling_config']['enabled'] );
 	}
 
-	public function test_changing_a_filter_keeps_history_without_marking_unsent_items(): void {
-		$this->feed_items = array( 'rye' => 'Rye bread', 'wheat' => 'Wheat bread' );
+	public function test_changing_a_filter_sends_only_what_was_still_to_be_sent(): void {
+		// With the first filter, rye was sent and oat wasn't yet. Wheat didn't match.
+		$this->feed_items = array( 'rye' => 'Rye bread', 'wheat' => 'Wheat bread', 'oat' => 'Oat and rye bread' );
 		$flow_id = $this->create( array( 'source' => $this->source( array( 'search' => 'rye' ) ) ) )['flow_id'];
 		$before = ( new Flows() )->get_flow( $flow_id );
 		$step_id = array_key_first( $before['flow_config'] );
@@ -64,7 +65,7 @@ class AutomationAbilitiesTest extends WP_UnitTestCase {
 		$after = ( new Flows() )->get_flow( $flow_id );
 		$this->assertSame( $flow_id, $updated['flow_id'] );
 		$this->assertSame( array_keys( $before['flow_config'] ), array_keys( $after['flow_config'] ) );
-		$this->assertSame( array( 'wheat', 'oat' ), $this->never_processed( $flow_id ) );
+		$this->assertSame( array( 'oat' ), $this->never_processed( $flow_id ) );
 		$this->assertSame( 1, $this->fetch_packets( $flow_id ) );
 	}
 

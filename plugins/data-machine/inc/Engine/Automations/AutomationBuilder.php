@@ -309,8 +309,13 @@ final class AutomationBuilder {
 		}
 	}
 
-	/** Read existing identities with the same dry run used to test a handler. */
-	private static function readSource( array $source ): array|\WP_Error {
+	/**
+	 * Read existing identities with the same dry run used to test a handler.
+	 *
+	 * @param array $source    `type` and `settings`.
+	 * @param bool  $need_each Whether an item that can't be told apart from others is an error.
+	 */
+	private static function readSource( array $source, bool $need_each = true ): array|\WP_Error {
 		$test = wp_get_ability( 'datamachine/test-handler' )->execute(
 			array(
 				'handler_slug' => $source['type'],
@@ -331,11 +336,50 @@ final class AutomationBuilder {
 			$type = $metadata['handler'] ?? $metadata['source_type'] ?? '';
 			$id   = $metadata['item_identifier'] ?? '';
 			if ( ! is_string( $type ) || '' === $type || ! is_scalar( $id ) || '' === (string) $id ) {
+				if ( ! $need_each ) {
+					continue;
+				}
 				return new \WP_Error( 'source_identity_missing', 'This source returned an item without a stable identity; it cannot start from now.', array( 'status' => 422 ) );
 			}
 			$seen[ $type ][] = (string) $id;
 		}
 		return $seen;
+	}
+
+	/**
+	 * What is there now and isn't new to an automation that starts reading in another way. Items the
+	 * same source already had for it, and that it hasn't sent yet, still are.
+	 *
+	 * @param array      $place    New `type` and `settings`.
+	 * @param array|null $source   Source step it has now.
+	 * @param array      $previous Settings of that step when its type stays the same.
+	 */
+	private static function seenInstead( array $place, ?array $source, array $previous ): array|\WP_Error {
+		$seen = self::readSource( $place, false );
+		if ( is_wp_error( $seen ) || ! $source || ! $previous ) {
+			return $seen;
+		}
+		$required = array_filter( self::fields( $place['type'] ), static fn( array $field ): bool => ! empty( $field['required'] ) );
+		if ( array_intersect_key( $previous, $required ) != array_intersect_key( $place['settings'], $required ) ) { // phpcs:ignore Universal.Operators.StrictComparisons.LooseNotEqual -- Settings can be stored as text.
+			return $seen;
+		}
+		$before = self::readSource( array( 'settings' => $previous ) + $place, false );
+		foreach ( is_wp_error( $before ) ? array() : $before as $source_type => $ids ) {
+			foreach ( array_chunk( $ids, 100 ) as $batch ) {
+				$unsent = wp_get_ability( 'datamachine/processed-items-find-never-processed' )->execute(
+					array(
+						'flow_step_id'          => $source['flow_step_id'],
+						'source_type'           => (string) $source_type,
+						'candidate_identifiers' => $batch,
+					)
+				);
+				if ( is_wp_error( $unsent ) ) {
+					return $unsent;
+				}
+				$seen[ $source_type ] = array_values( array_diff( $seen[ $source_type ] ?? array(), $unsent['never_processed'] ) );
+			}
+		}
+		return array_filter( $seen );
 	}
 
 	/** Only add missing processed rows, without overwriting existing history. */
@@ -448,6 +492,7 @@ final class AutomationBuilder {
 		}
 
 		$pipeline_config = null;
+		$seen            = array();
 		if ( array_key_exists( 'source', $input ) ) {
 			$place = $input['source'];
 			if ( null !== $place ) {
@@ -463,9 +508,15 @@ final class AutomationBuilder {
 				// Existing settings take precedence over defaults unless explicitly patched.
 				$place['settings']  = array_intersect_key( $settings, $provided ) + $previous + $settings;
 				$place['step_type'] = self::places( 'source' )[ $slug ]['type'];
+				if ( $place['settings'] !== $previous ) {
+					$seen = self::seenInstead( $place, $source, $previous );
+					if ( is_wp_error( $seen ) ) {
+						return $seen;
+					}
+				}
 			}
 			if ( $place && $source && $place['step_type'] === $source['step_type'] ) {
-				// The step ID and deduplication history stay put. Do not mark any unsent items as seen.
+				// The step ID and deduplication history stay put.
 				$config[ $source['flow_step_id'] ] = FlowStepConfig::getEffectiveSlug( $source ) === $place['type']
 					? FlowStepConfigFactory::withHandlerConfig( $source, $place['type'], $place['settings'], true )
 					: FlowStepConfigFactory::withHandlerFields(
@@ -488,7 +539,7 @@ final class AutomationBuilder {
 		if ( ! $changes && null === $scheduling ) {
 			return self::result( $flow_id );
 		}
-		return self::saveUpdate( $flow_id, (int) $flow['pipeline_id'], $changes, $pipeline_config, $scheduling );
+		return self::saveUpdate( $flow_id, (int) $flow['pipeline_id'], $changes, $pipeline_config, $scheduling, $seen );
 	}
 
 	/** Change the workflow shape without replacing this flow or its remaining steps. */
@@ -532,8 +583,8 @@ final class AutomationBuilder {
 		return $pipeline_config;
 	}
 
-	/** Apply config and schedule together; restore the old runtime schedule on failure. */
-	private static function saveUpdate( int $flow_id, int $pipeline_id, array $changes, ?array $pipeline_config, ?array $scheduling ): array|\WP_Error {
+	/** Apply config, what is already seen and schedule together; restore the old runtime schedule on failure. */
+	private static function saveUpdate( int $flow_id, int $pipeline_id, array $changes, ?array $pipeline_config, ?array $scheduling, array $seen ): array|\WP_Error {
 		global $wpdb;
 		$scope = TransactionScope::begin( $wpdb );
 		$error = new \WP_Error( 'update_automation_failed', 'The automation could not be changed.', array( 'status' => 500 ) );
@@ -549,6 +600,17 @@ final class AutomationBuilder {
 			}
 			if ( $changes && ! $flows->update_flow( $flow_id, $changes ) ) {
 				return $error;
+			}
+			if ( $seen ) {
+				foreach ( self::steps( $changes ) as $step ) {
+					if ( StepTypeMetadata::isSourceIngestion( $step['step_type'] ) ) {
+						$result = self::markSeen( $step['flow_step_id'], $seen );
+						if ( is_wp_error( $result ) ) {
+							return $result;
+						}
+						break;
+					}
+				}
 			}
 			if ( null !== $scheduling ) {
 				$schedule_changed = true;
