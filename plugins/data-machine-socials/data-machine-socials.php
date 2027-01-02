@@ -114,7 +114,6 @@ function datamachine_socials_bootstrap() {
 	// Register image generation templates
 	add_filter( 'datamachine/image_generation/templates', function ( array $templates ): array {
 		$templates['quote_card'] = \DataMachineSocials\ImageGeneration\Templates\QuoteCard::class;
-		$templates['chart']      = \DataMachineSocials\ImageGeneration\Templates\ChartTemplate::class;
 		$templates['diagram']    = \DataMachineSocials\ImageGeneration\Templates\DiagramTemplate::class;
 		return $templates;
 	} );

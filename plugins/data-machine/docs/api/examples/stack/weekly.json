@@ -1,0 +1,295 @@
+{
+  "width": 1440,
+  "height": "auto",
+  "align": "left",
+  "padding": 34,
+  "background": "#0c1321",
+  "blocks": [
+    {
+      "type": "text",
+      "text": "OPERATIONS  /  WEEKLY REPORT",
+      "size": 12,
+      "font": "heading",
+      "color": "#78a7ff"
+    },
+    {
+      "type": "row",
+      "justify": "between",
+      "valign": "baseline",
+      "gap_before": 10,
+      "items": [
+        {
+          "type": "text",
+          "text": "Weekly activity",
+          "size": 34,
+          "font": "heading",
+          "color": "text_inverse"
+        },
+        {
+          "type": "text",
+          "text": "APR 6 – MAY 24, 2026",
+          "size": 12,
+          "font": "heading",
+          "color": "report_muted_dark"
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Seven weeks of volume by channel",
+      "size": 16,
+      "font": "body",
+      "color": "report_muted_dark",
+      "gap_before": 8
+    },
+    {
+      "type": "columns",
+      "gap": 18,
+      "gap_before": 28,
+      "columns": [
+        {
+          "blocks": [
+            {
+              "type": "card",
+              "padding": 26,
+              "blocks": [
+                {
+                  "type": "row",
+                  "justify": "between",
+                  "valign": "baseline",
+                  "gap_before": 0,
+                  "items": [
+                    {
+                      "type": "text",
+                      "text": "Requests",
+                      "size": 22,
+                      "font": "heading",
+                      "color": "text_inverse"
+                    },
+                    {
+                      "type": "text",
+                      "text": "222",
+                      "size": 29,
+                      "font": "heading",
+                      "color": "text_inverse"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "LATEST WEEK  /  TOTAL",
+                  "size": 11,
+                  "font": "body",
+                  "color": "report_muted_dark",
+                  "align": "right",
+                  "gap_before": 6
+                },
+                {
+                  "type": "chart",
+                  "kind": "bar",
+                  "stacked": true,
+                  "labels": [
+                    "Apr 6",
+                    "Apr 13",
+                    "Apr 20",
+                    "Apr 27",
+                    "May 4",
+                    "May 11",
+                    "May 18"
+                  ],
+                  "series": [
+                    {
+                      "label": "Direct",
+                      "values": [
+                        92,
+                        110,
+                        102,
+                        128,
+                        119,
+                        135,
+                        147
+                      ],
+                      "color": "#78a7ff"
+                    },
+                    {
+                      "label": "Partner",
+                      "values": [
+                        43,
+                        58,
+                        52,
+                        64,
+                        71,
+                        66,
+                        {
+                          "value": 75,
+                          "estimated": true
+                        }
+                      ],
+                      "color": "#58dec1"
+                    }
+                  ],
+                  "height": 235,
+                  "size": 12,
+                  "gap_before": 20
+                },
+                {
+                  "type": "table",
+                  "gap_before": 20,
+                  "size": 14,
+                  "row_height": 37,
+                  "columns": [
+                    {
+                      "key": "label",
+                      "label": "Channel",
+                      "weight": 2
+                    },
+                    {
+                      "key": "value",
+                      "label": "7-week total",
+                      "align": "right",
+                      "bold": true
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "label": "Direct",
+                      "value": 833,
+                      "color": "#78a7ff"
+                    },
+                    {
+                      "label": "Partner",
+                      "value": 429,
+                      "color": "#58dec1"
+                    }
+                  ],
+                  "total": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "blocks": [
+            {
+              "type": "card",
+              "padding": 26,
+              "blocks": [
+                {
+                  "type": "row",
+                  "justify": "between",
+                  "valign": "baseline",
+                  "gap_before": 0,
+                  "items": [
+                    {
+                      "type": "text",
+                      "text": "Completions",
+                      "size": 22,
+                      "font": "heading",
+                      "color": "text_inverse"
+                    },
+                    {
+                      "type": "text",
+                      "text": "200",
+                      "size": 29,
+                      "font": "heading",
+                      "color": "text_inverse"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "LATEST WEEK  /  TOTAL",
+                  "size": 11,
+                  "font": "body",
+                  "color": "report_muted_dark",
+                  "align": "right",
+                  "gap_before": 6
+                },
+                {
+                  "type": "chart",
+                  "kind": "bar",
+                  "stacked": true,
+                  "labels": [
+                    "Apr 6",
+                    "Apr 13",
+                    "Apr 20",
+                    "Apr 27",
+                    "May 4",
+                    "May 11",
+                    "May 18"
+                  ],
+                  "series": [
+                    {
+                      "label": "Direct",
+                      "values": [
+                        73,
+                        88,
+                        94,
+                        109,
+                        103,
+                        124,
+                        132
+                      ],
+                      "color": "#bea4ff"
+                    },
+                    {
+                      "label": "Partner",
+                      "values": [
+                        37,
+                        48,
+                        45,
+                        58,
+                        60,
+                        63,
+                        {
+                          "value": 68,
+                          "estimated": true
+                        }
+                      ],
+                      "color": "#ffbd83"
+                    }
+                  ],
+                  "height": 235,
+                  "size": 12,
+                  "gap_before": 20
+                },
+                {
+                  "type": "table",
+                  "gap_before": 20,
+                  "size": 14,
+                  "row_height": 37,
+                  "columns": [
+                    {
+                      "key": "label",
+                      "label": "Channel",
+                      "weight": 2
+                    },
+                    {
+                      "key": "value",
+                      "label": "7-week total",
+                      "align": "right",
+                      "bold": true
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "label": "Direct",
+                      "value": 723,
+                      "color": "#bea4ff"
+                    },
+                    {
+                      "label": "Partner",
+                      "value": 379,
+                      "color": "#ffbd83"
+                    }
+                  ],
+                  "total": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
