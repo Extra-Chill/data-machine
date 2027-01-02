@@ -6,7 +6,7 @@
 		"php": ">=8.3",
 		"wordpress/agents-api": "^0.103.0",
 		"woocommerce/action-scheduler": "^4.2",
-		"automattic/blocks-engine-php-transformer": "^0.69.2"
+		"automattic/blocks-engine-php-transformer": "^0.69.4"
 	},
 	"autoload": {
 		"psr-4": {

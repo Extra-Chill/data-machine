@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "7555595910a42be46e887f682d7a8b08",
+    "content-hash": "d1bc80a844058248b9713488fbe33f69",
     "packages": [
         {
             "name": "automattic/blocks-engine-php-transformer",
-            "version": "v0.69.2",
+            "version": "v0.69.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/blocks-engine-php-transformer.git",
-                "reference": "ec2fa627ea730f4d85dc2a6a243994dc36198c63"
+                "reference": "89bd30cbcd38675b20e22c01de12c60e83fd242e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/blocks-engine-php-transformer/zipball/ec2fa627ea730f4d85dc2a6a243994dc36198c63",
-                "reference": "ec2fa627ea730f4d85dc2a6a243994dc36198c63",
+                "url": "https://api.github.com/repos/Automattic/blocks-engine-php-transformer/zipball/89bd30cbcd38675b20e22c01de12c60e83fd242e",
+                "reference": "89bd30cbcd38675b20e22c01de12c60e83fd242e",
                 "shasum": ""
             },
             "require": {
@@ -60,8 +60,8 @@
                 "issues": "https://github.com/Automattic/blocks-engine/issues",
                 "source": "https://github.com/Automattic/blocks-engine-php-transformer"
             },
-            "time": "2027-01-01T23:05:39+00:00",
-            "published-time": "2027-01-01T23:07:41+00:00"
+            "time": "2027-01-02T00:58:42+00:00",
+            "published-time": "2027-01-02T01:01:36+00:00"
         },
         {
             "name": "dflydev/dot-access-data",

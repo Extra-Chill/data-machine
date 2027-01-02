@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.323.0] - 2027-01-02
+
+### Added
+- update Agents API to 0.103.0
+
+### Changed
+- Update automattic/blocks-engine-php-transformer to 0.69.4
+
 ## [0.322.3] - 2027-01-02
 
 ### Changed
