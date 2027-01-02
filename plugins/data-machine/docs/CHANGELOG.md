@@ -2,6 +2,14 @@
 
 All notable changes to Data Machine will be documented in this file.
 
+## [0.322.3] - 2027-01-02
+
+### Changed
+- Update wordpress/agents-api to 0.102.0
+  - let agents show waits and activity
+  - restrict tool details in shared transcripts
+- Update automattic/blocks-engine-php-transformer to 0.69.2
+
 ## [0.322.2] - 2027-01-01
 
 ### Changed
