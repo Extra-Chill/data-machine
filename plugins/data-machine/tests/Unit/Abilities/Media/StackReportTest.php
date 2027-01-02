@@ -16,6 +16,13 @@ class StackReportTest extends TestCase {
 		}
 	}
 
+	/** Some GD builds report FreeType support but fail the actual call. */
+	private function require_text_rendering(): void {
+		if ( false === @imagettfbbox( 12, 0, ( new GDRenderer() )->get_font( 'body' ), 'Example' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Capability probe may warn on builds without working FreeType.
+			$this->markTestSkipped( 'GD with working FreeType is required to measure text.' );
+		}
+	}
+
 	public function test_share_geometry_and_table_use_unrounded_values(): void {
 		$segments        = array(
 			array(
@@ -190,6 +197,7 @@ class StackReportTest extends TestCase {
 	}
 
 	public function test_table_cuts_text_only_when_the_columns_cannot_fit(): void {
+		$this->require_text_rendering();
 		$renderer = ( new GDRenderer() )->create_canvas( 1080, 600 );
 		$labels   = function ( int $size ) use ( $renderer ): array {
 			$table = ( new StackTemplate() )->plan_layout( $renderer, array(
@@ -218,6 +226,7 @@ class StackReportTest extends TestCase {
 	}
 
 	public function test_card_keeps_descenders_on_its_last_line(): void {
+		$this->require_text_rendering();
 		$paths = ( new StackTemplate() )->render( array(
 			'width'   => 1080,
 			'height'  => 'auto',
