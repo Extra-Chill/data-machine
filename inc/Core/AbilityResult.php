@@ -1,0 +1,94 @@
+<?php
+/**
+ * Helpers for consuming WordPress Ability execution results.
+ *
+ * @package DataMachine\Core
+ */
+
+namespace DataMachine\Core;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Presents core WP_Ability results at transport boundaries.
+ *
+ * Native callbacks return WP_Error directly. Array shaping remains only for
+ * CLI and AI-tool presentation.
+ */
+class AbilityResult {
+
+	/**
+	 * Put Data Machine handler output into the Agents API result envelope.
+	 *
+	 * @param array  $result    Raw handler result.
+	 * @param string $tool_name Tool name.
+	 * @param array  $metadata  Additional metadata.
+	 * @return array Tool execution result.
+	 */
+	public static function tool_envelope( array $result, string $tool_name, array $metadata = array() ): array {
+		$result['tool_name'] = is_string( $result['tool_name'] ?? null ) && '' !== $result['tool_name'] ? $result['tool_name'] : $tool_name;
+		if ( ! isset( $result['success'] ) ) {
+			$result['success'] = true;
+		}
+
+		if ( ! empty( $metadata ) ) {
+			$result['metadata'] = array_merge( $metadata, is_array( $result['metadata'] ?? null ) ? $result['metadata'] : array() );
+		}
+
+		if ( ! $result['success'] ) {
+			return $result;
+		}
+
+		if ( ! array_key_exists( 'result', $result ) ) {
+			$payload = $result;
+			unset( $payload['success'], $payload['tool_name'], $payload['metadata'], $payload['runtime'] );
+			$result['result'] = $payload;
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Present a successful ability collection with Data Machine's canonical page envelope.
+	 *
+	 * @param array  $result     Successful ability result.
+	 * @param string $items_key  Key containing collection items in the ability result.
+	 * @param array  $options    Presentation options.
+	 * @return array CLI-safe collection envelope.
+	 */
+	public static function collection_envelope( array $result, string $items_key, array $options = array() ): array {
+		$items      = $result[ $items_key ] ?? array();
+		$data_key   = $options['data_key'] ?? null;
+		$data       = $data_key ? array( $data_key => $items ) : $items;
+		$data_extra = $options['data_extra'] ?? array();
+		$meta_keys  = $options['meta_keys'] ?? array( 'total', 'per_page', 'offset' );
+		$top_extra  = $options['top_extra'] ?? array();
+
+		if ( $data_key && is_array( $data ) ) {
+			$data = array_merge( $data_extra, $data );
+		}
+
+		$envelope = array(
+			'success' => true,
+			'data'    => $data,
+		);
+
+		foreach ( $meta_keys as $key ) {
+			if ( array_key_exists( $key, $result ) ) {
+				$envelope[ $key ] = $result[ $key ];
+			}
+		}
+
+		foreach ( $top_extra as $key ) {
+			if ( array_key_exists( $key, $result ) ) {
+				$envelope[ $key ] = $result[ $key ];
+			}
+		}
+
+		if ( ! array_key_exists( 'total', $envelope ) ) {
+			$envelope['total'] = is_countable( $items ) ? count( $items ) : 0;
+		}
+
+		return $envelope;
+	}
+}
