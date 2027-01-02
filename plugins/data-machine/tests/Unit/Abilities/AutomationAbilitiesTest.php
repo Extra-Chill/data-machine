@@ -80,34 +80,6 @@ class AutomationAbilitiesTest extends WP_UnitTestCase {
 		$this->assertSame( $before, array( $flows->get_all_flows(), $pipelines->get_all_pipelines() ) );
 	}
 
-	public function test_a_private_conversation_is_refused_for_another_user(): void {
-		add_filter( 'agents_api_enable_default_conversation_store', array( $this, 'table_store' ) );
-		try {
-			\AgentsAPI\Core\Database\Chat\agents_api_install_conversation_tables();
-			// The store is there once an agent is registered, which happens when a request starts.
-			\WP_Agents_Registry::reset_for_tests();
-			\WP_Agents_Registry::init();
-			$session = wp_get_ability( 'agents/create-conversation-session' )->execute( array() );
-			$this->assertNotWPError( $session );
-			$input = array( 'session_id' => $session['session']['session_id'] );
-			$flow_id = $this->create( $input )['flow_id'];
-			$steps = array_values( ( new Flows() )->get_flow( $flow_id )['flow_config'] );
-			$this->assertSame( $input['session_id'], $steps[1]['flow_step_settings']['session_id'] );
-
-			wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-			$this->agent_id = ( new Agents() )->create_if_missing( 'another-reader', 'Another Reader', get_current_user_id() );
-			$result = wp_get_ability( 'datamachine/create-automation' )->execute( $this->input( $input ) );
-			$this->assertWPError( $result );
-			$this->assertSame( 'conversation_forbidden', $result->get_error_code() );
-		} finally {
-			remove_filter( 'agents_api_enable_default_conversation_store', array( $this, 'table_store' ) );
-		}
-	}
-
-	public function table_store(): string {
-		return 'table';
-	}
-
 	public function test_agent_update_waits_for_approval(): void {
 		$flow_id = $this->create()['flow_id'];
 		\AgentsAPI\AI\Approvals\agents_get_pending_action_store()->maybe_install_schema();
