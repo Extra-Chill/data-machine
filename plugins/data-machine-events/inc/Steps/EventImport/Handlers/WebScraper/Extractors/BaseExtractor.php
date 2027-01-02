@@ -296,7 +296,7 @@ abstract class BaseExtractor implements ExtractorInterface {
 	 * Artist tour pages and venue calendars print "September 6" with no
 	 * year. Rolling a date that is only slightly in the past into next
 	 * year fabricates a show ~12 months out. Dates within this window
-	 * keep the current year; anything older rolls forward.
+	 * keep their calendar year; anything older rolls forward.
 	 *
 	 * @since 0.57.1
 	 */
@@ -305,9 +305,8 @@ abstract class BaseExtractor implements ExtractorInterface {
 	/**
 	 * Infer a full Y-m-d date from month name and day number.
 	 *
-	 * Assumes the current year. If that date has already passed by more
-	 * than the grace window, bumps to the next year. Useful for venue
-	 * calendars that display "January 15" without a year.
+	 * Keep dates within the past-date grace window, even across New Year's.
+	 * Otherwise take the first valid date in the current or next year.
 	 *
 	 * @since 0.15.1
 	 * @since 0.57.1 Added optional $now for deterministic inference and a
@@ -318,24 +317,51 @@ abstract class BaseExtractor implements ExtractorInterface {
 	 * @return string Date in Y-m-d format, or empty string on failure.
 	 */
 	protected function inferDateFromMonthDay( string $month, string $day, ?\DateTimeImmutable $now = null ): string {
-		$now      = $now ?? new \DateTimeImmutable( 'now' );
+		$today    = ( $now ?? new \DateTimeImmutable( 'now' ) )->setTime( 0, 0 );
+		$earliest = $today->modify( '-' . self::PAST_DATE_GRACE_DAYS . ' days' );
+		$end_year = (int) $today->format( 'Y' ) + 1;
+
+		for ( $year = (int) $earliest->format( 'Y' ); $year <= $end_year; ++$year ) {
+			$date = $this->parseMonthDayInYear( $month, $day, $year, $today->getTimezone() );
+			if ( null !== $date && $date >= $earliest ) {
+				return $date->format( 'Y-m-d' );
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Use the nearest valid date matching the printed weekday in the surrounding three years.
+	 * If the weekday is missing, unrecognized or unmatched, infer from month/day alone.
+	 */
+	protected function inferDateFromWeekday( string $weekday, string $month, string $day, \DateTimeImmutable $now ): string {
+		$weekday  = strtolower( $weekday );
 		$year     = (int) $now->format( 'Y' );
-		$date_str = "{$month} {$day} {$year}";
+		$nearest  = null;
+		$distance = PHP_INT_MAX;
 
-		try {
-			$dt = new \DateTime( $date_str, $now->getTimezone() );
-
-			$interval = $dt->diff( $now );
-			$is_past  = ! $interval->invert;
-
-			if ( $is_past && (int) $interval->days > self::PAST_DATE_GRACE_DAYS ) {
-				$dt->modify( '+1 year' );
+		for ( $candidate = $year - 1; '' !== $weekday && $candidate <= $year + 1; ++$candidate ) {
+			$date = $this->parseMonthDayInYear( $month, $day, $candidate, $now->getTimezone() );
+			if ( null === $date || ! in_array( $weekday, array( strtolower( $date->format( 'D' ) ), strtolower( $date->format( 'l' ) ) ), true ) ) {
+				continue;
 			}
 
-			return $dt->format( 'Y-m-d' );
-		} catch ( \Exception $e ) {
-			return '';
+			$delta = abs( $date->getTimestamp() - $now->getTimestamp() );
+			if ( $delta < $distance ) {
+				$nearest  = $date;
+				$distance = $delta;
+			}
 		}
+
+		return $nearest ? $nearest->format( 'Y-m-d' ) : $this->inferDateFromMonthDay( $month, $day, $now );
+	}
+
+	/** Parse without allowing invalid calendar dates to overflow into the next month. */
+	private function parseMonthDayInYear( string $month, string $day, int $year, \DateTimeZone $timezone ): ?\DateTimeImmutable {
+		$date   = \DateTimeImmutable::createFromFormat( '!F j Y', "{$month} {$day} {$year}", $timezone );
+		$errors = \DateTimeImmutable::getLastErrors();
+		return false !== $date && ( false === $errors || 0 === $errors['warning_count'] ) ? $date : null;
 	}
 
 	/**

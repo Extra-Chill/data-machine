@@ -1,5 +1,5 @@
 <?php
-// phpcs:disable WordPress.DateTime.RestrictedFunctions.date_date,Squiz.PHP.CommentedOutCode.Found -- Existing callback contracts, trusted identifiers, and renderer boundaries are reviewed and intentional.
+// phpcs:disable Squiz.PHP.CommentedOutCode.Found -- Existing callback contracts, trusted identifiers, and renderer boundaries are reviewed and intentional.
 /**
  * Red Rocks Amphitheatre extractor.
  *
@@ -41,11 +41,11 @@ class RedRocksExtractor extends BaseExtractor {
 			return array();
 		}
 
-		$current_year = $this->detectYear( $xpath );
-		$events       = array();
+		$now    = new \DateTimeImmutable( 'now' );
+		$events = array();
 
 		foreach ( $event_nodes as $event_node ) {
-			$normalized = $this->normalizeEvent( $xpath, $event_node, $current_year, $source_url );
+			$normalized = $this->normalizeEvent( $xpath, $event_node, $now, $source_url );
 			if ( ! empty( $normalized['title'] ) ) {
 				$events[] = $normalized;
 			}
@@ -58,19 +58,7 @@ class RedRocksExtractor extends BaseExtractor {
 		return 'red_rocks';
 	}
 
-	private function detectYear( \DOMXPath $xpath ): int {
-		$month_headers = $this->queryElements( $xpath, "//*[contains(@class, 'month-header')] | //h2[contains(@class, 'month')]" );
-
-		foreach ( $month_headers as $header ) {
-			$text = trim( $header->textContent );
-			if ( preg_match( '/\b(20\d{2})\b/', $text, $matches ) ) {
-				return (int) $matches[1];
-			}
-		}
-		return (int) date( 'Y' );
-	}
-
-	private function normalizeEvent( \DOMXPath $xpath, \DOMElement $node, int $year, string $source_url ): array {
+	private function normalizeEvent( \DOMXPath $xpath, \DOMElement $node, \DateTimeImmutable $now, string $source_url ): array {
 		$event = array(
 			'title'        => $this->extractTitle( $xpath, $node ),
 			'description'  => $this->extractDescription( $xpath, $node ),
@@ -82,7 +70,7 @@ class RedRocksExtractor extends BaseExtractor {
 			'venueCountry' => self::VENUE_COUNTRY,
 		);
 
-		$this->parseEventDateTime( $event, $xpath, $node, $year );
+		$this->parseEventDateTime( $event, $xpath, $node, $now );
 		$this->parseImage( $event, $xpath, $node );
 		$this->parseTicketUrl( $event, $xpath, $node );
 		$this->parseEventUrl( $event, $xpath, $node, $source_url );
@@ -125,7 +113,7 @@ class RedRocksExtractor extends BaseExtractor {
 	 *
 	 * Red Rocks displays dates like "Wed, Apr 15, 7:30 pm" in the .date element.
 	 */
-	private function parseEventDateTime( array &$event, \DOMXPath $xpath, \DOMElement $node, int $year ): void {
+	private function parseEventDateTime( array &$event, \DOMXPath $xpath, \DOMElement $node, \DateTimeImmutable $now ): void {
 		$date_node = $this->queryFirstElement( $xpath, ".//*[contains(@class, 'date')]", $node );
 		if ( ! $date_node ) {
 			return;
@@ -134,21 +122,10 @@ class RedRocksExtractor extends BaseExtractor {
 		$date_text = trim( $date_node->textContent );
 		// Pattern: "Wed, Apr 15, 7:30 pm" or "Wed, Apr 15"
 		if ( preg_match( '/(\w+),?\s*(\w+)\s+(\d{1,2})(?:,?\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)))?/i', $date_text, $matches ) ) {
-			$month = $matches[2];
-			$day   = $matches[3];
-			$time  = $matches[4] ?? '';
-
-			$date_string = "{$month} {$day}, {$year}";
-			$timestamp   = strtotime( $date_string );
-
-			if ( false !== $timestamp ) {
-				if ( $timestamp < strtotime( '-1 day' ) ) {
-					$next_year = strtotime( "{$month} {$day}, " . ( $year + 1 ) );
-					if ( false !== $next_year ) {
-						$timestamp = $next_year;
-					}
-				}
-				$event['startDate'] = date( 'Y-m-d', $timestamp );
+			$date = $this->inferDateFromWeekday( $matches[1], $matches[2], $matches[3], $now );
+			$time = $matches[4] ?? '';
+			if ( '' !== $date ) {
+				$event['startDate'] = $date;
 			}
 
 			if ( ! empty( $time ) ) {
